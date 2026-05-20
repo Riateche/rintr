@@ -9,6 +9,8 @@ pub trait Value: Any + Debug {
     fn clone_box(&self) -> Box<dyn Value>;
     // TODO: replace with proper trait/operator dispatch.
     fn add(&self, other: &dyn Value) -> anyhow::Result<Box<dyn Value>>;
+    // TODO: replace with proper Display dispatch.
+    fn display(&self) -> String;
 }
 
 impl dyn Value {
@@ -42,5 +44,9 @@ impl Value for U32Value {
             .checked_add(rhs.0)
             .context("attempt to add with overflow")?;
         Ok(Box::new(U32Value(sum)))
+    }
+
+    fn display(&self) -> String {
+        self.0.to_string()
     }
 }

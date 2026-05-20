@@ -35,7 +35,6 @@ impl Interpreter {
             .context("no `main` function found")?;
 
         execute_function(main_fn)?;
-
-        todo!("evaluation of `main` not yet implemented")
+        Ok(())
     }
 }

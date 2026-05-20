@@ -49,7 +49,33 @@ fn execute_block(context: &mut FunctionContext, block: &Block) -> anyhow::Result
             },
             syn::Stmt::Item(item) => todo!(),
             syn::Stmt::Expr(expr, semi) => todo!(),
-            syn::Stmt::Macro(stmt_macro) => todo!(),
+            syn::Stmt::Macro(stmt_macro) => {
+                let mac = &stmt_macro.mac;
+                ensure!(
+                    mac.path.is_ident("println"),
+                    "only `println!` macro is supported for now"
+                );
+                let args = mac.parse_body_with(
+                    syn::punctuated::Punctuated::<Expr, syn::Token![,]>::parse_terminated,
+                )?;
+                ensure!(
+                    args.len() == 2,
+                    "only `println!(\"{{}}\", x)` form is supported for now"
+                );
+                let format_str = match &args[0] {
+                    Expr::Lit(syn::ExprLit {
+                        lit: syn::Lit::Str(s),
+                        ..
+                    }) => s.value(),
+                    _ => bail!("first argument to `println!` must be a string literal"),
+                };
+                ensure!(
+                    format_str == "{}",
+                    "only `\"{{}}\"` format string is supported for now"
+                );
+                let value = execute_expression(context, &args[1])?;
+                println!("{}", value.display());
+            }
         }
     }
     Ok(())
