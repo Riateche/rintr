@@ -1,5 +1,7 @@
-use crate::type_::Type;
-use std::{any::Any, fmt::Debug};
+use {
+    crate::type_::Type,
+    std::{any::Any, fmt::Debug},
+};
 
 pub trait Value: Any + Debug {
     fn type_(&self) -> Type;

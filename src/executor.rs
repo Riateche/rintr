@@ -1,10 +1,11 @@
-use anyhow::{Context, bail, ensure};
-use scopeguard::defer;
-use syn::{BinOp, Block, Expr, ItemFn};
-
-use crate::{
-    context::{Binding, FunctionContext, ScopeContext},
-    value::{U32Value, Value},
+use {
+    crate::{
+        context::{Binding, FunctionContext, ScopeContext},
+        value::{U32Value, Value},
+    },
+    anyhow::{Context, bail, ensure},
+    scopeguard::defer,
+    syn::{BinOp, Block, Expr, ItemFn},
 };
 
 // TODO: pass outer context, function arguments; output return value

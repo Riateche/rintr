@@ -1,6 +1,4 @@
-use syn::Ident;
-
-use crate::value::Value;
+use {crate::value::Value, syn::Ident};
 
 pub struct FunctionContext {
     // TODO: existing items, imports, etc.

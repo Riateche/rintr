@@ -3,12 +3,12 @@ mod executor;
 mod type_;
 mod value;
 
-use anyhow::Context;
-use proc_macro2::TokenStream;
-use std::path::Path;
-use std::str::FromStr;
-
-use crate::executor::execute_function;
+use {
+    crate::executor::execute_function,
+    anyhow::Context,
+    proc_macro2::TokenStream,
+    std::{path::Path, str::FromStr},
+};
 
 pub struct Interpreter {}
 
