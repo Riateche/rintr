@@ -71,7 +71,7 @@ fn execute_expression(
             );
             let left = execute_expression(context, &expr.left)?;
             let right = execute_expression(context, &expr.right)?;
-            todo!()
+            left.add(right.as_ref())
         }
         Expr::Block(expr_block) => todo!(),
         Expr::Break(expr_break) => todo!(),
