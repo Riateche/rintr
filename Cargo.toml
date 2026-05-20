@@ -6,4 +6,5 @@ edition = "2024"
 [dependencies]
 anyhow = "1.0.102"
 proc-macro2 = "1.0"
+scopeguard = "1.2.0"
 syn = { version = "2", features = ["full"] }

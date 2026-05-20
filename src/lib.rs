@@ -1,8 +1,14 @@
+mod context;
+mod executor;
+mod type_;
+mod value;
+
+use anyhow::Context;
+use proc_macro2::TokenStream;
 use std::path::Path;
 use std::str::FromStr;
 
-use anyhow::Context;
-pub use proc_macro2::TokenStream;
+use crate::executor::execute_function;
 
 pub struct Interpreter {}
 
@@ -28,7 +34,8 @@ impl Interpreter {
             })
             .context("no `main` function found")?;
 
-        let _ = main_fn;
+        execute_function(main_fn)?;
+
         todo!("evaluation of `main` not yet implemented")
     }
 }
