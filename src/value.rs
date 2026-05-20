@@ -11,6 +11,16 @@ pub trait Value: Any + Debug {
     fn add(&self, other: &dyn Value) -> anyhow::Result<Box<dyn Value>>;
 }
 
+impl dyn Value {
+    pub fn downcast_ref<T: Value>(&self) -> Option<&T> {
+        (self as &dyn Any).downcast_ref::<T>()
+    }
+
+    pub fn downcast_mut<T: Value>(&mut self) -> Option<&mut T> {
+        (self as &mut dyn Any).downcast_mut::<T>()
+    }
+}
+
 #[derive(Debug, Clone)]
 pub struct U32Value(pub u32);
 
@@ -24,8 +34,7 @@ impl Value for U32Value {
     }
 
     fn add(&self, other: &dyn Value) -> anyhow::Result<Box<dyn Value>> {
-        let other_any: &dyn Any = other;
-        let rhs = other_any
+        let rhs = other
             .downcast_ref::<U32Value>()
             .context("cannot add u32 with non-u32 value")?;
         let sum = self
