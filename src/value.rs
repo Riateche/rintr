@@ -1,10 +1,11 @@
 use {
-    anyhow::Context,
     crate::type_::Type,
+    anyhow::Context,
     std::{any::Any, fmt::Debug},
 };
 
 pub trait Value: Any + Debug {
+    #[expect(dead_code)]
     fn type_(&self) -> Type;
     fn clone_box(&self) -> Box<dyn Value>;
     // TODO: replace with proper trait/operator dispatch.
@@ -18,6 +19,7 @@ impl dyn Value {
         (self as &dyn Any).downcast_ref::<T>()
     }
 
+    #[expect(dead_code)]
     pub fn downcast_mut<T: Value>(&mut self) -> Option<&mut T> {
         (self as &mut dyn Any).downcast_mut::<T>()
     }

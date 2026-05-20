@@ -4,7 +4,6 @@ use {
         value::{U32Value, Value},
     },
     anyhow::{Context, bail, ensure},
-    scopeguard::defer,
     std::io::{Write, stdout},
     syn::{BinOp, Block, Expr, ItemFn},
 };
@@ -52,8 +51,8 @@ fn execute_block(context: &mut FunctionContext<'_>, block: &Block) -> anyhow::Re
                 }
                 _ => todo!(),
             },
-            syn::Stmt::Item(item) => todo!(),
-            syn::Stmt::Expr(expr, semi) => todo!(),
+            syn::Stmt::Item(_item) => todo!(),
+            syn::Stmt::Expr(_expr, _semi) => todo!(),
             syn::Stmt::Macro(stmt_macro) => {
                 let mac = &stmt_macro.mac;
                 ensure!(
