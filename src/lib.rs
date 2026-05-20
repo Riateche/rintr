@@ -1,6 +1,7 @@
 use std::path::Path;
 use std::str::FromStr;
 
+use anyhow::Context;
 pub use proc_macro2::TokenStream;
 
 pub struct Interpreter {}
@@ -15,8 +16,19 @@ impl Interpreter {
         let source = std::fs::read_to_string(file_path)?;
         let tokens =
             TokenStream::from_str(&source).map_err(|e| anyhow::anyhow!("lex error: {e}"))?;
-        let _ast: syn::File =
+        let ast: syn::File =
             syn::parse2(tokens).map_err(|e| anyhow::anyhow!("parse error: {e}"))?;
-        todo!("evaluation not yet implemented")
+
+        let main_fn = ast
+            .items
+            .iter()
+            .find_map(|item| match item {
+                syn::Item::Fn(f) if f.sig.ident == "main" => Some(f),
+                _ => None,
+            })
+            .context("no `main` function found")?;
+
+        let _ = main_fn;
+        todo!("evaluation of `main` not yet implemented")
     }
 }
