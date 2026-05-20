@@ -106,7 +106,37 @@ fn execute_expression(
         Expr::Match(expr_match) => todo!(),
         Expr::MethodCall(expr_method_call) => todo!(),
         Expr::Paren(expr_paren) => todo!(),
-        Expr::Path(expr_path) => todo!(),
+        Expr::Path(expr_path) => {
+            ensure!(
+                expr_path.qself.is_none(),
+                "qualified paths are not supported yet"
+            );
+            ensure!(
+                expr_path.path.leading_colon.is_none(),
+                "absolute paths are not supported yet"
+            );
+            ensure!(
+                expr_path.path.segments.len() == 1,
+                "multi-segment paths are not supported yet"
+            );
+            let segment = &expr_path.path.segments[0];
+            ensure!(
+                matches!(segment.arguments, syn::PathArguments::None),
+                "path arguments are not supported yet"
+            );
+            let ident = &segment.ident;
+
+            let binding = context
+                .scopes
+                .iter()
+                .rev()
+                .flat_map(|scope| scope.bindings.iter().rev())
+                .chain(context.arguments.iter().rev())
+                .find(|b| &b.ident == ident)
+                .with_context(|| format!("cannot find `{ident}` in scope"))?;
+
+            Ok(binding.value.clone_box())
+        }
         Expr::Range(expr_range) => todo!(),
         Expr::RawAddr(expr_raw_addr) => todo!(),
         Expr::Reference(expr_reference) => todo!(),
