@@ -8,7 +8,7 @@ impl Interpreter {
         Self {}
     }
 
-    pub fn execute_file(&mut self, file_path: &Path) -> anyhow::Result<()> {
+    pub fn execute_file(&mut self, file_path: impl AsRef<Path>) -> anyhow::Result<()> {
         todo!()
     }
 }
