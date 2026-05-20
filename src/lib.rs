@@ -1,4 +1,7 @@
 use std::path::Path;
+use std::str::FromStr;
+
+pub use proc_macro2::TokenStream;
 
 pub struct Interpreter {}
 
@@ -9,6 +12,9 @@ impl Interpreter {
     }
 
     pub fn execute_file(&mut self, file_path: impl AsRef<Path>) -> anyhow::Result<()> {
-        todo!()
+        let source = std::fs::read_to_string(file_path)?;
+        let _tokens =
+            TokenStream::from_str(&source).map_err(|e| anyhow::anyhow!("lex error: {e}"))?;
+        todo!("parsing and evaluation not yet implemented")
     }
 }
