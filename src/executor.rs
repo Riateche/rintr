@@ -1,17 +1,22 @@
 use {
     crate::{
-        context::{Binding, FunctionContext, ScopeContext},
+        context::{Binding, FunctionContext, InterpreterContext, ScopeContext},
         value::{U32Value, Value},
     },
     anyhow::{Context, bail, ensure},
     scopeguard::defer,
+    std::io::{Write, stdout},
     syn::{BinOp, Block, Expr, ItemFn},
 };
 
-// TODO: pass outer context, function arguments; output return value
-pub fn execute_function(function: &ItemFn) -> anyhow::Result<()> {
+// TODO: pass function arguments; output return value
+pub fn execute_function(
+    interpreter: &mut InterpreterContext,
+    function: &ItemFn,
+) -> anyhow::Result<()> {
     // TODO: add arguments to context
     let mut context = FunctionContext {
+        interpreter,
         arguments: Vec::new(),
         scopes: Vec::new(),
     };
@@ -20,7 +25,7 @@ pub fn execute_function(function: &ItemFn) -> anyhow::Result<()> {
 }
 
 // TODO: context, return value
-fn execute_block(context: &mut FunctionContext, block: &Block) -> anyhow::Result<()> {
+fn execute_block(context: &mut FunctionContext<'_>, block: &Block) -> anyhow::Result<()> {
     context.scopes.push(ScopeContext {
         bindings: Vec::new(),
     });
@@ -74,7 +79,17 @@ fn execute_block(context: &mut FunctionContext, block: &Block) -> anyhow::Result
                     "only `\"{{}}\"` format string is supported for now"
                 );
                 let value = execute_expression(context, &args[1])?;
-                println!("{}", value.display());
+                let mut output = value.display();
+                output.push('\n');
+                if context.interpreter.capture_stdout {
+                    context
+                        .interpreter
+                        .stdout
+                        .extend_from_slice(output.as_bytes());
+                } else {
+                    stdout().write_all(output.as_bytes())?;
+                    stdout().flush()?;
+                }
             }
         }
     }
@@ -82,7 +97,7 @@ fn execute_block(context: &mut FunctionContext, block: &Block) -> anyhow::Result
 }
 
 fn execute_expression(
-    context: &mut FunctionContext,
+    context: &mut FunctionContext<'_>,
     expr: &Expr,
 ) -> anyhow::Result<Box<dyn Value>> {
     match expr {

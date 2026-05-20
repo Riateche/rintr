@@ -4,18 +4,33 @@ mod type_;
 mod value;
 
 use {
-    crate::executor::execute_function,
+    crate::{context::InterpreterContext, executor::execute_function},
     anyhow::Context,
     proc_macro2::TokenStream,
     std::{path::Path, str::FromStr},
 };
 
-pub struct Interpreter {}
+pub struct Interpreter {
+    context: InterpreterContext,
+}
 
 impl Interpreter {
     #[allow(clippy::new_without_default)]
     pub fn new() -> Self {
-        Self {}
+        Self {
+            context: InterpreterContext {
+                capture_stdout: false,
+                stdout: Vec::new(),
+            },
+        }
+    }
+
+    pub fn set_capture_stdout(&mut self, capture: bool) {
+        self.context.capture_stdout = capture;
+    }
+
+    pub fn stdout(&self) -> &[u8] {
+        &self.context.stdout
     }
 
     pub fn execute_file(&mut self, file_path: impl AsRef<Path>) -> anyhow::Result<()> {
@@ -34,7 +49,7 @@ impl Interpreter {
             })
             .context("no `main` function found")?;
 
-        execute_function(main_fn)?;
+        execute_function(&mut self.context, main_fn)?;
         Ok(())
     }
 }
