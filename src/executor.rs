@@ -320,7 +320,9 @@ fn execute_expression(
                     op,
                     right.type_()
                 );
-                return Err(ErrorKind::Other(msg).with_span(source, expr.span()).into());
+                return Err(ErrorKind::Unsupported(msg)
+                    .with_span(source, expr.span())
+                    .into());
             };
             let args = vec![left, right];
             match method.kind {
