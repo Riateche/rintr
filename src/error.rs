@@ -1,11 +1,11 @@
 use {
     crate::{source::Source, span::SpanExt, type_::Type},
     ariadne::{Label, ReportKind},
-    proc_macro2::Span,
     std::{
         fmt::{Debug, Display},
         ops::Range,
     },
+    syn::spanned::Spanned,
     thiserror::Error,
 };
 
@@ -30,7 +30,8 @@ pub enum ErrorKind {
 }
 
 impl ErrorKind {
-    pub fn with_span(self, span: Span) -> Error {
+    pub fn with_span<SP: Spanned>(self, span: &SP) -> Error {
+        let span = span.span();
         Error {
             kind: self,
             source: span.source(),

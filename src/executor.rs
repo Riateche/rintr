@@ -9,7 +9,7 @@ use {
     anyhow::ensure,
     quote::ToTokens,
     std::io::{Write, stdout},
-    syn::{BinOp, Block, Expr, ExprLit, ExprMethodCall, ItemFn, Macro, spanned::Spanned},
+    syn::{BinOp, Block, Expr, ExprLit, ExprMethodCall, ItemFn, Macro},
 };
 
 // TODO: pass function arguments; output return value
@@ -33,8 +33,7 @@ fn execute_block_in_scope(context: &mut FunctionContext<'_>, block: &Block) -> a
             syn::Stmt::Local(local) => match &local.pat {
                 syn::Pat::Ident(pat_ident) => {
                     let init = local.init.as_ref().ok_or_else(|| {
-                        ErrorKind::Unsupported("non-initialized binding".into())
-                            .with_span(local.span())
+                        ErrorKind::Unsupported("non-initialized binding".into()).with_span(local)
                     })?;
                     let value = execute_expression(context, &init.expr)?;
                     context
@@ -49,7 +48,7 @@ fn execute_block_in_scope(context: &mut FunctionContext<'_>, block: &Block) -> a
                 }
                 pat => {
                     return Err(ErrorKind::Unsupported("non-ident binding pattern".into())
-                        .with_span(pat.span())
+                        .with_span(pat)
                         .into());
                 }
             },
@@ -64,7 +63,7 @@ fn execute_block_in_scope(context: &mut FunctionContext<'_>, block: &Block) -> a
                                 return Err(ErrorKind::Unsupported(
                                     "enum variants with fields".into(),
                                 )
-                                .with_span(v.span())
+                                .with_span(v)
                                 .into());
                             }
                             Ok(v.ident.to_string())
@@ -97,7 +96,7 @@ fn execute_macro(context: &mut FunctionContext<'_>, mac: &Macro) -> anyhow::Resu
             return Err(ErrorKind::Unsupported(
                 "only `println!(\"{{}}\", x)` form is supported for now".into(),
             )
-            .with_span(mac.span())
+            .with_span(mac)
             .into());
         }
         let format_str = match &args[0] {
@@ -109,7 +108,7 @@ fn execute_macro(context: &mut FunctionContext<'_>, mac: &Macro) -> anyhow::Resu
                 return Err(ErrorKind::Unsupported(
                     "first argument to `println!` must be a string literal".into(),
                 )
-                .with_span(args[0].span())
+                .with_span(&args[0])
                 .into());
             }
         };
@@ -117,7 +116,7 @@ fn execute_macro(context: &mut FunctionContext<'_>, mac: &Macro) -> anyhow::Resu
             return Err(ErrorKind::Unsupported(
                 "only `\"{}\"` format string is supported for now".into(),
             )
-            .with_span(args[0].span())
+            .with_span(&args[0])
             .into());
         }
         let value = execute_expression(context, &args[1])?;
@@ -152,7 +151,7 @@ fn execute_macro(context: &mut FunctionContext<'_>, mac: &Macro) -> anyhow::Resu
                 .get_ident()
                 .map_or_else(|| "?".to_string(), |i| i.to_string())
         ))
-        .with_span(mac.path.span())
+        .with_span(&mac.path)
         .into());
     }
     Ok(())
@@ -182,7 +181,7 @@ fn execute_method_call(
     let key = (receiver.type_(), expr_call.method.to_string());
     let Some(method) = context.interpreter.methods.get(&key).cloned() else {
         return Err(ErrorKind::UnresolvedName(expr_call.method.to_string())
-            .with_span(expr_call.method.span())
+            .with_span(&expr_call.method)
             .into());
     };
     if method.arguments.len() != expr_call.args.iter().count() {
@@ -190,7 +189,7 @@ fn execute_method_call(
             expected: method.arguments.len(),
             provided: expr_call.args.iter().count(),
         }
-        .with_span(expr_call.args.span())
+        .with_span(&expr_call.args)
         .into());
     }
     let mut args = vec![receiver];
@@ -201,7 +200,7 @@ fn execute_method_call(
                 expected: expected_arg.clone(),
                 provided: value.type_(),
             }
-            .with_span(provided_arg.span())
+            .with_span(provided_arg)
             .into());
         }
         args.push(value);
@@ -209,7 +208,7 @@ fn execute_method_call(
     match method.kind {
         crate::method::MethodKind::Normal(_item_fn) => {
             Err(ErrorKind::Unsupported("method call".into())
-                .with_span(expr_call.span())
+                .with_span(expr_call)
                 .into())
         }
         crate::method::MethodKind::Builtin(f) => Ok(f(&args)),
@@ -219,44 +218,44 @@ fn execute_method_call(
 fn handle_literal_expression(expr: &ExprLit) -> anyhow::Result<Box<dyn Value>> {
     match &expr.lit {
         syn::Lit::Str(lit_str) => Err(ErrorKind::Unsupported("string literal".into())
-            .with_span(lit_str.span())
+            .with_span(lit_str)
             .into()),
         syn::Lit::ByteStr(lit_byte_str) => {
             Err(ErrorKind::Unsupported("byte-string literal".into())
-                .with_span(lit_byte_str.span())
+                .with_span(lit_byte_str)
                 .into())
         }
         syn::Lit::CStr(lit_cstr) => Err(ErrorKind::Unsupported("C string literal".into())
-            .with_span(lit_cstr.span())
+            .with_span(lit_cstr)
             .into()),
         syn::Lit::Byte(lit_byte) => Err(ErrorKind::Unsupported("byte literal".into())
-            .with_span(lit_byte.span())
+            .with_span(lit_byte)
             .into()),
         syn::Lit::Char(lit_char) => Err(ErrorKind::Unsupported("char literal".into())
-            .with_span(lit_char.span())
+            .with_span(lit_char)
             .into()),
         syn::Lit::Int(lit_int) => match lit_int.suffix() {
             "u32" => {
                 let v: u32 = lit_int
                     .base10_parse()
-                    .map_err(|e| ErrorKind::Other(e.to_string()).with_span(lit_int.span()))?;
+                    .map_err(|e| ErrorKind::Other(e.to_string()).with_span(lit_int))?;
                 Ok(Box::new(U32Value(v)))
             }
             unknown => Err(
                 ErrorKind::Unsupported(format!("literal suffix `{unknown}`"))
-                    .with_span(lit_int.span())
+                    .with_span(lit_int)
                     .into(),
             ),
         },
         syn::Lit::Float(lit_float) => Err(ErrorKind::Unsupported("float literal".into())
-            .with_span(lit_float.span())
+            .with_span(lit_float)
             .into()),
         syn::Lit::Bool(lit_bool) => Ok(Box::new(BoolValue(lit_bool.value))),
         syn::Lit::Verbatim(literal) => Err(ErrorKind::Unsupported("verbatim literal".into())
-            .with_span(literal.span())
+            .with_span(literal)
             .into()),
         other => Err(ErrorKind::Unsupported("literal kind".into())
-            .with_span(other.span())
+            .with_span(other)
             .into()),
     }
 }
@@ -267,16 +266,16 @@ fn execute_expression(
 ) -> anyhow::Result<Box<dyn Value>> {
     match expr {
         Expr::Array(expr_array) => Err(ErrorKind::Unsupported("array expression".into())
-            .with_span(expr_array.span())
+            .with_span(expr_array)
             .into()),
         Expr::Assign(expr_assign) => Err(ErrorKind::Unsupported("assignment".into())
-            .with_span(expr_assign.span())
+            .with_span(expr_assign)
             .into()),
         Expr::Async(expr_async) => Err(ErrorKind::Unsupported("async block".into())
-            .with_span(expr_async.span())
+            .with_span(expr_async)
             .into()),
         Expr::Await(expr_await) => Err(ErrorKind::Unsupported("await expression".into())
-            .with_span(expr_await.span())
+            .with_span(expr_await)
             .into()),
         Expr::Binary(expr) => {
             let left = execute_expression(context, &expr.left)?;
@@ -288,7 +287,7 @@ fn execute_expression(
                 BinOp::BitXor(_) => "bitxor",
                 _ => {
                     return Err(ErrorKind::Unsupported("binary operation".into())
-                        .with_span(expr.op.span())
+                        .with_span(&expr.op)
                         .into());
                 }
             };
@@ -307,61 +306,61 @@ fn execute_expression(
                     op,
                     right.type_()
                 );
-                return Err(ErrorKind::Unsupported(msg).with_span(expr.span()).into());
+                return Err(ErrorKind::Unsupported(msg).with_span(expr).into());
             };
             let args = vec![left, right];
             match method.kind {
                 crate::method::MethodKind::Normal(_item_fn) => {
                     Err(ErrorKind::Unsupported("non-builtin operator".into())
-                        .with_span(expr.span())
+                        .with_span(expr)
                         .into())
                 }
                 crate::method::MethodKind::Builtin(f) => Ok(f(&args)),
             }
         }
         Expr::Block(expr_block) => Err(ErrorKind::Unsupported("block expression".into())
-            .with_span(expr_block.span())
+            .with_span(expr_block)
             .into()),
         Expr::Break(expr_break) => Err(ErrorKind::Unsupported("break expression".into())
-            .with_span(expr_break.span())
+            .with_span(expr_break)
             .into()),
         Expr::MethodCall(expr_call) => execute_method_call(context, expr_call),
         Expr::Cast(expr_cast) => Err(ErrorKind::Unsupported("cast expression".into())
-            .with_span(expr_cast.span())
+            .with_span(expr_cast)
             .into()),
         Expr::Closure(expr_closure) => Err(ErrorKind::Unsupported("closure expression".into())
-            .with_span(expr_closure.span())
+            .with_span(expr_closure)
             .into()),
         Expr::Const(expr_const) => Err(ErrorKind::Unsupported("const block".into())
-            .with_span(expr_const.span())
+            .with_span(expr_const)
             .into()),
         Expr::Continue(expr_continue) => Err(ErrorKind::Unsupported("continue expression".into())
-            .with_span(expr_continue.span())
+            .with_span(expr_continue)
             .into()),
         Expr::Field(expr_field) => Err(ErrorKind::Unsupported("field access".into())
-            .with_span(expr_field.span())
+            .with_span(expr_field)
             .into()),
         Expr::ForLoop(expr_for_loop) => Err(ErrorKind::Unsupported("for loop".into())
-            .with_span(expr_for_loop.span())
+            .with_span(expr_for_loop)
             .into()),
         Expr::Group(expr_group) => Err(ErrorKind::Unsupported("group expression".into())
-            .with_span(expr_group.span())
+            .with_span(expr_group)
             .into()),
         Expr::If(expr_if) => Err(ErrorKind::Unsupported("if expression".into())
-            .with_span(expr_if.span())
+            .with_span(expr_if)
             .into()),
         Expr::Index(expr_index) => Err(ErrorKind::Unsupported("index expression".into())
-            .with_span(expr_index.span())
+            .with_span(expr_index)
             .into()),
         Expr::Infer(expr_infer) => Err(ErrorKind::Unsupported("`_` placeholder".into())
-            .with_span(expr_infer.span())
+            .with_span(expr_infer)
             .into()),
         Expr::Let(expr_let) => Err(ErrorKind::Unsupported("`let` expression".into())
-            .with_span(expr_let.span())
+            .with_span(expr_let)
             .into()),
         Expr::Lit(expr_lit) => handle_literal_expression(expr_lit),
         Expr::Loop(expr_loop) => Err(ErrorKind::Unsupported("loop expression".into())
-            .with_span(expr_loop.span())
+            .with_span(expr_loop)
             .into()),
         Expr::Macro(expr_macro) => {
             execute_macro(context, &expr_macro.mac)?;
@@ -391,7 +390,7 @@ fn execute_expression(
                     }
                     _ => {
                         return Err(ErrorKind::Unsupported("match pattern".into())
-                            .with_span(arm.pat.span())
+                            .with_span(&arm.pat)
                             .into());
                     }
                 };
@@ -402,17 +401,17 @@ fn execute_expression(
             Ok(Box::new(UnitValue))
         }
         Expr::Paren(expr_paren) => Err(ErrorKind::Unsupported("parenthesized expression".into())
-            .with_span(expr_paren.span())
+            .with_span(expr_paren)
             .into()),
         Expr::Path(expr_path) => {
             if expr_path.qself.is_some() {
                 return Err(ErrorKind::Unsupported("qualified paths".into())
-                    .with_span(expr_path.span())
+                    .with_span(expr_path)
                     .into());
             }
             if expr_path.path.leading_colon.is_some() {
                 return Err(ErrorKind::Unsupported("absolute paths".into())
-                    .with_span(expr_path.path.span())
+                    .with_span(&expr_path.path)
                     .into());
             }
             let segments = &expr_path.path.segments;
@@ -432,19 +431,19 @@ fn execute_expression(
                     return Err(ErrorKind::UnresolvedName(format!(
                         "`{type_name}::{variant_name}`"
                     ))
-                    .with_span(segments[1].ident.span())
+                    .with_span(&segments[1].ident)
                     .into());
                 }
             }
             if segments.len() != 1 {
                 return Err(ErrorKind::Unsupported("multi-segment paths".into())
-                    .with_span(expr_path.path.span())
+                    .with_span(&expr_path.path)
                     .into());
             }
             let segment = &segments[0];
             if !matches!(segment.arguments, syn::PathArguments::None) {
                 return Err(ErrorKind::Unsupported("path arguments".into())
-                    .with_span(segment.arguments.span())
+                    .with_span(&segment.arguments)
                     .into());
             }
             let ident = &segment.ident;
@@ -456,58 +455,56 @@ fn execute_expression(
                 .flat_map(|scope| scope.bindings.iter().rev())
                 .chain(context.arguments.iter().rev())
                 .find(|b| &b.ident == ident)
-                .ok_or_else(|| {
-                    ErrorKind::UnresolvedName(ident.to_string()).with_span(ident.span())
-                })?;
+                .ok_or_else(|| ErrorKind::UnresolvedName(ident.to_string()).with_span(ident))?;
 
             Ok(binding.value.clone_box())
         }
         Expr::Range(expr_range) => Err(ErrorKind::Unsupported("range expression".into())
-            .with_span(expr_range.span())
+            .with_span(expr_range)
             .into()),
         Expr::RawAddr(expr_raw_addr) => Err(ErrorKind::Unsupported("raw address-of".into())
-            .with_span(expr_raw_addr.span())
+            .with_span(expr_raw_addr)
             .into()),
         Expr::Reference(expr_reference) => {
             Err(ErrorKind::Unsupported("reference expression".into())
-                .with_span(expr_reference.span())
+                .with_span(expr_reference)
                 .into())
         }
         Expr::Repeat(expr_repeat) => Err(ErrorKind::Unsupported("repeat expression".into())
-            .with_span(expr_repeat.span())
+            .with_span(expr_repeat)
             .into()),
         Expr::Return(expr_return) => Err(ErrorKind::Unsupported("return expression".into())
-            .with_span(expr_return.span())
+            .with_span(expr_return)
             .into()),
         Expr::Struct(expr_struct) => Err(ErrorKind::Unsupported("struct expression".into())
-            .with_span(expr_struct.span())
+            .with_span(expr_struct)
             .into()),
         Expr::Try(expr_try) => Err(ErrorKind::Unsupported("try `?` expression".into())
-            .with_span(expr_try.span())
+            .with_span(expr_try)
             .into()),
         Expr::TryBlock(expr_try_block) => Err(ErrorKind::Unsupported("try block".into())
-            .with_span(expr_try_block.span())
+            .with_span(expr_try_block)
             .into()),
         Expr::Tuple(expr_tuple) => Err(ErrorKind::Unsupported("tuple expression".into())
-            .with_span(expr_tuple.span())
+            .with_span(expr_tuple)
             .into()),
         Expr::Unary(expr_unary) => Err(ErrorKind::Unsupported("unary expression".into())
-            .with_span(expr_unary.span())
+            .with_span(expr_unary)
             .into()),
         Expr::Unsafe(expr_unsafe) => Err(ErrorKind::Unsupported("unsafe block".into())
-            .with_span(expr_unsafe.span())
+            .with_span(expr_unsafe)
             .into()),
         Expr::Verbatim(token_stream) => Err(ErrorKind::Unsupported("verbatim expression".into())
-            .with_span(token_stream.span())
+            .with_span(token_stream)
             .into()),
         Expr::While(expr_while) => Err(ErrorKind::Unsupported("while loop".into())
-            .with_span(expr_while.span())
+            .with_span(expr_while)
             .into()),
         Expr::Yield(expr_yield) => Err(ErrorKind::Unsupported("yield expression".into())
-            .with_span(expr_yield.span())
+            .with_span(expr_yield)
             .into()),
         other => Err(ErrorKind::Unsupported("unknown expression kind".into())
-            .with_span(other.span())
+            .with_span(other)
             .into()),
     }
 }
@@ -527,7 +524,7 @@ pub fn register_items(
                         //v.to_tokens(tokens);
                         if !matches!(v.fields, syn::Fields::Unit) {
                             return Err(ErrorKind::Unsupported("enum variants with fields".into())
-                                .with_span(v.span())
+                                .with_span(v)
                                 .into());
                         }
                         Ok(v.ident.to_string())
@@ -539,9 +536,7 @@ pub fn register_items(
             }
             syn::Item::Fn(_) => {}
             _ => {
-                return Err(ErrorKind::Unsupported("item".into())
-                    .with_span(item.span())
-                    .into());
+                return Err(ErrorKind::Unsupported("item".into()).with_span(item).into());
             }
         }
     }
@@ -557,7 +552,7 @@ pub fn register_methods(
             syn::Item::Impl(item_impl) => {
                 // TODO: parse methods and store them in context
                 return Err(ErrorKind::Unsupported("impl".into())
-                    .with_span(item_impl.span())
+                    .with_span(item_impl)
                     .into());
             }
             _ => {}
