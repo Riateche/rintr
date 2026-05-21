@@ -132,6 +132,7 @@ dependencies = [
  "fs-err",
  "itertools",
  "proc-macro2",
+ "quote",
  "scopeguard",
  "syn",
  "thiserror",

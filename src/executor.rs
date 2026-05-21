@@ -8,6 +8,7 @@ use {
         value::{BoolValue, EnumValue, U32Value, UnitValue, Value},
     },
     anyhow::ensure,
+    quote::ToTokens,
     std::io::{Write, stdout},
     syn::{BinOp, Block, Expr, ExprLit, ExprMethodCall, ItemFn, Macro, spanned::Spanned},
 };
@@ -293,22 +294,45 @@ fn execute_expression(
         Expr::Binary(expr) => {
             let left = execute_expression(context, &expr.left)?;
             let right = execute_expression(context, &expr.right)?;
-            let result = match expr.op {
-                BinOp::Add(_) => left.add(right.as_ref()),
-                BinOp::BitOr(_) => left.bit_or(right.as_ref()),
-                BinOp::BitAnd(_) => left.bit_and(right.as_ref()),
-                BinOp::BitXor(_) => left.bit_xor(right.as_ref()),
+            let op_name = match expr.op {
+                BinOp::Add(_) => "add",
+                BinOp::BitOr(_) => "bitor",
+                BinOp::BitAnd(_) => "bitand",
+                BinOp::BitXor(_) => "bitxor",
                 _ => {
                     return Err(ErrorKind::Unsupported("binary operation".into())
                         .with_span(source.clone(), expr.op.span())
                         .into());
                 }
             };
-            result.map_err(|e| {
-                ErrorKind::Other(e.to_string())
+            let key = (left.type_(), op_name.to_string());
+            let method = context
+                .interpreter
+                .methods
+                .get(&key)
+                .cloned()
+                .filter(|m| m.arguments.len() == 1 && m.arguments[0] == right.type_());
+            let Some(method) = method else {
+                let op = expr.op.to_token_stream().to_string();
+                let msg = format!(
+                    "no implementation for `{}` {} `{}`",
+                    left.type_(),
+                    op,
+                    right.type_()
+                );
+                return Err(ErrorKind::Unsupported(msg)
                     .with_span(source, expr.span())
-                    .into()
-            })
+                    .into());
+            };
+            let args = vec![left, right];
+            match method.kind {
+                crate::method::MethodKind::Normal(_item_fn) => {
+                    Err(ErrorKind::Unsupported("non-builtin operator".into())
+                        .with_span(source, expr.span())
+                        .into())
+                }
+                crate::method::MethodKind::Builtin(f) => Ok(f(&args)),
+            }
         }
         Expr::Block(expr_block) => Err(ErrorKind::Unsupported("block expression".into())
             .with_span(source, expr_block.span())
