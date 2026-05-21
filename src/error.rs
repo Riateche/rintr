@@ -44,9 +44,8 @@ impl Display for Error {
             "<unnamed>".to_string()
         };
         ariadne::Report::build(ReportKind::Error, (file_name.clone(), self.range.clone()))
-            .with_message(&self.kind)
             .with_label(
-                Label::new((file_name.clone(), self.range.clone())).with_message("error location"),
+                Label::new((file_name.clone(), self.range.clone())).with_message(&self.kind),
             )
             .finish()
             .write_for_stdout(

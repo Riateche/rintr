@@ -48,7 +48,11 @@ fn execute_block_in_scope(context: &mut FunctionContext<'_>, block: &Block) -> a
                             value,
                         });
                 }
-                _ => todo!(),
+                pat => {
+                    return Err(ErrorKind::Unsupported("non-ident binding pattern".into())
+                        .with_span(source.clone(), pat.span())
+                        .into());
+                }
             },
             syn::Stmt::Item(item) => match item {
                 syn::Item::Enum(item_enum) => {
@@ -181,10 +185,18 @@ fn execute_expression(
 ) -> anyhow::Result<Box<dyn Value>> {
     let source = context.source().clone();
     match expr {
-        Expr::Array(_expr_array) => todo!(),
-        Expr::Assign(_expr_assign) => todo!(),
-        Expr::Async(_expr_async) => todo!(),
-        Expr::Await(_expr_await) => todo!(),
+        Expr::Array(expr_array) => Err(ErrorKind::Unsupported("array expression".into())
+            .with_span(source, expr_array.span())
+            .into()),
+        Expr::Assign(expr_assign) => Err(ErrorKind::Unsupported("assignment".into())
+            .with_span(source, expr_assign.span())
+            .into()),
+        Expr::Async(expr_async) => Err(ErrorKind::Unsupported("async block".into())
+            .with_span(source, expr_async.span())
+            .into()),
+        Expr::Await(expr_await) => Err(ErrorKind::Unsupported("await expression".into())
+            .with_span(source, expr_await.span())
+            .into()),
         Expr::Binary(expr) => {
             let left = execute_expression(context, &expr.left)?;
             let right = execute_expression(context, &expr.right)?;
@@ -205,8 +217,12 @@ fn execute_expression(
                     .into()
             })
         }
-        Expr::Block(_expr_block) => todo!(),
-        Expr::Break(_expr_break) => todo!(),
+        Expr::Block(expr_block) => Err(ErrorKind::Unsupported("block expression".into())
+            .with_span(source, expr_block.span())
+            .into()),
+        Expr::Break(expr_break) => Err(ErrorKind::Unsupported("break expression".into())
+            .with_span(source, expr_break.span())
+            .into()),
         Expr::Call(expr_call) => {
             let func_name = match expr_call.func.as_ref() {
                 Expr::Path(path)
@@ -220,23 +236,57 @@ fn execute_expression(
             };
             bail!("unknown function: {}", func_name.as_str());
         }
-        Expr::Cast(_expr_cast) => todo!(),
-        Expr::Closure(_expr_closure) => todo!(),
-        Expr::Const(_expr_const) => todo!(),
-        Expr::Continue(_expr_continue) => todo!(),
-        Expr::Field(_expr_field) => todo!(),
-        Expr::ForLoop(_expr_for_loop) => todo!(),
-        Expr::Group(_expr_group) => todo!(),
-        Expr::If(_expr_if) => todo!(),
-        Expr::Index(_expr_index) => todo!(),
-        Expr::Infer(_expr_infer) => todo!(),
-        Expr::Let(_expr_let) => todo!(),
+        Expr::Cast(expr_cast) => Err(ErrorKind::Unsupported("cast expression".into())
+            .with_span(source, expr_cast.span())
+            .into()),
+        Expr::Closure(expr_closure) => Err(ErrorKind::Unsupported("closure expression".into())
+            .with_span(source, expr_closure.span())
+            .into()),
+        Expr::Const(expr_const) => Err(ErrorKind::Unsupported("const block".into())
+            .with_span(source, expr_const.span())
+            .into()),
+        Expr::Continue(expr_continue) => Err(ErrorKind::Unsupported("continue expression".into())
+            .with_span(source, expr_continue.span())
+            .into()),
+        Expr::Field(expr_field) => Err(ErrorKind::Unsupported("field access".into())
+            .with_span(source, expr_field.span())
+            .into()),
+        Expr::ForLoop(expr_for_loop) => Err(ErrorKind::Unsupported("for loop".into())
+            .with_span(source, expr_for_loop.span())
+            .into()),
+        Expr::Group(expr_group) => Err(ErrorKind::Unsupported("group expression".into())
+            .with_span(source, expr_group.span())
+            .into()),
+        Expr::If(expr_if) => Err(ErrorKind::Unsupported("if expression".into())
+            .with_span(source, expr_if.span())
+            .into()),
+        Expr::Index(expr_index) => Err(ErrorKind::Unsupported("index expression".into())
+            .with_span(source, expr_index.span())
+            .into()),
+        Expr::Infer(expr_infer) => Err(ErrorKind::Unsupported("`_` placeholder".into())
+            .with_span(source, expr_infer.span())
+            .into()),
+        Expr::Let(expr_let) => Err(ErrorKind::Unsupported("`let` expression".into())
+            .with_span(source, expr_let.span())
+            .into()),
         Expr::Lit(expr_lit) => match &expr_lit.lit {
-            syn::Lit::Str(_lit_str) => todo!(),
-            syn::Lit::ByteStr(_lit_byte_str) => todo!(),
-            syn::Lit::CStr(_lit_cstr) => todo!(),
-            syn::Lit::Byte(_lit_byte) => todo!(),
-            syn::Lit::Char(_lit_char) => todo!(),
+            syn::Lit::Str(lit_str) => Err(ErrorKind::Unsupported("string literal".into())
+                .with_span(source, lit_str.span())
+                .into()),
+            syn::Lit::ByteStr(lit_byte_str) => {
+                Err(ErrorKind::Unsupported("byte-string literal".into())
+                    .with_span(source, lit_byte_str.span())
+                    .into())
+            }
+            syn::Lit::CStr(lit_cstr) => Err(ErrorKind::Unsupported("C string literal".into())
+                .with_span(source, lit_cstr.span())
+                .into()),
+            syn::Lit::Byte(lit_byte) => Err(ErrorKind::Unsupported("byte literal".into())
+                .with_span(source, lit_byte.span())
+                .into()),
+            syn::Lit::Char(lit_char) => Err(ErrorKind::Unsupported("char literal".into())
+                .with_span(source, lit_char.span())
+                .into()),
             syn::Lit::Int(lit_int) => match lit_int.suffix() {
                 "u32" => {
                     let v: u32 = lit_int.base10_parse().map_err(|e| {
@@ -250,21 +300,30 @@ fn execute_expression(
                         .into(),
                 ),
             },
-            syn::Lit::Float(_lit_float) => todo!(),
+            syn::Lit::Float(lit_float) => Err(ErrorKind::Unsupported("float literal".into())
+                .with_span(source, lit_float.span())
+                .into()),
             syn::Lit::Bool(lit_bool) => Ok(Box::new(BoolValue(lit_bool.value))),
-            syn::Lit::Verbatim(_literal) => todo!(),
-            _ => todo!(),
+            syn::Lit::Verbatim(literal) => Err(ErrorKind::Unsupported("verbatim literal".into())
+                .with_span(source, literal.span())
+                .into()),
+            other => Err(ErrorKind::Unsupported("literal kind".into())
+                .with_span(source, other.span())
+                .into()),
         },
-        Expr::Loop(_expr_loop) => todo!(),
+        Expr::Loop(expr_loop) => Err(ErrorKind::Unsupported("loop expression".into())
+            .with_span(source, expr_loop.span())
+            .into()),
         Expr::Macro(expr_macro) => {
             execute_macro(context, &expr_macro.mac, &source)?;
             Ok(Box::new(UnitValue))
         }
-        Expr::Match(_expr_match) => todo!(),
-        Expr::MethodCall(call) => Err(ErrorKind::Unsupported("method call".into())
-            .with_span(source, call.span())
+        Expr::Match(expr_match) => Err(ErrorKind::Unsupported("match expression".into())
+            .with_span(source, expr_match.span())
             .into()),
-        Expr::Paren(_expr_paren) => todo!(),
+        Expr::Paren(expr_paren) => Err(ErrorKind::Unsupported("parenthesized expression".into())
+            .with_span(source, expr_paren.span())
+            .into()),
         Expr::Path(expr_path) => {
             if expr_path.qself.is_some() {
                 return Err(ErrorKind::Unsupported("qualified paths".into())
@@ -323,21 +382,53 @@ fn execute_expression(
 
             Ok(binding.value.clone_box())
         }
-        Expr::Range(_expr_range) => todo!(),
-        Expr::RawAddr(_expr_raw_addr) => todo!(),
-        Expr::Reference(_expr_reference) => todo!(),
-        Expr::Repeat(_expr_repeat) => todo!(),
-        Expr::Return(_expr_return) => todo!(),
-        Expr::Struct(_expr_struct) => todo!(),
-        Expr::Try(_expr_try) => todo!(),
-        Expr::TryBlock(_expr_try_block) => todo!(),
-        Expr::Tuple(_expr_tuple) => todo!(),
-        Expr::Unary(_expr_unary) => todo!(),
-        Expr::Unsafe(_expr_unsafe) => todo!(),
-        Expr::Verbatim(_token_stream) => todo!(),
-        Expr::While(_expr_while) => todo!(),
-        Expr::Yield(_expr_yield) => todo!(),
-        _ => todo!(),
+        Expr::Range(expr_range) => Err(ErrorKind::Unsupported("range expression".into())
+            .with_span(source, expr_range.span())
+            .into()),
+        Expr::RawAddr(expr_raw_addr) => Err(ErrorKind::Unsupported("raw address-of".into())
+            .with_span(source, expr_raw_addr.span())
+            .into()),
+        Expr::Reference(expr_reference) => {
+            Err(ErrorKind::Unsupported("reference expression".into())
+                .with_span(source, expr_reference.span())
+                .into())
+        }
+        Expr::Repeat(expr_repeat) => Err(ErrorKind::Unsupported("repeat expression".into())
+            .with_span(source, expr_repeat.span())
+            .into()),
+        Expr::Return(expr_return) => Err(ErrorKind::Unsupported("return expression".into())
+            .with_span(source, expr_return.span())
+            .into()),
+        Expr::Struct(expr_struct) => Err(ErrorKind::Unsupported("struct expression".into())
+            .with_span(source, expr_struct.span())
+            .into()),
+        Expr::Try(expr_try) => Err(ErrorKind::Unsupported("try `?` expression".into())
+            .with_span(source, expr_try.span())
+            .into()),
+        Expr::TryBlock(expr_try_block) => Err(ErrorKind::Unsupported("try block".into())
+            .with_span(source, expr_try_block.span())
+            .into()),
+        Expr::Tuple(expr_tuple) => Err(ErrorKind::Unsupported("tuple expression".into())
+            .with_span(source, expr_tuple.span())
+            .into()),
+        Expr::Unary(expr_unary) => Err(ErrorKind::Unsupported("unary expression".into())
+            .with_span(source, expr_unary.span())
+            .into()),
+        Expr::Unsafe(expr_unsafe) => Err(ErrorKind::Unsupported("unsafe block".into())
+            .with_span(source, expr_unsafe.span())
+            .into()),
+        Expr::Verbatim(token_stream) => Err(ErrorKind::Unsupported("verbatim expression".into())
+            .with_span(source, token_stream.span())
+            .into()),
+        Expr::While(expr_while) => Err(ErrorKind::Unsupported("while loop".into())
+            .with_span(source, expr_while.span())
+            .into()),
+        Expr::Yield(expr_yield) => Err(ErrorKind::Unsupported("yield expression".into())
+            .with_span(source, expr_yield.span())
+            .into()),
+        other => Err(ErrorKind::Unsupported("unknown expression kind".into())
+            .with_span(source, other.span())
+            .into()),
     }
 }
 
