@@ -27,7 +27,6 @@ pub fn execute_function(
 }
 
 fn execute_block_in_scope(context: &mut FunctionContext<'_>, block: &Block) -> anyhow::Result<()> {
-    // TODO: avoid expensive copy
     let source = context.source()?.clone();
     for stmt in &block.stmts {
         match stmt {
@@ -156,7 +155,6 @@ fn execute_expression(
     context: &mut FunctionContext<'_>,
     expr: &Expr,
 ) -> anyhow::Result<Box<dyn Value>> {
-    // TODO: avoid expensive copy
     let source = context.source()?.clone();
     match expr {
         Expr::Array(_expr_array) => todo!(),
@@ -300,8 +298,7 @@ fn execute_expression(
 mod tests {
     use super::*;
     use crate::Interpreter;
-    use anyhow::Context;
-    use anyhow::ensure;
+    use anyhow::{Context, ensure};
     use proc_macro2::TokenStream;
     use std::str::FromStr;
 
