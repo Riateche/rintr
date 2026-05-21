@@ -1,7 +1,7 @@
 use {
     crate::{
         context::{Binding, FunctionContext, InterpreterContext, ScopeContext},
-        value::{U32Value, Value},
+        value::{BoolValue, U32Value, Value},
     },
     anyhow::{Context, bail, ensure},
     std::io::{Write, stdout},
@@ -105,13 +105,15 @@ fn execute_expression(
         Expr::Async(_expr_async) => todo!(),
         Expr::Await(_expr_await) => todo!(),
         Expr::Binary(expr) => {
-            ensure!(
-                matches!(expr.op, BinOp::Add(_)),
-                "only + is supported for now"
-            );
             let left = execute_expression(context, &expr.left)?;
             let right = execute_expression(context, &expr.right)?;
-            left.add(right.as_ref())
+            match expr.op {
+                BinOp::Add(_) => left.add(right.as_ref()),
+                BinOp::BitOr(_) => left.bit_or(right.as_ref()),
+                BinOp::BitAnd(_) => left.bit_and(right.as_ref()),
+                BinOp::BitXor(_) => left.bit_xor(right.as_ref()),
+                _ => bail!("unsupported binary operation"),
+            }
         }
         Expr::Block(_expr_block) => todo!(),
         Expr::Break(_expr_break) => todo!(),
@@ -138,7 +140,7 @@ fn execute_expression(
                 unknown => bail!("unsupported literal suffix: {unknown:?}"),
             },
             syn::Lit::Float(_lit_float) => todo!(),
-            syn::Lit::Bool(_lit_bool) => todo!(),
+            syn::Lit::Bool(lit_bool) => Ok(Box::new(BoolValue(lit_bool.value))),
             syn::Lit::Verbatim(_literal) => todo!(),
             _ => todo!(),
         },
