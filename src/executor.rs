@@ -377,8 +377,7 @@ fn execute_expression(
                             ] = pat_path.path.segments.iter().collect::<Vec<_>>().as_slice() =>
                     {
                         value.downcast_ref::<EnumValue>().is_some_and(|e| {
-                            e.type_name == type_name.to_string()
-                                && e.variant == variant_name.to_string()
+                            *type_name == e.type_name && *variant_name == e.variant
                         })
                     }
                     _ => {
