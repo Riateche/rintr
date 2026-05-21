@@ -46,13 +46,9 @@ impl Interpreter {
     ) -> anyhow::Result<SourceId> {
         let source_id = self.context.next_source_id;
         self.context.next_source_id.0.cadd_assign(1)?;
-        self.context.sources.insert(
-            source_id,
-            Source {
-                path: file_path,
-                content: content.clone(),
-            },
-        );
+        self.context
+            .sources
+            .insert(source_id, Source::new(file_path, content));
         Ok(source_id)
     }
 

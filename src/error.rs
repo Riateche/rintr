@@ -26,7 +26,6 @@ pub enum ErrorKind {
 }
 
 impl ErrorKind {
-    // TODO: avoid expensive source clone
     pub fn with_span(self, source: Source, span: Span) -> Error {
         Error {
             kind: self,
@@ -39,7 +38,7 @@ impl ErrorKind {
 impl Display for Error {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         let mut msg = Vec::new();
-        let file_name = if let Some(path) = &self.source.path {
+        let file_name = if let Some(path) = self.source.path() {
             path.display().to_string()
         } else {
             "<unnamed>".to_string()
@@ -51,10 +50,7 @@ impl Display for Error {
             )
             .finish()
             .write_for_stdout(
-                (
-                    file_name,
-                    ariadne::Source::from(self.source.content.clone()),
-                ),
+                (file_name, ariadne::Source::from(self.source.content())),
                 &mut msg,
             )
             .unwrap();
