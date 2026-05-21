@@ -35,8 +35,12 @@ impl Interpreter {
 
     pub fn execute_file(&mut self, file_path: impl AsRef<Path>) -> anyhow::Result<()> {
         let source = std::fs::read_to_string(file_path)?;
+        self.execute_str(&source)
+    }
+
+    pub fn execute_str(&mut self, source: &str) -> anyhow::Result<()> {
         let tokens =
-            TokenStream::from_str(&source).map_err(|e| anyhow::anyhow!("lex error: {e}"))?;
+            TokenStream::from_str(source).map_err(|e| anyhow::anyhow!("lex error: {e}"))?;
         let ast: syn::File =
             syn::parse2(tokens).map_err(|e| anyhow::anyhow!("parse error: {e}"))?;
 
