@@ -4,9 +4,10 @@ use rintr::Interpreter;
 fn basic_test_success() -> anyhow::Result<()> {
     let mut interpreter = Interpreter::new();
     // interpreter.set_capture_stdout(true);
-    interpreter.run_tests("./tests/inputs/test_success.rs")?;
+    interpreter.set_run_tests(true);
+    interpreter.execute_file("./tests/inputs/test_success.rs")?;
     let success_on_run = interpreter
-        .run_tests("./tests/inputs/test_success.rs")
+        .execute_file("./tests/inputs/test_success.rs")
         .is_ok();
 
     assert!(success_on_run);
@@ -16,9 +17,10 @@ fn basic_test_success() -> anyhow::Result<()> {
 #[test]
 fn basic_test_failure() -> anyhow::Result<()> {
     let mut interpreter = Interpreter::new();
+    interpreter.set_run_tests(true);
 
     let error_on_run = interpreter
-        .run_tests("./tests/inputs/test_failure.rs")
+        .execute_file("./tests/inputs/test_failure.rs")
         .is_err();
 
     assert!(error_on_run);
@@ -28,9 +30,10 @@ fn basic_test_failure() -> anyhow::Result<()> {
 #[test]
 fn basic_test_multi() -> anyhow::Result<()> {
     let mut interpreter = Interpreter::new();
+    interpreter.set_run_tests(true);
 
     let success_on_run = interpreter
-        .run_tests("./tests/inputs/test_multi.rs")
+        .execute_file("./tests/inputs/test_multi.rs")
         .is_ok();
 
     assert!(success_on_run);

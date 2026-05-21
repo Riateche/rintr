@@ -14,6 +14,7 @@ pub struct InterpreterContext {
     pub type_defs: HashMap<String, EnumDef>,
 
     pub capture_stdout: bool,
+    pub run_tests: bool,
     pub stdout: Vec<u8>,
 }
 
@@ -23,6 +24,7 @@ impl InterpreterContext {
             source_storage: SourceStorage::new(),
             type_defs: HashMap::new(),
             capture_stdout: false,
+            run_tests: false,
             stdout: Vec::new(),
         }
     }

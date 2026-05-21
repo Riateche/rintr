@@ -261,7 +261,9 @@ fn execute_expression(
             Ok(Box::new(UnitValue))
         }
         Expr::Match(_expr_match) => todo!(),
-        Expr::MethodCall(_expr_method_call) => todo!(),
+        Expr::MethodCall(call) => Err(ErrorKind::Unsupported("method call".into())
+            .with_span(source, call.span())
+            .into()),
         Expr::Paren(_expr_paren) => todo!(),
         Expr::Path(expr_path) => {
             if expr_path.qself.is_some() {

@@ -36,6 +36,10 @@ impl Interpreter {
         self.context.capture_stdout = capture;
     }
 
+    pub fn set_run_tests(&mut self, run_tests: bool) {
+        self.context.run_tests = run_tests;
+    }
+
     pub fn stdout(&self) -> &[u8] {
         &self.context.stdout
     }
@@ -62,41 +66,40 @@ impl Interpreter {
         self.execute_str_with_source_id(source_id, content)
     }
 
+    fn parse_str(&self, content: &str) -> anyhow::Result<syn::File> {
+        let tokens =
+            TokenStream::from_str(content).map_err(|e| anyhow::anyhow!("lex error: {e}"))?;
+        let ast: syn::File =
+            syn::parse2(tokens).map_err(|e| anyhow::anyhow!("parse error: {e}"))?;
+
+        Ok(ast)
+    }
+
     fn execute_str_with_source_id(
         &mut self,
         source_id: SourceId,
-        source: &str,
+        content: &str,
     ) -> anyhow::Result<()> {
-        let tokens =
-            TokenStream::from_str(source).map_err(|e| anyhow::anyhow!("lex error: {e}"))?;
-        let ast: syn::File =
-            syn::parse2(tokens).map_err(|e| anyhow::anyhow!("parse error: {e}"))?;
-
+        let ast = self.parse_str(content)?;
         register_items(&mut self.context, source_id, &ast.items)?;
+        if self.context.run_tests {
+            self.run_tests(source_id, &ast)?;
+        } else {
+            let main_fn = ast
+                .items
+                .iter()
+                .find_map(|item| match item {
+                    syn::Item::Fn(f) if f.sig.ident == "main" => Some(f),
+                    _ => None,
+                })
+                .context("no `main` function found")?;
 
-        let main_fn = ast
-            .items
-            .iter()
-            .find_map(|item| match item {
-                syn::Item::Fn(f) if f.sig.ident == "main" => Some(f),
-                _ => None,
-            })
-            .context("no `main` function found")?;
-
-        execute_function(&mut self.context, source_id, main_fn)?;
+            execute_function(&mut self.context, source_id, main_fn)?;
+        }
         Ok(())
     }
 
-    pub fn run_tests(&mut self, file_path: impl AsRef<Path>) -> anyhow::Result<()> {
-        let file_path = file_path.as_ref().to_owned();
-        let content = fs_err::read_to_string(&file_path)?;
-        let source_id = self.add_source(Some(file_path), content.clone())?;
-
-        let tokens =
-            TokenStream::from_str(&content).map_err(|e| anyhow::anyhow!("lex error: {e}"))?;
-        let ast: syn::File =
-            syn::parse2(tokens).map_err(|e| anyhow::anyhow!("parse error: {e}"))?;
-
+    fn run_tests(&mut self, source_id: SourceId, ast: &syn::File) -> anyhow::Result<()> {
         let test_fns: Vec<&syn::ItemFn> = ast
             .items
             .iter()
