@@ -1,16 +1,17 @@
 mod context;
 mod error;
 mod executor;
+mod source;
 mod type_;
 mod value;
 
 use {
     crate::{
-        context::{InterpreterContext, Source, SourceId},
+        context::InterpreterContext,
         executor::execute_function,
+        source::{Source, SourceId},
     },
     anyhow::Context,
-    cadd::ops::Cadd,
     proc_macro2::TokenStream,
     std::{
         io::{Write, stdout},
@@ -44,12 +45,9 @@ impl Interpreter {
         file_path: Option<PathBuf>,
         content: String,
     ) -> anyhow::Result<SourceId> {
-        let source_id = self.context.next_source_id;
-        self.context.next_source_id.0.cadd_assign(1)?;
         self.context
-            .sources
-            .insert(source_id, Source::new(file_path, content));
-        Ok(source_id)
+            .source_storage
+            .add(Source::new(file_path, content))
     }
 
     pub fn execute_file(&mut self, file_path: impl AsRef<Path>) -> anyhow::Result<()> {

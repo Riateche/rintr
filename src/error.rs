@@ -1,5 +1,5 @@
 use {
-    crate::context::Source,
+    crate::source::Source,
     ariadne::{Label, ReportKind},
     proc_macro2::Span,
     std::{

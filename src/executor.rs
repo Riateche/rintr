@@ -1,7 +1,8 @@
 use {
     crate::{
-        context::{Binding, FunctionContext, InterpreterContext, ScopeContext, Source, SourceId},
+        context::{Binding, FunctionContext, InterpreterContext, ScopeContext},
         error::ErrorKind,
+        source::{Source, SourceId},
         value::{BoolValue, U32Value, UnitValue, Value},
     },
     anyhow::{bail, ensure},
@@ -27,7 +28,7 @@ pub fn execute_function(
 }
 
 fn execute_block_in_scope(context: &mut FunctionContext<'_>, block: &Block) -> anyhow::Result<()> {
-    let source = context.source()?.clone();
+    let source = context.source().clone();
     for stmt in &block.stmts {
         match stmt {
             syn::Stmt::Local(local) => match &local.pat {
@@ -155,7 +156,7 @@ fn execute_expression(
     context: &mut FunctionContext<'_>,
     expr: &Expr,
 ) -> anyhow::Result<Box<dyn Value>> {
-    let source = context.source()?.clone();
+    let source = context.source().clone();
     match expr {
         Expr::Array(_expr_array) => todo!(),
         Expr::Assign(_expr_assign) => todo!(),
