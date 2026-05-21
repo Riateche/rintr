@@ -558,7 +558,11 @@ pub fn register_items(
                     .insert(type_name, EnumDef { variants });
             }
             syn::Item::Fn(_) => {}
-            _ => todo!(),
+            _ => {
+                return Err(ErrorKind::Unsupported("item".into())
+                    .with_span(source, item.span())
+                    .into());
+            }
         }
     }
     Ok(())
