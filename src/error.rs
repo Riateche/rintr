@@ -16,12 +16,6 @@ pub struct Error {
     range: Range<usize>,
 }
 
-// impl Error {
-//     pub fn unsupported(span: Span) -> Self {
-//         Self { kind, span }
-//     }
-// }
-
 #[derive(Debug, Error)]
 pub enum ErrorKind {
     #[error("unsupported: {0}")]
