@@ -1,10 +1,10 @@
 use {
     crate::{
-        context::{Binding, FunctionContext, InterpreterContext, ScopeContext, SourceId},
+        context::{Binding, FunctionContext, InterpreterContext, ScopeContext, Source, SourceId},
         error::ErrorKind,
         value::{BoolValue, U32Value, UnitValue, Value},
     },
-    anyhow::{Context, bail, ensure},
+    anyhow::{bail, ensure},
     std::io::{Write, stdout},
     syn::{BinOp, Block, Expr, ItemFn, Macro, spanned::Spanned},
 };
@@ -26,21 +26,17 @@ pub fn execute_function(
     Ok(())
 }
 
-// TODO: context, return value
-fn execute_block(context: &mut FunctionContext<'_>, block: &Block) -> anyhow::Result<()> {
-    context.scopes.push(ScopeContext {
-        bindings: Vec::new(),
-    });
-    // TODO: fix
-    //defer! { context.scopes.pop().expect("missing block scope at exit from block"); }
+fn execute_block_in_scope(context: &mut FunctionContext<'_>, block: &Block) -> anyhow::Result<()> {
+    // TODO: avoid expensive copy
+    let source = context.source()?.clone();
     for stmt in &block.stmts {
         match stmt {
             syn::Stmt::Local(local) => match &local.pat {
                 syn::Pat::Ident(pat_ident) => {
-                    let init = local
-                        .init
-                        .as_ref()
-                        .context("non-initialized binding is not supported yet")?;
+                    let init = local.init.as_ref().ok_or_else(|| {
+                        ErrorKind::Unsupported("non-initialized binding".into())
+                            .with_span(source.clone(), local.span())
+                    })?;
                     let value = execute_expression(context, &init.expr)?;
                     context
                         .scopes
@@ -59,24 +55,27 @@ fn execute_block(context: &mut FunctionContext<'_>, block: &Block) -> anyhow::Re
                 execute_expression(context, expr)?;
             }
             syn::Stmt::Macro(stmt_macro) => {
-                execute_macro(context, &stmt_macro.mac)?;
+                execute_macro(context, &stmt_macro.mac, &source)?;
             }
         }
     }
     Ok(())
 }
 
-fn execute_macro(context: &mut FunctionContext<'_>, mac: &Macro) -> anyhow::Result<()> {
+fn execute_macro(
+    context: &mut FunctionContext<'_>,
+    mac: &Macro,
+    source: &Source,
+) -> anyhow::Result<()> {
     if mac.path.is_ident("println") {
         let args = mac.parse_body_with(
             syn::punctuated::Punctuated::<Expr, syn::Token![,]>::parse_terminated,
         )?;
         if args.len() != 2 {
-            let source = context.source()?.clone();
             return Err(ErrorKind::Unsupported(
                 "only `println!(\"{{}}\", x)` form is supported for now".into(),
             )
-            .with_span(source, mac.span())
+            .with_span(source.clone(), mac.span())
             .into());
         }
         let format_str = match &args[0] {
@@ -84,12 +83,21 @@ fn execute_macro(context: &mut FunctionContext<'_>, mac: &Macro) -> anyhow::Resu
                 lit: syn::Lit::Str(s),
                 ..
             }) => s.value(),
-            _ => bail!("first argument to `println!` must be a string literal"),
+            _ => {
+                return Err(ErrorKind::Unsupported(
+                    "first argument to `println!` must be a string literal".into(),
+                )
+                .with_span(source.clone(), args[0].span())
+                .into());
+            }
         };
-        ensure!(
-            format_str == "{}",
-            "only `\"{{}}\"` format string is supported for now"
-        );
+        if format_str != "{}" {
+            return Err(ErrorKind::Unsupported(
+                "only `\"{}\"` format string is supported for now".into(),
+            )
+            .with_span(source.clone(), args[0].span())
+            .into());
+        }
         let value = execute_expression(context, &args[1])?;
         let mut output = value.display();
         output.push('\n');
@@ -113,15 +121,41 @@ fn execute_macro(context: &mut FunctionContext<'_>, mac: &Macro) -> anyhow::Resu
             right.display()
         );
     } else {
-        bail!("unsupported macro: {}", mac.path.get_ident().map_or_else(|| "?".to_string(), |i| i.to_string()));
+        return Err(ErrorKind::Unsupported(
+            format!(
+                "macro `{}`",
+                mac.path.get_ident().map_or_else(|| "?".to_string(), |i| i.to_string())
+            )
+            .into(),
+        )
+        .with_span(source.clone(), mac.path.span())
+        .into());
     }
     Ok(())
+}
+
+// TODO: context, return value
+fn execute_block(context: &mut FunctionContext<'_>, block: &Block) -> anyhow::Result<()> {
+    context.scopes.push(ScopeContext {
+        bindings: Vec::new(),
+    });
+
+    let result = execute_block_in_scope(context, block);
+
+    context
+        .scopes
+        .pop()
+        .expect("missing block scope at exit from block");
+
+    result
 }
 
 fn execute_expression(
     context: &mut FunctionContext<'_>,
     expr: &Expr,
 ) -> anyhow::Result<Box<dyn Value>> {
+    // TODO: avoid expensive copy
+    let source = context.source()?.clone();
     match expr {
         Expr::Array(_expr_array) => todo!(),
         Expr::Assign(_expr_assign) => todo!(),
@@ -130,13 +164,22 @@ fn execute_expression(
         Expr::Binary(expr) => {
             let left = execute_expression(context, &expr.left)?;
             let right = execute_expression(context, &expr.right)?;
-            match expr.op {
+            let result = match expr.op {
                 BinOp::Add(_) => left.add(right.as_ref()),
                 BinOp::BitOr(_) => left.bit_or(right.as_ref()),
                 BinOp::BitAnd(_) => left.bit_and(right.as_ref()),
                 BinOp::BitXor(_) => left.bit_xor(right.as_ref()),
-                _ => bail!("unsupported binary operation"),
-            }
+                _ => {
+                    return Err(ErrorKind::Unsupported("binary operation".into())
+                        .with_span(source.clone(), expr.op.span())
+                        .into());
+                }
+            };
+            result.map_err(|e| {
+                ErrorKind::Other(e.to_string())
+                    .with_span(source, expr.span())
+                    .into()
+            })
         }
         Expr::Block(_expr_block) => todo!(),
         Expr::Break(_expr_break) => todo!(),
@@ -173,8 +216,17 @@ fn execute_expression(
             syn::Lit::Byte(_lit_byte) => todo!(),
             syn::Lit::Char(_lit_char) => todo!(),
             syn::Lit::Int(lit_int) => match lit_int.suffix() {
-                "u32" | "" => Ok(Box::new(U32Value(lit_int.base10_parse()?))),
-                unknown => bail!("unsupported literal suffix: {unknown:?}"),
+                "u32" => {
+                    let v: u32 = lit_int.base10_parse().map_err(|e| {
+                        ErrorKind::Other(e.to_string()).with_span(source.clone(), lit_int.span())
+                    })?;
+                    Ok(Box::new(U32Value(v)))
+                }
+                unknown => Err(
+                    ErrorKind::Unsupported(format!("literal suffix `{unknown}`"))
+                        .with_span(source, lit_int.span())
+                        .into(),
+                ),
             },
             syn::Lit::Float(_lit_float) => todo!(),
             syn::Lit::Bool(lit_bool) => Ok(Box::new(BoolValue(lit_bool.value))),
@@ -183,30 +235,34 @@ fn execute_expression(
         },
         Expr::Loop(_expr_loop) => todo!(),
         Expr::Macro(expr_macro) => {
-            execute_macro(context, &expr_macro.mac)?;
+            execute_macro(context, &expr_macro.mac, &source)?;
             Ok(Box::new(UnitValue))
         }
         Expr::Match(_expr_match) => todo!(),
         Expr::MethodCall(_expr_method_call) => todo!(),
         Expr::Paren(_expr_paren) => todo!(),
         Expr::Path(expr_path) => {
-            ensure!(
-                expr_path.qself.is_none(),
-                "qualified paths are not supported yet"
-            );
-            ensure!(
-                expr_path.path.leading_colon.is_none(),
-                "absolute paths are not supported yet"
-            );
-            ensure!(
-                expr_path.path.segments.len() == 1,
-                "multi-segment paths are not supported yet"
-            );
+            if expr_path.qself.is_some() {
+                return Err(ErrorKind::Unsupported("qualified paths".into())
+                    .with_span(source, expr_path.span())
+                    .into());
+            }
+            if expr_path.path.leading_colon.is_some() {
+                return Err(ErrorKind::Unsupported("absolute paths".into())
+                    .with_span(source, expr_path.path.span())
+                    .into());
+            }
+            if expr_path.path.segments.len() != 1 {
+                return Err(ErrorKind::Unsupported("multi-segment paths".into())
+                    .with_span(source, expr_path.path.span())
+                    .into());
+            }
             let segment = &expr_path.path.segments[0];
-            ensure!(
-                matches!(segment.arguments, syn::PathArguments::None),
-                "path arguments are not supported yet"
-            );
+            if !matches!(segment.arguments, syn::PathArguments::None) {
+                return Err(ErrorKind::Unsupported("path arguments".into())
+                    .with_span(source, segment.arguments.span())
+                    .into());
+            }
             let ident = &segment.ident;
 
             let binding = context
@@ -216,7 +272,9 @@ fn execute_expression(
                 .flat_map(|scope| scope.bindings.iter().rev())
                 .chain(context.arguments.iter().rev())
                 .find(|b| &b.ident == ident)
-                .with_context(|| format!("cannot find `{ident}` in scope"))?;
+                .ok_or_else(|| {
+                    ErrorKind::UnresolvedName(ident.to_string()).with_span(source, ident.span())
+                })?;
 
             Ok(binding.value.clone_box())
         }
@@ -235,5 +293,56 @@ fn execute_expression(
         Expr::While(_expr_while) => todo!(),
         Expr::Yield(_expr_yield) => todo!(),
         _ => todo!(),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::Interpreter;
+    use anyhow::Context as _;
+    use proc_macro2::TokenStream;
+    use std::str::FromStr;
+
+    #[test]
+    fn check_scope_balance() -> anyhow::Result<()> {
+        let mut interpreter = Interpreter::new();
+
+        let source = r#"
+fn main() {
+    let a = 1_u32;
+    let b = 2_u32;
+    println!("{}", a + b);
+}"#;
+        let source_id = interpreter.add_source(None, source.to_string())?;
+
+        let tokens =
+            TokenStream::from_str(source).map_err(|e| anyhow::anyhow!("lex error: {e}"))?;
+        let ast: syn::File =
+            syn::parse2(tokens).map_err(|e| anyhow::anyhow!("parse error: {e}"))?;
+
+        let main_fn = ast
+            .items
+            .iter()
+            .find_map(|item| match item {
+                syn::Item::Fn(f) if f.sig.ident == "main" => Some(f),
+                _ => None,
+            })
+            .context("no `main` function found")?;
+
+        let mut function_context = FunctionContext {
+            source_id,
+            interpreter: &mut interpreter.context,
+            arguments: Vec::new(),
+            scopes: Vec::new(),
+        };
+        execute_block(&mut function_context, &main_fn.block)?;
+
+        ensure!(
+            function_context.scopes.is_empty(),
+            "scopes are not empty after block execution"
+        );
+
+        Ok(())
     }
 }

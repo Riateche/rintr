@@ -17,8 +17,12 @@ pub struct Error {
 
 #[derive(Debug, Error)]
 pub enum ErrorKind {
-    #[error("unsupported: {0}")]
+    #[error("unresolved name: {0}")]
+    UnresolvedName(String),
+    #[error("unsupported {0}")]
     Unsupported(String),
+    #[error("{0}")]
+    Other(String),
 }
 
 impl ErrorKind {
