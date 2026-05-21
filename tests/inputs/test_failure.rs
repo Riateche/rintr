@@ -1,4 +1,4 @@
 #[test]
 fn test_failure() {
-    assert_eq(true, false)
+    assert_eq!(true, false)
 }
