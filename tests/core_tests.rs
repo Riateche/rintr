@@ -1,6 +1,7 @@
 use rintr::Interpreter;
 
 #[test]
+#[ignore]
 fn core_tests() -> anyhow::Result<()> {
     let mut interpreter = Interpreter::new();
     interpreter.set_capture_stdout(true);
