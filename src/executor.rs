@@ -8,6 +8,7 @@ use {
         value::{BoolValue, EnumValue, U32Value, UnitValue, Value},
     },
     anyhow::ensure,
+    quote::ToTokens,
     std::io::{Write, stdout},
     syn::{BinOp, Block, Expr, ExprLit, ExprMethodCall, ItemFn, Macro, spanned::Spanned},
 };
@@ -312,37 +313,13 @@ fn execute_expression(
                 .cloned()
                 .filter(|m| m.arguments.len() == 1 && m.arguments[0] == right.type_());
             let Some(method) = method else {
-                let msg = match expr.op {
-                    BinOp::Add(_) => {
-                        format!(
-                            "no implementation for `{}` + `{}`",
-                            left.type_(),
-                            right.type_()
-                        )
-                    }
-                    BinOp::BitOr(_) => {
-                        format!(
-                            "no implementation for `{} | {}`",
-                            left.type_(),
-                            right.type_()
-                        )
-                    }
-                    BinOp::BitAnd(_) => {
-                        format!(
-                            "no implementation for `{} & {}`",
-                            left.type_(),
-                            right.type_()
-                        )
-                    }
-                    BinOp::BitXor(_) => {
-                        format!(
-                            "no implementation for `{} ^ {}`",
-                            left.type_(),
-                            right.type_()
-                        )
-                    }
-                    _ => unreachable!(),
-                };
+                let op = expr.op.to_token_stream().to_string();
+                let msg = format!(
+                    "no implementation for `{}` {} `{}`",
+                    left.type_(),
+                    op,
+                    right.type_()
+                );
                 return Err(ErrorKind::Other(msg).with_span(source, expr.span()).into());
             };
             let args = vec![left, right];
