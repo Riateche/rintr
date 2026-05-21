@@ -255,10 +255,10 @@ fn execute_expression(
 
 #[cfg(test)]
 mod tests {
-    use super::*;
-    use crate::Interpreter;
     use proc_macro2::TokenStream;
     use std::str::FromStr;
+    use {super::*, anyhow::Context};
+    use {crate::Interpreter, anyhow::ensure};
 
     #[test]
     fn check_scope_balance() -> anyhow::Result<()> {
