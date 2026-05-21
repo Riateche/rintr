@@ -22,6 +22,17 @@ pub struct InterpreterContext {
     pub stdout: Vec<u8>,
 }
 
+impl InterpreterContext {
+    pub fn new() -> Self {
+        InterpreterContext {
+            next_source_id: SourceId(1),
+            sources: HashMap::new(),
+            capture_stdout: false,
+            stdout: Vec::new(),
+        }
+    }
+}
+
 pub struct FunctionContext<'a> {
     pub source_id: SourceId,
     pub interpreter: &'a mut InterpreterContext,

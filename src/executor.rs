@@ -1,11 +1,12 @@
 use {
     crate::{
-        context::{Binding, FunctionContext, InterpreterContext, ScopeContext, SourceId},
+        context::{Binding, FunctionContext, InterpreterContext, ScopeContext, Source, SourceId},
         error::ErrorKind,
-        value::{BoolValue, U32Value, Value},
+        value::{BoolValue, U32Value, UnitValue, Value},
     },
+    anyhow::{bail, ensure},
     std::io::{Write, stdout},
-    syn::{BinOp, Block, Expr, ItemFn, spanned::Spanned},
+    syn::{BinOp, Block, Expr, ItemFn, Macro, spanned::Spanned},
 };
 
 // TODO: pass function arguments; output return value
@@ -50,60 +51,87 @@ fn execute_block_in_scope(context: &mut FunctionContext<'_>, block: &Block) -> a
                 _ => todo!(),
             },
             syn::Stmt::Item(_item) => todo!(),
-            syn::Stmt::Expr(_expr, _semi) => todo!(),
+            syn::Stmt::Expr(expr, _semi) => {
+                execute_expression(context, expr)?;
+            }
             syn::Stmt::Macro(stmt_macro) => {
-                let mac = &stmt_macro.mac;
-                if !mac.path.is_ident("println") {
-                    return Err(ErrorKind::Unsupported(
-                        "only `println!` macro is supported for now".into(),
-                    )
-                    .with_span(source.clone(), mac.path.span())
-                    .into());
-                }
-                let args = mac.parse_body_with(
-                    syn::punctuated::Punctuated::<Expr, syn::Token![,]>::parse_terminated,
-                )?;
-                if args.len() != 2 {
-                    return Err(ErrorKind::Unsupported(
-                        "only `println!(\"{{}}\", x)` form is supported for now".into(),
-                    )
-                    .with_span(source.clone(), mac.span())
-                    .into());
-                }
-                let format_str = match &args[0] {
-                    Expr::Lit(syn::ExprLit {
-                        lit: syn::Lit::Str(s),
-                        ..
-                    }) => s.value(),
-                    _ => {
-                        return Err(ErrorKind::Unsupported(
-                            "first argument to `println!` must be a string literal".into(),
-                        )
-                        .with_span(source.clone(), args[0].span())
-                        .into());
-                    }
-                };
-                if format_str != "{}" {
-                    return Err(ErrorKind::Unsupported(
-                        "only `\"{}\"` format string is supported for now".into(),
-                    )
-                    .with_span(source.clone(), args[0].span())
-                    .into());
-                }
-                let value = execute_expression(context, &args[1])?;
-                let mut output = value.display();
-                output.push('\n');
-                if context.interpreter.capture_stdout {
-                    context
-                        .interpreter
-                        .stdout
-                        .extend_from_slice(output.as_bytes());
-                } else {
-                    stdout().write_all(output.as_bytes())?;
-                    stdout().flush()?;
-                }
+                execute_macro(context, &stmt_macro.mac, &source)?;
             }
         }
+    }
+    Ok(())
+}
+
+fn execute_macro(
+    context: &mut FunctionContext<'_>,
+    mac: &Macro,
+    source: &Source,
+) -> anyhow::Result<()> {
+    if mac.path.is_ident("println") {
+        let args = mac.parse_body_with(
+            syn::punctuated::Punctuated::<Expr, syn::Token![,]>::parse_terminated,
+        )?;
+        if args.len() != 2 {
+            return Err(ErrorKind::Unsupported(
+                "only `println!(\"{{}}\", x)` form is supported for now".into(),
+            )
+            .with_span(source.clone(), mac.span())
+            .into());
+        }
+        let format_str = match &args[0] {
+            Expr::Lit(syn::ExprLit {
+                lit: syn::Lit::Str(s),
+                ..
+            }) => s.value(),
+            _ => {
+                return Err(ErrorKind::Unsupported(
+                    "first argument to `println!` must be a string literal".into(),
+                )
+                .with_span(source.clone(), args[0].span())
+                .into());
+            }
+        };
+        if format_str != "{}" {
+            return Err(ErrorKind::Unsupported(
+                "only `\"{}\"` format string is supported for now".into(),
+            )
+            .with_span(source.clone(), args[0].span())
+            .into());
+        }
+        let value = execute_expression(context, &args[1])?;
+        let mut output = value.display();
+        output.push('\n');
+        if context.interpreter.capture_stdout {
+            context
+                .interpreter
+                .stdout
+                .extend_from_slice(output.as_bytes());
+        } else {
+            stdout().write_all(output.as_bytes())?;
+            stdout().flush()?;
+        }
+    } else if mac.path.is_ident("assert_eq") {
+        let args = mac.parse_body_with(
+            syn::punctuated::Punctuated::<Expr, syn::Token![,]>::parse_terminated,
+        )?;
+        ensure!(args.len() == 2, "assert_eq! takes 2 arguments");
+        let left = execute_expression(context, &args[0])?;
+        let right = execute_expression(context, &args[1])?;
+        ensure!(
+            left.display() == right.display(),
+            "assertion failed: `(left == right)`\n  left: `{}`\n right: `{}`",
+            left.display(),
+            right.display()
+        );
+    } else {
+        return Err(ErrorKind::Unsupported(format!(
+            "macro `{}`",
+            mac.path
+                .get_ident()
+                .map_or_else(|| "?".to_string(), |i| i.to_string())
+        ))
+        .with_span(source.clone(), mac.path.span())
+        .into());
     }
     Ok(())
 }
@@ -157,7 +185,19 @@ fn execute_expression(
         }
         Expr::Block(_expr_block) => todo!(),
         Expr::Break(_expr_break) => todo!(),
-        Expr::Call(_expr_call) => todo!(),
+        Expr::Call(expr_call) => {
+            let func_name = match expr_call.func.as_ref() {
+                Expr::Path(path)
+                    if path.qself.is_none()
+                        && path.path.leading_colon.is_none()
+                        && path.path.segments.len() == 1 =>
+                {
+                    path.path.segments[0].ident.to_string()
+                }
+                _ => bail!("only simple function calls are supported"),
+            };
+            bail!("unknown function: {}", func_name.as_str());
+        }
         Expr::Cast(_expr_cast) => todo!(),
         Expr::Closure(_expr_closure) => todo!(),
         Expr::Const(_expr_const) => todo!(),
@@ -194,7 +234,10 @@ fn execute_expression(
             _ => todo!(),
         },
         Expr::Loop(_expr_loop) => todo!(),
-        Expr::Macro(_expr_macro) => todo!(),
+        Expr::Macro(expr_macro) => {
+            execute_macro(context, &expr_macro.mac, &source)?;
+            Ok(Box::new(UnitValue))
+        }
         Expr::Match(_expr_match) => todo!(),
         Expr::MethodCall(_expr_method_call) => todo!(),
         Expr::Paren(_expr_paren) => todo!(),
@@ -255,10 +298,12 @@ fn execute_expression(
 
 #[cfg(test)]
 mod tests {
+    use super::*;
+    use crate::Interpreter;
+    use anyhow::Context;
+    use anyhow::ensure;
     use proc_macro2::TokenStream;
     use std::str::FromStr;
-    use {super::*, anyhow::Context};
-    use {crate::Interpreter, anyhow::ensure};
 
     #[test]
     fn check_scope_balance() -> anyhow::Result<()> {

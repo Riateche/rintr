@@ -52,6 +52,27 @@ impl dyn Value {
 }
 
 #[derive(Debug, Clone)]
+pub struct UnitValue;
+
+impl Value for UnitValue {
+    fn type_(&self) -> Type {
+        Type::Unit
+    }
+
+    fn clone_box(&self) -> Box<dyn Value> {
+        Box::new(self.clone())
+    }
+
+    fn add(&self, _other: &dyn Value) -> anyhow::Result<Box<dyn Value>> {
+        bail!("cannot add unit values")
+    }
+
+    fn display(&self) -> String {
+        "()".to_string()
+    }
+}
+
+#[derive(Debug, Clone)]
 pub struct U32Value(pub u32);
 
 impl Value for U32Value {
