@@ -1,5 +1,5 @@
 use {
-    crate::source::Source,
+    crate::{source::Source, type_::Type},
     ariadne::{Label, ReportKind},
     proc_macro2::Span,
     std::{
@@ -19,6 +19,10 @@ pub struct Error {
 pub enum ErrorKind {
     #[error("unresolved name: {0}")]
     UnresolvedName(String),
+    #[error("invalid number of arguments: expected {expected}, provided {provided}")]
+    InvalidNumberOfArguments { expected: usize, provided: usize },
+    #[error("type mismatch: expected {expected}, provided {provided}")]
+    TypeMismatch { expected: Type, provided: Type },
     #[error("unsupported {0}")]
     Unsupported(String),
     #[error("{0}")]

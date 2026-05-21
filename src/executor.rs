@@ -1,3 +1,5 @@
+#![allow(clippy::single_match)]
+
 use {
     crate::{
         context::{Binding, EnumDef, FunctionContext, InterpreterContext, ScopeContext},
@@ -5,7 +7,7 @@ use {
         source::{Source, SourceId},
         value::{BoolValue, EnumValue, U32Value, UnitValue, Value},
     },
-    anyhow::{bail, ensure},
+    anyhow::ensure,
     std::io::{Write, stdout},
     syn::{BinOp, Block, Expr, ItemFn, Macro, spanned::Spanned},
 };
@@ -223,18 +225,43 @@ fn execute_expression(
         Expr::Break(expr_break) => Err(ErrorKind::Unsupported("break expression".into())
             .with_span(source, expr_break.span())
             .into()),
-        Expr::Call(expr_call) => {
-            let func_name = match expr_call.func.as_ref() {
-                Expr::Path(path)
-                    if path.qself.is_none()
-                        && path.path.leading_colon.is_none()
-                        && path.path.segments.len() == 1 =>
-                {
-                    path.path.segments[0].ident.to_string()
-                }
-                _ => bail!("only simple function calls are supported"),
+        Expr::MethodCall(expr_call) => {
+            let receiver = execute_expression(context, &expr_call.receiver)?;
+            let key = (receiver.type_(), expr_call.method.to_string());
+            let Some(method) = context.interpreter.methods.get(&key).cloned() else {
+                return Err(ErrorKind::UnresolvedName(expr_call.method.to_string())
+                    .with_span(source.clone(), expr_call.method.span())
+                    .into());
             };
-            bail!("unknown function: {}", func_name.as_str());
+            if method.arguments.len() != expr_call.args.iter().count() {
+                return Err(ErrorKind::InvalidNumberOfArguments {
+                    expected: method.arguments.len(),
+                    provided: expr_call.args.iter().count(),
+                }
+                .with_span(source.clone(), expr_call.args.span())
+                .into());
+            }
+            let mut args = vec![receiver];
+            for (provided_arg, expected_arg) in expr_call.args.iter().zip(&method.arguments) {
+                let value = execute_expression(context, provided_arg)?;
+                if &value.type_() != expected_arg {
+                    return Err(ErrorKind::TypeMismatch {
+                        expected: expected_arg.clone(),
+                        provided: value.type_(),
+                    }
+                    .with_span(source.clone(), provided_arg.span())
+                    .into());
+                }
+                args.push(value);
+            }
+            match method.kind {
+                crate::method::MethodKind::Normal(_item_fn) => {
+                    Err(ErrorKind::Unsupported("method call".into())
+                        .with_span(source, expr_call.span())
+                        .into())
+                }
+                crate::method::MethodKind::Builtin(f) => Ok(f(&args)),
+            }
         }
         Expr::Cast(expr_cast) => Err(ErrorKind::Unsupported("cast expression".into())
             .with_span(source, expr_cast.span())
@@ -464,6 +491,31 @@ pub fn register_items(
             }
             syn::Item::Fn(_) => {}
             _ => todo!(),
+        }
+    }
+    Ok(())
+}
+
+pub fn register_methods(
+    interpreter: &mut InterpreterContext,
+    source_id: SourceId,
+    items: &[syn::Item],
+) -> anyhow::Result<()> {
+    let source = interpreter
+        .source_storage
+        .get(source_id)
+        .expect("invalid source id in context")
+        .clone();
+
+    for item in items {
+        match item {
+            syn::Item::Impl(item_impl) => {
+                // TODO: parse methods and store them in context
+                return Err(ErrorKind::Unsupported("impl".into())
+                    .with_span(source.clone(), item_impl.span())
+                    .into());
+            }
+            _ => {}
         }
     }
     Ok(())
