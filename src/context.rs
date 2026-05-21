@@ -1,4 +1,7 @@
-use std::collections::HashMap;
+use {
+    crate::{builtins::builtin_methods, method::Method, type_::Type},
+    std::collections::HashMap,
+};
 
 use syn::Ident;
 
@@ -12,6 +15,7 @@ pub struct EnumDef {
 pub struct InterpreterContext {
     pub source_storage: SourceStorage,
     pub type_defs: HashMap<String, EnumDef>,
+    pub methods: HashMap<(Type, String), Method>,
 
     pub capture_stdout: bool,
     pub run_tests: bool,
@@ -23,6 +27,15 @@ impl InterpreterContext {
         InterpreterContext {
             source_storage: SourceStorage::new(),
             type_defs: HashMap::new(),
+            methods: builtin_methods()
+                .into_iter()
+                .map(|method| {
+                    (
+                        (method.receiver_type.clone(), method.name.to_string()),
+                        method,
+                    )
+                })
+                .collect(),
             capture_stdout: false,
             run_tests: false,
             stdout: Vec::new(),

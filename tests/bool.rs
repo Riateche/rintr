@@ -85,3 +85,35 @@ fn unsupported_operations_with_bool_and_u32() -> anyhow::Result<()> {
     }
     Ok(())
 }
+
+#[test]
+fn boolean_eq_method() -> anyhow::Result<()> {
+    let mut interpreter = Interpreter::new();
+    interpreter.set_capture_stdout(true);
+    interpreter.execute_str(
+        r#"
+        fn main() {
+            let a = true;
+            let b = true;
+            assert_eq!(a.eq(b), true);
+        }
+    "#,
+    )?;
+
+    let err = interpreter
+        .execute_str(
+            r#"
+        fn main() {
+            let a = true;
+            let b = false;
+            assert_eq!(a.eq(b), true);
+        }
+    "#,
+        )
+        .unwrap_err();
+    assert!(
+        err.to_string()
+            .contains("assertion failed: `(left == right)`")
+    );
+    Ok(())
+}

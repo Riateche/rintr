@@ -1,6 +1,8 @@
+mod builtins;
 mod context;
 mod error;
 mod executor;
+mod method;
 mod source;
 mod type_;
 mod value;
@@ -8,7 +10,7 @@ mod value;
 use {
     crate::{
         context::InterpreterContext,
-        executor::{execute_function, register_items},
+        executor::{execute_function, register_items, register_methods},
         source::{Source, SourceId},
     },
     anyhow::Context,
@@ -82,6 +84,7 @@ impl Interpreter {
     ) -> anyhow::Result<()> {
         let ast = self.parse_str(content)?;
         register_items(&mut self.context, source_id, &ast.items)?;
+        register_methods(&mut self.context, source_id, &ast.items)?;
         if self.context.run_tests {
             self.run_tests(source_id, &ast)?;
         } else {
