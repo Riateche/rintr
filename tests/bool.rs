@@ -45,14 +45,10 @@ fn unsupported_operations_for_booleans() -> anyhow::Result<()> {
         let result = interpreter.execute_str(&source);
         if let Err(e) = result {
             eprintln!("error: {}", e);
-            if op == "+" {
-                assert!(e.to_string().contains("cannot add `bool` to `bool`"));
-            } else {
-                assert!(
-                    e.to_string().contains("no implementation for")
-                        || e.to_string().contains("unsupported binary operation")
-                );
-            }
+            assert!(
+                e.to_string().contains("no implementation for")
+                    || e.to_string().contains("unsupported binary operation")
+            );
         } else {
             bail!("operation {op} should fail for booleans");
         }
@@ -71,14 +67,10 @@ fn unsupported_operations_with_bool_and_u32() -> anyhow::Result<()> {
         let result = interpreter.execute_str(&source);
         if let Err(e) = result {
             eprintln!("error: {}", e);
-            if op == "+" {
-                assert!(e.to_string().contains("cannot add `u32` to `bool`"));
-            } else {
-                assert!(
-                    e.to_string().contains("no implementation for")
-                        || e.to_string().contains("unsupported binary operation")
-                );
-            }
+            assert!(
+                e.to_string().contains("no implementation for")
+                    || e.to_string().contains("unsupported binary operation")
+            );
         } else {
             bail!("operation {op} should fail for bool and u32");
         }

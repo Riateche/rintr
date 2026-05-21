@@ -2,20 +2,29 @@ use {
     crate::{
         method::{Method, MethodKind::Builtin},
         type_::Type,
-        value::BoolValue,
+        value::{BoolValue, U32Value, Value},
     },
     proc_macro2::Span,
     std::rc::Rc,
     syn::Ident,
 };
 
+fn builtin<F>(receiver: Type, name: &str, args: Vec<Type>, return_type: Type, f: F) -> Method
+where
+    F: Fn(&[Box<dyn Value>]) -> Box<dyn Value> + 'static,
+{
+    Method {
+        receiver_type: receiver,
+        name: Ident::new(name, Span::call_site()),
+        arguments: args,
+        return_type,
+        kind: Builtin(Rc::new(f)),
+    }
+}
+
 pub fn builtin_methods() -> Vec<Method> {
-    let method1 = Method {
-        receiver_type: Type::Bool,
-        name: Ident::new("eq", Span::call_site()),
-        arguments: vec![Type::Bool],
-        return_type: Type::Bool,
-        kind: Builtin(Rc::new(|args| {
+    vec![
+        builtin(Type::Bool, "eq", vec![Type::Bool], Type::Bool, |args| {
             assert_eq!(args.len(), 2);
             let a = args[0]
                 .downcast_ref::<BoolValue>()
@@ -24,7 +33,46 @@ pub fn builtin_methods() -> Vec<Method> {
                 .downcast_ref::<BoolValue>()
                 .expect("value type mismatch");
             Box::new(BoolValue(a.0 == b.0))
-        })),
-    };
-    vec![method1]
+        }),
+        builtin(Type::Bool, "bitor", vec![Type::Bool], Type::Bool, |args| {
+            assert_eq!(args.len(), 2);
+            let a = args[0]
+                .downcast_ref::<BoolValue>()
+                .expect("value type mismatch");
+            let b = args[1]
+                .downcast_ref::<BoolValue>()
+                .expect("value type mismatch");
+            Box::new(BoolValue(a.0 | b.0))
+        }),
+        builtin(Type::Bool, "bitand", vec![Type::Bool], Type::Bool, |args| {
+            assert_eq!(args.len(), 2);
+            let a = args[0]
+                .downcast_ref::<BoolValue>()
+                .expect("value type mismatch");
+            let b = args[1]
+                .downcast_ref::<BoolValue>()
+                .expect("value type mismatch");
+            Box::new(BoolValue(a.0 & b.0))
+        }),
+        builtin(Type::Bool, "bitxor", vec![Type::Bool], Type::Bool, |args| {
+            assert_eq!(args.len(), 2);
+            let a = args[0]
+                .downcast_ref::<BoolValue>()
+                .expect("value type mismatch");
+            let b = args[1]
+                .downcast_ref::<BoolValue>()
+                .expect("value type mismatch");
+            Box::new(BoolValue(a.0 ^ b.0))
+        }),
+        builtin(Type::U32, "add", vec![Type::U32], Type::U32, |args| {
+            assert_eq!(args.len(), 2);
+            let a = args[0]
+                .downcast_ref::<U32Value>()
+                .expect("value type mismatch");
+            let b = args[1]
+                .downcast_ref::<U32Value>()
+                .expect("value type mismatch");
+            Box::new(U32Value(a.0 + b.0))
+        }),
+    ]
 }
