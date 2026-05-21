@@ -1,20 +1,23 @@
 use {
     crate::{
-        context::{Binding, FunctionContext, InterpreterContext, ScopeContext},
+        context::{Binding, FunctionContext, InterpreterContext, ScopeContext, SourceId},
+        error::ErrorKind,
         value::{BoolValue, U32Value, Value},
     },
     anyhow::{Context, bail, ensure},
     std::io::{Write, stdout},
-    syn::{BinOp, Block, Expr, ItemFn},
+    syn::{BinOp, Block, Expr, ItemFn, spanned::Spanned},
 };
 
 // TODO: pass function arguments; output return value
 pub fn execute_function(
     interpreter: &mut InterpreterContext,
+    source_id: SourceId,
     function: &ItemFn,
 ) -> anyhow::Result<()> {
     // TODO: add arguments to context
     let mut context = FunctionContext {
+        source_id,
         interpreter,
         arguments: Vec::new(),
         scopes: Vec::new(),
@@ -25,6 +28,8 @@ pub fn execute_function(
 
 // TODO: context, return value
 fn execute_block(context: &mut FunctionContext<'_>, block: &Block) -> anyhow::Result<()> {
+    // TODO: avoid expensive copy
+    let source = context.source()?.clone();
     context.scopes.push(ScopeContext {
         bindings: Vec::new(),
     });
@@ -62,10 +67,13 @@ fn execute_block(context: &mut FunctionContext<'_>, block: &Block) -> anyhow::Re
                 let args = mac.parse_body_with(
                     syn::punctuated::Punctuated::<Expr, syn::Token![,]>::parse_terminated,
                 )?;
-                ensure!(
-                    args.len() == 2,
-                    "only `println!(\"{{}}\", x)` form is supported for now"
-                );
+                if args.len() != 2 {
+                    return Err(ErrorKind::Unsupported(
+                        "only `println!(\"{{}}\", x)` form is supported for now".into(),
+                    )
+                    .with_span(source.clone(), mac.span())
+                    .into());
+                }
                 let format_str = match &args[0] {
                     Expr::Lit(syn::ExprLit {
                         lit: syn::Lit::Str(s),
