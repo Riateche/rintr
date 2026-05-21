@@ -26,15 +26,9 @@ pub fn execute_function(
     Ok(())
 }
 
-// TODO: context, return value
-fn execute_block(context: &mut FunctionContext<'_>, block: &Block) -> anyhow::Result<()> {
+fn execute_block_in_scope(context: &mut FunctionContext<'_>, block: &Block) -> anyhow::Result<()> {
     // TODO: avoid expensive copy
     let source = context.source()?.clone();
-    context.scopes.push(ScopeContext {
-        bindings: Vec::new(),
-    });
-    // TODO: fix
-    //defer! { context.scopes.pop().expect("missing block scope at exit from block"); }
     for stmt in &block.stmts {
         match stmt {
             syn::Stmt::Local(local) => match &local.pat {
@@ -101,6 +95,22 @@ fn execute_block(context: &mut FunctionContext<'_>, block: &Block) -> anyhow::Re
         }
     }
     Ok(())
+}
+
+// TODO: context, return value
+fn execute_block(context: &mut FunctionContext<'_>, block: &Block) -> anyhow::Result<()> {
+    context.scopes.push(ScopeContext {
+        bindings: Vec::new(),
+    });
+
+    let result = execute_block_in_scope(context, block);
+
+    context
+        .scopes
+        .pop()
+        .expect("missing block scope at exit from block");
+
+    result
 }
 
 fn execute_expression(
@@ -203,5 +213,55 @@ fn execute_expression(
         Expr::While(_expr_while) => todo!(),
         Expr::Yield(_expr_yield) => todo!(),
         _ => todo!(),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::Interpreter;
+    use proc_macro2::TokenStream;
+    use std::str::FromStr;
+
+    #[test]
+    fn check_scope_balance() -> anyhow::Result<()> {
+        let mut interpreter = Interpreter::new();
+
+        let source = r#"
+fn main() {
+    let a = 1_u32;
+    let b = 2_u32;
+    println!("{}", a + b);
+}"#;
+        let source_id = interpreter.add_source(None, source.to_string())?;
+
+        let tokens =
+            TokenStream::from_str(source).map_err(|e| anyhow::anyhow!("lex error: {e}"))?;
+        let ast: syn::File =
+            syn::parse2(tokens).map_err(|e| anyhow::anyhow!("parse error: {e}"))?;
+
+        let main_fn = ast
+            .items
+            .iter()
+            .find_map(|item| match item {
+                syn::Item::Fn(f) if f.sig.ident == "main" => Some(f),
+                _ => None,
+            })
+            .context("no `main` function found")?;
+
+        let mut function_context = FunctionContext {
+            source_id,
+            interpreter: &mut interpreter.context,
+            arguments: Vec::new(),
+            scopes: Vec::new(),
+        };
+        execute_block(&mut function_context, &main_fn.block)?;
+
+        ensure!(
+            function_context.scopes.is_empty(),
+            "scopes are not empty after block execution"
+        );
+
+        Ok(())
     }
 }
