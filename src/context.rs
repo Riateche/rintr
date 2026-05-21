@@ -1,10 +1,17 @@
+use std::collections::HashMap;
+
 use syn::Ident;
 
 use crate::source::{Source, SourceId, SourceStorage};
 use crate::value::Value;
 
+pub struct EnumDef {
+    pub variants: Vec<String>,
+}
+
 pub struct InterpreterContext {
     pub source_storage: SourceStorage,
+    pub type_defs: HashMap<String, EnumDef>,
 
     pub capture_stdout: bool,
     pub stdout: Vec<u8>,
@@ -14,6 +21,7 @@ impl InterpreterContext {
     pub fn new() -> Self {
         InterpreterContext {
             source_storage: SourceStorage::new(),
+            type_defs: HashMap::new(),
             capture_stdout: false,
             stdout: Vec::new(),
         }
