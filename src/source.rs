@@ -1,22 +1,28 @@
 use std::collections::HashMap;
 use std::fmt;
-use std::path::{Path, PathBuf};
+use std::fmt::Display;
+use std::path::PathBuf;
 use std::sync::Arc;
 
 use cadd::ops::Cadd;
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
-pub struct SourceId(u32);
+#[derive(Debug, Clone, PartialEq, Eq, Hash)]
+pub enum SourceId {
+    File(PathBuf),
+    Unnamed(u32),
+}
 
-impl SourceId {
-    #[expect(dead_code)]
-    pub fn id(&self) -> u32 {
-        self.0
+impl Display for SourceId {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            SourceId::File(path) => write!(f, "{}", path.display()),
+            SourceId::Unnamed(id) => write!(f, "<unnamed fragment #{id}>"),
+        }
     }
 }
 
 struct SourceInner {
-    path: Option<PathBuf>,
+    id: SourceId,
     content: String,
 }
 
@@ -24,12 +30,22 @@ struct SourceInner {
 pub struct Source(Arc<SourceInner>);
 
 impl Source {
-    pub fn new(path: Option<PathBuf>, content: String) -> Self {
-        Self(Arc::new(SourceInner { path, content }))
+    pub fn new_file(path: PathBuf, content: String) -> Self {
+        Self(Arc::new(SourceInner {
+            id: SourceId::File(path),
+            content,
+        }))
     }
 
-    pub fn path(&self) -> Option<&Path> {
-        self.0.path.as_deref()
+    pub fn new_unnamed(id: u32, content: String) -> Self {
+        Self(Arc::new(SourceInner {
+            id: SourceId::Unnamed(id),
+            content,
+        }))
+    }
+
+    pub fn id(&self) -> &SourceId {
+        &self.0.id
     }
 
     pub fn content(&self) -> &str {
@@ -37,35 +53,43 @@ impl Source {
     }
 }
 
-impl fmt::Debug for Source {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+impl std::fmt::Debug for Source {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         f.debug_struct("Source")
-            .field("path", &self.0.path)
-            .field("content", &"<omitted>")
+            .field("id", &self.0.id)
+            .field("content", &"...")
             .finish()
     }
 }
 
 pub struct SourceStorage {
-    next_source_id: SourceId,
+    next_unnamed_source_id: u32,
     sources: HashMap<SourceId, Source>,
 }
 
 impl SourceStorage {
     pub fn new() -> Self {
         SourceStorage {
-            next_source_id: SourceId(1),
+            next_unnamed_source_id: 1,
             sources: HashMap::new(),
         }
     }
 
-    pub fn add(&mut self, source: Source) -> anyhow::Result<SourceId> {
-        let source_id = self.next_source_id;
-        self.next_source_id.0.cadd_assign(1)?;
-        self.sources.insert(source_id, source);
-        Ok(source_id)
+    pub fn add_file(&mut self, path: PathBuf, content: String) -> anyhow::Result<Source> {
+        let source = Source::new_file(path, content);
+        self.sources.insert(source.id().clone(), source.clone());
+        Ok(source)
     }
 
+    pub fn add_unnamed(&mut self, content: String) -> anyhow::Result<Source> {
+        let source = Source::new_unnamed(self.next_unnamed_source_id, content);
+        self.next_unnamed_source_id.cadd_assign(1)?;
+        self.sources.insert(source.id().clone(), source.clone());
+        Ok(source)
+    }
+
+    // TODO: do we even need to store them?
+    #[expect(dead_code)]
     pub fn get(&self, source_id: SourceId) -> Option<&Source> {
         self.sources.get(&source_id)
     }
