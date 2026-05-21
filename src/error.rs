@@ -9,7 +9,6 @@ use {
     thiserror::Error,
 };
 
-//#[derive(Debug)]
 pub struct Error {
     kind: ErrorKind,
     source: Source,
