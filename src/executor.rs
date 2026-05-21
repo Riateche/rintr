@@ -102,7 +102,10 @@ fn execute_macro(
         let mut output = value.display();
         output.push('\n');
         if context.interpreter.capture_stdout {
-            context.interpreter.stdout.extend_from_slice(output.as_bytes());
+            context
+                .interpreter
+                .stdout
+                .extend_from_slice(output.as_bytes());
         } else {
             stdout().write_all(output.as_bytes())?;
             stdout().flush()?;
@@ -121,13 +124,12 @@ fn execute_macro(
             right.display()
         );
     } else {
-        return Err(ErrorKind::Unsupported(
-            format!(
-                "macro `{}`",
-                mac.path.get_ident().map_or_else(|| "?".to_string(), |i| i.to_string())
-            )
-            .into(),
-        )
+        return Err(ErrorKind::Unsupported(format!(
+            "macro `{}`",
+            mac.path
+                .get_ident()
+                .map_or_else(|| "?".to_string(), |i| i.to_string())
+        ))
         .with_span(source.clone(), mac.path.span())
         .into());
     }
@@ -194,9 +196,7 @@ fn execute_expression(
                 }
                 _ => bail!("only simple function calls are supported"),
             };
-            match func_name.as_str() {
-                unknown => bail!("unknown function: {unknown}"),
-            }
+            bail!("unknown function: {}", func_name.as_str());
         }
         Expr::Cast(_expr_cast) => todo!(),
         Expr::Closure(_expr_closure) => todo!(),
@@ -300,7 +300,8 @@ fn execute_expression(
 mod tests {
     use super::*;
     use crate::Interpreter;
-    use anyhow::Context as _;
+    use anyhow::Context;
+    use anyhow::ensure;
     use proc_macro2::TokenStream;
     use std::str::FromStr;
 
