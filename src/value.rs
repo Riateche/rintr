@@ -1,15 +1,41 @@
 use {
     crate::type_::Type,
-    anyhow::Context,
+    anyhow::{Context, bail},
     std::{any::Any, fmt::Debug},
 };
 
 pub trait Value: Any + Debug {
-    #[expect(dead_code)]
     fn type_(&self) -> Type;
     fn clone_box(&self) -> Box<dyn Value>;
     // TODO: replace with proper trait/operator dispatch.
-    fn add(&self, other: &dyn Value) -> anyhow::Result<Box<dyn Value>>;
+    fn add(&self, other: &dyn Value) -> anyhow::Result<Box<dyn Value>> {
+        bail!("cannot add `{}` to `{}`", other.type_(), self.type_());
+    }
+
+    fn bit_or(&self, other: &dyn Value) -> anyhow::Result<Box<dyn Value>> {
+        bail!(
+            "no implementation for `{} | {}`",
+            self.type_(),
+            other.type_()
+        );
+    }
+
+    fn bit_and(&self, other: &dyn Value) -> anyhow::Result<Box<dyn Value>> {
+        bail!(
+            "no implementation for `{} & {}`",
+            self.type_(),
+            other.type_()
+        );
+    }
+
+    fn bit_xor(&self, other: &dyn Value) -> anyhow::Result<Box<dyn Value>> {
+        bail!(
+            "no implementation for `{} ^ {}`",
+            self.type_(),
+            other.type_()
+        );
+    }
+
     // TODO: replace with proper Display dispatch.
     fn display(&self) -> String;
 }
@@ -46,6 +72,56 @@ impl Value for U32Value {
             .checked_add(rhs.0)
             .context("attempt to add with overflow")?;
         Ok(Box::new(U32Value(sum)))
+    }
+
+    fn display(&self) -> String {
+        self.0.to_string()
+    }
+}
+
+#[derive(Debug, Clone)]
+pub struct BoolValue(pub bool);
+
+impl Value for BoolValue {
+    fn type_(&self) -> Type {
+        Type::Bool
+    }
+
+    fn clone_box(&self) -> Box<dyn Value> {
+        Box::new(self.clone())
+    }
+
+    fn bit_or(&self, other: &dyn Value) -> anyhow::Result<Box<dyn Value>> {
+        let rhs = other.downcast_ref::<BoolValue>().with_context(|| {
+            format!(
+                "no implementation for `{} | {}`",
+                self.type_(),
+                other.type_()
+            )
+        })?;
+        Ok(Box::new(BoolValue(self.0 | rhs.0)))
+    }
+
+    fn bit_and(&self, other: &dyn Value) -> anyhow::Result<Box<dyn Value>> {
+        let rhs = other.downcast_ref::<BoolValue>().with_context(|| {
+            format!(
+                "no implementation for `{} & {}`",
+                self.type_(),
+                other.type_()
+            )
+        })?;
+        Ok(Box::new(BoolValue(self.0 & rhs.0)))
+    }
+
+    fn bit_xor(&self, other: &dyn Value) -> anyhow::Result<Box<dyn Value>> {
+        let rhs = other.downcast_ref::<BoolValue>().with_context(|| {
+            format!(
+                "no implementation for `{} ^ {}`",
+                self.type_(),
+                other.type_()
+            )
+        })?;
+        Ok(Box::new(BoolValue(self.0 ^ rhs.0)))
     }
 
     fn display(&self) -> String {
