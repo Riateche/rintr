@@ -9,7 +9,7 @@ use {
     },
     anyhow::ensure,
     std::io::{Write, stdout},
-    syn::{BinOp, Block, Expr, ItemFn, Macro, spanned::Spanned},
+    syn::{BinOp, Block, Expr, ExprLit, ExprMethodCall, ItemFn, Macro, spanned::Spanned},
 };
 
 // TODO: pass function arguments; output return value
@@ -181,6 +181,97 @@ fn execute_block(context: &mut FunctionContext<'_>, block: &Block) -> anyhow::Re
     result
 }
 
+fn execute_method_call(
+    context: &mut FunctionContext<'_>,
+    expr_call: &ExprMethodCall,
+) -> anyhow::Result<Box<dyn Value>> {
+    let receiver = execute_expression(context, &expr_call.receiver)?;
+    let key = (receiver.type_(), expr_call.method.to_string());
+    let Some(method) = context.interpreter.methods.get(&key).cloned() else {
+        return Err(ErrorKind::UnresolvedName(expr_call.method.to_string())
+            .with_span(context.source().clone(), expr_call.method.span())
+            .into());
+    };
+    if method.arguments.len() != expr_call.args.iter().count() {
+        return Err(ErrorKind::InvalidNumberOfArguments {
+            expected: method.arguments.len(),
+            provided: expr_call.args.iter().count(),
+        }
+        .with_span(context.source().clone(), expr_call.args.span())
+        .into());
+    }
+    let mut args = vec![receiver];
+    for (provided_arg, expected_arg) in expr_call.args.iter().zip(&method.arguments) {
+        let value = execute_expression(context, provided_arg)?;
+        if &value.type_() != expected_arg {
+            return Err(ErrorKind::TypeMismatch {
+                expected: expected_arg.clone(),
+                provided: value.type_(),
+            }
+            .with_span(context.source().clone(), provided_arg.span())
+            .into());
+        }
+        args.push(value);
+    }
+    match method.kind {
+        crate::method::MethodKind::Normal(_item_fn) => {
+            Err(ErrorKind::Unsupported("method call".into())
+                .with_span(context.source().clone(), expr_call.span())
+                .into())
+        }
+        crate::method::MethodKind::Builtin(f) => Ok(f(&args)),
+    }
+}
+
+fn handle_literal_expression(
+    context: &mut FunctionContext<'_>,
+    expr: &ExprLit,
+) -> anyhow::Result<Box<dyn Value>> {
+    match &expr.lit {
+        syn::Lit::Str(lit_str) => Err(ErrorKind::Unsupported("string literal".into())
+            .with_span(context.source().clone(), lit_str.span())
+            .into()),
+        syn::Lit::ByteStr(lit_byte_str) => {
+            Err(ErrorKind::Unsupported("byte-string literal".into())
+                .with_span(context.source().clone(), lit_byte_str.span())
+                .into())
+        }
+        syn::Lit::CStr(lit_cstr) => Err(ErrorKind::Unsupported("C string literal".into())
+            .with_span(context.source().clone(), lit_cstr.span())
+            .into()),
+        syn::Lit::Byte(lit_byte) => Err(ErrorKind::Unsupported("byte literal".into())
+            .with_span(context.source().clone(), lit_byte.span())
+            .into()),
+        syn::Lit::Char(lit_char) => Err(ErrorKind::Unsupported("char literal".into())
+            .with_span(context.source().clone(), lit_char.span())
+            .into()),
+        syn::Lit::Int(lit_int) => match lit_int.suffix() {
+            "u32" => {
+                let v: u32 = lit_int.base10_parse().map_err(|e| {
+                    ErrorKind::Other(e.to_string())
+                        .with_span(context.source().clone(), lit_int.span())
+                })?;
+                Ok(Box::new(U32Value(v)))
+            }
+            unknown => Err(
+                ErrorKind::Unsupported(format!("literal suffix `{unknown}`"))
+                    .with_span(context.source().clone(), lit_int.span())
+                    .into(),
+            ),
+        },
+        syn::Lit::Float(lit_float) => Err(ErrorKind::Unsupported("float literal".into())
+            .with_span(context.source().clone(), lit_float.span())
+            .into()),
+        syn::Lit::Bool(lit_bool) => Ok(Box::new(BoolValue(lit_bool.value))),
+        syn::Lit::Verbatim(literal) => Err(ErrorKind::Unsupported("verbatim literal".into())
+            .with_span(context.source().clone(), literal.span())
+            .into()),
+        other => Err(ErrorKind::Unsupported("literal kind".into())
+            .with_span(context.source().clone(), other.span())
+            .into()),
+    }
+}
+
 fn execute_expression(
     context: &mut FunctionContext<'_>,
     expr: &Expr,
@@ -225,44 +316,7 @@ fn execute_expression(
         Expr::Break(expr_break) => Err(ErrorKind::Unsupported("break expression".into())
             .with_span(source, expr_break.span())
             .into()),
-        Expr::MethodCall(expr_call) => {
-            let receiver = execute_expression(context, &expr_call.receiver)?;
-            let key = (receiver.type_(), expr_call.method.to_string());
-            let Some(method) = context.interpreter.methods.get(&key).cloned() else {
-                return Err(ErrorKind::UnresolvedName(expr_call.method.to_string())
-                    .with_span(source.clone(), expr_call.method.span())
-                    .into());
-            };
-            if method.arguments.len() != expr_call.args.iter().count() {
-                return Err(ErrorKind::InvalidNumberOfArguments {
-                    expected: method.arguments.len(),
-                    provided: expr_call.args.iter().count(),
-                }
-                .with_span(source.clone(), expr_call.args.span())
-                .into());
-            }
-            let mut args = vec![receiver];
-            for (provided_arg, expected_arg) in expr_call.args.iter().zip(&method.arguments) {
-                let value = execute_expression(context, provided_arg)?;
-                if &value.type_() != expected_arg {
-                    return Err(ErrorKind::TypeMismatch {
-                        expected: expected_arg.clone(),
-                        provided: value.type_(),
-                    }
-                    .with_span(source.clone(), provided_arg.span())
-                    .into());
-                }
-                args.push(value);
-            }
-            match method.kind {
-                crate::method::MethodKind::Normal(_item_fn) => {
-                    Err(ErrorKind::Unsupported("method call".into())
-                        .with_span(source, expr_call.span())
-                        .into())
-                }
-                crate::method::MethodKind::Builtin(f) => Ok(f(&args)),
-            }
-        }
+        Expr::MethodCall(expr_call) => execute_method_call(context, expr_call),
         Expr::Cast(expr_cast) => Err(ErrorKind::Unsupported("cast expression".into())
             .with_span(source, expr_cast.span())
             .into()),
@@ -296,48 +350,7 @@ fn execute_expression(
         Expr::Let(expr_let) => Err(ErrorKind::Unsupported("`let` expression".into())
             .with_span(source, expr_let.span())
             .into()),
-        Expr::Lit(expr_lit) => match &expr_lit.lit {
-            syn::Lit::Str(lit_str) => Err(ErrorKind::Unsupported("string literal".into())
-                .with_span(source, lit_str.span())
-                .into()),
-            syn::Lit::ByteStr(lit_byte_str) => {
-                Err(ErrorKind::Unsupported("byte-string literal".into())
-                    .with_span(source, lit_byte_str.span())
-                    .into())
-            }
-            syn::Lit::CStr(lit_cstr) => Err(ErrorKind::Unsupported("C string literal".into())
-                .with_span(source, lit_cstr.span())
-                .into()),
-            syn::Lit::Byte(lit_byte) => Err(ErrorKind::Unsupported("byte literal".into())
-                .with_span(source, lit_byte.span())
-                .into()),
-            syn::Lit::Char(lit_char) => Err(ErrorKind::Unsupported("char literal".into())
-                .with_span(source, lit_char.span())
-                .into()),
-            syn::Lit::Int(lit_int) => match lit_int.suffix() {
-                "u32" => {
-                    let v: u32 = lit_int.base10_parse().map_err(|e| {
-                        ErrorKind::Other(e.to_string()).with_span(source.clone(), lit_int.span())
-                    })?;
-                    Ok(Box::new(U32Value(v)))
-                }
-                unknown => Err(
-                    ErrorKind::Unsupported(format!("literal suffix `{unknown}`"))
-                        .with_span(source, lit_int.span())
-                        .into(),
-                ),
-            },
-            syn::Lit::Float(lit_float) => Err(ErrorKind::Unsupported("float literal".into())
-                .with_span(source, lit_float.span())
-                .into()),
-            syn::Lit::Bool(lit_bool) => Ok(Box::new(BoolValue(lit_bool.value))),
-            syn::Lit::Verbatim(literal) => Err(ErrorKind::Unsupported("verbatim literal".into())
-                .with_span(source, literal.span())
-                .into()),
-            other => Err(ErrorKind::Unsupported("literal kind".into())
-                .with_span(source, other.span())
-                .into()),
-        },
+        Expr::Lit(expr_lit) => handle_literal_expression(context, expr_lit),
         Expr::Loop(expr_loop) => Err(ErrorKind::Unsupported("loop expression".into())
             .with_span(source, expr_loop.span())
             .into()),
