@@ -38,7 +38,7 @@ impl Display for Error {
         let file_name = if let Some(path) = &self.source.path {
             path.display().to_string()
         } else {
-            "<unnamed.".to_string()
+            "<unnamed>".to_string()
         };
         ariadne::Report::build(ReportKind::Error, (file_name.clone(), self.range.clone()))
             .with_message(&self.kind)
