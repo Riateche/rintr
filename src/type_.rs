@@ -4,6 +4,7 @@ pub enum Type {
     U32,
     Unit,
     Bool,
+    Enum(String),
 }
 
 impl fmt::Display for Type {
@@ -12,6 +13,7 @@ impl fmt::Display for Type {
             Type::U32 => write!(f, "u32"),
             Type::Unit => write!(f, "unit"),
             Type::Bool => write!(f, "bool"),
+            Type::Enum(name) => write!(f, "{name}"),
         }
     }
 }

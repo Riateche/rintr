@@ -101,6 +101,26 @@ impl Value for U32Value {
 }
 
 #[derive(Debug, Clone)]
+pub struct EnumValue {
+    pub type_name: String,
+    pub variant: String,
+}
+
+impl Value for EnumValue {
+    fn type_(&self) -> Type {
+        Type::Enum(self.type_name.clone())
+    }
+
+    fn clone_box(&self) -> Box<dyn Value> {
+        Box::new(self.clone())
+    }
+
+    fn display(&self) -> String {
+        self.variant.clone()
+    }
+}
+
+#[derive(Debug, Clone)]
 pub struct BoolValue(pub bool);
 
 impl Value for BoolValue {

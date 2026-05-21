@@ -1,9 +1,9 @@
 use {
     crate::{
-        context::{Binding, FunctionContext, InterpreterContext, ScopeContext},
+        context::{Binding, EnumDef, FunctionContext, InterpreterContext, ScopeContext},
         error::ErrorKind,
         source::{Source, SourceId},
-        value::{BoolValue, U32Value, UnitValue, Value},
+        value::{BoolValue, EnumValue, U32Value, UnitValue, Value},
     },
     anyhow::{bail, ensure},
     std::io::{Write, stdout},
@@ -50,7 +50,30 @@ fn execute_block_in_scope(context: &mut FunctionContext<'_>, block: &Block) -> a
                 }
                 _ => todo!(),
             },
-            syn::Stmt::Item(_item) => todo!(),
+            syn::Stmt::Item(item) => match item {
+                syn::Item::Enum(item_enum) => {
+                    let type_name = item_enum.ident.to_string();
+                    let variants = item_enum
+                        .variants
+                        .iter()
+                        .map(|v| {
+                            if !matches!(v.fields, syn::Fields::Unit) {
+                                return Err(ErrorKind::Unsupported(
+                                    "enum variants with fields".into(),
+                                )
+                                .with_span(source.clone(), v.span())
+                                .into());
+                            }
+                            Ok(v.ident.to_string())
+                        })
+                        .collect::<anyhow::Result<Vec<_>>>()?;
+                    context
+                        .interpreter
+                        .type_defs
+                        .insert(type_name, EnumDef { variants });
+                }
+                _ => todo!(),
+            },
             syn::Stmt::Expr(expr, _semi) => {
                 execute_expression(context, expr)?;
             }
@@ -251,12 +274,33 @@ fn execute_expression(
                     .with_span(source, expr_path.path.span())
                     .into());
             }
-            if expr_path.path.segments.len() != 1 {
+            let segments = &expr_path.path.segments;
+            if segments.len() == 2
+                && matches!(segments[0].arguments, syn::PathArguments::None)
+                && matches!(segments[1].arguments, syn::PathArguments::None)
+            {
+                let type_name = segments[0].ident.to_string();
+                let variant_name = segments[1].ident.to_string();
+                if let Some(enum_def) = context.interpreter.type_defs.get(&type_name) {
+                    if enum_def.variants.contains(&variant_name) {
+                        return Ok(Box::new(EnumValue {
+                            type_name,
+                            variant: variant_name,
+                        }));
+                    }
+                    return Err(ErrorKind::UnresolvedName(format!(
+                        "`{type_name}::{variant_name}`"
+                    ))
+                    .with_span(source, segments[1].ident.span())
+                    .into());
+                }
+            }
+            if segments.len() != 1 {
                 return Err(ErrorKind::Unsupported("multi-segment paths".into())
                     .with_span(source, expr_path.path.span())
                     .into());
             }
-            let segment = &expr_path.path.segments[0];
+            let segment = &segments[0];
             if !matches!(segment.arguments, syn::PathArguments::None) {
                 return Err(ErrorKind::Unsupported("path arguments".into())
                     .with_span(source, segment.arguments.span())
@@ -293,6 +337,43 @@ fn execute_expression(
         Expr::Yield(_expr_yield) => todo!(),
         _ => todo!(),
     }
+}
+
+pub fn register_items(
+    interpreter: &mut InterpreterContext,
+    source_id: SourceId,
+    items: &[syn::Item],
+) -> anyhow::Result<()> {
+    let source = interpreter
+        .source_storage
+        .get(source_id)
+        .expect("invalid source id in context")
+        .clone();
+    for item in items {
+        match item {
+            syn::Item::Enum(item_enum) => {
+                let type_name = item_enum.ident.to_string();
+                let variants = item_enum
+                    .variants
+                    .iter()
+                    .map(|v| {
+                        if !matches!(v.fields, syn::Fields::Unit) {
+                            return Err(ErrorKind::Unsupported("enum variants with fields".into())
+                                .with_span(source.clone(), v.span())
+                                .into());
+                        }
+                        Ok(v.ident.to_string())
+                    })
+                    .collect::<anyhow::Result<Vec<_>>>()?;
+                interpreter
+                    .type_defs
+                    .insert(type_name, EnumDef { variants });
+            }
+            syn::Item::Fn(_) => {}
+            _ => todo!(),
+        }
+    }
+    Ok(())
 }
 
 #[cfg(test)]

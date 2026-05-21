@@ -8,7 +8,7 @@ mod value;
 use {
     crate::{
         context::InterpreterContext,
-        executor::execute_function,
+        executor::{execute_function, register_items},
         source::{Source, SourceId},
     },
     anyhow::Context,
@@ -71,6 +71,8 @@ impl Interpreter {
             TokenStream::from_str(source).map_err(|e| anyhow::anyhow!("lex error: {e}"))?;
         let ast: syn::File =
             syn::parse2(tokens).map_err(|e| anyhow::anyhow!("parse error: {e}"))?;
+
+        register_items(&mut self.context, source_id, &ast.items)?;
 
         let main_fn = ast
             .items
