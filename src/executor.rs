@@ -54,30 +54,9 @@ fn execute_block_in_scope(context: &mut FunctionContext<'_>, block: &Block) -> a
                         .into());
                 }
             },
-            syn::Stmt::Item(item) => match item {
-                syn::Item::Enum(item_enum) => {
-                    let type_name = item_enum.ident.to_string();
-                    let variants = item_enum
-                        .variants
-                        .iter()
-                        .map(|v| {
-                            if !matches!(v.fields, syn::Fields::Unit) {
-                                return Err(ErrorKind::Unsupported(
-                                    "enum variants with fields".into(),
-                                )
-                                .with_span(source.clone(), v.span())
-                                .into());
-                            }
-                            Ok(v.ident.to_string())
-                        })
-                        .collect::<anyhow::Result<Vec<_>>>()?;
-                    context
-                        .interpreter
-                        .type_defs
-                        .insert(type_name, EnumDef { variants });
-                }
-                _ => todo!(),
-            },
+            syn::Stmt::Item(item) => {
+                register_item(context.interpreter, item, &source)?;
+            }
             syn::Stmt::Expr(expr, _semi) => {
                 execute_expression(context, expr)?;
             }
@@ -443,28 +422,37 @@ pub fn register_items(
         .expect("invalid source id in context")
         .clone();
     for item in items {
-        match item {
-            syn::Item::Enum(item_enum) => {
-                let type_name = item_enum.ident.to_string();
-                let variants = item_enum
-                    .variants
-                    .iter()
-                    .map(|v| {
-                        if !matches!(v.fields, syn::Fields::Unit) {
-                            return Err(ErrorKind::Unsupported("enum variants with fields".into())
-                                .with_span(source.clone(), v.span())
-                                .into());
-                        }
-                        Ok(v.ident.to_string())
-                    })
-                    .collect::<anyhow::Result<Vec<_>>>()?;
-                interpreter
-                    .type_defs
-                    .insert(type_name, EnumDef { variants });
-            }
-            syn::Item::Fn(_) => {}
-            _ => todo!(),
+        register_item(interpreter, item, &source)?;
+    }
+    Ok(())
+}
+
+fn register_item(
+    interpreter: &mut InterpreterContext,
+    item: &syn::Item,
+    source: &Source,
+) -> anyhow::Result<()> {
+    match item {
+        syn::Item::Enum(item_enum) => {
+            let type_name = item_enum.ident.to_string();
+            let variants = item_enum
+                .variants
+                .iter()
+                .map(|v| {
+                    if !matches!(v.fields, syn::Fields::Unit) {
+                        return Err(ErrorKind::Unsupported("enum variants with fields".into())
+                            .with_span(source.clone(), v.span())
+                            .into());
+                    }
+                    Ok(v.ident.to_string())
+                })
+                .collect::<anyhow::Result<Vec<_>>>()?;
+            interpreter
+                .type_defs
+                .insert(type_name, EnumDef { variants });
         }
+        syn::Item::Fn(_) => {}
+        _ => todo!(),
     }
     Ok(())
 }
