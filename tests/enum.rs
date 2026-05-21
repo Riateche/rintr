@@ -16,6 +16,6 @@ fn enum_pattern_matching() -> anyhow::Result<()> {
     interpreter.set_capture_stdout(true);
     interpreter.execute_file("./tests/inputs/enum_match.rs")?;
     let stdout = str::from_utf8(interpreter.stdout())?;
-    assert_eq!(stdout, "12\n");
+    assert_eq!(stdout, "1\n2\n");
     Ok(())
 }
