@@ -1,6 +1,6 @@
 use {
     crate::type_::Type,
-    anyhow::Context,
+    anyhow::{Context, bail},
     std::{any::Any, fmt::Debug},
 };
 
@@ -26,6 +26,27 @@ impl dyn Value {
 }
 
 #[derive(Debug, Clone)]
+pub struct UnitValue;
+
+impl Value for UnitValue {
+    fn type_(&self) -> Type {
+        Type::Unit
+    }
+
+    fn clone_box(&self) -> Box<dyn Value> {
+        Box::new(self.clone())
+    }
+
+    fn add(&self, _other: &dyn Value) -> anyhow::Result<Box<dyn Value>> {
+        bail!("cannot add unit values")
+    }
+
+    fn display(&self) -> String {
+        "()".to_string()
+    }
+}
+
+#[derive(Debug, Clone)]
 pub struct U32Value(pub u32);
 
 impl Value for U32Value {
@@ -46,6 +67,27 @@ impl Value for U32Value {
             .checked_add(rhs.0)
             .context("attempt to add with overflow")?;
         Ok(Box::new(U32Value(sum)))
+    }
+
+    fn display(&self) -> String {
+        self.0.to_string()
+    }
+}
+
+#[derive(Debug, Clone)]
+pub struct BoolValue(pub bool);
+
+impl Value for BoolValue {
+    fn type_(&self) -> Type {
+        Type::Bool
+    }
+
+    fn clone_box(&self) -> Box<dyn Value> {
+        Box::new(self.clone())
+    }
+
+    fn add(&self, _other: &dyn Value) -> anyhow::Result<Box<dyn Value>> {
+        bail!("cannot add bool values");
     }
 
     fn display(&self) -> String {

@@ -1,7 +1,7 @@
 use {
     crate::{
         context::{Binding, FunctionContext, InterpreterContext, ScopeContext},
-        value::{U32Value, Value},
+        value::{BoolValue, U32Value, UnitValue, Value},
     },
     anyhow::{Context, bail, ensure},
     std::io::{Write, stdout},
@@ -52,7 +52,9 @@ fn execute_block(context: &mut FunctionContext<'_>, block: &Block) -> anyhow::Re
                 _ => todo!(),
             },
             syn::Stmt::Item(_item) => todo!(),
-            syn::Stmt::Expr(_expr, _semi) => todo!(),
+            syn::Stmt::Expr(expr, _semi) => {
+                execute_expression(context, expr)?;
+            }
             syn::Stmt::Macro(stmt_macro) => {
                 let mac = &stmt_macro.mac;
                 ensure!(
@@ -115,7 +117,33 @@ fn execute_expression(
         }
         Expr::Block(_expr_block) => todo!(),
         Expr::Break(_expr_break) => todo!(),
-        Expr::Call(_expr_call) => todo!(),
+        Expr::Call(expr_call) => {
+            let func_name = match expr_call.func.as_ref() {
+                Expr::Path(path)
+                    if path.qself.is_none()
+                        && path.path.leading_colon.is_none()
+                        && path.path.segments.len() == 1 =>
+                {
+                    path.path.segments[0].ident.to_string()
+                }
+                _ => bail!("only simple function calls are supported"),
+            };
+            match func_name.as_str() {
+                "assert" => {
+                    ensure!(expr_call.args.len() == 2, "assert takes 2 arguments");
+                    let left = execute_expression(context, &expr_call.args[0])?;
+                    let right = execute_expression(context, &expr_call.args[1])?;
+                    ensure!(
+                        left.display() == right.display(),
+                        "assertion failed: left={} right={}",
+                        left.display(),
+                        right.display()
+                    );
+                    Ok(Box::new(UnitValue))
+                }
+                unknown => bail!("unknown function: {unknown}"),
+            }
+        }
         Expr::Cast(_expr_cast) => todo!(),
         Expr::Closure(_expr_closure) => todo!(),
         Expr::Const(_expr_const) => todo!(),
@@ -134,11 +162,11 @@ fn execute_expression(
             syn::Lit::Byte(_lit_byte) => todo!(),
             syn::Lit::Char(_lit_char) => todo!(),
             syn::Lit::Int(lit_int) => match lit_int.suffix() {
-                "u32" => Ok(Box::new(U32Value(lit_int.base10_parse()?))),
+                "u32" | "" => Ok(Box::new(U32Value(lit_int.base10_parse()?))),
                 unknown => bail!("unsupported literal suffix: {unknown:?}"),
             },
             syn::Lit::Float(_lit_float) => todo!(),
-            syn::Lit::Bool(_lit_bool) => todo!(),
+            syn::Lit::Bool(_lit_bool) => Ok(Box::new(BoolValue(_lit_bool.value()))),
             syn::Lit::Verbatim(_literal) => todo!(),
             _ => todo!(),
         },
