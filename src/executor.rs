@@ -358,9 +358,41 @@ fn execute_expression(
             execute_macro(context, &expr_macro.mac, &source)?;
             Ok(Box::new(UnitValue))
         }
-        Expr::Match(expr_match) => Err(ErrorKind::Unsupported("match expression".into())
-            .with_span(source, expr_match.span())
-            .into()),
+        Expr::Match(expr_match) => {
+            let value = execute_expression(context, &expr_match.expr)?;
+            for arm in &expr_match.arms {
+                let matched = match &arm.pat {
+                    syn::Pat::Wild(_) => true,
+                    syn::Pat::Path(pat_path)
+                        if pat_path.qself.is_none()
+                            && let [
+                                syn::PathSegment {
+                                    ident: type_name,
+                                    arguments: syn::PathArguments::None,
+                                },
+                                syn::PathSegment {
+                                    ident: variant_name,
+                                    arguments: syn::PathArguments::None,
+                                },
+                            ] = pat_path.path.segments.iter().collect::<Vec<_>>().as_slice() =>
+                    {
+                        value.downcast_ref::<EnumValue>().is_some_and(|e| {
+                            e.type_name == type_name.to_string()
+                                && e.variant == variant_name.to_string()
+                        })
+                    }
+                    _ => {
+                        return Err(ErrorKind::Unsupported("match pattern".into())
+                            .with_span(source, arm.pat.span())
+                            .into());
+                    }
+                };
+                if matched {
+                    return execute_expression(context, &arm.body);
+                }
+            }
+            Ok(Box::new(UnitValue))
+        }
         Expr::Paren(expr_paren) => Err(ErrorKind::Unsupported("parenthesized expression".into())
             .with_span(source, expr_paren.span())
             .into()),

@@ -9,3 +9,13 @@ fn enum_print() -> anyhow::Result<()> {
     assert_eq!(stdout, "Add\n");
     Ok(())
 }
+
+#[test]
+fn enum_pattern_matching() -> anyhow::Result<()> {
+    let mut interpreter = Interpreter::new();
+    interpreter.set_capture_stdout(true);
+    interpreter.execute_file("./tests/inputs/enum_match.rs")?;
+    let stdout = str::from_utf8(interpreter.stdout())?;
+    assert_eq!(stdout, "12\n");
+    Ok(())
+}
