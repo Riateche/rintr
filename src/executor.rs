@@ -1,20 +1,23 @@
 use {
     crate::{
-        context::{Binding, FunctionContext, InterpreterContext, ScopeContext},
+        context::{Binding, FunctionContext, InterpreterContext, ScopeContext, SourceId},
+        error::ErrorKind,
         value::{BoolValue, U32Value, UnitValue, Value},
     },
     anyhow::{Context, bail, ensure},
     std::io::{Write, stdout},
-    syn::{BinOp, Block, Expr, ItemFn},
+    syn::{BinOp, Block, Expr, ItemFn, spanned::Spanned},
 };
 
 // TODO: pass function arguments; output return value
 pub fn execute_function(
     interpreter: &mut InterpreterContext,
+    source_id: SourceId,
     function: &ItemFn,
 ) -> anyhow::Result<()> {
     // TODO: add arguments to context
     let mut context = FunctionContext {
+        source_id,
         interpreter,
         arguments: Vec::new(),
         scopes: Vec::new(),
@@ -25,6 +28,8 @@ pub fn execute_function(
 
 // TODO: context, return value
 fn execute_block(context: &mut FunctionContext<'_>, block: &Block) -> anyhow::Result<()> {
+    // TODO: avoid expensive copy
+    let source = context.source()?.clone();
     context.scopes.push(ScopeContext {
         bindings: Vec::new(),
     });
@@ -64,10 +69,13 @@ fn execute_block(context: &mut FunctionContext<'_>, block: &Block) -> anyhow::Re
                 let args = mac.parse_body_with(
                     syn::punctuated::Punctuated::<Expr, syn::Token![,]>::parse_terminated,
                 )?;
-                ensure!(
-                    args.len() == 2,
-                    "only `println!(\"{{}}\", x)` form is supported for now"
-                );
+                if args.len() != 2 {
+                    return Err(ErrorKind::Unsupported(
+                        "only `println!(\"{{}}\", x)` form is supported for now".into(),
+                    )
+                    .with_span(source.clone(), mac.span())
+                    .into());
+                }
                 let format_str = match &args[0] {
                     Expr::Lit(syn::ExprLit {
                         lit: syn::Lit::Str(s),
@@ -107,13 +115,15 @@ fn execute_expression(
         Expr::Async(_expr_async) => todo!(),
         Expr::Await(_expr_await) => todo!(),
         Expr::Binary(expr) => {
-            ensure!(
-                matches!(expr.op, BinOp::Add(_)),
-                "only + is supported for now"
-            );
             let left = execute_expression(context, &expr.left)?;
             let right = execute_expression(context, &expr.right)?;
-            left.add(right.as_ref())
+            match expr.op {
+                BinOp::Add(_) => left.add(right.as_ref()),
+                BinOp::BitOr(_) => left.bit_or(right.as_ref()),
+                BinOp::BitAnd(_) => left.bit_and(right.as_ref()),
+                BinOp::BitXor(_) => left.bit_xor(right.as_ref()),
+                _ => bail!("unsupported binary operation"),
+            }
         }
         Expr::Block(_expr_block) => todo!(),
         Expr::Break(_expr_break) => todo!(),
@@ -129,8 +139,8 @@ fn execute_expression(
                 _ => bail!("only simple function calls are supported"),
             };
             match func_name.as_str() {
-                "assert" => {
-                    ensure!(expr_call.args.len() == 2, "assert takes 2 arguments");
+                "assert_eq" => {
+                    ensure!(expr_call.args.len() == 2, "assert_eq takes 2 arguments");
                     let left = execute_expression(context, &expr_call.args[0])?;
                     let right = execute_expression(context, &expr_call.args[1])?;
                     ensure!(
@@ -166,7 +176,7 @@ fn execute_expression(
                 unknown => bail!("unsupported literal suffix: {unknown:?}"),
             },
             syn::Lit::Float(_lit_float) => todo!(),
-            syn::Lit::Bool(_lit_bool) => Ok(Box::new(BoolValue(_lit_bool.value()))),
+            syn::Lit::Bool(lit_bool) => Ok(Box::new(BoolValue(lit_bool.value))),
             syn::Lit::Verbatim(_literal) => todo!(),
             _ => todo!(),
         },
