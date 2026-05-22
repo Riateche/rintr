@@ -26,7 +26,10 @@
 //! in every thread.
 
 use {
-    crate::source::{Source, WeakSource},
+    crate::{
+        error::ErrorKind,
+        source::{Source, WeakSource},
+    },
     proc_macro2::{Span, TokenStream},
     std::{cell::RefCell, collections::HashMap, str::FromStr},
     syn::spanned::Spanned,
@@ -37,18 +40,27 @@ thread_local! {
     static MAPPING: RefCell<HashMap<String, WeakSource>> = RefCell::new(HashMap::new());
 }
 
-/// Parse source content as `TokenStream` and attach source information to all created spans.
-pub fn parse_tokens(source: &Source) -> anyhow::Result<TokenStream> {
-    let tokens =
-        TokenStream::from_str(source.content()).map_err(|e| anyhow::anyhow!("lex error: {e}"))?;
-    let fake_name = tokens.span().file();
+fn register_span(span: &Span, source: &Source) {
+    let fake_name = span.file();
     MAPPING.with(|mapping| {
         let mut mapping = mapping.borrow_mut();
         let old = mapping.insert(fake_name, source.downgrade());
         debug_assert!(old.is_none(), "duplicate fake file name");
     });
+}
 
-    Ok(tokens)
+/// Parse source content as `TokenStream` and attach source information to all created spans.
+pub fn parse_tokens(source: &Source) -> anyhow::Result<TokenStream> {
+    match TokenStream::from_str(source.content()) {
+        Ok(tokens) => {
+            register_span(&tokens.span(), source);
+            Ok(tokens)
+        }
+        Err(err) => {
+            register_span(&err.span(), source);
+            Err(ErrorKind::Tokenizer.with_span(&err.span()).into())
+        }
+    }
 }
 
 pub trait SpanExt {
