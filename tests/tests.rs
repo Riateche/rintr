@@ -2,6 +2,7 @@ use rintr::Interpreter;
 
 #[test]
 fn basic_test_success() -> anyhow::Result<()> {
+    rintr::tracing::init_for_test();
     let mut interpreter = Interpreter::new();
     // interpreter.set_capture_stdout(true);
     interpreter.set_run_tests(true);
@@ -16,6 +17,7 @@ fn basic_test_success() -> anyhow::Result<()> {
 
 #[test]
 fn basic_test_failure() -> anyhow::Result<()> {
+    rintr::tracing::init_for_test();
     let mut interpreter = Interpreter::new();
     interpreter.set_run_tests(true);
 
@@ -29,6 +31,7 @@ fn basic_test_failure() -> anyhow::Result<()> {
 
 #[test]
 fn basic_test_multi() -> anyhow::Result<()> {
+    rintr::tracing::init_for_test();
     let mut interpreter = Interpreter::new();
     interpreter.set_run_tests(true);
 
