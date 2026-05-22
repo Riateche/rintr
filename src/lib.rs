@@ -116,7 +116,7 @@ impl Interpreter {
             stdout().flush()?;
 
             match execute_function(&mut self.context, test_fn) {
-                Ok(()) => {
+                Ok(_return_value) => {
                     println!("ok");
                     passed += 1;
                 }

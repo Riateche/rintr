@@ -20,7 +20,6 @@ type BuiltinFn = Rc<dyn Fn(&[Box<dyn Value>]) -> Box<dyn Value>>;
 
 #[derive(Clone)]
 pub enum MethodKind {
-    #[expect(dead_code)]
     Normal(Rc<syn::ItemFn>),
     // TODO: check return type
     Builtin(BuiltinFn),
