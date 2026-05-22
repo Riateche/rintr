@@ -14,7 +14,7 @@ use {
         io::{Write, stdout},
         rc::Rc,
     },
-    syn::{BinOp, Block, Expr, ExprLit, ExprMethodCall, ItemFn, Macro, spanned::Spanned},
+    syn::{BinOp, Block, Expr, ExprLit, ExprMethodCall, ItemFn, Macro},
     tracing::warn,
 };
 
@@ -36,8 +36,9 @@ fn execute_block_in_scope(
     context: &mut FunctionContext<'_>,
     block: &Block,
 ) -> anyhow::Result<Box<dyn Value>> {
-    for (i, stmt) in block.stmts.iter().enumerate() {
-        let is_last = i == block.stmts.len() - 1;
+    let mut iter = block.stmts.iter().peekable();
+    while let Some(stmt) = iter.next() {
+        let is_last = iter.peek().is_none();
         match stmt {
             syn::Stmt::Local(local) => match &local.pat {
                 syn::Pat::Ident(pat_ident) => {
@@ -224,8 +225,8 @@ fn execute_method_call(
     }
     match method.kind {
         MethodKind::Normal(item_fn) => {
-            let syn::FnArg::Receiver(receiver) = &item_fn.sig.inputs[0] else {
-                return Err(ErrorKind::Unsupported("non-self receiver".into())
+            let Some(syn::FnArg::Receiver(receiver)) = item_fn.sig.inputs.first() else {
+                return Err(ErrorKind::Unsupported("method without receiver".into())
                     .with_span(expr_call)
                     .into());
             };
@@ -648,20 +649,15 @@ pub fn register_methods(
                             .with_span(impl_item)
                             .into());
                     };
-                    let receiver = impl_item_fn
-                        .sig
-                        .inputs
-                        .iter()
-                        .find(|arg| matches!(arg, syn::FnArg::Receiver(_)));
-                    let Some(syn::FnArg::Receiver(receiver)) = receiver else {
+                    let first_arg = impl_item_fn.sig.inputs.first();
+                    let Some(syn::FnArg::Receiver(receiver)) = first_arg else {
                         return Err(ErrorKind::Unsupported("method without receiver".into())
                             .with_span(impl_item_fn)
                             .into());
                     };
-                    if receiver.span().byte_range().len() != 4 {
-                        // Only `self` is supported for now.
+                    if receiver.reference.is_some() || receiver.colon_token.is_some() {
                         return Err(ErrorKind::Unsupported(
-                            "method with receiver type different from `Self`".into(),
+                            "only bare `self` receiver is supported".into(),
                         )
                         .with_span(receiver)
                         .into());
