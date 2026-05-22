@@ -521,7 +521,6 @@ pub fn register_items(
                     .variants
                     .iter()
                     .map(|v| {
-                        //v.to_tokens(tokens);
                         if !matches!(v.fields, syn::Fields::Unit) {
                             return Err(ErrorKind::Unsupported("enum variants with fields".into())
                                 .with_span(v)
@@ -563,7 +562,6 @@ pub fn register_methods(
 
 #[cfg(test)]
 mod tests {
-    /*
     use {
         crate::{
             Interpreter, context::FunctionContext, executor::execute_block, span::parse_tokens,
@@ -575,15 +573,18 @@ mod tests {
     fn check_scope_balance() -> anyhow::Result<()> {
         let mut interpreter = Interpreter::new();
 
-        let source = r#"
+        let source_code = r#"
 fn main() {
     let a = 1_u32;
     let b = 2_u32;
     println!("{}", a + b);
 }"#;
-        let source = interpreter.add_source(None, source.to_string())?;
+        let source = interpreter
+            .context
+            .source_storage
+            .add(None, source_code.into())?;
 
-        let tokens = parse_tokens(&source.content(), source)?;
+        let tokens = parse_tokens(&source)?;
         let ast: syn::File =
             syn::parse2(tokens).map_err(|e| anyhow::anyhow!("parse error: {e}"))?;
 
@@ -610,5 +611,4 @@ fn main() {
 
         Ok(())
     }
-    */
 }
