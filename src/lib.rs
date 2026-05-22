@@ -15,7 +15,7 @@ use {
     crate::{
         context::InterpreterContext,
         executor::{execute_function, register_items, register_methods},
-        source::Source,
+        source::{Source, SourceKind},
         span::parse_tokens,
     },
     anyhow::Context,
@@ -55,12 +55,17 @@ impl Interpreter {
         let source = self
             .context
             .source_storage
-            .add(Some(file_path.clone()), content)?;
+            .add(SourceKind::File(file_path.clone()), content)?;
         self.execute_str_from_source(&source)
     }
 
-    pub fn execute_str(&mut self, content: &str) -> anyhow::Result<()> {
-        let source = self.context.source_storage.add(None, content.into())?;
+    pub fn execute_str(&mut self, name: Option<String>, content: &str) -> anyhow::Result<()> {
+        let kind = if let Some(name) = name {
+            SourceKind::NamedFragment(name)
+        } else {
+            SourceKind::UnnamedFragment
+        };
+        let source = self.context.source_storage.add(kind, content.into())?;
         self.execute_str_from_source(&source)
     }
 

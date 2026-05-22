@@ -564,7 +564,8 @@ pub fn register_methods(
 mod tests {
     use {
         crate::{
-            Interpreter, context::FunctionContext, executor::execute_block, span::parse_tokens,
+            Interpreter, context::FunctionContext, executor::execute_block, source::SourceKind,
+            span::parse_tokens,
         },
         anyhow::{Context, ensure},
     };
@@ -582,7 +583,7 @@ fn main() {
         let source = interpreter
             .context
             .source_storage
-            .add(None, source_code.into())?;
+            .add(SourceKind::UnnamedFragment, source_code.into())?;
 
         let tokens = parse_tokens(&source)?;
         let ast: syn::File =

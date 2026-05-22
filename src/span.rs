@@ -81,14 +81,17 @@ impl SpanExt for Span {
 #[cfg(test)]
 mod tests {
     use {
-        crate::span::{Source, SpanExt, parse_tokens},
+        crate::{
+            source::SourceKind,
+            span::{Source, SpanExt, parse_tokens},
+        },
         syn::spanned::Spanned,
     };
 
     #[test]
     fn proc_macro_returns_file_names() -> anyhow::Result<()> {
         let content = "enum A { B, C }";
-        let source = Source::new(Some("/a/b/enums.rs".into()), content.into());
+        let source = Source::new(SourceKind::File("/a/b/enums.rs".into()), content.into());
         let tokens = parse_tokens(&source)?;
         let ast: syn::File =
             syn::parse2(tokens).map_err(|e| anyhow::anyhow!("parse error: {e}"))?;
@@ -96,7 +99,7 @@ mod tests {
         assert_eq!(span.source().as_ref().map(|s| s.id()), Some(source.id()));
 
         let content2 = "struct S {}";
-        let source2 = Source::new(Some("/a/b/structs.rs".into()), content2.into());
+        let source2 = Source::new(SourceKind::File("/a/b/structs.rs".into()), content2.into());
         let tokens2 = parse_tokens(&source2)?;
         let ast2: syn::File =
             syn::parse2(tokens2).map_err(|e| anyhow::anyhow!("parse error: {e}"))?;
@@ -106,7 +109,7 @@ mod tests {
         assert_eq!(span.source().as_ref().map(|s| s.id()), Some(source.id()));
 
         let content3 = "trait T {}";
-        let source3 = Source::new(None, content3.into());
+        let source3 = Source::new(SourceKind::UnnamedFragment, content3.into());
         let tokens3 = parse_tokens(&source3)?;
         let ast3: syn::File =
             syn::parse2(tokens3).map_err(|e| anyhow::anyhow!("parse error: {e}"))?;
