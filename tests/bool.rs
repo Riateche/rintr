@@ -15,6 +15,7 @@ fn main() {{
 
 #[test]
 fn boolean_operations() -> anyhow::Result<()> {
+    rintr::tracing::init_for_test();
     for op in ["|", "&", "^"] {
         for arg1 in [true, false] {
             for arg2 in [true, false] {
@@ -38,6 +39,7 @@ fn boolean_operations() -> anyhow::Result<()> {
 
 #[test]
 fn unsupported_operations_for_booleans() -> anyhow::Result<()> {
+    rintr::tracing::init_for_test();
     for op in ["+", "-", "*", "/", "%", ">>", "<<"] {
         let mut interpreter = Interpreter::new();
         interpreter.set_capture_stdout(true);
@@ -58,6 +60,7 @@ fn unsupported_operations_for_booleans() -> anyhow::Result<()> {
 
 #[test]
 fn unsupported_operations_with_bool_and_u32() -> anyhow::Result<()> {
+    rintr::tracing::init_for_test();
     for op in [
         "+", "-", "*", "/", "%", ">>", "<<", "&", "|", "^", "&&", "||",
     ] {
@@ -80,6 +83,7 @@ fn unsupported_operations_with_bool_and_u32() -> anyhow::Result<()> {
 
 #[test]
 fn boolean_eq_method() -> anyhow::Result<()> {
+    rintr::tracing::init_for_test();
     let mut interpreter = Interpreter::new();
     interpreter.set_capture_stdout(true);
     interpreter.execute_str(

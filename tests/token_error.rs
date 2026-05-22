@@ -2,6 +2,7 @@ use rintr::{Interpreter, suppress_color};
 
 #[test]
 fn token_error() -> anyhow::Result<()> {
+    rintr::tracing::init_for_test();
     let mut interpreter = Interpreter::new();
     let err = interpreter
         .execute_str(Some("main.rs".into()), "fn main}{")
@@ -24,6 +25,7 @@ fn token_error() -> anyhow::Result<()> {
 
 #[test]
 fn token_error_non_ascii() -> anyhow::Result<()> {
+    rintr::tracing::init_for_test();
     let mut interpreter = Interpreter::new();
     let err = interpreter
         .execute_str(Some("main.rs".into()), "fn \"main✌🏿\"}{")

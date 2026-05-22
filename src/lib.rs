@@ -5,6 +5,8 @@ mod executor;
 mod method;
 mod source;
 mod span;
+#[doc(hidden)]
+pub mod tracing;
 mod type_;
 mod value;
 

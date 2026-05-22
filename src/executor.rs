@@ -10,6 +10,7 @@ use {
     quote::ToTokens,
     std::io::{Write, stdout},
     syn::{BinOp, Block, Expr, ExprLit, ExprMethodCall, ItemFn, Macro},
+    tracing::warn,
 };
 
 // TODO: pass function arguments; output return value
@@ -535,7 +536,7 @@ pub fn register_items(
             }
             syn::Item::Fn(_) => {}
             _ => {
-                return Err(ErrorKind::Unsupported("item".into()).with_span(item).into());
+                warn!(?item, "unsupported item");
             }
         }
     }
@@ -572,6 +573,7 @@ mod tests {
 
     #[test]
     fn check_scope_balance() -> anyhow::Result<()> {
+        crate::tracing::init_for_test();
         let mut interpreter = Interpreter::new();
 
         let source_code = r#"

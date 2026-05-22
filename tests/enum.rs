@@ -2,6 +2,7 @@ use rintr::Interpreter;
 
 #[test]
 fn enum_print() -> anyhow::Result<()> {
+    rintr::tracing::init_for_test();
     let mut interpreter = Interpreter::new();
     interpreter.set_capture_stdout(true);
     interpreter.execute_file("./tests/inputs/enum.rs")?;
@@ -12,6 +13,7 @@ fn enum_print() -> anyhow::Result<()> {
 
 #[test]
 fn enum_pattern_matching() -> anyhow::Result<()> {
+    rintr::tracing::init_for_test();
     let mut interpreter = Interpreter::new();
     interpreter.set_capture_stdout(true);
     interpreter.execute_file("./tests/inputs/enum_match.rs")?;

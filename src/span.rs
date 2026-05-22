@@ -90,6 +90,7 @@ mod tests {
 
     #[test]
     fn proc_macro_returns_file_names() -> anyhow::Result<()> {
+        crate::tracing::init_for_test();
         let content = "enum A { B, C }";
         let source = Source::new(SourceKind::File("/a/b/enums.rs".into()), content.into());
         let tokens = parse_tokens(&source)?;
