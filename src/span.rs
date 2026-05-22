@@ -76,7 +76,7 @@ mod tests {
     #[test]
     fn proc_macro_returns_file_names() -> anyhow::Result<()> {
         let content = "enum A { B, C }";
-        let source = Source::new_file("/a/b/enums.rs".into(), content.into());
+        let source = Source::new(Some("/a/b/enums.rs".into()), content.into());
         let tokens = parse_tokens(source.clone())?;
         let ast: syn::File =
             syn::parse2(tokens).map_err(|e| anyhow::anyhow!("parse error: {e}"))?;
@@ -84,7 +84,7 @@ mod tests {
         assert_eq!(span.source().as_ref().map(|s| s.id()), Some(source.id()));
 
         let content2 = "struct S {}";
-        let source2 = Source::new_file("/a/b/structs.rs".into(), content2.into());
+        let source2 = Source::new(Some("/a/b/structs.rs".into()), content2.into());
         let tokens2 = parse_tokens(source2.clone())?;
         let ast2: syn::File =
             syn::parse2(tokens2).map_err(|e| anyhow::anyhow!("parse error: {e}"))?;
@@ -94,7 +94,7 @@ mod tests {
         assert_eq!(span.source().as_ref().map(|s| s.id()), Some(source.id()));
 
         let content3 = "trait T {}";
-        let source3 = Source::new_unnamed(1, content3.into());
+        let source3 = Source::new(None, content3.into());
         let tokens3 = parse_tokens(source3.clone())?;
         let ast3: syn::File =
             syn::parse2(tokens3).map_err(|e| anyhow::anyhow!("parse error: {e}"))?;

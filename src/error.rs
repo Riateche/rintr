@@ -44,11 +44,7 @@ impl Display for Error {
         let mut msg = Vec::new();
 
         let (id, content, range) = if let Some(source) = &self.source {
-            (
-                source.id().to_string(),
-                source.content(),
-                self.range.clone(),
-            )
+            (source.display_file(), source.content(), self.range.clone())
         } else {
             ("<missing span source info>".into(), "", 0..0)
         };

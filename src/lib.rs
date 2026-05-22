@@ -52,12 +52,12 @@ impl Interpreter {
         let source = self
             .context
             .source_storage
-            .add_file(file_path.clone(), content)?;
+            .add(Some(file_path.clone()), content)?;
         self.execute_str_from_source(source)
     }
 
     pub fn execute_str(&mut self, content: &str) -> anyhow::Result<()> {
-        let source = self.context.source_storage.add_unnamed(content.into())?;
+        let source = self.context.source_storage.add(None, content.into())?;
         self.execute_str_from_source(source)
     }
 

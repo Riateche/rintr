@@ -1,28 +1,20 @@
-use std::collections::HashMap;
-use std::fmt;
-use std::fmt::Display;
-use std::path::PathBuf;
 use std::sync::Arc;
+use std::sync::atomic::{AtomicU64, Ordering};
+use std::{collections::HashMap, path::PathBuf};
 
-use cadd::ops::Cadd;
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub struct SourceId(u64);
 
-#[derive(Debug, Clone, PartialEq, Eq, Hash)]
-pub enum SourceId {
-    File(PathBuf),
-    Unnamed(u32),
-}
-
-impl Display for SourceId {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        match self {
-            SourceId::File(path) => write!(f, "{}", path.display()),
-            SourceId::Unnamed(id) => write!(f, "<unnamed fragment #{id}>"),
-        }
+impl SourceId {
+    pub fn create() -> Self {
+        static COUNTER: AtomicU64 = AtomicU64::new(1);
+        Self(COUNTER.fetch_add(1, Ordering::Relaxed))
     }
 }
 
 struct SourceInner {
     id: SourceId,
+    file_path: Option<PathBuf>,
     content: String,
 }
 
@@ -30,22 +22,24 @@ struct SourceInner {
 pub struct Source(Arc<SourceInner>);
 
 impl Source {
-    pub fn new_file(path: PathBuf, content: String) -> Self {
+    pub fn new(file_path: Option<PathBuf>, content: String) -> Self {
         Self(Arc::new(SourceInner {
-            id: SourceId::File(path),
+            id: SourceId::create(),
+            file_path,
             content,
         }))
     }
 
-    pub fn new_unnamed(id: u32, content: String) -> Self {
-        Self(Arc::new(SourceInner {
-            id: SourceId::Unnamed(id),
-            content,
-        }))
+    pub fn id(&self) -> SourceId {
+        self.0.id
     }
 
-    pub fn id(&self) -> &SourceId {
-        &self.0.id
+    pub fn display_file(&self) -> String {
+        if let Some(path) = &self.0.file_path {
+            path.display().to_string()
+        } else {
+            format!("<unnamed fragment #{}>", self.0.id.0)
+        }
     }
 
     pub fn content(&self) -> &str {
@@ -63,28 +57,19 @@ impl std::fmt::Debug for Source {
 }
 
 pub struct SourceStorage {
-    next_unnamed_source_id: u32,
     sources: HashMap<SourceId, Source>,
 }
 
 impl SourceStorage {
     pub fn new() -> Self {
         SourceStorage {
-            next_unnamed_source_id: 1,
             sources: HashMap::new(),
         }
     }
 
-    pub fn add_file(&mut self, path: PathBuf, content: String) -> anyhow::Result<Source> {
-        let source = Source::new_file(path, content);
-        self.sources.insert(source.id().clone(), source.clone());
-        Ok(source)
-    }
-
-    pub fn add_unnamed(&mut self, content: String) -> anyhow::Result<Source> {
-        let source = Source::new_unnamed(self.next_unnamed_source_id, content);
-        self.next_unnamed_source_id.cadd_assign(1)?;
-        self.sources.insert(source.id().clone(), source.clone());
+    pub fn add(&mut self, path: Option<PathBuf>, content: String) -> anyhow::Result<Source> {
+        let source = Source::new(path, content);
+        self.sources.insert(source.id(), source.clone());
         Ok(source)
     }
 
