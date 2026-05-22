@@ -5,7 +5,7 @@ use {
 
 use syn::Ident;
 
-use crate::source::{Source, SourceId, SourceStorage};
+use crate::source::SourceStorage;
 use crate::value::Value;
 
 pub struct EnumDef {
@@ -44,20 +44,10 @@ impl InterpreterContext {
 }
 
 pub struct FunctionContext<'a> {
-    pub source_id: SourceId,
     pub interpreter: &'a mut InterpreterContext,
     // TODO: existing items, imports, etc.
     pub arguments: Vec<Binding>,
     pub scopes: Vec<ScopeContext>,
-}
-
-impl<'a> FunctionContext<'a> {
-    pub fn source(&self) -> &Source {
-        self.interpreter
-            .source_storage
-            .get(self.source_id)
-            .expect("invalid source id in context")
-    }
 }
 
 pub struct ScopeContext {

@@ -1,22 +1,20 @@
-use std::collections::HashMap;
-use std::fmt;
-use std::path::{Path, PathBuf};
-use std::sync::Arc;
-
-use cadd::ops::Cadd;
+use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::{Arc, Weak};
+use std::{collections::HashMap, path::PathBuf};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
-pub struct SourceId(u32);
+pub struct SourceId(u64);
 
 impl SourceId {
-    #[expect(dead_code)]
-    pub fn id(&self) -> u32 {
-        self.0
+    pub fn create() -> Self {
+        static COUNTER: AtomicU64 = AtomicU64::new(1);
+        Self(COUNTER.fetch_add(1, Ordering::Relaxed))
     }
 }
 
 struct SourceInner {
-    path: Option<PathBuf>,
+    id: SourceId,
+    file_path: Option<PathBuf>,
     content: String,
 }
 
@@ -24,48 +22,72 @@ struct SourceInner {
 pub struct Source(Arc<SourceInner>);
 
 impl Source {
-    pub fn new(path: Option<PathBuf>, content: String) -> Self {
-        Self(Arc::new(SourceInner { path, content }))
+    pub fn new(file_path: Option<PathBuf>, content: String) -> Self {
+        Self(Arc::new(SourceInner {
+            id: SourceId::create(),
+            file_path,
+            content,
+        }))
     }
 
-    pub fn path(&self) -> Option<&Path> {
-        self.0.path.as_deref()
+    pub fn id(&self) -> SourceId {
+        self.0.id
+    }
+
+    pub fn display_file(&self) -> String {
+        if let Some(path) = &self.0.file_path {
+            path.display().to_string()
+        } else {
+            format!("<unnamed fragment #{}>", self.0.id.0)
+        }
     }
 
     pub fn content(&self) -> &str {
         &self.0.content
     }
+
+    pub fn downgrade(&self) -> WeakSource {
+        WeakSource(Arc::downgrade(&self.0))
+    }
 }
 
-impl fmt::Debug for Source {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+impl std::fmt::Debug for Source {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         f.debug_struct("Source")
-            .field("path", &self.0.path)
-            .field("content", &"<omitted>")
+            .field("id", &self.0.id)
+            .field("content", &"...")
             .finish()
     }
 }
 
+#[derive(Debug, Clone)]
+pub struct WeakSource(Weak<SourceInner>);
+
+impl WeakSource {
+    pub fn upgrade(&self) -> Option<Source> {
+        self.0.upgrade().map(Source)
+    }
+}
+
 pub struct SourceStorage {
-    next_source_id: SourceId,
     sources: HashMap<SourceId, Source>,
 }
 
 impl SourceStorage {
     pub fn new() -> Self {
         SourceStorage {
-            next_source_id: SourceId(1),
             sources: HashMap::new(),
         }
     }
 
-    pub fn add(&mut self, source: Source) -> anyhow::Result<SourceId> {
-        let source_id = self.next_source_id;
-        self.next_source_id.0.cadd_assign(1)?;
-        self.sources.insert(source_id, source);
-        Ok(source_id)
+    pub fn add(&mut self, path: Option<PathBuf>, content: String) -> anyhow::Result<Source> {
+        let source = Source::new(path, content);
+        self.sources.insert(source.id(), source.clone());
+        Ok(source)
     }
 
+    // TODO: do we even need to store them?
+    #[expect(dead_code)]
     pub fn get(&self, source_id: SourceId) -> Option<&Source> {
         self.sources.get(&source_id)
     }

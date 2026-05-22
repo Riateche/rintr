@@ -1,5 +1,5 @@
 use {
-    crate::{source::Source, type_::Type},
+    crate::{source::Source, span::SpanExt, type_::Type},
     ariadne::{Label, ReportKind},
     proc_macro2::Span,
     std::{
@@ -11,7 +11,7 @@ use {
 
 pub struct Error {
     kind: ErrorKind,
-    source: Source,
+    source: Option<Source>,
     range: Range<usize>,
 }
 
@@ -30,10 +30,10 @@ pub enum ErrorKind {
 }
 
 impl ErrorKind {
-    pub fn with_span(self, source: Source, span: Span) -> Error {
+    pub fn with_span(self, span: Span) -> Error {
         Error {
             kind: self,
-            source,
+            source: span.source(),
             range: span.byte_range(),
         }
     }
@@ -42,20 +42,17 @@ impl ErrorKind {
 impl Display for Error {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         let mut msg = Vec::new();
-        let file_name = if let Some(path) = self.source.path() {
-            path.display().to_string()
+
+        let (id, content, range) = if let Some(source) = &self.source {
+            (source.display_file(), source.content(), self.range.clone())
         } else {
-            "<unnamed>".to_string()
+            ("<missing span source info>".into(), "", 0..0)
         };
-        ariadne::Report::build(ReportKind::Error, (file_name.clone(), self.range.clone()))
-            .with_label(
-                Label::new((file_name.clone(), self.range.clone())).with_message(&self.kind),
-            )
+
+        ariadne::Report::build(ReportKind::Error, (&id, range))
+            .with_label(Label::new((&id, self.range.clone())).with_message(&self.kind))
             .finish()
-            .write_for_stdout(
-                (file_name, ariadne::Source::from(self.source.content())),
-                &mut msg,
-            )
+            .write_for_stdout((&id, ariadne::Source::from(content)), &mut msg)
             .unwrap();
         let msg = String::from_utf8(msg).unwrap();
         write!(f, "{}", msg)
