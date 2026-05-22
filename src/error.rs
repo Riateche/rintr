@@ -68,7 +68,11 @@ impl Display for Error {
 
         let color = !SUPPRESS_COLOR.with(Cell::get);
         ariadne::Report::build(ReportKind::Error, (&id, range))
-            .with_config(Config::default().with_color(color))
+            .with_config(
+                Config::default()
+                    .with_color(color)
+                    .with_index_type(ariadne::IndexType::Byte),
+            )
             .with_label(Label::new((&id, self.range.clone())).with_message(&self.kind))
             .finish()
             .write((&id, ariadne::Source::from(content)), &mut msg)
