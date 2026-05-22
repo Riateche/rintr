@@ -5,6 +5,7 @@ use {
 
 use syn::Ident;
 
+use crate::builtins::{TypeStorage, builtin_types};
 use crate::source::SourceStorage;
 use crate::value::Value;
 
@@ -16,6 +17,7 @@ pub struct InterpreterContext {
     pub source_storage: SourceStorage,
     pub type_defs: HashMap<String, EnumDef>,
     pub methods: HashMap<(Type, String), Method>,
+    pub types: TypeStorage,
 
     pub capture_stdout: bool,
     pub run_tests: bool,
@@ -36,6 +38,7 @@ impl InterpreterContext {
                     )
                 })
                 .collect(),
+            types: builtin_types(),
             capture_stdout: false,
             run_tests: false,
             stdout: Vec::new(),

@@ -4,32 +4,40 @@ use {
     crate::{
         context::{Binding, EnumDef, FunctionContext, InterpreterContext, ScopeContext},
         error::ErrorKind,
+        method::{Method, MethodKind},
+        type_::Type,
         value::{BoolValue, EnumValue, U32Value, UnitValue, Value},
     },
     anyhow::ensure,
     quote::ToTokens,
-    std::io::{Write, stdout},
-    syn::{BinOp, Block, Expr, ExprLit, ExprMethodCall, ItemFn, Macro},
+    std::{
+        io::{Write, stdout},
+        rc::Rc,
+    },
+    syn::{BinOp, Block, Expr, ExprLit, ExprMethodCall, ItemFn, Macro, spanned::Spanned},
     tracing::warn,
 };
 
-// TODO: pass function arguments; output return value
+// TODO: pass function arguments
 pub fn execute_function(
     interpreter: &mut InterpreterContext,
     function: &ItemFn,
-) -> anyhow::Result<()> {
+) -> anyhow::Result<Box<dyn Value>> {
     // TODO: add arguments to context
     let mut context = FunctionContext {
         interpreter,
         arguments: Vec::new(),
         scopes: Vec::new(),
     };
-    execute_block(&mut context, &function.block)?;
-    Ok(())
+    execute_block(&mut context, &function.block)
 }
 
-fn execute_block_in_scope(context: &mut FunctionContext<'_>, block: &Block) -> anyhow::Result<()> {
-    for stmt in &block.stmts {
+fn execute_block_in_scope(
+    context: &mut FunctionContext<'_>,
+    block: &Block,
+) -> anyhow::Result<Box<dyn Value>> {
+    for (i, stmt) in block.stmts.iter().enumerate() {
+        let is_last = i == block.stmts.len() - 1;
         match stmt {
             syn::Stmt::Local(local) => match &local.pat {
                 syn::Pat::Ident(pat_ident) => {
@@ -77,18 +85,24 @@ fn execute_block_in_scope(context: &mut FunctionContext<'_>, block: &Block) -> a
                 }
                 _ => todo!(),
             },
-            syn::Stmt::Expr(expr, _semi) => {
-                execute_expression(context, expr)?;
+            syn::Stmt::Expr(expr, semi) => {
+                let val = execute_expression(context, expr)?;
+                if is_last && semi.is_none() {
+                    return Ok(val);
+                }
             }
             syn::Stmt::Macro(stmt_macro) => {
-                execute_macro(context, &stmt_macro.mac)?;
+                let val = execute_macro(context, &stmt_macro.mac)?;
+                if is_last && stmt_macro.semi_token.is_none() {
+                    return Ok(val);
+                }
             }
         }
     }
-    Ok(())
+    Ok(Box::new(UnitValue))
 }
 
-fn execute_macro(context: &mut FunctionContext<'_>, mac: &Macro) -> anyhow::Result<()> {
+fn execute_macro(context: &mut FunctionContext<'_>, mac: &Macro) -> anyhow::Result<Box<dyn Value>> {
     if mac.path.is_ident("println") {
         let args = mac.parse_body_with(
             syn::punctuated::Punctuated::<Expr, syn::Token![,]>::parse_terminated,
@@ -155,11 +169,13 @@ fn execute_macro(context: &mut FunctionContext<'_>, mac: &Macro) -> anyhow::Resu
         .with_span(&mac.path)
         .into());
     }
-    Ok(())
+    Ok(Box::new(UnitValue))
 }
 
-// TODO: context, return value
-fn execute_block(context: &mut FunctionContext<'_>, block: &Block) -> anyhow::Result<()> {
+fn execute_block(
+    context: &mut FunctionContext<'_>,
+    block: &Block,
+) -> anyhow::Result<Box<dyn Value>> {
     context.scopes.push(ScopeContext {
         bindings: Vec::new(),
     });
@@ -207,12 +223,41 @@ fn execute_method_call(
         args.push(value);
     }
     match method.kind {
-        crate::method::MethodKind::Normal(_item_fn) => {
-            Err(ErrorKind::Unsupported("method call".into())
-                .with_span(expr_call)
-                .into())
+        MethodKind::Normal(item_fn) => {
+            let syn::FnArg::Receiver(receiver) = &item_fn.sig.inputs[0] else {
+                return Err(ErrorKind::Unsupported("non-self receiver".into())
+                    .with_span(expr_call)
+                    .into());
+            };
+            let self_ident = proc_macro2::Ident::new("self", receiver.self_token.span);
+            let mut arguments = vec![Binding {
+                ident: self_ident,
+                value: args.remove(0),
+            }];
+            for (fn_arg, value) in item_fn
+                .sig
+                .inputs
+                .iter()
+                .filter(|a| matches!(a, syn::FnArg::Typed(_)))
+                .zip(args)
+            {
+                if let syn::FnArg::Typed(pt) = fn_arg
+                    && let syn::Pat::Ident(pi) = &*pt.pat
+                {
+                    arguments.push(Binding {
+                        ident: pi.ident.clone(),
+                        value,
+                    });
+                }
+            }
+            let mut method_context = FunctionContext {
+                interpreter: context.interpreter,
+                arguments,
+                scopes: Vec::new(), // TODO: populate
+            };
+            execute_block(&mut method_context, &item_fn.block)
         }
-        crate::method::MethodKind::Builtin(f) => Ok(f(&args)),
+        MethodKind::Builtin(f) => Ok(f(&args)),
     }
 }
 
@@ -363,10 +408,7 @@ fn execute_expression(
         Expr::Loop(expr_loop) => Err(ErrorKind::Unsupported("loop expression".into())
             .with_span(expr_loop)
             .into()),
-        Expr::Macro(expr_macro) => {
-            execute_macro(context, &expr_macro.mac)?;
-            Ok(Box::new(UnitValue))
-        }
+        Expr::Macro(expr_macro) => execute_macro(context, &expr_macro.mac),
         Expr::Match(expr_match) => {
             let value = execute_expression(context, &expr_match.expr)?;
             for arm in &expr_match.arms {
@@ -510,6 +552,49 @@ fn execute_expression(
     }
 }
 
+fn syn_type_to_type(interpreter: &mut InterpreterContext, ty: &syn::Type) -> anyhow::Result<Type> {
+    match ty {
+        syn::Type::Path(tp) if tp.qself.is_none() && tp.path.segments.len() == 1 => {
+            if tp.qself.is_some() {
+                return Err(ErrorKind::Unsupported("qualified type path".into())
+                    .with_span(ty)
+                    .into());
+            }
+            if tp.path.segments.len() != 1 {
+                return Err(
+                    ErrorKind::Unsupported("type path with multiple segments".into())
+                        .with_span(ty)
+                        .into(),
+                );
+            }
+            let segment = &tp.path.segments[0];
+            if !segment.arguments.is_none() {
+                return Err(ErrorKind::Unsupported("type path with arguments".into())
+                    .with_span(ty)
+                    .into());
+            }
+            let type_name = segment.ident.to_string();
+            let type_ = interpreter
+                .types
+                .get(&type_name)
+                .ok_or_else(|| ErrorKind::UnresolvedName(type_name).with_span(&segment.ident))?;
+            Ok(type_.clone())
+        }
+        syn::Type::Tuple(tt) if tt.elems.is_empty() => Ok(Type::Unit),
+        _ => Err(ErrorKind::Unsupported("type".into()).with_span(ty).into()),
+    }
+}
+
+fn syn_return_type_to_type(
+    interpreter: &mut InterpreterContext,
+    output: &syn::ReturnType,
+) -> anyhow::Result<Type> {
+    match output {
+        syn::ReturnType::Default => Ok(Type::Unit),
+        syn::ReturnType::Type(_, ty) => syn_type_to_type(interpreter, ty),
+    }
+}
+
 pub fn register_items(
     interpreter: &mut InterpreterContext,
     items: &[syn::Item],
@@ -534,6 +619,7 @@ pub fn register_items(
                     .type_defs
                     .insert(type_name, EnumDef { variants });
             }
+            syn::Item::Impl(_) => {} // Will be handled by `register_methods`
             syn::Item::Fn(_) => {}
             _ => {
                 warn!(?item, "unsupported item");
@@ -544,16 +630,71 @@ pub fn register_items(
 }
 
 pub fn register_methods(
-    _interpreter: &mut InterpreterContext,
+    interpreter: &mut InterpreterContext,
     items: &[syn::Item],
 ) -> anyhow::Result<()> {
     for item in items {
         match item {
             syn::Item::Impl(item_impl) => {
-                // TODO: parse methods and store them in context
-                return Err(ErrorKind::Unsupported("impl".into())
-                    .with_span(item_impl)
-                    .into());
+                if !item_impl.generics.params.is_empty() {
+                    return Err(ErrorKind::Unsupported("generics".into())
+                        .with_span(item_impl)
+                        .into());
+                }
+                let receiver_type = syn_type_to_type(interpreter, &item_impl.self_ty)?;
+                for impl_item in &item_impl.items {
+                    let syn::ImplItem::Fn(impl_item_fn) = impl_item else {
+                        return Err(ErrorKind::Unsupported("non-fn impl item".into())
+                            .with_span(impl_item)
+                            .into());
+                    };
+                    let receiver = impl_item_fn
+                        .sig
+                        .inputs
+                        .iter()
+                        .find(|arg| matches!(arg, syn::FnArg::Receiver(_)));
+                    let Some(syn::FnArg::Receiver(receiver)) = receiver else {
+                        return Err(ErrorKind::Unsupported("method without receiver".into())
+                            .with_span(impl_item_fn)
+                            .into());
+                    };
+                    if receiver.span().byte_range().len() != 4 {
+                        // Only `self` is supported for now.
+                        return Err(ErrorKind::Unsupported(
+                            "method with receiver type different from `Self`".into(),
+                        )
+                        .with_span(receiver)
+                        .into());
+                    }
+                    let item_fn = syn::ItemFn {
+                        attrs: impl_item_fn.attrs.clone(),
+                        vis: impl_item_fn.vis.clone(),
+                        sig: impl_item_fn.sig.clone(),
+                        block: Box::new(impl_item_fn.block.clone()),
+                    };
+                    let arguments = impl_item_fn
+                        .sig
+                        .inputs
+                        .iter()
+                        .filter_map(|arg| match arg {
+                            syn::FnArg::Receiver(_) => None,
+                            syn::FnArg::Typed(pt) => Some(syn_type_to_type(interpreter, &pt.ty)),
+                        })
+                        .collect::<anyhow::Result<Vec<_>>>()?;
+                    let return_type =
+                        syn_return_type_to_type(interpreter, &impl_item_fn.sig.output)?;
+                    let method = Method {
+                        receiver_type: receiver_type.clone(),
+                        name: impl_item_fn.sig.ident.clone(),
+                        arguments,
+                        return_type,
+                        kind: MethodKind::Normal(Rc::new(item_fn)),
+                    };
+                    interpreter.methods.insert(
+                        (receiver_type.clone(), impl_item_fn.sig.ident.to_string()),
+                        method,
+                    );
+                }
             }
             _ => {}
         }

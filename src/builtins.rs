@@ -5,7 +5,7 @@ use {
         value::{BoolValue, U32Value, Value},
     },
     proc_macro2::Span,
-    std::rc::Rc,
+    std::{collections::HashMap, rc::Rc},
     syn::Ident,
 };
 
@@ -75,4 +75,24 @@ pub fn builtin_methods() -> Vec<Method> {
             Box::new(U32Value(a.0 + b.0))
         }),
     ]
+}
+
+pub struct TypeStorage {
+    types: HashMap<String, Type>,
+}
+
+impl TypeStorage {
+    pub fn get(&self, name: &str) -> Option<&Type> {
+        self.types.get(name)
+    }
+}
+
+pub fn builtin_types() -> TypeStorage {
+    TypeStorage {
+        types: HashMap::from([
+            ("u32".to_string(), Type::U32),
+            ("bool".to_string(), Type::Bool),
+            ("()".to_string(), Type::Unit),
+        ]),
+    }
 }
