@@ -21,7 +21,7 @@ fn boolean_operations() -> anyhow::Result<()> {
                 let mut interpreter = Interpreter::new();
                 interpreter.set_capture_stdout(true);
                 let source = test_program(arg1.to_string(), op.to_string(), arg2.to_string());
-                interpreter.execute_str(&source)?;
+                interpreter.execute_str(None, &source)?;
                 let stdout = str::from_utf8(interpreter.stdout())?;
                 let expected = match op {
                     "|" => arg1 | arg2,
@@ -42,7 +42,7 @@ fn unsupported_operations_for_booleans() -> anyhow::Result<()> {
         let mut interpreter = Interpreter::new();
         interpreter.set_capture_stdout(true);
         let source = test_program("true".to_string(), op.to_string(), "false".to_string());
-        let result = interpreter.execute_str(&source);
+        let result = interpreter.execute_str(None, &source);
         if let Err(e) = result {
             eprintln!("error: {}", e);
             assert!(
@@ -64,7 +64,7 @@ fn unsupported_operations_with_bool_and_u32() -> anyhow::Result<()> {
         let mut interpreter = Interpreter::new();
         interpreter.set_capture_stdout(true);
         let source = test_program("true".to_string(), op.to_string(), "1_u32".to_string());
-        let result = interpreter.execute_str(&source);
+        let result = interpreter.execute_str(None, &source);
         if let Err(e) = result {
             eprintln!("error: {}", e);
             assert!(
@@ -83,6 +83,7 @@ fn boolean_eq_method() -> anyhow::Result<()> {
     let mut interpreter = Interpreter::new();
     interpreter.set_capture_stdout(true);
     interpreter.execute_str(
+        None,
         r#"
         fn main() {
             let a = true;
@@ -94,6 +95,7 @@ fn boolean_eq_method() -> anyhow::Result<()> {
 
     let err = interpreter
         .execute_str(
+            None,
             r#"
         fn main() {
             let a = true;

@@ -12,9 +12,16 @@ impl SourceId {
     }
 }
 
+#[derive(Debug, Clone, PartialEq, Eq, Hash)]
+pub enum SourceKind {
+    File(PathBuf),
+    NamedFragment(String),
+    UnnamedFragment,
+}
+
 struct SourceInner {
     id: SourceId,
-    file_path: Option<PathBuf>,
+    kind: SourceKind,
     content: String,
 }
 
@@ -22,10 +29,10 @@ struct SourceInner {
 pub struct Source(Arc<SourceInner>);
 
 impl Source {
-    pub fn new(file_path: Option<PathBuf>, content: String) -> Self {
+    pub fn new(kind: SourceKind, content: String) -> Self {
         Self(Arc::new(SourceInner {
             id: SourceId::create(),
-            file_path,
+            kind,
             content,
         }))
     }
@@ -35,10 +42,10 @@ impl Source {
     }
 
     pub fn display_file(&self) -> String {
-        if let Some(path) = &self.0.file_path {
-            path.display().to_string()
-        } else {
-            format!("<unnamed fragment #{}>", self.0.id.0)
+        match &self.0.kind {
+            SourceKind::File(path) => path.display().to_string(),
+            SourceKind::NamedFragment(name) => name.clone(),
+            SourceKind::UnnamedFragment => format!("<unnamed fragment #{}>", self.0.id.0),
         }
     }
 
@@ -80,8 +87,8 @@ impl SourceStorage {
         }
     }
 
-    pub fn add(&mut self, path: Option<PathBuf>, content: String) -> anyhow::Result<Source> {
-        let source = Source::new(path, content);
+    pub fn add(&mut self, kind: SourceKind, content: String) -> anyhow::Result<Source> {
+        let source = Source::new(kind, content);
         self.sources.insert(source.id(), source.clone());
         Ok(source)
     }
