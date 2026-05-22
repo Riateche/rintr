@@ -1,5 +1,5 @@
-use std::sync::Arc;
 use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::{Arc, Weak};
 use std::{collections::HashMap, path::PathBuf};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
@@ -45,6 +45,10 @@ impl Source {
     pub fn content(&self) -> &str {
         &self.0.content
     }
+
+    pub fn downgrade(&self) -> WeakSource {
+        WeakSource(Arc::downgrade(&self.0))
+    }
 }
 
 impl std::fmt::Debug for Source {
@@ -53,6 +57,15 @@ impl std::fmt::Debug for Source {
             .field("id", &self.0.id)
             .field("content", &"...")
             .finish()
+    }
+}
+
+#[derive(Debug, Clone)]
+pub struct WeakSource(Weak<SourceInner>);
+
+impl WeakSource {
+    pub fn upgrade(&self) -> Option<Source> {
+        self.0.upgrade().map(Source)
     }
 }
 

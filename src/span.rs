@@ -26,7 +26,7 @@
 //! in every thread.
 
 use {
-    crate::source::Source,
+    crate::source::{Source, WeakSource},
     proc_macro2::{Span, TokenStream},
     std::{cell::RefCell, collections::HashMap, str::FromStr},
     syn::spanned::Spanned,
@@ -34,17 +34,17 @@ use {
 
 thread_local! {
     /// Mapping from proc-macro2 fake file name to real source info.
-    static MAPPING: RefCell<HashMap<String, Source>> = RefCell::new(HashMap::new());
+    static MAPPING: RefCell<HashMap<String, WeakSource>> = RefCell::new(HashMap::new());
 }
 
 /// Parse source content as `TokenStream` and attach source information to all created spans.
-pub fn parse_tokens(source: Source) -> anyhow::Result<TokenStream> {
+pub fn parse_tokens(source: &Source) -> anyhow::Result<TokenStream> {
     let tokens =
         TokenStream::from_str(source.content()).map_err(|e| anyhow::anyhow!("lex error: {e}"))?;
     let fake_name = tokens.span().file();
     MAPPING.with(|mapping| {
         let mut mapping = mapping.borrow_mut();
-        let old = mapping.insert(fake_name, source);
+        let old = mapping.insert(fake_name, source.downgrade());
         debug_assert!(old.is_none(), "duplicate fake file name");
     });
 
@@ -61,7 +61,7 @@ impl SpanExt for Span {
     fn source(&self) -> Option<Source> {
         MAPPING.with(|mapping| {
             let mapping = mapping.borrow();
-            mapping.get(&self.file()).cloned()
+            mapping.get(&self.file()).and_then(|s| s.upgrade())
         })
     }
 }
@@ -77,7 +77,7 @@ mod tests {
     fn proc_macro_returns_file_names() -> anyhow::Result<()> {
         let content = "enum A { B, C }";
         let source = Source::new(Some("/a/b/enums.rs".into()), content.into());
-        let tokens = parse_tokens(source.clone())?;
+        let tokens = parse_tokens(&source)?;
         let ast: syn::File =
             syn::parse2(tokens).map_err(|e| anyhow::anyhow!("parse error: {e}"))?;
         let span = ast.span();
@@ -85,7 +85,7 @@ mod tests {
 
         let content2 = "struct S {}";
         let source2 = Source::new(Some("/a/b/structs.rs".into()), content2.into());
-        let tokens2 = parse_tokens(source2.clone())?;
+        let tokens2 = parse_tokens(&source2)?;
         let ast2: syn::File =
             syn::parse2(tokens2).map_err(|e| anyhow::anyhow!("parse error: {e}"))?;
         let span2 = ast2.span();
@@ -95,7 +95,7 @@ mod tests {
 
         let content3 = "trait T {}";
         let source3 = Source::new(None, content3.into());
-        let tokens3 = parse_tokens(source3.clone())?;
+        let tokens3 = parse_tokens(&source3)?;
         let ast3: syn::File =
             syn::parse2(tokens3).map_err(|e| anyhow::anyhow!("parse error: {e}"))?;
         let span3 = ast3.span();
@@ -103,6 +103,11 @@ mod tests {
         // Check that old spans still point to the correct source.
         assert_eq!(span.source().as_ref().map(|s| s.id()), Some(source.id()));
         assert_eq!(span2.source().as_ref().map(|s| s.id()), Some(source2.id()));
+
+        drop(source);
+        drop(source2);
+        drop(source3);
+        assert_eq!(span2.source().map(|s| s.id()), None);
 
         Ok(())
     }

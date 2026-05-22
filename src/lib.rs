@@ -53,15 +53,15 @@ impl Interpreter {
             .context
             .source_storage
             .add(Some(file_path.clone()), content)?;
-        self.execute_str_from_source(source)
+        self.execute_str_from_source(&source)
     }
 
     pub fn execute_str(&mut self, content: &str) -> anyhow::Result<()> {
         let source = self.context.source_storage.add(None, content.into())?;
-        self.execute_str_from_source(source)
+        self.execute_str_from_source(&source)
     }
 
-    fn execute_str_from_source(&mut self, source: Source) -> anyhow::Result<()> {
+    fn execute_str_from_source(&mut self, source: &Source) -> anyhow::Result<()> {
         let tokens = parse_tokens(source)?;
         let ast: syn::File =
             syn::parse2(tokens).map_err(|e| anyhow::anyhow!("parse error: {e}"))?;
