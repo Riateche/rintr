@@ -8,6 +8,9 @@ mod span;
 mod type_;
 mod value;
 
+#[doc(hidden)]
+pub use crate::error::suppress_color;
+
 use {
     crate::{
         context::InterpreterContext,

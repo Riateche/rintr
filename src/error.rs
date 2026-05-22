@@ -1,13 +1,27 @@
 use {
     crate::{source::Source, span::SpanExt, type_::Type},
-    ariadne::{Label, ReportKind},
+    ariadne::{Config, Label, ReportKind},
     std::{
+        cell::Cell,
         fmt::{Debug, Display},
         ops::Range,
     },
     syn::spanned::Spanned,
     thiserror::Error,
 };
+
+thread_local! {
+    static SUPPRESS_COLOR: Cell<bool> = const { Cell::new(false) };
+}
+
+/// Run `f` with colored error output suppressed on this thread.
+///
+/// Nested calls restore the previous setting on exit, so this composes safely.
+pub fn suppress_color<R>(f: impl FnOnce() -> R) -> R {
+    let prev = SUPPRESS_COLOR.with(|s| s.replace(true));
+    let _guard = scopeguard::guard((), |_| SUPPRESS_COLOR.with(|s| s.set(prev)));
+    f()
+}
 
 pub struct Error {
     kind: ErrorKind,
@@ -25,6 +39,8 @@ pub enum ErrorKind {
     TypeMismatch { expected: Type, provided: Type },
     #[error("unsupported {0}")]
     Unsupported(String),
+    #[error("syntax error")]
+    Tokenizer,
     #[error("{0}")]
     Other(String),
 }
@@ -50,13 +66,18 @@ impl Display for Error {
             ("<missing span source info>".into(), "", 0..0)
         };
 
+        let color = !SUPPRESS_COLOR.with(Cell::get);
         ariadne::Report::build(ReportKind::Error, (&id, range))
+            .with_config(Config::default().with_color(color))
             .with_label(Label::new((&id, self.range.clone())).with_message(&self.kind))
             .finish()
-            .write_for_stdout((&id, ariadne::Source::from(content)), &mut msg)
+            .write((&id, ariadne::Source::from(content)), &mut msg)
             .unwrap();
         let msg = String::from_utf8(msg).unwrap();
-        write!(f, "{}", msg)
+        for line in msg.lines() {
+            writeln!(f, "{}", line.trim_end())?;
+        }
+        Ok(())
     }
 }
 
