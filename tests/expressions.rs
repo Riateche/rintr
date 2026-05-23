@@ -67,5 +67,23 @@ fn main() {
         error.contains("type mismatch: expected unit, provided u32"),
         "actual error: {error}"
     );
+
+    let output = expect_output(
+        r#"
+fn main() {
+    let a = false;
+    let b = false;
+    let r = if a {
+        1_u32
+    } else if b {
+        2_u32
+    } else {
+        3_u32
+    };
+    println!("{}", r);
+}
+"#,
+    )?;
+    assert_eq!(output, "3\n");
     Ok(())
 }
