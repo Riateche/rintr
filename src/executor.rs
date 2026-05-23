@@ -5,7 +5,7 @@ use {
         context::{EnumDef, InterpreterContext},
         error::ErrorKind,
         method::{Method, MethodKind},
-        scope::{Binding, ScopeKind, ScopePath, UnnamedScopeId},
+        scope::{Binding, ScopePath, ScopePathComponent, UnnamedScopeId},
         type_::Type,
         value::{BoolValue, EnumValue, U32Value, UnitValue, Value},
     },
@@ -26,9 +26,10 @@ pub fn execute_function(
     function: &ItemFn,
 ) -> anyhow::Result<Box<dyn Value>> {
     // TODO: add arguments to context
-    let new_scope_path = context
-        .scopes
-        .add(scope_path, ScopeKind::Function(function.sig.ident.clone()))?;
+    let new_scope_path = context.scopes.add(
+        scope_path,
+        ScopePathComponent::Function(function.sig.ident.clone()),
+    )?;
     execute_block_inner(context, &new_scope_path, &function.block)
 }
 
@@ -180,9 +181,10 @@ fn execute_block(
     index: usize,
     block: &Block,
 ) -> anyhow::Result<Box<dyn Value>> {
-    let new_scope_path = context
-        .scopes
-        .add(scope_path, ScopeKind::Block(UnnamedScopeId::new(index)))?;
+    let new_scope_path = context.scopes.add(
+        scope_path,
+        ScopePathComponent::Block(UnnamedScopeId::new(index)),
+    )?;
     execute_block_inner(context, &new_scope_path, block)
 }
 

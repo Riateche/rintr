@@ -31,30 +31,18 @@ impl UnnamedScopeId {
 
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
 #[expect(dead_code, reason = "not all scopes have been implemented yet")]
-pub enum ScopeKind {
+pub enum ScopePathComponent {
     /// Root scope of a crate (::).
     /// Each crate has its own hierarchy of scopes.
     /// For now, we consider each package to only have one target.
     /// For current crate, it's the target currently being executed.
     /// For dependency crate, it's the lib target.
     Crate(PackageId),
-    /// Crate bound in scope by explicit `extern crate` or by declaring it
-    /// as a dependency in `Cargo.toml`.
-    ExternCrate {
-        /// Identifier of the crate.
-        package_id: PackageId,
-        /// Name of the exposed binding. Usually the same as crate name,
-        /// but can be different.
-        name: Ident,
-    },
     /// Scope introduced by a module (`mod name { ... }` or `mod name;`).
     Module(Ident),
     /// Scope introduced by an `impl` block
     /// (`impl T { ... }` or `impl Tr for T { ... }`).
-    Impl {
-        id: UnnamedScopeId,
-        // TODO: type, trait
-    },
+    Impl(UnnamedScopeId),
     /// Scope introduced by a function declaration (`fn x() { ... }`).
     Function(Ident),
     /// Scope introduced by a closure declaration (`|a| { ... }`).
@@ -74,8 +62,9 @@ pub struct Binding {
 
 #[derive(Debug)]
 pub struct Scope {
-    pub kind: ScopeKind,
-    pub child_scopes: HashMap<ScopeKind, Scope>,
+    /// TODO: impls, extern crates, ...
+    pub kind: ScopePathComponent,
+    pub child_scopes: HashMap<ScopePathComponent, Scope>,
     /// Type definitions introduced in this scope.
     pub type_defs: HashMap<Ident, EnumDef>,
     /// Methods introduced in this scope.
@@ -85,7 +74,7 @@ pub struct Scope {
 }
 
 impl Scope {
-    pub fn new(kind: ScopeKind) -> Self {
+    pub fn new(kind: ScopePathComponent) -> Self {
         Self {
             kind,
             child_scopes: HashMap::new(),
@@ -101,14 +90,14 @@ pub struct Scopes(HashMap<PackageId, Scope>);
 
 // TODO: cheaper construction and cloning
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
-pub struct ScopePath(pub Vec<ScopeKind>);
+pub struct ScopePath(pub Vec<ScopePathComponent>);
 
 impl ScopePath {
     pub fn package(id: PackageId) -> Self {
-        Self(vec![ScopeKind::Crate(id)])
+        Self(vec![ScopePathComponent::Crate(id)])
     }
 
-    pub fn join(&self, kind: ScopeKind) -> Self {
+    pub fn join(&self, kind: ScopePathComponent) -> Self {
         let mut path = self.clone();
         path.0.push(kind);
         path
@@ -123,13 +112,13 @@ impl ScopePath {
 
 impl Scopes {
     pub fn new(package_id: PackageId) -> Self {
-        let scope = Scope::new(ScopeKind::Crate(package_id.clone()));
+        let scope = Scope::new(ScopePathComponent::Crate(package_id.clone()));
         Self([(package_id, scope)].into_iter().collect())
     }
 
     pub fn get(&self, path: &ScopePath) -> anyhow::Result<&Scope> {
         let (first, rest) = path.0.split_first().context("scope path is empty")?;
-        let ScopeKind::Crate(package_id) = first else {
+        let ScopePathComponent::Crate(package_id) = first else {
             bail!("scope path doesn't start with ScopeKind::Crate");
         };
         let mut scope = self
@@ -147,7 +136,7 @@ impl Scopes {
 
     pub fn get_mut(&mut self, path: &ScopePath) -> anyhow::Result<&mut Scope> {
         let (first, rest) = path.0.split_first().context("scope path is empty")?;
-        let ScopeKind::Crate(package_id) = first else {
+        let ScopePathComponent::Crate(package_id) = first else {
             bail!("scope path doesn't start with ScopeKind::Crate");
         };
         let mut scope = self
@@ -173,7 +162,7 @@ impl Scopes {
     pub fn add(
         &mut self,
         parent_scope_path: &ScopePath,
-        scope_kind: ScopeKind,
+        scope_kind: ScopePathComponent,
     ) -> anyhow::Result<ScopePath> {
         let new_scope_path = parent_scope_path.join(scope_kind.clone());
         let entry = self
