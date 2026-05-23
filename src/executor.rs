@@ -338,12 +338,13 @@ fn execute_if_expression(
         }
         then_value
     } else if let Some((_, else_branch)) = &expr_if.else_branch {
-        let Expr::Block(expr_block) = else_branch.as_ref() else {
-            return Err(ErrorKind::Unsupported("else branch is not a block".into())
-                .with_span(else_branch)
-                .into());
-        };
-        execute_block(context, scope_path, &expr_block.block)?
+        match else_branch.as_ref() {
+            Expr::Block(expr_block) => execute_block(context, scope_path, &expr_block.block)?,
+            Expr::If(expr_if) => execute_if_expression(context, scope_path, expr_if)?,
+            _ => {
+                return Err(ErrorKind::Tokenizer.with_span(else_branch).into());
+            }
+        }
     } else {
         Box::new(UnitValue)
     };
