@@ -1,3 +1,5 @@
+use rintr::Interpreter;
+
 use crate::common::{expect_error, expect_output};
 
 mod common;
@@ -86,4 +88,80 @@ fn main() {
     )?;
     assert_eq!(output, "3\n");
     Ok(())
+}
+
+#[test]
+#[should_panic]
+fn addition_with_overflow_checks() {
+    let mut interpreter = Interpreter::new();
+    interpreter.set_overflow_checks(true);
+    let _ = interpreter.execute_str(
+        None,
+        r#"
+fn main() {
+    let a = 0xFFFFFFFF_u32;
+    let b = 1_u32;
+    let c = a + b;
+    println!("{}", c);
+}"#,
+    );
+}
+
+#[test]
+fn addition_without_overflow_checks() {
+    let mut interpreter = Interpreter::new();
+    interpreter.set_overflow_checks(false);
+    interpreter.set_capture_stdout(true);
+    interpreter
+        .execute_str(
+            None,
+            r#"
+fn main() {
+    let a = 0xFFFFFFFF_u32;
+    let b = 1_u32;
+    let c = a + b;
+    println!("{}", c);
+}"#,
+        )
+        .expect("execution should succeed");
+    let stdout = str::from_utf8(interpreter.stdout()).expect("stdout should be valid UTF-8");
+    assert_eq!(stdout, "0\n");
+}
+
+#[test]
+#[should_panic]
+fn subtraction_with_overflow_checks() {
+    let mut interpreter = Interpreter::new();
+    interpreter.set_overflow_checks(true);
+    let _ = interpreter.execute_str(
+        None,
+        r#"
+fn main() {
+    let a = 0_u32;
+    let b = 1_u32;
+    let c = a - b;
+    println!("{}", c);
+}"#,
+    );
+}
+
+#[test]
+fn subtraction_without_overflow_checks() {
+    let mut interpreter = Interpreter::new();
+    interpreter.set_overflow_checks(false);
+    interpreter.set_capture_stdout(true);
+    interpreter
+        .execute_str(
+            None,
+            r#"
+fn main() {
+    let a = 0_u32;
+    let b = 1_u32;
+    let c = a - b;
+    println!("{}", c);
+}"#,
+        )
+        .expect("execution should succeed");
+    let stdout = str::from_utf8(interpreter.stdout()).expect("stdout should be valid UTF-8");
+    assert_eq!(stdout, "4294967295\n"); // 2^32 - 1
 }

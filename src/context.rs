@@ -23,6 +23,7 @@ pub struct InterpreterContext {
 
     pub capture_stdout: bool,
     pub run_tests: bool,
+    pub overflow_checks: bool,
     pub stdout: Vec<u8>,
 }
 
@@ -49,6 +50,7 @@ impl InterpreterContext {
             default_scope_path,
             types: builtin_types(),
             capture_stdout: false,
+            overflow_checks: true,
             run_tests: false,
             stdout: Vec::new(),
         }
