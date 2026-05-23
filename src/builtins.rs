@@ -34,6 +34,16 @@ pub fn builtin_methods() -> Vec<Method> {
                 .expect("value type mismatch");
             Box::new(BoolValue(a.0 == b.0))
         }),
+        builtin(Type::U32, "eq", vec![Type::U32], Type::Bool, |args| {
+            assert_eq!(args.len(), 2);
+            let a = args[0]
+                .downcast_ref::<U32Value>()
+                .expect("value type mismatch");
+            let b = args[1]
+                .downcast_ref::<U32Value>()
+                .expect("value type mismatch");
+            Box::new(BoolValue(a.0 == b.0))
+        }),
         builtin(Type::Bool, "bitor", vec![Type::Bool], Type::Bool, |args| {
             assert_eq!(args.len(), 2);
             let a = args[0]

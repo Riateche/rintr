@@ -391,6 +391,7 @@ fn execute_expression(
                 BinOp::BitOr(_) => "bitor",
                 BinOp::BitAnd(_) => "bitand",
                 BinOp::BitXor(_) => "bitxor",
+                BinOp::Eq(_) => "eq",
                 _ => {
                     return Err(ErrorKind::Unsupported("binary operation".into())
                         .with_span(&expr.op)
