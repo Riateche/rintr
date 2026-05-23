@@ -3,6 +3,7 @@ mod context;
 mod error;
 mod executor;
 mod method;
+mod scope;
 mod source;
 mod span;
 #[doc(hidden)]
