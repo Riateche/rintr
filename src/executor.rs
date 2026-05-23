@@ -2,10 +2,11 @@
 
 use {
     crate::{
+        binding::{Binding, BindingFrameKind},
         context::{EnumDef, InterpreterContext},
         error::ErrorKind,
         method::{Method, MethodKind},
-        scope::{Binding, ScopePath, ScopePathComponent, UnnamedScopeId},
+        scope::{ScopePath, ScopePathComponent, UnnamedScopeId},
         type_::Type,
         value::{BoolValue, EnumValue, U32Value, UnitValue, Value},
     },
@@ -30,9 +31,18 @@ pub fn execute_function(
         scope_path,
         ScopePathComponent::Function(function.sig.ident.clone()),
     )?;
-    execute_block_inner(context, &new_scope_path, &function.block)
+    context
+        .binding_frames
+        .push_frame(BindingFrameKind::Function, new_scope_path.clone());
+    // TODO: add function arguments to new frame
+    let result = execute_block_inner(context, &new_scope_path, &function.block);
+    context.binding_frames.pop_frame()?;
+    result
 }
 
+/// Execute a block without changing scope path or binding frames.
+/// Assumes that the new binding frame for this block has already been added
+/// and that scope path corresponds to this block.
 fn execute_block_inner(
     context: &mut InterpreterContext,
     scope_path: &ScopePath,
@@ -48,10 +58,10 @@ fn execute_block_inner(
                         ErrorKind::Unsupported("non-initialized binding".into()).with_span(local)
                     })?;
                     let value = execute_expression(context, scope_path, &init.expr)?;
-                    context.scopes.get_mut(scope_path)?.bindings.push(Binding {
-                        ident: pat_ident.ident.clone(),
-                        value,
-                    });
+                    context
+                        .binding_frames
+                        .last_mut()?
+                        .add_binding(Binding::new(pat_ident.ident.clone(), value));
                 }
                 pat => {
                     return Err(ErrorKind::Unsupported("non-ident binding pattern".into())
@@ -184,7 +194,13 @@ fn execute_block(
         scope_path,
         ScopePathComponent::Block(UnnamedScopeId::from_spanned(block)),
     )?;
-    execute_block_inner(context, &new_scope_path, block)
+
+    context
+        .binding_frames
+        .push_frame(BindingFrameKind::Block, new_scope_path.clone());
+    let result = execute_block_inner(context, &new_scope_path, block);
+    context.binding_frames.pop_frame()?;
+    result
 }
 
 fn execute_method_call(
@@ -235,10 +251,13 @@ fn execute_method_call(
                     .into());
             };
             let self_ident = proc_macro2::Ident::new("self", receiver.self_token.span);
-            let mut arguments = vec![Binding {
-                ident: self_ident,
-                value: args.remove(0),
-            }];
+            // TODO: fetch real scope path
+            let new_scope_path = context.default_scope_path.clone();
+            let bindings = context
+                .binding_frames
+                .push_frame(BindingFrameKind::Function, new_scope_path.clone());
+
+            bindings.add_binding(Binding::new(self_ident, args.remove(0)));
             for (fn_arg, value) in item_fn
                 .sig
                 .inputs
@@ -249,19 +268,14 @@ fn execute_method_call(
                 if let syn::FnArg::Typed(pt) = fn_arg
                     && let syn::Pat::Ident(pi) = &*pt.pat
                 {
-                    arguments.push(Binding {
-                        ident: pi.ident.clone(),
-                        value,
-                    });
+                    bindings.add_binding(Binding::new(pi.ident.clone(), value));
                 }
             }
 
-            context
-                .scopes
-                .get_mut(scope_path)?
-                .bindings
-                .extend(arguments);
-            execute_block(context, scope_path, &item_fn.block)
+            // TODO: catch unwind?
+            let result = execute_block_inner(context, &new_scope_path, &item_fn.block);
+            context.binding_frames.pop_frame()?;
+            result
         }
         MethodKind::Builtin(f) => Ok(f(&args)),
     }
@@ -561,19 +575,25 @@ fn execute_expression(
             }
             let ident = &segment.ident;
 
-            let mut visitor = context.scopes.parent_scope_visitor(scope_path.clone());
+            // Start searching from the most recent frame.
+            let mut frames = context.binding_frames.iter().rev();
             let binding = loop {
-                let Some(scope) = visitor.next()? else {
+                let Some(frame) = frames.next() else {
                     break None;
                 };
-                // TODO: verify scope kind - we're not allowed to descend into any parent scope.
-                if let Some(binding) = scope.bindings.iter().find(|b| &b.ident == ident) {
+                // Start searching from the most recent binding
+                // (it matters for shadowed bindings).
+                if let Some(binding) = frame.bindings().iter().rev().find(|b| b.ident() == ident) {
                     break Some(binding);
+                }
+                // TODO: disallow using variables outside current functions, but allow consts.
+                if frame.kind() == BindingFrameKind::Function {
+                    break None;
                 }
             };
             let binding = binding
                 .ok_or_else(|| ErrorKind::UnresolvedName(ident.to_string()).with_span(ident))?;
-            Ok(binding.value.clone_box())
+            Ok(binding.value().clone_box())
         }
         Expr::Range(expr_range) => Err(ErrorKind::Unsupported("range expression".into())
             .with_span(expr_range)
