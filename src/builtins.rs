@@ -74,16 +74,75 @@ pub fn builtin_methods() -> Vec<Method> {
                 .expect("value type mismatch");
             Box::new(BoolValue(a.0 ^ b.0))
         }),
-        builtin(Type::U32, "add", vec![Type::U32], Type::U32, |args| {
-            assert_eq!(args.len(), 2);
-            let a = args[0]
-                .downcast_ref::<U32Value>()
-                .expect("value type mismatch");
-            let b = args[1]
-                .downcast_ref::<U32Value>()
-                .expect("value type mismatch");
-            Box::new(U32Value(a.0 + b.0))
-        }),
+        builtin(
+            Type::U32,
+            "wrapping_add",
+            vec![Type::U32],
+            Type::U32,
+            |args| {
+                assert_eq!(args.len(), 2);
+                let a = args[0]
+                    .downcast_ref::<U32Value>()
+                    .expect("value type mismatch");
+                let b = args[1]
+                    .downcast_ref::<U32Value>()
+                    .expect("value type mismatch");
+                Box::new(U32Value(a.0.wrapping_add(b.0)))
+            },
+        ),
+        builtin(
+            Type::U32,
+            "panicking_add",
+            vec![Type::U32],
+            Type::U32,
+            |args| {
+                assert_eq!(args.len(), 2);
+                let a = args[0]
+                    .downcast_ref::<U32Value>()
+                    .expect("value type mismatch");
+                let b = args[1]
+                    .downcast_ref::<U32Value>()
+                    .expect("value type mismatch");
+                Box::new(U32Value(
+                    a.0.checked_add(b.0).expect("attempt to add with overflow"),
+                ))
+            },
+        ),
+        builtin(
+            Type::U32,
+            "wrapping_sub",
+            vec![Type::U32],
+            Type::U32,
+            |args| {
+                assert_eq!(args.len(), 2);
+                let a = args[0]
+                    .downcast_ref::<U32Value>()
+                    .expect("value type mismatch");
+                let b = args[1]
+                    .downcast_ref::<U32Value>()
+                    .expect("value type mismatch");
+                Box::new(U32Value(a.0.wrapping_sub(b.0)))
+            },
+        ),
+        builtin(
+            Type::U32,
+            "panicking_sub",
+            vec![Type::U32],
+            Type::U32,
+            |args| {
+                assert_eq!(args.len(), 2);
+                let a = args[0]
+                    .downcast_ref::<U32Value>()
+                    .expect("value type mismatch");
+                let b = args[1]
+                    .downcast_ref::<U32Value>()
+                    .expect("value type mismatch");
+                Box::new(U32Value(
+                    a.0.checked_sub(b.0)
+                        .expect("attempt to subtract with overflow"),
+                ))
+            },
+        ),
     ]
 }
 

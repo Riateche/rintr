@@ -49,6 +49,10 @@ impl Interpreter {
         self.context.run_tests = run_tests;
     }
 
+    pub fn set_overflow_checks(&mut self, overflow_checks: bool) {
+        self.context.overflow_checks = overflow_checks;
+    }
+
     pub fn stdout(&self) -> &[u8] {
         &self.context.stdout
     }
