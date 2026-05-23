@@ -519,9 +519,16 @@ fn execute_expression(
             }
             Ok(Box::new(UnitValue))
         }
-        Expr::Paren(expr_paren) => Err(ErrorKind::Unsupported("parenthesized expression".into())
-            .with_span(expr_paren)
-            .into()),
+        Expr::Paren(expr_paren) => {
+            if !expr_paren.attrs.is_empty() {
+                return Err(ErrorKind::Unsupported(
+                    "attributes on parenthesized expression".into(),
+                )
+                .with_span(expr_paren)
+                .into());
+            }
+            execute_expression(context, scope_path, &expr_paren.expr)
+        }
         Expr::Path(expr_path) => {
             if expr_path.qself.is_some() {
                 return Err(ErrorKind::Unsupported("qualified paths".into())
