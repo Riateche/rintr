@@ -97,6 +97,8 @@ fn boolean_eq_method() -> anyhow::Result<()> {
     "#,
     )?;
 
+    let mut interpreter = Interpreter::new();
+    interpreter.set_capture_stdout(true);
     let err = interpreter
         .execute_str(
             None,
@@ -111,7 +113,8 @@ fn boolean_eq_method() -> anyhow::Result<()> {
         .unwrap_err();
     assert!(
         err.to_string()
-            .contains("assertion failed: `(left == right)`")
+            .contains("assertion failed: `(left == right)`"),
+        "actual error: {err}"
     );
     Ok(())
 }
