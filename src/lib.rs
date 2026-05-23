@@ -1,3 +1,4 @@
+mod binding;
 mod builtins;
 mod context;
 mod error;

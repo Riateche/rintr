@@ -1,8 +1,5 @@
 use {
-    crate::{
-        context::EnumDef, method::Method, source::SourceId, span::SpanExt, type_::Type,
-        value::Value,
-    },
+    crate::{context::EnumDef, method::Method, source::SourceId, span::SpanExt, type_::Type},
     anyhow::{Context, bail},
     std::{
         collections::{HashMap, hash_map},
@@ -68,12 +65,6 @@ pub enum ScopePathComponent {
 }
 
 #[derive(Debug)]
-pub struct Binding {
-    pub ident: Ident,
-    pub value: Box<dyn Value>,
-}
-
-#[derive(Debug)]
 pub struct Scope {
     /// TODO: impls, extern crates, ...
     pub kind: ScopePathComponent,
@@ -82,8 +73,6 @@ pub struct Scope {
     pub type_defs: HashMap<Ident, EnumDef>,
     /// Methods introduced in this scope.
     pub methods: HashMap<(Type, String), Method>,
-    /// Bindings introduced in this scope.
-    pub bindings: Vec<Binding>,
 }
 
 impl Scope {
@@ -93,7 +82,6 @@ impl Scope {
             child_scopes: HashMap::new(),
             type_defs: HashMap::new(),
             methods: HashMap::new(),
-            bindings: Vec::new(),
         }
     }
 }

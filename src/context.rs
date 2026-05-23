@@ -1,4 +1,5 @@
 use crate::{
+    binding::BindingFrames,
     builtins::builtin_methods,
     scope::{PackageId, ScopePath, Scopes},
 };
@@ -14,6 +15,7 @@ pub struct EnumDef {
 pub struct InterpreterContext {
     pub source_storage: SourceStorage,
     pub scopes: Scopes,
+    pub binding_frames: BindingFrames,
     pub types: TypeStorage,
     #[expect(dead_code, reason = "may be useful later")]
     pub package_id: PackageId,
@@ -41,6 +43,7 @@ impl InterpreterContext {
             );
         InterpreterContext {
             source_storage: SourceStorage::new(),
+            binding_frames: BindingFrames::new(),
             scopes,
             package_id,
             default_scope_path,
