@@ -15,7 +15,7 @@ use {
         io::{Write, stdout},
         rc::Rc,
     },
-    syn::{BinOp, Block, Expr, ExprLit, ExprMethodCall, ItemFn, Macro},
+    syn::{BinOp, Block, Expr, ExprIf, ExprLit, ExprMethodCall, ItemFn, Macro},
     tracing::warn,
 };
 
@@ -313,6 +313,44 @@ fn handle_literal_expression(expr: &ExprLit) -> anyhow::Result<Box<dyn Value>> {
     }
 }
 
+fn execute_if_expression(
+    context: &mut InterpreterContext,
+    scope_path: &ScopePath,
+    expr_if: &ExprIf,
+) -> anyhow::Result<Box<dyn Value>> {
+    let condition = execute_expression(context, scope_path, &expr_if.cond)?;
+    let Some(condition_value) = condition.downcast_ref::<BoolValue>() else {
+        return Err(ErrorKind::TypeMismatch {
+            expected: Type::Bool,
+            provided: condition.type_(),
+        }
+        .with_span(&expr_if.cond)
+        .into());
+    };
+    let value = if condition_value.0 {
+        let then_value = execute_block(context, scope_path, 0, &expr_if.then_branch)?;
+        if expr_if.else_branch.is_none() && then_value.type_() != Type::Unit {
+            return Err(ErrorKind::TypeMismatch {
+                expected: Type::Unit,
+                provided: then_value.type_(),
+            }
+            .with_span(&expr_if.then_branch)
+            .into());
+        }
+        then_value
+    } else if let Some((_, else_branch)) = &expr_if.else_branch {
+        let Expr::Block(expr_block) = else_branch.as_ref() else {
+            return Err(ErrorKind::Unsupported("else branch is not a block".into())
+                .with_span(else_branch)
+                .into());
+        };
+        execute_block(context, scope_path, 1, &expr_block.block)?
+    } else {
+        Box::new(UnitValue)
+    };
+    Ok(value)
+}
+
 fn execute_expression(
     context: &mut InterpreterContext,
     scope_path: &ScopePath,
@@ -376,9 +414,19 @@ fn execute_expression(
                 crate::method::MethodKind::Builtin(f) => Ok(f(&args)),
             }
         }
-        Expr::Block(expr_block) => Err(ErrorKind::Unsupported("block expression".into())
-            .with_span(expr_block)
-            .into()),
+        Expr::Block(expr_block) => {
+            if let Some(label) = &expr_block.label {
+                return Err(ErrorKind::Unsupported("labeled blocks".into())
+                    .with_span(&label)
+                    .into());
+            }
+            if let Some(attr) = expr_block.attrs.first() {
+                return Err(ErrorKind::Unsupported("attributes on blocks".into())
+                    .with_span(attr)
+                    .into());
+            }
+            execute_block(context, scope_path, 0, &expr_block.block)
+        }
         Expr::Break(expr_break) => Err(ErrorKind::Unsupported("break expression".into())
             .with_span(expr_break)
             .into()),
@@ -404,9 +452,7 @@ fn execute_expression(
         Expr::Group(expr_group) => Err(ErrorKind::Unsupported("group expression".into())
             .with_span(expr_group)
             .into()),
-        Expr::If(expr_if) => Err(ErrorKind::Unsupported("if expression".into())
-            .with_span(expr_if)
-            .into()),
+        Expr::If(expr_if) => execute_if_expression(context, scope_path, expr_if),
         Expr::Index(expr_index) => Err(ErrorKind::Unsupported("index expression".into())
             .with_span(expr_index)
             .into()),
