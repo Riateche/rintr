@@ -178,12 +178,11 @@ fn execute_macro(
 fn execute_block(
     context: &mut InterpreterContext,
     scope_path: &ScopePath,
-    index: usize,
     block: &Block,
 ) -> anyhow::Result<Box<dyn Value>> {
     let new_scope_path = context.scopes.add(
         scope_path,
-        ScopePathComponent::Block(UnnamedScopeId::new(index)),
+        ScopePathComponent::Block(UnnamedScopeId::from_spanned(block)),
     )?;
     execute_block_inner(context, &new_scope_path, block)
 }
@@ -262,7 +261,7 @@ fn execute_method_call(
                 .get_mut(scope_path)?
                 .bindings
                 .extend(arguments);
-            execute_block(context, scope_path, 1, &item_fn.block)
+            execute_block(context, scope_path, &item_fn.block)
         }
         MethodKind::Builtin(f) => Ok(f(&args)),
     }
@@ -328,7 +327,7 @@ fn execute_if_expression(
         .into());
     };
     let value = if condition_value.0 {
-        let then_value = execute_block(context, scope_path, 0, &expr_if.then_branch)?;
+        let then_value = execute_block(context, scope_path, &expr_if.then_branch)?;
         if expr_if.else_branch.is_none() && then_value.type_() != Type::Unit {
             return Err(ErrorKind::TypeMismatch {
                 expected: Type::Unit,
@@ -344,7 +343,7 @@ fn execute_if_expression(
                 .with_span(else_branch)
                 .into());
         };
-        execute_block(context, scope_path, 1, &expr_block.block)?
+        execute_block(context, scope_path, &expr_block.block)?
     } else {
         Box::new(UnitValue)
     };
@@ -425,7 +424,7 @@ fn execute_expression(
                     .with_span(attr)
                     .into());
             }
-            execute_block(context, scope_path, 0, &expr_block.block)
+            execute_block(context, scope_path, &expr_block.block)
         }
         Expr::Break(expr_break) => Err(ErrorKind::Unsupported("break expression".into())
             .with_span(expr_break)
@@ -811,7 +810,7 @@ fn main() {
             .context("no `main` function found")?;
 
         let path = interpreter.context.default_scope_path.clone();
-        execute_block(&mut interpreter.context, &path, 0, &main_fn.block)?;
+        execute_block(&mut interpreter.context, &path, &main_fn.block)?;
         Ok(())
     }
 }

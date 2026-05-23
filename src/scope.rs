@@ -1,8 +1,14 @@
 use {
-    crate::{context::EnumDef, method::Method, type_::Type, value::Value},
+    crate::{
+        context::EnumDef, method::Method, source::SourceId, span::SpanExt, type_::Type,
+        value::Value,
+    },
     anyhow::{Context, bail},
-    std::collections::{HashMap, hash_map},
-    syn::Ident,
+    std::{
+        collections::{HashMap, hash_map},
+        ops::Range,
+    },
+    syn::{Ident, spanned::Spanned},
 };
 
 /// Unique identifier of a package (current crate or dependency crate),
@@ -21,11 +27,18 @@ impl PackageId {
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
-pub struct UnnamedScopeId(usize);
+pub struct UnnamedScopeId {
+    byte_range: Range<usize>,
+    source: Option<SourceId>,
+}
 
 impl UnnamedScopeId {
-    pub fn new(index: usize) -> Self {
-        Self(index)
+    pub fn from_spanned<T: Spanned>(spanned: &T) -> Self {
+        let span = spanned.span();
+        Self {
+            byte_range: span.byte_range(),
+            source: span.source().map(|s| s.id()),
+        }
     }
 }
 
