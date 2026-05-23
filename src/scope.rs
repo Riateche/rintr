@@ -118,6 +118,9 @@ impl ScopePath {
 
     pub fn parent(&self) -> Option<Self> {
         let mut path = self.clone();
+        if path.0.len() < 2 {
+            return None;
+        }
         path.0.pop()?;
         Some(path)
     }
@@ -202,5 +205,27 @@ impl<'a> ParentScopeVisitor<'a> {
         };
         self.next_path = path.parent();
         self.scopes.get(&path).map(Some)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use proc_macro2::Span;
+
+    use super::*;
+
+    #[test]
+    fn test_scope_path_parent() {
+        let root_path = ScopePath::package(PackageId::new("test".into()));
+        let path = root_path.join(ScopePathComponent::Module(Ident::new(
+            "test",
+            Span::call_site(),
+        )));
+
+        let parent = path.parent();
+        assert_eq!(parent, Some(root_path));
+
+        let root_parent = parent.unwrap().parent();
+        assert_eq!(root_parent, None);
     }
 }
