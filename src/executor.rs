@@ -2,9 +2,10 @@
 
 use {
     crate::{
-        context::{Binding, EnumDef, FunctionContext, InterpreterContext, ScopeContext},
+        context::{EnumDef, InterpreterContext},
         error::ErrorKind,
         method::{Method, MethodKind},
+        scope::{Binding, ScopeKind, ScopePath, UnnamedScopeId},
         type_::Type,
         value::{BoolValue, EnumValue, U32Value, UnitValue, Value},
     },
@@ -20,20 +21,20 @@ use {
 
 // TODO: pass function arguments
 pub fn execute_function(
-    interpreter: &mut InterpreterContext,
+    context: &mut InterpreterContext,
+    scope_path: &ScopePath,
     function: &ItemFn,
 ) -> anyhow::Result<Box<dyn Value>> {
     // TODO: add arguments to context
-    let mut context = FunctionContext {
-        interpreter,
-        arguments: Vec::new(),
-        scopes: Vec::new(),
-    };
-    execute_block(&mut context, &function.block)
+    let new_scope_path = context
+        .scopes
+        .add(scope_path, ScopeKind::Function(function.sig.ident.clone()))?;
+    execute_block_inner(context, &new_scope_path, &function.block)
 }
 
-fn execute_block_in_scope(
-    context: &mut FunctionContext<'_>,
+fn execute_block_inner(
+    context: &mut InterpreterContext,
+    scope_path: &ScopePath,
     block: &Block,
 ) -> anyhow::Result<Box<dyn Value>> {
     let mut iter = block.stmts.iter().peekable();
@@ -45,16 +46,11 @@ fn execute_block_in_scope(
                     let init = local.init.as_ref().ok_or_else(|| {
                         ErrorKind::Unsupported("non-initialized binding".into()).with_span(local)
                     })?;
-                    let value = execute_expression(context, &init.expr)?;
-                    context
-                        .scopes
-                        .last_mut()
-                        .expect("missing current block scope")
-                        .bindings
-                        .push(Binding {
-                            ident: pat_ident.ident.clone(),
-                            value,
-                        });
+                    let value = execute_expression(context, scope_path, &init.expr)?;
+                    context.scopes.get_mut(scope_path)?.bindings.push(Binding {
+                        ident: pat_ident.ident.clone(),
+                        value,
+                    });
                 }
                 pat => {
                     return Err(ErrorKind::Unsupported("non-ident binding pattern".into())
@@ -64,7 +60,6 @@ fn execute_block_in_scope(
             },
             syn::Stmt::Item(item) => match item {
                 syn::Item::Enum(item_enum) => {
-                    let type_name = item_enum.ident.to_string();
                     let variants = item_enum
                         .variants
                         .iter()
@@ -80,20 +75,21 @@ fn execute_block_in_scope(
                         })
                         .collect::<anyhow::Result<Vec<_>>>()?;
                     context
-                        .interpreter
+                        .scopes
+                        .get_mut(scope_path)?
                         .type_defs
-                        .insert(type_name, EnumDef { variants });
+                        .insert(item_enum.ident.clone(), EnumDef { variants });
                 }
                 _ => todo!(),
             },
             syn::Stmt::Expr(expr, semi) => {
-                let val = execute_expression(context, expr)?;
+                let val = execute_expression(context, scope_path, expr)?;
                 if is_last && semi.is_none() {
                     return Ok(val);
                 }
             }
             syn::Stmt::Macro(stmt_macro) => {
-                let val = execute_macro(context, &stmt_macro.mac)?;
+                let val = execute_macro(context, scope_path, &stmt_macro.mac)?;
                 if is_last && stmt_macro.semi_token.is_none() {
                     return Ok(val);
                 }
@@ -103,7 +99,11 @@ fn execute_block_in_scope(
     Ok(Box::new(UnitValue))
 }
 
-fn execute_macro(context: &mut FunctionContext<'_>, mac: &Macro) -> anyhow::Result<Box<dyn Value>> {
+fn execute_macro(
+    context: &mut InterpreterContext,
+    scope_path: &ScopePath,
+    mac: &Macro,
+) -> anyhow::Result<Box<dyn Value>> {
     if mac.path.is_ident("println") {
         let args = mac.parse_body_with(
             syn::punctuated::Punctuated::<Expr, syn::Token![,]>::parse_terminated,
@@ -135,14 +135,11 @@ fn execute_macro(context: &mut FunctionContext<'_>, mac: &Macro) -> anyhow::Resu
             .with_span(&args[0])
             .into());
         }
-        let value = execute_expression(context, &args[1])?;
+        let value = execute_expression(context, scope_path, &args[1])?;
         let mut output = value.display();
         output.push('\n');
-        if context.interpreter.capture_stdout {
-            context
-                .interpreter
-                .stdout
-                .extend_from_slice(output.as_bytes());
+        if context.capture_stdout {
+            context.stdout.extend_from_slice(output.as_bytes());
         } else {
             stdout().write_all(output.as_bytes())?;
             stdout().flush()?;
@@ -152,8 +149,8 @@ fn execute_macro(context: &mut FunctionContext<'_>, mac: &Macro) -> anyhow::Resu
             syn::punctuated::Punctuated::<Expr, syn::Token![,]>::parse_terminated,
         )?;
         ensure!(args.len() == 2, "assert_eq! takes 2 arguments");
-        let left = execute_expression(context, &args[0])?;
-        let right = execute_expression(context, &args[1])?;
+        let left = execute_expression(context, scope_path, &args[0])?;
+        let right = execute_expression(context, scope_path, &args[1])?;
         ensure!(
             left.display() == right.display(),
             "assertion failed: `(left == right)`\n  left: `{}`\n right: `{}`",
@@ -173,31 +170,37 @@ fn execute_macro(context: &mut FunctionContext<'_>, mac: &Macro) -> anyhow::Resu
     Ok(Box::new(UnitValue))
 }
 
+#[allow(
+    dead_code,
+    reason = "will be useful for supporting other block-like scopes"
+)]
 fn execute_block(
-    context: &mut FunctionContext<'_>,
+    context: &mut InterpreterContext,
+    scope_path: &ScopePath,
+    index: usize,
     block: &Block,
 ) -> anyhow::Result<Box<dyn Value>> {
-    context.scopes.push(ScopeContext {
-        bindings: Vec::new(),
-    });
-
-    let result = execute_block_in_scope(context, block);
-
-    context
+    let new_scope_path = context
         .scopes
-        .pop()
-        .expect("missing block scope at exit from block");
-
-    result
+        .add(scope_path, ScopeKind::Block(UnnamedScopeId::new(index)))?;
+    execute_block_inner(context, &new_scope_path, block)
 }
 
 fn execute_method_call(
-    context: &mut FunctionContext<'_>,
+    context: &mut InterpreterContext,
+    scope_path: &ScopePath,
     expr_call: &ExprMethodCall,
 ) -> anyhow::Result<Box<dyn Value>> {
-    let receiver = execute_expression(context, &expr_call.receiver)?;
+    let receiver = execute_expression(context, scope_path, &expr_call.receiver)?;
     let key = (receiver.type_(), expr_call.method.to_string());
-    let Some(method) = context.interpreter.methods.get(&key).cloned() else {
+    let default_scope_path = context.default_scope_path.clone();
+    let Some(method) = context
+        .scopes
+        .get(&default_scope_path)?
+        .methods
+        .get(&key)
+        .cloned()
+    else {
         return Err(ErrorKind::UnresolvedName(expr_call.method.to_string())
             .with_span(&expr_call.method)
             .into());
@@ -212,7 +215,7 @@ fn execute_method_call(
     }
     let mut args = vec![receiver];
     for (provided_arg, expected_arg) in expr_call.args.iter().zip(&method.arguments) {
-        let value = execute_expression(context, provided_arg)?;
+        let value = execute_expression(context, scope_path, provided_arg)?;
         if &value.type_() != expected_arg {
             return Err(ErrorKind::TypeMismatch {
                 expected: expected_arg.clone(),
@@ -251,12 +254,13 @@ fn execute_method_call(
                     });
                 }
             }
-            let mut method_context = FunctionContext {
-                interpreter: context.interpreter,
-                arguments,
-                scopes: Vec::new(), // TODO: populate
-            };
-            execute_block(&mut method_context, &item_fn.block)
+
+            context
+                .scopes
+                .get_mut(scope_path)?
+                .bindings
+                .extend(arguments);
+            execute_block(context, scope_path, 1, &item_fn.block)
         }
         MethodKind::Builtin(f) => Ok(f(&args)),
     }
@@ -308,7 +312,8 @@ fn handle_literal_expression(expr: &ExprLit) -> anyhow::Result<Box<dyn Value>> {
 }
 
 fn execute_expression(
-    context: &mut FunctionContext<'_>,
+    context: &mut InterpreterContext,
+    scope_path: &ScopePath,
     expr: &Expr,
 ) -> anyhow::Result<Box<dyn Value>> {
     match expr {
@@ -325,8 +330,8 @@ fn execute_expression(
             .with_span(expr_await)
             .into()),
         Expr::Binary(expr) => {
-            let left = execute_expression(context, &expr.left)?;
-            let right = execute_expression(context, &expr.right)?;
+            let left = execute_expression(context, scope_path, &expr.left)?;
+            let right = execute_expression(context, scope_path, &expr.right)?;
             let op_name = match expr.op {
                 BinOp::Add(_) => "add",
                 BinOp::BitOr(_) => "bitor",
@@ -339,8 +344,12 @@ fn execute_expression(
                 }
             };
             let key = (left.type_(), op_name.to_string());
+
+            // TODO: how to use scopes with methods?
+            let default_scope_path = context.default_scope_path.clone();
             let method = context
-                .interpreter
+                .scopes
+                .get(&default_scope_path)?
                 .methods
                 .get(&key)
                 .cloned()
@@ -348,7 +357,7 @@ fn execute_expression(
             let Some(method) = method else {
                 let op = expr.op.to_token_stream().to_string();
                 let msg = format!(
-                    "no implementation for `{}` {} `{}`",
+                    "binary operation `{}` {} `{}`",
                     left.type_(),
                     op,
                     right.type_()
@@ -371,7 +380,7 @@ fn execute_expression(
         Expr::Break(expr_break) => Err(ErrorKind::Unsupported("break expression".into())
             .with_span(expr_break)
             .into()),
-        Expr::MethodCall(expr_call) => execute_method_call(context, expr_call),
+        Expr::MethodCall(expr_call) => execute_method_call(context, scope_path, expr_call),
         Expr::Cast(expr_cast) => Err(ErrorKind::Unsupported("cast expression".into())
             .with_span(expr_cast)
             .into()),
@@ -409,9 +418,9 @@ fn execute_expression(
         Expr::Loop(expr_loop) => Err(ErrorKind::Unsupported("loop expression".into())
             .with_span(expr_loop)
             .into()),
-        Expr::Macro(expr_macro) => execute_macro(context, &expr_macro.mac),
+        Expr::Macro(expr_macro) => execute_macro(context, scope_path, &expr_macro.mac),
         Expr::Match(expr_match) => {
-            let value = execute_expression(context, &expr_match.expr)?;
+            let value = execute_expression(context, scope_path, &expr_match.expr)?;
             for arm in &expr_match.arms {
                 let matched = match &arm.pat {
                     syn::Pat::Wild(_) => true,
@@ -439,7 +448,7 @@ fn execute_expression(
                     }
                 };
                 if matched {
-                    return execute_expression(context, &arm.body);
+                    return execute_expression(context, scope_path, &arm.body);
                 }
             }
             Ok(Box::new(UnitValue))
@@ -463,12 +472,24 @@ fn execute_expression(
                 && matches!(segments[0].arguments, syn::PathArguments::None)
                 && matches!(segments[1].arguments, syn::PathArguments::None)
             {
-                let type_name = segments[0].ident.to_string();
+                let type_name = &segments[0].ident;
                 let variant_name = segments[1].ident.to_string();
-                if let Some(enum_def) = context.interpreter.type_defs.get(&type_name) {
+
+                let mut visitor = context.scopes.parent_scope_visitor(scope_path.clone());
+                let enum_def = loop {
+                    let Some(scope) = visitor.next()? else {
+                        break None;
+                    };
+                    // TODO: verify scope kind - we're not allowed to descend into any parent scope.
+                    if let Some(enum_def) = scope.type_defs.get(type_name) {
+                        break Some(enum_def);
+                    }
+                };
+
+                if let Some(enum_def) = enum_def {
                     if enum_def.variants.contains(&variant_name) {
                         return Ok(Box::new(EnumValue {
-                            type_name,
+                            type_name: type_name.to_string(),
                             variant: variant_name,
                         }));
                     }
@@ -492,15 +513,18 @@ fn execute_expression(
             }
             let ident = &segment.ident;
 
-            let binding = context
-                .scopes
-                .iter()
-                .rev()
-                .flat_map(|scope| scope.bindings.iter().rev())
-                .chain(context.arguments.iter().rev())
-                .find(|b| &b.ident == ident)
+            let mut visitor = context.scopes.parent_scope_visitor(scope_path.clone());
+            let binding = loop {
+                let Some(scope) = visitor.next()? else {
+                    break None;
+                };
+                // TODO: verify scope kind - we're not allowed to descend into any parent scope.
+                if let Some(binding) = scope.bindings.iter().find(|b| &b.ident == ident) {
+                    break Some(binding);
+                }
+            };
+            let binding = binding
                 .ok_or_else(|| ErrorKind::UnresolvedName(ident.to_string()).with_span(ident))?;
-
             Ok(binding.value.clone_box())
         }
         Expr::Range(expr_range) => Err(ErrorKind::Unsupported("range expression".into())
@@ -597,13 +621,13 @@ fn syn_return_type_to_type(
 }
 
 pub fn register_items(
-    interpreter: &mut InterpreterContext,
+    context: &mut InterpreterContext,
+    scope_path: &ScopePath,
     items: &[syn::Item],
 ) -> anyhow::Result<()> {
     for item in items {
         match item {
             syn::Item::Enum(item_enum) => {
-                let type_name = item_enum.ident.to_string();
                 let variants = item_enum
                     .variants
                     .iter()
@@ -616,9 +640,11 @@ pub fn register_items(
                         Ok(v.ident.to_string())
                     })
                     .collect::<anyhow::Result<Vec<_>>>()?;
-                interpreter
+                context
+                    .scopes
+                    .get_mut(scope_path)?
                     .type_defs
-                    .insert(type_name, EnumDef { variants });
+                    .insert(item_enum.ident.clone(), EnumDef { variants });
             }
             syn::Item::Impl(_) => {} // Will be handled by `register_methods`
             syn::Item::Fn(_) => {}
@@ -631,7 +657,8 @@ pub fn register_items(
 }
 
 pub fn register_methods(
-    interpreter: &mut InterpreterContext,
+    context: &mut InterpreterContext,
+    _scope_path: &ScopePath,
     items: &[syn::Item],
 ) -> anyhow::Result<()> {
     for item in items {
@@ -642,7 +669,7 @@ pub fn register_methods(
                         .with_span(item_impl)
                         .into());
                 }
-                let receiver_type = syn_type_to_type(interpreter, &item_impl.self_ty)?;
+                let receiver_type = syn_type_to_type(context, &item_impl.self_ty)?;
                 for impl_item in &item_impl.items {
                     let syn::ImplItem::Fn(impl_item_fn) = impl_item else {
                         return Err(ErrorKind::Unsupported("non-fn impl item".into())
@@ -674,11 +701,10 @@ pub fn register_methods(
                         .iter()
                         .filter_map(|arg| match arg {
                             syn::FnArg::Receiver(_) => None,
-                            syn::FnArg::Typed(pt) => Some(syn_type_to_type(interpreter, &pt.ty)),
+                            syn::FnArg::Typed(pt) => Some(syn_type_to_type(context, &pt.ty)),
                         })
                         .collect::<anyhow::Result<Vec<_>>>()?;
-                    let return_type =
-                        syn_return_type_to_type(interpreter, &impl_item_fn.sig.output)?;
+                    let return_type = syn_return_type_to_type(context, &impl_item_fn.sig.output)?;
                     let method = Method {
                         receiver_type: receiver_type.clone(),
                         name: impl_item_fn.sig.ident.clone(),
@@ -686,7 +712,9 @@ pub fn register_methods(
                         return_type,
                         kind: MethodKind::Normal(Rc::new(item_fn)),
                     };
-                    interpreter.methods.insert(
+
+                    let default_scope_path = context.default_scope_path.clone();
+                    context.scopes.get_mut(&default_scope_path)?.methods.insert(
                         (receiver_type.clone(), impl_item_fn.sig.ident.to_string()),
                         method,
                     );
@@ -701,11 +729,8 @@ pub fn register_methods(
 #[cfg(test)]
 mod tests {
     use {
-        crate::{
-            Interpreter, context::FunctionContext, executor::execute_block, source::SourceKind,
-            span::parse_tokens,
-        },
-        anyhow::{Context, ensure},
+        crate::{Interpreter, executor::execute_block, source::SourceKind, span::parse_tokens},
+        anyhow::Context,
     };
 
     #[test]
@@ -737,18 +762,8 @@ fn main() {
             })
             .context("no `main` function found")?;
 
-        let mut function_context = FunctionContext {
-            interpreter: &mut interpreter.context,
-            arguments: Vec::new(),
-            scopes: Vec::new(),
-        };
-        execute_block(&mut function_context, &main_fn.block)?;
-
-        ensure!(
-            function_context.scopes.is_empty(),
-            "scopes are not empty after block execution"
-        );
-
+        let path = interpreter.context.default_scope_path.clone();
+        execute_block(&mut interpreter.context, &path, 0, &main_fn.block)?;
         Ok(())
     }
 }

@@ -76,8 +76,10 @@ impl Interpreter {
         let tokens = parse_tokens(source)?;
         let ast: syn::File =
             syn::parse2(tokens).map_err(|e| anyhow::anyhow!("parse error: {e}"))?;
-        register_items(&mut self.context, &ast.items)?;
-        register_methods(&mut self.context, &ast.items)?;
+
+        let scope_path = self.context.default_scope_path.clone();
+        register_items(&mut self.context, &scope_path, &ast.items)?;
+        register_methods(&mut self.context, &scope_path, &ast.items)?;
         if self.context.run_tests {
             self.run_tests(&ast)?;
         } else {
@@ -90,7 +92,7 @@ impl Interpreter {
                 })
                 .context("no `main` function found")?;
 
-            execute_function(&mut self.context, main_fn)?;
+            execute_function(&mut self.context, &scope_path, main_fn)?;
         }
         Ok(())
     }
@@ -111,12 +113,13 @@ impl Interpreter {
         let mut passed = 0usize;
         let mut failures: Vec<(String, anyhow::Error)> = Vec::new();
 
+        let scope_path = self.context.default_scope_path.clone();
         for test_fn in &test_fns {
             let name = test_fn.sig.ident.to_string();
             print!("test {name} ... ");
             stdout().flush()?;
 
-            match execute_function(&mut self.context, test_fn) {
+            match execute_function(&mut self.context, &scope_path, test_fn) {
                 Ok(_return_value) => {
                     println!("ok");
                     passed += 1;

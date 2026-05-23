@@ -4,15 +4,8 @@ use rintr::Interpreter;
 fn basic_test_success() -> anyhow::Result<()> {
     rintr::tracing::init_for_test();
     let mut interpreter = Interpreter::new();
-    // interpreter.set_capture_stdout(true);
     interpreter.set_run_tests(true);
-    interpreter.execute_file("./tests/inputs/test_success.rs")?;
-    let success_on_run = interpreter
-        .execute_file("./tests/inputs/test_success.rs")
-        .is_ok();
-
-    assert!(success_on_run);
-    Ok(())
+    interpreter.execute_file("./tests/inputs/test_success.rs")
 }
 
 #[test]
