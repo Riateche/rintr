@@ -7,8 +7,9 @@ use crate::{
 use crate::builtins::{TypeStorage, builtin_types};
 use crate::source::SourceStorage;
 
-#[derive(Debug)]
+#[derive(Debug, Clone)]
 pub struct EnumDef {
+    pub ident: String,
     pub variants: Vec<String>,
 }
 
@@ -30,7 +31,7 @@ pub struct InterpreterContext {
 impl InterpreterContext {
     pub fn new() -> Self {
         let package_id = PackageId::new("rintr:///".into());
-        let default_scope_path = ScopePath::package(package_id.clone());
+        let default_scope_path = ScopePath::new_package_root(package_id.clone());
 
         let mut scopes = Scopes::new(package_id.clone());
         scopes
