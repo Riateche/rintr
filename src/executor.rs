@@ -387,10 +387,20 @@ fn execute_expression(
             let left = execute_expression(context, scope_path, &expr.left)?;
             let right = execute_expression(context, scope_path, &expr.right)?;
             let op_name = match expr.op {
-                BinOp::Add(_) if context.overflow_checks => "panicking_add",
-                BinOp::Add(_) => "wrapping_add",
-                BinOp::Sub(_) if context.overflow_checks => "panicking_sub",
-                BinOp::Sub(_) => "wrapping_sub",
+                BinOp::Add(_) => {
+                    if context.overflow_checks {
+                        "panicking_add"
+                    } else {
+                        "wrapping_add"
+                    }
+                }
+                BinOp::Sub(_) => {
+                    if context.overflow_checks {
+                        "panicking_sub"
+                    } else {
+                        "wrapping_sub"
+                    }
+                }
                 BinOp::BitOr(_) => "bitor",
                 BinOp::BitAnd(_) => "bitand",
                 BinOp::BitXor(_) => "bitxor",
