@@ -1,11 +1,8 @@
-use rintr::Interpreter;
+use crate::runner::{execute, execute_expecting_error};
 
 #[test]
 fn normal_method_call() -> anyhow::Result<()> {
-    let mut interpreter = Interpreter::new();
-    interpreter.set_capture_stdout(true);
-    interpreter.execute_str(
-        None,
+    let stdout = execute(
         r#"
 impl u32 {
     fn foo(self, a: u32) -> u32 {
@@ -18,18 +15,13 @@ fn main() {
 }
 "#,
     )?;
-
-    let stdout = str::from_utf8(interpreter.stdout())?;
     assert_eq!(stdout, "6\n");
     Ok(())
 }
 
 #[test]
-fn method_call_without_receiver() {
-    let mut interpreter = Interpreter::new();
-    interpreter.set_capture_stdout(true);
-    let result = interpreter.execute_str(
-        None,
+fn method_call_without_receiver() -> anyhow::Result<()> {
+    let err = execute_expecting_error(
         r#"
 impl u32 {
     fn foo(a: u32) -> u32 {
@@ -41,7 +33,10 @@ fn main() {
     println!("{}", 1_u32.foo(2_u32));
 }
 "#,
+    )?;
+    assert!(
+        err.to_string().contains("method without receiver"),
+        "actual error: {err}"
     );
-    let error = result.expect_err("interpreter should return an error");
-    assert!(error.to_string().contains("method without receiver"));
+    Ok(())
 }
