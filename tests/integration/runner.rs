@@ -1,8 +1,4 @@
-use {
-    anyhow::bail,
-    rintr::{Interpreter, suppress_color},
-    std::path::Path,
-};
+use {anyhow::bail, rintr::Interpreter, std::path::Path};
 
 fn init() -> Interpreter {
     rintr::tracing::init_for_test();
@@ -19,7 +15,7 @@ pub fn execute(code: &str) -> anyhow::Result<String> {
 }
 
 pub fn execute_expecting_error(code: &str) -> anyhow::Result<anyhow::Error> {
-    match suppress_color(|| execute(code)) {
+    match execute(code) {
         Ok(stdout) => bail!(
             "expected failure, but execute was successful\ncode:\n{code}\n\nstdout:\n{stdout}"
         ),
@@ -34,4 +30,13 @@ pub fn execute_file(path: &str) -> anyhow::Result<String> {
         .join(path);
     interpreter.execute_file(absolute_path)?;
     Ok(str::from_utf8(interpreter.stdout())?.into())
+}
+
+pub fn execute_tests_from_file(path: &str) -> anyhow::Result<()> {
+    let mut interpreter = init();
+    interpreter.set_run_tests(true);
+    let absolute_path = Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("tests/integration")
+        .join(path);
+    interpreter.execute_file(absolute_path)
 }

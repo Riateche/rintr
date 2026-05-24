@@ -1,12 +1,8 @@
-use rintr::Interpreter;
+use crate::runner::execute;
 
 #[test]
 fn enum_print() -> anyhow::Result<()> {
-    rintr::tracing::init_for_test();
-    let mut interpreter = Interpreter::new();
-    interpreter.set_capture_stdout(true);
-    interpreter.execute_str(
-        None,
+    let stdout = execute(
         r#"
 enum Operator {
     Add,
@@ -19,18 +15,13 @@ fn main() {
 }
 "#,
     )?;
-    let stdout = str::from_utf8(interpreter.stdout())?;
     assert_eq!(stdout, "Add\n");
     Ok(())
 }
 
 #[test]
 fn enum_pattern_matching() -> anyhow::Result<()> {
-    rintr::tracing::init_for_test();
-    let mut interpreter = Interpreter::new();
-    interpreter.set_capture_stdout(true);
-    interpreter.execute_str(
-        None,
+    let stdout = execute(
         r#"
 enum Operator {
     Add,
@@ -55,7 +46,6 @@ fn main() {
 }
 "#,
     )?;
-    let stdout = str::from_utf8(interpreter.stdout())?;
     assert_eq!(stdout, "1\n2\n");
     Ok(())
 }

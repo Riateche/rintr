@@ -1,15 +1,10 @@
-use rintr::{Interpreter, suppress_color};
+use {crate::runner::execute_expecting_error, rintr::suppress_color};
 
 #[test]
 fn token_error() -> anyhow::Result<()> {
-    rintr::tracing::init_for_test();
-    let mut interpreter = Interpreter::new();
-    let err = interpreter
-        .execute_str(Some("main.rs".into()), "fn main}{")
-        .unwrap_err();
-    let rendered = suppress_color(|| err.to_string());
+    let err = execute_expecting_error("fn main}{")?;
     assert!(
-        rendered.contains(
+        suppress_color(|| err.to_string()).contains(
             r#"
    ╭─[ main.rs:1:8 ]
    │
@@ -25,15 +20,10 @@ fn token_error() -> anyhow::Result<()> {
 
 #[test]
 fn token_error_non_ascii() -> anyhow::Result<()> {
-    rintr::tracing::init_for_test();
-    let mut interpreter = Interpreter::new();
-    let err = interpreter
-        .execute_str(Some("main.rs".into()), "fn \"main✌🏿\"}{")
-        .unwrap_err();
-    let rendered = suppress_color(|| err.to_string());
+    let err = execute_expecting_error("fn \"main✌🏿\"}{")?;
     // error should point at "}"
     assert!(
-        rendered.contains(
+        suppress_color(|| err.to_string()).contains(
             r#"
    ╭─[ main.rs:1:12 ]
    │

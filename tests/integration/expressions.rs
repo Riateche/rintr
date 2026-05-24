@@ -93,78 +93,53 @@ fn main() {
     Ok(())
 }
 
-#[test]
-#[should_panic]
-fn addition_with_overflow_checks() {
-    let mut interpreter = Interpreter::new();
-    interpreter.set_overflow_checks(true);
-    let _ = interpreter.execute_str(
-        None,
-        r#"
+const OVERFLOW_ADD: &str = r#"
 fn main() {
     let a = 0xFFFFFFFF_u32;
     let b = 1_u32;
     let c = a + b;
     println!("{}", c);
-}"#,
-    );
+}"#;
+
+const OVERFLOW_SUB: &str = r#"
+fn main() {
+    let a = 0_u32;
+    let b = 1_u32;
+    let c = a - b;
+    println!("{}", c);
+}"#;
+
+fn run_with_overflow_checks(code: &str, enabled: bool) -> anyhow::Result<String> {
+    rintr::tracing::init_for_test();
+    let mut interpreter = Interpreter::new();
+    interpreter.set_overflow_checks(enabled);
+    interpreter.set_capture_stdout(true);
+    interpreter.execute_str(Some("main.rs".into()), code)?;
+    Ok(str::from_utf8(interpreter.stdout())?.into())
 }
 
 #[test]
-fn addition_without_overflow_checks() {
-    let mut interpreter = Interpreter::new();
-    interpreter.set_overflow_checks(false);
-    interpreter.set_capture_stdout(true);
-    interpreter
-        .execute_str(
-            None,
-            r#"
-fn main() {
-    let a = 0xFFFFFFFF_u32;
-    let b = 1_u32;
-    let c = a + b;
-    println!("{}", c);
-}"#,
-        )
-        .expect("execution should succeed");
-    let stdout = str::from_utf8(interpreter.stdout()).expect("stdout should be valid UTF-8");
+#[should_panic]
+fn addition_with_overflow_checks() {
+    run_with_overflow_checks(OVERFLOW_ADD, true).unwrap();
+}
+
+#[test]
+fn addition_without_overflow_checks() -> anyhow::Result<()> {
+    let stdout = run_with_overflow_checks(OVERFLOW_ADD, false)?;
     assert_eq!(stdout, "0\n");
+    Ok(())
 }
 
 #[test]
 #[should_panic]
 fn subtraction_with_overflow_checks() {
-    let mut interpreter = Interpreter::new();
-    interpreter.set_overflow_checks(true);
-    let _ = interpreter.execute_str(
-        None,
-        r#"
-fn main() {
-    let a = 0_u32;
-    let b = 1_u32;
-    let c = a - b;
-    println!("{}", c);
-}"#,
-    );
+    run_with_overflow_checks(OVERFLOW_SUB, true).unwrap();
 }
 
 #[test]
-fn subtraction_without_overflow_checks() {
-    let mut interpreter = Interpreter::new();
-    interpreter.set_overflow_checks(false);
-    interpreter.set_capture_stdout(true);
-    interpreter
-        .execute_str(
-            None,
-            r#"
-fn main() {
-    let a = 0_u32;
-    let b = 1_u32;
-    let c = a - b;
-    println!("{}", c);
-}"#,
-        )
-        .expect("execution should succeed");
-    let stdout = str::from_utf8(interpreter.stdout()).expect("stdout should be valid UTF-8");
+fn subtraction_without_overflow_checks() -> anyhow::Result<()> {
+    let stdout = run_with_overflow_checks(OVERFLOW_SUB, false)?;
     assert_eq!(stdout, "4294967295\n"); // 2^32 - 1
+    Ok(())
 }

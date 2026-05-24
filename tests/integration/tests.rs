@@ -1,37 +1,17 @@
-use rintr::Interpreter;
+use crate::runner::execute_tests_from_file;
 
 #[test]
 fn basic_test_success() -> anyhow::Result<()> {
-    rintr::tracing::init_for_test();
-    let mut interpreter = Interpreter::new();
-    interpreter.set_run_tests(true);
-    interpreter.execute_file("./tests/inputs/test_success.rs")
+    execute_tests_from_file("../inputs/test_success.rs")
 }
 
 #[test]
-fn basic_test_failure() -> anyhow::Result<()> {
-    rintr::tracing::init_for_test();
-    let mut interpreter = Interpreter::new();
-    interpreter.set_run_tests(true);
-
-    let error_on_run = interpreter
-        .execute_file("./tests/inputs/test_failure.rs")
-        .is_err();
-
-    assert!(error_on_run);
-    Ok(())
+fn basic_test_failure() {
+    execute_tests_from_file("../inputs/test_failure.rs")
+        .expect_err("test_failure should fail when run as a test suite");
 }
 
 #[test]
 fn basic_test_multi() -> anyhow::Result<()> {
-    rintr::tracing::init_for_test();
-    let mut interpreter = Interpreter::new();
-    interpreter.set_run_tests(true);
-
-    let success_on_run = interpreter
-        .execute_file("./tests/inputs/test_multi.rs")
-        .is_ok();
-
-    assert!(success_on_run);
-    Ok(())
+    execute_tests_from_file("../inputs/test_multi.rs")
 }

@@ -1,12 +1,8 @@
-use rintr::Interpreter;
+use crate::runner::execute;
 
 #[test]
 fn scopes() -> anyhow::Result<()> {
-    rintr::tracing::init_for_test();
-    let mut interpreter = Interpreter::new();
-    interpreter.set_capture_stdout(true);
-    interpreter.execute_str(
-        None,
+    let stdout = execute(
         r#"
 fn main() {
     let a = 1_u32;
@@ -19,8 +15,6 @@ fn main() {
 }
     "#,
     )?;
-
-    let stdout = str::from_utf8(interpreter.stdout())?;
     assert_eq!(stdout, "1\n2\n1\n");
     Ok(())
 }
