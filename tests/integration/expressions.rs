@@ -1,12 +1,11 @@
-use rintr::Interpreter;
-
-use crate::common::{expect_error, expect_output};
-
-mod common;
+use {
+    crate::runner::{execute, execute_expecting_error},
+    rintr::Interpreter,
+};
 
 #[test]
 fn if_expression() -> anyhow::Result<()> {
-    let output = expect_output(
+    let output = execute(
         r#"
     fn main() {
         let a = true;
@@ -21,7 +20,7 @@ fn if_expression() -> anyhow::Result<()> {
     )?;
     assert_eq!(output, "1\n");
 
-    let output = expect_output(
+    let output = execute(
         r#"
     fn main() {
         let a = false;
@@ -36,7 +35,7 @@ fn if_expression() -> anyhow::Result<()> {
     )?;
     assert_eq!(output, "2\n");
 
-    let error = expect_error(
+    let error = execute_expecting_error(
         r#"
 fn main() {
     let a = 2_u32;
@@ -50,11 +49,13 @@ fn main() {
 "#,
     )?;
     assert!(
-        error.contains("type mismatch: expected bool, provided u32"),
+        error
+            .to_string()
+            .contains("type mismatch: expected bool, provided u32"),
         "actual error: {error}"
     );
 
-    let error = expect_error(
+    let error = execute_expecting_error(
         r#"
 fn main() {
     let a = true;
@@ -66,11 +67,13 @@ fn main() {
 "#,
     )?;
     assert!(
-        error.contains("type mismatch: expected unit, provided u32"),
+        error
+            .to_string()
+            .contains("type mismatch: expected unit, provided u32"),
         "actual error: {error}"
     );
 
-    let output = expect_output(
+    let output = execute(
         r#"
 fn main() {
     let a = false;
