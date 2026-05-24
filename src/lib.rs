@@ -4,6 +4,7 @@ mod context;
 mod error;
 mod executor;
 mod method;
+mod name_resolver;
 mod scope;
 mod source;
 mod span;
@@ -18,7 +19,7 @@ pub use crate::error::suppress_color;
 use {
     crate::{
         context::InterpreterContext,
-        executor::{execute_function, register_items, register_methods},
+        executor::{execute_function, execute_module},
         source::{Source, SourceKind},
         span::parse_tokens,
     },
@@ -83,8 +84,7 @@ impl Interpreter {
             syn::parse2(tokens).map_err(|e| anyhow::anyhow!("parse error: {e}"))?;
 
         let scope_path = self.context.default_scope_path.clone();
-        register_items(&mut self.context, &scope_path, &ast.items)?;
-        register_methods(&mut self.context, &scope_path, &ast.items)?;
+        execute_module(&mut self.context, &scope_path, &ast.items)?;
         if self.context.run_tests {
             self.run_tests(&ast)?;
         } else {

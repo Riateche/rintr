@@ -1,5 +1,8 @@
 use {
-    crate::{context::EnumDef, method::Method, source::SourceId, span::SpanExt, type_::Type},
+    crate::{
+        context::EnumDef, error::ErrorKind, method::Method, source::SourceId, span::SpanExt,
+        type_::Type,
+    },
     anyhow::{Context, bail},
     std::{
         collections::{HashMap, hash_map},
@@ -42,12 +45,22 @@ impl UnnamedScopeId {
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
 #[expect(dead_code, reason = "not all scopes have been implemented yet")]
 pub enum ScopePathComponent {
-    /// Root scope of a crate (::).
-    /// Each crate has its own hierarchy of scopes.
+    /// Root scope of a crate (`crate`).
+    ///
+    /// Each crate has its own hierarchy of scopes. This is the first component of any scope path.
+    ///
     /// For now, we consider each package to only have one target.
-    /// For current crate, it's the target currently being executed.
-    /// For dependency crate, it's the lib target.
-    Crate(PackageId),
+    /// For the current crate, it's the target currently being executed.
+    /// For a dependency crate, it's the lib target.
+    ///
+    /// Crate root contains items (e.g. modules, types, functions)
+    /// declared directly on the top level of the main file (typically `lib.rs` or `main.rs`),
+    /// as well as items brought in that scope by `use` statements.
+    ///
+    /// Note that it doesn't contain extern crates. Those can be referred to by starting
+    /// a path with a crate name (e.g. `anyhow::Error`) or with `::` followed by a crate name
+    /// (e.g. `::anyhow::Error`).
+    PackageRoot(PackageId),
     /// Scope introduced by a module (`mod name { ... }` or `mod name;`).
     Module(Ident),
     /// Scope introduced by an `impl` block
@@ -62,6 +75,18 @@ pub enum ScopePathComponent {
     /// Note: some items (e.g. `let` bindings) have limited scope within the block.
     /// Currently we're not creating an explicit `Scope` for each of them.
     Block(UnnamedScopeId),
+}
+
+impl ScopePathComponent {
+    #[must_use]
+    pub fn is_module(&self) -> bool {
+        matches!(self, Self::Module(..))
+    }
+
+    #[must_use]
+    pub fn is_package_root(&self) -> bool {
+        matches!(self, Self::PackageRoot(..))
+    }
 }
 
 #[derive(Debug)]
@@ -90,17 +115,18 @@ impl Scope {
 pub struct Scopes(HashMap<PackageId, Scope>);
 
 // TODO: cheaper construction and cloning
+/// The first component is always present and always is a `PackageRoot`.
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
-pub struct ScopePath(pub Vec<ScopePathComponent>);
+pub struct ScopePath(Vec<ScopePathComponent>);
 
 impl ScopePath {
-    pub fn package(id: PackageId) -> Self {
-        Self(vec![ScopePathComponent::Crate(id)])
+    pub fn new_package_root(id: PackageId) -> Self {
+        Self(vec![ScopePathComponent::PackageRoot(id)])
     }
 
-    pub fn join(&self, kind: ScopePathComponent) -> Self {
+    pub fn join(&self, component: ScopePathComponent) -> Self {
         let mut path = self.clone();
-        path.0.push(kind);
+        path.0.push(component);
         path
     }
 
@@ -112,17 +138,47 @@ impl ScopePath {
         path.0.pop()?;
         Some(path)
     }
+
+    pub fn package_root(&self) -> ScopePath {
+        let mut path = self.clone();
+        path.0.truncate(1);
+        path
+    }
+
+    pub fn current_module(&self) -> anyhow::Result<ScopePath> {
+        let mut path = self.clone();
+        loop {
+            let last = path.0.last().with_context(|| {
+                format!("scope path must start with package root, got: {:?}", self)
+            })?;
+            match last {
+                ScopePathComponent::PackageRoot(_) | ScopePathComponent::Module(_) => {
+                    return Ok(path);
+                }
+                ScopePathComponent::Impl(_)
+                | ScopePathComponent::Function(_)
+                | ScopePathComponent::Closure(_)
+                | ScopePathComponent::Block(_) => {
+                    path.0.pop().context("unexpected pop failure")?;
+                }
+            }
+        }
+    }
+
+    pub fn last(&self) -> &ScopePathComponent {
+        self.0.last().expect("empty scope path")
+    }
 }
 
 impl Scopes {
     pub fn new(package_id: PackageId) -> Self {
-        let scope = Scope::new(ScopePathComponent::Crate(package_id.clone()));
+        let scope = Scope::new(ScopePathComponent::PackageRoot(package_id.clone()));
         Self([(package_id, scope)].into_iter().collect())
     }
 
     pub fn get(&self, path: &ScopePath) -> anyhow::Result<&Scope> {
         let (first, rest) = path.0.split_first().context("scope path is empty")?;
-        let ScopePathComponent::Crate(package_id) = first else {
+        let ScopePathComponent::PackageRoot(package_id) = first else {
             bail!("scope path doesn't start with ScopeKind::Crate");
         };
         let mut scope = self
@@ -140,7 +196,7 @@ impl Scopes {
 
     pub fn get_mut(&mut self, path: &ScopePath) -> anyhow::Result<&mut Scope> {
         let (first, rest) = path.0.split_first().context("scope path is empty")?;
-        let ScopePathComponent::Crate(package_id) = first else {
+        let ScopePathComponent::PackageRoot(package_id) = first else {
             bail!("scope path doesn't start with ScopeKind::Crate");
         };
         let mut scope = self
@@ -156,9 +212,9 @@ impl Scopes {
         Ok(scope)
     }
 
-    pub fn parent_scope_visitor(&self, start_path: ScopePath) -> ParentScopeVisitor<'_> {
-        ParentScopeVisitor {
-            next_path: Some(start_path),
+    pub fn walker(&self, start_path: ScopePath) -> ScopeWalker<'_> {
+        ScopeWalker {
+            current_path: start_path,
             scopes: self,
         }
     }
@@ -167,6 +223,7 @@ impl Scopes {
         &mut self,
         parent_scope_path: &ScopePath,
         scope_kind: ScopePathComponent,
+        span: &impl Spanned,
     ) -> anyhow::Result<ScopePath> {
         let new_scope_path = parent_scope_path.join(scope_kind.clone());
         let entry = self
@@ -174,25 +231,40 @@ impl Scopes {
             .child_scopes
             .entry(scope_kind.clone());
         let hash_map::Entry::Vacant(entry) = entry else {
-            bail!("attempted to add duplicated scope {new_scope_path:?}");
+            return Err(ErrorKind::DuplicateName {
+                // TODO: pretty display
+                scope: format!("{:?}", parent_scope_path),
+                name: format!("{:?}", scope_kind),
+            }
+            .with_span(span)
+            .into());
         };
         entry.insert(Scope::new(scope_kind));
         Ok(new_scope_path)
     }
 }
 
-pub struct ParentScopeVisitor<'a> {
-    next_path: Option<ScopePath>,
+pub struct ScopeWalker<'a> {
+    current_path: ScopePath,
     scopes: &'a Scopes,
 }
 
-impl<'a> ParentScopeVisitor<'a> {
-    pub fn next(&mut self) -> anyhow::Result<Option<&Scope>> {
-        let Some(path) = self.next_path.take() else {
-            return Ok(None);
-        };
-        self.next_path = path.parent();
-        self.scopes.get(&path).map(Some)
+impl<'a> ScopeWalker<'a> {
+    pub fn current(&mut self) -> anyhow::Result<&Scope> {
+        self.scopes.get(&self.current_path)
+    }
+
+    pub fn go_to_parent(&mut self) -> bool {
+        let new_path = self.current_path.parent();
+        let ok = new_path.is_some();
+        if let Some(new_path) = new_path {
+            self.current_path = new_path;
+        }
+        ok
+    }
+
+    pub fn current_path(&self) -> &ScopePath {
+        &self.current_path
     }
 }
 
@@ -204,7 +276,7 @@ mod tests {
 
     #[test]
     fn test_scope_path_parent() {
-        let root_path = ScopePath::package(PackageId::new("test".into()));
+        let root_path = ScopePath::new_package_root(PackageId::new("test".into()));
         let path = root_path.join(ScopePathComponent::Module(Ident::new(
             "test",
             Span::call_site(),

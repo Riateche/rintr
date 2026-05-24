@@ -1,0 +1,231 @@
+use {
+    crate::{
+        context::{EnumDef, InterpreterContext},
+        error::ErrorKind,
+        scope::{ScopePath, ScopePathComponent},
+    },
+    anyhow::{bail, ensure},
+    syn::spanned::Spanned,
+};
+
+#[derive(Debug, Clone)]
+pub enum ResolvedPath {
+    Scope(ScopePath),
+    Type {
+        scope_path: ScopePath,
+        type_: EnumDef,
+    },
+    EnumValue {
+        scope_path: ScopePath,
+        type_: EnumDef,
+        variant: String,
+    },
+}
+
+fn ensure_no_leading_colon(
+    path: &syn::Path,
+    first_segment: &syn::PathSegment,
+) -> anyhow::Result<()> {
+    if let Some(leading_colon) = &path.leading_colon {
+        let span = leading_colon
+            .span()
+            .join(first_segment.ident.span())
+            .unwrap_or(first_segment.ident.span());
+        return Err(
+            ErrorKind::KeywordInGlobalPath(first_segment.ident.to_string())
+                .with_span(&span)
+                .into(),
+        );
+    }
+    Ok(())
+}
+
+pub fn resolve_path(
+    context: &InterpreterContext,
+    from_scope_path: &ScopePath,
+    path: &syn::Path,
+) -> anyhow::Result<ResolvedPath> {
+    let mut segments = path.segments.iter();
+    let Some(first_segment) = segments.next() else {
+        return Err(ErrorKind::EmptyPath.with_span(path).into());
+    };
+    if !first_segment.arguments.is_none() {
+        return Err(ErrorKind::Unsupported("path arguments".into())
+            .with_span(&first_segment.arguments)
+            .into());
+    }
+
+    // Allowed path forms with `super`:
+    // * `self::super::super::...`
+    // * `super::super::...`
+    // Following a regular path segment with `super` is not allowed.
+    let mut super_allowed;
+    let mut pos = match first_segment.ident.to_string().as_str() {
+        "crate" => {
+            ensure_no_leading_colon(path, first_segment)?;
+            super_allowed = false;
+            ResolvedPath::Scope(from_scope_path.package_root())
+        }
+        "self" => {
+            ensure_no_leading_colon(path, first_segment)?;
+            super_allowed = true;
+            ResolvedPath::Scope(from_scope_path.current_module()?)
+        }
+        "Self" => {
+            ensure_no_leading_colon(path, first_segment)?;
+            #[expect(unused_assignments, reason = "unimplemented yet")]
+            {
+                super_allowed = false;
+            }
+            return Err(ErrorKind::Unsupported("path starting with Self".into())
+                .with_span(&first_segment.arguments)
+                .into());
+        }
+        "super" => {
+            ensure_no_leading_colon(path, first_segment)?;
+            super_allowed = true;
+            let module = from_scope_path.current_module()?;
+            let parent = module
+                .parent()
+                .ok_or_else(|| ErrorKind::TooManySuperInPath.with_span(first_segment))?;
+            ResolvedPath::Scope(parent.current_module()?)
+        }
+        _ => {
+            // It's a regular path segment.
+            super_allowed = false;
+            if path.leading_colon.is_some() {
+                return Err(ErrorKind::Unsupported("reference to another crate".into())
+                    .with_span(&first_segment)
+                    .into());
+            } else {
+                let mut walker = context.scopes.walker(from_scope_path.clone());
+                let pos = loop {
+                    let scope = walker.current()?;
+                    // TODO: search for all kinds of items:
+                    // * extern crates (always visible as first segment, unless shadowed)
+                    // * items brought in scope by `use`
+                    // * other items, not just modules and enums
+                    let new_component = ScopePathComponent::Module(first_segment.ident.clone());
+                    if scope.child_scopes.contains_key(&new_component) {
+                        break Some(ResolvedPath::Scope(
+                            walker.current_path().join(new_component),
+                        ));
+                    } else if let Some(type_def) = scope.type_defs.get(&first_segment.ident) {
+                        break Some(ResolvedPath::Type {
+                            type_: type_def.clone(),
+                            scope_path: walker.current_path().clone(),
+                        });
+                    }
+                    if walker.current_path().last().is_module() {
+                        // Items brought in scope outside of current module are not visible inside the module.
+                        break None;
+                    }
+                    if !walker.go_to_parent() {
+                        break None;
+                    }
+                };
+                pos.ok_or_else(|| {
+                    ErrorKind::UnresolvedNameInPath {
+                        // TODO: pretty display
+                        scope: format!("{:?}", from_scope_path),
+                        name: first_segment.ident.to_string(),
+                    }
+                    .with_span(&first_segment.ident)
+                })?
+            }
+        }
+    };
+
+    // All segments except the first one.
+    for segment in segments {
+        if !segment.arguments.is_none() {
+            return Err(ErrorKind::Unsupported("path arguments".into())
+                .with_span(&segment.arguments)
+                .into());
+        }
+        match segment.ident.to_string().as_str() {
+            "crate" | "self" | "Self" => {
+                return Err(
+                    ErrorKind::KeywordNotAtStartOfPath(segment.ident.to_string())
+                        .with_span(&segment.ident)
+                        .into(),
+                );
+            }
+            "super" => {
+                if super_allowed {
+                    let ResolvedPath::Scope(scope) = &pos else {
+                        bail!("unexpected pos while handling super: {pos:?}");
+                    };
+                    ensure!(
+                        scope.last().is_module() || scope.last().is_package_root(),
+                        "unexpected pos while handling super: {pos:?}"
+                    );
+                    let parent = scope
+                        .parent()
+                        .ok_or_else(|| ErrorKind::TooManySuperInPath.with_span(&segment.ident))?;
+                    pos = ResolvedPath::Scope(parent.current_module()?);
+                } else {
+                    return Err(
+                        ErrorKind::KeywordNotAtStartOfPath(segment.ident.to_string())
+                            .with_span(&segment.ident)
+                            .into(),
+                    );
+                }
+            }
+            _ => {
+                // It's a regular path segment.
+                super_allowed = false;
+                match &pos {
+                    ResolvedPath::Scope(scope_path) => {
+                        let scope = context.scopes.get(scope_path)?;
+                        // TODO: search for all kinds of items:
+                        // * items brought in scope by `use`
+                        // * other items, not just modules and enums
+                        let new_component = ScopePathComponent::Module(segment.ident.clone());
+                        if scope.child_scopes.contains_key(&new_component) {
+                            pos = ResolvedPath::Scope(scope_path.join(new_component));
+                        } else if let Some(type_def) = scope.type_defs.get(&segment.ident) {
+                            pos = ResolvedPath::Type {
+                                scope_path: scope_path.clone(),
+                                type_: type_def.clone(),
+                            };
+                        } else {
+                            return Err(ErrorKind::UnresolvedNameInPath {
+                                // TODO: pretty display
+                                scope: format!("{scope_path:?}"),
+                                name: segment.ident.to_string(),
+                            }
+                            .with_span(&segment.ident)
+                            .into());
+                        }
+                    }
+                    ResolvedPath::Type { scope_path, type_ } => {
+                        if type_.variants.contains(&segment.ident.to_string()) {
+                            pos = ResolvedPath::EnumValue {
+                                scope_path: scope_path.clone(),
+                                type_: type_.clone(),
+                                variant: segment.ident.to_string(),
+                            };
+                        }
+                    }
+                    ResolvedPath::EnumValue {
+                        scope_path,
+                        type_,
+                        variant,
+                    } => {
+                        // We cannot go deeper in an enum value.
+                        return Err(ErrorKind::UnresolvedNameInPath {
+                            // TODO: pretty display
+                            scope: format!("{:?}::{}::{}", scope_path, type_.ident, variant),
+                            name: segment.ident.to_string(),
+                        }
+                        .with_span(&segment.ident)
+                        .into());
+                    }
+                }
+            }
+        }
+    }
+
+    Ok(pos)
+}

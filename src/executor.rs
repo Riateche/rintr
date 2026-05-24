@@ -6,6 +6,7 @@ use {
         context::{EnumDef, InterpreterContext},
         error::ErrorKind,
         method::{Method, MethodKind},
+        name_resolver::{ResolvedPath, resolve_path},
         scope::{ScopePath, ScopePathComponent, UnnamedScopeId},
         type_::Type,
         value::{BoolValue, EnumValue, U32Value, UnitValue, Value},
@@ -33,6 +34,7 @@ pub fn execute_function(
     let new_scope_path = context.scopes.add(
         scope_path,
         ScopePathComponent::Function(function.sig.ident.clone()),
+        &function.sig.ident,
     )?;
     context
         .binding_frames
@@ -88,11 +90,13 @@ fn execute_block_inner(
                             Ok(v.ident.to_string())
                         })
                         .collect::<anyhow::Result<Vec<_>>>()?;
-                    context
-                        .scopes
-                        .get_mut(scope_path)?
-                        .type_defs
-                        .insert(item_enum.ident.clone(), EnumDef { variants });
+                    context.scopes.get_mut(scope_path)?.type_defs.insert(
+                        item_enum.ident.clone(),
+                        EnumDef {
+                            ident: item_enum.ident.to_string(),
+                            variants,
+                        },
+                    );
                 }
                 _ => todo!(),
             },
@@ -295,6 +299,7 @@ fn execute_block(
     let new_scope_path = context.scopes.add(
         scope_path,
         ScopePathComponent::Block(UnnamedScopeId::from_spanned(block)),
+        block,
     )?;
 
     context
@@ -495,76 +500,63 @@ fn execute_path_expression(
             .with_span(expr_path)
             .into());
     }
-    if expr_path.path.leading_colon.is_some() {
-        return Err(ErrorKind::Unsupported("absolute paths".into())
-            .with_span(&expr_path.path)
-            .into());
-    }
-    let segments = &expr_path.path.segments;
-    if segments.len() == 2
-        && matches!(segments[0].arguments, syn::PathArguments::None)
-        && matches!(segments[1].arguments, syn::PathArguments::None)
-    {
-        let type_name = &segments[0].ident;
-        let variant_name = segments[1].ident.to_string();
+    if expr_path.path.segments.len() == 1 {
+        let segment = &expr_path.path.segments[0];
+        if !matches!(segment.arguments, syn::PathArguments::None) {
+            return Err(ErrorKind::Unsupported("path arguments".into())
+                .with_span(&segment.arguments)
+                .into());
+        }
+        let ident = &segment.ident;
 
-        let mut visitor = context.scopes.parent_scope_visitor(scope_path.clone());
-        let enum_def = loop {
-            let Some(scope) = visitor.next()? else {
+        // Start searching from the most recent frame.
+        let mut frames = context.binding_frames.iter().rev();
+        let binding = loop {
+            let Some(frame) = frames.next() else {
                 break None;
             };
-            // TODO: verify scope kind - we're not allowed to descend into any parent scope.
-            if let Some(enum_def) = scope.type_defs.get(type_name) {
-                break Some(enum_def);
+            // Start searching from the most recent binding
+            // (it matters for shadowed bindings).
+            if let Some(binding) = frame.bindings().iter().rev().find(|b| b.ident() == ident) {
+                break Some(binding);
+            }
+            // TODO: disallow using variables outside current functions, but allow consts.
+            if frame.kind() == BindingFrameKind::Function {
+                break None;
             }
         };
-
-        if let Some(enum_def) = enum_def {
-            if enum_def.variants.contains(&variant_name) {
-                return Ok(Box::new(EnumValue {
-                    type_name: type_name.to_string(),
-                    variant: variant_name,
-                }));
-            }
-            return Err(
-                ErrorKind::UnresolvedName(format!("`{type_name}::{variant_name}`"))
-                    .with_span(&segments[1].ident)
-                    .into(),
-            );
-        }
+        let binding =
+            binding.ok_or_else(|| ErrorKind::UnresolvedName(ident.to_string()).with_span(ident))?;
+        return Ok(binding.value().clone_box());
     }
-    if segments.len() != 1 {
-        return Err(ErrorKind::Unsupported("multi-segment paths".into())
+
+    let resolved_path = resolve_path(context, scope_path, &expr_path.path)?;
+    match resolved_path {
+        ResolvedPath::Scope(scope_path) => {
+            Err(ErrorKind::ExpectedExpression {
+                // TODO: pretty display, replace "module" with actual type of scope
+                provided: format!("module {scope_path:?}"),
+            }
             .with_span(&expr_path.path)
-            .into());
-    }
-    let segment = &segments[0];
-    if !matches!(segment.arguments, syn::PathArguments::None) {
-        return Err(ErrorKind::Unsupported("path arguments".into())
-            .with_span(&segment.arguments)
-            .into());
-    }
-    let ident = &segment.ident;
-
-    // Start searching from the most recent frame.
-    let mut frames = context.binding_frames.iter().rev();
-    let binding = loop {
-        let Some(frame) = frames.next() else {
-            break None;
-        };
-        // Start searching from the most recent binding
-        // (it matters for shadowed bindings).
-        if let Some(binding) = frame.bindings().iter().rev().find(|b| b.ident() == ident) {
-            break Some(binding);
+            .into())
         }
-        // TODO: disallow using variables outside current functions, but allow consts.
-        if frame.kind() == BindingFrameKind::Function {
-            break None;
+        ResolvedPath::Type { scope_path, type_ } => {
+            Err(ErrorKind::ExpectedExpression {
+                // TODO: pretty display, replace "type" with actual kind of type (e.g. "enum")
+                provided: format!("type {:?}::{}", scope_path, type_.ident),
+            }
+            .with_span(&expr_path.path)
+            .into())
         }
-    };
-    let binding =
-        binding.ok_or_else(|| ErrorKind::UnresolvedName(ident.to_string()).with_span(ident))?;
-    Ok(binding.value().clone_box())
+        ResolvedPath::EnumValue {
+            scope_path: _,
+            type_,
+            variant,
+        } => Ok(Box::new(EnumValue {
+            type_name: type_.ident.clone(),
+            variant: variant.clone(),
+        })),
+    }
 }
 
 fn execute_expression(
@@ -732,6 +724,16 @@ fn syn_return_type_to_type(
     }
 }
 
+pub fn execute_module(
+    context: &mut InterpreterContext,
+    scope_path: &ScopePath,
+    items: &[syn::Item],
+) -> anyhow::Result<()> {
+    register_items(context, scope_path, items)?;
+    register_methods(context, scope_path, items)?;
+    Ok(())
+}
+
 pub fn register_items(
     context: &mut InterpreterContext,
     scope_path: &ScopePath,
@@ -752,14 +754,30 @@ pub fn register_items(
                         Ok(v.ident.to_string())
                     })
                     .collect::<anyhow::Result<Vec<_>>>()?;
-                context
-                    .scopes
-                    .get_mut(scope_path)?
-                    .type_defs
-                    .insert(item_enum.ident.clone(), EnumDef { variants });
+                context.scopes.get_mut(scope_path)?.type_defs.insert(
+                    item_enum.ident.clone(),
+                    EnumDef {
+                        ident: item_enum.ident.to_string(),
+                        variants,
+                    },
+                );
             }
             syn::Item::Impl(_) => {} // Will be handled by `register_methods`
             syn::Item::Fn(_) => {}
+            syn::Item::Mod(item_mod) => {
+                let new_scope_path = context.scopes.add(
+                    scope_path,
+                    ScopePathComponent::Module(item_mod.ident.clone()),
+                    &item_mod.ident,
+                )?;
+                if let Some((_brace, content)) = &item_mod.content {
+                    execute_module(context, &new_scope_path, content)?;
+                } else {
+                    return Err(ErrorKind::Unsupported("external module file".into())
+                        .with_span(&item_mod)
+                        .into());
+                }
+            }
             _ => {
                 warn!(?item, "unsupported item");
             }

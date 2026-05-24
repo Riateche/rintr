@@ -41,6 +41,20 @@ pub enum ErrorKind {
     Unsupported(String),
     #[error("syntax error")]
     Tokenizer,
+    #[error("`{0}` in paths can only be used in start position")]
+    KeywordNotAtStartOfPath(String),
+    #[error("global paths cannot start with `{0}`")]
+    KeywordInGlobalPath(String),
+    #[error("path must contain at least one segment")]
+    EmptyPath,
+    #[error("too many leading `super` keywords")]
+    TooManySuperInPath,
+    #[error("cannot find `{name}` in `{scope}`")]
+    UnresolvedNameInPath { scope: String, name: String },
+    #[error("{name} already exists in `{scope}`")]
+    DuplicateName { scope: String, name: String },
+    #[error("expected expression, provided {provided}")]
+    ExpectedExpression { provided: String },
     #[error("{0}")]
     Other(String),
 }
