@@ -119,7 +119,7 @@ fn run_with_overflow_checks(code: &str, enabled: bool) -> anyhow::Result<String>
 }
 
 #[test]
-#[should_panic]
+#[should_panic(expected = "attempt to add with overflow")]
 fn addition_with_overflow_checks() {
     run_with_overflow_checks(OVERFLOW_ADD, true).unwrap();
 }
@@ -132,7 +132,7 @@ fn addition_without_overflow_checks() -> anyhow::Result<()> {
 }
 
 #[test]
-#[should_panic]
+#[should_panic(expected = "attempt to subtract with overflow")]
 fn subtraction_with_overflow_checks() {
     run_with_overflow_checks(OVERFLOW_SUB, true).unwrap();
 }

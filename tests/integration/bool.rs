@@ -12,6 +12,7 @@ fn main() {{
     )
 }
 
+#[track_caller]
 fn assert_op_unsupported(arg1: &str, op: &str, arg2: &str) -> anyhow::Result<()> {
     let err = execute_expecting_error(&binary_op_program(arg1, op, arg2))?;
     let msg = err.to_string();
