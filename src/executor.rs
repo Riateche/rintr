@@ -4,13 +4,13 @@ use {
     crate::{
         binding::{Binding, BindingFrameKind},
         context::InterpreterContext,
-        definitions::{EnumDefinition, ModuleDefinition},
+        definitions::{EnumDefinition, FunctionDefinition, ModuleDefinition},
         error::ErrorKind,
         method::{Method, MethodKind},
         name_resolver::{ResolvedPath, resolve_path},
         scope::{ScopePath, ScopePathComponent, UnnamedScopeId},
-        type_::Type,
-        value::{BoolValue, EnumValue, U32Value, UnitValue, Value},
+        type_::{FnType, Type},
+        value::{BoolValue, EnumValue, FnValue, U32Value, UnitValue, Value},
     },
     anyhow::ensure,
     quote::ToTokens,
@@ -19,8 +19,8 @@ use {
         rc::Rc,
     },
     syn::{
-        BinOp, Block, Expr, ExprBinary, ExprBlock, ExprIf, ExprLit, ExprMatch, ExprMethodCall,
-        ExprPath, ItemFn, Macro,
+        BinOp, Block, Expr, ExprBinary, ExprBlock, ExprCall, ExprIf, ExprLit, ExprMatch,
+        ExprMethodCall, ExprPath, ItemFn, Macro, spanned::Spanned,
     },
     tracing::warn,
 };
@@ -389,6 +389,77 @@ fn execute_method_call(
     }
 }
 
+fn execute_function_call(
+    context: &mut InterpreterContext,
+    scope_path: &ScopePath,
+    expr_call: &ExprCall,
+) -> anyhow::Result<Box<dyn Value>> {
+    let value = execute_expression(context, scope_path, &expr_call.func)?;
+    let function = value.downcast_ref::<FnValue>().ok_or_else(|| {
+        ErrorKind::ExpectedFunction {
+            found: value.type_().to_string(),
+        }
+        .with_span(&expr_call.func.span())
+    })?;
+    let definition = &function.0;
+
+    // Check the number of arguments.
+    if expr_call.args.len() != definition.fn_type.arguments().len() {
+        return Err(ErrorKind::InvalidNumberOfArguments {
+            expected: definition.fn_type.arguments().len(),
+            provided: expr_call.args.iter().count(),
+        }
+        .with_span(&expr_call.args)
+        .into());
+    }
+
+    // Evaluate arguments and check their types.
+    let mut arguments = Vec::with_capacity(expr_call.args.len());
+    for (provided_arg, expected_arg) in expr_call.args.iter().zip(definition.fn_type.arguments()) {
+        let value = execute_expression(context, scope_path, provided_arg)?;
+        if &value.type_() != expected_arg {
+            return Err(ErrorKind::TypeMismatch {
+                expected: expected_arg.clone(),
+                provided: value.type_(),
+            }
+            .with_span(provided_arg)
+            .into());
+        }
+        arguments.push(value);
+    }
+
+    // Create scope and bindings.
+    let new_scope_path = context.scopes.add_if_needed(
+        &definition.scope,
+        ScopePathComponent::Function(definition.ident().clone()),
+        &definition.syn_item.span(),
+    )?;
+    let bindings = context
+        .binding_frames
+        .push_frame(BindingFrameKind::Function, new_scope_path.clone());
+
+    let typed_args = definition
+        .syn_item
+        .sig
+        .inputs
+        .iter()
+        .filter_map(|a| match a {
+            syn::FnArg::Receiver(_) => None,
+            syn::FnArg::Typed(ta) => Some(ta),
+        });
+
+    for (fn_arg, value) in typed_args.zip(arguments) {
+        if let syn::Pat::Ident(pi) = &*fn_arg.pat {
+            bindings.add_binding(Binding::new(pi.ident.clone(), value));
+        }
+    }
+
+    let result = execute_block_inner(context, &new_scope_path, &definition.syn_item.block);
+
+    context.binding_frames.pop_frame()?;
+    result
+}
+
 fn handle_literal_expression(expr: &ExprLit) -> anyhow::Result<Box<dyn Value>> {
     match &expr.lit {
         syn::Lit::Str(lit_str) => Err(ErrorKind::Unsupported("string literal".into())
@@ -508,9 +579,9 @@ fn execute_path_expression(
                 break None;
             }
         };
-        let binding =
-            binding.ok_or_else(|| ErrorKind::UnresolvedName(ident.to_string()).with_span(ident))?;
-        return Ok(binding.value().clone_box());
+        if let Some(binding) = binding {
+            return Ok(binding.value().clone_box());
+        }
     }
 
     let resolved_path = resolve_path(context, scope_path, &expr_path.path)?;
@@ -539,6 +610,7 @@ fn execute_path_expression(
             type_name: type_.ident.clone(),
             variant: variant.clone(),
         })),
+        ResolvedPath::Function { definition } => Ok(Box::new(FnValue(definition))),
     }
 }
 
@@ -566,6 +638,7 @@ fn execute_expression(
             .with_span(expr_break)
             .into()),
         Expr::MethodCall(expr_call) => execute_method_call(context, scope_path, expr_call),
+        Expr::Call(expr_call) => execute_function_call(context, scope_path, expr_call),
         Expr::Cast(expr_cast) => Err(ErrorKind::Unsupported("cast expression".into())
             .with_span(expr_cast)
             .into()),
@@ -658,9 +731,11 @@ fn execute_expression(
         Expr::Yield(expr_yield) => Err(ErrorKind::Unsupported("yield expression".into())
             .with_span(expr_yield)
             .into()),
-        other => Err(ErrorKind::Unsupported("unknown expression kind".into())
-            .with_span(other)
-            .into()),
+        other => Err(
+            ErrorKind::Unsupported(format!("expression kind: {other:?}"))
+                .with_span(other)
+                .into(),
+        ),
     }
 }
 
@@ -779,7 +854,7 @@ pub fn register_items<'a>(
 
 pub fn register_methods<'a>(
     context: &mut InterpreterContext,
-    _scope_path: &ScopePath,
+    scope_path: &ScopePath,
     items: impl Iterator<Item = &'a syn::Item>,
 ) -> anyhow::Result<()> {
     for item in items {
@@ -840,6 +915,28 @@ pub fn register_methods<'a>(
                         method,
                     );
                 }
+            }
+            syn::Item::Fn(item_fn) => {
+                let arguments = item_fn
+                    .sig
+                    .inputs
+                    .iter()
+                    .filter_map(|arg| match arg {
+                        syn::FnArg::Typed(pt) => Some(syn_type_to_type(context, &pt.ty)),
+                        _ => None,
+                    })
+                    .collect::<anyhow::Result<Vec<_>>>()?;
+                let return_type = syn_return_type_to_type(context, &item_fn.sig.output)?;
+                let function = FunctionDefinition {
+                    syn_item: item_fn.clone(),
+                    fn_type: FnType::new(arguments, return_type),
+                    scope: scope_path.clone(),
+                };
+                context
+                    .scopes
+                    .get_mut(scope_path)?
+                    .value_namespace
+                    .add(&item_fn.sig.ident, function)?;
             }
             _ => {}
         }

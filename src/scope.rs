@@ -1,6 +1,6 @@
 use {
     crate::{
-        definitions::{EnumDefinition, ModuleDefinition},
+        definitions::{EnumDefinition, FunctionDefinition, ModuleDefinition},
         error::ErrorKind,
         method::Method,
         source::SourceId,
@@ -8,6 +8,7 @@ use {
         type_::Type,
     },
     anyhow::{Context, bail},
+    proc_macro2::Span,
     std::{
         collections::{
             HashMap,
@@ -95,6 +96,34 @@ impl ScopePathComponent {
     pub fn is_package_root(&self) -> bool {
         matches!(self, Self::PackageRoot(..))
     }
+
+    fn span(&self) -> Option<Span> {
+        match self {
+            ScopePathComponent::PackageRoot(_) => None,
+            ScopePathComponent::Module(ident) => Some(ident.span()),
+            ScopePathComponent::Impl(_) => None,
+            ScopePathComponent::Function(ident) => Some(ident.span()),
+            ScopePathComponent::Closure(_) => None,
+            ScopePathComponent::Block(_) => None,
+        }
+    }
+
+    pub fn eq_with_span(&self, other: &Self) -> bool {
+        if self != other {
+            return false;
+        }
+
+        // At this point they both should either have or not have a span.
+        let Some(self_span) = self.span() else {
+            return true;
+        };
+        let Some(other_span) = other.span() else {
+            return true;
+        };
+
+        // Compare spans.
+        self_span.byte_range() == other_span.byte_range() && self_span.file() == other_span.file()
+    }
 }
 
 #[derive(Debug, Clone)]
@@ -139,6 +168,13 @@ impl From<EnumDefinition> for TypeNamespaceItem {
 #[expect(dead_code)]
 pub enum ValueNamespaceItem {
     EnumVariant,
+    Function(Box<FunctionDefinition>),
+}
+
+impl From<FunctionDefinition> for ValueNamespaceItem {
+    fn from(value: FunctionDefinition) -> Self {
+        Self::Function(Box::new(value))
+    }
 }
 
 #[derive(Debug, Clone)]
@@ -175,7 +211,6 @@ impl<ItemType> Namespace<ItemType> {
 #[derive(Debug)]
 pub struct Scope {
     pub type_namespace: Namespace<TypeNamespaceItem>,
-    #[expect(dead_code)]
     pub value_namespace: Namespace<ValueNamespaceItem>,
     /// TODO: impls, extern crates, ...
     pub kind: ScopePathComponent,
@@ -327,6 +362,38 @@ impl Scopes {
         };
         entry.insert(Scope::new(scope_kind));
         Ok(new_scope_path)
+    }
+
+    pub fn add_if_needed(
+        &mut self,
+        parent_scope_path: &ScopePath,
+        scope_kind: ScopePathComponent,
+        span: &impl Spanned,
+    ) -> anyhow::Result<ScopePath> {
+        let new_scope_path = parent_scope_path.join(scope_kind.clone());
+        let entry = self
+            .get_mut(parent_scope_path)?
+            .child_scopes
+            .entry(scope_kind.clone());
+        match entry {
+            hash_map::Entry::Vacant(entry) => {
+                entry.insert(Scope::new(scope_kind));
+                Ok(new_scope_path)
+            }
+            hash_map::Entry::Occupied(entry) => {
+                if entry.get().kind.eq_with_span(&scope_kind) {
+                    Ok(new_scope_path)
+                } else {
+                    Err(ErrorKind::DuplicateName {
+                        // TODO: pretty display
+                        scope: format!("{:?}", parent_scope_path),
+                        name: format!("{:?}", scope_kind),
+                    }
+                    .with_span(span)
+                    .into())
+                }
+            }
+        }
     }
 }
 

@@ -1,9 +1,9 @@
 use {
     crate::{
         context::InterpreterContext,
-        definitions::EnumDefinition,
+        definitions::{EnumDefinition, FunctionDefinition},
         error::ErrorKind,
-        scope::{ScopePath, ScopePathComponent, TypeNamespaceItem},
+        scope::{ScopePath, ScopePathComponent, TypeNamespaceItem, ValueNamespaceItem},
     },
     anyhow::{bail, ensure},
     syn::spanned::Spanned,
@@ -20,6 +20,9 @@ pub enum ResolvedPath {
         scope_path: ScopePath,
         type_: EnumDefinition,
         variant: String,
+    },
+    Function {
+        definition: FunctionDefinition,
     },
 }
 
@@ -119,6 +122,21 @@ pub fn resolve_path(
                                     type_: enum_definition.clone(),
                                     scope_path: walker.current_path().clone(),
                                 });
+                            }
+                        }
+                    }
+                    if let Some(definition) = scope.value_namespace.get(&first_segment.ident) {
+                        match definition {
+                            ValueNamespaceItem::EnumVariant => {
+                                return Err(ErrorKind::Unsupported(
+                                    "enum variants in scope".into(),
+                                )
+                                .with_span(&first_segment)
+                                .into());
+                            }
+                            ValueNamespaceItem::Function(definition) => {
+                                let definition = *definition.clone();
+                                break Some(ResolvedPath::Function { definition });
                             }
                         }
                     }
@@ -227,6 +245,16 @@ pub fn resolve_path(
                         return Err(ErrorKind::UnresolvedNameInPath {
                             // TODO: pretty display
                             scope: format!("{:?}::{}::{}", scope_path, type_.ident, variant),
+                            name: segment.ident.to_string(),
+                        }
+                        .with_span(&segment.ident)
+                        .into());
+                    }
+                    ResolvedPath::Function { definition } => {
+                        // We cannot go deeper in an function definition.
+                        return Err(ErrorKind::UnresolvedNameInPath {
+                            // TODO: pretty display
+                            scope: format!("{:?}::{}", definition.scope, definition.ident()),
                             name: segment.ident.to_string(),
                         }
                         .with_span(&segment.ident)
