@@ -16,7 +16,10 @@ use {
         io::{Write, stdout},
         rc::Rc,
     },
-    syn::{BinOp, Block, Expr, ExprIf, ExprLit, ExprMethodCall, ItemFn, Macro},
+    syn::{
+        BinOp, Block, Expr, ExprBinary, ExprBlock, ExprIf, ExprLit, ExprMatch, ExprMethodCall,
+        ExprPath, ItemFn, Macro,
+    },
     tracing::warn,
 };
 
@@ -181,10 +184,109 @@ fn execute_macro(
     Ok(Box::new(UnitValue))
 }
 
-#[allow(
-    dead_code,
-    reason = "will be useful for supporting other block-like scopes"
-)]
+fn execute_match_expression(
+    context: &mut InterpreterContext,
+    scope_path: &ScopePath,
+    expr_match: &ExprMatch,
+) -> anyhow::Result<Box<dyn Value>> {
+    let value = execute_expression(context, scope_path, &expr_match.expr)?;
+    for arm in &expr_match.arms {
+        let matched = match &arm.pat {
+            syn::Pat::Wild(_) => true,
+            syn::Pat::Path(pat_path)
+                if pat_path.qself.is_none()
+                    && let [
+                        syn::PathSegment {
+                            ident: type_name,
+                            arguments: syn::PathArguments::None,
+                        },
+                        syn::PathSegment {
+                            ident: variant_name,
+                            arguments: syn::PathArguments::None,
+                        },
+                    ] = pat_path.path.segments.iter().collect::<Vec<_>>().as_slice() =>
+            {
+                value
+                    .downcast_ref::<EnumValue>()
+                    .is_some_and(|e| *type_name == e.type_name && *variant_name == e.variant)
+            }
+            _ => {
+                return Err(ErrorKind::Unsupported("match pattern".into())
+                    .with_span(&arm.pat)
+                    .into());
+            }
+        };
+        if matched {
+            return execute_expression(context, scope_path, &arm.body);
+        }
+    }
+    Ok(Box::new(UnitValue))
+}
+
+fn execute_binary_expression(
+    context: &mut InterpreterContext,
+    scope_path: &ScopePath,
+    expr: &ExprBinary,
+) -> anyhow::Result<Box<dyn Value>> {
+    let left = execute_expression(context, scope_path, &expr.left)?;
+    let right = execute_expression(context, scope_path, &expr.right)?;
+    let op_name = match expr.op {
+        BinOp::Add(_) => {
+            if context.overflow_checks {
+                "panicking_add"
+            } else {
+                "wrapping_add"
+            }
+        }
+        BinOp::Sub(_) => {
+            if context.overflow_checks {
+                "panicking_sub"
+            } else {
+                "wrapping_sub"
+            }
+        }
+        BinOp::BitOr(_) => "bitor",
+        BinOp::BitAnd(_) => "bitand",
+        BinOp::BitXor(_) => "bitxor",
+        BinOp::Eq(_) => "eq",
+        _ => {
+            return Err(ErrorKind::Unsupported("binary operation".into())
+                .with_span(&expr.op)
+                .into());
+        }
+    };
+    let key = (left.type_(), op_name.to_string());
+
+    // TODO: how to use scopes with methods?
+    let default_scope_path = context.default_scope_path.clone();
+    let method = context
+        .scopes
+        .get(&default_scope_path)?
+        .methods
+        .get(&key)
+        .cloned()
+        .filter(|m| m.arguments.len() == 1 && m.arguments[0] == right.type_());
+    let Some(method) = method else {
+        let op = expr.op.to_token_stream().to_string();
+        let msg = format!(
+            "binary operation `{}` {} `{}`",
+            left.type_(),
+            op,
+            right.type_()
+        );
+        return Err(ErrorKind::Unsupported(msg).with_span(expr).into());
+    };
+    let args = vec![left, right];
+    match method.kind {
+        crate::method::MethodKind::Normal(_item_fn) => {
+            Err(ErrorKind::Unsupported("non-builtin operator".into())
+                .with_span(expr)
+                .into())
+        }
+        crate::method::MethodKind::Builtin(f) => Ok(f(&args)),
+    }
+}
+
 fn execute_block(
     context: &mut InterpreterContext,
     scope_path: &ScopePath,
@@ -201,6 +303,24 @@ fn execute_block(
     let result = execute_block_inner(context, &new_scope_path, block);
     context.binding_frames.pop_frame()?;
     result
+}
+
+fn execute_block_expression(
+    context: &mut InterpreterContext,
+    scope_path: &ScopePath,
+    expr_block: &ExprBlock,
+) -> anyhow::Result<Box<dyn Value>> {
+    if let Some(label) = &expr_block.label {
+        return Err(ErrorKind::Unsupported("labeled blocks".into())
+            .with_span(&label)
+            .into());
+    }
+    if let Some(attr) = expr_block.attrs.first() {
+        return Err(ErrorKind::Unsupported("attributes on blocks".into())
+            .with_span(attr)
+            .into());
+    }
+    execute_block(context, scope_path, &expr_block.block)
 }
 
 fn execute_method_call(
@@ -365,6 +485,88 @@ fn execute_if_expression(
     Ok(value)
 }
 
+fn execute_path_expression(
+    context: &mut InterpreterContext,
+    scope_path: &ScopePath,
+    expr_path: &ExprPath,
+) -> anyhow::Result<Box<dyn Value>> {
+    if expr_path.qself.is_some() {
+        return Err(ErrorKind::Unsupported("qualified paths".into())
+            .with_span(expr_path)
+            .into());
+    }
+    if expr_path.path.leading_colon.is_some() {
+        return Err(ErrorKind::Unsupported("absolute paths".into())
+            .with_span(&expr_path.path)
+            .into());
+    }
+    let segments = &expr_path.path.segments;
+    if segments.len() == 2
+        && matches!(segments[0].arguments, syn::PathArguments::None)
+        && matches!(segments[1].arguments, syn::PathArguments::None)
+    {
+        let type_name = &segments[0].ident;
+        let variant_name = segments[1].ident.to_string();
+
+        let mut visitor = context.scopes.parent_scope_visitor(scope_path.clone());
+        let enum_def = loop {
+            let Some(scope) = visitor.next()? else {
+                break None;
+            };
+            // TODO: verify scope kind - we're not allowed to descend into any parent scope.
+            if let Some(enum_def) = scope.type_defs.get(type_name) {
+                break Some(enum_def);
+            }
+        };
+
+        if let Some(enum_def) = enum_def {
+            if enum_def.variants.contains(&variant_name) {
+                return Ok(Box::new(EnumValue {
+                    type_name: type_name.to_string(),
+                    variant: variant_name,
+                }));
+            }
+            return Err(
+                ErrorKind::UnresolvedName(format!("`{type_name}::{variant_name}`"))
+                    .with_span(&segments[1].ident)
+                    .into(),
+            );
+        }
+    }
+    if segments.len() != 1 {
+        return Err(ErrorKind::Unsupported("multi-segment paths".into())
+            .with_span(&expr_path.path)
+            .into());
+    }
+    let segment = &segments[0];
+    if !matches!(segment.arguments, syn::PathArguments::None) {
+        return Err(ErrorKind::Unsupported("path arguments".into())
+            .with_span(&segment.arguments)
+            .into());
+    }
+    let ident = &segment.ident;
+
+    // Start searching from the most recent frame.
+    let mut frames = context.binding_frames.iter().rev();
+    let binding = loop {
+        let Some(frame) = frames.next() else {
+            break None;
+        };
+        // Start searching from the most recent binding
+        // (it matters for shadowed bindings).
+        if let Some(binding) = frame.bindings().iter().rev().find(|b| b.ident() == ident) {
+            break Some(binding);
+        }
+        // TODO: disallow using variables outside current functions, but allow consts.
+        if frame.kind() == BindingFrameKind::Function {
+            break None;
+        }
+    };
+    let binding =
+        binding.ok_or_else(|| ErrorKind::UnresolvedName(ident.to_string()).with_span(ident))?;
+    Ok(binding.value().clone_box())
+}
+
 fn execute_expression(
     context: &mut InterpreterContext,
     scope_path: &ScopePath,
@@ -383,78 +585,8 @@ fn execute_expression(
         Expr::Await(expr_await) => Err(ErrorKind::Unsupported("await expression".into())
             .with_span(expr_await)
             .into()),
-        Expr::Binary(expr) => {
-            let left = execute_expression(context, scope_path, &expr.left)?;
-            let right = execute_expression(context, scope_path, &expr.right)?;
-            let op_name = match expr.op {
-                BinOp::Add(_) => {
-                    if context.overflow_checks {
-                        "panicking_add"
-                    } else {
-                        "wrapping_add"
-                    }
-                }
-                BinOp::Sub(_) => {
-                    if context.overflow_checks {
-                        "panicking_sub"
-                    } else {
-                        "wrapping_sub"
-                    }
-                }
-                BinOp::BitOr(_) => "bitor",
-                BinOp::BitAnd(_) => "bitand",
-                BinOp::BitXor(_) => "bitxor",
-                BinOp::Eq(_) => "eq",
-                _ => {
-                    return Err(ErrorKind::Unsupported("binary operation".into())
-                        .with_span(&expr.op)
-                        .into());
-                }
-            };
-            let key = (left.type_(), op_name.to_string());
-
-            // TODO: how to use scopes with methods?
-            let default_scope_path = context.default_scope_path.clone();
-            let method = context
-                .scopes
-                .get(&default_scope_path)?
-                .methods
-                .get(&key)
-                .cloned()
-                .filter(|m| m.arguments.len() == 1 && m.arguments[0] == right.type_());
-            let Some(method) = method else {
-                let op = expr.op.to_token_stream().to_string();
-                let msg = format!(
-                    "binary operation `{}` {} `{}`",
-                    left.type_(),
-                    op,
-                    right.type_()
-                );
-                return Err(ErrorKind::Unsupported(msg).with_span(expr).into());
-            };
-            let args = vec![left, right];
-            match method.kind {
-                crate::method::MethodKind::Normal(_item_fn) => {
-                    Err(ErrorKind::Unsupported("non-builtin operator".into())
-                        .with_span(expr)
-                        .into())
-                }
-                crate::method::MethodKind::Builtin(f) => Ok(f(&args)),
-            }
-        }
-        Expr::Block(expr_block) => {
-            if let Some(label) = &expr_block.label {
-                return Err(ErrorKind::Unsupported("labeled blocks".into())
-                    .with_span(&label)
-                    .into());
-            }
-            if let Some(attr) = expr_block.attrs.first() {
-                return Err(ErrorKind::Unsupported("attributes on blocks".into())
-                    .with_span(attr)
-                    .into());
-            }
-            execute_block(context, scope_path, &expr_block.block)
-        }
+        Expr::Binary(expr_binary) => execute_binary_expression(context, scope_path, expr_binary),
+        Expr::Block(expr_block) => execute_block_expression(context, scope_path, expr_block),
         Expr::Break(expr_break) => Err(ErrorKind::Unsupported("break expression".into())
             .with_span(expr_break)
             .into()),
@@ -495,40 +627,7 @@ fn execute_expression(
             .with_span(expr_loop)
             .into()),
         Expr::Macro(expr_macro) => execute_macro(context, scope_path, &expr_macro.mac),
-        Expr::Match(expr_match) => {
-            let value = execute_expression(context, scope_path, &expr_match.expr)?;
-            for arm in &expr_match.arms {
-                let matched = match &arm.pat {
-                    syn::Pat::Wild(_) => true,
-                    syn::Pat::Path(pat_path)
-                        if pat_path.qself.is_none()
-                            && let [
-                                syn::PathSegment {
-                                    ident: type_name,
-                                    arguments: syn::PathArguments::None,
-                                },
-                                syn::PathSegment {
-                                    ident: variant_name,
-                                    arguments: syn::PathArguments::None,
-                                },
-                            ] = pat_path.path.segments.iter().collect::<Vec<_>>().as_slice() =>
-                    {
-                        value.downcast_ref::<EnumValue>().is_some_and(|e| {
-                            *type_name == e.type_name && *variant_name == e.variant
-                        })
-                    }
-                    _ => {
-                        return Err(ErrorKind::Unsupported("match pattern".into())
-                            .with_span(&arm.pat)
-                            .into());
-                    }
-                };
-                if matched {
-                    return execute_expression(context, scope_path, &arm.body);
-                }
-            }
-            Ok(Box::new(UnitValue))
-        }
+        Expr::Match(expr_match) => execute_match_expression(context, scope_path, expr_match),
         Expr::Paren(expr_paren) => {
             if !expr_paren.attrs.is_empty() {
                 return Err(ErrorKind::Unsupported(
@@ -539,83 +638,7 @@ fn execute_expression(
             }
             execute_expression(context, scope_path, &expr_paren.expr)
         }
-        Expr::Path(expr_path) => {
-            if expr_path.qself.is_some() {
-                return Err(ErrorKind::Unsupported("qualified paths".into())
-                    .with_span(expr_path)
-                    .into());
-            }
-            if expr_path.path.leading_colon.is_some() {
-                return Err(ErrorKind::Unsupported("absolute paths".into())
-                    .with_span(&expr_path.path)
-                    .into());
-            }
-            let segments = &expr_path.path.segments;
-            if segments.len() == 2
-                && matches!(segments[0].arguments, syn::PathArguments::None)
-                && matches!(segments[1].arguments, syn::PathArguments::None)
-            {
-                let type_name = &segments[0].ident;
-                let variant_name = segments[1].ident.to_string();
-
-                let mut visitor = context.scopes.parent_scope_visitor(scope_path.clone());
-                let enum_def = loop {
-                    let Some(scope) = visitor.next()? else {
-                        break None;
-                    };
-                    // TODO: verify scope kind - we're not allowed to descend into any parent scope.
-                    if let Some(enum_def) = scope.type_defs.get(type_name) {
-                        break Some(enum_def);
-                    }
-                };
-
-                if let Some(enum_def) = enum_def {
-                    if enum_def.variants.contains(&variant_name) {
-                        return Ok(Box::new(EnumValue {
-                            type_name: type_name.to_string(),
-                            variant: variant_name,
-                        }));
-                    }
-                    return Err(ErrorKind::UnresolvedName(format!(
-                        "`{type_name}::{variant_name}`"
-                    ))
-                    .with_span(&segments[1].ident)
-                    .into());
-                }
-            }
-            if segments.len() != 1 {
-                return Err(ErrorKind::Unsupported("multi-segment paths".into())
-                    .with_span(&expr_path.path)
-                    .into());
-            }
-            let segment = &segments[0];
-            if !matches!(segment.arguments, syn::PathArguments::None) {
-                return Err(ErrorKind::Unsupported("path arguments".into())
-                    .with_span(&segment.arguments)
-                    .into());
-            }
-            let ident = &segment.ident;
-
-            // Start searching from the most recent frame.
-            let mut frames = context.binding_frames.iter().rev();
-            let binding = loop {
-                let Some(frame) = frames.next() else {
-                    break None;
-                };
-                // Start searching from the most recent binding
-                // (it matters for shadowed bindings).
-                if let Some(binding) = frame.bindings().iter().rev().find(|b| b.ident() == ident) {
-                    break Some(binding);
-                }
-                // TODO: disallow using variables outside current functions, but allow consts.
-                if frame.kind() == BindingFrameKind::Function {
-                    break None;
-                }
-            };
-            let binding = binding
-                .ok_or_else(|| ErrorKind::UnresolvedName(ident.to_string()).with_span(ident))?;
-            Ok(binding.value().clone_box())
-        }
+        Expr::Path(expr_path) => execute_path_expression(context, scope_path, expr_path),
         Expr::Range(expr_range) => Err(ErrorKind::Unsupported("range expression".into())
             .with_span(expr_range)
             .into()),
