@@ -1,5 +1,5 @@
 use {
-    crate::type_::Type,
+    crate::{definitions::FunctionDefinition, type_::Type},
     std::{any::Any, fmt::Debug},
     syn::Ident,
 };
@@ -90,5 +90,22 @@ impl Value for BoolValue {
 
     fn display(&self) -> String {
         self.0.to_string()
+    }
+}
+
+#[derive(Debug, Clone)]
+pub struct FnValue(pub FunctionDefinition);
+
+impl Value for FnValue {
+    fn type_(&self) -> Type {
+        Type::Fn(Box::new(self.0.fn_type.clone()))
+    }
+
+    fn clone_box(&self) -> Box<dyn Value> {
+        Box::new(self.clone())
+    }
+
+    fn display(&self) -> String {
+        self.0.ident().to_string()
     }
 }

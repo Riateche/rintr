@@ -57,6 +57,8 @@ pub enum ErrorKind {
     DuplicateName2 { name: String },
     #[error("expected expression, provided {provided}")]
     ExpectedExpression { provided: String },
+    #[error("expected function, found {found}")]
+    ExpectedFunction { found: String },
     #[error("{0}")]
     Other(String),
 }

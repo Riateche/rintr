@@ -1,4 +1,5 @@
 mod enum_;
+mod function;
 mod module;
 
-pub use {enum_::EnumDefinition, module::ModuleDefinition};
+pub use {enum_::EnumDefinition, function::FunctionDefinition, module::ModuleDefinition};
