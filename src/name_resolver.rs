@@ -1,6 +1,7 @@
 use {
     crate::{
-        context::{EnumDef, InterpreterContext},
+        context::InterpreterContext,
+        definitions::EnumDefinition,
         error::ErrorKind,
         scope::{ScopePath, ScopePathComponent},
     },
@@ -13,11 +14,11 @@ pub enum ResolvedPath {
     Scope(ScopePath),
     Type {
         scope_path: ScopePath,
-        type_: EnumDef,
+        type_: EnumDefinition,
     },
     EnumValue {
         scope_path: ScopePath,
-        type_: EnumDef,
+        type_: EnumDefinition,
         variant: String,
     },
 }

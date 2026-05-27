@@ -1,6 +1,7 @@
 mod binding;
 mod builtins;
 mod context;
+mod definitions;
 mod error;
 mod executor;
 mod method;

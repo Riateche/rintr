@@ -1,6 +1,10 @@
 use {
     crate::{
-        context::EnumDef, error::ErrorKind, method::Method, source::SourceId, span::SpanExt,
+        definitions::{EnumDefinition, ModuleDefinition},
+        error::ErrorKind,
+        method::Method,
+        source::SourceId,
+        span::SpanExt,
         type_::Type,
     },
     anyhow::{Context, bail},
@@ -89,8 +93,44 @@ impl ScopePathComponent {
     }
 }
 
+#[derive(Debug, Clone)]
+pub enum TypeNamespaceItem {
+    Module(ModuleDefinition),
+    Enum(EnumDefinition),
+}
+
+impl From<ModuleDefinition> for TypeNamespaceItem {}
+
+#[derive(Debug, Clone)]
+pub enum ValueNamespaceItem {
+    EnumVariant,
+}
+
+// See https://doc.rust-lang.org/reference/names/namespaces.html
+#[derive(Debug, Clone)]
+pub enum NamespaceKind {
+    Type,
+    Value,
+    // TODO: Macro, Lifetime, Label
+}
+
+#[derive(Debug, Clone)]
+pub struct Namespace<ItemType> {
+    items: HashMap<String, ItemType>,
+}
+
+impl<ItemType> Namespace<ItemType> {
+    pub fn new() -> Self {
+        Self {
+            items: HashMap::new(),
+        }
+    }
+}
+
 #[derive(Debug)]
 pub struct Scope {
+    type_namespace: Namespace<TypeNamespaceItem>,
+    value_namespace: Namespace<ValueNamespaceItem>,
     /// TODO: impls, extern crates, ...
     pub kind: ScopePathComponent,
     pub child_scopes: HashMap<ScopePathComponent, Scope>,
@@ -104,6 +144,8 @@ impl Scope {
     pub fn new(kind: ScopePathComponent) -> Self {
         Self {
             kind,
+            type_namespace: Namespace::new(),
+            value_namespace: Namespace::new(),
             child_scopes: HashMap::new(),
             type_defs: HashMap::new(),
             methods: HashMap::new(),
