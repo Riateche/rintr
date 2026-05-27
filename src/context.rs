@@ -7,12 +7,6 @@ use crate::{
 use crate::builtins::{TypeStorage, builtin_types};
 use crate::source::SourceStorage;
 
-#[derive(Debug, Clone)]
-pub struct EnumDef {
-    pub ident: String,
-    pub variants: Vec<String>,
-}
-
 pub struct InterpreterContext {
     pub source_storage: SourceStorage,
     pub scopes: Scopes,

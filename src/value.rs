@@ -1,6 +1,7 @@
 use {
     crate::type_::Type,
     std::{any::Any, fmt::Debug},
+    syn::Ident,
 };
 
 pub trait Value: Any + Debug {
@@ -57,13 +58,13 @@ impl Value for U32Value {
 
 #[derive(Debug, Clone)]
 pub struct EnumValue {
-    pub type_name: String,
+    pub type_name: Ident,
     pub variant: String,
 }
 
 impl Value for EnumValue {
     fn type_(&self) -> Type {
-        Type::Enum(self.type_name.clone())
+        Type::Enum(self.type_name.to_string())
     }
 
     fn clone_box(&self) -> Box<dyn Value> {

@@ -1,8 +1,9 @@
 use {
     crate::{
-        context::{EnumDef, InterpreterContext},
+        context::InterpreterContext,
+        definitions::EnumDefinition,
         error::ErrorKind,
-        scope::{ScopePath, ScopePathComponent},
+        scope::{ScopePath, ScopePathComponent, TypeNamespaceItem},
     },
     anyhow::{bail, ensure},
     syn::spanned::Spanned,
@@ -13,11 +14,11 @@ pub enum ResolvedPath {
     Scope(ScopePath),
     Type {
         scope_path: ScopePath,
-        type_: EnumDef,
+        type_: EnumDefinition,
     },
     EnumValue {
         scope_path: ScopePath,
-        type_: EnumDef,
+        type_: EnumDefinition,
         variant: String,
     },
 }
@@ -106,15 +107,20 @@ pub fn resolve_path(
                     // * items brought in scope by `use`
                     // * other items, not just modules and enums
                     let new_component = ScopePathComponent::Module(first_segment.ident.clone());
-                    if scope.child_scopes.contains_key(&new_component) {
-                        break Some(ResolvedPath::Scope(
-                            walker.current_path().join(new_component),
-                        ));
-                    } else if let Some(type_def) = scope.type_defs.get(&first_segment.ident) {
-                        break Some(ResolvedPath::Type {
-                            type_: type_def.clone(),
-                            scope_path: walker.current_path().clone(),
-                        });
+                    if let Some(definition) = scope.type_namespace.get(&first_segment.ident) {
+                        match definition {
+                            TypeNamespaceItem::Module(_) => {
+                                break Some(ResolvedPath::Scope(
+                                    walker.current_path().join(new_component),
+                                ));
+                            }
+                            TypeNamespaceItem::Enum(enum_definition) => {
+                                break Some(ResolvedPath::Type {
+                                    type_: enum_definition.clone(),
+                                    scope_path: walker.current_path().clone(),
+                                });
+                            }
+                        }
                     }
                     if walker.current_path().last().is_module() {
                         // Items brought in scope outside of current module are not visible inside the module.
@@ -182,21 +188,25 @@ pub fn resolve_path(
                         // * items brought in scope by `use`
                         // * other items, not just modules and enums
                         let new_component = ScopePathComponent::Module(segment.ident.clone());
-                        if scope.child_scopes.contains_key(&new_component) {
-                            pos = ResolvedPath::Scope(scope_path.join(new_component));
-                        } else if let Some(type_def) = scope.type_defs.get(&segment.ident) {
-                            pos = ResolvedPath::Type {
-                                scope_path: scope_path.clone(),
-                                type_: type_def.clone(),
-                            };
-                        } else {
-                            return Err(ErrorKind::UnresolvedNameInPath {
-                                // TODO: pretty display
-                                scope: format!("{scope_path:?}"),
-                                name: segment.ident.to_string(),
+                        let definition =
+                            scope.type_namespace.get(&segment.ident).ok_or_else(|| {
+                                ErrorKind::UnresolvedNameInPath {
+                                    // TODO: pretty display
+                                    scope: format!("{scope_path:?}"),
+                                    name: segment.ident.to_string(),
+                                }
+                                .with_span(&segment.ident)
+                            })?;
+                        match definition {
+                            TypeNamespaceItem::Module(_module_definition) => {
+                                pos = ResolvedPath::Scope(scope_path.join(new_component));
                             }
-                            .with_span(&segment.ident)
-                            .into());
+                            TypeNamespaceItem::Enum(enum_definition) => {
+                                pos = ResolvedPath::Type {
+                                    scope_path: scope_path.clone(),
+                                    type_: enum_definition.clone(),
+                                };
+                            }
                         }
                     }
                     ResolvedPath::Type { scope_path, type_ } => {

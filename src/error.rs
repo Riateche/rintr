@@ -53,6 +53,8 @@ pub enum ErrorKind {
     UnresolvedNameInPath { scope: String, name: String },
     #[error("{name} already exists in `{scope}`")]
     DuplicateName { scope: String, name: String },
+    #[error("the name `{name}` is defined multiple times")]
+    DuplicateName2 { name: String },
     #[error("expected expression, provided {provided}")]
     ExpectedExpression { provided: String },
     #[error("{0}")]
@@ -91,6 +93,7 @@ impl Display for Error {
             .finish()
             .write((&id, ariadne::Source::from(content)), &mut msg)
             .unwrap();
+
         let msg = String::from_utf8(msg).unwrap();
         for line in msg.lines() {
             writeln!(f, "{}", line.trim_end())?;
