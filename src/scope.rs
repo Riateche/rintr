@@ -1,11 +1,19 @@
 use {
     crate::{
-        context::EnumDef, error::ErrorKind, method::Method, source::SourceId, span::SpanExt,
+        definitions::{EnumDefinition, ModuleDefinition},
+        error::ErrorKind,
+        method::Method,
+        source::SourceId,
+        span::SpanExt,
         type_::Type,
     },
     anyhow::{Context, bail},
     std::{
-        collections::{HashMap, hash_map},
+        collections::{
+            HashMap,
+            hash_map::{self, Entry},
+        },
+        hash::Hash,
         ops::Range,
     },
     syn::{Ident, spanned::Spanned},
@@ -89,13 +97,90 @@ impl ScopePathComponent {
     }
 }
 
+#[derive(Debug, Clone)]
+pub enum TypeNamespaceItem {
+    Module(ModuleDefinition),
+    Enum(EnumDefinition),
+}
+
+impl TypeNamespaceItem {
+    #[expect(dead_code)]
+    pub fn as_module(&self) -> Option<&ModuleDefinition> {
+        if let Self::Module(v) = self {
+            Some(v)
+        } else {
+            None
+        }
+    }
+
+    #[expect(dead_code)]
+    pub fn as_enum(&self) -> Option<&EnumDefinition> {
+        if let Self::Enum(v) = self {
+            Some(v)
+        } else {
+            None
+        }
+    }
+}
+
+impl From<ModuleDefinition> for TypeNamespaceItem {
+    fn from(value: ModuleDefinition) -> Self {
+        Self::Module(value)
+    }
+}
+
+impl From<EnumDefinition> for TypeNamespaceItem {
+    fn from(value: EnumDefinition) -> Self {
+        Self::Enum(value)
+    }
+}
+
+#[derive(Debug, Clone)]
+#[expect(dead_code)]
+pub enum ValueNamespaceItem {
+    EnumVariant,
+}
+
+#[derive(Debug, Clone)]
+pub struct Namespace<ItemType> {
+    items: HashMap<Ident, ItemType>,
+}
+
+impl<ItemType> Namespace<ItemType> {
+    pub fn new() -> Self {
+        Self {
+            items: HashMap::new(),
+        }
+    }
+
+    pub fn add(&mut self, ident: &Ident, item: impl Into<ItemType>) -> anyhow::Result<()> {
+        match self.items.entry(ident.clone()) {
+            Entry::Occupied(_) => Err(ErrorKind::DuplicateName2 {
+                name: ident.to_string(),
+            }
+            .with_span(&ident.span())
+            .into()),
+            Entry::Vacant(entry) => {
+                entry.insert(item.into());
+                Ok(())
+            }
+        }
+    }
+
+    pub fn get(&self, ident: &Ident) -> Option<&ItemType> {
+        self.items.get(ident)
+    }
+}
+
 #[derive(Debug)]
 pub struct Scope {
+    pub type_namespace: Namespace<TypeNamespaceItem>,
+    #[expect(dead_code)]
+    pub value_namespace: Namespace<ValueNamespaceItem>,
     /// TODO: impls, extern crates, ...
     pub kind: ScopePathComponent,
     pub child_scopes: HashMap<ScopePathComponent, Scope>,
     /// Type definitions introduced in this scope.
-    pub type_defs: HashMap<Ident, EnumDef>,
     /// Methods introduced in this scope.
     pub methods: HashMap<(Type, String), Method>,
 }
@@ -104,8 +189,9 @@ impl Scope {
     pub fn new(kind: ScopePathComponent) -> Self {
         Self {
             kind,
+            type_namespace: Namespace::new(),
+            value_namespace: Namespace::new(),
             child_scopes: HashMap::new(),
-            type_defs: HashMap::new(),
             methods: HashMap::new(),
         }
     }

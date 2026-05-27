@@ -3,7 +3,8 @@
 use {
     crate::{
         binding::{Binding, BindingFrameKind},
-        context::{EnumDef, InterpreterContext},
+        context::InterpreterContext,
+        definitions::{EnumDefinition, ModuleDefinition},
         error::ErrorKind,
         method::{Method, MethodKind},
         name_resolver::{ResolvedPath, resolve_path},
@@ -53,6 +54,12 @@ fn execute_block_inner(
     scope_path: &ScopePath,
     block: &Block,
 ) -> anyhow::Result<Box<dyn Value>> {
+    let items = block.stmts.iter().filter_map(|stmt| match stmt {
+        syn::Stmt::Item(item) => Some(item),
+        _ => None,
+    });
+    register_items(context, scope_path, items.clone())?;
+    register_methods(context, scope_path, items)?;
     let mut iter = block.stmts.iter().peekable();
     while let Some(stmt) = iter.next() {
         let is_last = iter.peek().is_none();
@@ -74,32 +81,6 @@ fn execute_block_inner(
                         .into());
                 }
             },
-            syn::Stmt::Item(item) => match item {
-                syn::Item::Enum(item_enum) => {
-                    let variants = item_enum
-                        .variants
-                        .iter()
-                        .map(|v| {
-                            if !matches!(v.fields, syn::Fields::Unit) {
-                                return Err(ErrorKind::Unsupported(
-                                    "enum variants with fields".into(),
-                                )
-                                .with_span(v)
-                                .into());
-                            }
-                            Ok(v.ident.to_string())
-                        })
-                        .collect::<anyhow::Result<Vec<_>>>()?;
-                    context.scopes.get_mut(scope_path)?.type_defs.insert(
-                        item_enum.ident.clone(),
-                        EnumDef {
-                            ident: item_enum.ident.to_string(),
-                            variants,
-                        },
-                    );
-                }
-                _ => todo!(),
-            },
             syn::Stmt::Expr(expr, semi) => {
                 let val = execute_expression(context, scope_path, expr)?;
                 if is_last && semi.is_none() {
@@ -112,6 +93,8 @@ fn execute_block_inner(
                     return Ok(val);
                 }
             }
+            // Handled in `register_items`.
+            syn::Stmt::Item(_) => {}
         }
     }
     Ok(Box::new(UnitValue))
@@ -729,15 +712,15 @@ pub fn execute_module(
     scope_path: &ScopePath,
     items: &[syn::Item],
 ) -> anyhow::Result<()> {
-    register_items(context, scope_path, items)?;
-    register_methods(context, scope_path, items)?;
+    register_items(context, scope_path, items.iter())?;
+    register_methods(context, scope_path, items.iter())?;
     Ok(())
 }
 
-pub fn register_items(
+pub fn register_items<'a>(
     context: &mut InterpreterContext,
     scope_path: &ScopePath,
-    items: &[syn::Item],
+    items: impl Iterator<Item = &'a syn::Item>,
 ) -> anyhow::Result<()> {
     for item in items {
         match item {
@@ -754,22 +737,30 @@ pub fn register_items(
                         Ok(v.ident.to_string())
                     })
                     .collect::<anyhow::Result<Vec<_>>>()?;
-                context.scopes.get_mut(scope_path)?.type_defs.insert(
-                    item_enum.ident.clone(),
-                    EnumDef {
-                        ident: item_enum.ident.to_string(),
+                context.scopes.get_mut(scope_path)?.type_namespace.add(
+                    &item_enum.ident,
+                    EnumDefinition {
+                        ident: item_enum.ident.clone(),
+                        syn_item: item_enum.clone(),
                         variants,
                     },
-                );
+                )?;
             }
             syn::Item::Impl(_) => {} // Will be handled by `register_methods`
             syn::Item::Fn(_) => {}
             syn::Item::Mod(item_mod) => {
+                context.scopes.get_mut(scope_path)?.type_namespace.add(
+                    &item_mod.ident,
+                    ModuleDefinition {
+                        syn_item: item_mod.clone(),
+                    },
+                )?;
                 let new_scope_path = context.scopes.add(
                     scope_path,
                     ScopePathComponent::Module(item_mod.ident.clone()),
                     &item_mod.ident,
                 )?;
+
                 if let Some((_brace, content)) = &item_mod.content {
                     execute_module(context, &new_scope_path, content)?;
                 } else {
@@ -786,10 +777,10 @@ pub fn register_items(
     Ok(())
 }
 
-pub fn register_methods(
+pub fn register_methods<'a>(
     context: &mut InterpreterContext,
     _scope_path: &ScopePath,
-    items: &[syn::Item],
+    items: impl Iterator<Item = &'a syn::Item>,
 ) -> anyhow::Result<()> {
     for item in items {
         match item {

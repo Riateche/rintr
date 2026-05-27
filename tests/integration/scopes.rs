@@ -1,4 +1,4 @@
-use crate::runner::execute;
+use crate::runner::{execute, execute_expecting_error};
 
 #[test]
 fn scopes() -> anyhow::Result<()> {
@@ -40,5 +40,37 @@ fn main() {
     "#,
     )?;
     assert_eq!(stdout, "A\nB\n");
+    Ok(())
+}
+
+#[test]
+fn duplicate_module_definitions() -> anyhow::Result<()> {
+    let error = execute_expecting_error(
+        r#"
+mod foo {}
+mod foo {}
+        "#,
+    )?
+    .to_string();
+    assert!(
+        error.contains("the name `foo` is defined multiple times"),
+        "actual error: {error}"
+    );
+    Ok(())
+}
+
+#[test]
+fn duplicate_module_and_enum_definitions() -> anyhow::Result<()> {
+    let error = execute_expecting_error(
+        r#"
+mod foo {}
+enum foo {}
+        "#,
+    )?
+    .to_string();
+    assert!(
+        error.contains("the name `foo` is defined multiple times"),
+        "actual error: {error}"
+    );
     Ok(())
 }
