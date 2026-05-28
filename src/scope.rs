@@ -200,7 +200,7 @@ impl<ItemType> Namespace<ItemType> {
                 &entry.key().span(),
                 format!("previous definition of `{}` here", entry.key()),
             )
-            .with_detail(&ident.span(), format!("`{}` redefined here", ident))
+            .with_detail(ident, format!("`{}` redefined here", ident))
             .into()),
             Entry::Vacant(entry) => {
                 entry.insert(item.into());

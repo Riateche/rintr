@@ -1,4 +1,8 @@
-use crate::runner::{execute, execute_expecting_error};
+use {
+    crate::runner::{execute, execute_expecting_error},
+    anyhow::bail,
+    rintr::suppress_color,
+};
 
 fn binary_op_program(arg1: &str, op: &str, arg2: &str) -> String {
     format!(
@@ -14,13 +18,20 @@ fn main() {{
 
 #[track_caller]
 fn assert_op_unsupported(arg1: &str, op: &str, arg2: &str) -> anyhow::Result<()> {
-    let err = execute_expecting_error(&binary_op_program(arg1, op, arg2))?;
-    let msg = err.to_string();
-    assert!(
-        msg.contains("no implementation for") || msg.contains("unsupported binary operation"),
-        "operation `{op}` for {arg1}/{arg2} should be unsupported; actual error: {msg}"
-    );
-    Ok(())
+    match execute(&binary_op_program(arg1, op, arg2)) {
+        Ok(stdout) => {
+            bail!("expected `{arg1} {op} {arg2}` to fail, but it succeeded with stdout:\n{stdout}")
+        }
+        Err(err) => {
+            let msg = suppress_color(|| err.to_string());
+            if !msg.contains("unsupported binary operation") {
+                bail!(
+                    "operation `{op}` for {arg1}/{arg2} should be unsupported; actual error: {msg}"
+                );
+            }
+            Ok(())
+        }
+    }
 }
 
 #[test]
@@ -72,7 +83,7 @@ fn boolean_eq_method() -> anyhow::Result<()> {
     "#,
     )?;
 
-    let err = execute_expecting_error(
+    execute_expecting_error(
         r#"
         fn main() {
             let a = true;
@@ -80,11 +91,6 @@ fn boolean_eq_method() -> anyhow::Result<()> {
             assert_eq!(a.eq(b), true);
         }
     "#,
-    )?;
-    assert!(
-        err.to_string()
-            .contains("assertion failed: `(left == right)`"),
-        "actual error: {err}"
-    );
-    Ok(())
+        "assertion failed: `(left == right)`\n  left: `false`\n right: `true`",
+    )
 }
