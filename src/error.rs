@@ -1,5 +1,5 @@
 use {
-    crate::{source::Source, span::SpanExt, type_::Type},
+    crate::{source::Source, span::SpanExt},
     anyhow::Context as _,
     ariadne::{Config, FnCache, Label, ReportKind},
     core::fmt,
@@ -10,7 +10,6 @@ use {
         ops::Range,
     },
     syn::spanned::Spanned,
-    thiserror::Error,
     tracing::error,
 };
 
@@ -27,7 +26,6 @@ pub fn suppress_color<R>(f: impl FnOnce() -> R) -> R {
     f()
 }
 
-#[expect(dead_code)]
 pub enum ErrorId {
     Other,
     UnresolvedName,
@@ -42,6 +40,7 @@ pub enum ErrorId {
     UnresolvedNameInPath,
     DuplicateName,
     ExpectedExpression,
+    ExpectedFunction,
 }
 
 #[derive(Debug)]
@@ -94,6 +93,15 @@ impl Error {
         })
     }
 
+    pub fn single(
+        id: ErrorId,
+        span: &impl Spanned,
+        message: String,
+        detail_message: String,
+    ) -> Error {
+        Self::new(id, span, message).with_detail(span, detail_message)
+    }
+
     /// Add a detail to the error.
     ///
     /// Detail is a message attached to a code span. Every error must have at least one detail.
@@ -143,7 +151,7 @@ impl Display for Error {
                 // This can overwrite a previous entry, but that's okay because
                 // they all have the same value.
                 sources.insert(id.clone(), content);
-                dbg!(Label::new((id, range)).with_message(&detail.message))
+                Label::new((id, range)).with_message(&detail.message)
             }))
             .finish();
         let cache = FnCache::new(|id: &String| {
@@ -172,90 +180,11 @@ impl Debug for Error {
 
 impl std::error::Error for Error {}
 
-pub struct OldError {
-    kind: OldErrorKind,
-    source: Option<Source>,
-    range: Range<usize>,
+pub fn unsupported(span: &impl Spanned, what: &str) -> Error {
+    Error::single(
+        ErrorId::Unsupported,
+        span,
+        format!("unsupported {what}"),
+        "unsupported".into(),
+    )
 }
-
-#[derive(Debug, Error)]
-pub enum OldErrorKind {
-    #[error("unresolved name: {0}")]
-    UnresolvedName(String),
-    #[error("invalid number of arguments: expected {expected}, provided {provided}")]
-    InvalidNumberOfArguments { expected: usize, provided: usize },
-    #[error("type mismatch: expected {expected}, provided {provided}")]
-    TypeMismatch { expected: Type, provided: Type },
-    #[error("unsupported {0}")]
-    Unsupported(String),
-    #[error("syntax error")]
-    Tokenizer,
-    #[error("`{0}` in paths can only be used in start position")]
-    KeywordNotAtStartOfPath(String),
-    #[error("global paths cannot start with `{0}`")]
-    KeywordInGlobalPath(String),
-    #[error("path must contain at least one segment")]
-    EmptyPath,
-    #[error("too many leading `super` keywords")]
-    TooManySuperInPath,
-    #[error("cannot find `{name}` in `{scope}`")]
-    UnresolvedNameInPath { scope: String, name: String },
-    #[error("{name} already exists in `{scope}`")]
-    DuplicateName { scope: String, name: String },
-    #[error("expected expression, provided {provided}")]
-    ExpectedExpression { provided: String },
-    #[error("expected function, found {found}")]
-    ExpectedFunction { found: String },
-    #[error("{0}")]
-    Other(String),
-}
-
-impl OldErrorKind {
-    pub fn with_span<SP: Spanned>(self, span: &SP) -> OldError {
-        let span = span.span();
-        OldError {
-            kind: self,
-            source: span.source(),
-            range: span.byte_range(),
-        }
-    }
-}
-
-impl Display for OldError {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        let mut msg = Vec::new();
-
-        let (id, content, range) = if let Some(source) = &self.source {
-            (source.display_file(), source.content(), self.range.clone())
-        } else {
-            ("<missing span source info>".into(), "", 0..0)
-        };
-
-        let color = !SUPPRESS_COLOR.with(Cell::get);
-        ariadne::Report::build(ReportKind::Error, (&id, range))
-            .with_config(
-                Config::default()
-                    .with_color(color)
-                    .with_index_type(ariadne::IndexType::Byte),
-            )
-            .with_message(&self.kind)
-            .with_label(Label::new((&id, self.range.clone())).with_message(&self.kind))
-            .finish()
-            .write((&id, ariadne::Source::from(content)), &mut msg)
-            .unwrap();
-
-        let msg = String::from_utf8(msg).unwrap();
-        for line in msg.lines() {
-            writeln!(f, "{}", line.trim_end())?;
-        }
-        Ok(())
-    }
-}
-
-impl Debug for OldError {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        write!(f, "{}", self)
-    }
-}
-
-impl std::error::Error for OldError {}

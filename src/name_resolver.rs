@@ -2,7 +2,7 @@ use {
     crate::{
         context::InterpreterContext,
         definitions::{EnumDefinition, FunctionDefinition},
-        error::OldErrorKind,
+        error::{Error, ErrorId, unsupported},
         scope::{ScopePath, ScopePathComponent, TypeNamespaceItem, ValueNamespaceItem},
     },
     anyhow::{bail, ensure},
@@ -35,11 +35,13 @@ fn ensure_no_leading_colon(
             .span()
             .join(first_segment.ident.span())
             .unwrap_or(first_segment.ident.span());
-        return Err(
-            OldErrorKind::KeywordInGlobalPath(first_segment.ident.to_string())
-                .with_span(&span)
-                .into(),
-        );
+        return Err(Error::single(
+            ErrorId::KeywordInGlobalPath,
+            &span,
+            format!("global paths cannot start with `{}`", first_segment.ident),
+            "invalid path".into(),
+        )
+        .into());
     }
     Ok(())
 }
@@ -51,12 +53,16 @@ pub fn resolve_path(
 ) -> anyhow::Result<ResolvedPath> {
     let mut segments = path.segments.iter();
     let Some(first_segment) = segments.next() else {
-        return Err(OldErrorKind::EmptyPath.with_span(path).into());
+        return Err(Error::single(
+            ErrorId::EmptyPath,
+            path,
+            "path must contain at least one segment".into(),
+            "empty path".into(),
+        )
+        .into());
     };
     if !first_segment.arguments.is_none() {
-        return Err(OldErrorKind::Unsupported("path arguments".into())
-            .with_span(&first_segment.arguments)
-            .into());
+        return Err(unsupported(&first_segment.arguments, "path arguments").into());
     }
 
     // Allowed path forms with `super`:
@@ -81,28 +87,27 @@ pub fn resolve_path(
             {
                 super_allowed = false;
             }
-            return Err(OldErrorKind::Unsupported("path starting with Self".into())
-                .with_span(&first_segment.arguments)
-                .into());
+            return Err(unsupported(&first_segment.arguments, "path starting with Self").into());
         }
         "super" => {
             ensure_no_leading_colon(path, first_segment)?;
             super_allowed = true;
             let module = from_scope_path.current_module()?;
-            let parent = module
-                .parent()
-                .ok_or_else(|| OldErrorKind::TooManySuperInPath.with_span(first_segment))?;
+            let parent = module.parent().ok_or_else(|| {
+                Error::single(
+                    ErrorId::TooManySuperInPath,
+                    first_segment,
+                    "too many leading `super` keywords".into(),
+                    "too many `super`".into(),
+                )
+            })?;
             ResolvedPath::Scope(parent.current_module()?)
         }
         _ => {
             // It's a regular path segment.
             super_allowed = false;
             if path.leading_colon.is_some() {
-                return Err(
-                    OldErrorKind::Unsupported("reference to another crate".into())
-                        .with_span(&first_segment)
-                        .into(),
-                );
+                return Err(unsupported(&first_segment, "reference to another crate").into());
             } else {
                 let mut walker = context.scopes.walker(from_scope_path.clone());
                 let pos = loop {
@@ -130,11 +135,9 @@ pub fn resolve_path(
                     if let Some(definition) = scope.value_namespace.get(&first_segment.ident) {
                         match definition {
                             ValueNamespaceItem::EnumVariant => {
-                                return Err(OldErrorKind::Unsupported(
-                                    "enum variants in scope".into(),
-                                )
-                                .with_span(&first_segment)
-                                .into());
+                                return Err(
+                                    unsupported(&first_segment, "enum variants in scope").into()
+                                );
                             }
                             ValueNamespaceItem::Function(definition) => {
                                 let definition = *definition.clone();
@@ -151,12 +154,16 @@ pub fn resolve_path(
                     }
                 };
                 pos.ok_or_else(|| {
-                    OldErrorKind::UnresolvedNameInPath {
-                        // TODO: pretty display
-                        scope: format!("{:?}", from_scope_path),
-                        name: first_segment.ident.to_string(),
-                    }
-                    .with_span(&first_segment.ident)
+                    // TODO: pretty display
+                    Error::single(
+                        ErrorId::UnresolvedNameInPath,
+                        &first_segment.ident,
+                        format!(
+                            "cannot find `{}` in `{:?}`",
+                            first_segment.ident, from_scope_path
+                        ),
+                        "not found".into(),
+                    )
                 })?
             }
         }
@@ -165,17 +172,20 @@ pub fn resolve_path(
     // All segments except the first one.
     for segment in segments {
         if !segment.arguments.is_none() {
-            return Err(OldErrorKind::Unsupported("path arguments".into())
-                .with_span(&segment.arguments)
-                .into());
+            return Err(unsupported(&segment.arguments, "path arguments").into());
         }
         match segment.ident.to_string().as_str() {
             "crate" | "self" | "Self" => {
-                return Err(
-                    OldErrorKind::KeywordNotAtStartOfPath(segment.ident.to_string())
-                        .with_span(&segment.ident)
-                        .into(),
-                );
+                return Err(Error::single(
+                    ErrorId::KeywordNotAtStartOfPath,
+                    &segment.ident,
+                    format!(
+                        "`{}` in paths can only be used in start position",
+                        segment.ident
+                    ),
+                    "invalid path".into(),
+                )
+                .into());
             }
             "super" => {
                 if super_allowed {
@@ -187,15 +197,25 @@ pub fn resolve_path(
                         "unexpected pos while handling super: {pos:?}"
                     );
                     let parent = scope.parent().ok_or_else(|| {
-                        OldErrorKind::TooManySuperInPath.with_span(&segment.ident)
+                        Error::single(
+                            ErrorId::TooManySuperInPath,
+                            &segment.ident,
+                            "too many leading `super` keywords".into(),
+                            "too many `super`".into(),
+                        )
                     })?;
                     pos = ResolvedPath::Scope(parent.current_module()?);
                 } else {
-                    return Err(
-                        OldErrorKind::KeywordNotAtStartOfPath(segment.ident.to_string())
-                            .with_span(&segment.ident)
-                            .into(),
-                    );
+                    return Err(Error::single(
+                        ErrorId::KeywordNotAtStartOfPath,
+                        &segment.ident,
+                        format!(
+                            "`{}` in paths can only be used in start position",
+                            segment.ident
+                        ),
+                        "invalid path".into(),
+                    )
+                    .into());
                 }
             }
             _ => {
@@ -210,12 +230,16 @@ pub fn resolve_path(
                         let new_component = ScopePathComponent::Module(segment.ident.clone());
                         let definition =
                             scope.type_namespace.get(&segment.ident).ok_or_else(|| {
-                                OldErrorKind::UnresolvedNameInPath {
-                                    // TODO: pretty display
-                                    scope: format!("{scope_path:?}"),
-                                    name: segment.ident.to_string(),
-                                }
-                                .with_span(&segment.ident)
+                                // TODO: pretty display
+                                Error::single(
+                                    ErrorId::UnresolvedNameInPath,
+                                    &segment.ident,
+                                    format!(
+                                        "cannot find `{}` in `{:?}`",
+                                        segment.ident, scope_path
+                                    ),
+                                    "not found".into(),
+                                )
                             })?;
                         match definition {
                             TypeNamespaceItem::Module(_module_definition) => {
@@ -244,22 +268,29 @@ pub fn resolve_path(
                         variant,
                     } => {
                         // We cannot go deeper in an enum value.
-                        return Err(OldErrorKind::UnresolvedNameInPath {
-                            // TODO: pretty display
-                            scope: format!("{:?}::{}::{}", scope_path, type_.ident, variant),
-                            name: segment.ident.to_string(),
-                        }
-                        .with_span(&segment.ident)
+                        // TODO: pretty display
+                        return Err(Error::single(
+                            ErrorId::UnresolvedNameInPath,
+                            &segment.ident,
+                            format!(
+                                "cannot find `{}` in `{:?}::{}::{}`",
+                                segment.ident, scope_path, type_.ident, variant
+                            ),
+                            "not found".into(),
+                        )
                         .into());
                     }
                     ResolvedPath::Function { definition } => {
                         // We cannot go deeper in an function definition.
-                        return Err(OldErrorKind::UnresolvedNameInPath {
-                            // TODO: pretty display
-                            scope: format!("{:?}::{}", definition.scope, definition.ident()),
-                            name: segment.ident.to_string(),
-                        }
-                        .with_span(&segment.ident)
+                        return Err(Error::single(
+                            ErrorId::UnresolvedName,
+                            segment,
+                            format!(
+                                "unresolved name {} in {:?}",
+                                segment.ident, definition.scope
+                            ),
+                            "unresolved name".into(),
+                        )
                         .into());
                     }
                 }
