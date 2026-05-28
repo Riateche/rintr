@@ -79,7 +79,7 @@ pub fn resolve_path(
         "self" => {
             ensure_no_leading_colon(path, first_segment)?;
             super_allowed = true;
-            ResolvedPath::Scope(from_scope_path.current_module()?)
+            ResolvedPath::Scope(from_scope_path.current_module_or_root())
         }
         "Self" => {
             ensure_no_leading_colon(path, first_segment)?;
@@ -92,7 +92,7 @@ pub fn resolve_path(
         "super" => {
             ensure_no_leading_colon(path, first_segment)?;
             super_allowed = true;
-            let module = from_scope_path.current_module()?;
+            let module = from_scope_path.current_module_or_root();
             let parent = module.parent().ok_or_else(|| {
                 Error::single(
                     ErrorId::TooManySuperInPath,
@@ -101,7 +101,7 @@ pub fn resolve_path(
                     "too many `super`".into(),
                 )
             })?;
-            ResolvedPath::Scope(parent.current_module()?)
+            ResolvedPath::Scope(parent.current_module_or_root())
         }
         _ => {
             // It's a regular path segment.
@@ -145,7 +145,7 @@ pub fn resolve_path(
                             }
                         }
                     }
-                    if walker.current_path().last().is_module() {
+                    if walker.current_path().is_module() {
                         // Items brought in scope outside of current module are not visible inside the module.
                         break None;
                     }
@@ -193,7 +193,7 @@ pub fn resolve_path(
                         bail!("unexpected pos while handling super: {pos:?}");
                     };
                     ensure!(
-                        scope.last().is_module() || scope.last().is_package_root(),
+                        scope.is_module() || scope.is_package_root(),
                         "unexpected pos while handling super: {pos:?}"
                     );
                     let parent = scope.parent().ok_or_else(|| {
@@ -204,7 +204,7 @@ pub fn resolve_path(
                             "too many `super`".into(),
                         )
                     })?;
-                    pos = ResolvedPath::Scope(parent.current_module()?);
+                    pos = ResolvedPath::Scope(parent.current_module_or_root());
                 } else {
                     return Err(Error::single(
                         ErrorId::KeywordNotAtStartOfPath,
