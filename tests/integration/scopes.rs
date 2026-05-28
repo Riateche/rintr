@@ -47,13 +47,27 @@ fn main() {
 fn duplicate_module_definitions() -> anyhow::Result<()> {
     let error = execute_expecting_error(
         r#"
-mod foo {}
-mod foo {}
+mod foo {} // 1
+
+mod foo {} // 2
         "#,
     )?
     .to_string();
     assert!(
-        error.contains("the name `foo` is defined multiple times"),
+        error.contains(
+            r#"Error: the name `foo` is defined multiple times
+   ╭─[ main.rs:4:5 ]
+   │
+ 2 │ mod foo {} // 1
+   │     ─┬─
+   │      ╰─── previous definition of `foo` here
+   │
+ 4 │ mod foo {} // 2
+   │     ─┬─
+   │      ╰─── `foo` redefined here
+───╯
+"#
+        ),
         "actual error: {error}"
     );
     Ok(())

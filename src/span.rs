@@ -27,7 +27,7 @@
 
 use {
     crate::{
-        error::ErrorKind,
+        error::OldErrorKind,
         source::{Source, WeakSource},
     },
     proc_macro2::{Span, TokenStream},
@@ -58,7 +58,7 @@ pub fn parse_tokens(source: &Source) -> anyhow::Result<TokenStream> {
         }
         Err(err) => {
             register_span(&err.span(), source);
-            Err(ErrorKind::Tokenizer.with_span(&err.span()).into())
+            Err(OldErrorKind::Tokenizer.with_span(&err.span()).into())
         }
     }
 }

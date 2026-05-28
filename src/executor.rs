@@ -5,7 +5,7 @@ use {
         binding::{Binding, BindingFrameKind},
         context::InterpreterContext,
         definitions::{EnumDefinition, FunctionDefinition, ModuleDefinition},
-        error::ErrorKind,
+        error::OldErrorKind,
         method::{Method, MethodKind},
         name_resolver::{ResolvedPath, resolve_path},
         scope::{ScopePath, ScopePathComponent, UnnamedScopeId},
@@ -67,7 +67,7 @@ fn execute_block_inner(
             syn::Stmt::Local(local) => match &local.pat {
                 syn::Pat::Ident(pat_ident) => {
                     let init = local.init.as_ref().ok_or_else(|| {
-                        ErrorKind::Unsupported("non-initialized binding".into()).with_span(local)
+                        OldErrorKind::Unsupported("non-initialized binding".into()).with_span(local)
                     })?;
                     let value = execute_expression(context, scope_path, &init.expr)?;
                     context
@@ -76,9 +76,11 @@ fn execute_block_inner(
                         .add_binding(Binding::new(pat_ident.ident.clone(), value));
                 }
                 pat => {
-                    return Err(ErrorKind::Unsupported("non-ident binding pattern".into())
-                        .with_span(pat)
-                        .into());
+                    return Err(
+                        OldErrorKind::Unsupported("non-ident binding pattern".into())
+                            .with_span(pat)
+                            .into(),
+                    );
                 }
             },
             syn::Stmt::Expr(expr, semi) => {
@@ -110,7 +112,7 @@ fn execute_macro(
             syn::punctuated::Punctuated::<Expr, syn::Token![,]>::parse_terminated,
         )?;
         if args.len() != 2 {
-            return Err(ErrorKind::Unsupported(
+            return Err(OldErrorKind::Unsupported(
                 "only `println!(\"{{}}\", x)` form is supported for now".into(),
             )
             .with_span(mac)
@@ -122,7 +124,7 @@ fn execute_macro(
                 ..
             }) => s.value(),
             _ => {
-                return Err(ErrorKind::Unsupported(
+                return Err(OldErrorKind::Unsupported(
                     "first argument to `println!` must be a string literal".into(),
                 )
                 .with_span(&args[0])
@@ -130,7 +132,7 @@ fn execute_macro(
             }
         };
         if format_str != "{}" {
-            return Err(ErrorKind::Unsupported(
+            return Err(OldErrorKind::Unsupported(
                 "only `\"{}\"` format string is supported for now".into(),
             )
             .with_span(&args[0])
@@ -159,7 +161,7 @@ fn execute_macro(
             right.display()
         );
     } else {
-        return Err(ErrorKind::Unsupported(format!(
+        return Err(OldErrorKind::Unsupported(format!(
             "macro `{}`",
             mac.path
                 .get_ident()
@@ -198,7 +200,7 @@ fn execute_match_expression(
                     .is_some_and(|e| *type_name == e.type_name && *variant_name == e.variant)
             }
             _ => {
-                return Err(ErrorKind::Unsupported("match pattern".into())
+                return Err(OldErrorKind::Unsupported("match pattern".into())
                     .with_span(&arm.pat)
                     .into());
             }
@@ -237,7 +239,7 @@ fn execute_binary_expression(
         BinOp::BitXor(_) => "bitxor",
         BinOp::Eq(_) => "eq",
         _ => {
-            return Err(ErrorKind::Unsupported("binary operation".into())
+            return Err(OldErrorKind::Unsupported("binary operation".into())
                 .with_span(&expr.op)
                 .into());
         }
@@ -261,12 +263,12 @@ fn execute_binary_expression(
             op,
             right.type_()
         );
-        return Err(ErrorKind::Unsupported(msg).with_span(expr).into());
+        return Err(OldErrorKind::Unsupported(msg).with_span(expr).into());
     };
     let args = vec![left, right];
     match method.kind {
         crate::method::MethodKind::Normal(_item_fn) => {
-            Err(ErrorKind::Unsupported("non-builtin operator".into())
+            Err(OldErrorKind::Unsupported("non-builtin operator".into())
                 .with_span(expr)
                 .into())
         }
@@ -299,12 +301,12 @@ fn execute_block_expression(
     expr_block: &ExprBlock,
 ) -> anyhow::Result<Box<dyn Value>> {
     if let Some(label) = &expr_block.label {
-        return Err(ErrorKind::Unsupported("labeled blocks".into())
+        return Err(OldErrorKind::Unsupported("labeled blocks".into())
             .with_span(&label)
             .into());
     }
     if let Some(attr) = expr_block.attrs.first() {
-        return Err(ErrorKind::Unsupported("attributes on blocks".into())
+        return Err(OldErrorKind::Unsupported("attributes on blocks".into())
             .with_span(attr)
             .into());
     }
@@ -326,12 +328,12 @@ fn execute_method_call(
         .get(&key)
         .cloned()
     else {
-        return Err(ErrorKind::UnresolvedName(expr_call.method.to_string())
+        return Err(OldErrorKind::UnresolvedName(expr_call.method.to_string())
             .with_span(&expr_call.method)
             .into());
     };
     if method.arguments.len() != expr_call.args.iter().count() {
-        return Err(ErrorKind::InvalidNumberOfArguments {
+        return Err(OldErrorKind::InvalidNumberOfArguments {
             expected: method.arguments.len(),
             provided: expr_call.args.iter().count(),
         }
@@ -342,7 +344,7 @@ fn execute_method_call(
     for (provided_arg, expected_arg) in expr_call.args.iter().zip(&method.arguments) {
         let value = execute_expression(context, scope_path, provided_arg)?;
         if &value.type_() != expected_arg {
-            return Err(ErrorKind::TypeMismatch {
+            return Err(OldErrorKind::TypeMismatch {
                 expected: expected_arg.clone(),
                 provided: value.type_(),
             }
@@ -354,7 +356,7 @@ fn execute_method_call(
     match method.kind {
         MethodKind::Normal(item_fn) => {
             let Some(syn::FnArg::Receiver(receiver)) = item_fn.sig.inputs.first() else {
-                return Err(ErrorKind::Unsupported("method without receiver".into())
+                return Err(OldErrorKind::Unsupported("method without receiver".into())
                     .with_span(expr_call)
                     .into());
             };
@@ -378,7 +380,7 @@ fn execute_method_call(
                 {
                     bindings.add_binding(Binding::new(pi.ident.clone(), value));
                 } else {
-                    return Err(ErrorKind::Unsupported("argument pattern type".into())
+                    return Err(OldErrorKind::Unsupported("argument pattern type".into())
                         .with_span(fn_arg)
                         .into());
                 }
@@ -400,7 +402,7 @@ fn execute_function_call(
 ) -> anyhow::Result<Box<dyn Value>> {
     let value = execute_expression(context, scope_path, &expr_call.func)?;
     let function = value.downcast_ref::<FnValue>().ok_or_else(|| {
-        ErrorKind::ExpectedFunction {
+        OldErrorKind::ExpectedFunction {
             found: value.type_().to_string(),
         }
         .with_span(&expr_call.func.span())
@@ -409,7 +411,7 @@ fn execute_function_call(
 
     // Check the number of arguments.
     if expr_call.args.len() != definition.fn_type.arguments().len() {
-        return Err(ErrorKind::InvalidNumberOfArguments {
+        return Err(OldErrorKind::InvalidNumberOfArguments {
             expected: definition.fn_type.arguments().len(),
             provided: expr_call.args.iter().count(),
         }
@@ -422,7 +424,7 @@ fn execute_function_call(
     for (provided_arg, expected_arg) in expr_call.args.iter().zip(definition.fn_type.arguments()) {
         let value = execute_expression(context, scope_path, provided_arg)?;
         if &value.type_() != expected_arg {
-            return Err(ErrorKind::TypeMismatch {
+            return Err(OldErrorKind::TypeMismatch {
                 expected: expected_arg.clone(),
                 provided: value.type_(),
             }
@@ -456,7 +458,7 @@ fn execute_function_call(
         if let syn::Pat::Ident(pi) = &*fn_arg.pat {
             bindings.add_binding(Binding::new(pi.ident.clone(), value));
         } else {
-            return Err(ErrorKind::Unsupported("argument pattern type".into())
+            return Err(OldErrorKind::Unsupported("argument pattern type".into())
                 .with_span(fn_arg)
                 .into());
         }
@@ -470,44 +472,44 @@ fn execute_function_call(
 
 fn handle_literal_expression(expr: &ExprLit) -> anyhow::Result<Box<dyn Value>> {
     match &expr.lit {
-        syn::Lit::Str(lit_str) => Err(ErrorKind::Unsupported("string literal".into())
+        syn::Lit::Str(lit_str) => Err(OldErrorKind::Unsupported("string literal".into())
             .with_span(lit_str)
             .into()),
         syn::Lit::ByteStr(lit_byte_str) => {
-            Err(ErrorKind::Unsupported("byte-string literal".into())
+            Err(OldErrorKind::Unsupported("byte-string literal".into())
                 .with_span(lit_byte_str)
                 .into())
         }
-        syn::Lit::CStr(lit_cstr) => Err(ErrorKind::Unsupported("C string literal".into())
+        syn::Lit::CStr(lit_cstr) => Err(OldErrorKind::Unsupported("C string literal".into())
             .with_span(lit_cstr)
             .into()),
-        syn::Lit::Byte(lit_byte) => Err(ErrorKind::Unsupported("byte literal".into())
+        syn::Lit::Byte(lit_byte) => Err(OldErrorKind::Unsupported("byte literal".into())
             .with_span(lit_byte)
             .into()),
-        syn::Lit::Char(lit_char) => Err(ErrorKind::Unsupported("char literal".into())
+        syn::Lit::Char(lit_char) => Err(OldErrorKind::Unsupported("char literal".into())
             .with_span(lit_char)
             .into()),
         syn::Lit::Int(lit_int) => match lit_int.suffix() {
             "u32" => {
                 let v: u32 = lit_int
                     .base10_parse()
-                    .map_err(|e| ErrorKind::Other(e.to_string()).with_span(lit_int))?;
+                    .map_err(|e| OldErrorKind::Other(e.to_string()).with_span(lit_int))?;
                 Ok(Box::new(U32Value(v)))
             }
             unknown => Err(
-                ErrorKind::Unsupported(format!("literal suffix `{unknown}`"))
+                OldErrorKind::Unsupported(format!("literal suffix `{unknown}`"))
                     .with_span(lit_int)
                     .into(),
             ),
         },
-        syn::Lit::Float(lit_float) => Err(ErrorKind::Unsupported("float literal".into())
+        syn::Lit::Float(lit_float) => Err(OldErrorKind::Unsupported("float literal".into())
             .with_span(lit_float)
             .into()),
         syn::Lit::Bool(lit_bool) => Ok(Box::new(BoolValue(lit_bool.value))),
-        syn::Lit::Verbatim(literal) => Err(ErrorKind::Unsupported("verbatim literal".into())
+        syn::Lit::Verbatim(literal) => Err(OldErrorKind::Unsupported("verbatim literal".into())
             .with_span(literal)
             .into()),
-        other => Err(ErrorKind::Unsupported("literal kind".into())
+        other => Err(OldErrorKind::Unsupported("literal kind".into())
             .with_span(other)
             .into()),
     }
@@ -520,7 +522,7 @@ fn execute_if_expression(
 ) -> anyhow::Result<Box<dyn Value>> {
     let condition = execute_expression(context, scope_path, &expr_if.cond)?;
     let Some(condition_value) = condition.downcast_ref::<BoolValue>() else {
-        return Err(ErrorKind::TypeMismatch {
+        return Err(OldErrorKind::TypeMismatch {
             expected: Type::Bool,
             provided: condition.type_(),
         }
@@ -530,7 +532,7 @@ fn execute_if_expression(
     let value = if condition_value.0 {
         let then_value = execute_block(context, scope_path, &expr_if.then_branch)?;
         if expr_if.else_branch.is_none() && then_value.type_() != Type::Unit {
-            return Err(ErrorKind::TypeMismatch {
+            return Err(OldErrorKind::TypeMismatch {
                 expected: Type::Unit,
                 provided: then_value.type_(),
             }
@@ -543,7 +545,7 @@ fn execute_if_expression(
             Expr::Block(expr_block) => execute_block(context, scope_path, &expr_block.block)?,
             Expr::If(expr_if) => execute_if_expression(context, scope_path, expr_if)?,
             _ => {
-                return Err(ErrorKind::Tokenizer.with_span(else_branch).into());
+                return Err(OldErrorKind::Tokenizer.with_span(else_branch).into());
             }
         }
     } else {
@@ -558,14 +560,14 @@ fn execute_path_expression(
     expr_path: &ExprPath,
 ) -> anyhow::Result<Box<dyn Value>> {
     if expr_path.qself.is_some() {
-        return Err(ErrorKind::Unsupported("qualified paths".into())
+        return Err(OldErrorKind::Unsupported("qualified paths".into())
             .with_span(expr_path)
             .into());
     }
     if expr_path.path.segments.len() == 1 {
         let segment = &expr_path.path.segments[0];
         if !matches!(segment.arguments, syn::PathArguments::None) {
-            return Err(ErrorKind::Unsupported("path arguments".into())
+            return Err(OldErrorKind::Unsupported("path arguments".into())
                 .with_span(&segment.arguments)
                 .into());
         }
@@ -595,7 +597,7 @@ fn execute_path_expression(
     let resolved_path = resolve_path(context, scope_path, &expr_path.path)?;
     match resolved_path {
         ResolvedPath::Scope(scope_path) => {
-            Err(ErrorKind::ExpectedExpression {
+            Err(OldErrorKind::ExpectedExpression {
                 // TODO: pretty display, replace "module" with actual type of scope
                 provided: format!("module {scope_path:?}"),
             }
@@ -603,7 +605,7 @@ fn execute_path_expression(
             .into())
         }
         ResolvedPath::Type { scope_path, type_ } => {
-            Err(ErrorKind::ExpectedExpression {
+            Err(OldErrorKind::ExpectedExpression {
                 // TODO: pretty display, replace "type" with actual kind of type (e.g. "enum")
                 provided: format!("type {:?}::{}", scope_path, type_.ident),
             }
@@ -628,65 +630,67 @@ fn execute_expression(
     expr: &Expr,
 ) -> anyhow::Result<Box<dyn Value>> {
     match expr {
-        Expr::Array(expr_array) => Err(ErrorKind::Unsupported("array expression".into())
+        Expr::Array(expr_array) => Err(OldErrorKind::Unsupported("array expression".into())
             .with_span(expr_array)
             .into()),
-        Expr::Assign(expr_assign) => Err(ErrorKind::Unsupported("assignment".into())
+        Expr::Assign(expr_assign) => Err(OldErrorKind::Unsupported("assignment".into())
             .with_span(expr_assign)
             .into()),
-        Expr::Async(expr_async) => Err(ErrorKind::Unsupported("async block".into())
+        Expr::Async(expr_async) => Err(OldErrorKind::Unsupported("async block".into())
             .with_span(expr_async)
             .into()),
-        Expr::Await(expr_await) => Err(ErrorKind::Unsupported("await expression".into())
+        Expr::Await(expr_await) => Err(OldErrorKind::Unsupported("await expression".into())
             .with_span(expr_await)
             .into()),
         Expr::Binary(expr_binary) => execute_binary_expression(context, scope_path, expr_binary),
         Expr::Block(expr_block) => execute_block_expression(context, scope_path, expr_block),
-        Expr::Break(expr_break) => Err(ErrorKind::Unsupported("break expression".into())
+        Expr::Break(expr_break) => Err(OldErrorKind::Unsupported("break expression".into())
             .with_span(expr_break)
             .into()),
         Expr::MethodCall(expr_call) => execute_method_call(context, scope_path, expr_call),
         Expr::Call(expr_call) => execute_function_call(context, scope_path, expr_call),
-        Expr::Cast(expr_cast) => Err(ErrorKind::Unsupported("cast expression".into())
+        Expr::Cast(expr_cast) => Err(OldErrorKind::Unsupported("cast expression".into())
             .with_span(expr_cast)
             .into()),
-        Expr::Closure(expr_closure) => Err(ErrorKind::Unsupported("closure expression".into())
+        Expr::Closure(expr_closure) => Err(OldErrorKind::Unsupported("closure expression".into())
             .with_span(expr_closure)
             .into()),
-        Expr::Const(expr_const) => Err(ErrorKind::Unsupported("const block".into())
+        Expr::Const(expr_const) => Err(OldErrorKind::Unsupported("const block".into())
             .with_span(expr_const)
             .into()),
-        Expr::Continue(expr_continue) => Err(ErrorKind::Unsupported("continue expression".into())
-            .with_span(expr_continue)
-            .into()),
-        Expr::Field(expr_field) => Err(ErrorKind::Unsupported("field access".into())
+        Expr::Continue(expr_continue) => {
+            Err(OldErrorKind::Unsupported("continue expression".into())
+                .with_span(expr_continue)
+                .into())
+        }
+        Expr::Field(expr_field) => Err(OldErrorKind::Unsupported("field access".into())
             .with_span(expr_field)
             .into()),
-        Expr::ForLoop(expr_for_loop) => Err(ErrorKind::Unsupported("for loop".into())
+        Expr::ForLoop(expr_for_loop) => Err(OldErrorKind::Unsupported("for loop".into())
             .with_span(expr_for_loop)
             .into()),
-        Expr::Group(expr_group) => Err(ErrorKind::Unsupported("group expression".into())
+        Expr::Group(expr_group) => Err(OldErrorKind::Unsupported("group expression".into())
             .with_span(expr_group)
             .into()),
         Expr::If(expr_if) => execute_if_expression(context, scope_path, expr_if),
-        Expr::Index(expr_index) => Err(ErrorKind::Unsupported("index expression".into())
+        Expr::Index(expr_index) => Err(OldErrorKind::Unsupported("index expression".into())
             .with_span(expr_index)
             .into()),
-        Expr::Infer(expr_infer) => Err(ErrorKind::Unsupported("`_` placeholder".into())
+        Expr::Infer(expr_infer) => Err(OldErrorKind::Unsupported("`_` placeholder".into())
             .with_span(expr_infer)
             .into()),
-        Expr::Let(expr_let) => Err(ErrorKind::Unsupported("`let` expression".into())
+        Expr::Let(expr_let) => Err(OldErrorKind::Unsupported("`let` expression".into())
             .with_span(expr_let)
             .into()),
         Expr::Lit(expr_lit) => handle_literal_expression(expr_lit),
-        Expr::Loop(expr_loop) => Err(ErrorKind::Unsupported("loop expression".into())
+        Expr::Loop(expr_loop) => Err(OldErrorKind::Unsupported("loop expression".into())
             .with_span(expr_loop)
             .into()),
         Expr::Macro(expr_macro) => execute_macro(context, scope_path, &expr_macro.mac),
         Expr::Match(expr_match) => execute_match_expression(context, scope_path, expr_match),
         Expr::Paren(expr_paren) => {
             if !expr_paren.attrs.is_empty() {
-                return Err(ErrorKind::Unsupported(
+                return Err(OldErrorKind::Unsupported(
                     "attributes on parenthesized expression".into(),
                 )
                 .with_span(expr_paren)
@@ -695,52 +699,54 @@ fn execute_expression(
             execute_expression(context, scope_path, &expr_paren.expr)
         }
         Expr::Path(expr_path) => execute_path_expression(context, scope_path, expr_path),
-        Expr::Range(expr_range) => Err(ErrorKind::Unsupported("range expression".into())
+        Expr::Range(expr_range) => Err(OldErrorKind::Unsupported("range expression".into())
             .with_span(expr_range)
             .into()),
-        Expr::RawAddr(expr_raw_addr) => Err(ErrorKind::Unsupported("raw address-of".into())
+        Expr::RawAddr(expr_raw_addr) => Err(OldErrorKind::Unsupported("raw address-of".into())
             .with_span(expr_raw_addr)
             .into()),
         Expr::Reference(expr_reference) => {
-            Err(ErrorKind::Unsupported("reference expression".into())
+            Err(OldErrorKind::Unsupported("reference expression".into())
                 .with_span(expr_reference)
                 .into())
         }
-        Expr::Repeat(expr_repeat) => Err(ErrorKind::Unsupported("repeat expression".into())
+        Expr::Repeat(expr_repeat) => Err(OldErrorKind::Unsupported("repeat expression".into())
             .with_span(expr_repeat)
             .into()),
-        Expr::Return(expr_return) => Err(ErrorKind::Unsupported("return expression".into())
+        Expr::Return(expr_return) => Err(OldErrorKind::Unsupported("return expression".into())
             .with_span(expr_return)
             .into()),
-        Expr::Struct(expr_struct) => Err(ErrorKind::Unsupported("struct expression".into())
+        Expr::Struct(expr_struct) => Err(OldErrorKind::Unsupported("struct expression".into())
             .with_span(expr_struct)
             .into()),
-        Expr::Try(expr_try) => Err(ErrorKind::Unsupported("try `?` expression".into())
+        Expr::Try(expr_try) => Err(OldErrorKind::Unsupported("try `?` expression".into())
             .with_span(expr_try)
             .into()),
-        Expr::TryBlock(expr_try_block) => Err(ErrorKind::Unsupported("try block".into())
+        Expr::TryBlock(expr_try_block) => Err(OldErrorKind::Unsupported("try block".into())
             .with_span(expr_try_block)
             .into()),
-        Expr::Tuple(expr_tuple) => Err(ErrorKind::Unsupported("tuple expression".into())
+        Expr::Tuple(expr_tuple) => Err(OldErrorKind::Unsupported("tuple expression".into())
             .with_span(expr_tuple)
             .into()),
-        Expr::Unary(expr_unary) => Err(ErrorKind::Unsupported("unary expression".into())
+        Expr::Unary(expr_unary) => Err(OldErrorKind::Unsupported("unary expression".into())
             .with_span(expr_unary)
             .into()),
-        Expr::Unsafe(expr_unsafe) => Err(ErrorKind::Unsupported("unsafe block".into())
+        Expr::Unsafe(expr_unsafe) => Err(OldErrorKind::Unsupported("unsafe block".into())
             .with_span(expr_unsafe)
             .into()),
-        Expr::Verbatim(token_stream) => Err(ErrorKind::Unsupported("verbatim expression".into())
-            .with_span(token_stream)
-            .into()),
-        Expr::While(expr_while) => Err(ErrorKind::Unsupported("while loop".into())
+        Expr::Verbatim(token_stream) => {
+            Err(OldErrorKind::Unsupported("verbatim expression".into())
+                .with_span(token_stream)
+                .into())
+        }
+        Expr::While(expr_while) => Err(OldErrorKind::Unsupported("while loop".into())
             .with_span(expr_while)
             .into()),
-        Expr::Yield(expr_yield) => Err(ErrorKind::Unsupported("yield expression".into())
+        Expr::Yield(expr_yield) => Err(OldErrorKind::Unsupported("yield expression".into())
             .with_span(expr_yield)
             .into()),
         other => Err(
-            ErrorKind::Unsupported(format!("expression kind: {other:?}"))
+            OldErrorKind::Unsupported(format!("expression kind: {other:?}"))
                 .with_span(other)
                 .into(),
         ),
@@ -751,20 +757,20 @@ fn syn_type_to_type(interpreter: &mut InterpreterContext, ty: &syn::Type) -> any
     match ty {
         syn::Type::Path(tp) if tp.qself.is_none() && tp.path.segments.len() == 1 => {
             if tp.qself.is_some() {
-                return Err(ErrorKind::Unsupported("qualified type path".into())
+                return Err(OldErrorKind::Unsupported("qualified type path".into())
                     .with_span(ty)
                     .into());
             }
             if tp.path.segments.len() != 1 {
                 return Err(
-                    ErrorKind::Unsupported("type path with multiple segments".into())
+                    OldErrorKind::Unsupported("type path with multiple segments".into())
                         .with_span(ty)
                         .into(),
                 );
             }
             let segment = &tp.path.segments[0];
             if !segment.arguments.is_none() {
-                return Err(ErrorKind::Unsupported("type path with arguments".into())
+                return Err(OldErrorKind::Unsupported("type path with arguments".into())
                     .with_span(ty)
                     .into());
             }
@@ -772,11 +778,13 @@ fn syn_type_to_type(interpreter: &mut InterpreterContext, ty: &syn::Type) -> any
             let type_ = interpreter
                 .types
                 .get(&type_name)
-                .ok_or_else(|| ErrorKind::UnresolvedName(type_name).with_span(&segment.ident))?;
+                .ok_or_else(|| OldErrorKind::UnresolvedName(type_name).with_span(&segment.ident))?;
             Ok(type_.clone())
         }
         syn::Type::Tuple(tt) if tt.elems.is_empty() => Ok(Type::Unit),
-        _ => Err(ErrorKind::Unsupported("type".into()).with_span(ty).into()),
+        _ => Err(OldErrorKind::Unsupported("type".into())
+            .with_span(ty)
+            .into()),
     }
 }
 
@@ -813,9 +821,11 @@ pub fn register_items<'a>(
                     .iter()
                     .map(|v| {
                         if !matches!(v.fields, syn::Fields::Unit) {
-                            return Err(ErrorKind::Unsupported("enum variants with fields".into())
-                                .with_span(v)
-                                .into());
+                            return Err(OldErrorKind::Unsupported(
+                                "enum variants with fields".into(),
+                            )
+                            .with_span(v)
+                            .into());
                         }
                         Ok(v.ident.to_string())
                     })
@@ -847,7 +857,7 @@ pub fn register_items<'a>(
                 if let Some((_brace, content)) = &item_mod.content {
                     execute_module(context, &new_scope_path, content)?;
                 } else {
-                    return Err(ErrorKind::Unsupported("external module file".into())
+                    return Err(OldErrorKind::Unsupported("external module file".into())
                         .with_span(&item_mod)
                         .into());
                 }
@@ -869,25 +879,25 @@ pub fn register_methods<'a>(
         match item {
             syn::Item::Impl(item_impl) => {
                 if !item_impl.generics.params.is_empty() {
-                    return Err(ErrorKind::Unsupported("generics".into())
+                    return Err(OldErrorKind::Unsupported("generics".into())
                         .with_span(item_impl)
                         .into());
                 }
                 let receiver_type = syn_type_to_type(context, &item_impl.self_ty)?;
                 for impl_item in &item_impl.items {
                     let syn::ImplItem::Fn(impl_item_fn) = impl_item else {
-                        return Err(ErrorKind::Unsupported("non-fn impl item".into())
+                        return Err(OldErrorKind::Unsupported("non-fn impl item".into())
                             .with_span(impl_item)
                             .into());
                     };
                     let first_arg = impl_item_fn.sig.inputs.first();
                     let Some(syn::FnArg::Receiver(receiver)) = first_arg else {
-                        return Err(ErrorKind::Unsupported("method without receiver".into())
+                        return Err(OldErrorKind::Unsupported("method without receiver".into())
                             .with_span(impl_item_fn)
                             .into());
                     };
                     if receiver.reference.is_some() || receiver.colon_token.is_some() {
-                        return Err(ErrorKind::Unsupported(
+                        return Err(OldErrorKind::Unsupported(
                             "only bare `self` receiver is supported".into(),
                         )
                         .with_span(receiver)

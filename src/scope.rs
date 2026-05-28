@@ -1,7 +1,7 @@
 use {
     crate::{
         definitions::{EnumDefinition, FunctionDefinition, ModuleDefinition},
-        error::ErrorKind,
+        error::{Error, ErrorId, OldErrorKind},
         method::Method,
         source::SourceId,
         span::SpanExt,
@@ -191,10 +191,16 @@ impl<ItemType> Namespace<ItemType> {
 
     pub fn add(&mut self, ident: &Ident, item: impl Into<ItemType>) -> anyhow::Result<()> {
         match self.items.entry(ident.clone()) {
-            Entry::Occupied(_) => Err(ErrorKind::DuplicateName2 {
-                name: ident.to_string(),
-            }
-            .with_span(&ident.span())
+            Entry::Occupied(entry) => Err(Error::new(
+                ErrorId::DuplicateName,
+                ident,
+                format!("the name `{}` is defined multiple times", ident),
+            )
+            .with_detail(
+                &entry.key().span(),
+                format!("previous definition of `{}` here", entry.key()),
+            )
+            .with_detail(&ident.span(), format!("`{}` redefined here", ident))
             .into()),
             Entry::Vacant(entry) => {
                 entry.insert(item.into());
@@ -352,7 +358,7 @@ impl Scopes {
             .child_scopes
             .entry(scope_kind.clone());
         let hash_map::Entry::Vacant(entry) = entry else {
-            return Err(ErrorKind::DuplicateName {
+            return Err(OldErrorKind::DuplicateName {
                 // TODO: pretty display
                 scope: format!("{:?}", parent_scope_path),
                 name: format!("{:?}", scope_kind),
@@ -384,7 +390,7 @@ impl Scopes {
                 if entry.get().kind.eq_with_span(&scope_kind) {
                     Ok(new_scope_path)
                 } else {
-                    Err(ErrorKind::DuplicateName {
+                    Err(OldErrorKind::DuplicateName {
                         // TODO: pretty display
                         scope: format!("{:?}", parent_scope_path),
                         name: format!("{:?}", scope_kind),

@@ -2,7 +2,7 @@ use {
     crate::{
         context::InterpreterContext,
         definitions::{EnumDefinition, FunctionDefinition},
-        error::ErrorKind,
+        error::OldErrorKind,
         scope::{ScopePath, ScopePathComponent, TypeNamespaceItem, ValueNamespaceItem},
     },
     anyhow::{bail, ensure},
@@ -36,7 +36,7 @@ fn ensure_no_leading_colon(
             .join(first_segment.ident.span())
             .unwrap_or(first_segment.ident.span());
         return Err(
-            ErrorKind::KeywordInGlobalPath(first_segment.ident.to_string())
+            OldErrorKind::KeywordInGlobalPath(first_segment.ident.to_string())
                 .with_span(&span)
                 .into(),
         );
@@ -51,10 +51,10 @@ pub fn resolve_path(
 ) -> anyhow::Result<ResolvedPath> {
     let mut segments = path.segments.iter();
     let Some(first_segment) = segments.next() else {
-        return Err(ErrorKind::EmptyPath.with_span(path).into());
+        return Err(OldErrorKind::EmptyPath.with_span(path).into());
     };
     if !first_segment.arguments.is_none() {
-        return Err(ErrorKind::Unsupported("path arguments".into())
+        return Err(OldErrorKind::Unsupported("path arguments".into())
             .with_span(&first_segment.arguments)
             .into());
     }
@@ -81,7 +81,7 @@ pub fn resolve_path(
             {
                 super_allowed = false;
             }
-            return Err(ErrorKind::Unsupported("path starting with Self".into())
+            return Err(OldErrorKind::Unsupported("path starting with Self".into())
                 .with_span(&first_segment.arguments)
                 .into());
         }
@@ -91,16 +91,18 @@ pub fn resolve_path(
             let module = from_scope_path.current_module()?;
             let parent = module
                 .parent()
-                .ok_or_else(|| ErrorKind::TooManySuperInPath.with_span(first_segment))?;
+                .ok_or_else(|| OldErrorKind::TooManySuperInPath.with_span(first_segment))?;
             ResolvedPath::Scope(parent.current_module()?)
         }
         _ => {
             // It's a regular path segment.
             super_allowed = false;
             if path.leading_colon.is_some() {
-                return Err(ErrorKind::Unsupported("reference to another crate".into())
-                    .with_span(&first_segment)
-                    .into());
+                return Err(
+                    OldErrorKind::Unsupported("reference to another crate".into())
+                        .with_span(&first_segment)
+                        .into(),
+                );
             } else {
                 let mut walker = context.scopes.walker(from_scope_path.clone());
                 let pos = loop {
@@ -128,7 +130,7 @@ pub fn resolve_path(
                     if let Some(definition) = scope.value_namespace.get(&first_segment.ident) {
                         match definition {
                             ValueNamespaceItem::EnumVariant => {
-                                return Err(ErrorKind::Unsupported(
+                                return Err(OldErrorKind::Unsupported(
                                     "enum variants in scope".into(),
                                 )
                                 .with_span(&first_segment)
@@ -149,7 +151,7 @@ pub fn resolve_path(
                     }
                 };
                 pos.ok_or_else(|| {
-                    ErrorKind::UnresolvedNameInPath {
+                    OldErrorKind::UnresolvedNameInPath {
                         // TODO: pretty display
                         scope: format!("{:?}", from_scope_path),
                         name: first_segment.ident.to_string(),
@@ -163,14 +165,14 @@ pub fn resolve_path(
     // All segments except the first one.
     for segment in segments {
         if !segment.arguments.is_none() {
-            return Err(ErrorKind::Unsupported("path arguments".into())
+            return Err(OldErrorKind::Unsupported("path arguments".into())
                 .with_span(&segment.arguments)
                 .into());
         }
         match segment.ident.to_string().as_str() {
             "crate" | "self" | "Self" => {
                 return Err(
-                    ErrorKind::KeywordNotAtStartOfPath(segment.ident.to_string())
+                    OldErrorKind::KeywordNotAtStartOfPath(segment.ident.to_string())
                         .with_span(&segment.ident)
                         .into(),
                 );
@@ -184,13 +186,13 @@ pub fn resolve_path(
                         scope.last().is_module() || scope.last().is_package_root(),
                         "unexpected pos while handling super: {pos:?}"
                     );
-                    let parent = scope
-                        .parent()
-                        .ok_or_else(|| ErrorKind::TooManySuperInPath.with_span(&segment.ident))?;
+                    let parent = scope.parent().ok_or_else(|| {
+                        OldErrorKind::TooManySuperInPath.with_span(&segment.ident)
+                    })?;
                     pos = ResolvedPath::Scope(parent.current_module()?);
                 } else {
                     return Err(
-                        ErrorKind::KeywordNotAtStartOfPath(segment.ident.to_string())
+                        OldErrorKind::KeywordNotAtStartOfPath(segment.ident.to_string())
                             .with_span(&segment.ident)
                             .into(),
                     );
@@ -208,7 +210,7 @@ pub fn resolve_path(
                         let new_component = ScopePathComponent::Module(segment.ident.clone());
                         let definition =
                             scope.type_namespace.get(&segment.ident).ok_or_else(|| {
-                                ErrorKind::UnresolvedNameInPath {
+                                OldErrorKind::UnresolvedNameInPath {
                                     // TODO: pretty display
                                     scope: format!("{scope_path:?}"),
                                     name: segment.ident.to_string(),
@@ -242,7 +244,7 @@ pub fn resolve_path(
                         variant,
                     } => {
                         // We cannot go deeper in an enum value.
-                        return Err(ErrorKind::UnresolvedNameInPath {
+                        return Err(OldErrorKind::UnresolvedNameInPath {
                             // TODO: pretty display
                             scope: format!("{:?}::{}::{}", scope_path, type_.ident, variant),
                             name: segment.ident.to_string(),
@@ -252,7 +254,7 @@ pub fn resolve_path(
                     }
                     ResolvedPath::Function { definition } => {
                         // We cannot go deeper in an function definition.
-                        return Err(ErrorKind::UnresolvedNameInPath {
+                        return Err(OldErrorKind::UnresolvedNameInPath {
                             // TODO: pretty display
                             scope: format!("{:?}::{}", definition.scope, definition.ident()),
                             name: segment.ident.to_string(),
