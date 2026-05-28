@@ -1,4 +1,7 @@
-use crate::runner::{execute, execute_expecting_error};
+use {
+    crate::runner::{execute, execute_expecting_error},
+    rintr::suppress_color,
+};
 
 #[test]
 fn scopes() -> anyhow::Result<()> {
@@ -51,8 +54,8 @@ mod foo {} // 1
 
 mod foo {} // 2
         "#,
-    )?
-    .to_string();
+    )?;
+    let error = suppress_color(|| error.to_string());
     assert!(
         error.contains(
             r#"Error: the name `foo` is defined multiple times

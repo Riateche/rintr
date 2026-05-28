@@ -1,7 +1,7 @@
 use {
     crate::{
         definitions::{EnumDefinition, FunctionDefinition, ModuleDefinition},
-        error::{Error, ErrorId, OldErrorKind},
+        error::{Error, ErrorId},
         method::Method,
         source::SourceId,
         span::SpanExt,
@@ -358,12 +358,16 @@ impl Scopes {
             .child_scopes
             .entry(scope_kind.clone());
         let hash_map::Entry::Vacant(entry) = entry else {
-            return Err(OldErrorKind::DuplicateName {
-                // TODO: pretty display
-                scope: format!("{:?}", parent_scope_path),
-                name: format!("{:?}", scope_kind),
-            }
-            .with_span(span)
+            // TODO: pretty display
+            return Err(Error::single(
+                ErrorId::DuplicateName,
+                span,
+                format!(
+                    "{:?} already exists in `{:?}`",
+                    scope_kind, parent_scope_path
+                ),
+                "duplicate name".into(),
+            )
             .into());
         };
         entry.insert(Scope::new(scope_kind));
@@ -390,12 +394,15 @@ impl Scopes {
                 if entry.get().kind.eq_with_span(&scope_kind) {
                     Ok(new_scope_path)
                 } else {
-                    Err(OldErrorKind::DuplicateName {
-                        // TODO: pretty display
-                        scope: format!("{:?}", parent_scope_path),
-                        name: format!("{:?}", scope_kind),
-                    }
-                    .with_span(span)
+                    Err(Error::single(
+                        ErrorId::DuplicateName,
+                        span,
+                        format!(
+                            "{:?} already exists in `{:?}`",
+                            scope_kind, parent_scope_path
+                        ),
+                        "duplicate name".into(),
+                    )
                     .into())
                 }
             }
