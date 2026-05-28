@@ -35,7 +35,7 @@ fn if_expression() -> anyhow::Result<()> {
     )?;
     assert_eq!(output, "2\n");
 
-    let error = execute_expecting_error(
+    execute_expecting_error(
         r#"
 fn main() {
     let a = 2_u32;
@@ -47,15 +47,17 @@ fn main() {
     println!("{}", r);
 }
 "#,
+        r#"Error: type mismatch: expected bool, provided u32
+   ╭─[ main.rs:4:16 ]
+   │
+ 4 │     let r = if a {
+   │                ┬
+   │                ╰── type mismatch
+───╯
+"#,
     )?;
-    assert!(
-        error
-            .to_string()
-            .contains("type mismatch: expected bool, provided u32"),
-        "actual error: {error}"
-    );
 
-    let error = execute_expecting_error(
+    execute_expecting_error(
         r#"
 fn main() {
     let a = true;
@@ -65,13 +67,17 @@ fn main() {
     println!("{}", r);
 }
 "#,
+        r#"Error: type mismatch: expected unit, provided u32
+   ╭─[ main.rs:4:18 ]
+   │
+ 4 │ ╭─▶     let r = if a {
+   ┆ ┆
+ 6 │ ├─▶     };
+   │ │
+   │ ╰──────────── type mismatch
+───╯
+"#,
     )?;
-    assert!(
-        error
-            .to_string()
-            .contains("type mismatch: expected unit, provided u32"),
-        "actual error: {error}"
-    );
 
     let output = execute(
         r#"

@@ -1,7 +1,4 @@
-use {
-    crate::runner::{execute, execute_expecting_error},
-    rintr::suppress_color,
-};
+use crate::runner::{execute, execute_expecting_error};
 
 #[test]
 fn scopes() -> anyhow::Result<()> {
@@ -48,17 +45,13 @@ fn main() {
 
 #[test]
 fn duplicate_module_definitions() -> anyhow::Result<()> {
-    let error = execute_expecting_error(
+    execute_expecting_error(
         r#"
 mod foo {} // 1
 
 mod foo {} // 2
         "#,
-    )?;
-    let error = suppress_color(|| error.to_string());
-    assert!(
-        error.contains(
-            r#"Error: the name `foo` is defined multiple times
+        r#"Error: the name `foo` is defined multiple times
    ╭─[ main.rs:4:5 ]
    │
  2 │ mod foo {} // 1
@@ -69,25 +62,27 @@ mod foo {} // 2
    │     ─┬─
    │      ╰─── `foo` redefined here
 ───╯
-"#
-        ),
-        "actual error: {error}"
-    );
-    Ok(())
+"#,
+    )
 }
 
 #[test]
 fn duplicate_module_and_enum_definitions() -> anyhow::Result<()> {
-    let error = execute_expecting_error(
+    execute_expecting_error(
         r#"
 mod foo {}
 enum foo {}
         "#,
-    )?
-    .to_string();
-    assert!(
-        error.contains("the name `foo` is defined multiple times"),
-        "actual error: {error}"
-    );
-    Ok(())
+        r#"Error: the name `foo` is defined multiple times
+   ╭─[ main.rs:3:6 ]
+   │
+ 2 │ mod foo {}
+   │     ─┬─
+   │      ╰─── previous definition of `foo` here
+ 3 │ enum foo {}
+   │      ─┬─
+   │       ╰─── `foo` redefined here
+───╯
+"#,
+    )
 }

@@ -1,4 +1,8 @@
-use {anyhow::bail, rintr::Interpreter, std::path::Path};
+use {
+    anyhow::bail,
+    rintr::{Interpreter, suppress_color},
+    std::path::Path,
+};
 
 fn init() -> Interpreter {
     rintr::tracing::init_for_test();
@@ -14,12 +18,30 @@ pub fn execute(code: &str) -> anyhow::Result<String> {
     Ok(str::from_utf8(interpreter.stdout())?.into())
 }
 
-pub fn execute_expecting_error(code: &str) -> anyhow::Result<anyhow::Error> {
+pub fn execute_expecting_error(code: &str, expected_error: &str) -> anyhow::Result<()> {
     match execute(code) {
         Ok(stdout) => bail!(
-            "expected failure, but execute was successful\ncode:\n{code}\n\nstdout:\n{stdout}"
+            "expected failure, but execute was successful\n\
+            ----------\n\
+            code:\n{code}\n\n\
+            ----------\n\
+            stdout:\n{stdout}"
         ),
-        Err(err) => Ok(err),
+        Err(err) => {
+            let actual_error = suppress_color(|| err.to_string());
+            if actual_error != expected_error {
+                bail!(
+                    "error text mismatch\n\
+                    ----------\n\
+                    code:\n{code}\n\n\
+                    ----------\n\
+                    actual error:\n{actual_error}\n\n\
+                    ----------\n\
+                    expected error:\n{expected_error}"
+                );
+            }
+            Ok(())
+        }
     }
 }
 
