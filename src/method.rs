@@ -18,7 +18,6 @@ pub struct Method {
     pub name: Ident,
     /// Excluding receiver.
     pub arguments: Vec<Type>,
-    #[expect(dead_code)]
     pub return_type: Type,
     pub kind: MethodKind,
 }
