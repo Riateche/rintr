@@ -1,4 +1,7 @@
-use crate::runner::{execute, execute_expecting_error};
+use {
+    crate::runner::{execute, execute_expecting_error},
+    insta::assert_snapshot,
+};
 
 #[test]
 fn normal_method_call() -> anyhow::Result<()> {
@@ -20,8 +23,8 @@ fn main() {
 }
 
 #[test]
-fn method_call_without_receiver() -> anyhow::Result<()> {
-    execute_expecting_error(
+fn method_call_without_receiver() {
+    let error = execute_expecting_error(
         r#"
 impl u32 {
     fn foo(a: u32) -> u32 {
@@ -33,17 +36,44 @@ fn main() {
     println!("{}", 1_u32.foo(2_u32));
 }
 "#,
-        r#"Error: unsupported method without receiver
-   ╭─[ main.rs:3:5 ]
-   │
- 3 │ ╭─▶     fn foo(a: u32) -> u32 {
-   ┆ ┆
- 5 │ ├─▶     }
-   │ │
-   │ ╰─────────── unsupported
-───╯
+    );
+    assert_snapshot!(error, @r#"
+    Error: unsupported method without receiver
+       ╭─[ main.rs:3:5 ]
+       │
+     3 │ ╭─▶     fn foo(a: u32) -> u32 {
+       ┆ ┆
+     5 │ ├─▶     }
+       │ │
+       │ ╰─────────── unsupported
+    ───╯
+    "#);
+}
+
+#[test]
+fn not_enough_arguments() {
+    let error = execute_expecting_error(
+        r#"
+impl u32 {
+    fn foo(self, a: u32) -> u32 {
+        self + 3_u32 + a
+    }
+}
+
+fn main() {
+    println!("{}", 1_u32.foo());
+}
 "#,
-    )
+    );
+    assert_snapshot!(error, @r#"
+    Error: invalid number of arguments: expected 1, provided 0
+       ╭─[ main.rs:9:20 ]
+       │
+     9 │     println!("{}", 1_u32.foo());
+       │                    ─────┬─────
+       │                         ╰─────── invalid number of arguments
+    ───╯
+    "#);
 }
 
 #[test]
@@ -69,15 +99,17 @@ fn main() {
 }
 
 #[test]
-fn expected_function() -> anyhow::Result<()> {
-    execute_expecting_error(
+fn expected_function() {
+    let error = execute_expecting_error(
         r#"
 fn main() {
     let foo = 42_u32;
     println!("{}", foo(10_u32));
 }
 "#,
-        r#"Error: expected function, found u32
+    );
+    assert_snapshot!(error, @r#"
+Error: expected function, found u32
    ╭─[ main.rs:4:20 ]
    │
  4 │     println!("{}", foo(10_u32));
@@ -85,12 +117,12 @@ fn main() {
    │                     ╰─── not a function
 ───╯
 "#,
-    )
+    );
 }
 
 #[test]
-fn incorrect_number_of_function_parameters() -> anyhow::Result<()> {
-    execute_expecting_error(
+fn incorrect_number_of_function_parameters() {
+    let error = execute_expecting_error(
         r#"
 fn foo(a: u32, b: u32) -> u32 {
     a + b
@@ -100,7 +132,9 @@ fn main() {
     println!("{}", foo(10_u32));
 }
 "#,
-        r#"Error: invalid number of arguments: expected 2, provided 1
+    );
+    assert_snapshot!(error, @r#"
+Error: invalid number of arguments: expected 2, provided 1
    ╭─[ main.rs:7:20 ]
    │
  7 │     println!("{}", foo(10_u32));
@@ -108,5 +142,5 @@ fn main() {
    │                         ╰─────── wrong number of arguments
 ───╯
 "#,
-    )
+    );
 }

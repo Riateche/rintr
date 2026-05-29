@@ -322,7 +322,7 @@ fn execute_method_call(
     if method.arguments.len() != expr_call.args.iter().count() {
         return Err(Error::single(
             ErrorId::InvalidNumberOfArguments,
-            &expr_call.args,
+            expr_call,
             format!(
                 "invalid number of arguments: expected {}, provided {}",
                 method.arguments.len(),

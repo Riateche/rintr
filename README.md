@@ -1,5 +1,9 @@
 # rintr - Rust interpreter
 
+## Development
+
+Install [cargo-insta cli](https://insta.rs/docs/quickstart/) to work with snapshot tests.
+
 ## License
 
 Licensed under either of <a href="LICENSE-APACHE">Apache License, Version

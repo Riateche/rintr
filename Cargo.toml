@@ -17,3 +17,10 @@ syn = { version = "2", features = ["full", "extra-traits"] }
 thiserror = "2.0.18"
 tracing = "0.1.44"
 tracing-subscriber = { version = "0.3.23", features = ["env-filter"] }
+
+[dev-dependencies]
+insta = { version = "1.47.2" }
+
+[profile.dev.package]
+insta.opt-level = 3
+similar.opt-level = 3

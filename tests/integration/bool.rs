@@ -1,6 +1,7 @@
 use {
     crate::runner::{execute, execute_expecting_error},
     anyhow::bail,
+    insta::assert_snapshot,
     rintr::suppress_color,
 };
 
@@ -83,7 +84,7 @@ fn boolean_eq_method() -> anyhow::Result<()> {
     "#,
     )?;
 
-    execute_expecting_error(
+    let error = execute_expecting_error(
         r#"
         fn main() {
             let a = true;
@@ -91,6 +92,12 @@ fn boolean_eq_method() -> anyhow::Result<()> {
             assert_eq!(a.eq(b), true);
         }
     "#,
-        "assertion failed: `(left == right)`\n  left: `false`\n right: `true`",
-    )
+    );
+    assert_snapshot!(error, @r#"
+    assertion failed: `(left == right)`
+      left: `false`
+     right: `true`
+    "#);
+
+    Ok(())
 }
