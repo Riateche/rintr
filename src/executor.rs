@@ -279,7 +279,7 @@ fn execute_block(
     scope_path: &ScopePath,
     block: &Block,
 ) -> anyhow::Result<Box<dyn Value>> {
-    let new_scope_path = context.scopes.add(
+    let new_scope_path = context.scopes.add_if_needed(
         scope_path,
         ScopePathComponent::Block(UnnamedScopeId::from_spanned(block)),
         block,
