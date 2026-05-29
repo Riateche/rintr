@@ -200,3 +200,28 @@ fn main() {
     ",
     );
 }
+
+#[test]
+fn incorrect_return_type_from_a_function() {
+    let error = execute_expecting_error(
+        r#"
+fn foo(a: u32, b: u32) -> u32 {
+    true
+}
+
+fn main() {
+    println!("{}", foo(10_u32, 20_u32));
+}
+"#,
+    );
+    assert_snapshot!(error, @r#"
+Error: type mismatch: expected u32, provided bool
+   ╭─[ main.rs:3:5 ]
+   │
+ 3 │     true
+   │     ──┬─
+   │       ╰─── type mismatch
+───╯
+"#,
+    );
+}

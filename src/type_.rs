@@ -70,7 +70,6 @@ impl FnType {
         &self.arguments
     }
 
-    #[expect(dead_code)]
     pub fn return_type(&self) -> &Type {
         &self.return_type
     }

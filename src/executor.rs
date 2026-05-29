@@ -43,9 +43,33 @@ pub fn execute_function(
         .binding_frames
         .push_frame(BindingFrameKind::Function, new_scope_path.clone());
     // TODO: add function arguments to new frame
-    let result = execute_block_inner(context, &new_scope_path, &function.block);
+    let result = execute_block_inner(context, &new_scope_path, &function.block, Some(&Type::Unit));
     context.binding_frames.pop_frame()?;
     result
+}
+
+fn check_return_type(
+    value: Box<dyn Value>,
+    expected_return_type: Option<&Type>,
+    expr: &impl Spanned,
+) -> anyhow::Result<Box<dyn Value>> {
+    if let Some(expected_return_type) = expected_return_type {
+        let value_type = value.type_();
+        if &value_type != expected_return_type {
+            return Err(Error::single(
+                ErrorId::TypeMismatch,
+                expr,
+                format!(
+                    "type mismatch: expected {}, provided {}",
+                    expected_return_type.clone(),
+                    value_type
+                ),
+                "type mismatch".into(),
+            )
+            .into());
+        }
+    }
+    Ok(value)
 }
 
 /// Execute a block without changing scope path or binding frames.
@@ -55,6 +79,7 @@ fn execute_block_inner(
     context: &mut InterpreterContext,
     scope_path: &ScopePath,
     block: &Block,
+    expected_return_type: Option<&Type>,
 ) -> anyhow::Result<Box<dyn Value>> {
     let items = block.stmts.iter().filter_map(|stmt| match stmt {
         syn::Stmt::Item(item) => Some(item),
@@ -85,20 +110,20 @@ fn execute_block_inner(
             syn::Stmt::Expr(expr, semi) => {
                 let val = execute_expression(context, scope_path, expr)?;
                 if is_last && semi.is_none() {
-                    return Ok(val);
+                    return check_return_type(val, expected_return_type, expr);
                 }
             }
             syn::Stmt::Macro(stmt_macro) => {
                 let val = execute_macro(context, scope_path, &stmt_macro.mac)?;
                 if is_last && stmt_macro.semi_token.is_none() {
-                    return Ok(val);
+                    return check_return_type(val, expected_return_type, stmt_macro);
                 }
             }
             // Handled in `register_items`.
             syn::Stmt::Item(_) => {}
         }
     }
-    Ok(Box::new(()))
+    check_return_type(Box::new(()), expected_return_type, block)
 }
 
 fn execute_macro(
@@ -388,7 +413,7 @@ fn execute_block(
     context
         .binding_frames
         .push_frame(BindingFrameKind::Block, new_scope_path.clone());
-    let result = execute_block_inner(context, &new_scope_path, block);
+    let result = execute_block_inner(context, &new_scope_path, block, None);
     context.binding_frames.pop_frame()?;
     result
 }
@@ -557,7 +582,12 @@ fn execute_method_call(
             }
 
             // TODO: catch unwind?
-            let result = execute_block_inner(context, &new_scope_path, &item_fn.block);
+            let result = execute_block_inner(
+                context,
+                &new_scope_path,
+                &item_fn.block,
+                Some(&method.return_type),
+            );
             context.binding_frames.pop_frame()?;
             result
         }
@@ -644,7 +674,12 @@ fn execute_function_call(
         }
     }
 
-    let result = execute_block_inner(context, &new_scope_path, &definition.syn_item.block);
+    let result = execute_block_inner(
+        context,
+        &new_scope_path,
+        &definition.syn_item.block,
+        Some(definition.fn_type.return_type()),
+    );
 
     context.binding_frames.pop_frame()?;
     result
