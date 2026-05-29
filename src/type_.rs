@@ -1,5 +1,7 @@
 use std::fmt;
 
+use itertools::Itertools;
+
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
 pub enum Type {
     U32,
@@ -50,12 +52,22 @@ impl fmt::Display for FnType {
         write!(
             f,
             "fn({}) -> {}",
-            self.arguments
-                .iter()
-                .map(|a| a.to_string())
-                .collect::<Vec<_>>()
-                .join(", "),
+            self.arguments.iter().format(", "),
             self.return_type
         )
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn format_fn_type() {
+        let fn_type = FnType {
+            arguments: vec![Type::U32, Type::Bool],
+            return_type: Type::Unit,
+        };
+        assert_eq!(fn_type.to_string(), "fn(u32, bool) -> unit");
     }
 }
