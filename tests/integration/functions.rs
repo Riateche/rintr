@@ -101,25 +101,3 @@ fn main() {
     );
     Ok(())
 }
-
-#[test]
-#[ignore = "not implemented yet"]
-fn incorrect_return_type_from_a_function() -> anyhow::Result<()> {
-    let error = execute_expecting_error(
-        r#"
-fn foo(a: u32, b: u32) -> u32 {
-    true
-}
-
-fn main() {
-    println!("{}", foo(10_u32, 20_u32));
-}
-"#,
-    )?
-    .to_string();
-    assert!(
-        error.contains("invalid number of arguments: expected 2, provided 1"),
-        "actual error: {error}"
-    );
-    Ok(())
-}
