@@ -377,6 +377,10 @@ fn execute_method_call(
                     && let syn::Pat::Ident(pi) = &*pt.pat
                 {
                     bindings.add_binding(Binding::new(pi.ident.clone(), value));
+                } else {
+                    return Err(ErrorKind::Unsupported("argument pattern type".into())
+                        .with_span(fn_arg)
+                        .into());
                 }
             }
 
@@ -451,6 +455,10 @@ fn execute_function_call(
     for (fn_arg, value) in typed_args.zip(arguments) {
         if let syn::Pat::Ident(pi) = &*fn_arg.pat {
             bindings.add_binding(Binding::new(pi.ident.clone(), value));
+        } else {
+            return Err(ErrorKind::Unsupported("argument pattern type".into())
+                .with_span(fn_arg)
+                .into());
         }
     }
 
