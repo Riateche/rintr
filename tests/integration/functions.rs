@@ -160,7 +160,7 @@ fn main() {
 "#,
     );
     assert_snapshot!(error, @"
-    Error: no method `func` found for X in the current scope
+    Error: no method `func` found for enum X in the current scope
        ╭─[ main.rs:8:7 ]
        │
      8 │     x.func();
@@ -172,7 +172,6 @@ fn main() {
 }
 
 #[test]
-#[ignore]
 fn method_without_self() {
     let error = execute_expecting_error(
         r#"

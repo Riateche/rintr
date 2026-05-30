@@ -8,7 +8,6 @@ use {
     std::collections::HashMap,
 };
 
-use crate::builtins::{TypeStorage, builtin_types};
 use crate::source::SourceStorage;
 
 pub struct InterpreterContext {
@@ -16,7 +15,6 @@ pub struct InterpreterContext {
     pub scopes: Scopes,
     pub packages: HashMap<PackageId, Package>,
     pub binding_frames: BindingFrames,
-    pub types: TypeStorage,
     #[expect(dead_code, reason = "may be useful later")]
     pub package_id: PackageId,
     pub default_scope_path: ScopePath,
@@ -45,7 +43,6 @@ impl InterpreterContext {
             package_id: package_id.clone(),
             packages: [(package_id, package)].into_iter().collect(),
             default_scope_path,
-            types: builtin_types(),
             capture_stdout: false,
             overflow_checks: true,
             run_tests: false,

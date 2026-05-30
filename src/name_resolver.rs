@@ -5,17 +5,19 @@ use {
         error::{Error, ErrorId, unsupported},
         scope::{ScopePath, ScopePathComponent, TypeNamespaceItem, ValueNamespaceItem},
         trait_::TraitDefinition,
+        type_::Type,
     },
     anyhow::{bail, ensure},
     syn::spanned::Spanned,
 };
 
 #[derive(Debug, Clone)]
+#[expect(clippy::large_enum_variant)] // TODO: fix
 pub enum ResolvedPath {
     Scope(ScopePath),
     Type {
         scope_path: ScopePath,
-        type_: EnumDefinition,
+        type_: Type,
     },
     Trait(TraitDefinition),
     EnumValue {
@@ -128,7 +130,7 @@ pub fn resolve_path(
                             }
                             TypeNamespaceItem::Enum(enum_definition) => {
                                 break Some(ResolvedPath::Type {
-                                    type_: enum_definition.clone(),
+                                    type_: Type::Enum(enum_definition.clone()),
                                     scope_path: walker.current_path().clone(),
                                 });
                             }
@@ -253,7 +255,7 @@ pub fn resolve_path(
                             TypeNamespaceItem::Enum(enum_definition) => {
                                 pos = ResolvedPath::Type {
                                     scope_path: scope_path.clone(),
-                                    type_: enum_definition.clone(),
+                                    type_: Type::Enum(enum_definition.clone()),
                                 };
                             }
                             TypeNamespaceItem::Trait(trait_) => {
@@ -262,12 +264,30 @@ pub fn resolve_path(
                         }
                     }
                     ResolvedPath::Type { scope_path, type_ } => {
-                        if type_.variants.contains(&segment.ident.to_string()) {
-                            pos = ResolvedPath::EnumValue {
-                                scope_path: scope_path.clone(),
-                                type_: type_.clone(),
-                                variant: segment.ident.to_string(),
-                            };
+                        if let Type::Enum(enum_) = type_ {
+                            if enum_.variants.contains(&segment.ident.to_string()) {
+                                pos = ResolvedPath::EnumValue {
+                                    scope_path: scope_path.clone(),
+                                    type_: enum_.clone(),
+                                    variant: segment.ident.to_string(),
+                                };
+                            } else {
+                                return Err(Error::single(
+                                    ErrorId::UnresolvedNameInPath,
+                                    &segment.ident,
+                                    format!("cannot find `{}` in `{}`", segment.ident, type_),
+                                    "not found".into(),
+                                )
+                                .into());
+                            }
+                        } else {
+                            return Err(Error::single(
+                                ErrorId::UnresolvedNameInPath,
+                                &segment.ident,
+                                format!("cannot find `{}` in `{}`", segment.ident, type_),
+                                "not found".into(),
+                            )
+                            .into());
                         }
                     }
                     ResolvedPath::EnumValue {

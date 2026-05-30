@@ -1,13 +1,14 @@
-use std::fmt;
+use {crate::definitions::EnumDefinition, std::fmt};
 
 use itertools::Itertools;
 
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
+#[expect(clippy::large_enum_variant)] // TODO: fix
 pub enum Type {
     U32,
     Unit,
     Bool,
-    Enum(String),
+    Enum(EnumDefinition),
     Fn(Box<FnType>),
 }
 

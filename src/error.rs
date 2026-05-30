@@ -42,6 +42,7 @@ pub enum ErrorId {
     ExpectedExpression,
     ExpectedFunction,
     ExpectedTrait,
+    ExpectedType,
 }
 
 #[derive(Debug)]

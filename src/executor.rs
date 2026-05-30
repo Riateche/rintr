@@ -188,7 +188,7 @@ fn execute_match_expression(
             {
                 value
                     .downcast_ref::<EnumValue>()
-                    .is_some_and(|e| *type_name == e.type_name && *variant_name == e.variant)
+                    .is_some_and(|e| *type_name == e.type_.ident && *variant_name == e.variant)
             }
             _ => {
                 return Err(unsupported(&arm.pat, "match pattern").into());
@@ -669,15 +669,12 @@ fn execute_path_expression(
             )
             .into())
         }
-        ResolvedPath::Type { scope_path, type_ } => {
+        ResolvedPath::Type { type_, .. } => {
             // TODO: pretty display, replace "type" with actual kind of type (e.g. "enum")
             Err(Error::single(
                 ErrorId::ExpectedExpression,
                 &expr_path.path,
-                format!(
-                    "expected expression, provided type {:?}::{}",
-                    scope_path, type_.ident
-                ),
+                format!("expected expression, provided {}", type_),
                 "expected expression".into(),
             )
             .into())
@@ -697,7 +694,7 @@ fn execute_path_expression(
             type_,
             variant,
         } => Ok(Box::new(EnumValue {
-            type_name: type_.ident.clone(),
+            type_: type_.clone(),
             variant: variant.clone(),
         })),
         ResolvedPath::Function { definition } => Ok(Box::new(FnValue(definition))),
@@ -767,42 +764,91 @@ fn execute_expression(
     }
 }
 
-fn syn_type_to_type(interpreter: &mut InterpreterContext, ty: &syn::Type) -> anyhow::Result<Type> {
-    match ty {
-        syn::Type::Path(tp) if tp.qself.is_none() && tp.path.segments.len() == 1 => {
-            if tp.qself.is_some() {
-                return Err(unsupported(ty, "qualified type path").into());
+fn syn_type_to_type(
+    context: &mut InterpreterContext,
+    scope_path: &ScopePath,
+    type_: &syn::Type,
+) -> anyhow::Result<Type> {
+    match type_ {
+        syn::Type::Path(path) => {
+            if let Some(qself) = &path.qself {
+                return Err(unsupported(qself, "qualified type path").into());
             }
-            if tp.path.segments.len() != 1 {
-                return Err(unsupported(ty, "type path with multiple segments").into());
-            }
-            let segment = &tp.path.segments[0];
-            if !segment.arguments.is_none() {
-                return Err(unsupported(ty, "type path with arguments").into());
-            }
-            let type_name = segment.ident.to_string();
-            let type_ = interpreter.types.get(&type_name).ok_or_else(|| {
-                Error::single(
-                    ErrorId::UnresolvedName,
-                    &segment.ident,
-                    format!("unresolved name: {type_name}"),
-                    "unresolved name".into(),
+            let resolved_path = match resolve_path(context, scope_path, &path.path) {
+                Ok(path) => path,
+                Err(err) => {
+                    // Resolve prelude items.
+                    if path.path.leading_colon.is_none() && path.path.segments.len() == 1 {
+                        let segment = path.path.segments.first().unwrap();
+                        if segment.arguments.is_empty() {
+                            match segment.ident.to_string().as_str() {
+                                "u32" => {
+                                    return Ok(Type::U32);
+                                }
+                                "bool" => {
+                                    return Ok(Type::Bool);
+                                }
+                                _ => {}
+                            }
+                        }
+                    }
+                    return Err(err);
+                }
+            };
+            match resolved_path {
+                ResolvedPath::Scope(scope_path) => {
+                    Err(Error::single(
+                        ErrorId::ExpectedType,
+                        path,
+                        // TODO: pretty print
+                        format!("expected type, provided {:?}", scope_path),
+                        "not a type".into(),
+                    )
+                    .into())
+                }
+                ResolvedPath::Type { type_, .. } => Ok(type_.clone()),
+                ResolvedPath::Trait(trait_definition) => Err(Error::single(
+                    ErrorId::ExpectedType,
+                    path,
+                    format!(
+                        "expected type, provided trait `{}`",
+                        trait_definition.syn_item.ident
+                    ),
+                    "not a type".into(),
                 )
-            })?;
-            Ok(type_.clone())
+                .into()),
+                ResolvedPath::EnumValue { type_, variant, .. } => Err(Error::single(
+                    ErrorId::ExpectedType,
+                    path,
+                    format!(
+                        "expected type, provided enum value `{}::{}`",
+                        type_.ident, variant
+                    ),
+                    "not a type".into(),
+                )
+                .into()),
+                ResolvedPath::Function { definition } => Err(Error::single(
+                    ErrorId::ExpectedType,
+                    path,
+                    format!("expected type, provided function `{}`", definition.ident()),
+                    "not a type".into(),
+                )
+                .into()),
+            }
         }
-        syn::Type::Tuple(tt) if tt.elems.is_empty() => Ok(Type::Unit),
-        _ => Err(unsupported(ty, "type").into()),
+        syn::Type::Tuple(tuple) if tuple.elems.is_empty() => Ok(Type::Unit),
+        _ => Err(unsupported(type_, "type").into()),
     }
 }
 
 fn syn_return_type_to_type(
-    interpreter: &mut InterpreterContext,
+    context: &mut InterpreterContext,
+    scope_path: &ScopePath,
     output: &syn::ReturnType,
 ) -> anyhow::Result<Type> {
     match output {
         syn::ReturnType::Default => Ok(Type::Unit),
-        syn::ReturnType::Type(_, ty) => syn_type_to_type(interpreter, ty),
+        syn::ReturnType::Type(_, ty) => syn_type_to_type(context, scope_path, ty),
     }
 }
 
@@ -897,7 +943,7 @@ pub fn register_methods<'a>(
                 if !item_impl.generics.params.is_empty() {
                     return Err(unsupported(&item_impl.generics, "generics").into());
                 }
-                let self_type = syn_type_to_type(context, &item_impl.self_ty)?;
+                let self_type = syn_type_to_type(context, scope_path, &item_impl.self_ty)?;
 
                 let mut trait_impl = None;
                 if let Some((negative, trait_path, _for)) = &item_impl.trait_ {
@@ -947,10 +993,13 @@ pub fn register_methods<'a>(
                         .iter()
                         .filter_map(|arg| match arg {
                             syn::FnArg::Receiver(_) => None,
-                            syn::FnArg::Typed(pt) => Some(syn_type_to_type(context, &pt.ty)),
+                            syn::FnArg::Typed(pt) => {
+                                Some(syn_type_to_type(context, scope_path, &pt.ty))
+                            }
                         })
                         .collect::<anyhow::Result<Vec<_>>>()?;
-                    let return_type = syn_return_type_to_type(context, &impl_item_fn.sig.output)?;
+                    let return_type =
+                        syn_return_type_to_type(context, scope_path, &impl_item_fn.sig.output)?;
                     let method = Method {
                         self_type: self_type.clone(),
                         trait_: None,
@@ -998,11 +1047,14 @@ pub fn register_methods<'a>(
                     .inputs
                     .iter()
                     .filter_map(|arg| match arg {
-                        syn::FnArg::Typed(pt) => Some(syn_type_to_type(context, &pt.ty)),
+                        syn::FnArg::Typed(pt) => {
+                            Some(syn_type_to_type(context, scope_path, &pt.ty))
+                        }
                         _ => None,
                     })
                     .collect::<anyhow::Result<Vec<_>>>()?;
-                let return_type = syn_return_type_to_type(context, &item_fn.sig.output)?;
+                let return_type =
+                    syn_return_type_to_type(context, scope_path, &item_fn.sig.output)?;
                 let function = FunctionDefinition {
                     syn_item: item_fn.clone(),
                     fn_type: FnType::new(arguments, return_type),
