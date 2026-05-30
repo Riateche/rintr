@@ -4,8 +4,10 @@ use {
         error::{Error, ErrorId},
         source::SourceId,
         span::SpanExt,
+        trait_::TraitDefinition,
     },
     anyhow::Context,
+    derive_more::From,
     std::{
         collections::{
             HashMap,
@@ -56,6 +58,7 @@ pub enum ScopeKind {
     Function,
     Closure,
     Block,
+    Trait,
 }
 
 impl From<&'_ ScopePathComponent> for ScopeKind {
@@ -66,6 +69,7 @@ impl From<&'_ ScopePathComponent> for ScopeKind {
             ScopePathComponent::Function(_) => Self::Function,
             ScopePathComponent::Closure(_) => Self::Closure,
             ScopePathComponent::Block(_) => Self::Block,
+            ScopePathComponent::Trait(_) => Self::Trait,
         }
     }
 }
@@ -87,6 +91,8 @@ pub enum ScopePathComponent {
     /// Note: some items (e.g. `let` bindings) have limited scope within the block.
     /// Currently we're not creating an explicit `Scope` for each of them.
     Block(UnnamedScopeId),
+    /// Scope introduced by a trait declaration.
+    Trait(Ident),
 }
 
 impl ScopePathComponent {
@@ -96,10 +102,11 @@ impl ScopePathComponent {
     }
 }
 
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, From)]
 pub enum TypeNamespaceItem {
     Module(ModuleDefinition),
     Enum(EnumDefinition),
+    Trait(TraitDefinition),
 }
 
 impl TypeNamespaceItem {
@@ -119,18 +126,6 @@ impl TypeNamespaceItem {
         } else {
             None
         }
-    }
-}
-
-impl From<ModuleDefinition> for TypeNamespaceItem {
-    fn from(value: ModuleDefinition) -> Self {
-        Self::Module(value)
-    }
-}
-
-impl From<EnumDefinition> for TypeNamespaceItem {
-    fn from(value: EnumDefinition) -> Self {
-        Self::Enum(value)
     }
 }
 
@@ -184,6 +179,7 @@ impl<ItemType> Namespace<ItemType> {
     }
 }
 
+/// See also: [Namespaces reference](https://doc.rust-lang.org/reference/names/namespaces.html)
 #[derive(Debug)]
 pub struct Scope {
     pub type_namespace: Namespace<TypeNamespaceItem>,
@@ -271,7 +267,8 @@ impl ScopePath {
                 ScopePathComponent::Impl(_)
                 | ScopePathComponent::Function(_)
                 | ScopePathComponent::Closure(_)
-                | ScopePathComponent::Block(_) => {
+                | ScopePathComponent::Block(_)
+                | ScopePathComponent::Trait(_) => {
                     path.components.pop().expect("checked last() above");
                 }
             }

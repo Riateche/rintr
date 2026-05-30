@@ -9,6 +9,7 @@ use {
         method::{Method, MethodKind},
         name_resolver::{ResolvedPath, resolve_path},
         scope::{ScopePath, ScopePathComponent, UnnamedScopeId},
+        trait_::TraitDefinition,
         type_::{FnType, Type},
         value::{BoolValue, EnumValue, FnValue, U32Value, UnitValue, Value},
     },
@@ -614,6 +615,16 @@ fn execute_path_expression(
             )
             .into())
         }
+        ResolvedPath::Trait(trait_) => Err(Error::single(
+            ErrorId::ExpectedExpression,
+            &expr_path.path,
+            format!(
+                "expected expression, provided trait {}",
+                trait_.syn_item.ident
+            ),
+            "expected expression".into(),
+        )
+        .into()),
         ResolvedPath::EnumValue {
             scope_path: _,
             type_,
@@ -786,6 +797,20 @@ pub fn register_items<'a>(
                     return Err(unsupported(&item_mod, "external module file").into());
                 }
             }
+            syn::Item::Trait(item_trait) => {
+                context.scopes.get_mut(scope_path)?.type_namespace.add(
+                    &item_trait.ident,
+                    TraitDefinition {
+                        parent_scope_path: scope_path.clone(),
+                        syn_item: Rc::new(item_trait.clone()),
+                    },
+                )?;
+                context.scopes.add(
+                    scope_path,
+                    ScopePathComponent::Trait(item_trait.ident.clone()),
+                    &item_trait.ident,
+                )?;
+            }
             _ => {
                 warn!(?item, "unsupported item");
             }
@@ -805,7 +830,7 @@ pub fn register_methods<'a>(
                 if !item_impl.generics.params.is_empty() {
                     return Err(unsupported(item_impl, "generics").into());
                 }
-                let receiver_type = syn_type_to_type(context, &item_impl.self_ty)?;
+                let self_type = syn_type_to_type(context, &item_impl.self_ty)?;
                 for impl_item in &item_impl.items {
                     let syn::ImplItem::Fn(impl_item_fn) = impl_item else {
                         return Err(unsupported(impl_item, "non-fn impl item").into());
@@ -838,7 +863,10 @@ pub fn register_methods<'a>(
                         .collect::<anyhow::Result<Vec<_>>>()?;
                     let return_type = syn_return_type_to_type(context, &impl_item_fn.sig.output)?;
                     let method = Method {
-                        receiver_type: receiver_type.clone(),
+                        self_type: self_type.clone(),
+                        trait_: None,
+                        // TODO: replace with actual receiver type
+                        receiver_type: Some(self_type.clone()),
                         name: impl_item_fn.sig.ident.clone(),
                         arguments,
                         return_type,
@@ -852,7 +880,7 @@ pub fn register_methods<'a>(
                             format!("unknown package {:?}", scope_path.package_id())
                         })?;
                     package.methods.insert(
-                        (receiver_type.clone(), impl_item_fn.sig.ident.to_string()),
+                        (self_type.clone(), impl_item_fn.sig.ident.to_string()),
                         method,
                     );
                 }

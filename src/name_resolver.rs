@@ -4,6 +4,7 @@ use {
         definitions::{EnumDefinition, FunctionDefinition},
         error::{Error, ErrorId, unsupported},
         scope::{ScopePath, ScopePathComponent, TypeNamespaceItem, ValueNamespaceItem},
+        trait_::TraitDefinition,
     },
     anyhow::{bail, ensure},
     syn::spanned::Spanned,
@@ -16,6 +17,7 @@ pub enum ResolvedPath {
         scope_path: ScopePath,
         type_: EnumDefinition,
     },
+    Trait(TraitDefinition),
     EnumValue {
         scope_path: ScopePath,
         type_: EnumDefinition,
@@ -129,6 +131,9 @@ pub fn resolve_path(
                                     type_: enum_definition.clone(),
                                     scope_path: walker.current_path().clone(),
                                 });
+                            }
+                            TypeNamespaceItem::Trait(trait_declaration) => {
+                                break Some(ResolvedPath::Trait(trait_declaration.clone()));
                             }
                         }
                     }
@@ -251,6 +256,9 @@ pub fn resolve_path(
                                     type_: enum_definition.clone(),
                                 };
                             }
+                            TypeNamespaceItem::Trait(trait_) => {
+                                pos = ResolvedPath::Trait(trait_.clone());
+                            }
                         }
                     }
                     ResolvedPath::Type { scope_path, type_ } => {
@@ -292,6 +300,9 @@ pub fn resolve_path(
                             "unresolved name".into(),
                         )
                         .into());
+                    }
+                    ResolvedPath::Trait(_) => {
+                        return Err(unsupported(&segment.ident, "path nested in trait").into());
                     }
                 }
             }

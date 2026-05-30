@@ -36,7 +36,7 @@ impl InterpreterContext {
         package.methods.extend(
             builtin_methods()
                 .into_iter()
-                .map(|m| ((m.receiver_type.clone(), m.name.to_string()), m)),
+                .flat_map(|m| Some(((m.receiver_type.clone()?, m.name.to_string()), m))),
         );
         InterpreterContext {
             source_storage: SourceStorage::new(),

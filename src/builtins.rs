@@ -14,7 +14,9 @@ where
     F: Fn(&[Box<dyn Value>]) -> Box<dyn Value> + 'static,
 {
     Method {
-        receiver_type: receiver,
+        self_type: receiver.clone(),
+        trait_: None,
+        receiver_type: Some(receiver),
         name: Ident::new(name, Span::call_site()),
         arguments: args,
         return_type,

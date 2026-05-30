@@ -12,6 +12,8 @@ mod source;
 mod span;
 #[doc(hidden)]
 pub mod tracing;
+mod trait_;
+mod trait_impl;
 mod type_;
 mod value;
 
