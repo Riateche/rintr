@@ -12,7 +12,7 @@ use {
         type_::{FnType, Type},
         value::{BoolValue, EnumValue, FnValue, U32Value, UnitValue, Value},
     },
-    anyhow::ensure,
+    anyhow::{Context, ensure},
     quote::ToTokens,
     std::{
         io::{Write, stdout},
@@ -232,11 +232,12 @@ fn execute_binary_expression(
     };
     let key = (left.type_(), op_name.to_string());
 
-    // TODO: how to use scopes with methods?
-    let default_scope_path = context.default_scope_path.clone();
-    let method = context
-        .scopes
-        .get(&default_scope_path)?
+    // TODO: replace with trait method dispatch.
+    let package = context
+        .packages
+        .get(scope_path.package_id())
+        .with_context(|| format!("unknown package {:?}", scope_path.package_id()))?;
+    let method = package
         .methods
         .get(&key)
         .cloned()
@@ -303,14 +304,13 @@ fn execute_method_call(
 ) -> anyhow::Result<Box<dyn Value>> {
     let receiver = execute_expression(context, scope_path, &expr_call.receiver)?;
     let key = (receiver.type_(), expr_call.method.to_string());
-    let default_scope_path = context.default_scope_path.clone();
-    let Some(method) = context
-        .scopes
-        .get(&default_scope_path)?
-        .methods
-        .get(&key)
-        .cloned()
-    else {
+
+    // TODO: select package that own the receiver type instead.
+    let package = context
+        .packages
+        .get(scope_path.package_id())
+        .with_context(|| format!("unknown package {:?}", scope_path.package_id()))?;
+    let Some(method) = package.methods.get(&key).cloned() else {
         return Err(Error::single(
             ErrorId::UnresolvedName,
             &expr_call.method,
@@ -845,8 +845,13 @@ pub fn register_methods<'a>(
                         kind: MethodKind::Normal(Rc::new(item_fn)),
                     };
 
-                    let default_scope_path = context.default_scope_path.clone();
-                    context.scopes.get_mut(&default_scope_path)?.methods.insert(
+                    let package = context
+                        .packages
+                        .get_mut(scope_path.package_id())
+                        .with_context(|| {
+                            format!("unknown package {:?}", scope_path.package_id())
+                        })?;
+                    package.methods.insert(
                         (receiver_type.clone(), impl_item_fn.sig.ident.to_string()),
                         method,
                     );
