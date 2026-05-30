@@ -1,13 +1,18 @@
 use {
-    crate::{type_::Type, value::Value},
+    crate::{trait_::TraitDefinition, type_::Type, value::Value},
     std::rc::Rc,
     syn::Ident,
 };
 
 #[derive(Debug, Clone)]
 pub struct Method {
-    /// Type of self argument
-    pub receiver_type: Type,
+    /// Type this method belongs to (type of `Self`).
+    pub self_type: Type,
+    /// Trait, if this is a trait impl method.
+    pub trait_: Option<TraitDefinition>,
+
+    /// Type of `self` argument, if any
+    pub receiver_type: Option<Type>,
     pub name: Ident,
     /// Excluding receiver.
     pub arguments: Vec<Type>,
