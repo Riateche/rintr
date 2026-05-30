@@ -7,8 +7,10 @@ use {
 #[derive(Debug, Clone)]
 pub struct Method {
     /// Type this method belongs to (type of `Self`).
+    #[expect(dead_code)]
     pub self_type: Type,
     /// Trait, if this is a trait impl method.
+    #[expect(dead_code)]
     pub trait_: Option<TraitDefinition>,
 
     /// Type of `self` argument, if any

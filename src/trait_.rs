@@ -1,5 +1,5 @@
 use {
-    crate::{scope::ScopePath, type_::Type},
+    crate::{method::Method, scope::ScopePath, type_::Type},
     std::rc::Rc,
 };
 
@@ -14,5 +14,7 @@ pub struct TraitDefinition {
 pub struct TraitImpl {
     /// Type that implements the trait.
     pub type_: Type,
+    #[expect(dead_code)]
     pub trait_: TraitDefinition,
+    pub methods: Vec<Method>,
 }
