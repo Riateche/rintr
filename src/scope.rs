@@ -2,10 +2,8 @@ use {
     crate::{
         definitions::{EnumDefinition, FunctionDefinition, ModuleDefinition},
         error::{Error, ErrorId},
-        method::Method,
         source::SourceId,
         span::SpanExt,
-        type_::Type,
     },
     anyhow::Context,
     std::{
@@ -193,9 +191,6 @@ pub struct Scope {
     /// TODO: impls, extern crates, ...
     pub kind: ScopeKind,
     pub child_scopes: HashMap<ScopePathComponent, Scope>,
-    /// Type definitions introduced in this scope.
-    /// Methods introduced in this scope.
-    pub methods: HashMap<(Type, String), Method>,
 }
 
 impl Scope {
@@ -205,7 +200,6 @@ impl Scope {
             type_namespace: Namespace::new(),
             value_namespace: Namespace::new(),
             child_scopes: HashMap::new(),
-            methods: HashMap::new(),
         }
     }
 }
