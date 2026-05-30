@@ -1,7 +1,6 @@
 use crate::runner::execute;
 
 #[test]
-#[ignore]
 fn trait_impl() {
     let stdout = execute(
         r#"

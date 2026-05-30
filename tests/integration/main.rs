@@ -8,3 +8,4 @@ mod runner;
 mod scopes;
 mod tests;
 mod token_error;
+mod traits;

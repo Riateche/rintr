@@ -1,9 +1,15 @@
-use syn::Ident;
+use {std::fmt::Display, syn::Ident};
 
-#[derive(Debug, Clone)]
+// TODO: cheap clone
+#[derive(Debug, Clone, PartialEq, Eq, Hash)]
 pub struct EnumDefinition {
     pub ident: Ident,
-    #[expect(dead_code, reason = "will use later")]
     pub syn_item: syn::ItemEnum,
     pub variants: Vec<String>,
+}
+
+impl Display for EnumDefinition {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(f, "enum {}", self.ident)
+    }
 }
