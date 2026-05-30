@@ -9,7 +9,7 @@ use {
         method::{Method, MethodKind},
         name_resolver::{ResolvedPath, resolve_path},
         scope::{ScopePath, ScopePathComponent, UnnamedScopeId},
-        trait_::TraitDefinition,
+        trait_::{TraitDefinition, TraitImpl},
         type_::{FnType, Type},
         value::{BoolValue, EnumValue, FnValue, U32Value, UnitValue, Value},
     },
@@ -21,7 +21,7 @@ use {
     },
     syn::{
         BinOp, Block, Expr, ExprBinary, ExprBlock, ExprCall, ExprIf, ExprLit, ExprMatch,
-        ExprMethodCall, ExprPath, ItemFn, Macro, spanned::Spanned,
+        ExprMethodCall, ExprPath, Ident, ItemFn, Macro, spanned::Spanned,
     },
     tracing::warn,
 };
@@ -298,28 +298,95 @@ fn execute_block_expression(
     execute_block(context, scope_path, &expr_block.block)
 }
 
+fn find_matching_method(
+    context: &mut InterpreterContext,
+    scope_path: &ScopePath,
+    receiver: &dyn Value,
+    method_name: &Ident,
+    mut diagnostics_methods: Option<&mut Vec<(Method, String)>>,
+) -> anyhow::Result<Option<Method>> {
+    let key = (receiver.type_(), method_name.to_string());
+    // TODO: select package that own the receiver type instead.
+    let package = context
+        .packages
+        .get(scope_path.package_id())
+        .with_context(|| format!("unknown package {:?}", scope_path.package_id()))?;
+    if let Some(method) = package.methods.get(&key) {
+        if method.receiver_type.is_none() {
+            if let Some(diagnostics_methods) = &mut diagnostics_methods {
+                diagnostics_methods.push((
+                    method.clone(),
+                    "this is an associated function, not a method".into(),
+                ));
+            }
+        } else {
+            // TODO: verify receiver type.
+            return Ok(Some(method.clone()));
+        }
+    }
+
+    // TODO: check trait impls in all packages (or in packages that own all traits that are currently in scope).
+    if let Some(trait_impls) = package.trait_impls.get(&receiver.type_()) {
+        for trait_impl in trait_impls {
+            // TODO: check that trait impl bounds are satisfied and trait is in scope.
+            for method in &trait_impl.methods {
+                if &method.name == method_name {
+                    if method.receiver_type.is_none() {
+                        if let Some(diagnostics_methods) = &mut diagnostics_methods {
+                            diagnostics_methods.push((
+                                method.clone(),
+                                "this is an associated function, not a method".into(),
+                            ));
+                        }
+                    } else {
+                        // TODO: verify receiver type.
+                        return Ok(Some(method.clone()));
+                    }
+                }
+            }
+        }
+    }
+    Ok(None)
+}
+
 fn execute_method_call(
     context: &mut InterpreterContext,
     scope_path: &ScopePath,
     expr_call: &ExprMethodCall,
 ) -> anyhow::Result<Box<dyn Value>> {
     let receiver = execute_expression(context, scope_path, &expr_call.receiver)?;
-    let key = (receiver.type_(), expr_call.method.to_string());
 
-    // TODO: select package that own the receiver type instead.
-    let package = context
-        .packages
-        .get(scope_path.package_id())
-        .with_context(|| format!("unknown package {:?}", scope_path.package_id()))?;
-    let Some(method) = package.methods.get(&key).cloned() else {
-        return Err(Error::single(
+    let Some(method) =
+        find_matching_method(context, scope_path, &*receiver, &expr_call.method, None)?
+    else {
+        let mut diagnostics_methods = Vec::new();
+        let second_output = find_matching_method(
+            context,
+            scope_path,
+            &*receiver,
+            &expr_call.method,
+            Some(&mut diagnostics_methods),
+        )?;
+        ensure!(
+            second_output.is_none(),
+            "same find operation should return None again"
+        );
+        let mut error = Error::single(
             ErrorId::UnresolvedName,
             &expr_call.method,
-            format!("unresolved name: {}", expr_call.method),
+            format!(
+                "no method `{}` found for {} in the current scope",
+                expr_call.method,
+                receiver.type_()
+            ),
             "unresolved name".into(),
-        )
-        .into());
+        );
+        for (method, text) in diagnostics_methods {
+            error = error.with_detail(&method.name, text);
+        }
+        return Err(error.into());
     };
+
     if method.arguments.len() != expr_call.args.iter().count() {
         return Err(Error::single(
             ErrorId::InvalidNumberOfArguments,
@@ -828,9 +895,31 @@ pub fn register_methods<'a>(
         match item {
             syn::Item::Impl(item_impl) => {
                 if !item_impl.generics.params.is_empty() {
-                    return Err(unsupported(item_impl, "generics").into());
+                    return Err(unsupported(&item_impl.generics, "generics").into());
                 }
                 let self_type = syn_type_to_type(context, &item_impl.self_ty)?;
+
+                let mut trait_impl = None;
+                if let Some((negative, trait_path, _for)) = &item_impl.trait_ {
+                    if negative.is_some() {
+                        return Err(unsupported(negative, "negative trait impl").into());
+                    }
+                    let resolved_trait_path = resolve_path(context, scope_path, trait_path)?;
+                    let ResolvedPath::Trait(resolved_trait) = resolved_trait_path else {
+                        return Err(Error::single(
+                            ErrorId::ExpectedTrait,
+                            trait_path,
+                            format!("expected trait, found {:?}", resolved_trait_path),
+                            "not a trait".into(),
+                        )
+                        .into());
+                    };
+                    trait_impl = Some(TraitImpl {
+                        type_: self_type.clone(),
+                        trait_: resolved_trait,
+                        methods: Vec::new(),
+                    });
+                }
                 for impl_item in &item_impl.items {
                     let syn::ImplItem::Fn(impl_item_fn) = impl_item else {
                         return Err(unsupported(impl_item, "non-fn impl item").into());
@@ -873,16 +962,34 @@ pub fn register_methods<'a>(
                         kind: MethodKind::Normal(Rc::new(item_fn)),
                     };
 
+                    if let Some(trait_impl) = &mut trait_impl {
+                        trait_impl.methods.push(method);
+                    } else {
+                        let package = context
+                            .packages
+                            .get_mut(scope_path.package_id())
+                            .with_context(|| {
+                                format!("unknown package {:?}", scope_path.package_id())
+                            })?;
+                        package.methods.insert(
+                            (self_type.clone(), impl_item_fn.sig.ident.to_string()),
+                            method,
+                        );
+                    }
+                }
+                if let Some(trait_impl) = trait_impl {
+                    // TODO: check conformance to trait
                     let package = context
                         .packages
                         .get_mut(scope_path.package_id())
                         .with_context(|| {
                             format!("unknown package {:?}", scope_path.package_id())
                         })?;
-                    package.methods.insert(
-                        (self_type.clone(), impl_item_fn.sig.ident.to_string()),
-                        method,
-                    );
+                    package
+                        .trait_impls
+                        .entry(trait_impl.type_.clone())
+                        .or_default()
+                        .push(trait_impl);
                 }
             }
             syn::Item::Fn(item_fn) => {

@@ -144,3 +144,60 @@ Error: invalid number of arguments: expected 2, provided 1
 "#,
     );
 }
+
+#[test]
+fn missing_method() {
+    let error = execute_expecting_error(
+        r#"
+enum X {
+    A,
+}
+
+fn main() {
+    let x = X::A;
+    x.func();
+}
+"#,
+    );
+    assert_snapshot!(error, @"
+    Error: no method `func` found for X in the current scope
+       ╭─[ main.rs:8:7 ]
+       │
+     8 │     x.func();
+       │       ──┬─
+       │         ╰─── unresolved name
+    ───╯
+    ",
+    );
+}
+
+#[test]
+#[ignore]
+fn method_without_self() {
+    let error = execute_expecting_error(
+        r#"
+enum X {
+    A,
+}
+
+impl X {
+    fn func() {}
+}
+
+fn main() {
+    let x = X::A;
+    x.func();
+}
+"#,
+    );
+    assert_snapshot!(error, @"
+    Error: unsupported method without receiver
+       ╭─[ main.rs:7:5 ]
+       │
+     7 │     fn func() {}
+       │     ──────┬─────
+       │           ╰─────── unsupported
+    ───╯
+    ",
+    );
+}
