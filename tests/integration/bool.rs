@@ -25,7 +25,9 @@ fn assert_op_unsupported(arg1: &str, op: &str, arg2: &str) -> anyhow::Result<()>
         }
         Err(err) => {
             let msg = suppress_color(|| err.to_string());
-            if !msg.contains("unsupported binary operation") {
+            if !msg.contains("is not implemented for")
+                && !msg.contains("unsupported logical operator")
+            {
                 bail!(
                     "operation `{op}` for {arg1}/{arg2} should be unsupported; actual error: {msg}"
                 );

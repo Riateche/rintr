@@ -3,6 +3,7 @@ mod core_tests;
 mod enum_;
 mod expressions;
 mod functions;
+mod integers;
 mod plus;
 mod runner;
 mod scopes;

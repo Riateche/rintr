@@ -11,13 +11,14 @@ use {
         scope::{ScopePath, ScopePathComponent, UnnamedScopeId},
         trait_::{TraitDefinition, TraitImpl},
         type_::{FnType, Type},
-        value::{BoolValue, EnumValue, FnValue, U32Value, UnitValue, Value},
+        value::{EnumValue, FnValue, Value},
     },
     anyhow::{Context, ensure},
-    quote::ToTokens,
     std::{
+        fmt::Display,
         io::{Write, stdout},
         rc::Rc,
+        str::FromStr,
     },
     syn::{
         BinOp, Block, Expr, ExprBinary, ExprBlock, ExprCall, ExprIf, ExprLit, ExprMatch,
@@ -97,7 +98,7 @@ fn execute_block_inner(
             syn::Stmt::Item(_) => {}
         }
     }
-    Ok(Box::new(UnitValue))
+    Ok(Box::new(()))
 }
 
 fn execute_macro(
@@ -161,7 +162,7 @@ fn execute_macro(
             .map_or_else(|| "?".to_string(), |i| i.to_string());
         return Err(unsupported(&mac.path, &format!("macro `{name}`")).into());
     }
-    Ok(Box::new(UnitValue))
+    Ok(Box::new(()))
 }
 
 fn execute_match_expression(
@@ -198,7 +199,7 @@ fn execute_match_expression(
             return execute_expression(context, scope_path, &arm.body);
         }
     }
-    Ok(Box::new(UnitValue))
+    Ok(Box::new(()))
 }
 
 fn execute_binary_expression(
@@ -208,56 +209,90 @@ fn execute_binary_expression(
 ) -> anyhow::Result<Box<dyn Value>> {
     let left = execute_expression(context, scope_path, &expr.left)?;
     let right = execute_expression(context, scope_path, &expr.right)?;
-    let op_name = match expr.op {
-        BinOp::Add(_) => {
-            if context.overflow_checks {
-                "panicking_add"
-            } else {
-                "wrapping_add"
-            }
+    let (trait_path, method_name) = match expr.op {
+        BinOp::Add(_) => (&context.well_known_traits.add, "add"),
+        BinOp::Sub(_) => (&context.well_known_traits.sub, "sub"),
+        BinOp::Mul(_) => (&context.well_known_traits.mul, "mul"),
+        BinOp::Div(_) => (&context.well_known_traits.div, "div"),
+        BinOp::Rem(_) => (&context.well_known_traits.rem, "rem"),
+        BinOp::BitXor(_) => (&context.well_known_traits.bit_xor, "bitxor"),
+        BinOp::BitAnd(_) => (&context.well_known_traits.bit_and, "bitand"),
+        BinOp::BitOr(_) => (&context.well_known_traits.bit_or, "bitor"),
+        BinOp::Shl(_) => (&context.well_known_traits.shl, "shl"),
+        BinOp::Shr(_) => (&context.well_known_traits.shr, "shr"),
+        BinOp::Eq(_) => (&context.well_known_traits.partial_eq, "eq"),
+        BinOp::Ne(_) => (&context.well_known_traits.partial_eq, "ne"),
+        BinOp::Lt(_) => (&context.well_known_traits.partial_ord, "lt"),
+        BinOp::Le(_) => (&context.well_known_traits.partial_ord, "le"),
+        BinOp::Ge(_) => (&context.well_known_traits.partial_ord, "ge"),
+        BinOp::Gt(_) => (&context.well_known_traits.partial_ord, "gt"),
+        BinOp::AddAssign(_) => (&context.well_known_traits.add_assign, "add_assign"),
+        BinOp::SubAssign(_) => (&context.well_known_traits.sub_assign, "sub_assign"),
+        BinOp::MulAssign(_) => (&context.well_known_traits.mul_assign, "mul_assign"),
+        BinOp::DivAssign(_) => (&context.well_known_traits.div_assign, "div_assign"),
+        BinOp::RemAssign(_) => (&context.well_known_traits.rem_assign, "rem_assign"),
+        BinOp::BitXorAssign(_) => (&context.well_known_traits.bit_xor_assign, "bitxor_assign"),
+        BinOp::BitAndAssign(_) => (&context.well_known_traits.bit_and_assign, "bitand_assign"),
+        BinOp::BitOrAssign(_) => (&context.well_known_traits.bit_or_assign, "bitor_assign"),
+        BinOp::ShlAssign(_) => (&context.well_known_traits.shl_assign, "shl_assign"),
+        BinOp::ShrAssign(_) => (&context.well_known_traits.shr_assign, "shr_assign"),
+        BinOp::And(_) | BinOp::Or(_) => {
+            return Err(unsupported(&expr.op, "logical operator").into());
         }
-        BinOp::Sub(_) => {
-            if context.overflow_checks {
-                "panicking_sub"
-            } else {
-                "wrapping_sub"
-            }
-        }
-        BinOp::BitOr(_) => "bitor",
-        BinOp::BitAnd(_) => "bitand",
-        BinOp::BitXor(_) => "bitxor",
-        BinOp::Eq(_) => "eq",
         _ => {
             return Err(unsupported(&expr.op, "binary operation").into());
         }
     };
-    let key = (left.type_(), op_name.to_string());
+    let trait_path = trait_path.clone();
 
-    // TODO: replace with trait method dispatch.
     let package = context
         .packages
         .get(scope_path.package_id())
         .with_context(|| format!("unknown package {:?}", scope_path.package_id()))?;
-    let method = package
-        .methods
-        .get(&key)
-        .cloned()
-        .filter(|m| m.arguments.len() == 1 && m.arguments[0] == right.type_());
-    let Some(method) = method else {
-        let op = expr.op.to_token_stream().to_string();
-        return Err(unsupported(
-            expr,
-            &format!(
-                "binary operation `{}` {} `{}`",
-                left.type_(),
-                op,
-                right.type_()
+    let trait_impl = package
+        .trait_impls
+        .get(&left.type_())
+        .into_iter()
+        .flatten()
+        .find(|impl_| {
+            // TODO: also check that the trait's generic parameter in the impl
+            // matches `right.type_()`. For now, as a substitute for generic paramter check,
+            // we check the method's argument type.
+            impl_.trait_.parent_scope_path == trait_path.parent_scope_path
+                && impl_.trait_.syn_item.ident == trait_path.ident
+                && impl_.methods.iter().any(|m| {
+                    m.name == method_name
+                        && m.arguments.first().is_some_and(|arg| arg == &right.type_())
+                })
+        });
+    let Some(trait_impl) = trait_impl else {
+        return Err(Error::single(
+            ErrorId::MissingOperatorTraitImplementation,
+            &expr.op,
+            format!(
+                "trait `{}` is not implemented for `{}`",
+                trait_path.ident,
+                left.type_()
             ),
+            "unsupported operator".into(),
         )
         .into());
     };
+    // Missing method here is an internal error because normally we'll validate the impl
+    // before adding it to `package.trait_impls`. It's not implemented right now though.
+    let method = trait_impl
+        .methods
+        .iter()
+        .find(|m| m.name == method_name)
+        .with_context(|| {
+            format!(
+                "missing method {:?} in well known trait {:?}",
+                method_name, trait_path.ident
+            )
+        })?;
+
     let args = vec![left, right];
-    match method.kind {
+    match &method.kind {
         crate::method::MethodKind::Normal(_item_fn) => {
             Err(unsupported(expr, "non-builtin operator").into())
         }
@@ -541,6 +576,38 @@ fn execute_function_call(
     result
 }
 
+fn handle_int_literal<T>(lit_int: &syn::LitInt) -> anyhow::Result<Box<dyn Value>>
+where
+    T: FromStr + Value + Display + Clone + 'static,
+    <T as FromStr>::Err: Display,
+{
+    let v: T = lit_int.base10_parse().map_err(|error| {
+        Error::single(
+            ErrorId::InvalidLiteral,
+            lit_int,
+            error.to_string(),
+            "parse error".into(),
+        )
+    })?;
+    Ok(Box::new(v))
+}
+
+fn handle_float_literal<T>(lit_float: &syn::LitFloat) -> anyhow::Result<Box<dyn Value>>
+where
+    T: FromStr + Value + Display + Clone + 'static,
+    <T as FromStr>::Err: Display,
+{
+    let v: T = lit_float.base10_parse().map_err(|error| {
+        Error::single(
+            ErrorId::InvalidLiteral,
+            lit_float,
+            error.to_string(),
+            "parse error".into(),
+        )
+    })?;
+    Ok(Box::new(v))
+}
+
 fn handle_literal_expression(expr: &ExprLit) -> anyhow::Result<Box<dyn Value>> {
     match &expr.lit {
         syn::Lit::Str(lit_str) => Err(unsupported(lit_str, "string literal").into()),
@@ -549,18 +616,28 @@ fn handle_literal_expression(expr: &ExprLit) -> anyhow::Result<Box<dyn Value>> {
         }
         syn::Lit::CStr(lit_cstr) => Err(unsupported(lit_cstr, "C string literal").into()),
         syn::Lit::Byte(lit_byte) => Err(unsupported(lit_byte, "byte literal").into()),
-        syn::Lit::Char(lit_char) => Err(unsupported(lit_char, "char literal").into()),
+        syn::Lit::Char(lit_char) => Ok(Box::new(lit_char.value())),
         syn::Lit::Int(lit_int) => match lit_int.suffix() {
-            "u32" => {
-                let v: u32 = lit_int.base10_parse().map_err(|e| {
-                    Error::single(ErrorId::Other, lit_int, e.to_string(), "parse error".into())
-                })?;
-                Ok(Box::new(U32Value(v)))
-            }
+            "i8" => handle_int_literal::<i8>(lit_int),
+            "i16" => handle_int_literal::<i16>(lit_int),
+            "i32" => handle_int_literal::<i32>(lit_int),
+            "i64" => handle_int_literal::<i64>(lit_int),
+            "i128" => handle_int_literal::<i128>(lit_int),
+            "isize" => handle_int_literal::<isize>(lit_int),
+            "u8" => handle_int_literal::<u8>(lit_int),
+            "u16" => handle_int_literal::<u16>(lit_int),
+            "u32" => handle_int_literal::<u32>(lit_int),
+            "u64" => handle_int_literal::<u64>(lit_int),
+            "u128" => handle_int_literal::<u128>(lit_int),
+            "usize" => handle_int_literal::<usize>(lit_int),
             unknown => Err(unsupported(lit_int, &format!("literal suffix `{unknown}`")).into()),
         },
-        syn::Lit::Float(lit_float) => Err(unsupported(lit_float, "float literal").into()),
-        syn::Lit::Bool(lit_bool) => Ok(Box::new(BoolValue(lit_bool.value))),
+        syn::Lit::Float(lit_float) => match lit_float.suffix() {
+            "f32" => handle_float_literal::<f32>(lit_float),
+            "f64" => handle_float_literal::<f64>(lit_float),
+            unknown => Err(unsupported(lit_float, &format!("literal suffix `{unknown}`")).into()),
+        },
+        syn::Lit::Bool(lit_bool) => Ok(Box::new(lit_bool.value)),
         syn::Lit::Verbatim(literal) => Err(unsupported(literal, "verbatim literal").into()),
         other => Err(unsupported(other, "literal kind").into()),
     }
@@ -572,7 +649,7 @@ fn execute_if_expression(
     expr_if: &ExprIf,
 ) -> anyhow::Result<Box<dyn Value>> {
     let condition = execute_expression(context, scope_path, &expr_if.cond)?;
-    let Some(condition_value) = condition.downcast_ref::<BoolValue>() else {
+    let Some(condition_value) = condition.downcast_ref::<bool>() else {
         return Err(Error::single(
             ErrorId::TypeMismatch,
             &expr_if.cond,
@@ -585,7 +662,7 @@ fn execute_if_expression(
         )
         .into());
     };
-    let value = if condition_value.0 {
+    let value = if *condition_value {
         let then_value = execute_block(context, scope_path, &expr_if.then_branch)?;
         if expr_if.else_branch.is_none() && then_value.type_() != Type::Unit {
             return Err(Error::single(
@@ -616,7 +693,7 @@ fn execute_if_expression(
             }
         }
     } else {
-        Box::new(UnitValue)
+        Box::new(())
     };
     Ok(value)
 }

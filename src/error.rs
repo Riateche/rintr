@@ -27,7 +27,6 @@ pub fn suppress_color<R>(f: impl FnOnce() -> R) -> R {
 }
 
 pub enum ErrorId {
-    Other,
     UnresolvedName,
     InvalidNumberOfArguments,
     TypeMismatch,
@@ -43,6 +42,8 @@ pub enum ErrorId {
     ExpectedFunction,
     ExpectedTrait,
     ExpectedType,
+    InvalidLiteral,
+    MissingOperatorTraitImplementation,
 }
 
 #[derive(Debug)]
