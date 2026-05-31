@@ -5,9 +5,23 @@ use itertools::Itertools;
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
 #[expect(clippy::large_enum_variant)] // TODO: fix
 pub enum Type {
-    U32,
-    Unit,
     Bool,
+    Char,
+    I8,
+    I16,
+    I32,
+    I64,
+    I128,
+    U8,
+    U16,
+    U32,
+    U64,
+    U128,
+    ISize,
+    USize,
+    F32,
+    F64,
+    Unit,
     Enum(EnumDefinition),
     Fn(Box<FnType>),
 }
@@ -15,11 +29,25 @@ pub enum Type {
 impl fmt::Display for Type {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
-            Type::U32 => write!(f, "u32"),
-            Type::Unit => write!(f, "unit"),
+            Type::Unit => write!(f, "()"),
             Type::Bool => write!(f, "bool"),
-            Type::Enum(name) => write!(f, "{name}"),
-            Type::Fn(fn_type) => fn_type.fmt(f),
+            Type::Enum(definition) => write!(f, "{definition}"),
+            Type::Fn(fn_type) => write!(f, "{fn_type}"),
+            Type::Char => write!(f, "char"),
+            Type::I8 => write!(f, "i8"),
+            Type::I16 => write!(f, "i16"),
+            Type::I32 => write!(f, "i32"),
+            Type::I64 => write!(f, "i64"),
+            Type::I128 => write!(f, "i128"),
+            Type::U8 => write!(f, "u8"),
+            Type::U16 => write!(f, "u16"),
+            Type::U32 => write!(f, "u32"),
+            Type::U64 => write!(f, "u64"),
+            Type::U128 => write!(f, "u128"),
+            Type::ISize => write!(f, "isize"),
+            Type::USize => write!(f, "usize"),
+            Type::F32 => write!(f, "f32"),
+            Type::F64 => write!(f, "f64"),
         }
     }
 }
@@ -50,12 +78,16 @@ impl FnType {
 
 impl fmt::Display for FnType {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        write!(
-            f,
-            "fn({}) -> {}",
-            self.arguments.iter().format(", "),
-            self.return_type
-        )
+        if self.return_type == Type::Unit {
+            write!(f, "fn({})", self.arguments.iter().format(", "))
+        } else {
+            write!(
+                f,
+                "fn({}) -> {}",
+                self.arguments.iter().format(", "),
+                self.return_type
+            )
+        }
     }
 }
 
@@ -69,6 +101,12 @@ mod tests {
             arguments: vec![Type::U32, Type::Bool],
             return_type: Type::Unit,
         };
-        assert_eq!(fn_type.to_string(), "fn(u32, bool) -> unit");
+        assert_eq!(fn_type.to_string(), "fn(u32, bool)");
+
+        let fn_type = FnType {
+            arguments: vec![Type::Bool],
+            return_type: Type::U32,
+        };
+        assert_eq!(fn_type.to_string(), "fn(bool) -> u32");
     }
 }

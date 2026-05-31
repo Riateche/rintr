@@ -2,7 +2,7 @@ use {
     crate::{
         InterpreterConfig,
         binding::BindingFrames,
-        builtins::builtin_methods,
+        builtins::{builtin_methods, builtin_trait_impls},
         operators::WellKnownTraits,
         package::Package,
         scope::{DEFAULT_PACKAGE_ID, PackageId, ScopePath, Scopes},
@@ -13,7 +13,6 @@ use {
 use crate::source::SourceStorage;
 
 pub struct InterpreterContext {
-    #[expect(dead_code)]
     pub well_known_traits: WellKnownTraits,
     pub source_storage: SourceStorage,
     pub scopes: Scopes,
@@ -25,6 +24,7 @@ pub struct InterpreterContext {
 
     pub capture_stdout: bool,
     pub run_tests: bool,
+    #[expect(dead_code)]
     pub overflow_checks: bool,
     pub stdout: Vec<u8>,
 }
@@ -40,6 +40,13 @@ impl InterpreterContext {
                 .into_iter()
                 .flat_map(|m| Some(((m.receiver_type.clone()?, m.name.to_string()), m))),
         );
+        for trait_impl in builtin_trait_impls(config.overflow_checks) {
+            package
+                .trait_impls
+                .entry(trait_impl.type_.clone())
+                .or_default()
+                .push(trait_impl)
+        }
         InterpreterContext {
             well_known_traits: WellKnownTraits::new(),
             source_storage: SourceStorage::new(),

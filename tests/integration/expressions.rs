@@ -69,8 +69,8 @@ fn main() {
 }
 "#,
     );
-    assert_snapshot!(error, @r#"
-    Error: type mismatch: expected unit, provided u32
+    assert_snapshot!(error, @"
+    Error: type mismatch: expected (), provided u32
        ╭─[ main.rs:4:18 ]
        │
      4 │ ╭─▶     let r = if a {
@@ -79,7 +79,7 @@ fn main() {
        │ │
        │ ╰──────────── type mismatch
     ───╯
-    "#);
+    ");
 
     let output = execute(
         r#"
