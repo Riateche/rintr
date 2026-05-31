@@ -1,11 +1,8 @@
-use rintr::Interpreter;
+use crate::runner::init;
 
 #[test]
 #[ignore]
 fn core_tests() -> anyhow::Result<()> {
-    rintr::tracing::init_for_test();
-    let mut interpreter = Interpreter::new();
-    interpreter.set_capture_stdout(true);
-    interpreter.set_run_tests(true);
+    let mut interpreter = init().run_tests(true).build();
     interpreter.execute_file("./tests/rust_repo/library/coretests/tests/bool.rs")
 }

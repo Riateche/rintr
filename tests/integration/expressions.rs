@@ -1,7 +1,6 @@
 use {
-    crate::runner::{execute, execute_expecting_error},
+    crate::runner::{execute, execute_expecting_error, init},
     insta::assert_snapshot,
-    rintr::Interpreter,
 };
 
 #[test]
@@ -119,10 +118,7 @@ fn main() {
 }"#;
 
 fn run_with_overflow_checks(code: &str, enabled: bool) -> anyhow::Result<String> {
-    rintr::tracing::init_for_test();
-    let mut interpreter = Interpreter::new();
-    interpreter.set_overflow_checks(enabled);
-    interpreter.set_capture_stdout(true);
+    let mut interpreter = init().overflow_checks(enabled).build();
     interpreter.execute_str(Some("main.rs".into()), code)?;
     Ok(str::from_utf8(interpreter.stdout())?.into())
 }
