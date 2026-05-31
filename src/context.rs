@@ -4,7 +4,7 @@ use {
         binding::BindingFrames,
         builtins::builtin_methods,
         package::Package,
-        scope::{PackageId, ScopePath, Scopes},
+        scope::{DEFAULT_PACKAGE_ID, PackageId, ScopePath, Scopes},
     },
     std::collections::HashMap,
 };
@@ -28,7 +28,7 @@ pub struct InterpreterContext {
 
 impl InterpreterContext {
     pub fn new(config: InterpreterConfig) -> Self {
-        let package_id = PackageId::new("rintr:///".into());
+        let package_id = DEFAULT_PACKAGE_ID.clone();
         let default_scope_path = ScopePath::new_package_root(package_id.clone());
 
         let mut package = Package::new(package_id.clone());
