@@ -34,28 +34,59 @@ use {
     },
 };
 
+struct InterpreterConfig {
+    capture_stdout: bool,
+    run_tests: bool,
+    overflow_checks: bool,
+}
+
+impl Default for InterpreterConfig {
+    fn default() -> Self {
+        Self {
+            capture_stdout: false,
+            run_tests: false,
+            overflow_checks: true,
+        }
+    }
+}
+
+pub struct InterpreterBuilder {
+    config: InterpreterConfig,
+}
+
+impl InterpreterBuilder {
+    pub fn capture_stdout(mut self, value: bool) -> Self {
+        self.config.capture_stdout = value;
+        self
+    }
+    pub fn run_tests(mut self, value: bool) -> Self {
+        self.config.run_tests = value;
+        self
+    }
+    pub fn overflow_checks(mut self, value: bool) -> Self {
+        self.config.overflow_checks = value;
+        self
+    }
+    pub fn build(self) -> Interpreter {
+        Interpreter {
+            context: InterpreterContext::new(self.config),
+        }
+    }
+}
+
 pub struct Interpreter {
     context: InterpreterContext,
 }
 
 impl Interpreter {
-    #[allow(clippy::new_without_default)]
-    pub fn new() -> Self {
-        Self {
-            context: InterpreterContext::new(),
+    pub fn builder() -> InterpreterBuilder {
+        InterpreterBuilder {
+            config: Default::default(),
         }
     }
 
-    pub fn set_capture_stdout(&mut self, capture: bool) {
-        self.context.capture_stdout = capture;
-    }
-
-    pub fn set_run_tests(&mut self, run_tests: bool) {
-        self.context.run_tests = run_tests;
-    }
-
-    pub fn set_overflow_checks(&mut self, overflow_checks: bool) {
-        self.context.overflow_checks = overflow_checks;
+    pub fn new() -> Self {
+        Self::builder().build()
     }
 
     pub fn stdout(&self) -> &[u8] {
@@ -166,5 +197,11 @@ impl Interpreter {
         }
 
         Ok(())
+    }
+}
+
+impl Default for Interpreter {
+    fn default() -> Self {
+        Self::new()
     }
 }

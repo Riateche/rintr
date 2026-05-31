@@ -1,5 +1,6 @@
 use {
     crate::{
+        InterpreterConfig,
         binding::BindingFrames,
         builtins::builtin_methods,
         package::Package,
@@ -26,7 +27,7 @@ pub struct InterpreterContext {
 }
 
 impl InterpreterContext {
-    pub fn new() -> Self {
+    pub fn new(config: InterpreterConfig) -> Self {
         let package_id = PackageId::new("rintr:///".into());
         let default_scope_path = ScopePath::new_package_root(package_id.clone());
 
@@ -43,9 +44,9 @@ impl InterpreterContext {
             package_id: package_id.clone(),
             packages: [(package_id, package)].into_iter().collect(),
             default_scope_path,
-            capture_stdout: false,
-            overflow_checks: true,
-            run_tests: false,
+            capture_stdout: config.capture_stdout,
+            overflow_checks: config.overflow_checks,
+            run_tests: config.run_tests,
             stdout: Vec::new(),
         }
     }
