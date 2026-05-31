@@ -3,6 +3,7 @@ use {
         InterpreterConfig,
         binding::BindingFrames,
         builtins::builtin_methods,
+        operators::WellKnownTraits,
         package::Package,
         scope::{DEFAULT_PACKAGE_ID, PackageId, ScopePath, Scopes},
     },
@@ -12,6 +13,8 @@ use {
 use crate::source::SourceStorage;
 
 pub struct InterpreterContext {
+    #[expect(dead_code)]
+    pub well_known_traits: WellKnownTraits,
     pub source_storage: SourceStorage,
     pub scopes: Scopes,
     pub packages: HashMap<PackageId, Package>,
@@ -38,6 +41,7 @@ impl InterpreterContext {
                 .flat_map(|m| Some(((m.receiver_type.clone()?, m.name.to_string()), m))),
         );
         InterpreterContext {
+            well_known_traits: WellKnownTraits::new(),
             source_storage: SourceStorage::new(),
             binding_frames: BindingFrames::new(),
             scopes: Scopes::new(package_id.clone()),
