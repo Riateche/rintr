@@ -6,8 +6,9 @@ use {
         span::SpanExt,
         trait_::TraitDefinition,
     },
-    anyhow::Context,
+    anyhow::{Context, bail},
     derive_more::From,
+    proc_macro2::Span,
     std::{
         collections::{
             HashMap,
@@ -15,6 +16,7 @@ use {
         },
         hash::Hash,
         ops::Range,
+        sync::LazyLock,
     },
     syn::{Ident, spanned::Spanned},
 };
@@ -28,7 +30,16 @@ use {
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
 pub struct PackageId(String);
 
+pub static DEFAULT_PACKAGE_ID: LazyLock<PackageId> =
+    LazyLock::new(|| PackageId("rintr://default".into()));
+pub static CORE_PACKAGE_ID: LazyLock<PackageId> =
+    LazyLock::new(|| PackageId("rintr://core".into()));
+pub static ALLOC_PACKAGE_ID: LazyLock<PackageId> =
+    LazyLock::new(|| PackageId("rintr://alloc".into()));
+pub static STD_PACKAGE_ID: LazyLock<PackageId> = LazyLock::new(|| PackageId("rintr://std".into()));
+
 impl PackageId {
+    #[allow(dead_code)]
     pub fn new(id: String) -> Self {
         Self(id)
     }
@@ -293,6 +304,26 @@ impl ScopePath {
 
     pub fn is_package_root(&self) -> bool {
         self.components.is_empty()
+    }
+
+    #[expect(dead_code)]
+    pub fn parse_std_module_path(path: &str) -> anyhow::Result<Self> {
+        let mut path_segments = path.split("::");
+        let crate_ = path_segments.next().context("empty scope")?;
+        let package_id = match crate_ {
+            "core" => CORE_PACKAGE_ID.clone(),
+            "alloc" => ALLOC_PACKAGE_ID.clone(),
+            "std" => STD_PACKAGE_ID.clone(),
+            _ => bail!("unknown standard crate: {crate_:?}"),
+        };
+        let mut scope_path = ScopePath::new_package_root(package_id);
+        for segment in path_segments {
+            scope_path = scope_path.join(ScopePathComponent::Module(Ident::new(
+                segment,
+                Span::call_site(),
+            )));
+        }
+        Ok(scope_path)
     }
 }
 
