@@ -306,7 +306,6 @@ impl ScopePath {
         self.components.is_empty()
     }
 
-    #[expect(dead_code)]
     pub fn parse_std_module_path(path: &str) -> anyhow::Result<Self> {
         let mut path_segments = path.split("::");
         let crate_ = path_segments.next().context("empty scope")?;

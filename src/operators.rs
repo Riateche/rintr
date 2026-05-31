@@ -1,0 +1,98 @@
+use {
+    crate::{scope::ScopePath, trait_::TraitPath},
+    proc_macro2::Span,
+    syn::Ident,
+};
+
+fn trait_(path: &str) -> TraitPath {
+    let (path, ident) = path.rsplit_once("::").expect("missing :: in trait path");
+    TraitPath {
+        parent_scope_path: ScopePath::parse_std_module_path(path).unwrap(),
+        ident: Ident::new(ident, Span::call_site()),
+    }
+}
+
+#[expect(dead_code)]
+pub struct WellKnownTraits {
+    pub add: TraitPath,
+    pub add_assign: TraitPath,
+    pub async_fn: TraitPath,
+    pub async_fn_mut: TraitPath,
+    pub async_fn_once: TraitPath,
+    pub bit_and: TraitPath,
+    pub bit_and_assign: TraitPath,
+    pub bit_or: TraitPath,
+    pub bit_or_assign: TraitPath,
+    pub bit_xor: TraitPath,
+    pub bit_xor_assign: TraitPath,
+    pub deref: TraitPath,
+    pub deref_mut: TraitPath,
+    pub div: TraitPath,
+    pub div_assign: TraitPath,
+    pub drop: TraitPath,
+    pub fn_: TraitPath,
+    pub fn_mut: TraitPath,
+    pub fn_once: TraitPath,
+    pub index: TraitPath,
+    pub index_mut: TraitPath,
+    pub mul: TraitPath,
+    pub mul_assign: TraitPath,
+    pub neg: TraitPath,
+    pub not: TraitPath,
+    pub range_bounds: TraitPath,
+    pub rem: TraitPath,
+    pub rem_assign: TraitPath,
+    pub shl: TraitPath,
+    pub shl_assign: TraitPath,
+    pub shr: TraitPath,
+    pub shr_assign: TraitPath,
+    pub sub: TraitPath,
+    pub sub_assign: TraitPath,
+
+    pub partial_eq: TraitPath,
+    pub partial_ord: TraitPath,
+}
+
+impl WellKnownTraits {
+    pub fn new() -> Self {
+        Self {
+            add: trait_("core::ops::Add"),
+            add_assign: trait_("core::ops::AddAssign"),
+            async_fn: trait_("core::ops::AsyncFn"),
+            async_fn_mut: trait_("core::ops::AsyncFnMut"),
+            async_fn_once: trait_("core::ops::AsyncFnOnce"),
+            bit_and: trait_("core::ops::BitAnd"),
+            bit_and_assign: trait_("core::ops::BitAndAssign"),
+            bit_or: trait_("core::ops::BitOr"),
+            bit_or_assign: trait_("core::ops::BitOrAssign"),
+            bit_xor: trait_("core::ops::BitXor"),
+            bit_xor_assign: trait_("core::ops::BitXorAssign"),
+            deref: trait_("core::ops::Deref"),
+            deref_mut: trait_("core::ops::DerefMut"),
+            div: trait_("core::ops::Div"),
+            div_assign: trait_("core::ops::DivAssign"),
+            drop: trait_("core::ops::Drop"),
+            fn_: trait_("core::ops::Fn"),
+            fn_mut: trait_("core::ops::FnMut"),
+            fn_once: trait_("core::ops::FnOnce"),
+            index: trait_("core::ops::Index"),
+            index_mut: trait_("core::ops::IndexMut"),
+            mul: trait_("core::ops::Mul"),
+            mul_assign: trait_("core::ops::MulAssign"),
+            neg: trait_("core::ops::Neg"),
+            not: trait_("core::ops::Not"),
+            range_bounds: trait_("core::ops::RangeBounds"),
+            rem: trait_("core::ops::Rem"),
+            rem_assign: trait_("core::ops::RemAssign"),
+            shl: trait_("core::ops::Shl"),
+            shl_assign: trait_("core::ops::ShlAssign"),
+            shr: trait_("core::ops::Shr"),
+            shr_assign: trait_("core::ops::ShrAssign"),
+            sub: trait_("core::ops::Sub"),
+            sub_assign: trait_("core::ops::SubAssign"),
+
+            partial_eq: trait_("core::cmp::PartialEq"),
+            partial_ord: trait_("core::cmp::PartialOrd"),
+        }
+    }
+}

@@ -6,6 +6,7 @@ mod error;
 mod executor;
 mod method;
 mod name_resolver;
+mod operators;
 mod package;
 mod scope;
 mod source;

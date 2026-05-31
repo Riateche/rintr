@@ -1,7 +1,16 @@
 use {
     crate::{method::Method, scope::ScopePath, type_::Type},
     std::rc::Rc,
+    syn::Ident,
 };
+
+#[derive(Debug, Clone)]
+pub struct TraitPath {
+    #[expect(dead_code)]
+    pub parent_scope_path: ScopePath,
+    #[expect(dead_code)]
+    pub ident: Ident,
+}
 
 #[derive(Debug, Clone)]
 pub struct TraitDefinition {
