@@ -1,3 +1,4 @@
+mod assert;
 mod bool;
 mod core_tests;
 mod enum_;
