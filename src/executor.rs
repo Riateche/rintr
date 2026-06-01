@@ -22,7 +22,7 @@ use {
     },
     syn::{
         BinOp, Block, Expr, ExprBinary, ExprBlock, ExprCall, ExprIf, ExprLit, ExprMatch,
-        ExprMethodCall, ExprPath, Ident, ItemFn, Macro, spanned::Spanned,
+        ExprMethodCall, ExprPath, ExprUnary, Ident, ItemFn, Macro, spanned::Spanned,
     },
     tracing::warn,
 };
@@ -292,6 +292,70 @@ fn execute_binary_expression(
         })?;
 
     let args = vec![left, right];
+    match &method.kind {
+        crate::method::MethodKind::Normal(_item_fn) => {
+            Err(unsupported(expr, "non-builtin operator").into())
+        }
+        crate::method::MethodKind::Builtin(f) => Ok(f(&args)),
+    }
+}
+
+fn execute_unary_expression(
+    context: &mut InterpreterContext,
+    scope_path: &ScopePath,
+    expr: &ExprUnary,
+) -> anyhow::Result<Box<dyn Value>> {
+    let source_expr = execute_expression(context, scope_path, &expr.expr)?;
+    let (trait_path, method_name) = match expr.op {
+        syn::UnOp::Deref(_) => return Err(unsupported(&expr.op, "deref operator").into()),
+        syn::UnOp::Not(_) => (&context.well_known_traits.not, "not"),
+        syn::UnOp::Neg(_) => (&context.well_known_traits.neg, "neg"),
+        _ => {
+            return Err(unsupported(&expr.op, "binary operation").into());
+        }
+    };
+    let trait_path = trait_path.clone();
+
+    let package = context
+        .packages
+        .get(scope_path.package_id())
+        .with_context(|| format!("unknown package {:?}", scope_path.package_id()))?;
+    let trait_impl = package
+        .trait_impls
+        .get(&source_expr.type_())
+        .into_iter()
+        .flatten()
+        .find(|impl_| {
+            impl_.trait_.parent_scope_path == trait_path.parent_scope_path
+                && impl_.trait_.syn_item.ident == trait_path.ident
+        });
+    let Some(trait_impl) = trait_impl else {
+        return Err(Error::single(
+            ErrorId::MissingOperatorTraitImplementation,
+            &expr.op,
+            format!(
+                "trait `{}` is not implemented for `{}`",
+                trait_path.ident,
+                source_expr.type_()
+            ),
+            "unsupported operator".into(),
+        )
+        .into());
+    };
+    // Missing method here is an internal error because normally we'll validate the impl
+    // before adding it to `package.trait_impls`. It's not implemented right now though.
+    let method = trait_impl
+        .methods
+        .iter()
+        .find(|m| m.name == method_name)
+        .with_context(|| {
+            format!(
+                "missing method {:?} in well known trait {:?}",
+                method_name, trait_path.ident
+            )
+        })?;
+
+    let args = vec![source_expr];
     match &method.kind {
         crate::method::MethodKind::Normal(_item_fn) => {
             Err(unsupported(expr, "non-builtin operator").into())
@@ -789,6 +853,7 @@ fn execute_expression(
         Expr::Async(expr_async) => Err(unsupported(expr_async, "async block").into()),
         Expr::Await(expr_await) => Err(unsupported(expr_await, "await expression").into()),
         Expr::Binary(expr_binary) => execute_binary_expression(context, scope_path, expr_binary),
+        Expr::Unary(expr_unary) => execute_unary_expression(context, scope_path, expr_unary),
         Expr::Block(expr_block) => execute_block_expression(context, scope_path, expr_block),
         Expr::Break(expr_break) => Err(unsupported(expr_break, "break expression").into()),
         Expr::MethodCall(expr_call) => execute_method_call(context, scope_path, expr_call),
@@ -830,7 +895,6 @@ fn execute_expression(
         Expr::Try(expr_try) => Err(unsupported(expr_try, "try `?` expression").into()),
         Expr::TryBlock(expr_try_block) => Err(unsupported(expr_try_block, "try block").into()),
         Expr::Tuple(expr_tuple) => Err(unsupported(expr_tuple, "tuple expression").into()),
-        Expr::Unary(expr_unary) => Err(unsupported(expr_unary, "unary expression").into()),
         Expr::Unsafe(expr_unsafe) => Err(unsupported(expr_unsafe, "unsafe block").into()),
         Expr::Verbatim(token_stream) => {
             Err(unsupported(token_stream, "verbatim expression").into())
