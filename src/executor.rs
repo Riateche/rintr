@@ -155,6 +155,16 @@ fn execute_macro(
             left.display(),
             right.display()
         );
+    } else if mac.path.is_ident("assert") {
+        let args = mac.parse_body_with(
+            syn::punctuated::Punctuated::<Expr, syn::Token![,]>::parse_terminated,
+        )?;
+        ensure!(args.len() == 1, "assert_eq! takes 1 argument");
+        let value = execute_expression(context, scope_path, &args[0])?;
+        let value = value
+            .downcast_ref::<bool>()
+            .context("assert expected bool")?;
+        ensure!(*value, "assertion failed");
     } else {
         let name = mac
             .path
