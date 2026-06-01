@@ -103,3 +103,17 @@ fn boolean_eq_method() -> anyhow::Result<()> {
 
     Ok(())
 }
+
+#[test]
+fn bool_negate() {
+    let output = execute(
+        r#"
+fn main() {
+    let a = false;
+    println!("{}", !a);
+}
+    "#,
+    )
+    .unwrap();
+    assert_eq!(output, "true\n");
+}
