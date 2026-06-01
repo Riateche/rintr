@@ -7,7 +7,7 @@ use {
         trait_::TraitDefinition,
         type_::Type,
     },
-    anyhow::{bail, ensure},
+    anyhow::{Context, bail, ensure},
     syn::spanned::Spanned,
 };
 
@@ -16,7 +16,8 @@ use {
 pub enum ResolvedPath {
     Scope(ScopePath),
     Type {
-        scope_path: ScopePath,
+        /// Absent if this is a built-in type.
+        scope_path: Option<ScopePath>,
         type_: Type,
     },
     Trait(TraitDefinition),
@@ -28,6 +29,13 @@ pub enum ResolvedPath {
     Function {
         definition: FunctionDefinition,
     },
+}
+
+fn primitive_type(type_: Type) -> ResolvedPath {
+    ResolvedPath::Type {
+        scope_path: None,
+        type_,
+    }
 }
 
 fn ensure_no_leading_colon(
@@ -131,7 +139,7 @@ pub fn resolve_path(
                             TypeNamespaceItem::Enum(enum_definition) => {
                                 break Some(ResolvedPath::Type {
                                     type_: Type::Enum(enum_definition.clone()),
-                                    scope_path: walker.current_path().clone(),
+                                    scope_path: Some(walker.current_path().clone()),
                                 });
                             }
                             TypeNamespaceItem::Trait(trait_declaration) => {
@@ -160,18 +168,41 @@ pub fn resolve_path(
                         break None;
                     }
                 };
-                pos.ok_or_else(|| {
-                    // TODO: pretty display
-                    Error::single(
-                        ErrorId::UnresolvedNameInPath,
-                        &first_segment.ident,
-                        format!(
-                            "cannot find `{}` in `{:?}`",
-                            first_segment.ident, from_scope_path
-                        ),
-                        "not found".into(),
-                    )
-                })?
+                if let Some(pos) = pos {
+                    pos
+                } else {
+                    // No matching item in scope. Check against prelude items:
+                    match first_segment.ident.to_string().as_str() {
+                        "bool" => primitive_type(Type::Bool),
+                        "char" => primitive_type(Type::Char),
+                        "i8" => primitive_type(Type::I8),
+                        "i16" => primitive_type(Type::I16),
+                        "i32" => primitive_type(Type::I32),
+                        "i64" => primitive_type(Type::I64),
+                        "i128" => primitive_type(Type::I128),
+                        "isize" => primitive_type(Type::ISize),
+                        "u8" => primitive_type(Type::U8),
+                        "u16" => primitive_type(Type::U16),
+                        "u32" => primitive_type(Type::U32),
+                        "u64" => primitive_type(Type::U64),
+                        "u128" => primitive_type(Type::U128),
+                        "usize" => primitive_type(Type::USize),
+                        "f32" => primitive_type(Type::F32),
+                        "f64" => primitive_type(Type::F64),
+                        _ => {
+                            return Err(Error::single(
+                                ErrorId::UnresolvedNameInPath,
+                                &first_segment.ident,
+                                format!(
+                                    "cannot find `{}` in `{:?}`",
+                                    first_segment.ident, from_scope_path
+                                ),
+                                "not found".into(),
+                            )
+                            .into());
+                        }
+                    }
+                }
             }
         }
     };
@@ -254,7 +285,7 @@ pub fn resolve_path(
                             }
                             TypeNamespaceItem::Enum(enum_definition) => {
                                 pos = ResolvedPath::Type {
-                                    scope_path: scope_path.clone(),
+                                    scope_path: Some(scope_path.clone()),
                                     type_: Type::Enum(enum_definition.clone()),
                                 };
                             }
@@ -267,7 +298,10 @@ pub fn resolve_path(
                         if let Type::Enum(enum_) = type_ {
                             if enum_.variants.contains(&segment.ident.to_string()) {
                                 pos = ResolvedPath::EnumValue {
-                                    scope_path: scope_path.clone(),
+                                    scope_path: scope_path
+                                        .as_ref()
+                                        .context("there are no enums in language prelude")?
+                                        .clone(),
                                     type_: enum_.clone(),
                                     variant: segment.ident.to_string(),
                                 };
