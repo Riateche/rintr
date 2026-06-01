@@ -120,3 +120,34 @@ fn main() {
     ───╯
     ");
 }
+
+#[test]
+fn integer_return() {
+    let output = execute(
+        r#"
+fn func() -> i32 {
+    5_i32
+}
+fn main() {
+    println!("{}", func());
+}
+    "#,
+    )
+    .unwrap();
+    assert_eq!(output, "5\n");
+}
+
+#[test]
+#[ignore]
+fn integer_return_mismatch() {
+    let error = execute_expecting_error(
+        r#"
+fn func() -> i32 {
+    5_i64
+}
+fn main() {
+    func();
+}"#,
+    );
+    assert_snapshot!(error, @"");
+}

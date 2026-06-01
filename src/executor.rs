@@ -851,27 +851,7 @@ fn syn_type_to_type(
             if let Some(qself) = &path.qself {
                 return Err(unsupported(qself, "qualified type path").into());
             }
-            let resolved_path = match resolve_path(context, scope_path, &path.path) {
-                Ok(path) => path,
-                Err(err) => {
-                    // Resolve prelude items.
-                    if path.path.leading_colon.is_none() && path.path.segments.len() == 1 {
-                        let segment = path.path.segments.first().unwrap();
-                        if segment.arguments.is_empty() {
-                            match segment.ident.to_string().as_str() {
-                                "u32" => {
-                                    return Ok(Type::U32);
-                                }
-                                "bool" => {
-                                    return Ok(Type::Bool);
-                                }
-                                _ => {}
-                            }
-                        }
-                    }
-                    return Err(err);
-                }
-            };
+            let resolved_path = resolve_path(context, scope_path, &path.path)?;
             match resolved_path {
                 ResolvedPath::Scope(scope_path) => {
                     Err(Error::single(
