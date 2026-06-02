@@ -11,7 +11,7 @@ use {
         scope::{ScopePath, ScopePathComponent, UnnamedScopeId},
         trait_::{TraitDefinition, TraitImpl},
         type_::{FnType, Type},
-        value::{EnumValue, FnValue, Value},
+        value::{EnumValue, FnValue, Value, ValueBox},
     },
     anyhow::{Context, ensure},
     std::{
@@ -32,7 +32,7 @@ pub fn execute_function(
     context: &mut InterpreterContext,
     scope_path: &ScopePath,
     function: &ItemFn,
-) -> anyhow::Result<Box<dyn Value>> {
+) -> anyhow::Result<ValueBox> {
     // TODO: add arguments to context
     let new_scope_path = context.scopes.add(
         scope_path,
@@ -49,13 +49,13 @@ pub fn execute_function(
 }
 
 fn check_return_type(
-    value: Box<dyn Value>,
+    value: ValueBox,
     expected_return_type: Option<&Type>,
     expr: &impl Spanned,
-) -> anyhow::Result<Box<dyn Value>> {
+) -> anyhow::Result<ValueBox> {
     if let Some(expected_return_type) = expected_return_type {
         let value_type = value.type_();
-        if &value_type != expected_return_type {
+        if value_type != expected_return_type {
             return Err(Error::single(
                 ErrorId::TypeMismatch,
                 expr,
@@ -80,7 +80,7 @@ fn execute_block_inner(
     scope_path: &ScopePath,
     block: &Block,
     expected_return_type: Option<&Type>,
-) -> anyhow::Result<Box<dyn Value>> {
+) -> anyhow::Result<ValueBox> {
     let items = block.stmts.iter().filter_map(|stmt| match stmt {
         syn::Stmt::Item(item) => Some(item),
         _ => None,
@@ -123,14 +123,14 @@ fn execute_block_inner(
             syn::Stmt::Item(_) => {}
         }
     }
-    check_return_type(Box::new(()), expected_return_type, block)
+    check_return_type(ValueBox::new(()), expected_return_type, block)
 }
 
 fn execute_macro(
     context: &mut InterpreterContext,
     scope_path: &ScopePath,
     mac: &Macro,
-) -> anyhow::Result<Box<dyn Value>> {
+) -> anyhow::Result<ValueBox> {
     if mac.path.is_ident("println") {
         let args = mac.parse_body_with(
             syn::punctuated::Punctuated::<Expr, syn::Token![,]>::parse_terminated,
@@ -159,7 +159,7 @@ fn execute_macro(
             );
         }
         let value = execute_expression(context, scope_path, &args[1])?;
-        let mut output = value.display();
+        let mut output = value.display()?;
         output.push('\n');
         if context.capture_stdout {
             context.stdout.extend_from_slice(output.as_bytes());
@@ -175,10 +175,10 @@ fn execute_macro(
         let left = execute_expression(context, scope_path, &args[0])?;
         let right = execute_expression(context, scope_path, &args[1])?;
         ensure!(
-            left.display() == right.display(),
+            left.display()? == right.display()?,
             "assertion failed: `(left == right)`\n  left: `{}`\n right: `{}`",
-            left.display(),
-            right.display()
+            left.display()?,
+            right.display()?,
         );
     } else if mac.path.is_ident("assert") {
         let args = mac.parse_body_with(
@@ -187,9 +187,9 @@ fn execute_macro(
         ensure!(args.len() == 1, "assert_eq! takes 1 argument");
         let value = execute_expression(context, scope_path, &args[0])?;
         let value = value
-            .downcast_ref::<bool>()
+            .with(&args[0], |v| v.downcast_ref::<bool>().copied())?
             .context("assert expected bool")?;
-        ensure!(*value, "assertion failed");
+        ensure!(value, "assertion failed");
     } else {
         let name = mac
             .path
@@ -197,14 +197,14 @@ fn execute_macro(
             .map_or_else(|| "?".to_string(), |i| i.to_string());
         return Err(unsupported(&mac.path, &format!("macro `{name}`")).into());
     }
-    Ok(Box::new(()))
+    Ok(ValueBox::new(()))
 }
 
 fn execute_match_expression(
     context: &mut InterpreterContext,
     scope_path: &ScopePath,
     expr_match: &ExprMatch,
-) -> anyhow::Result<Box<dyn Value>> {
+) -> anyhow::Result<ValueBox> {
     let value = execute_expression(context, scope_path, &expr_match.expr)?;
     for arm in &expr_match.arms {
         let matched = match &arm.pat {
@@ -222,9 +222,11 @@ fn execute_match_expression(
                         },
                     ] = pat_path.path.segments.iter().collect::<Vec<_>>().as_slice() =>
             {
-                value
-                    .downcast_ref::<EnumValue>()
-                    .is_some_and(|e| *type_name == e.type_.ident && *variant_name == e.variant)
+                value.with(&expr_match.expr, |value| {
+                    value
+                        .downcast_ref::<EnumValue>()
+                        .is_some_and(|e| *type_name == e.type_.ident && *variant_name == e.variant)
+                })?
             }
             _ => {
                 return Err(unsupported(&arm.pat, "match pattern").into());
@@ -234,14 +236,14 @@ fn execute_match_expression(
             return execute_expression(context, scope_path, &arm.body);
         }
     }
-    Ok(Box::new(()))
+    Ok(ValueBox::new(()))
 }
 
 fn execute_binary_expression(
     context: &mut InterpreterContext,
     scope_path: &ScopePath,
     expr: &ExprBinary,
-) -> anyhow::Result<Box<dyn Value>> {
+) -> anyhow::Result<ValueBox> {
     let left = execute_expression(context, scope_path, &expr.left)?;
     let right = execute_expression(context, scope_path, &expr.right)?;
     let (trait_path, method_name) = match expr.op {
@@ -286,7 +288,7 @@ fn execute_binary_expression(
         .with_context(|| format!("unknown package {:?}", scope_path.package_id()))?;
     let trait_impl = package
         .trait_impls
-        .get(&left.type_())
+        .get(left.type_())
         .into_iter()
         .flatten()
         .find(|impl_| {
@@ -297,7 +299,7 @@ fn execute_binary_expression(
                 && impl_.trait_.syn_item.ident == trait_path.ident
                 && impl_.methods.iter().any(|m| {
                     m.name == method_name
-                        && m.arguments.first().is_some_and(|arg| arg == &right.type_())
+                        && m.arguments.first().is_some_and(|arg| arg == right.type_())
                 })
         });
     let Some(trait_impl) = trait_impl else {
@@ -326,12 +328,12 @@ fn execute_binary_expression(
             )
         })?;
 
-    let args = vec![left, right];
+    let args = vec![(expr.left.span(), left), (expr.right.span(), right)];
     match &method.kind {
         crate::method::MethodKind::Normal(_item_fn) => {
             Err(unsupported(expr, "non-builtin operator").into())
         }
-        crate::method::MethodKind::Builtin(f) => Ok(f(&args)),
+        crate::method::MethodKind::Builtin(f) => f(&args),
     }
 }
 
@@ -339,7 +341,7 @@ fn execute_unary_expression(
     context: &mut InterpreterContext,
     scope_path: &ScopePath,
     expr: &ExprUnary,
-) -> anyhow::Result<Box<dyn Value>> {
+) -> anyhow::Result<ValueBox> {
     let source_expr = execute_expression(context, scope_path, &expr.expr)?;
     let (trait_path, method_name) = match expr.op {
         syn::UnOp::Deref(_) => return Err(unsupported(&expr.op, "deref operator").into()),
@@ -357,7 +359,7 @@ fn execute_unary_expression(
         .with_context(|| format!("unknown package {:?}", scope_path.package_id()))?;
     let trait_impl = package
         .trait_impls
-        .get(&source_expr.type_())
+        .get(source_expr.type_())
         .into_iter()
         .flatten()
         .find(|impl_| {
@@ -390,12 +392,12 @@ fn execute_unary_expression(
             )
         })?;
 
-    let args = vec![source_expr];
+    let args = vec![(expr.expr.span(), source_expr)];
     match &method.kind {
         crate::method::MethodKind::Normal(_item_fn) => {
             Err(unsupported(expr, "non-builtin operator").into())
         }
-        crate::method::MethodKind::Builtin(f) => Ok(f(&args)),
+        crate::method::MethodKind::Builtin(f) => f(&args),
     }
 }
 
@@ -403,7 +405,7 @@ fn execute_block(
     context: &mut InterpreterContext,
     scope_path: &ScopePath,
     block: &Block,
-) -> anyhow::Result<Box<dyn Value>> {
+) -> anyhow::Result<ValueBox> {
     let new_scope_path = context.scopes.add_if_needed(
         scope_path,
         ScopePathComponent::Block(UnnamedScopeId::from_spanned(block)),
@@ -422,7 +424,7 @@ fn execute_block_expression(
     context: &mut InterpreterContext,
     scope_path: &ScopePath,
     expr_block: &ExprBlock,
-) -> anyhow::Result<Box<dyn Value>> {
+) -> anyhow::Result<ValueBox> {
     if let Some(label) = &expr_block.label {
         return Err(unsupported(&label, "labeled blocks").into());
     }
@@ -435,11 +437,11 @@ fn execute_block_expression(
 fn find_matching_method(
     context: &mut InterpreterContext,
     scope_path: &ScopePath,
-    receiver: &dyn Value,
+    receiver_type: Type,
     method_name: &Ident,
     mut diagnostics_methods: Option<&mut Vec<(Method, String)>>,
 ) -> anyhow::Result<Option<Method>> {
-    let key = (receiver.type_(), method_name.to_string());
+    let key = (receiver_type.clone(), method_name.to_string());
     // TODO: select package that own the receiver type instead.
     let package = context
         .packages
@@ -460,7 +462,7 @@ fn find_matching_method(
     }
 
     // TODO: check trait impls in all packages (or in packages that own all traits that are currently in scope).
-    if let Some(trait_impls) = package.trait_impls.get(&receiver.type_()) {
+    if let Some(trait_impls) = package.trait_impls.get(&receiver_type) {
         for trait_impl in trait_impls {
             // TODO: check that trait impl bounds are satisfied and trait is in scope.
             for method in &trait_impl.methods {
@@ -487,17 +489,22 @@ fn execute_method_call(
     context: &mut InterpreterContext,
     scope_path: &ScopePath,
     expr_call: &ExprMethodCall,
-) -> anyhow::Result<Box<dyn Value>> {
+) -> anyhow::Result<ValueBox> {
     let receiver = execute_expression(context, scope_path, &expr_call.receiver)?;
 
-    let Some(method) =
-        find_matching_method(context, scope_path, &*receiver, &expr_call.method, None)?
+    let Some(method) = find_matching_method(
+        context,
+        scope_path,
+        receiver.type_().clone(),
+        &expr_call.method,
+        None,
+    )?
     else {
         let mut diagnostics_methods = Vec::new();
         let second_output = find_matching_method(
             context,
             scope_path,
-            &*receiver,
+            receiver.type_().clone(),
             &expr_call.method,
             Some(&mut diagnostics_methods),
         )?;
@@ -534,23 +541,23 @@ fn execute_method_call(
         )
         .into());
     }
-    let mut args = vec![receiver];
-    for (provided_arg, expected_arg) in expr_call.args.iter().zip(&method.arguments) {
+    let mut args = vec![(expr_call.receiver.span(), receiver)];
+    for (provided_arg, expected_arg_type) in expr_call.args.iter().zip(&method.arguments) {
         let value = execute_expression(context, scope_path, provided_arg)?;
-        if &value.type_() != expected_arg {
+        if value.type_() != expected_arg_type {
             return Err(Error::single(
                 ErrorId::TypeMismatch,
                 provided_arg,
                 format!(
                     "type mismatch: expected {}, provided {}",
-                    expected_arg,
+                    expected_arg_type,
                     value.type_()
                 ),
                 "type mismatch".into(),
             )
             .into());
         }
-        args.push(value);
+        args.push((provided_arg.span(), value));
     }
     match method.kind {
         MethodKind::Normal(item_fn) => {
@@ -564,7 +571,7 @@ fn execute_method_call(
                 .binding_frames
                 .push_frame(BindingFrameKind::Function, new_scope_path.clone());
 
-            bindings.add_binding(Binding::new(self_ident, args.remove(0)));
+            bindings.add_binding(Binding::new(self_ident, args.remove(0).1));
             for (fn_arg, value) in item_fn
                 .sig
                 .inputs
@@ -575,7 +582,7 @@ fn execute_method_call(
                 if let syn::FnArg::Typed(pt) = fn_arg
                     && let syn::Pat::Ident(pi) = &*pt.pat
                 {
-                    bindings.add_binding(Binding::new(pi.ident.clone(), value));
+                    bindings.add_binding(Binding::new(pi.ident.clone(), value.1));
                 } else {
                     return Err(unsupported(fn_arg, "argument pattern type").into());
                 }
@@ -591,7 +598,7 @@ fn execute_method_call(
             context.binding_frames.pop_frame()?;
             result
         }
-        MethodKind::Builtin(f) => Ok(f(&args)),
+        MethodKind::Builtin(f) => f(&args),
     }
 }
 
@@ -599,17 +606,19 @@ fn execute_function_call(
     context: &mut InterpreterContext,
     scope_path: &ScopePath,
     expr_call: &ExprCall,
-) -> anyhow::Result<Box<dyn Value>> {
+) -> anyhow::Result<ValueBox> {
     let value = execute_expression(context, scope_path, &expr_call.func)?;
-    let function = value.downcast_ref::<FnValue>().ok_or_else(|| {
-        Error::single(
-            ErrorId::ExpectedFunction,
-            &expr_call.func,
-            format!("expected function, found {}", value.type_()),
-            "not a function".into(),
-        )
-    })?;
-    let definition = &function.0;
+    let definition = value.with(&expr_call.func, |value| {
+        let function = value.downcast_ref::<FnValue>().ok_or_else(|| {
+            Error::single(
+                ErrorId::ExpectedFunction,
+                &expr_call.func,
+                format!("expected function, found {}", value.type_()),
+                "not a function".into(),
+            )
+        })?;
+        anyhow::Ok(function.0.clone())
+    })??;
 
     // Check the number of arguments.
     if expr_call.args.len() != definition.fn_type.arguments().len() {
@@ -630,7 +639,7 @@ fn execute_function_call(
     let mut arguments = Vec::with_capacity(expr_call.args.len());
     for (provided_arg, expected_arg) in expr_call.args.iter().zip(definition.fn_type.arguments()) {
         let value = execute_expression(context, scope_path, provided_arg)?;
-        if &value.type_() != expected_arg {
+        if value.type_() != expected_arg {
             return Err(Error::single(
                 ErrorId::TypeMismatch,
                 provided_arg,
@@ -685,7 +694,7 @@ fn execute_function_call(
     result
 }
 
-fn handle_int_literal<T>(lit_int: &syn::LitInt) -> anyhow::Result<Box<dyn Value>>
+fn handle_int_literal<T>(lit_int: &syn::LitInt) -> anyhow::Result<ValueBox>
 where
     T: FromStr + Value + Display + Clone + 'static,
     <T as FromStr>::Err: Display,
@@ -698,10 +707,10 @@ where
             "parse error".into(),
         )
     })?;
-    Ok(Box::new(v))
+    Ok(ValueBox::new(v))
 }
 
-fn handle_float_literal<T>(lit_float: &syn::LitFloat) -> anyhow::Result<Box<dyn Value>>
+fn handle_float_literal<T>(lit_float: &syn::LitFloat) -> anyhow::Result<ValueBox>
 where
     T: FromStr + Value + Display + Clone + 'static,
     <T as FromStr>::Err: Display,
@@ -714,10 +723,10 @@ where
             "parse error".into(),
         )
     })?;
-    Ok(Box::new(v))
+    Ok(ValueBox::new(v))
 }
 
-fn handle_literal_expression(expr: &ExprLit) -> anyhow::Result<Box<dyn Value>> {
+fn handle_literal_expression(expr: &ExprLit) -> anyhow::Result<ValueBox> {
     match &expr.lit {
         syn::Lit::Str(lit_str) => Err(unsupported(lit_str, "string literal").into()),
         syn::Lit::ByteStr(lit_byte_str) => {
@@ -725,7 +734,7 @@ fn handle_literal_expression(expr: &ExprLit) -> anyhow::Result<Box<dyn Value>> {
         }
         syn::Lit::CStr(lit_cstr) => Err(unsupported(lit_cstr, "C string literal").into()),
         syn::Lit::Byte(lit_byte) => Err(unsupported(lit_byte, "byte literal").into()),
-        syn::Lit::Char(lit_char) => Ok(Box::new(lit_char.value())),
+        syn::Lit::Char(lit_char) => Ok(ValueBox::new(lit_char.value())),
         syn::Lit::Int(lit_int) => match lit_int.suffix() {
             "i8" => handle_int_literal::<i8>(lit_int),
             "i16" => handle_int_literal::<i16>(lit_int),
@@ -746,7 +755,7 @@ fn handle_literal_expression(expr: &ExprLit) -> anyhow::Result<Box<dyn Value>> {
             "f64" => handle_float_literal::<f64>(lit_float),
             unknown => Err(unsupported(lit_float, &format!("literal suffix `{unknown}`")).into()),
         },
-        syn::Lit::Bool(lit_bool) => Ok(Box::new(lit_bool.value)),
+        syn::Lit::Bool(lit_bool) => Ok(ValueBox::new(lit_bool.value)),
         syn::Lit::Verbatim(literal) => Err(unsupported(literal, "verbatim literal").into()),
         other => Err(unsupported(other, "literal kind").into()),
     }
@@ -756,9 +765,11 @@ fn execute_if_expression(
     context: &mut InterpreterContext,
     scope_path: &ScopePath,
     expr_if: &ExprIf,
-) -> anyhow::Result<Box<dyn Value>> {
+) -> anyhow::Result<ValueBox> {
     let condition = execute_expression(context, scope_path, &expr_if.cond)?;
-    let Some(condition_value) = condition.downcast_ref::<bool>() else {
+    let Some(condition_value) =
+        condition.with(&expr_if.cond, |value| value.downcast_ref::<bool>().copied())?
+    else {
         return Err(Error::single(
             ErrorId::TypeMismatch,
             &expr_if.cond,
@@ -771,9 +782,9 @@ fn execute_if_expression(
         )
         .into());
     };
-    let value = if *condition_value {
+    let value = if condition_value {
         let then_value = execute_block(context, scope_path, &expr_if.then_branch)?;
-        if expr_if.else_branch.is_none() && then_value.type_() != Type::Unit {
+        if expr_if.else_branch.is_none() && then_value.type_() != &Type::Unit {
             return Err(Error::single(
                 ErrorId::TypeMismatch,
                 &expr_if.then_branch,
@@ -802,7 +813,7 @@ fn execute_if_expression(
             }
         }
     } else {
-        Box::new(())
+        ValueBox::new(())
     };
     Ok(value)
 }
@@ -811,7 +822,7 @@ fn execute_path_expression(
     context: &mut InterpreterContext,
     scope_path: &ScopePath,
     expr_path: &ExprPath,
-) -> anyhow::Result<Box<dyn Value>> {
+) -> anyhow::Result<ValueBox> {
     if expr_path.qself.is_some() {
         return Err(unsupported(expr_path, "qualified paths").into());
     }
@@ -839,7 +850,8 @@ fn execute_path_expression(
             }
         };
         if let Some(binding) = binding {
-            return Ok(binding.value().clone_box());
+            // TODO: handle place expressions and move semantics
+            return Ok(binding.value().with(expr_path, |value| value.clone_box())?);
         }
     }
 
@@ -879,11 +891,11 @@ fn execute_path_expression(
             scope_path: _,
             type_,
             variant,
-        } => Ok(Box::new(EnumValue {
+        } => Ok(ValueBox::new(EnumValue {
             type_: type_.clone(),
             variant: variant.clone(),
         })),
-        ResolvedPath::Function { definition } => Ok(Box::new(FnValue(definition))),
+        ResolvedPath::Function { definition } => Ok(ValueBox::new(FnValue(definition))),
     }
 }
 
@@ -891,7 +903,7 @@ fn execute_expression(
     context: &mut InterpreterContext,
     scope_path: &ScopePath,
     expr: &Expr,
-) -> anyhow::Result<Box<dyn Value>> {
+) -> anyhow::Result<ValueBox> {
     match expr {
         Expr::Array(expr_array) => Err(unsupported(expr_array, "array expression").into()),
         Expr::Assign(expr_assign) => Err(unsupported(expr_assign, "assignment").into()),

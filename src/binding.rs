@@ -1,5 +1,5 @@
 use {
-    crate::{scope::ScopePath, value::Value},
+    crate::{scope::ScopePath, value::ValueBox},
     anyhow::Context as _,
     syn::Ident,
 };
@@ -7,12 +7,12 @@ use {
 #[derive(Debug)]
 pub struct Binding {
     ident: Ident,
-    value: Box<dyn Value>,
+    value: ValueBox,
     // TODO: track initialized-ness
 }
 
 impl Binding {
-    pub fn new(ident: Ident, value: Box<dyn Value>) -> Self {
+    pub fn new(ident: Ident, value: ValueBox) -> Self {
         Self { ident, value }
     }
 
@@ -20,12 +20,12 @@ impl Binding {
         &self.ident
     }
 
-    pub fn value(&self) -> &dyn Value {
-        &*self.value
+    pub fn value(&self) -> &ValueBox {
+        &self.value
     }
 
     #[expect(dead_code, reason = "unimplemented")]
-    pub fn set_value(&mut self, value: Box<dyn Value>) {
+    pub fn set_value(&mut self, value: ValueBox) {
         self.value = value;
     }
 }

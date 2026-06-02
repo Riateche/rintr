@@ -1,14 +1,17 @@
 use {
     crate::{
         definitions::{EnumDefinition, FunctionDefinition},
+        error::{Error, ErrorId},
         type_::Type,
     },
-    std::{any::Any, fmt::Debug},
+    parking_lot::{RwLock, RwLockReadGuard, RwLockWriteGuard},
+    std::{any::Any, fmt::Debug, sync::Arc},
+    syn::spanned::Spanned,
 };
 
 pub trait Value: Any + Debug {
     fn type_(&self) -> Type;
-    fn clone_box(&self) -> Box<dyn Value>;
+    fn clone_box(&self) -> ValueBox;
     // TODO: replace with proper Display dispatch.
     fn display(&self) -> String;
 }
@@ -37,8 +40,8 @@ impl Value for () {
         Type::Unit
     }
 
-    fn clone_box(&self) -> Box<dyn Value> {
-        Box::new(())
+    fn clone_box(&self) -> ValueBox {
+        ValueBox::new(())
     }
 
     fn display(&self) -> String {
@@ -105,8 +108,8 @@ macro_rules! impl_primitive_value {
                 Self::RINTR_TYPE
             }
 
-            fn clone_box(&self) -> Box<dyn Value> {
-                Box::new(self.clone())
+            fn clone_box(&self) -> ValueBox {
+                ValueBox::new(self.clone())
             }
 
             fn display(&self) -> String {
@@ -144,8 +147,8 @@ impl Value for EnumValue {
         Type::Enum(self.type_.clone())
     }
 
-    fn clone_box(&self) -> Box<dyn Value> {
-        Box::new(self.clone())
+    fn clone_box(&self) -> ValueBox {
+        ValueBox::new(self.clone())
     }
 
     fn display(&self) -> String {
@@ -161,11 +164,89 @@ impl Value for FnValue {
         Type::Fn(Box::new(self.0.fn_type.clone()))
     }
 
-    fn clone_box(&self) -> Box<dyn Value> {
-        Box::new(self.clone())
+    fn clone_box(&self) -> ValueBox {
+        ValueBox::new(self.clone())
     }
 
     fn display(&self) -> String {
         self.0.ident().to_string()
+    }
+}
+
+#[derive(Debug)]
+pub struct ValueBox {
+    type_: Type,
+    value: Arc<RwLock<dyn Value>>,
+}
+
+#[derive(Debug, thiserror::Error)]
+#[error("cannot borrow value as immutable because it is also borrowed as mutable")]
+pub struct BorrowError;
+
+impl BorrowError {
+    pub fn with_span(self, span: &impl Spanned) -> Error {
+        Error::single(
+            ErrorId::BorrowFailed,
+            span,
+            "cannot borrow value as immutable because it is also borrowed as mutable".into(),
+            "second borrow occurs here".into(),
+        )
+    }
+}
+
+#[derive(Debug, thiserror::Error)]
+#[error("cannot borrow value as mutable more than once at a time")]
+#[expect(dead_code)]
+pub struct BorrowMutError;
+
+impl ValueBox {
+    pub fn new<T: Value>(value: T) -> Self {
+        Self {
+            type_: value.type_(),
+            value: Arc::new(RwLock::new(value)),
+        }
+    }
+
+    pub fn type_(&self) -> &Type {
+        &self.type_
+    }
+
+    pub fn display(&self) -> Result<String, BorrowError> {
+        let value = self.value.try_read_recursive().ok_or(BorrowError)?;
+        Ok(value.display())
+    }
+
+    pub fn borrow(&self) -> Result<RwLockReadGuard<'_, dyn Value>, BorrowError> {
+        self.value.try_read_recursive().ok_or(BorrowError)
+    }
+
+    #[expect(dead_code)]
+    pub fn borrow_mut(&self) -> Result<RwLockWriteGuard<'_, dyn Value>, BorrowError> {
+        self.value.try_write().ok_or(BorrowError)
+    }
+
+    pub fn with<R>(
+        &self,
+        span: &impl Spanned,
+        f: impl FnOnce(&dyn Value) -> R,
+    ) -> Result<R, Error> {
+        let value = self
+            .value
+            .try_read_recursive()
+            .ok_or_else(|| BorrowError.with_span(span))?;
+        Ok(f(&*value))
+    }
+
+    #[expect(dead_code)]
+    pub fn with_mut<R>(
+        &self,
+        span: &impl Spanned,
+        f: impl FnOnce(&mut dyn Value) -> R,
+    ) -> Result<R, Error> {
+        let mut value = self
+            .value
+            .try_write()
+            .ok_or_else(|| BorrowError.with_span(span))?;
+        Ok(f(&mut *value))
     }
 }
