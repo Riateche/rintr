@@ -4,7 +4,7 @@ use {
         scope::ScopePath,
         trait_::{TraitDefinition, TraitImpl},
         type_::Type,
-        value::{TypeToConstRintrType, Value},
+        value::{TypeToConstRintrType, Value, ValueBox},
     },
     proc_macro2::Span,
     std::rc::Rc,
@@ -26,8 +26,11 @@ where
         return_type: Out::RINTR_TYPE,
         kind: Builtin(Rc::new(move |args| {
             assert_eq!(args.len(), 1);
-            let a = args[0].downcast_ref::<T>().expect("value type mismatch");
-            Box::new(f(a))
+            let (span, arg) = &args[0];
+            Ok(arg.with(span, |arg| {
+                let arg = arg.downcast_ref::<T>().expect("value type mismatch");
+                ValueBox::new(f(arg))
+            })?)
         })),
     }
 }
@@ -48,9 +51,13 @@ where
         return_type: Out::RINTR_TYPE,
         kind: Builtin(Rc::new(move |args| {
             assert_eq!(args.len(), 2);
-            let a = args[0].downcast_ref::<T1>().expect("value type mismatch");
-            let b = args[1].downcast_ref::<T2>().expect("value type mismatch");
-            Box::new(f(a, b))
+            let (span1, arg1) = &args[0];
+            let (span2, arg2) = &args[1];
+            let arg1 = arg1.borrow().map_err(|err| err.with_span(span1))?;
+            let arg1 = arg1.downcast_ref::<T1>().expect("value type mismatch");
+            let arg2 = arg2.borrow().map_err(|err| err.with_span(span2))?;
+            let arg2 = arg2.downcast_ref::<T2>().expect("value type mismatch");
+            Ok(ValueBox::new(f(arg1, arg2)))
         })),
     }
 }

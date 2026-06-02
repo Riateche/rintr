@@ -1,5 +1,6 @@
 use {
-    crate::{trait_::TraitDefinition, type_::Type, value::Value},
+    crate::{trait_::TraitDefinition, type_::Type, value::ValueBox},
+    proc_macro2::Span,
     std::rc::Rc,
     syn::Ident,
 };
@@ -22,7 +23,7 @@ pub struct Method {
     pub kind: MethodKind,
 }
 
-type BuiltinFn = Rc<dyn Fn(&[Box<dyn Value>]) -> Box<dyn Value>>;
+type BuiltinFn = Rc<dyn Fn(&[(Span, ValueBox)]) -> anyhow::Result<ValueBox>>;
 
 #[derive(Clone)]
 pub enum MethodKind {
