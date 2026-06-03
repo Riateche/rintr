@@ -6,6 +6,7 @@ mod expressions;
 mod functions;
 mod integers;
 mod plus;
+mod references;
 mod runner;
 mod scopes;
 mod tests;

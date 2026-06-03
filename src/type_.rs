@@ -24,6 +24,8 @@ pub enum Type {
     Unit,
     Enum(EnumDefinition),
     Fn(Box<FnType>),
+    Ref { target: Box<Type> },
+    RefMut { target: Box<Type> },
 }
 
 impl fmt::Display for Type {
@@ -48,6 +50,8 @@ impl fmt::Display for Type {
             Type::USize => write!(f, "usize"),
             Type::F32 => write!(f, "f32"),
             Type::F64 => write!(f, "f64"),
+            Type::Ref { target } => write!(f, "&{target}"),
+            Type::RefMut { target } => write!(f, "&mut {target}"),
         }
     }
 }
