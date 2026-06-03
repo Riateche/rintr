@@ -4,14 +4,16 @@ use {
         error::{Error, ErrorId},
         type_::Type,
     },
-    parking_lot::{RwLock, RwLockReadGuard, RwLockWriteGuard},
+    parking_lot::{
+        ArcRwLockReadGuard, ArcRwLockWriteGuard, RawRwLock, RwLock, RwLockReadGuard,
+        RwLockWriteGuard,
+    },
     std::{any::Any, fmt::Debug, sync::Arc},
     syn::spanned::Spanned,
 };
 
 pub trait Value: Any + Debug {
     fn type_(&self) -> Type;
-    fn clone_box(&self) -> ValueBox;
     // TODO: replace with proper Display dispatch.
     fn display(&self) -> String;
 }
@@ -38,10 +40,6 @@ pub(crate) trait TypeToConstRintrType {
 impl Value for () {
     fn type_(&self) -> Type {
         Type::Unit
-    }
-
-    fn clone_box(&self) -> ValueBox {
-        ValueBox::new(())
     }
 
     fn display(&self) -> String {
@@ -108,10 +106,6 @@ macro_rules! impl_primitive_value {
                 Self::RINTR_TYPE
             }
 
-            fn clone_box(&self) -> ValueBox {
-                ValueBox::new(self.clone())
-            }
-
             fn display(&self) -> String {
                 self.to_string()
             }
@@ -147,10 +141,6 @@ impl Value for EnumValue {
         Type::Enum(self.type_.clone())
     }
 
-    fn clone_box(&self) -> ValueBox {
-        ValueBox::new(self.clone())
-    }
-
     fn display(&self) -> String {
         self.variant.clone()
     }
@@ -162,10 +152,6 @@ pub struct FnValue(pub FunctionDefinition);
 impl Value for FnValue {
     fn type_(&self) -> Type {
         Type::Fn(Box::new(self.0.fn_type.clone()))
-    }
-
-    fn clone_box(&self) -> ValueBox {
-        ValueBox::new(self.clone())
     }
 
     fn display(&self) -> String {
@@ -211,6 +197,14 @@ impl ValueBox {
         &self.type_
     }
 
+    // It could be `impl Clone for ValueBox`, but let's keep a distinct name for clarity.
+    pub fn clone_handle(&self) -> ValueBox {
+        Self {
+            type_: self.type_.clone(),
+            value: Arc::clone(&self.value),
+        }
+    }
+
     pub fn display(&self) -> Result<String, BorrowError> {
         let value = self.value.try_read_recursive().ok_or(BorrowError)?;
         Ok(value.display())
@@ -248,5 +242,85 @@ impl ValueBox {
             .try_write()
             .ok_or_else(|| BorrowError.with_span(span))?;
         Ok(f(&mut *value))
+    }
+}
+
+#[derive(Debug)]
+pub struct Ref {
+    target: ArcRwLockReadGuard<RawRwLock, dyn Value>,
+}
+
+impl Ref {
+    pub fn new(span: &impl Spanned, target: &ValueBox) -> Result<Self, Error> {
+        let target = target
+            .value
+            .try_read_recursive_arc()
+            .ok_or_else(|| BorrowError.with_span(span))?;
+        Ok(Ref { target })
+    }
+
+    #[expect(dead_code)]
+    pub fn target(&self) -> &dyn Value {
+        &*self.target
+    }
+
+    pub fn deref_(&self) -> ValueBox {
+        let rwlock = ArcRwLockReadGuard::rwlock(&self.target);
+        ValueBox {
+            type_: self.target.type_(),
+            value: Arc::clone(rwlock),
+        }
+    }
+}
+
+impl Value for Ref {
+    fn type_(&self) -> Type {
+        Type::Ref {
+            target: Box::new(self.target.type_()),
+        }
+    }
+
+    fn display(&self) -> String {
+        self.target.display()
+    }
+}
+
+#[derive(Debug)]
+pub struct RefMut {
+    target: ArcRwLockWriteGuard<RawRwLock, dyn Value>,
+}
+
+impl RefMut {
+    pub fn new(span: &impl Spanned, target: &ValueBox) -> Result<Self, Error> {
+        let target = target
+            .value
+            .try_write_arc()
+            .ok_or_else(|| BorrowError.with_span(span))?;
+        Ok(RefMut { target })
+    }
+
+    #[expect(dead_code)]
+    pub fn target(&self) -> &dyn Value {
+        &*self.target
+    }
+
+    pub fn deref_(&self) -> ValueBox {
+        let rwlock = ArcRwLockWriteGuard::rwlock(&self.target);
+        ValueBox {
+            type_: self.target.type_(),
+            value: Arc::clone(rwlock),
+        }
+    }
+}
+
+impl Value for RefMut {
+    fn type_(&self) -> Type {
+        Type::RefMut {
+            target: Box::new(self.target.type_()),
+        }
+    }
+
+    fn display(&self) -> String {
+        self.target.display()
     }
 }
