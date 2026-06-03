@@ -1,4 +1,5 @@
 mod assert;
+mod assignments;
 mod bool;
 mod core_tests;
 mod enum_;

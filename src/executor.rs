@@ -11,7 +11,7 @@ use {
         scope::{ScopePath, ScopePathComponent, UnnamedScopeId},
         trait_::{TraitDefinition, TraitImpl},
         type_::{FnType, Type},
-        value::{EnumValue, FnValue, Ref, RefMut, Value, ValueBox},
+        value::{DeferredDeref, EnumValue, FnValue, Ref, RefMut, Value, ValueBox},
     },
     anyhow::{Context, ensure},
     std::{
@@ -21,8 +21,9 @@ use {
         str::FromStr,
     },
     syn::{
-        BinOp, Block, Expr, ExprBinary, ExprBlock, ExprCall, ExprIf, ExprLit, ExprMatch,
-        ExprMethodCall, ExprPath, ExprReference, ExprUnary, Ident, ItemFn, Macro, spanned::Spanned,
+        BinOp, Block, Expr, ExprAssign, ExprBinary, ExprBlock, ExprCall, ExprIf, ExprLit,
+        ExprMatch, ExprMethodCall, ExprPath, ExprReference, ExprUnary, Ident, ItemFn, Macro,
+        spanned::Spanned,
     },
     tracing::warn,
 };
@@ -344,16 +345,7 @@ fn execute_unary_expression(
 ) -> anyhow::Result<ValueBox> {
     let source_expr = execute_expression(context, scope_path, &expr.expr)?;
     if matches!(expr.op, syn::UnOp::Deref(_)) {
-        let lock = source_expr
-            .borrow()
-            .map_err(|err| err.with_span(&expr.expr))?;
-        if let Some(ref_) = lock.downcast_ref::<Ref>() {
-            return Ok(ref_.deref_());
-        } else if let Some(ref_) = lock.downcast_ref::<RefMut>() {
-            return Ok(ref_.deref_());
-        } else {
-            return Err(unsupported(&expr.op, "deref operator for non-reference type").into());
-        }
+        return Ok(ValueBox::new(DeferredDeref::new(source_expr)));
     }
 
     let (trait_path, method_name) = match expr.op {
@@ -925,6 +917,27 @@ fn execute_reference_expression(
     }
 }
 
+fn execute_assign_expression(
+    context: &mut InterpreterContext,
+    scope_path: &ScopePath,
+    expr: &ExprAssign,
+) -> anyhow::Result<ValueBox> {
+    // Right side is evaluated before left side.
+    let right = execute_expression(context, scope_path, &expr.right)?.into_inner(&expr.right)?;
+    let left = execute_expression(context, scope_path, &expr.left)?;
+    let mut left_lock = left.borrow_mut().map_err(|err| err.with_span(&expr.left))?;
+    if let Some(deferred) = left_lock.downcast_mut::<DeferredDeref>() {
+        deferred.with_deref_mut(&expr.left, true, |left| {
+            *left = right;
+        })?;
+    } else {
+        // TODO: validate place expression.
+        *left_lock = right;
+    }
+
+    Ok(ValueBox::new(()))
+}
+
 fn execute_expression(
     context: &mut InterpreterContext,
     scope_path: &ScopePath,
@@ -932,7 +945,7 @@ fn execute_expression(
 ) -> anyhow::Result<ValueBox> {
     match expr {
         Expr::Array(expr_array) => Err(unsupported(expr_array, "array expression").into()),
-        Expr::Assign(expr_assign) => Err(unsupported(expr_assign, "assignment").into()),
+        Expr::Assign(expr_assign) => execute_assign_expression(context, scope_path, expr_assign),
         Expr::Async(expr_async) => Err(unsupported(expr_async, "async block").into()),
         Expr::Await(expr_await) => Err(unsupported(expr_await, "await expression").into()),
         Expr::Binary(expr_binary) => execute_binary_expression(context, scope_path, expr_binary),

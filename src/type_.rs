@@ -26,6 +26,7 @@ pub enum Type {
     Fn(Box<FnType>),
     Ref { target: Box<Type> },
     RefMut { target: Box<Type> },
+    DeferredDeref { target: Box<Type> },
 }
 
 impl fmt::Display for Type {
@@ -52,6 +53,8 @@ impl fmt::Display for Type {
             Type::F64 => write!(f, "f64"),
             Type::Ref { target } => write!(f, "&{target}"),
             Type::RefMut { target } => write!(f, "&mut {target}"),
+            // TODO: calculate actual type after dereferencing instead
+            Type::DeferredDeref { target } => write!(f, "*{target}"),
         }
     }
 }
