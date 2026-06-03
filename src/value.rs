@@ -1,7 +1,7 @@
 use {
     crate::{
         definitions::{EnumDefinition, FunctionDefinition},
-        error::{Error, ErrorId},
+        error::{Error, ErrorId, unsupported},
         type_::Type,
     },
     parking_lot::{
@@ -14,16 +14,20 @@ use {
 
 pub trait Value: Any + Debug {
     fn type_(&self) -> Type;
+
     // TODO: replace with proper Display dispatch.
     fn display(&self) -> String;
 }
 
 impl dyn Value {
+    pub fn is<T: Value>(&self) -> bool {
+        (self as &dyn Any).is::<T>()
+    }
+
     pub fn downcast_ref<T: Value>(&self) -> Option<&T> {
         (self as &dyn Any).downcast_ref::<T>()
     }
 
-    #[expect(dead_code)]
     pub fn downcast_mut<T: Value>(&mut self) -> Option<&mut T> {
         (self as &mut dyn Any).downcast_mut::<T>()
     }
@@ -159,10 +163,22 @@ impl Value for FnValue {
     }
 }
 
-#[derive(Debug)]
 pub struct ValueBox {
     type_: Type,
-    value: Arc<RwLock<dyn Value>>,
+    value: Arc<RwLock<Box<dyn Value>>>,
+}
+
+impl Debug for ValueBox {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        if let Some(guard) = self.value.try_read_recursive() {
+            f.debug_tuple("ValueBox").field(&*guard).finish()
+        } else {
+            f.debug_struct("ValueBox")
+                .field("type", &self.type_)
+                .field("value", &"<locked>")
+                .finish()
+        }
+    }
 }
 
 #[derive(Debug, thiserror::Error)]
@@ -186,10 +202,14 @@ impl BorrowError {
 pub struct BorrowMutError;
 
 impl ValueBox {
+    #[expect(
+        clippy::arc_with_non_send_sync,
+        reason = "we need arc for owned guards"
+    )]
     pub fn new<T: Value>(value: T) -> Self {
         Self {
             type_: value.type_(),
-            value: Arc::new(RwLock::new(value)),
+            value: Arc::new(RwLock::new(Box::new(value))),
         }
     }
 
@@ -205,17 +225,28 @@ impl ValueBox {
         }
     }
 
+    pub fn into_inner(self, span: &impl Spanned) -> Result<Box<dyn Value>, Error> {
+        let rwlock = Arc::into_inner(self.value).ok_or_else(|| {
+            Error::single(
+                ErrorId::MoveFailed,
+                span,
+                "cannot move out the value because it is borrowed".into(),
+                "move occurs here".into(),
+            )
+        })?;
+        Ok(rwlock.into_inner())
+    }
+
     pub fn display(&self) -> Result<String, BorrowError> {
         let value = self.value.try_read_recursive().ok_or(BorrowError)?;
         Ok(value.display())
     }
 
-    pub fn borrow(&self) -> Result<RwLockReadGuard<'_, dyn Value>, BorrowError> {
+    pub fn borrow(&self) -> Result<RwLockReadGuard<'_, Box<dyn Value>>, BorrowError> {
         self.value.try_read_recursive().ok_or(BorrowError)
     }
 
-    #[expect(dead_code)]
-    pub fn borrow_mut(&self) -> Result<RwLockWriteGuard<'_, dyn Value>, BorrowError> {
+    pub fn borrow_mut(&self) -> Result<RwLockWriteGuard<'_, Box<dyn Value>>, BorrowError> {
         self.value.try_write().ok_or(BorrowError)
     }
 
@@ -228,7 +259,7 @@ impl ValueBox {
             .value
             .try_read_recursive()
             .ok_or_else(|| BorrowError.with_span(span))?;
-        Ok(f(&*value))
+        Ok(f(&**value))
     }
 
     #[expect(dead_code)]
@@ -241,13 +272,13 @@ impl ValueBox {
             .value
             .try_write()
             .ok_or_else(|| BorrowError.with_span(span))?;
-        Ok(f(&mut *value))
+        Ok(f(&mut **value))
     }
 }
 
 #[derive(Debug)]
 pub struct Ref {
-    target: ArcRwLockReadGuard<RawRwLock, dyn Value>,
+    target: ArcRwLockReadGuard<RawRwLock, Box<dyn Value>>,
 }
 
 impl Ref {
@@ -261,15 +292,7 @@ impl Ref {
 
     #[expect(dead_code)]
     pub fn target(&self) -> &dyn Value {
-        &*self.target
-    }
-
-    pub fn deref_(&self) -> ValueBox {
-        let rwlock = ArcRwLockReadGuard::rwlock(&self.target);
-        ValueBox {
-            type_: self.target.type_(),
-            value: Arc::clone(rwlock),
-        }
+        &**self.target
     }
 }
 
@@ -287,7 +310,7 @@ impl Value for Ref {
 
 #[derive(Debug)]
 pub struct RefMut {
-    target: ArcRwLockWriteGuard<RawRwLock, dyn Value>,
+    target: ArcRwLockWriteGuard<RawRwLock, Box<dyn Value>>,
 }
 
 impl RefMut {
@@ -301,15 +324,11 @@ impl RefMut {
 
     #[expect(dead_code)]
     pub fn target(&self) -> &dyn Value {
-        &*self.target
+        &**self.target
     }
 
-    pub fn deref_(&self) -> ValueBox {
-        let rwlock = ArcRwLockWriteGuard::rwlock(&self.target);
-        ValueBox {
-            type_: self.target.type_(),
-            value: Arc::clone(rwlock),
-        }
+    pub fn target_mut(&mut self) -> &mut Box<dyn Value> {
+        &mut self.target
     }
 }
 
@@ -322,5 +341,72 @@ impl Value for RefMut {
 
     fn display(&self) -> String {
         self.target.display()
+    }
+}
+
+#[derive(Debug)]
+pub struct DeferredDeref {
+    source: ValueBox,
+}
+
+impl DeferredDeref {
+    pub fn new(source: ValueBox) -> Self {
+        Self { source }
+    }
+
+    pub fn with_deref_mut<R>(
+        &mut self,
+        span: &impl Spanned,
+        for_assign: bool,
+        f: impl FnOnce(&mut Box<dyn Value>) -> R,
+    ) -> anyhow::Result<R> {
+        let mut source_lock = self
+            .source
+            .borrow_mut()
+            .map_err(|err| err.with_span(span))?;
+        if let Some(ref_) = source_lock.downcast_mut::<RefMut>() {
+            Ok(f(ref_.target_mut()))
+        } else if let Some(deferred) = source_lock.downcast_mut::<DeferredDeref>() {
+            deferred.with_deref_mut(
+                span,
+                for_assign,
+                Box::new(|value: &mut Box<dyn Value>| {
+                    let value = value.downcast_mut::<RefMut>().expect("expected RefMut");
+                    f(value.target_mut())
+                }) as Box<dyn FnOnce(&mut Box<dyn Value>) -> R>,
+            )
+        } else if source_lock.is::<Ref>() {
+            if for_assign {
+                Err(Error::single(
+                    ErrorId::DerefMutFailed,
+                    span,
+                    "cannot assign to a value behind a `&` reference".into(),
+                    "it's a `&` reference".into(),
+                )
+                .into())
+            } else {
+                Err(Error::single(
+                    ErrorId::DerefMutFailed,
+                    span,
+                    "cannot mutate a value behind a `&` reference".into(),
+                    "it's a `&` reference".into(),
+                )
+                .into())
+            }
+        } else {
+            Err(unsupported(span, "deref operator for non-reference type").into())
+        }
+    }
+}
+
+impl Value for DeferredDeref {
+    fn type_(&self) -> Type {
+        Type::DeferredDeref {
+            target: Box::new(self.source.type_().clone()),
+        }
+    }
+
+    fn display(&self) -> String {
+        self.source.display().expect("failed to borrow for display")
     }
 }
