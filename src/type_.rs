@@ -1,9 +1,11 @@
-use {crate::definitions::EnumDefinition, std::fmt};
+use {
+    crate::{definitions::EnumDefinition, struct_::StructDefinition},
+    std::fmt,
+};
 
 use itertools::Itertools;
 
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
-#[expect(clippy::large_enum_variant)] // TODO: fix
 pub enum Type {
     Bool,
     Char,
@@ -23,6 +25,7 @@ pub enum Type {
     F64,
     Unit,
     Enum(EnumDefinition),
+    Struct(StructDefinition),
     Fn(Box<FnType>),
     Ref { target: Box<Type> },
     RefMut { target: Box<Type> },
@@ -43,6 +46,7 @@ impl fmt::Display for Type {
             Type::Unit => write!(f, "()"),
             Type::Bool => write!(f, "bool"),
             Type::Enum(definition) => write!(f, "{definition}"),
+            Type::Struct(definition) => write!(f, "{definition}"),
             Type::Fn(fn_type) => write!(f, "{fn_type}"),
             Type::Char => write!(f, "char"),
             Type::I8 => write!(f, "i8"),

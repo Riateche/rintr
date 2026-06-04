@@ -1,11 +1,14 @@
-use {std::fmt::Display, syn::Ident};
+use {
+    crate::struct_::{Ident2, Span2},
+    std::fmt::Display,
+};
 
 // TODO: cheap clone
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
 pub struct EnumDefinition {
-    pub ident: Ident,
-    pub syn_item: syn::ItemEnum,
+    pub ident: Ident2,
     pub variants: Vec<String>,
+    pub span: Span2,
 }
 
 impl Display for EnumDefinition {

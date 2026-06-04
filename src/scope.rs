@@ -4,11 +4,11 @@ use {
         error::{Error, ErrorId},
         source::SourceId,
         span::SpanExt,
+        struct_::{IdentString, StructDefinition},
         trait_::TraitDefinition,
     },
     anyhow::{Context, bail},
     derive_more::From,
-    proc_macro2::Span,
     std::{
         collections::{
             HashMap,
@@ -89,12 +89,12 @@ impl From<&'_ ScopePathComponent> for ScopeKind {
 #[expect(dead_code, reason = "not all scopes have been implemented yet")]
 pub enum ScopePathComponent {
     /// Scope introduced by a module (`mod name { ... }` or `mod name;`).
-    Module(Ident),
+    Module(IdentString),
     /// Scope introduced by an `impl` block
     /// (`impl T { ... }` or `impl Tr for T { ... }`).
     Impl(UnnamedScopeId),
     /// Scope introduced by a function declaration (`fn x() { ... }`).
-    Function(Ident),
+    Function(IdentString),
     /// Scope introduced by a closure declaration (`|a| { ... }`).
     Closure(UnnamedScopeId),
     /// Scope introduced by a block (`{ ... }`), function body,
@@ -103,7 +103,7 @@ pub enum ScopePathComponent {
     /// Currently we're not creating an explicit `Scope` for each of them.
     Block(UnnamedScopeId),
     /// Scope introduced by a trait declaration.
-    Trait(Ident),
+    Trait(IdentString),
 }
 
 impl ScopePathComponent {
@@ -117,6 +117,7 @@ impl ScopePathComponent {
 pub enum TypeNamespaceItem {
     Module(ModuleDefinition),
     Enum(EnumDefinition),
+    Struct(StructDefinition),
     Trait(TraitDefinition),
 }
 
@@ -317,10 +318,7 @@ impl ScopePath {
         };
         let mut scope_path = ScopePath::new_package_root(package_id);
         for segment in path_segments {
-            scope_path = scope_path.join(ScopePathComponent::Module(Ident::new(
-                segment,
-                Span::call_site(),
-            )));
+            scope_path = scope_path.join(ScopePathComponent::Module(IdentString::new(segment)));
         }
         Ok(scope_path)
     }
@@ -458,17 +456,12 @@ impl<'a> ScopeWalker<'a> {
 
 #[cfg(test)]
 mod tests {
-    use proc_macro2::Span;
-
     use super::*;
 
     #[test]
     fn test_scope_path_parent() {
         let root_path = ScopePath::new_package_root(PackageId::new("test".into()));
-        let path = root_path.join(ScopePathComponent::Module(Ident::new(
-            "test",
-            Span::call_site(),
-        )));
+        let path = root_path.join(ScopePathComponent::Module(IdentString::new("test")));
 
         let parent = path.parent();
         assert_eq!(parent, Some(root_path));

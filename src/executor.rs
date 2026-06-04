@@ -9,6 +9,7 @@ use {
         method::{Method, MethodKind},
         name_resolver::{ResolvedPath, resolve_path},
         scope::{ScopePath, ScopePathComponent, UnnamedScopeId},
+        struct_::StructDefinition,
         trait_::{TraitDefinition, TraitImpl},
         type_::{FnType, Type},
         value::{DeferredDeref, EnumValue, FnValue, Ref, RefMut, Value, ValueBox},
@@ -33,7 +34,7 @@ pub fn execute_function(
     // TODO: add arguments to context
     let new_scope_path = context.scopes.add(
         scope_path,
-        ScopePathComponent::Function(function.sig.ident.clone()),
+        ScopePathComponent::Function((&function.sig.ident).into()),
         &function.sig.ident,
     )?;
     context
@@ -736,7 +737,7 @@ fn execute_function_call(
     // Create scope and bindings.
     let new_scope_path = context.scopes.add_if_needed(
         &definition.scope,
-        ScopePathComponent::Function(definition.ident().clone()),
+        ScopePathComponent::Function(definition.ident().into()),
         &definition.syn_item.span(),
     )?;
     let bindings = context
@@ -1173,11 +1174,19 @@ pub fn register_items<'a>(
                 context.scopes.get_mut(scope_path)?.type_namespace.add(
                     &item_enum.ident,
                     EnumDefinition {
-                        ident: item_enum.ident.clone(),
-                        syn_item: item_enum.clone(),
+                        ident: (&item_enum.ident).into(),
+                        span: item_enum.span().into(),
                         variants,
                     },
                 )?;
+            }
+            syn::Item::Struct(item_struct) => {
+                let struct_ = StructDefinition::parse(context, scope_path, item_struct)?;
+                context
+                    .scopes
+                    .get_mut(scope_path)?
+                    .type_namespace
+                    .add(&item_struct.ident, struct_)?;
             }
             syn::Item::Impl(_) => {} // Will be handled by `register_methods`
             syn::Item::Fn(_) => {}
@@ -1190,7 +1199,7 @@ pub fn register_items<'a>(
                 )?;
                 let new_scope_path = context.scopes.add(
                     scope_path,
-                    ScopePathComponent::Module(item_mod.ident.clone()),
+                    ScopePathComponent::Module((&item_mod.ident).into()),
                     &item_mod.ident,
                 )?;
 
@@ -1210,7 +1219,7 @@ pub fn register_items<'a>(
                 )?;
                 context.scopes.add(
                     scope_path,
-                    ScopePathComponent::Trait(item_trait.ident.clone()),
+                    ScopePathComponent::Trait((&item_trait.ident).into()),
                     &item_trait.ident,
                 )?;
             }
