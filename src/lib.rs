@@ -21,6 +21,8 @@ mod value;
 #[doc(hidden)]
 pub use crate::error::suppress_color;
 
+pub use crate::error::{Error, ErrorBuilder, ErrorId};
+
 use {
     crate::{
         context::InterpreterContext,
