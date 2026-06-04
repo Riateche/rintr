@@ -14,6 +14,7 @@ use {
         value::{DeferredDeref, EnumValue, FnValue, Ref, RefMut, Value, ValueBox},
     },
     anyhow::{Context, ensure},
+    proc_macro2::Span,
     std::{fmt::Display, rc::Rc, str::FromStr},
     syn::{
         BinOp, Block, Expr, ExprAssign, ExprBinary, ExprBlock, ExprCall, ExprIf, ExprLit,
@@ -290,7 +291,7 @@ fn execute_binary_expression(
                 && impl_.trait_.syn_item.ident == trait_path.ident
                 && impl_.methods.iter().any(|m| {
                     m.name == method_name
-                        && m.arguments.first().is_some_and(|arg| arg == right.type_())
+                        && m.arguments.get(1).is_some_and(|arg| arg == right.type_())
                 })
         });
     let Some(trait_impl) = trait_impl else {
@@ -317,15 +318,11 @@ fn execute_binary_expression(
                 "missing method {:?} in well known trait {:?}",
                 method_name, trait_path.ident
             )
-        })?;
+        })?
+        .clone();
 
     let args = vec![(expr.left.span(), left), (expr.right.span(), right)];
-    match &method.kind {
-        crate::method::MethodKind::Normal(_item_fn) => {
-            Err(unsupported(expr, "non-builtin operator").into())
-        }
-        crate::method::MethodKind::Builtin(f) => f(&args),
-    }
+    call_method(context, expr, &method, args)
 }
 
 fn execute_unary_expression(
@@ -480,6 +477,84 @@ fn find_matching_method(
     Ok(None)
 }
 
+fn call_method(
+    context: &mut InterpreterContext,
+    span: &impl Spanned,
+    method: &Method,
+    mut args: Vec<(Span, ValueBox)>,
+) -> anyhow::Result<ValueBox> {
+    if method.arguments.len() != args.len() {
+        return Err(Error::single(
+            ErrorId::InvalidNumberOfArguments,
+            span,
+            format!(
+                "invalid number of arguments: expected {}, provided {}",
+                method.arguments.len(),
+                args.len(),
+            ),
+            "invalid number of arguments".into(),
+        )
+        .into());
+    }
+    for ((provided_arg_span, provided_arg), expected_arg_type) in args.iter().zip(&method.arguments)
+    {
+        if provided_arg.type_() != expected_arg_type {
+            return Err(Error::single(
+                ErrorId::TypeMismatch,
+                provided_arg_span,
+                format!(
+                    "type mismatch: expected {}, provided {}",
+                    expected_arg_type,
+                    provided_arg.type_()
+                ),
+                "type mismatch".into(),
+            )
+            .into());
+        }
+    }
+    match &method.kind {
+        MethodKind::Normal(item_fn) => {
+            let Some(syn::FnArg::Receiver(receiver)) = item_fn.sig.inputs.first() else {
+                return Err(unsupported(span, "method without receiver").into());
+            };
+            let self_ident = proc_macro2::Ident::new("self", receiver.self_token.span);
+            // TODO: fetch real scope path
+            let new_scope_path = context.default_scope_path.clone();
+            let bindings = context
+                .binding_frames
+                .push_frame(BindingFrameKind::Function, new_scope_path.clone());
+
+            bindings.add_binding(Binding::new(self_ident, args.remove(0).1));
+            for (fn_arg, value) in item_fn
+                .sig
+                .inputs
+                .iter()
+                .filter(|a| matches!(a, syn::FnArg::Typed(_)))
+                .zip(args)
+            {
+                if let syn::FnArg::Typed(pt) = fn_arg
+                    && let syn::Pat::Ident(pi) = &*pt.pat
+                {
+                    bindings.add_binding(Binding::new(pi.ident.clone(), value.1));
+                } else {
+                    return Err(unsupported(fn_arg, "argument pattern type").into());
+                }
+            }
+
+            // TODO: catch unwind?
+            let result = execute_block_inner(
+                context,
+                &new_scope_path,
+                &item_fn.block,
+                Some(&method.return_type),
+            );
+            context.binding_frames.pop_frame()?;
+            result
+        }
+        MethodKind::Builtin(f) => f(&args),
+    }
+}
+
 fn execute_method_call(
     context: &mut InterpreterContext,
     scope_path: &ScopePath,
@@ -523,21 +598,26 @@ fn execute_method_call(
         return Err(error.into());
     };
 
-    if method.arguments.len() != expr_call.args.iter().count() {
+    if method.arguments_excluding_receiver().len() != expr_call.args.len() {
         return Err(Error::single(
             ErrorId::InvalidNumberOfArguments,
             expr_call,
             format!(
                 "invalid number of arguments: expected {}, provided {}",
-                method.arguments.len(),
-                expr_call.args.iter().count()
+                method.arguments_excluding_receiver().len(),
+                expr_call.args.len()
             ),
             "invalid number of arguments".into(),
         )
         .into());
     }
+
     let mut args = vec![(expr_call.receiver.span(), receiver)];
-    for (provided_arg, expected_arg_type) in expr_call.args.iter().zip(&method.arguments) {
+    for (provided_arg, expected_arg_type) in expr_call
+        .args
+        .iter()
+        .zip(method.arguments_excluding_receiver())
+    {
         let value = execute_expression(context, scope_path, provided_arg)?;
         if value.type_() != expected_arg_type {
             return Err(Error::single(
@@ -554,47 +634,8 @@ fn execute_method_call(
         }
         args.push((provided_arg.span(), value));
     }
-    match method.kind {
-        MethodKind::Normal(item_fn) => {
-            let Some(syn::FnArg::Receiver(receiver)) = item_fn.sig.inputs.first() else {
-                return Err(unsupported(expr_call, "method without receiver").into());
-            };
-            let self_ident = proc_macro2::Ident::new("self", receiver.self_token.span);
-            // TODO: fetch real scope path
-            let new_scope_path = context.default_scope_path.clone();
-            let bindings = context
-                .binding_frames
-                .push_frame(BindingFrameKind::Function, new_scope_path.clone());
 
-            bindings.add_binding(Binding::new(self_ident, args.remove(0).1));
-            for (fn_arg, value) in item_fn
-                .sig
-                .inputs
-                .iter()
-                .filter(|a| matches!(a, syn::FnArg::Typed(_)))
-                .zip(args)
-            {
-                if let syn::FnArg::Typed(pt) = fn_arg
-                    && let syn::Pat::Ident(pi) = &*pt.pat
-                {
-                    bindings.add_binding(Binding::new(pi.ident.clone(), value.1));
-                } else {
-                    return Err(unsupported(fn_arg, "argument pattern type").into());
-                }
-            }
-
-            // TODO: catch unwind?
-            let result = execute_block_inner(
-                context,
-                &new_scope_path,
-                &item_fn.block,
-                Some(&method.return_type),
-            );
-            context.binding_frames.pop_frame()?;
-            result
-        }
-        MethodKind::Builtin(f) => f(&args),
-    }
+    call_method(context, expr_call, &method, args)
 }
 
 fn execute_function_call(
@@ -1194,15 +1235,14 @@ pub fn register_methods<'a>(
                         sig: impl_item_fn.sig.clone(),
                         block: Box::new(impl_item_fn.block.clone()),
                     };
-                    let arguments = impl_item_fn
+                    let arguments_with_receiver = impl_item_fn
                         .sig
                         .inputs
                         .iter()
-                        .filter_map(|arg| match arg {
-                            syn::FnArg::Receiver(_) => None,
-                            syn::FnArg::Typed(pt) => {
-                                Some(syn_type_to_type(context, scope_path, &pt.ty))
-                            }
+                        .map(|arg| match arg {
+                            // TODO: replace with actual receiver type
+                            syn::FnArg::Receiver(_) => Ok(self_type.clone()),
+                            syn::FnArg::Typed(pt) => syn_type_to_type(context, scope_path, &pt.ty),
                         })
                         .collect::<anyhow::Result<Vec<_>>>()?;
                     let return_type =
@@ -1213,7 +1253,7 @@ pub fn register_methods<'a>(
                         // TODO: replace with actual receiver type
                         receiver_type: Some(self_type.clone()),
                         name: impl_item_fn.sig.ident.clone(),
-                        arguments,
+                        arguments: arguments_with_receiver,
                         return_type,
                         kind: MethodKind::Normal(Rc::new(item_fn)),
                     };
