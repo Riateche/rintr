@@ -14,6 +14,7 @@ use {
             HashMap,
             hash_map::{self, Entry},
         },
+        fmt::Display,
         hash::Hash,
         ops::Range,
         sync::LazyLock,
@@ -28,20 +29,32 @@ use {
 /// * "https://github.com/rust-lang/crates.io-index#bitflags@1.0.4"
 /// * "file:///path/to/my-package#0.1.0"
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
-pub struct PackageId(String);
+pub struct PackageId {
+    id: String,
+    display: String,
+}
 
-pub static DEFAULT_PACKAGE_ID: LazyLock<PackageId> =
-    LazyLock::new(|| PackageId("rintr://default".into()));
-pub static CORE_PACKAGE_ID: LazyLock<PackageId> =
-    LazyLock::new(|| PackageId("rintr://core".into()));
-pub static ALLOC_PACKAGE_ID: LazyLock<PackageId> =
-    LazyLock::new(|| PackageId("rintr://alloc".into()));
-pub static STD_PACKAGE_ID: LazyLock<PackageId> = LazyLock::new(|| PackageId("rintr://std".into()));
+pub static DEFAULT_PACKAGE_ID: LazyLock<PackageId> = LazyLock::new(|| PackageId {
+    id: "rintr://default".into(),
+    display: "crate".into(),
+});
+pub static CORE_PACKAGE_ID: LazyLock<PackageId> = LazyLock::new(|| PackageId {
+    id: "rintr://core".into(),
+    display: "core".into(),
+});
+pub static ALLOC_PACKAGE_ID: LazyLock<PackageId> = LazyLock::new(|| PackageId {
+    id: "rintr://alloc".into(),
+    display: "alloc".into(),
+});
+pub static STD_PACKAGE_ID: LazyLock<PackageId> = LazyLock::new(|| PackageId {
+    id: "rintr://std".into(),
+    display: "std".into(),
+});
 
 impl PackageId {
     #[allow(dead_code)]
-    pub fn new(id: String) -> Self {
-        Self(id)
+    pub fn new(id: String, display: String) -> Self {
+        Self { id, display }
     }
 }
 
@@ -229,6 +242,25 @@ pub struct Scopes(HashMap<PackageId, Scope>);
 pub struct ScopePath {
     package_id: PackageId,
     components: Vec<ScopePathComponent>,
+}
+
+impl Display for ScopePath {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(f, "{}", &self.package_id.display)?;
+        for component in &self.components {
+            write!(f, "::")?;
+            match component {
+                // TODO: prettier display for unnamed blocks
+                ScopePathComponent::Module(ident) => write!(f, "{}", ident)?,
+                ScopePathComponent::Impl(id) => write!(f, "{:?}", id)?,
+                ScopePathComponent::Function(ident) => write!(f, "{}", ident)?,
+                ScopePathComponent::Closure(id) => write!(f, "{:?}", id)?,
+                ScopePathComponent::Block(id) => write!(f, "{:?}", id)?,
+                ScopePathComponent::Trait(ident) => write!(f, "{}", ident)?,
+            }
+        }
+        Ok(())
+    }
 }
 
 impl ScopePath {
@@ -460,7 +492,7 @@ mod tests {
 
     #[test]
     fn test_scope_path_parent() {
-        let root_path = ScopePath::new_package_root(PackageId::new("test".into()));
+        let root_path = ScopePath::new_package_root(PackageId::new("test".into(), "test".into()));
         let path = root_path.join(ScopePathComponent::Module(IdentString::new("test")));
 
         let parent = path.parent();

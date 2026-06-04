@@ -48,6 +48,7 @@ pub enum ErrorId {
     BorrowFailed,
     MoveFailed,
     DerefMutFailed,
+    ExpectedStructLike,
 }
 
 #[derive(Debug)]

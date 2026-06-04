@@ -19,8 +19,8 @@ use {
     std::{fmt::Display, rc::Rc, str::FromStr},
     syn::{
         BinOp, Block, Expr, ExprAssign, ExprBinary, ExprBlock, ExprCall, ExprIf, ExprLit,
-        ExprMatch, ExprMethodCall, ExprPath, ExprReference, ExprUnary, Ident, ItemFn, Macro,
-        spanned::Spanned,
+        ExprMatch, ExprMethodCall, ExprPath, ExprReference, ExprStruct, ExprUnary, Ident, ItemFn,
+        Macro, spanned::Spanned,
     },
     tracing::warn,
 };
@@ -966,7 +966,7 @@ fn execute_path_expression(
             "expected expression".into(),
         )
         .into()),
-        ResolvedPath::EnumValue {
+        ResolvedPath::EnumVariant {
             scope_path: _,
             type_,
             variant,
@@ -1010,6 +1010,34 @@ fn execute_assign_expression(
     }
 
     Ok(ValueBox::new(()))
+}
+
+fn execute_struct_expression(
+    context: &mut InterpreterContext,
+    scope_path: &ScopePath,
+    expr: &ExprStruct,
+) -> anyhow::Result<ValueBox> {
+    if let Some(qself) = &expr.qself {
+        return Err(unsupported(qself, "qualified type path").into());
+    }
+    let path = resolve_path(context, scope_path, &expr.path)?;
+    let struct_ = match path {
+        ResolvedPath::Type {
+            scope_path,
+            type_: Type::Struct(struct_),
+        } => struct_.clone(),
+        _ => {
+            return Err(Error::single(
+                ErrorId::ExpectedStructLike,
+                &expr.path,
+                format!("expected struct, variant or union type, found {}", "..."),
+                "not a struct, variant or union type".into(),
+            )
+            .into());
+        }
+    };
+
+    todo!()
 }
 
 fn execute_expression(
@@ -1061,7 +1089,7 @@ fn execute_expression(
         }
         Expr::Repeat(expr_repeat) => Err(unsupported(expr_repeat, "repeat expression").into()),
         Expr::Return(expr_return) => Err(unsupported(expr_return, "return expression").into()),
-        Expr::Struct(expr_struct) => Err(unsupported(expr_struct, "struct expression").into()),
+        Expr::Struct(expr_struct) => execute_struct_expression(context, scope_path, expr_struct),
         Expr::Try(expr_try) => Err(unsupported(expr_try, "try `?` expression").into()),
         Expr::TryBlock(expr_try_block) => Err(unsupported(expr_try_block, "try block").into()),
         Expr::Tuple(expr_tuple) => Err(unsupported(expr_tuple, "tuple expression").into()),
@@ -1108,7 +1136,7 @@ pub fn syn_type_to_type(
                     "not a type".into(),
                 )
                 .into()),
-                ResolvedPath::EnumValue { type_, variant, .. } => Err(Error::single(
+                ResolvedPath::EnumVariant { type_, variant, .. } => Err(Error::single(
                     ErrorId::ExpectedType,
                     path,
                     format!(
