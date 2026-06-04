@@ -37,10 +37,11 @@ pub fn execute_file(path: &str) -> anyhow::Result<String> {
     Ok(str::from_utf8(interpreter.stdout())?.into())
 }
 
-pub fn execute_tests_from_file(path: &str) -> anyhow::Result<()> {
+pub fn execute_tests_from_file(path: &str) -> anyhow::Result<String> {
     let mut interpreter = init().run_tests(true).build();
     let absolute_path = Path::new(env!("CARGO_MANIFEST_DIR"))
         .join("tests/integration")
         .join(path);
-    interpreter.execute_file(absolute_path)
+    interpreter.execute_file(absolute_path)?;
+    Ok(str::from_utf8(interpreter.stdout())?.into())
 }
