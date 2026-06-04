@@ -576,10 +576,10 @@ pub fn builtin_trait_impls(overflow_checks: bool) -> Vec<TraitImpl> {
                 type_: <$type>::RINTR_TYPE,
                 trait_: traits.partial_ord.clone(),
                 methods: vec![
-                    trait_impl_binary_method("lt", |a: &bool, b: &bool| *a < *b),
-                    trait_impl_binary_method("le", |a: &bool, b: &bool| *a <= *b),
-                    trait_impl_binary_method("gt", |a: &bool, b: &bool| *a > *b),
-                    trait_impl_binary_method("ge", |a: &bool, b: &bool| *a >= *b),
+                    trait_impl_binary_method("lt", |a: &$type, b: &$type| *a < *b),
+                    trait_impl_binary_method("le", |a: &$type, b: &$type| *a <= *b),
+                    trait_impl_binary_method("gt", |a: &$type, b: &$type| *a > *b),
+                    trait_impl_binary_method("ge", |a: &$type, b: &$type| *a >= *b),
                 ],
             });
         };
@@ -644,9 +644,8 @@ pub fn builtin_trait_impls(overflow_checks: bool) -> Vec<TraitImpl> {
                     &traits.rem,
                     "rem",
                     |a: &$type, b: &$type| {
-                        a.checked_rem(*b).expect(
-                            "attempt to calculate the remainder with a divisor of zero",
-                        )
+                        a.checked_rem(*b)
+                            .expect("attempt to calculate the remainder with a divisor of zero")
                     },
                 ));
                 trait_impls.push(binary_trait_impl(
@@ -710,17 +709,13 @@ pub fn builtin_trait_impls(overflow_checks: bool) -> Vec<TraitImpl> {
             add_integer_builtins!($type);
 
             if overflow_checks {
-                trait_impls.push(unary_trait_impl(
-                    &traits.neg,
-                    "neg",
-                    |a: &$type| a.checked_neg().expect("attempt to negate with overflow"),
-                ));
+                trait_impls.push(unary_trait_impl(&traits.neg, "neg", |a: &$type| {
+                    a.checked_neg().expect("attempt to negate with overflow")
+                }));
             } else {
-                trait_impls.push(unary_trait_impl(
-                    &traits.neg,
-                    "neg",
-                    |a: &$type| a.wrapping_neg(),
-                ));
+                trait_impls.push(unary_trait_impl(&traits.neg, "neg", |a: &$type| {
+                    a.wrapping_neg()
+                }));
             }
         };
     }
