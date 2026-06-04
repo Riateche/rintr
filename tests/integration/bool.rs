@@ -81,10 +81,25 @@ fn boolean_eq_method() -> anyhow::Result<()> {
         fn main() {
             let a = true;
             let b = true;
-            assert_eq!(a.eq(b), true);
+            assert_eq!(a.eq(&b), true);
         }
     "#,
     )?;
+
+    let error = execute_expecting_error(
+        r#"
+        fn main() {
+            let a = true;
+            let b = false;
+            assert_eq!(a.eq(&b), true);
+        }
+    "#,
+    );
+    assert_snapshot!(error, @r#"
+    assertion failed: `(left == right)`
+      left: `false`
+     right: `true`
+    "#);
 
     let error = execute_expecting_error(
         r#"
@@ -95,11 +110,15 @@ fn boolean_eq_method() -> anyhow::Result<()> {
         }
     "#,
     );
-    assert_snapshot!(error, @r#"
-    assertion failed: `(left == right)`
-      left: `false`
-     right: `true`
-    "#);
+    assert_snapshot!(error, @"
+    Error: type mismatch: expected &bool, provided bool
+       ╭─[ main.rs:5:29 ]
+       │
+     5 │             assert_eq!(a.eq(b), true);
+       │                             ┬
+       │                             ╰── type mismatch
+    ───╯
+    ");
 
     Ok(())
 }

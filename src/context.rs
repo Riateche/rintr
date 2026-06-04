@@ -41,7 +41,7 @@ impl InterpreterContext {
         package.methods.extend(
             builtin_methods()
                 .into_iter()
-                .flat_map(|m| Some(((m.receiver_type.clone()?, m.name.to_string()), m))),
+                .flat_map(|m| Some(((m.receiver_type().cloned()?, m.name.to_string()), m))),
         );
         for trait_impl in builtin_trait_impls(config.overflow_checks) {
             package

@@ -139,7 +139,6 @@ fn main() {
 }
 
 #[test]
-#[ignore]
 fn integer_return_mismatch() {
     let error = execute_expecting_error(
         r#"
@@ -150,7 +149,15 @@ fn main() {
     func();
 }"#,
     );
-    assert_snapshot!(error, @"");
+    assert_snapshot!(error, @"
+    Error: type mismatch: expected i32, provided i64
+       ╭─[ main.rs:3:5 ]
+       │
+     3 │     5_i64
+       │     ──┬──
+       │       ╰──── type mismatch
+    ───╯
+    ");
 }
 
 const INTEGER_TYPES: &[&str] = &[

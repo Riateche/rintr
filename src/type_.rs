@@ -29,6 +29,14 @@ pub enum Type {
     DeferredDeref { target: Box<Type> },
 }
 
+impl Type {
+    pub fn new_ref(target: Type) -> Type {
+        Type::Ref {
+            target: Box::new(target),
+        }
+    }
+}
+
 impl fmt::Display for Type {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {

@@ -14,8 +14,8 @@ pub struct Method {
     #[expect(dead_code)]
     pub trait_: Option<TraitDefinition>,
 
-    /// Type of `self` argument, if any
-    pub receiver_type: Option<Type>,
+    /// Whether this method has a `self` argument.
+    pub has_receiver_argument: bool,
     pub name: Ident,
     /// Including receiver argument.
     pub arguments: Vec<Type>,
@@ -24,8 +24,16 @@ pub struct Method {
 }
 
 impl Method {
+    pub fn receiver_type(&self) -> Option<&Type> {
+        if self.has_receiver_argument {
+            Some(&self.arguments[0])
+        } else {
+            None
+        }
+    }
+
     pub fn arguments_excluding_receiver(&self) -> &[Type] {
-        if self.receiver_type.is_some() {
+        if self.has_receiver_argument {
             &self.arguments[1..]
         } else {
             &self.arguments
