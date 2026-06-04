@@ -98,11 +98,52 @@ fn trait_(scope: &str, code: &str) -> TraitDefinition {
     }
 }
 
-pub fn builtin_trait_impls(overflow_checks: bool) -> Vec<TraitImpl> {
-    let mut trait_impls = Vec::new();
-    let add = trait_(
-        "core::ops",
-        r#"
+#[expect(dead_code, reason = "not all builtin traits have impls registered yet")]
+struct TraitDefinitions {
+    pub add: TraitDefinition,
+    pub add_assign: TraitDefinition,
+    pub async_fn: TraitDefinition,
+    pub async_fn_mut: TraitDefinition,
+    pub async_fn_once: TraitDefinition,
+    pub bit_and: TraitDefinition,
+    pub bit_and_assign: TraitDefinition,
+    pub bit_or: TraitDefinition,
+    pub bit_or_assign: TraitDefinition,
+    pub bit_xor: TraitDefinition,
+    pub bit_xor_assign: TraitDefinition,
+    pub deref: TraitDefinition,
+    pub deref_mut: TraitDefinition,
+    pub div: TraitDefinition,
+    pub div_assign: TraitDefinition,
+    pub drop: TraitDefinition,
+    pub fn_: TraitDefinition,
+    pub fn_mut: TraitDefinition,
+    pub fn_once: TraitDefinition,
+    pub index: TraitDefinition,
+    pub index_mut: TraitDefinition,
+    pub mul: TraitDefinition,
+    pub mul_assign: TraitDefinition,
+    pub neg: TraitDefinition,
+    pub not: TraitDefinition,
+    pub range_bounds: TraitDefinition,
+    pub rem: TraitDefinition,
+    pub rem_assign: TraitDefinition,
+    pub shl: TraitDefinition,
+    pub shl_assign: TraitDefinition,
+    pub shr: TraitDefinition,
+    pub shr_assign: TraitDefinition,
+    pub sub: TraitDefinition,
+    pub sub_assign: TraitDefinition,
+    pub partial_eq: TraitDefinition,
+    pub partial_ord: TraitDefinition,
+}
+
+impl TraitDefinitions {
+    fn new() -> Self {
+        Self {
+            add: trait_(
+                "core::ops",
+                r#"
 pub trait Add<Rhs = Self> {
     type Output;
 
@@ -110,11 +151,296 @@ pub trait Add<Rhs = Self> {
     fn add(self, rhs: Rhs) -> Self::Output;
 }
 "#,
-    );
+            ),
+            add_assign: trait_(
+                "core::ops",
+                r#"
+pub trait AddAssign<Rhs = Self> {
+    fn add_assign(&mut self, rhs: Rhs);
+}
+"#,
+            ),
+            async_fn: trait_(
+                "core::ops",
+                r#"
+pub trait AsyncFn<Args>: AsyncFnMut<Args> {
+    fn async_call(&self, args: Args) -> Self::Output;
+}
+"#,
+            ),
+            async_fn_mut: trait_(
+                "core::ops",
+                r#"
+pub trait AsyncFnMut<Args>: AsyncFnOnce<Args> {
+    fn async_call_mut(&mut self, args: Args) -> Self::Output;
+}
+"#,
+            ),
+            async_fn_once: trait_(
+                "core::ops",
+                r#"
+pub trait AsyncFnOnce<Args> {
+    type Output;
 
-    let sub = trait_(
-        "core::ops",
-        r#"
+    fn async_call_once(self, args: Args) -> Self::Output;
+}
+"#,
+            ),
+            bit_and: trait_(
+                "core::ops",
+                r#"
+pub trait BitAnd<Rhs = Self> {
+    type Output;
+    #[must_use]
+    fn bitand(self, rhs: Rhs) -> Self::Output;
+}
+"#,
+            ),
+            bit_and_assign: trait_(
+                "core::ops",
+                r#"
+pub trait BitAndAssign<Rhs = Self> {
+    fn bitand_assign(&mut self, rhs: Rhs);
+}
+"#,
+            ),
+            bit_or: trait_(
+                "core::ops",
+                r#"
+pub trait BitOr<Rhs = Self> {
+    type Output;
+    #[must_use]
+    fn bitor(self, rhs: Rhs) -> Self::Output;
+}
+"#,
+            ),
+            bit_or_assign: trait_(
+                "core::ops",
+                r#"
+pub trait BitOrAssign<Rhs = Self> {
+    fn bitor_assign(&mut self, rhs: Rhs);
+}
+"#,
+            ),
+            bit_xor: trait_(
+                "core::ops",
+                r#"
+pub trait BitXor<Rhs = Self> {
+    type Output;
+    #[must_use]
+    fn bitxor(self, rhs: Rhs) -> Self::Output;
+}
+"#,
+            ),
+            bit_xor_assign: trait_(
+                "core::ops",
+                r#"
+pub trait BitXorAssign<Rhs = Self> {
+    fn bitxor_assign(&mut self, rhs: Rhs);
+}
+"#,
+            ),
+            deref: trait_(
+                "core::ops",
+                r#"
+pub trait Deref {
+    type Target: ?Sized;
+
+    fn deref(&self) -> &Self::Target;
+}
+"#,
+            ),
+            deref_mut: trait_(
+                "core::ops",
+                r#"
+pub trait DerefMut: Deref {
+    fn deref_mut(&mut self) -> &mut Self::Target;
+}
+"#,
+            ),
+            div: trait_(
+                "core::ops",
+                r#"
+pub trait Div<Rhs = Self> {
+    type Output;
+
+    #[must_use = "this returns the result of the operation, without modifying the original"]
+    fn div(self, rhs: Rhs) -> Self::Output;
+}
+"#,
+            ),
+            div_assign: trait_(
+                "core::ops",
+                r#"
+pub trait DivAssign<Rhs = Self> {
+    fn div_assign(&mut self, rhs: Rhs);
+}
+"#,
+            ),
+            drop: trait_(
+                "core::ops",
+                r#"
+pub trait Drop {
+    fn drop(&mut self);
+}
+"#,
+            ),
+            fn_: trait_(
+                "core::ops",
+                r#"
+pub trait Fn<Args>: FnMut<Args> {
+    fn call(&self, args: Args) -> Self::Output;
+}
+"#,
+            ),
+            fn_mut: trait_(
+                "core::ops",
+                r#"
+pub trait FnMut<Args>: FnOnce<Args> {
+    fn call_mut(&mut self, args: Args) -> Self::Output;
+}
+"#,
+            ),
+            fn_once: trait_(
+                "core::ops",
+                r#"
+pub trait FnOnce<Args> {
+    type Output;
+
+    fn call_once(self, args: Args) -> Self::Output;
+}
+"#,
+            ),
+            index: trait_(
+                "core::ops",
+                r#"
+pub trait Index<Idx: ?Sized> {
+    type Output: ?Sized;
+
+    #[must_use]
+    fn index(&self, index: Idx) -> &Self::Output;
+}
+"#,
+            ),
+            index_mut: trait_(
+                "core::ops",
+                r#"
+pub trait IndexMut<Idx: ?Sized>: Index<Idx> {
+    #[must_use]
+    fn index_mut(&mut self, index: Idx) -> &mut Self::Output;
+}
+"#,
+            ),
+            mul: trait_(
+                "core::ops",
+                r#"
+pub trait Mul<Rhs = Self> {
+    type Output;
+
+    #[must_use = "this returns the result of the operation, without modifying the original"]
+    fn mul(self, rhs: Rhs) -> Self::Output;
+}
+"#,
+            ),
+            mul_assign: trait_(
+                "core::ops",
+                r#"
+pub trait MulAssign<Rhs = Self> {
+    fn mul_assign(&mut self, rhs: Rhs);
+}
+"#,
+            ),
+            neg: trait_(
+                "core::ops",
+                r#"
+pub trait Neg {
+    type Output;
+
+    #[must_use = "this returns the result of the operation, without modifying the original"]
+    fn neg(self) -> Self::Output;
+}
+"#,
+            ),
+            not: trait_(
+                "core::ops",
+                r#"
+pub trait Not {
+    type Output;
+
+    #[must_use]
+    fn not(self) -> Self::Output;
+}
+"#,
+            ),
+            range_bounds: trait_(
+                "core::ops",
+                r#"
+pub trait RangeBounds<T: ?Sized> {
+    fn start_bound(&self) -> Bound<&T>;
+    fn end_bound(&self) -> Bound<&T>;
+}
+"#,
+            ),
+            rem: trait_(
+                "core::ops",
+                r#"
+pub trait Rem<Rhs = Self> {
+    type Output;
+
+    #[must_use = "this returns the result of the operation, without modifying the original"]
+    fn rem(self, rhs: Rhs) -> Self::Output;
+}
+"#,
+            ),
+            rem_assign: trait_(
+                "core::ops",
+                r#"
+pub trait RemAssign<Rhs = Self> {
+    fn rem_assign(&mut self, rhs: Rhs);
+}
+"#,
+            ),
+            shl: trait_(
+                "core::ops",
+                r#"
+pub trait Shl<Rhs = Self> {
+    type Output;
+
+    #[must_use = "this returns the result of the operation, without modifying the original"]
+    fn shl(self, rhs: Rhs) -> Self::Output;
+}
+"#,
+            ),
+            shl_assign: trait_(
+                "core::ops",
+                r#"
+pub trait ShlAssign<Rhs = Self> {
+    fn shl_assign(&mut self, rhs: Rhs);
+}
+"#,
+            ),
+            shr: trait_(
+                "core::ops",
+                r#"
+pub trait Shr<Rhs = Self> {
+    type Output;
+
+    #[must_use = "this returns the result of the operation, without modifying the original"]
+    fn shr(self, rhs: Rhs) -> Self::Output;
+}
+"#,
+            ),
+            shr_assign: trait_(
+                "core::ops",
+                r#"
+pub trait ShrAssign<Rhs = Self> {
+    fn shr_assign(&mut self, rhs: Rhs);
+}
+"#,
+            ),
+            sub: trait_(
+                "core::ops",
+                r#"
 pub trait Sub<Rhs = Self> {
     type Output;
 
@@ -122,49 +448,18 @@ pub trait Sub<Rhs = Self> {
     fn sub(self, rhs: Rhs) -> Self::Output;
 }
 "#,
-    );
-    let bitand = trait_(
-        "core::ops",
-        r#"
-pub trait BitAnd<Rhs = Self> {
-    type Output;
-    #[must_use]
-    fn bitand(self, rhs: Rhs) -> Self::Output;
-}"#,
-    );
-    let bitor = trait_(
-        "core::ops",
-        r#"
-pub trait BitOr<Rhs = Self> {
-    type Output;
-    #[must_use]
-    fn bitor(self, rhs: Rhs) -> Self::Output;
-}"#,
-    );
-    let bitxor = trait_(
-        "core::ops",
-        r#"
-pub trait BitXor<Rhs = Self> {
-    type Output;
-    #[must_use]
-    fn bitxor(self, rhs: Rhs) -> Self::Output;
-}"#,
-    );
-
-    let not = trait_(
-        "core::ops",
-        r#"
-pub trait Not {
-    type Output;
-
-    #[must_use]
-    fn not(self) -> Self::Output;
-}"#,
-    );
-
-    let partial_eq = trait_(
-        "core::cmp",
-        r#"
+            ),
+            sub_assign: trait_(
+                "core::ops",
+                r#"
+pub trait SubAssign<Rhs = Self> {
+    fn sub_assign(&mut self, rhs: Rhs);
+}
+"#,
+            ),
+            partial_eq: trait_(
+                "core::cmp",
+                r#"
 pub trait PartialEq<Rhs: PointeeSized = Self>: PointeeSized {
     #[must_use]
     fn eq(&self, other: &Rhs) -> bool;
@@ -174,12 +469,12 @@ pub trait PartialEq<Rhs: PointeeSized = Self>: PointeeSized {
     fn ne(&self, other: &Rhs) -> bool {
         !self.eq(other)
     }
-}"#,
-    );
-
-    let partial_ord = trait_(
-        "core::cmp",
-        r#"
+}
+"#,
+            ),
+            partial_ord: trait_(
+                "core::cmp",
+                r#"
 pub trait PartialOrd<Rhs: PointeeSized = Self>:
     PartialEq<Rhs> + PointeeSized
 {
@@ -209,30 +504,41 @@ pub trait PartialOrd<Rhs: PointeeSized = Self>:
     fn ge(&self, other: &Rhs) -> bool {
         self.partial_cmp(other).is_some_and(Ordering::is_ge)
     }
-}"#,
-    );
+}
+"#,
+            ),
+        }
+    }
+}
+
+pub fn builtin_trait_impls(overflow_checks: bool) -> Vec<TraitImpl> {
+    let mut trait_impls = Vec::new();
+
+    let traits = TraitDefinitions::new();
 
     trait_impls.push(binary_trait_impl(
-        &bitand,
+        &traits.bit_and,
         "bitand",
         |a: &bool, b: &bool| *a & *b,
     ));
 
-    trait_impls.push(binary_trait_impl(&bitor, "bitor", |a: &bool, b: &bool| {
-        *a | *b
-    }));
+    trait_impls.push(binary_trait_impl(
+        &traits.bit_or,
+        "bitor",
+        |a: &bool, b: &bool| *a | *b,
+    ));
 
     trait_impls.push(binary_trait_impl(
-        &bitxor,
+        &traits.bit_xor,
         "bitxor",
         |a: &bool, b: &bool| *a ^ *b,
     ));
 
-    trait_impls.push(unary_trait_impl(&not, "not", |a: &bool| !*a));
+    trait_impls.push(unary_trait_impl(&traits.not, "not", |a: &bool| !*a));
 
     trait_impls.push(TraitImpl {
         type_: Type::Bool,
-        trait_: partial_eq.clone(),
+        trait_: traits.partial_eq.clone(),
         methods: vec![
             trait_impl_binary_method("eq", |a: &bool, b: &bool| *a == *b),
             trait_impl_binary_method("ne", |a: &bool, b: &bool| *a != *b),
@@ -242,7 +548,7 @@ pub trait PartialOrd<Rhs: PointeeSized = Self>:
     #[allow(clippy::bool_comparison, reason = "intentional use of PartialOrd impl")]
     trait_impls.push(TraitImpl {
         type_: Type::Bool,
-        trait_: partial_ord.clone(),
+        trait_: traits.partial_ord.clone(),
         methods: vec![
             trait_impl_binary_method("lt", |a: &bool, b: &bool| *a < *b),
             trait_impl_binary_method("le", |a: &bool, b: &bool| *a <= *b),
@@ -251,31 +557,186 @@ pub trait PartialOrd<Rhs: PointeeSized = Self>:
         ],
     });
 
-    if overflow_checks {
-        trait_impls.push(binary_trait_impl(&add, "add", |a: &u32, b: &u32| {
-            a.checked_add(*b).expect("attempt to add with overflow")
-        }));
-        trait_impls.push(binary_trait_impl(&sub, "sub", |a: &u32, b: &u32| {
-            a.checked_sub(*b)
-                .expect("attempt to subtract with overflow")
-        }));
-    } else {
-        trait_impls.push(binary_trait_impl(&add, "add", |a: &u32, b: &u32| {
-            a.wrapping_add(*b)
-        }));
-        trait_impls.push(binary_trait_impl(&sub, "sub", |a: &u32, b: &u32| {
-            a.wrapping_sub(*b)
-        }));
+    macro_rules! add_partial_eq {
+        ($type: ty) => {
+            trait_impls.push(TraitImpl {
+                type_: <$type>::RINTR_TYPE,
+                trait_: traits.partial_eq.clone(),
+                methods: vec![
+                    trait_impl_binary_method("eq", |a: &$type, b: &$type| *a == *b),
+                    trait_impl_binary_method("ne", |a: &$type, b: &$type| *a != *b),
+                ],
+            });
+        };
     }
 
-    trait_impls.push(TraitImpl {
-        type_: Type::U32,
-        trait_: partial_eq.clone(),
-        methods: vec![
-            trait_impl_binary_method("eq", |a: &u32, b: &u32| a == b),
-            trait_impl_binary_method("ne", |a: &u32, b: &u32| a != b),
-        ],
-    });
+    macro_rules! add_partial_ord {
+        ($type: ty) => {
+            trait_impls.push(TraitImpl {
+                type_: <$type>::RINTR_TYPE,
+                trait_: traits.partial_ord.clone(),
+                methods: vec![
+                    trait_impl_binary_method("lt", |a: &bool, b: &bool| *a < *b),
+                    trait_impl_binary_method("le", |a: &bool, b: &bool| *a <= *b),
+                    trait_impl_binary_method("gt", |a: &bool, b: &bool| *a > *b),
+                    trait_impl_binary_method("ge", |a: &bool, b: &bool| *a >= *b),
+                ],
+            });
+        };
+    }
+
+    add_partial_eq!(bool);
+    add_partial_ord!(bool);
+
+    macro_rules! add_integer_builtins {
+        ($type:ty) => {
+            add_partial_eq!($type);
+            add_partial_ord!($type);
+
+            trait_impls.push(binary_trait_impl(
+                &traits.bit_and,
+                "bitand",
+                |a: &$type, b: &$type| *a & *b,
+            ));
+            trait_impls.push(binary_trait_impl(
+                &traits.bit_or,
+                "bitor",
+                |a: &$type, b: &$type| *a | *b,
+            ));
+            trait_impls.push(binary_trait_impl(
+                &traits.bit_xor,
+                "bitxor",
+                |a: &$type, b: &$type| *a ^ *b,
+            ));
+            trait_impls.push(unary_trait_impl(&traits.not, "not", |a: &$type| !*a));
+
+            if overflow_checks {
+                trait_impls.push(binary_trait_impl(
+                    &traits.add,
+                    "add",
+                    |a: &$type, b: &$type| a.checked_add(*b).expect("attempt to add with overflow"),
+                ));
+                trait_impls.push(binary_trait_impl(
+                    &traits.sub,
+                    "sub",
+                    |a: &$type, b: &$type| {
+                        a.checked_sub(*b)
+                            .expect("attempt to subtract with overflow")
+                    },
+                ));
+                trait_impls.push(binary_trait_impl(
+                    &traits.mul,
+                    "mul",
+                    |a: &$type, b: &$type| {
+                        a.checked_mul(*b)
+                            .expect("attempt to multiply with overflow")
+                    },
+                ));
+                trait_impls.push(binary_trait_impl(
+                    &traits.div,
+                    "div",
+                    |a: &$type, b: &$type| {
+                        a.checked_div(*b)
+                            .expect("attempt to divide by zero or with overflow")
+                    },
+                ));
+                trait_impls.push(binary_trait_impl(
+                    &traits.rem,
+                    "rem",
+                    |a: &$type, b: &$type| {
+                        a.checked_rem(*b).expect(
+                            "attempt to calculate the remainder with a divisor of zero",
+                        )
+                    },
+                ));
+                trait_impls.push(binary_trait_impl(
+                    &traits.shl,
+                    "shl",
+                    |a: &$type, b: &$type| {
+                        a.checked_shl(*b as u32)
+                            .expect("attempt to shift left with overflow")
+                    },
+                ));
+                trait_impls.push(binary_trait_impl(
+                    &traits.shr,
+                    "shr",
+                    |a: &$type, b: &$type| {
+                        a.checked_shr(*b as u32)
+                            .expect("attempt to shift right with overflow")
+                    },
+                ));
+            } else {
+                trait_impls.push(binary_trait_impl(
+                    &traits.add,
+                    "add",
+                    |a: &$type, b: &$type| a.wrapping_add(*b),
+                ));
+                trait_impls.push(binary_trait_impl(
+                    &traits.sub,
+                    "sub",
+                    |a: &$type, b: &$type| a.wrapping_sub(*b),
+                ));
+                trait_impls.push(binary_trait_impl(
+                    &traits.mul,
+                    "mul",
+                    |a: &$type, b: &$type| a.wrapping_mul(*b),
+                ));
+                trait_impls.push(binary_trait_impl(
+                    &traits.div,
+                    "div",
+                    |a: &$type, b: &$type| a.wrapping_div(*b),
+                ));
+                trait_impls.push(binary_trait_impl(
+                    &traits.rem,
+                    "rem",
+                    |a: &$type, b: &$type| a.wrapping_rem(*b),
+                ));
+                trait_impls.push(binary_trait_impl(
+                    &traits.shl,
+                    "shl",
+                    |a: &$type, b: &$type| a.wrapping_shl(*b as u32),
+                ));
+                trait_impls.push(binary_trait_impl(
+                    &traits.shr,
+                    "shr",
+                    |a: &$type, b: &$type| a.wrapping_shr(*b as u32),
+                ));
+            }
+        };
+    }
+
+    macro_rules! add_signed_integer_builtins {
+        ($type:ty) => {
+            add_integer_builtins!($type);
+
+            if overflow_checks {
+                trait_impls.push(unary_trait_impl(
+                    &traits.neg,
+                    "neg",
+                    |a: &$type| a.checked_neg().expect("attempt to negate with overflow"),
+                ));
+            } else {
+                trait_impls.push(unary_trait_impl(
+                    &traits.neg,
+                    "neg",
+                    |a: &$type| a.wrapping_neg(),
+                ));
+            }
+        };
+    }
+
+    add_signed_integer_builtins!(i8);
+    add_signed_integer_builtins!(i16);
+    add_signed_integer_builtins!(i32);
+    add_signed_integer_builtins!(i64);
+    add_signed_integer_builtins!(i128);
+    add_signed_integer_builtins!(isize);
+    add_integer_builtins!(u8);
+    add_integer_builtins!(u16);
+    add_integer_builtins!(u32);
+    add_integer_builtins!(u64);
+    add_integer_builtins!(u128);
+    add_integer_builtins!(usize);
 
     trait_impls
 }
