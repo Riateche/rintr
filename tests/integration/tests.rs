@@ -1,17 +1,44 @@
-use crate::runner::execute_tests_from_file;
+use {crate::runner::execute_tests_from_file, insta::assert_snapshot, rintr::suppress_color};
 
 #[test]
-fn basic_test_success() -> anyhow::Result<()> {
-    execute_tests_from_file("../inputs/test_success.rs")
+fn basic_test_success() {
+    let stdout = execute_tests_from_file("../inputs/test_success.rs").unwrap();
+    assert_snapshot!(stdout, @"
+    running 1 test
+    test test_success ... ok
+
+    test result: ok. 1 passed; 0 failed;
+    ");
 }
 
 #[test]
 fn basic_test_failure() {
-    execute_tests_from_file("../inputs/test_failure.rs")
-        .expect_err("test_failure should fail when run as a test suite");
+    let error = execute_tests_from_file("../inputs/test_failure.rs").unwrap_err();
+    let error = suppress_color(|| error.to_string());
+    assert_snapshot!(error, @"1 test(s) failed");
 }
 
 #[test]
-fn basic_test_multi() -> anyhow::Result<()> {
-    execute_tests_from_file("../inputs/test_multi.rs")
+fn basic_test_multi() {
+    let stdout = execute_tests_from_file("../inputs/test_multi.rs").unwrap();
+    assert_snapshot!(stdout, @"
+    running 3 tests
+    test test_1 ... ok
+    test test_2 ... ok
+    test test_3 ... ok
+
+    test result: ok. 3 passed; 0 failed;
+    ");
+}
+
+#[test]
+fn skips_not_test_fn() {
+    let stdout = execute_tests_from_file("../inputs/test_with_not_test_fn.rs").unwrap();
+    assert_snapshot!(stdout, @"
+    running 2 tests
+    test test_1 ... ok
+    test test_2 ... ok
+
+    test result: ok. 2 passed; 0 failed;
+    ");
 }

@@ -7,7 +7,10 @@ use {
         package::Package,
         scope::{DEFAULT_PACKAGE_ID, PackageId, ScopePath, Scopes},
     },
-    std::collections::HashMap,
+    std::{
+        collections::HashMap,
+        io::{Write, stdout},
+    },
 };
 
 use crate::source::SourceStorage;
@@ -60,5 +63,15 @@ impl InterpreterContext {
             run_tests: config.run_tests,
             stdout: Vec::new(),
         }
+    }
+
+    pub fn print_to_stdout(&mut self, data: impl AsRef<[u8]>) -> anyhow::Result<()> {
+        if self.capture_stdout {
+            self.stdout.extend_from_slice(data.as_ref());
+        } else {
+            stdout().write_all(data.as_ref())?;
+            stdout().flush()?;
+        }
+        Ok(())
     }
 }

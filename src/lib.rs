@@ -149,7 +149,10 @@ impl Interpreter {
             .collect();
 
         let count = test_fns.len();
-        println!("running {count} test{}", if count == 1 { "" } else { "s" });
+        self.context.print_to_stdout(format!(
+            "running {count} test{}\n",
+            if count == 1 { "" } else { "s" }
+        ))?;
 
         let mut passed = 0usize;
         let mut failures: Vec<(String, anyhow::Error)> = Vec::new();
@@ -157,41 +160,42 @@ impl Interpreter {
         let scope_path = self.context.default_scope_path.clone();
         for test_fn in &test_fns {
             let name = test_fn.sig.ident.to_string();
-            print!("test {name} ... ");
+            self.context.print_to_stdout(format!("test {name} ... "))?;
             stdout().flush()?;
 
             match execute_function(&mut self.context, &scope_path, test_fn) {
                 Ok(_return_value) => {
-                    println!("ok");
+                    self.context.print_to_stdout("ok\n")?;
                     passed += 1;
                 }
                 Err(e) => {
-                    println!("FAILED");
+                    self.context.print_to_stdout("FAILED\n")?;
                     failures.push((name, e));
                 }
             }
         }
 
         let failed = failures.len();
-        println!();
+        self.context.print_to_stdout("\n")?;
 
         if !failures.is_empty() {
-            println!("failures:");
-            println!();
+            self.context.print_to_stdout("failures:\n\n")?;
             for (name, err) in &failures {
-                println!("---- {name} ----");
-                println!("{err:#}");
-                println!();
+                self.context
+                    .print_to_stdout(format!("---- {name} ----\n"))?;
+                self.context.print_to_stdout(format!("{err:#}\n\n"))?;
             }
-            println!("failures:");
+            self.context.print_to_stdout("failures:")?;
             for (name, _) in &failures {
-                println!("    {name}");
+                self.context.print_to_stdout(format!("    {name}\n"))?;
             }
-            println!();
+            self.context.print_to_stdout("\n")?;
         }
 
         let result = if failed == 0 { "ok" } else { "FAILED" };
-        println!("test result: {result}. {passed} passed; {failed} failed;");
+        self.context.print_to_stdout(format!(
+            "test result: {result}. {passed} passed; {failed} failed;\n"
+        ))?;
 
         if failed > 0 {
             anyhow::bail!("{failed} test(s) failed");

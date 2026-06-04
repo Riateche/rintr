@@ -14,12 +14,7 @@ use {
         value::{DeferredDeref, EnumValue, FnValue, Ref, RefMut, Value, ValueBox},
     },
     anyhow::{Context, ensure},
-    std::{
-        fmt::Display,
-        io::{Write, stdout},
-        rc::Rc,
-        str::FromStr,
-    },
+    std::{fmt::Display, rc::Rc, str::FromStr},
     syn::{
         BinOp, Block, Expr, ExprAssign, ExprBinary, ExprBlock, ExprCall, ExprIf, ExprLit,
         ExprMatch, ExprMethodCall, ExprPath, ExprReference, ExprUnary, Ident, ItemFn, Macro,
@@ -162,12 +157,7 @@ fn execute_macro(
         let value = execute_expression(context, scope_path, &args[1])?;
         let mut output = value.display()?;
         output.push('\n');
-        if context.capture_stdout {
-            context.stdout.extend_from_slice(output.as_bytes());
-        } else {
-            stdout().write_all(output.as_bytes())?;
-            stdout().flush()?;
-        }
+        context.print_to_stdout(output)?;
     } else if mac.path.is_ident("assert_eq") {
         let args = mac.parse_body_with(
             syn::punctuated::Punctuated::<Expr, syn::Token![,]>::parse_terminated,
