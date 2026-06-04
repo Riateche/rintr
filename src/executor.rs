@@ -238,33 +238,45 @@ fn execute_binary_expression(
 ) -> anyhow::Result<ValueBox> {
     let left = execute_expression(context, scope_path, &expr.left)?;
     let right = execute_expression(context, scope_path, &expr.right)?;
-    let (trait_path, method_name) = match expr.op {
-        BinOp::Add(_) => (&context.well_known_traits.add, "add"),
-        BinOp::Sub(_) => (&context.well_known_traits.sub, "sub"),
-        BinOp::Mul(_) => (&context.well_known_traits.mul, "mul"),
-        BinOp::Div(_) => (&context.well_known_traits.div, "div"),
-        BinOp::Rem(_) => (&context.well_known_traits.rem, "rem"),
-        BinOp::BitXor(_) => (&context.well_known_traits.bit_xor, "bitxor"),
-        BinOp::BitAnd(_) => (&context.well_known_traits.bit_and, "bitand"),
-        BinOp::BitOr(_) => (&context.well_known_traits.bit_or, "bitor"),
-        BinOp::Shl(_) => (&context.well_known_traits.shl, "shl"),
-        BinOp::Shr(_) => (&context.well_known_traits.shr, "shr"),
-        BinOp::Eq(_) => (&context.well_known_traits.partial_eq, "eq"),
-        BinOp::Ne(_) => (&context.well_known_traits.partial_eq, "ne"),
-        BinOp::Lt(_) => (&context.well_known_traits.partial_ord, "lt"),
-        BinOp::Le(_) => (&context.well_known_traits.partial_ord, "le"),
-        BinOp::Ge(_) => (&context.well_known_traits.partial_ord, "ge"),
-        BinOp::Gt(_) => (&context.well_known_traits.partial_ord, "gt"),
-        BinOp::AddAssign(_) => (&context.well_known_traits.add_assign, "add_assign"),
-        BinOp::SubAssign(_) => (&context.well_known_traits.sub_assign, "sub_assign"),
-        BinOp::MulAssign(_) => (&context.well_known_traits.mul_assign, "mul_assign"),
-        BinOp::DivAssign(_) => (&context.well_known_traits.div_assign, "div_assign"),
-        BinOp::RemAssign(_) => (&context.well_known_traits.rem_assign, "rem_assign"),
-        BinOp::BitXorAssign(_) => (&context.well_known_traits.bit_xor_assign, "bitxor_assign"),
-        BinOp::BitAndAssign(_) => (&context.well_known_traits.bit_and_assign, "bitand_assign"),
-        BinOp::BitOrAssign(_) => (&context.well_known_traits.bit_or_assign, "bitor_assign"),
-        BinOp::ShlAssign(_) => (&context.well_known_traits.shl_assign, "shl_assign"),
-        BinOp::ShrAssign(_) => (&context.well_known_traits.shr_assign, "shr_assign"),
+    let (trait_path, method_name, take_ref) = match expr.op {
+        BinOp::Add(_) => (&context.well_known_traits.add, "add", false),
+        BinOp::Sub(_) => (&context.well_known_traits.sub, "sub", false),
+        BinOp::Mul(_) => (&context.well_known_traits.mul, "mul", false),
+        BinOp::Div(_) => (&context.well_known_traits.div, "div", false),
+        BinOp::Rem(_) => (&context.well_known_traits.rem, "rem", false),
+        BinOp::BitXor(_) => (&context.well_known_traits.bit_xor, "bitxor", false),
+        BinOp::BitAnd(_) => (&context.well_known_traits.bit_and, "bitand", false),
+        BinOp::BitOr(_) => (&context.well_known_traits.bit_or, "bitor", false),
+        BinOp::Shl(_) => (&context.well_known_traits.shl, "shl", false),
+        BinOp::Shr(_) => (&context.well_known_traits.shr, "shr", false),
+        BinOp::Eq(_) => (&context.well_known_traits.partial_eq, "eq", true),
+        BinOp::Ne(_) => (&context.well_known_traits.partial_eq, "ne", true),
+        BinOp::Lt(_) => (&context.well_known_traits.partial_ord, "lt", true),
+        BinOp::Le(_) => (&context.well_known_traits.partial_ord, "le", true),
+        BinOp::Ge(_) => (&context.well_known_traits.partial_ord, "ge", true),
+        BinOp::Gt(_) => (&context.well_known_traits.partial_ord, "gt", true),
+        BinOp::AddAssign(_) => (&context.well_known_traits.add_assign, "add_assign", false),
+        BinOp::SubAssign(_) => (&context.well_known_traits.sub_assign, "sub_assign", false),
+        BinOp::MulAssign(_) => (&context.well_known_traits.mul_assign, "mul_assign", false),
+        BinOp::DivAssign(_) => (&context.well_known_traits.div_assign, "div_assign", false),
+        BinOp::RemAssign(_) => (&context.well_known_traits.rem_assign, "rem_assign", false),
+        BinOp::BitXorAssign(_) => (
+            &context.well_known_traits.bit_xor_assign,
+            "bitxor_assign",
+            false,
+        ),
+        BinOp::BitAndAssign(_) => (
+            &context.well_known_traits.bit_and_assign,
+            "bitand_assign",
+            false,
+        ),
+        BinOp::BitOrAssign(_) => (
+            &context.well_known_traits.bit_or_assign,
+            "bitor_assign",
+            false,
+        ),
+        BinOp::ShlAssign(_) => (&context.well_known_traits.shl_assign, "shl_assign", false),
+        BinOp::ShrAssign(_) => (&context.well_known_traits.shr_assign, "shr_assign", false),
         BinOp::And(_) | BinOp::Or(_) => {
             return Err(unsupported(&expr.op, "logical operator").into());
         }
@@ -274,13 +286,26 @@ fn execute_binary_expression(
     };
     let trait_path = trait_path.clone();
 
+    let self_type = left.type_().clone();
+    let left_arg_value = if take_ref {
+        ValueBox::new(Ref::new(&expr.left, &left)?)
+    } else {
+        left
+    };
+
+    let right_arg_value = if take_ref {
+        ValueBox::new(Ref::new(&expr.right, &right)?)
+    } else {
+        right
+    };
+
     let package = context
         .packages
         .get(scope_path.package_id())
         .with_context(|| format!("unknown package {:?}", scope_path.package_id()))?;
     let trait_impl = package
         .trait_impls
-        .get(left.type_())
+        .get(&self_type)
         .into_iter()
         .flatten()
         .find(|impl_| {
@@ -291,7 +316,9 @@ fn execute_binary_expression(
                 && impl_.trait_.syn_item.ident == trait_path.ident
                 && impl_.methods.iter().any(|m| {
                     m.name == method_name
-                        && m.arguments.get(1).is_some_and(|arg| arg == right.type_())
+                        && m.arguments
+                            .get(1)
+                            .is_some_and(|arg| arg == right_arg_value.type_())
                 })
         });
     let Some(trait_impl) = trait_impl else {
@@ -300,8 +327,7 @@ fn execute_binary_expression(
             &expr.op,
             format!(
                 "trait `{}` is not implemented for `{}`",
-                trait_path.ident,
-                left.type_()
+                trait_path.ident, self_type
             ),
             "unsupported operator".into(),
         )
@@ -321,7 +347,10 @@ fn execute_binary_expression(
         })?
         .clone();
 
-    let args = vec![(expr.left.span(), left), (expr.right.span(), right)];
+    let args = vec![
+        (expr.left.span(), left_arg_value),
+        (expr.right.span(), right_arg_value),
+    ];
     call_method(context, expr, &method, args)
 }
 
@@ -440,7 +469,7 @@ fn find_matching_method(
         .get(scope_path.package_id())
         .with_context(|| format!("unknown package {:?}", scope_path.package_id()))?;
     if let Some(method) = package.methods.get(&key) {
-        if method.receiver_type.is_none() {
+        if !method.has_receiver_argument {
             if let Some(diagnostics_methods) = &mut diagnostics_methods {
                 diagnostics_methods.push((
                     method.clone(),
@@ -459,7 +488,7 @@ fn find_matching_method(
             // TODO: check that trait impl bounds are satisfied and trait is in scope.
             for method in &trait_impl.methods {
                 if &method.name == method_name {
-                    if method.receiver_type.is_none() {
+                    if !method.has_receiver_argument {
                         if let Some(diagnostics_methods) = &mut diagnostics_methods {
                             diagnostics_methods.push((
                                 method.clone(),
@@ -612,7 +641,20 @@ fn execute_method_call(
         .into());
     }
 
-    let mut args = vec![(expr_call.receiver.span(), receiver)];
+    // TODO: actual receiver autoref/deref rules are more complicated.
+    let receiver_type = method.receiver_type().context("missing receiver type")?;
+    let receiver_value = match receiver_type {
+        _ if receiver_type == receiver.type_() => receiver,
+        Type::Ref { target } if &**target == receiver.type_() => {
+            ValueBox::new(Ref::new(&expr_call.receiver, &receiver)?)
+        }
+        Type::RefMut { target } if &**target == receiver.type_() => {
+            ValueBox::new(RefMut::new(&expr_call.receiver, &receiver)?)
+        }
+        _ => return Err(unsupported(&expr_call.receiver, "receiver type").into()),
+    };
+
+    let mut args = vec![(expr_call.receiver.span(), receiver_value)];
     for (provided_arg, expected_arg_type) in expr_call
         .args
         .iter()
@@ -1250,8 +1292,7 @@ pub fn register_methods<'a>(
                     let method = Method {
                         self_type: self_type.clone(),
                         trait_: None,
-                        // TODO: replace with actual receiver type
-                        receiver_type: Some(self_type.clone()),
+                        has_receiver_argument: true,
                         name: impl_item_fn.sig.ident.clone(),
                         arguments: arguments_with_receiver,
                         return_type,

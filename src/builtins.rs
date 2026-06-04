@@ -4,7 +4,7 @@ use {
         scope::ScopePath,
         trait_::{TraitDefinition, TraitImpl},
         type_::Type,
-        value::{TypeToConstRintrType, Value, ValueBox},
+        value::{Ref, TypeToConstRintrType, Value, ValueBox},
     },
     proc_macro2::Span,
     std::rc::Rc,
@@ -20,7 +20,7 @@ where
     Method {
         self_type: T::RINTR_TYPE.clone(),
         trait_: None,
-        receiver_type: Some(T::RINTR_TYPE.clone()),
+        has_receiver_argument: true,
         name: Ident::new(method_name, Span::call_site()),
         arguments: vec![T::RINTR_TYPE.clone()],
         return_type: Out::RINTR_TYPE,
@@ -35,6 +35,7 @@ where
     }
 }
 
+/// Create a method that accepts arguments by value (like `Add`).
 fn trait_impl_binary_method<T1, T2, Out, F>(method_name: &str, f: F) -> Method
 where
     T1: Value + TypeToConstRintrType + 'static,
@@ -45,7 +46,7 @@ where
     Method {
         self_type: T1::RINTR_TYPE.clone(),
         trait_: None,
-        receiver_type: Some(T1::RINTR_TYPE.clone()),
+        has_receiver_argument: true,
         name: Ident::new(method_name, Span::call_site()),
         arguments: vec![T1::RINTR_TYPE.clone(), T2::RINTR_TYPE],
         return_type: Out::RINTR_TYPE,
@@ -58,6 +59,42 @@ where
             let arg2 = arg2.borrow().map_err(|err| err.with_span(span2))?;
             let arg2 = arg2.downcast_ref::<T2>().expect("value type mismatch");
             Ok(ValueBox::new(f(arg1, arg2)))
+        })),
+    }
+}
+
+/// Create a method that accepts arguments by reference (like `PartialEq`).
+fn trait_impl_binary_ref_method<T1, T2, Out, F>(method_name: &str, f: F) -> Method
+where
+    T1: Value + TypeToConstRintrType + 'static,
+    T2: Value + TypeToConstRintrType + 'static,
+    Out: Value + TypeToConstRintrType + 'static,
+    F: Fn(&T1, &T2) -> Out + 'static,
+{
+    Method {
+        self_type: T1::RINTR_TYPE.clone(),
+        trait_: None,
+        has_receiver_argument: true,
+        name: Ident::new(method_name, Span::call_site()),
+        arguments: vec![Type::new_ref(T1::RINTR_TYPE), Type::new_ref(T2::RINTR_TYPE)],
+        return_type: Out::RINTR_TYPE,
+        kind: Builtin(Rc::new(move |args| {
+            assert_eq!(args.len(), 2);
+            let (span1, arg1) = &args[0];
+            let (span2, arg2) = &args[1];
+            let arg1 = arg1.borrow().map_err(|err| err.with_span(span1))?;
+            let arg1 = arg1.downcast_ref::<Ref>().expect("value type mismatch");
+            let arg1_target = arg1
+                .target()
+                .downcast_ref::<T1>()
+                .expect("value type mismatch");
+            let arg2 = arg2.borrow().map_err(|err| err.with_span(span2))?;
+            let arg2 = arg2.downcast_ref::<Ref>().expect("value type mismatch");
+            let arg2_type = arg2
+                .target()
+                .downcast_ref::<T2>()
+                .expect("value type mismatch");
+            Ok(ValueBox::new(f(arg1_target, arg2_type)))
         })),
     }
 }
@@ -536,35 +573,14 @@ pub fn builtin_trait_impls(overflow_checks: bool) -> Vec<TraitImpl> {
 
     trait_impls.push(unary_trait_impl(&traits.not, "not", |a: &bool| !*a));
 
-    trait_impls.push(TraitImpl {
-        type_: Type::Bool,
-        trait_: traits.partial_eq.clone(),
-        methods: vec![
-            trait_impl_binary_method("eq", |a: &bool, b: &bool| *a == *b),
-            trait_impl_binary_method("ne", |a: &bool, b: &bool| *a != *b),
-        ],
-    });
-
-    #[allow(clippy::bool_comparison, reason = "intentional use of PartialOrd impl")]
-    trait_impls.push(TraitImpl {
-        type_: Type::Bool,
-        trait_: traits.partial_ord.clone(),
-        methods: vec![
-            trait_impl_binary_method("lt", |a: &bool, b: &bool| *a < *b),
-            trait_impl_binary_method("le", |a: &bool, b: &bool| *a <= *b),
-            trait_impl_binary_method("gt", |a: &bool, b: &bool| *a > *b),
-            trait_impl_binary_method("ge", |a: &bool, b: &bool| *a >= *b),
-        ],
-    });
-
     macro_rules! add_partial_eq {
         ($type: ty) => {
             trait_impls.push(TraitImpl {
                 type_: <$type>::RINTR_TYPE,
                 trait_: traits.partial_eq.clone(),
                 methods: vec![
-                    trait_impl_binary_method("eq", |a: &$type, b: &$type| *a == *b),
-                    trait_impl_binary_method("ne", |a: &$type, b: &$type| *a != *b),
+                    trait_impl_binary_ref_method("eq", |a: &$type, b: &$type| *a == *b),
+                    trait_impl_binary_ref_method("ne", |a: &$type, b: &$type| *a != *b),
                 ],
             });
         };
@@ -576,10 +592,10 @@ pub fn builtin_trait_impls(overflow_checks: bool) -> Vec<TraitImpl> {
                 type_: <$type>::RINTR_TYPE,
                 trait_: traits.partial_ord.clone(),
                 methods: vec![
-                    trait_impl_binary_method("lt", |a: &$type, b: &$type| *a < *b),
-                    trait_impl_binary_method("le", |a: &$type, b: &$type| *a <= *b),
-                    trait_impl_binary_method("gt", |a: &$type, b: &$type| *a > *b),
-                    trait_impl_binary_method("ge", |a: &$type, b: &$type| *a >= *b),
+                    trait_impl_binary_ref_method("lt", |a: &$type, b: &$type| *a < *b),
+                    trait_impl_binary_ref_method("le", |a: &$type, b: &$type| *a <= *b),
+                    trait_impl_binary_ref_method("gt", |a: &$type, b: &$type| *a > *b),
+                    trait_impl_binary_ref_method("ge", |a: &$type, b: &$type| *a >= *b),
                 ],
             });
         };

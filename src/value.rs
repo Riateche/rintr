@@ -290,7 +290,6 @@ impl Ref {
         Ok(Ref { target })
     }
 
-    #[expect(dead_code)]
     pub fn target(&self) -> &dyn Value {
         &**self.target
     }
