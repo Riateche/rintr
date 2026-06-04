@@ -1,6 +1,9 @@
-use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Weak};
 use std::{collections::HashMap, path::PathBuf};
+use {
+    derive_more::PartialEq,
+    std::sync::atomic::{AtomicU64, Ordering},
+};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub struct SourceId(u64);
@@ -27,6 +30,19 @@ struct SourceInner {
 
 #[derive(Clone)]
 pub struct Source(Arc<SourceInner>);
+
+impl std::hash::Hash for Source {
+    fn hash<H: std::hash::Hasher>(&self, state: &mut H) {
+        Arc::as_ptr(&self.0).hash(state);
+    }
+}
+
+impl PartialEq for Source {
+    fn eq(&self, other: &Self) -> bool {
+        Arc::ptr_eq(&self.0, &other.0)
+    }
+}
+impl Eq for Source {}
 
 impl Source {
     pub fn new(kind: SourceKind, content: String) -> Self {

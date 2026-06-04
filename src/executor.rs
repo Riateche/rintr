@@ -1074,7 +1074,7 @@ fn execute_expression(
     }
 }
 
-fn syn_type_to_type(
+pub fn syn_type_to_type(
     context: &mut InterpreterContext,
     scope_path: &ScopePath,
     type_: &syn::Type,
