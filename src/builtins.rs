@@ -22,7 +22,7 @@ where
         trait_: None,
         receiver_type: Some(T::RINTR_TYPE.clone()),
         name: Ident::new(method_name, Span::call_site()),
-        arguments: vec![],
+        arguments: vec![T::RINTR_TYPE.clone()],
         return_type: Out::RINTR_TYPE,
         kind: Builtin(Rc::new(move |args| {
             assert_eq!(args.len(), 1);
@@ -47,7 +47,7 @@ where
         trait_: None,
         receiver_type: Some(T1::RINTR_TYPE.clone()),
         name: Ident::new(method_name, Span::call_site()),
-        arguments: vec![T2::RINTR_TYPE],
+        arguments: vec![T1::RINTR_TYPE.clone(), T2::RINTR_TYPE],
         return_type: Out::RINTR_TYPE,
         kind: Builtin(Rc::new(move |args| {
             assert_eq!(args.len(), 2);

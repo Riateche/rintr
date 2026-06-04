@@ -17,10 +17,20 @@ pub struct Method {
     /// Type of `self` argument, if any
     pub receiver_type: Option<Type>,
     pub name: Ident,
-    /// Excluding receiver.
+    /// Including receiver argument.
     pub arguments: Vec<Type>,
     pub return_type: Type,
     pub kind: MethodKind,
+}
+
+impl Method {
+    pub fn arguments_excluding_receiver(&self) -> &[Type] {
+        if self.receiver_type.is_some() {
+            &self.arguments[1..]
+        } else {
+            &self.arguments
+        }
+    }
 }
 
 type BuiltinFn = Rc<dyn Fn(&[(Span, ValueBox)]) -> anyhow::Result<ValueBox>>;
