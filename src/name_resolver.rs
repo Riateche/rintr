@@ -21,7 +21,7 @@ pub enum ResolvedPath {
         type_: Type,
     },
     Trait(TraitDefinition),
-    EnumValue {
+    EnumVariant {
         scope_path: ScopePath,
         type_: EnumDefinition,
         variant: String,
@@ -29,6 +29,27 @@ pub enum ResolvedPath {
     Function {
         definition: FunctionDefinition,
     },
+}
+
+impl ResolvedPath {
+    fn description_for_error(&self) -> String {
+        match self {
+            ResolvedPath::Scope(scope_path) => format!("module `{scope_path}`"),
+            ResolvedPath::Type { type_, .. } => format!("{type_}"),
+            ResolvedPath::Trait(trait_) => format!("trait `{}`", trait_.syn_item.ident),
+            ResolvedPath::EnumVariant {
+                scope_path,
+                type_,
+                variant,
+            } => format!(
+                "enum variant `{}::{}::{}`",
+                scope_path, type_.ident, variant
+            ),
+            ResolvedPath::Function { definition } => {
+                format!("function `{}`", definition.syn_item.sig.ident)
+            }
+        }
+    }
 }
 
 fn primitive_type(type_: Type) -> ResolvedPath {
@@ -309,7 +330,7 @@ pub fn resolve_path(
                     ResolvedPath::Type { scope_path, type_ } => {
                         if let Type::Enum(enum_) = type_ {
                             if enum_.variants.contains(&segment.ident.to_string()) {
-                                pos = ResolvedPath::EnumValue {
+                                pos = ResolvedPath::EnumVariant {
                                     scope_path: scope_path
                                         .as_ref()
                                         .context("there are no enums in language prelude")?
@@ -336,7 +357,7 @@ pub fn resolve_path(
                             .into());
                         }
                     }
-                    ResolvedPath::EnumValue {
+                    ResolvedPath::EnumVariant {
                         scope_path,
                         type_,
                         variant,
