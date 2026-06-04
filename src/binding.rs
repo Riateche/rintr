@@ -23,11 +23,6 @@ impl Binding {
     pub fn value(&self) -> &ValueBox {
         &self.value
     }
-
-    #[expect(dead_code, reason = "unimplemented")]
-    pub fn set_value(&mut self, value: ValueBox) {
-        self.value = value;
-    }
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

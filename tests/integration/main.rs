@@ -3,6 +3,7 @@ mod assignments;
 mod bool;
 mod core_tests;
 mod enum_;
+mod error;
 mod expressions;
 mod functions;
 mod integers;

@@ -26,6 +26,7 @@ pub fn suppress_color<R>(f: impl FnOnce() -> R) -> R {
     f()
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum ErrorId {
     UnresolvedName,
     InvalidNumberOfArguments,
@@ -57,7 +58,6 @@ struct ErrorDetail {
 }
 
 pub struct Error {
-    #[expect(dead_code)]
     id: ErrorId,
     message: String,
     source: Option<Source>,
@@ -120,6 +120,10 @@ impl Error {
             message,
         });
         self
+    }
+
+    pub fn id(&self) -> ErrorId {
+        self.id
     }
 }
 

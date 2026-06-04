@@ -1,0 +1,38 @@
+use {
+    crate::runner::execute,
+    insta::assert_snapshot,
+    rintr::{ErrorId, suppress_color},
+};
+
+#[test]
+fn error_debug_display() {
+    let error = execute(
+        r#"
+fn main() {
+    let a = true;
+    let r = if a {
+        1_u32
+    };
+    println!("{}", r);
+}
+"#,
+    )
+    .unwrap_err();
+    assert!(error.is::<rintr::Error>());
+    let error = error.downcast::<rintr::Error>().unwrap();
+    let error_text = suppress_color(|| error.to_string());
+
+    assert_snapshot!(error_text, @"
+    Error: type mismatch: expected (), provided u32
+       ╭─[ main.rs:4:18 ]
+       │
+     4 │ ╭─▶     let r = if a {
+       ┆ ┆
+     6 │ ├─▶     };
+       │ │
+       │ ╰──────────── type mismatch
+    ───╯
+    ");
+    assert_eq!(suppress_color(|| format!("{:?}", error)), error_text);
+    assert_eq!(error.id(), ErrorId::TypeMismatch);
+}
