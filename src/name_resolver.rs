@@ -128,7 +128,7 @@ pub fn resolve_path(
                     // * extern crates (always visible as first segment, unless shadowed)
                     // * items brought in scope by `use`
                     // * other items, not just modules and enums
-                    let new_component = ScopePathComponent::Module(first_segment.ident.clone());
+                    let new_component = ScopePathComponent::Module((&first_segment.ident).into());
                     if let Some(definition) = scope.type_namespace.get(&first_segment.ident) {
                         match definition {
                             TypeNamespaceItem::Module(_) => {
@@ -139,6 +139,12 @@ pub fn resolve_path(
                             TypeNamespaceItem::Enum(enum_definition) => {
                                 break Some(ResolvedPath::Type {
                                     type_: Type::Enum(enum_definition.clone()),
+                                    scope_path: Some(walker.current_path().clone()),
+                                });
+                            }
+                            TypeNamespaceItem::Struct(struct_definition) => {
+                                break Some(ResolvedPath::Type {
+                                    type_: Type::Struct(struct_definition.clone()),
                                     scope_path: Some(walker.current_path().clone()),
                                 });
                             }
@@ -265,7 +271,7 @@ pub fn resolve_path(
                         // TODO: search for all kinds of items:
                         // * items brought in scope by `use`
                         // * other items, not just modules and enums
-                        let new_component = ScopePathComponent::Module(segment.ident.clone());
+                        let new_component = ScopePathComponent::Module((&segment.ident).into());
                         let definition =
                             scope.type_namespace.get(&segment.ident).ok_or_else(|| {
                                 // TODO: pretty display
@@ -287,6 +293,12 @@ pub fn resolve_path(
                                 pos = ResolvedPath::Type {
                                     scope_path: Some(scope_path.clone()),
                                     type_: Type::Enum(enum_definition.clone()),
+                                };
+                            }
+                            TypeNamespaceItem::Struct(struct_definition) => {
+                                pos = ResolvedPath::Type {
+                                    scope_path: Some(scope_path.clone()),
+                                    type_: Type::Struct(struct_definition.clone()),
                                 };
                             }
                             TypeNamespaceItem::Trait(trait_) => {

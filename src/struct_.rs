@@ -3,10 +3,11 @@
 use {
     crate::{
         context::InterpreterContext, executor::syn_type_to_type, scope::ScopePath, source::Source,
-        span::SpanExt, type_::Type,
+        span::SpanExt, type_::Type, value::ValueBox,
     },
+    derive_more::PartialEq,
     proc_macro2::LineColumn,
-    std::{collections::HashMap, ops::Range, sync::Arc},
+    std::{collections::HashMap, fmt::Display, ops::Range, sync::Arc},
     syn::spanned::Spanned,
 };
 
@@ -39,9 +40,46 @@ struct Ident2Inner {
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
 pub struct IdentString(Arc<str>);
 
+impl IdentString {
+    pub fn new(ident: &str) -> Self {
+        Self(ident.into())
+    }
+}
+
+impl From<&syn::Ident> for IdentString {
+    fn from(value: &syn::Ident) -> Self {
+        IdentString(value.to_string().into())
+    }
+}
+
+impl Display for IdentString {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(f, "{}", &self.0)
+    }
+}
+
 /// Identifier with span information.
 #[derive(Debug, Clone)]
 pub struct Ident2(Arc<Ident2Inner>);
+
+impl std::hash::Hash for Ident2 {
+    fn hash<H: std::hash::Hasher>(&self, state: &mut H) {
+        self.0.str.hash(state);
+    }
+}
+
+impl PartialEq for Ident2 {
+    fn eq(&self, other: &Self) -> bool {
+        self.0.str == other.0.str
+    }
+}
+impl Eq for Ident2 {}
+
+impl Display for Ident2 {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(f, "{}", &self.0.str)
+    }
+}
 
 impl From<&syn::Ident> for Ident2 {
     fn from(value: &syn::Ident) -> Self {
@@ -52,26 +90,63 @@ impl From<&syn::Ident> for Ident2 {
     }
 }
 
-pub struct StructDefinition {
+impl PartialEq<Ident2> for syn::Ident {
+    fn eq(&self, other: &Ident2) -> bool {
+        self == &other.0.str.0
+    }
+}
+
+#[derive(Debug)]
+struct StructDefinitionInner {
+    parent_scope: ScopePath,
     ident: Ident2,
     fields: FieldsKind,
     span: Span2,
+}
+
+const _: () = const {
+    const fn assert_send<T: Send>() {}
+
+    assert_send::<StructDefinition>();
+};
+
+#[derive(Debug, Clone)]
+pub struct StructDefinition(Arc<StructDefinitionInner>);
+
+impl Display for StructDefinition {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(f, "struct {}", self.0.ident)
+    }
+}
+
+impl PartialEq for StructDefinition {
+    fn eq(&self, other: &Self) -> bool {
+        Arc::ptr_eq(&self.0, &other.0)
+    }
+}
+impl Eq for StructDefinition {}
+impl std::hash::Hash for StructDefinition {
+    fn hash<H: std::hash::Hasher>(&self, state: &mut H) {
+        Arc::as_ptr(&self.0).hash(state);
+    }
 }
 
 impl StructDefinition {
     pub fn parse(
         context: &mut InterpreterContext,
         scope_path: &ScopePath,
-        value: &syn::ItemStruct,
+        item: &syn::ItemStruct,
     ) -> anyhow::Result<Self> {
-        Ok(Self {
-            ident: (&value.ident).into(),
-            fields: FieldsKind::parse(context, scope_path, &value.fields)?,
-            span: value.span().into(),
-        })
+        Ok(Self(Arc::new(StructDefinitionInner {
+            parent_scope: scope_path.clone(),
+            ident: (&item.ident).into(),
+            fields: FieldsKind::parse(context, scope_path, &item.fields)?,
+            span: item.span().into(),
+        })))
     }
 }
 
+#[derive(Debug)]
 pub enum FieldsKind {
     Named(HashMap<IdentString, FieldDefinition>),
     Unnamed(Vec<FieldDefinition>),
@@ -82,9 +157,9 @@ impl FieldsKind {
     pub fn parse(
         context: &mut InterpreterContext,
         scope_path: &ScopePath,
-        value: &syn::Fields,
+        item: &syn::Fields,
     ) -> anyhow::Result<Self> {
-        match value {
+        match item {
             syn::Fields::Named(fields) => Ok(Self::Named(
                 fields
                     .named
@@ -107,6 +182,7 @@ impl FieldsKind {
     }
 }
 
+#[derive(Debug)]
 pub struct FieldDefinition {
     ident: Option<Ident2>,
     type_: Type,
@@ -117,12 +193,17 @@ impl FieldDefinition {
     pub fn parse(
         context: &mut InterpreterContext,
         scope_path: &ScopePath,
-        value: &syn::Field,
+        item: &syn::Field,
     ) -> anyhow::Result<Self> {
         Ok(Self {
-            span: value.span().into(),
-            ident: value.ident.as_ref().map(Into::into),
-            type_: syn_type_to_type(context, scope_path, &value.ty)?,
+            span: item.span().into(),
+            ident: item.ident.as_ref().map(Into::into),
+            type_: syn_type_to_type(context, scope_path, &item.ty)?,
         })
     }
+}
+
+pub struct StructValue {
+    pub type_: StructDefinition,
+    pub fields: HashMap<IdentString, ValueBox>,
 }
