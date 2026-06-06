@@ -1,0 +1,103 @@
+use {
+    crate::{
+        binding::{Binding, BindingFrameKind},
+        context::InterpreterContext,
+        error::{Error, ErrorId, unsupported},
+        executor::{block::execute_block_inner, execute_expression},
+        scope::{ScopePath, ScopePathComponent},
+        value::{FnValue, ValueBox},
+    },
+    syn::{ExprCall, spanned::Spanned},
+};
+
+pub fn execute_function_call(
+    context: &mut InterpreterContext,
+    scope_path: &ScopePath,
+    expr_call: &ExprCall,
+) -> anyhow::Result<ValueBox> {
+    let value = execute_expression(context, scope_path, &expr_call.func)?;
+    let definition = value.with(&expr_call.func, |value| {
+        let function = value.downcast_ref::<FnValue>().ok_or_else(|| {
+            Error::single(
+                ErrorId::ExpectedFunction,
+                &expr_call.func,
+                format!("expected function, found {}", value.type_()),
+                "not a function".into(),
+            )
+        })?;
+        anyhow::Ok(function.0.clone())
+    })??;
+
+    // Check the number of arguments.
+    if expr_call.args.len() != definition.fn_type.arguments().len() {
+        return Err(Error::single(
+            ErrorId::InvalidNumberOfArguments,
+            &expr_call,
+            format!(
+                "invalid number of arguments: expected {}, provided {}",
+                definition.fn_type.arguments().len(),
+                expr_call.args.iter().count()
+            ),
+            "wrong number of arguments".into(),
+        )
+        .into());
+    }
+
+    // Evaluate arguments and check their types.
+    let mut arguments = Vec::with_capacity(expr_call.args.len());
+    for (provided_arg, expected_arg) in expr_call.args.iter().zip(definition.fn_type.arguments()) {
+        let value = execute_expression(context, scope_path, provided_arg)?;
+        if value.type_() != expected_arg {
+            return Err(Error::single(
+                ErrorId::TypeMismatch,
+                provided_arg,
+                format!(
+                    "type mismatch: expected {}, provided {}",
+                    expected_arg.clone(),
+                    value.type_()
+                ),
+                "type mismatch".into(),
+            )
+            .into());
+        }
+        arguments.push(value);
+    }
+
+    // Create scope and bindings.
+    let new_scope_path = context.scopes.add_if_needed(
+        &definition.scope,
+        ScopePathComponent::Function(definition.ident().into()),
+        &definition.syn_item.span(),
+    )?;
+    let bindings = context
+        .binding_frames
+        .push_frame(BindingFrameKind::Function, new_scope_path.clone());
+
+    let typed_args = definition
+        .syn_item
+        .sig
+        .inputs
+        .iter()
+        .filter_map(|a| match a {
+            syn::FnArg::Receiver(_) => None,
+            syn::FnArg::Typed(ta) => Some(ta),
+        });
+
+    for (fn_arg, value) in typed_args.zip(arguments) {
+        if let syn::Pat::Ident(pi) = &*fn_arg.pat {
+            bindings.add_binding(Binding::new(pi.ident.clone(), value));
+        } else {
+            return Err(unsupported(fn_arg, "argument pattern type").into());
+        }
+    }
+
+    let result = execute_block_inner(
+        context,
+        &new_scope_path,
+        &definition.syn_item.block,
+        Some(definition.fn_type.return_type()),
+    );
+
+    context.binding_frames.pop_frame()?;
+    result
+}

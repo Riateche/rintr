@@ -27,7 +27,7 @@ pub use crate::error::{Error, ErrorBuilder, ErrorId};
 use {
     crate::{
         context::InterpreterContext,
-        executor::{execute_function, execute_module},
+        executor::{execute_module, function},
         source::{Source, SourceKind},
         span::parse_tokens,
     },
@@ -136,7 +136,7 @@ impl Interpreter {
                 })
                 .context("no `main` function found")?;
 
-            execute_function(&mut self.context, &scope_path, main_fn)?;
+            function::execute_function(&mut self.context, &scope_path, main_fn)?;
         }
         Ok(())
     }
@@ -166,7 +166,7 @@ impl Interpreter {
             self.context.print_to_stdout(format!("test {name} ... "))?;
             stdout().flush()?;
 
-            match execute_function(&mut self.context, &scope_path, test_fn) {
+            match function::execute_function(&mut self.context, &scope_path, test_fn) {
                 Ok(_return_value) => {
                     self.context.print_to_stdout("ok\n")?;
                     passed += 1;
