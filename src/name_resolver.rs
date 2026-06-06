@@ -6,11 +6,12 @@ use {
         scope::{
             NamespaceKind, ScopePath, ScopePathComponent, TypeNamespaceItem, ValueNamespaceItem,
         },
+        struct_::StructDefinition,
         trait_::TraitDefinition,
         type_::Type,
         value::{EnumValue, FnValue, ValueBox},
     },
-    anyhow::{bail, ensure},
+    anyhow::{Context, bail, ensure},
     syn::spanned::Spanned,
 };
 
@@ -21,13 +22,13 @@ pub struct EnumVariant {
 }
 
 #[derive(Debug, Clone)]
-#[expect(clippy::large_enum_variant)] // TODO: fix
 pub enum ResolvedPath {
     Scope(ScopePath),
     Type(Type),
     Trait(TraitDefinition),
     EnumVariant(EnumVariant),
     Function(FunctionDefinition),
+    UnitStruct(StructDefinition),
 }
 
 impl ResolvedPath {
@@ -42,7 +43,10 @@ impl ResolvedPath {
                 variant.type_.parent_scope_path, variant.type_.ident, variant.variant
             ),
             ResolvedPath::Function(definition) => {
-                format!("function `{}`", definition.syn_item.sig.ident)
+                format!("function `{}`", definition.ident)
+            }
+            ResolvedPath::UnitStruct(definition) => {
+                format!("struct `{}`", definition.ident())
             }
         }
     }
@@ -114,6 +118,7 @@ pub fn resolve_path_as_type(
         ResolvedPath::Trait(trait_) => Ok(ResolvedPathAsType::Trait(trait_)),
         ResolvedPath::EnumVariant(variant) => Ok(ResolvedPathAsType::EnumVariant(variant)),
         ResolvedPath::Function(_) => bail!("path as type resolved to function"),
+        ResolvedPath::UnitStruct(_) => bail!("path as type resolved to unit struct"),
     }
 }
 
@@ -132,6 +137,11 @@ pub fn resolve_path_as_value(
             variant: variant.variant,
         })),
         ResolvedPath::Function(definition) => Ok(ValueBox::new(FnValue(definition))),
+        ResolvedPath::UnitStruct(struct_definition) => Ok(ValueBox::new(
+            struct_definition
+                .create_unit_value()
+                .context("non-unit struct in ")?,
+        )),
     }
 }
 
@@ -247,16 +257,12 @@ fn resolve_path(
                     if is_last_segment && namespace_kind == NamespaceKind::Value {
                         if let Some(definition) = scope.value_namespace.get(&first_segment.ident) {
                             match definition {
-                                ValueNamespaceItem::EnumVariant => {
-                                    return Err(unsupported(
-                                        &first_segment,
-                                        "enum variants in scope",
-                                    )
-                                    .into());
-                                }
                                 ValueNamespaceItem::Function(definition) => {
-                                    let definition = *definition.clone();
+                                    let definition = (**definition).clone();
                                     break Some(ResolvedPath::Function(definition));
+                                }
+                                ValueNamespaceItem::UnitStruct(definition) => {
+                                    break Some(ResolvedPath::UnitStruct(definition.clone()));
                                 }
                             }
                         }
@@ -492,6 +498,9 @@ fn resolve_path(
                     }
                     ResolvedPath::Trait(_) => {
                         return Err(unsupported(&segment.ident, "path nested in trait").into());
+                    }
+                    ResolvedPath::UnitStruct(_) => {
+                        bail!("unexpected nesting into UnitStruct");
                     }
                 };
                 pos = new_pos;

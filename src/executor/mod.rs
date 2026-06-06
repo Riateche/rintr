@@ -17,7 +17,9 @@ use {
     crate::{
         binding::{Binding, BindingFrameKind},
         context::InterpreterContext,
-        definitions::{EnumDefinition, FunctionDefinition, ModuleDefinition},
+        definitions::{
+            EnumDefinition, FunctionDefinition, ModuleDefinition, function::FunctionImplementation,
+        },
         error::{Error, ErrorId, unsupported},
         executor::{
             assign::execute_assign_expression,
@@ -355,6 +357,13 @@ pub fn register_items<'a>(
             }
             syn::Item::Struct(item_struct) => {
                 let struct_ = StructDefinition::parse(context, scope_path, item_struct)?;
+                if let Some(value_item) = struct_.as_value_namespace_item() {
+                    context
+                        .scopes
+                        .get_mut(scope_path)?
+                        .value_namespace
+                        .add(&item_struct.ident, value_item)?;
+                }
                 context
                     .scopes
                     .get_mut(scope_path)?
@@ -530,9 +539,10 @@ pub fn register_methods<'a>(
                 let return_type =
                     syn_return_type_to_type(context, scope_path, &item_fn.sig.output)?;
                 let function = FunctionDefinition {
-                    syn_item: item_fn.clone(),
+                    ident: (&item_fn.sig.ident).into(),
                     fn_type: FnType::new(arguments, return_type),
                     scope: scope_path.clone(),
+                    implementation: FunctionImplementation::Normal(Rc::new(item_fn.clone())),
                 };
                 context
                     .scopes

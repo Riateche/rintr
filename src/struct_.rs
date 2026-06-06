@@ -3,11 +3,15 @@
 use {
     crate::{
         context::InterpreterContext,
+        definitions::{
+            FunctionDefinition,
+            function::{Constructor, FunctionImplementation},
+        },
         executor::syn_type_to_type,
-        scope::ScopePath,
+        scope::{ScopePath, ValueNamespaceItem},
         source::Source,
         span::SpanExt,
-        type_::Type,
+        type_::{FnType, Type},
         value::{Value, ValueBox},
     },
     derive_more::PartialEq,
@@ -17,6 +21,7 @@ use {
         collections::HashMap,
         fmt::{Debug, Display, Formatter},
         ops::{Deref, Range},
+        rc::Rc,
         sync::Arc,
     },
     syn::spanned::Spanned,
@@ -89,6 +94,10 @@ pub struct Ident2(Arc<Ident2Inner>);
 impl Ident2 {
     pub fn as_str(&self) -> &str {
         self.0.str.as_str()
+    }
+
+    pub fn as_ident_str(&self) -> &IdentString {
+        &self.0.str
     }
 }
 
@@ -189,6 +198,48 @@ impl StructDefinition {
 
     pub fn ident(&self) -> &Ident2 {
         &self.0.ident
+    }
+
+    pub fn as_value_namespace_item(&self) -> Option<ValueNamespaceItem> {
+        match &self.0.fields {
+            FieldsDefinitionKind::Named { .. } => None,
+            FieldsDefinitionKind::Unnamed(fields) => {
+                let fn_type = FnType::new(
+                    fields.iter().map(|f| f.type_.clone()).collect(),
+                    Type::Struct(self.clone()),
+                );
+                let definition = self.clone();
+                let function = FunctionDefinition {
+                    ident: self.ident().clone(),
+                    implementation: FunctionImplementation::Constructor(Constructor {
+                        ident: self.ident().clone(),
+                        function: Rc::new(move |args| {
+                            let fields = args.into_iter().map(|(_span, value)| value).collect();
+                            let value = StructValue::new_validated(
+                                definition.clone(),
+                                FieldsValueKind::Unnamed(fields),
+                            );
+                            ValueBox::new(value)
+                        }),
+                    }),
+                    fn_type,
+                    scope: self.0.parent_scope.clone(),
+                };
+                Some(ValueNamespaceItem::Function(Box::new(function)))
+            }
+            FieldsDefinitionKind::Unit => Some(ValueNamespaceItem::UnitStruct(self.clone())),
+        }
+    }
+
+    pub fn create_unit_value(&self) -> Option<StructValue> {
+        if let &FieldsDefinitionKind::Unit = &self.0.fields {
+            Some(StructValue::new_validated(
+                self.clone(),
+                FieldsValueKind::Unit,
+            ))
+        } else {
+            None
+        }
     }
 }
 
