@@ -159,7 +159,7 @@ impl Value for FnValue {
     }
 
     fn display(&self) -> String {
-        self.0.ident().to_string()
+        self.0.ident.to_string()
     }
 }
 

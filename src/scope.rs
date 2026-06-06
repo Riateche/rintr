@@ -154,11 +154,13 @@ impl TypeNamespaceItem {
     }
 }
 
-#[derive(Debug, Clone)]
-#[expect(dead_code)]
+#[derive(Debug)]
 pub enum ValueNamespaceItem {
-    EnumVariant,
     Function(Box<FunctionDefinition>),
+    /// Unit struct (`struct A`).
+    UnitStruct(StructDefinition),
+    // TODO: place values in enum scope for each tuple/unit variant
+    // UnitVariant(EnumValue),
 }
 
 impl From<FunctionDefinition> for ValueNamespaceItem {

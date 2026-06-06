@@ -2,6 +2,7 @@ use {
     crate::{
         binding::{Binding, BindingFrameKind},
         context::InterpreterContext,
+        definitions::function::FunctionImplementation,
         error::{Error, ErrorId, unsupported},
         executor::{block::execute_block_inner, execute_expression},
         scope::{ScopePath, ScopePathComponent},
@@ -60,44 +61,44 @@ pub fn execute_function_call(
             )
             .into());
         }
-        arguments.push(value);
+        arguments.push((provided_arg.span(), value));
     }
 
-    // Create scope and bindings.
-    let new_scope_path = context.scopes.add_if_needed(
-        &definition.scope,
-        ScopePathComponent::Function(definition.ident().into()),
-        &definition.syn_item.span(),
-    )?;
-    let bindings = context
-        .binding_frames
-        .push_frame(BindingFrameKind::Function, new_scope_path.clone());
+    match &definition.implementation {
+        FunctionImplementation::Normal(item_fn) => {
+            // Create scope and bindings.
+            let new_scope_path = context.scopes.add_if_needed(
+                &definition.scope,
+                ScopePathComponent::Function(definition.ident.as_ident_str().clone()),
+                &item_fn.span(),
+            )?;
+            let bindings = context
+                .binding_frames
+                .push_frame(BindingFrameKind::Function, new_scope_path.clone());
 
-    let typed_args = definition
-        .syn_item
-        .sig
-        .inputs
-        .iter()
-        .filter_map(|a| match a {
-            syn::FnArg::Receiver(_) => None,
-            syn::FnArg::Typed(ta) => Some(ta),
-        });
+            let typed_args = item_fn.sig.inputs.iter().filter_map(|a| match a {
+                syn::FnArg::Receiver(_) => None,
+                syn::FnArg::Typed(ta) => Some(ta),
+            });
 
-    for (fn_arg, value) in typed_args.zip(arguments) {
-        if let syn::Pat::Ident(pi) = &*fn_arg.pat {
-            bindings.add_binding(Binding::new(pi.ident.clone(), value));
-        } else {
-            return Err(unsupported(fn_arg, "argument pattern type").into());
+            for (fn_arg, (_span, value)) in typed_args.zip(arguments) {
+                if let syn::Pat::Ident(pi) = &*fn_arg.pat {
+                    bindings.add_binding(Binding::new(pi.ident.clone(), value));
+                } else {
+                    return Err(unsupported(fn_arg, "argument pattern type").into());
+                }
+            }
+
+            let result = execute_block_inner(
+                context,
+                &new_scope_path,
+                &item_fn.block,
+                Some(definition.fn_type.return_type()),
+            );
+
+            context.binding_frames.pop_frame()?;
+            result
         }
+        FunctionImplementation::Constructor(constructor) => Ok((constructor.function)(arguments)),
     }
-
-    let result = execute_block_inner(
-        context,
-        &new_scope_path,
-        &definition.syn_item.block,
-        Some(definition.fn_type.return_type()),
-    );
-
-    context.binding_frames.pop_frame()?;
-    result
 }

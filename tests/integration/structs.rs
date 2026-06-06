@@ -22,6 +22,36 @@ fn main() {
 }
 
 #[test]
+fn struct_initializer_tuple() {
+    let output = execute(
+        r#"
+struct Car(u32, u64);
+fn main() {
+    let car = Car(1_u32, 2_u64);
+    println!("{}", car);
+}
+    "#,
+    )
+    .unwrap();
+    assert_eq!(output, "Car(1, 2)\n");
+}
+
+#[test]
+fn struct_initializer_unit() {
+    let output = execute(
+        r#"
+struct Car;
+fn main() {
+    let car = Car;
+    println!("{}", car);
+}
+    "#,
+    )
+    .unwrap();
+    assert_eq!(output, "Car\n");
+}
+
+#[test]
 fn struct_initializer_unknown_field() {
     let error = execute_expecting_error(
         r#"

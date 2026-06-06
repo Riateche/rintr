@@ -1,17 +1,36 @@
-use syn::Ident;
+use std::rc::Rc;
 
-use crate::{scope::ScopePath, type_::FnType};
+use proc_macro2::Span;
+
+use crate::{scope::ScopePath, struct_::Ident2, type_::FnType, value::ValueBox};
 
 #[derive(Debug, Clone)]
 pub struct FunctionDefinition {
-    pub syn_item: syn::ItemFn,
+    pub ident: Ident2,
+    pub implementation: FunctionImplementation,
     pub fn_type: FnType,
     /// Definition scope. Used as a parent scope for the block when executing the function.
     pub scope: ScopePath,
 }
 
-impl FunctionDefinition {
-    pub fn ident(&self) -> &Ident {
-        &self.syn_item.sig.ident
+#[derive(Debug, Clone)]
+pub enum FunctionImplementation {
+    Normal(Rc<syn::ItemFn>),
+    Constructor(Constructor),
+}
+
+#[derive(Clone)]
+pub struct Constructor {
+    pub ident: Ident2,
+    pub function: ConstructorFn,
+}
+
+impl std::fmt::Debug for Constructor {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("Constructor")
+            .field("ident", &self.ident)
+            .finish()
     }
 }
+
+type ConstructorFn = Rc<dyn Fn(Vec<(Span, ValueBox)>) -> ValueBox>;
