@@ -11,6 +11,7 @@ mod plus;
 mod references;
 mod runner;
 mod scopes;
+mod structs;
 mod tests;
 mod token_error;
 mod traits;
