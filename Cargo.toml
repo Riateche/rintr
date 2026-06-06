@@ -26,3 +26,8 @@ insta = { version = "1.47.2" }
 [profile.dev.package]
 insta.opt-level = 3
 similar.opt-level = 3
+
+[lints.clippy]
+
+collapsible_if = "allow"
+collapsible_else_if = "allow"

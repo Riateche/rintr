@@ -1,11 +1,7 @@
 use {
     crate::{
-        binding::BindingFrameKind,
-        context::InterpreterContext,
-        error::{Error, ErrorId, unsupported},
-        name_resolver::{ResolvedPath, resolve_path},
-        scope::ScopePath,
-        value::{EnumValue, FnValue, ValueBox},
+        binding::BindingFrameKind, context::InterpreterContext, error::unsupported,
+        name_resolver::resolve_path_as_value, scope::ScopePath, value::ValueBox,
     },
     syn::ExprPath,
 };
@@ -47,46 +43,5 @@ pub fn execute_path_expression(
         }
     }
 
-    let resolved_path = resolve_path(context, scope_path, &expr_path.path)?;
-    match resolved_path {
-        ResolvedPath::Scope(scope_path) => {
-            // TODO: pretty display, replace "module" with actual type of scope
-            Err(Error::single(
-                ErrorId::ExpectedExpression,
-                &expr_path.path,
-                format!("expected expression, provided module {scope_path:?}"),
-                "expected expression".into(),
-            )
-            .into())
-        }
-        ResolvedPath::Type { type_, .. } => {
-            // TODO: pretty display, replace "type" with actual kind of type (e.g. "enum")
-            Err(Error::single(
-                ErrorId::ExpectedExpression,
-                &expr_path.path,
-                format!("expected expression, provided {}", type_),
-                "expected expression".into(),
-            )
-            .into())
-        }
-        ResolvedPath::Trait(trait_) => Err(Error::single(
-            ErrorId::ExpectedExpression,
-            &expr_path.path,
-            format!(
-                "expected expression, provided trait {}",
-                trait_.syn_item.ident
-            ),
-            "expected expression".into(),
-        )
-        .into()),
-        ResolvedPath::EnumVariant {
-            scope_path: _,
-            type_,
-            variant,
-        } => Ok(ValueBox::new(EnumValue {
-            type_: type_.clone(),
-            variant: variant.clone(),
-        })),
-        ResolvedPath::Function { definition } => Ok(ValueBox::new(FnValue(definition))),
-    }
+    resolve_path_as_value(context, scope_path, &expr_path.path)
 }
