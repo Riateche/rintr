@@ -32,7 +32,7 @@ pub enum ResolvedPath {
 }
 
 impl ResolvedPath {
-    fn description_for_error(&self) -> String {
+    pub fn description_for_error(&self) -> String {
         match self {
             ResolvedPath::Scope(scope_path) => format!("module `{scope_path}`"),
             ResolvedPath::Type { type_, .. } => format!("{type_}"),

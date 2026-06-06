@@ -2,13 +2,25 @@
 
 use {
     crate::{
-        context::InterpreterContext, executor::syn_type_to_type, scope::ScopePath, source::Source,
-        span::SpanExt, type_::Type, value::ValueBox,
+        context::InterpreterContext,
+        executor::syn_type_to_type,
+        scope::ScopePath,
+        source::Source,
+        span::SpanExt,
+        type_::Type,
+        value::{Value, ValueBox},
     },
     derive_more::PartialEq,
+    itertools::Itertools,
     proc_macro2::LineColumn,
-    std::{collections::HashMap, fmt::Display, ops::Range, sync::Arc},
+    std::{
+        collections::HashMap,
+        fmt::{Debug, Display, Formatter},
+        ops::{Deref, Range},
+        sync::Arc,
+    },
     syn::spanned::Spanned,
+    tracing::warn,
 };
 
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
@@ -37,12 +49,16 @@ struct Ident2Inner {
 }
 
 /// Identifier string without span information.
-#[derive(Debug, Clone, PartialEq, Eq, Hash)]
+#[derive(Debug, Clone, PartialEq, Eq, Hash, PartialOrd, Ord)]
 pub struct IdentString(Arc<str>);
 
 impl IdentString {
     pub fn new(ident: &str) -> Self {
         Self(ident.into())
+    }
+
+    pub fn as_str(&self) -> &str {
+        &self.0
     }
 }
 
@@ -58,9 +74,23 @@ impl Display for IdentString {
     }
 }
 
+impl Deref for IdentString {
+    type Target = Arc<str>;
+
+    fn deref(&self) -> &Self::Target {
+        &self.0
+    }
+}
+
 /// Identifier with span information.
 #[derive(Debug, Clone)]
 pub struct Ident2(Arc<Ident2Inner>);
+
+impl Ident2 {
+    pub fn as_str(&self) -> &str {
+        self.0.str.as_str()
+    }
+}
 
 impl std::hash::Hash for Ident2 {
     fn hash<H: std::hash::Hasher>(&self, state: &mut H) {
@@ -96,11 +126,19 @@ impl PartialEq<Ident2> for syn::Ident {
     }
 }
 
+impl Deref for Ident2 {
+    type Target = IdentString;
+
+    fn deref(&self) -> &Self::Target {
+        &self.0.str
+    }
+}
+
 #[derive(Debug)]
 struct StructDefinitionInner {
     parent_scope: ScopePath,
     ident: Ident2,
-    fields: FieldsKind,
+    fields: FieldsDefinitionKind,
     span: Span2,
 }
 
@@ -140,36 +178,55 @@ impl StructDefinition {
         Ok(Self(Arc::new(StructDefinitionInner {
             parent_scope: scope_path.clone(),
             ident: (&item.ident).into(),
-            fields: FieldsKind::parse(context, scope_path, &item.fields)?,
+            fields: FieldsDefinitionKind::parse(context, scope_path, &item.fields)?,
             span: item.span().into(),
         })))
     }
+
+    pub fn fields(&self) -> &FieldsDefinitionKind {
+        &self.0.fields
+    }
+
+    pub fn ident(&self) -> &Ident2 {
+        &self.0.ident
+    }
 }
 
-#[derive(Debug)]
-pub enum FieldsKind {
-    Named(HashMap<IdentString, FieldDefinition>),
+#[derive(Debug, Clone)]
+pub enum FieldsDefinitionKind {
+    Named {
+        by_declaration_order: Vec<FieldDefinition>,
+        by_name: HashMap<IdentString, FieldDefinition>,
+    },
     Unnamed(Vec<FieldDefinition>),
     Unit,
 }
 
-impl FieldsKind {
+impl FieldsDefinitionKind {
     pub fn parse(
         context: &mut InterpreterContext,
         scope_path: &ScopePath,
         item: &syn::Fields,
     ) -> anyhow::Result<Self> {
         match item {
-            syn::Fields::Named(fields) => Ok(Self::Named(
-                fields
+            syn::Fields::Named(fields) => {
+                let by_declaration_order = fields
                     .named
                     .iter()
                     .map(|f| FieldDefinition::parse(context, scope_path, f))
                     .collect::<anyhow::Result<Vec<_>>>()?
                     .into_iter()
-                    .map(|f| (f.ident.as_ref().unwrap().0.str.clone(), f))
-                    .collect(),
-            )),
+                    .collect_vec();
+
+                let by_name = by_declaration_order
+                    .iter()
+                    .map(|f| (f.ident.as_ref().unwrap().0.str.clone(), f.clone()))
+                    .collect();
+                Ok(Self::Named {
+                    by_declaration_order,
+                    by_name,
+                })
+            }
             syn::Fields::Unnamed(fields) => Ok(Self::Unnamed(
                 fields
                     .unnamed
@@ -182,7 +239,7 @@ impl FieldsKind {
     }
 }
 
-#[derive(Debug)]
+#[derive(Debug, Clone)]
 pub struct FieldDefinition {
     ident: Option<Ident2>,
     type_: Type,
@@ -201,9 +258,95 @@ impl FieldDefinition {
             type_: syn_type_to_type(context, scope_path, &item.ty)?,
         })
     }
+
+    pub fn type_(&self) -> &Type {
+        &self.type_
+    }
 }
 
+#[derive(Debug)]
 pub struct StructValue {
-    pub type_: StructDefinition,
-    pub fields: HashMap<IdentString, ValueBox>,
+    type_: StructDefinition,
+    fields: FieldsValueKind,
+}
+
+#[derive(Debug)]
+pub enum FieldsValueKind {
+    Named(HashMap<IdentString, ValueBox>),
+    Unnamed(Vec<ValueBox>),
+    Unit,
+}
+
+impl StructValue {
+    // `fields` must be pre-validated.
+    pub fn new_validated(type_: StructDefinition, fields: FieldsValueKind) -> Self {
+        Self { type_, fields }
+    }
+}
+
+impl Value for StructValue {
+    fn type_(&self) -> Type {
+        Type::Struct(self.type_.clone())
+    }
+
+    fn display(&self) -> String {
+        format!("{}", DisplayFormatter(self))
+    }
+}
+
+struct DisplayFormatter<'a>(&'a StructValue);
+
+impl Display for DisplayFormatter<'_> {
+    fn fmt(&self, f: &mut Formatter<'_>) -> std::fmt::Result {
+        match &self.0.fields {
+            FieldsValueKind::Named(fields) => {
+                let FieldsDefinitionKind::Named {
+                    by_declaration_order,
+                    ..
+                } = self.0.type_.fields()
+                else {
+                    warn!(value = ?self.0, "fields kind mismatch");
+                    return write!(f, "<error>");
+                };
+                let mut debug_struct = f.debug_struct(self.0.type_.ident().as_str());
+                for field_declaration in by_declaration_order {
+                    let Some(ident) = &field_declaration.ident else {
+                        warn!(value = ?self.0, "missing field name in named fields");
+                        return write!(f, "<error>");
+                    };
+                    let Some(value) = fields.get(ident) else {
+                        warn!(value = ?self.0, "missing field");
+                        return write!(f, "<error>");
+                    };
+                    debug_struct.field(ident.as_str(), &DebugFieldFormatter(value));
+                }
+
+                debug_struct.finish()
+            }
+            FieldsValueKind::Unnamed(fields) => {
+                let mut f = f.debug_tuple(self.0.type_.ident().as_str());
+                for value in fields {
+                    f.field(&DebugFieldFormatter(value));
+                }
+                f.finish()
+            }
+            FieldsValueKind::Unit => {
+                write!(f, "{}", self.0.type_.ident())
+            }
+        }
+    }
+}
+
+struct DebugFieldFormatter<'a>(&'a ValueBox);
+
+impl Debug for DebugFieldFormatter<'_> {
+    fn fmt(&self, f: &mut Formatter<'_>) -> std::fmt::Result {
+        match self.0.display() {
+            Ok(text) => write!(f, "{}", text),
+            Err(error) => {
+                warn!(?error, "display error");
+                write!(f, "<error>")
+            }
+        }
+    }
 }

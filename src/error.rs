@@ -49,6 +49,10 @@ pub enum ErrorId {
     MoveFailed,
     DerefMutFailed,
     ExpectedStructLike,
+    NoSuchField,
+    FieldsKindMismatch,
+    DuplicateField,
+    MissingField,
 }
 
 #[derive(Debug)]
