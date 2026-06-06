@@ -205,6 +205,18 @@ impl<ItemType> Namespace<ItemType> {
 }
 
 /// See also: [Namespaces reference](https://doc.rust-lang.org/reference/names/namespaces.html)
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum NamespaceKind {
+    Type,
+    Value,
+    #[expect(dead_code, reason = "not implemented yet")]
+    Macro,
+    #[expect(dead_code, reason = "not implemented yet")]
+    Lifetime,
+    #[expect(dead_code, reason = "not implemented yet")]
+    Label,
+}
+
 #[derive(Debug)]
 pub struct Scope {
     pub type_namespace: Namespace<TypeNamespaceItem>,

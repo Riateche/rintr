@@ -3,61 +3,71 @@ use {
         context::InterpreterContext,
         definitions::{EnumDefinition, FunctionDefinition},
         error::{Error, ErrorId, unsupported},
-        scope::{ScopePath, ScopePathComponent, TypeNamespaceItem, ValueNamespaceItem},
+        scope::{
+            NamespaceKind, ScopePath, ScopePathComponent, TypeNamespaceItem, ValueNamespaceItem,
+        },
         trait_::TraitDefinition,
         type_::Type,
+        value::{EnumValue, FnValue, ValueBox},
     },
-    anyhow::{Context, bail, ensure},
+    anyhow::{bail, ensure},
     syn::spanned::Spanned,
 };
+
+#[derive(Debug, Clone)]
+pub struct EnumVariant {
+    pub type_: EnumDefinition,
+    pub variant: String,
+}
 
 #[derive(Debug, Clone)]
 #[expect(clippy::large_enum_variant)] // TODO: fix
 pub enum ResolvedPath {
     Scope(ScopePath),
-    Type {
-        /// Absent if this is a built-in type.
-        scope_path: Option<ScopePath>,
-        type_: Type,
-    },
+    Type(Type),
     Trait(TraitDefinition),
-    EnumVariant {
-        scope_path: ScopePath,
-        type_: EnumDefinition,
-        variant: String,
-    },
-    Function {
-        definition: FunctionDefinition,
-    },
+    EnumVariant(EnumVariant),
+    Function(FunctionDefinition),
 }
 
 impl ResolvedPath {
+    #[expect(dead_code, reason = "we may use it later for extra diagnostics")]
     pub fn description_for_error(&self) -> String {
         match self {
             ResolvedPath::Scope(scope_path) => format!("module `{scope_path}`"),
-            ResolvedPath::Type { type_, .. } => format!("{type_}"),
+            ResolvedPath::Type(type_) => format!("{type_}"),
             ResolvedPath::Trait(trait_) => format!("trait `{}`", trait_.syn_item.ident),
-            ResolvedPath::EnumVariant {
-                scope_path,
-                type_,
-                variant,
-            } => format!(
+            ResolvedPath::EnumVariant(variant) => format!(
                 "enum variant `{}::{}::{}`",
-                scope_path, type_.ident, variant
+                variant.type_.parent_scope_path, variant.type_.ident, variant.variant
             ),
-            ResolvedPath::Function { definition } => {
+            ResolvedPath::Function(definition) => {
                 format!("function `{}`", definition.syn_item.sig.ident)
             }
         }
     }
 }
 
-fn primitive_type(type_: Type) -> ResolvedPath {
-    ResolvedPath::Type {
-        scope_path: None,
-        type_,
+pub enum ResolvedPathAsType {
+    Type(Type),
+    EnumVariant(EnumVariant),
+    Trait(TraitDefinition),
+}
+
+impl ResolvedPathAsType {
+    pub fn description_for_error(&self) -> String {
+        match self {
+            ResolvedPathAsType::Type(type_) => format!("{type_}"),
+            ResolvedPathAsType::EnumVariant(variant) => format!(
+                "enum variant `{}::{}::{}`",
+                variant.type_.parent_scope_path, variant.type_.ident, variant.variant
+            ),
+            ResolvedPathAsType::Trait(trait_) => format!("trait `{}`", trait_.syn_item.ident),
+        }
     }
 }
+
+// pub enum ResolvedPathAsValue {}
 
 fn ensure_no_leading_colon(
     path: &syn::Path,
@@ -79,12 +89,59 @@ fn ensure_no_leading_colon(
     Ok(())
 }
 
-pub fn resolve_path(
+fn ensure_not_last(is_last_segment: bool, first_segment: &syn::PathSegment) -> anyhow::Result<()> {
+    if is_last_segment {
+        return Err(Error::single(
+            ErrorId::UnresolvedName,
+            &first_segment,
+            format!("`{}` is not a valid path", first_segment.ident),
+            "invalid path".into(),
+        )
+        .into());
+    }
+    Ok(())
+}
+
+pub fn resolve_path_as_type(
     context: &InterpreterContext,
     from_scope_path: &ScopePath,
     path: &syn::Path,
+) -> anyhow::Result<ResolvedPathAsType> {
+    let resolved_path = resolve_path(context, from_scope_path, path, NamespaceKind::Type)?;
+    match resolved_path {
+        ResolvedPath::Scope(_) => bail!("path as type resolved to scope"),
+        ResolvedPath::Type(type_) => Ok(ResolvedPathAsType::Type(type_)),
+        ResolvedPath::Trait(trait_) => Ok(ResolvedPathAsType::Trait(trait_)),
+        ResolvedPath::EnumVariant(variant) => Ok(ResolvedPathAsType::EnumVariant(variant)),
+        ResolvedPath::Function(_) => bail!("path as type resolved to function"),
+    }
+}
+
+pub fn resolve_path_as_value(
+    context: &InterpreterContext,
+    from_scope_path: &ScopePath,
+    path: &syn::Path,
+) -> anyhow::Result<ValueBox> {
+    let resolved_path = resolve_path(context, from_scope_path, path, NamespaceKind::Value)?;
+    match resolved_path {
+        ResolvedPath::Scope(_) => bail!("path as value resolved to scope"),
+        ResolvedPath::Type(_) => bail!("path as value resolved to type"),
+        ResolvedPath::Trait(_) => bail!("path as value resolved to trait"),
+        ResolvedPath::EnumVariant(variant) => Ok(ValueBox::new(EnumValue {
+            type_: variant.type_,
+            variant: variant.variant,
+        })),
+        ResolvedPath::Function(definition) => Ok(ValueBox::new(FnValue(definition))),
+    }
+}
+
+fn resolve_path(
+    context: &InterpreterContext,
+    from_scope_path: &ScopePath,
+    path: &syn::Path,
+    namespace_kind: NamespaceKind,
 ) -> anyhow::Result<ResolvedPath> {
-    let mut segments = path.segments.iter();
+    let mut segments = path.segments.iter().peekable();
     let Some(first_segment) = segments.next() else {
         return Err(Error::single(
             ErrorId::EmptyPath,
@@ -103,19 +160,23 @@ pub fn resolve_path(
     // * `super::super::...`
     // Following a regular path segment with `super` is not allowed.
     let mut super_allowed;
+    let is_last_segment = path.segments.len() == 1;
     let mut pos = match first_segment.ident.to_string().as_str() {
         "crate" => {
             ensure_no_leading_colon(path, first_segment)?;
+            ensure_not_last(is_last_segment, first_segment)?;
             super_allowed = false;
             ResolvedPath::Scope(from_scope_path.package_root())
         }
         "self" => {
             ensure_no_leading_colon(path, first_segment)?;
+            ensure_not_last(is_last_segment, first_segment)?;
             super_allowed = true;
             ResolvedPath::Scope(from_scope_path.current_module_or_root())
         }
         "Self" => {
             ensure_no_leading_colon(path, first_segment)?;
+            ensure_not_last(is_last_segment, first_segment)?;
             #[expect(unused_assignments, reason = "unimplemented yet")]
             {
                 super_allowed = false;
@@ -124,6 +185,7 @@ pub fn resolve_path(
         }
         "super" => {
             ensure_no_leading_colon(path, first_segment)?;
+            ensure_not_last(is_last_segment, first_segment)?;
             super_allowed = true;
             let module = from_scope_path.current_module_or_root();
             let parent = module.parent().ok_or_else(|| {
@@ -149,41 +211,53 @@ pub fn resolve_path(
                     // * extern crates (always visible as first segment, unless shadowed)
                     // * items brought in scope by `use`
                     // * other items, not just modules and enums
+
                     let new_component = ScopePathComponent::Module((&first_segment.ident).into());
                     if let Some(definition) = scope.type_namespace.get(&first_segment.ident) {
                         match definition {
                             TypeNamespaceItem::Module(_) => {
-                                break Some(ResolvedPath::Scope(
-                                    walker.current_path().join(new_component),
-                                ));
+                                if !is_last_segment {
+                                    break Some(ResolvedPath::Scope(
+                                        walker.current_path().join(new_component),
+                                    ));
+                                }
                             }
                             TypeNamespaceItem::Enum(enum_definition) => {
-                                break Some(ResolvedPath::Type {
-                                    type_: Type::Enum(enum_definition.clone()),
-                                    scope_path: Some(walker.current_path().clone()),
-                                });
+                                if !is_last_segment || namespace_kind == NamespaceKind::Type {
+                                    break Some(ResolvedPath::Type(Type::Enum(
+                                        enum_definition.clone(),
+                                    )));
+                                }
                             }
                             TypeNamespaceItem::Struct(struct_definition) => {
-                                break Some(ResolvedPath::Type {
-                                    type_: Type::Struct(struct_definition.clone()),
-                                    scope_path: Some(walker.current_path().clone()),
-                                });
+                                if !is_last_segment || namespace_kind == NamespaceKind::Type {
+                                    break Some(ResolvedPath::Type(Type::Struct(
+                                        struct_definition.clone(),
+                                    )));
+                                }
                             }
                             TypeNamespaceItem::Trait(trait_declaration) => {
-                                break Some(ResolvedPath::Trait(trait_declaration.clone()));
+                                if !is_last_segment || namespace_kind == NamespaceKind::Type {
+                                    break Some(ResolvedPath::Trait(trait_declaration.clone()));
+                                }
                             }
                         }
                     }
-                    if let Some(definition) = scope.value_namespace.get(&first_segment.ident) {
-                        match definition {
-                            ValueNamespaceItem::EnumVariant => {
-                                return Err(
-                                    unsupported(&first_segment, "enum variants in scope").into()
-                                );
-                            }
-                            ValueNamespaceItem::Function(definition) => {
-                                let definition = *definition.clone();
-                                break Some(ResolvedPath::Function { definition });
+
+                    if is_last_segment && namespace_kind == NamespaceKind::Value {
+                        if let Some(definition) = scope.value_namespace.get(&first_segment.ident) {
+                            match definition {
+                                ValueNamespaceItem::EnumVariant => {
+                                    return Err(unsupported(
+                                        &first_segment,
+                                        "enum variants in scope",
+                                    )
+                                    .into());
+                                }
+                                ValueNamespaceItem::Function(definition) => {
+                                    let definition = *definition.clone();
+                                    break Some(ResolvedPath::Function(definition));
+                                }
                             }
                         }
                     }
@@ -197,25 +271,25 @@ pub fn resolve_path(
                 };
                 if let Some(pos) = pos {
                     pos
-                } else {
+                } else if !is_last_segment || namespace_kind == NamespaceKind::Type {
                     // No matching item in scope. Check against prelude items:
                     match first_segment.ident.to_string().as_str() {
-                        "bool" => primitive_type(Type::Bool),
-                        "char" => primitive_type(Type::Char),
-                        "i8" => primitive_type(Type::I8),
-                        "i16" => primitive_type(Type::I16),
-                        "i32" => primitive_type(Type::I32),
-                        "i64" => primitive_type(Type::I64),
-                        "i128" => primitive_type(Type::I128),
-                        "isize" => primitive_type(Type::ISize),
-                        "u8" => primitive_type(Type::U8),
-                        "u16" => primitive_type(Type::U16),
-                        "u32" => primitive_type(Type::U32),
-                        "u64" => primitive_type(Type::U64),
-                        "u128" => primitive_type(Type::U128),
-                        "usize" => primitive_type(Type::USize),
-                        "f32" => primitive_type(Type::F32),
-                        "f64" => primitive_type(Type::F64),
+                        "bool" => ResolvedPath::Type(Type::Bool),
+                        "char" => ResolvedPath::Type(Type::Char),
+                        "i8" => ResolvedPath::Type(Type::I8),
+                        "i16" => ResolvedPath::Type(Type::I16),
+                        "i32" => ResolvedPath::Type(Type::I32),
+                        "i64" => ResolvedPath::Type(Type::I64),
+                        "i128" => ResolvedPath::Type(Type::I128),
+                        "isize" => ResolvedPath::Type(Type::ISize),
+                        "u8" => ResolvedPath::Type(Type::U8),
+                        "u16" => ResolvedPath::Type(Type::U16),
+                        "u32" => ResolvedPath::Type(Type::U32),
+                        "u64" => ResolvedPath::Type(Type::U64),
+                        "u128" => ResolvedPath::Type(Type::U128),
+                        "usize" => ResolvedPath::Type(Type::USize),
+                        "f32" => ResolvedPath::Type(Type::F32),
+                        "f64" => ResolvedPath::Type(Type::F64),
                         _ => {
                             return Err(Error::single(
                                 ErrorId::UnresolvedNameInPath,
@@ -229,13 +303,25 @@ pub fn resolve_path(
                             .into());
                         }
                     }
+                } else {
+                    return Err(Error::single(
+                        ErrorId::UnresolvedNameInPath,
+                        &first_segment.ident,
+                        format!(
+                            "cannot find `{}` in `{:?}`",
+                            first_segment.ident, from_scope_path
+                        ),
+                        "not found".into(),
+                    )
+                    .into());
                 }
             }
         }
     };
 
     // All segments except the first one.
-    for segment in segments {
+    while let Some(segment) = segments.next() {
+        let is_last_segment = segments.peek().is_none();
         if !segment.arguments.is_none() {
             return Err(unsupported(&segment.arguments, "path arguments").into());
         }
@@ -253,7 +339,7 @@ pub fn resolve_path(
                 .into());
             }
             "super" => {
-                if super_allowed {
+                if super_allowed && !is_last_segment {
                     let ResolvedPath::Scope(scope) = &pos else {
                         bail!("unexpected pos while handling super: {pos:?}");
                     };
@@ -286,15 +372,43 @@ pub fn resolve_path(
             _ => {
                 // It's a regular path segment.
                 super_allowed = false;
-                match &pos {
+                let new_pos = match &pos {
                     ResolvedPath::Scope(scope_path) => {
                         let scope = context.scopes.get(scope_path)?;
-                        // TODO: search for all kinds of items:
-                        // * items brought in scope by `use`
-                        // * other items, not just modules and enums
-                        let new_component = ScopePathComponent::Module((&segment.ident).into());
-                        let definition =
-                            scope.type_namespace.get(&segment.ident).ok_or_else(|| {
+                        if !is_last_segment {
+                            // TODO: search for all kinds of items:
+                            // * items brought in scope by `use`
+                            // * other items, not just modules and enums
+                            let new_component = ScopePathComponent::Module((&segment.ident).into());
+                            let definition =
+                                scope.type_namespace.get(&segment.ident).ok_or_else(|| {
+                                    // TODO: pretty display
+                                    Error::single(
+                                        ErrorId::UnresolvedNameInPath,
+                                        &segment.ident,
+                                        format!(
+                                            "cannot find `{}` in `{:?}`",
+                                            segment.ident, scope_path
+                                        ),
+                                        "not found".into(),
+                                    )
+                                })?;
+                            match definition {
+                                TypeNamespaceItem::Module(_module_definition) => {
+                                    ResolvedPath::Scope(scope_path.join(new_component))
+                                }
+                                TypeNamespaceItem::Enum(enum_definition) => {
+                                    ResolvedPath::Type(Type::Enum(enum_definition.clone()))
+                                }
+                                TypeNamespaceItem::Struct(struct_definition) => {
+                                    ResolvedPath::Type(Type::Struct(struct_definition.clone()))
+                                }
+                                TypeNamespaceItem::Trait(trait_) => {
+                                    ResolvedPath::Trait(trait_.clone())
+                                }
+                            }
+                        } else {
+                            return Err(
                                 // TODO: pretty display
                                 Error::single(
                                     ErrorId::UnresolvedNameInPath,
@@ -305,39 +419,28 @@ pub fn resolve_path(
                                     ),
                                     "not found".into(),
                                 )
-                            })?;
-                        match definition {
-                            TypeNamespaceItem::Module(_module_definition) => {
-                                pos = ResolvedPath::Scope(scope_path.join(new_component));
-                            }
-                            TypeNamespaceItem::Enum(enum_definition) => {
-                                pos = ResolvedPath::Type {
-                                    scope_path: Some(scope_path.clone()),
-                                    type_: Type::Enum(enum_definition.clone()),
-                                };
-                            }
-                            TypeNamespaceItem::Struct(struct_definition) => {
-                                pos = ResolvedPath::Type {
-                                    scope_path: Some(scope_path.clone()),
-                                    type_: Type::Struct(struct_definition.clone()),
-                                };
-                            }
-                            TypeNamespaceItem::Trait(trait_) => {
-                                pos = ResolvedPath::Trait(trait_.clone());
-                            }
+                                .into(),
+                            );
                         }
                     }
-                    ResolvedPath::Type { scope_path, type_ } => {
+                    ResolvedPath::Type(type_) => {
                         if let Type::Enum(enum_) = type_ {
-                            if enum_.variants.contains(&segment.ident.to_string()) {
-                                pos = ResolvedPath::EnumVariant {
-                                    scope_path: scope_path
-                                        .as_ref()
-                                        .context("there are no enums in language prelude")?
-                                        .clone(),
-                                    type_: enum_.clone(),
-                                    variant: segment.ident.to_string(),
-                                };
+                            // TODO: namespace handling
+                            if namespace_kind == NamespaceKind::Value {
+                                if enum_.variants.contains(&segment.ident.to_string()) {
+                                    ResolvedPath::EnumVariant(EnumVariant {
+                                        type_: enum_.clone(),
+                                        variant: segment.ident.to_string(),
+                                    })
+                                } else {
+                                    return Err(Error::single(
+                                        ErrorId::UnresolvedNameInPath,
+                                        &segment.ident,
+                                        format!("cannot find `{}` in `{}`", segment.ident, type_),
+                                        "not found".into(),
+                                    )
+                                    .into());
+                                }
                             } else {
                                 return Err(Error::single(
                                     ErrorId::UnresolvedNameInPath,
@@ -357,25 +460,24 @@ pub fn resolve_path(
                             .into());
                         }
                     }
-                    ResolvedPath::EnumVariant {
-                        scope_path,
-                        type_,
-                        variant,
-                    } => {
+                    ResolvedPath::EnumVariant(variant) => {
                         // We cannot go deeper in an enum value.
                         // TODO: pretty display
                         return Err(Error::single(
                             ErrorId::UnresolvedNameInPath,
                             &segment.ident,
                             format!(
-                                "cannot find `{}` in `{:?}::{}::{}`",
-                                segment.ident, scope_path, type_.ident, variant
+                                "cannot find `{}` in `{}::{}::{}`",
+                                segment.ident,
+                                variant.type_.parent_scope_path,
+                                variant.type_,
+                                variant.variant,
                             ),
                             "not found".into(),
                         )
                         .into());
                     }
-                    ResolvedPath::Function { definition } => {
+                    ResolvedPath::Function(definition) => {
                         // We cannot go deeper in an function definition.
                         return Err(Error::single(
                             ErrorId::UnresolvedName,
@@ -391,7 +493,8 @@ pub fn resolve_path(
                     ResolvedPath::Trait(_) => {
                         return Err(unsupported(&segment.ident, "path nested in trait").into());
                     }
-                }
+                };
+                pos = new_pos;
             }
         }
     }

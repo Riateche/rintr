@@ -1,5 +1,3 @@
-#![allow(clippy::single_match)]
-
 mod assign;
 mod binary;
 mod block;
@@ -36,7 +34,7 @@ use {
             unary::execute_unary_expression,
         },
         method::{Method, MethodKind},
-        name_resolver::{ResolvedPath, resolve_path},
+        name_resolver::{ResolvedPathAsType, resolve_path_as_type},
         scope::{ScopePath, ScopePathComponent},
         struct_::StructDefinition,
         trait_::{TraitDefinition, TraitImpl},
@@ -276,20 +274,10 @@ pub fn syn_type_to_type(
             if let Some(qself) = &path.qself {
                 return Err(unsupported(qself, "qualified type path").into());
             }
-            let resolved_path = resolve_path(context, scope_path, &path.path)?;
+            let resolved_path = resolve_path_as_type(context, scope_path, &path.path)?;
             match resolved_path {
-                ResolvedPath::Scope(scope_path) => {
-                    Err(Error::single(
-                        ErrorId::ExpectedType,
-                        path,
-                        // TODO: pretty print
-                        format!("expected type, provided {:?}", scope_path),
-                        "not a type".into(),
-                    )
-                    .into())
-                }
-                ResolvedPath::Type { type_, .. } => Ok(type_.clone()),
-                ResolvedPath::Trait(trait_definition) => Err(Error::single(
+                ResolvedPathAsType::Type(type_) => Ok(type_.clone()),
+                ResolvedPathAsType::Trait(trait_definition) => Err(Error::single(
                     ErrorId::ExpectedType,
                     path,
                     format!(
@@ -299,20 +287,13 @@ pub fn syn_type_to_type(
                     "not a type".into(),
                 )
                 .into()),
-                ResolvedPath::EnumVariant { type_, variant, .. } => Err(Error::single(
+                ResolvedPathAsType::EnumVariant(variant) => Err(Error::single(
                     ErrorId::ExpectedType,
                     path,
                     format!(
                         "expected type, provided enum value `{}::{}`",
-                        type_.ident, variant
+                        variant.type_.ident, variant.variant
                     ),
-                    "not a type".into(),
-                )
-                .into()),
-                ResolvedPath::Function { definition } => Err(Error::single(
-                    ErrorId::ExpectedType,
-                    path,
-                    format!("expected type, provided function `{}`", definition.ident()),
                     "not a type".into(),
                 )
                 .into()),
@@ -365,6 +346,7 @@ pub fn register_items<'a>(
                 context.scopes.get_mut(scope_path)?.type_namespace.add(
                     &item_enum.ident,
                     EnumDefinition {
+                        parent_scope_path: scope_path.clone(),
                         ident: (&item_enum.ident).into(),
                         span: item_enum.span().into(),
                         variants,
@@ -440,12 +422,16 @@ pub fn register_methods<'a>(
                     if negative.is_some() {
                         return Err(unsupported(negative, "negative trait impl").into());
                     }
-                    let resolved_trait_path = resolve_path(context, scope_path, trait_path)?;
-                    let ResolvedPath::Trait(resolved_trait) = resolved_trait_path else {
+                    let resolved_trait_path =
+                        resolve_path_as_type(context, scope_path, trait_path)?;
+                    let ResolvedPathAsType::Trait(resolved_trait) = resolved_trait_path else {
                         return Err(Error::single(
                             ErrorId::ExpectedTrait,
                             trait_path,
-                            format!("expected trait, found {:?}", resolved_trait_path),
+                            format!(
+                                "expected trait, found {}",
+                                resolved_trait_path.description_for_error()
+                            ),
                             "not a trait".into(),
                         )
                         .into());
