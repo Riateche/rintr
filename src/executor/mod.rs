@@ -36,12 +36,12 @@ use {
             unary::execute_unary_expression,
         },
         method::{Method, MethodKind},
-        name_resolver::{ResolvedPathAsType, resolve_path_as_type},
+        name_resolver::{resolve_path_as_trait, resolve_path_as_type},
         scope::{ScopePath, ScopePathComponent},
         struct_::StructDefinition,
         trait_::{TraitDefinition, TraitImpl},
         type_::{FnType, Type},
-        value::ValueBox,
+        value::{EnumValue, ValueBox},
     },
     anyhow::Context,
     proc_macro2::Span,
@@ -276,30 +276,7 @@ pub fn syn_type_to_type(
             if let Some(qself) = &path.qself {
                 return Err(unsupported(qself, "qualified type path").into());
             }
-            let resolved_path = resolve_path_as_type(context, scope_path, &path.path)?;
-            match resolved_path {
-                ResolvedPathAsType::Type(type_) => Ok(type_.clone()),
-                ResolvedPathAsType::Trait(trait_definition) => Err(Error::single(
-                    ErrorId::ExpectedType,
-                    path,
-                    format!(
-                        "expected type, provided trait `{}`",
-                        trait_definition.syn_item.ident
-                    ),
-                    "not a type".into(),
-                )
-                .into()),
-                ResolvedPathAsType::EnumVariant(variant) => Err(Error::single(
-                    ErrorId::ExpectedType,
-                    path,
-                    format!(
-                        "expected type, provided enum value `{}::{}`",
-                        variant.type_.ident, variant.variant
-                    ),
-                    "not a type".into(),
-                )
-                .into()),
-            }
+            resolve_path_as_type(context, scope_path, &path.path)
         }
         syn::Type::Tuple(tuple) if tuple.elems.is_empty() => Ok(Type::Unit),
         _ => Err(unsupported(type_, "type").into()),
@@ -345,15 +322,34 @@ pub fn register_items<'a>(
                         Ok(v.ident.to_string())
                     })
                     .collect::<anyhow::Result<Vec<_>>>()?;
-                context.scopes.get_mut(scope_path)?.type_namespace.add(
+                let definition = EnumDefinition {
+                    parent_scope_path: scope_path.clone(),
+                    ident: (&item_enum.ident).into(),
+                    span: item_enum.span().into(),
+                    variants,
+                };
+                context
+                    .scopes
+                    .get_mut(scope_path)?
+                    .type_namespace
+                    .add(&item_enum.ident, definition.clone())?;
+
+                let enum_scope_path = context.scopes.add(
+                    scope_path,
+                    ScopePathComponent::Type((&item_enum.ident).into()),
                     &item_enum.ident,
-                    EnumDefinition {
-                        parent_scope_path: scope_path.clone(),
-                        ident: (&item_enum.ident).into(),
-                        span: item_enum.span().into(),
-                        variants,
-                    },
                 )?;
+                let enum_scope = context.scopes.get_mut(&enum_scope_path)?;
+                for variant in &item_enum.variants {
+                    // TODO: check variant kind
+                    enum_scope.value_namespace.add(
+                        &variant.ident,
+                        EnumValue {
+                            type_: definition.clone(),
+                            variant: variant.ident.to_string(),
+                        },
+                    )?;
+                }
             }
             syn::Item::Struct(item_struct) => {
                 let struct_ = StructDefinition::parse(context, scope_path, item_struct)?;
@@ -431,20 +427,7 @@ pub fn register_methods<'a>(
                     if negative.is_some() {
                         return Err(unsupported(negative, "negative trait impl").into());
                     }
-                    let resolved_trait_path =
-                        resolve_path_as_type(context, scope_path, trait_path)?;
-                    let ResolvedPathAsType::Trait(resolved_trait) = resolved_trait_path else {
-                        return Err(Error::single(
-                            ErrorId::ExpectedTrait,
-                            trait_path,
-                            format!(
-                                "expected trait, found {}",
-                                resolved_trait_path.description_for_error()
-                            ),
-                            "not a trait".into(),
-                        )
-                        .into());
-                    };
+                    let resolved_trait = resolve_path_as_trait(context, scope_path, trait_path)?;
                     trait_impl = Some(TraitImpl {
                         type_: self_type.clone(),
                         trait_: resolved_trait,

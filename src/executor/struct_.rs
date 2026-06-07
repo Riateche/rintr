@@ -3,7 +3,7 @@ use {
         context::InterpreterContext,
         error::{Error, ErrorId, unsupported},
         executor::execute_expression,
-        name_resolver::{ResolvedPathAsType, resolve_path_as_type},
+        name_resolver::resolve_path_as_type,
         scope::ScopePath,
         struct_::{FieldsDefinitionKind, FieldsValueKind, StructValue},
         type_::Type,
@@ -45,15 +45,12 @@ pub fn execute_struct_expression(
     }
     let type_ = resolve_path_as_type(context, scope_path, &expr.path)?;
     let struct_ = match type_ {
-        ResolvedPathAsType::Type(Type::Struct(struct_)) => struct_.clone(),
+        Type::Struct(struct_) => struct_.clone(),
         _ => {
             return Err(Error::single(
                 ErrorId::ExpectedStructLike,
                 &expr.path,
-                format!(
-                    "expected struct, variant or union type, found {}",
-                    type_.description_for_error()
-                ),
+                format!("expected struct, variant or union type, found {}", type_),
                 "not a struct, variant or union type".into(),
             )
             .into());
