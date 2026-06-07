@@ -1,12 +1,12 @@
 use {
-    crate::runner::execute,
+    crate::runner::try_execute,
     insta::assert_snapshot,
     rintr::{ErrorId, suppress_color},
 };
 
 #[test]
 fn error_debug_display() {
-    let error = execute(
+    let error = try_execute(
         r#"
 fn main() {
     let a = true;

@@ -5,8 +5,9 @@ use {
 
 #[test]
 fn normal_method_call() -> anyhow::Result<()> {
-    let stdout = execute(
-        r#"
+    assert_eq!(
+        execute(
+            r#"
 impl u32 {
     fn foo(self, a: u32) -> u32 {
         self + 3_u32 + a
@@ -17,14 +18,15 @@ fn main() {
     println!("{}", 1_u32.foo(2_u32));
 }
 "#,
-    )?;
-    assert_eq!(stdout, "6\n");
+        ),
+        "6\n"
+    );
     Ok(())
 }
 
 #[test]
 fn method_call_without_receiver() {
-    let error = execute_expecting_error(
+    assert_snapshot!(execute_expecting_error(
         r#"
 impl u32 {
     fn foo(a: u32) -> u32 {
@@ -36,8 +38,7 @@ fn main() {
     println!("{}", 1_u32.foo(2_u32));
 }
 "#,
-    );
-    assert_snapshot!(error, @r#"
+    ), @r#"
     Error: unsupported method without receiver
        ╭─[ main.rs:3:5 ]
        │
@@ -52,7 +53,7 @@ fn main() {
 
 #[test]
 fn not_enough_arguments() {
-    let error = execute_expecting_error(
+    assert_snapshot!(execute_expecting_error(
         r#"
 impl u32 {
     fn foo(self, a: u32) -> u32 {
@@ -64,8 +65,7 @@ fn main() {
     println!("{}", 1_u32.foo());
 }
 "#,
-    );
-    assert_snapshot!(error, @r#"
+    ), @r#"
     Error: invalid number of arguments: expected 1, provided 0
        ╭─[ main.rs:9:20 ]
        │
@@ -78,8 +78,9 @@ fn main() {
 
 #[test]
 fn function_call() -> anyhow::Result<()> {
-    let stdout = execute(
-        r#"
+    assert_eq!(
+        execute(
+            r#"
 fn alu(a: u32, b: u32, sel: bool) -> u32 {
     if sel {
         a + b
@@ -93,22 +94,22 @@ fn main() {
     println!("{}", alu(10_u32, 5_u32, false));
 }
 "#,
-    )?;
-    assert_eq!(stdout, "15\n5\n");
+        ),
+        "15\n5\n"
+    );
     Ok(())
 }
 
 #[test]
 fn expected_function() {
-    let error = execute_expecting_error(
+    assert_snapshot!(execute_expecting_error(
         r#"
 fn main() {
     let foo = 42_u32;
     println!("{}", foo(10_u32));
 }
 "#,
-    );
-    assert_snapshot!(error, @r#"
+    ), @r#"
 Error: expected function, found u32
    ╭─[ main.rs:4:20 ]
    │
@@ -122,7 +123,7 @@ Error: expected function, found u32
 
 #[test]
 fn incorrect_number_of_function_parameters() {
-    let error = execute_expecting_error(
+    assert_snapshot!(execute_expecting_error(
         r#"
 fn foo(a: u32, b: u32) -> u32 {
     a + b
@@ -132,8 +133,7 @@ fn main() {
     println!("{}", foo(10_u32));
 }
 "#,
-    );
-    assert_snapshot!(error, @r#"
+    ), @r#"
 Error: invalid number of arguments: expected 2, provided 1
    ╭─[ main.rs:7:20 ]
    │
@@ -147,7 +147,7 @@ Error: invalid number of arguments: expected 2, provided 1
 
 #[test]
 fn missing_method() {
-    let error = execute_expecting_error(
+    assert_snapshot!(execute_expecting_error(
         r#"
 enum X {
     A,
@@ -158,8 +158,7 @@ fn main() {
     x.func();
 }
 "#,
-    );
-    assert_snapshot!(error, @"
+    ), @"
     Error: no method `func` found for enum X in the current scope
        ╭─[ main.rs:8:7 ]
        │
@@ -173,7 +172,7 @@ fn main() {
 
 #[test]
 fn method_without_self() {
-    let error = execute_expecting_error(
+    assert_snapshot!(execute_expecting_error(
         r#"
 enum X {
     A,
@@ -188,8 +187,7 @@ fn main() {
     x.func();
 }
 "#,
-    );
-    assert_snapshot!(error, @"
+    ), @"
     Error: unsupported method without receiver
        ╭─[ main.rs:7:5 ]
        │
@@ -203,7 +201,7 @@ fn main() {
 
 #[test]
 fn incorrect_return_type_from_a_function() {
-    let error = execute_expecting_error(
+    assert_snapshot!(execute_expecting_error(
         r#"
 fn foo(a: u32, b: u32) -> u32 {
     true
@@ -213,8 +211,7 @@ fn main() {
     println!("{}", foo(10_u32, 20_u32));
 }
 "#,
-    );
-    assert_snapshot!(error, @r#"
+    ), @r#"
 Error: type mismatch: expected u32, provided bool
    ╭─[ main.rs:3:5 ]
    │

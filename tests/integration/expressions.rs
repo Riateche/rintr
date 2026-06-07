@@ -5,8 +5,9 @@ use {
 
 #[test]
 fn if_expression() -> anyhow::Result<()> {
-    let output = execute(
-        r#"
+    assert_eq!(
+        execute(
+            r#"
     fn main() {
         let a = true;
         let r = if a {
@@ -17,11 +18,13 @@ fn if_expression() -> anyhow::Result<()> {
         println!("{}", r);
     }
     "#,
-    )?;
-    assert_eq!(output, "1\n");
+        ),
+        "1\n"
+    );
 
-    let output = execute(
-        r#"
+    assert_eq!(
+        execute(
+            r#"
     fn main() {
         let a = false;
         let r = if a {
@@ -32,10 +35,11 @@ fn if_expression() -> anyhow::Result<()> {
         println!("{}", r);
     }
     "#,
-    )?;
-    assert_eq!(output, "2\n");
+        ),
+        "2\n"
+    );
 
-    let error = execute_expecting_error(
+    assert_snapshot!(execute_expecting_error(
         r#"
 fn main() {
     let a = 2_u32;
@@ -47,8 +51,7 @@ fn main() {
     println!("{}", r);
 }
 "#,
-    );
-    assert_snapshot!(error, @r#"
+    ), @r#"
     Error: type mismatch: expected bool, provided u32
        ╭─[ main.rs:4:16 ]
        │
@@ -58,7 +61,7 @@ fn main() {
     ───╯
     "#);
 
-    let error = execute_expecting_error(
+    assert_snapshot!(execute_expecting_error(
         r#"
 fn main() {
     let a = true;
@@ -68,8 +71,7 @@ fn main() {
     println!("{}", r);
 }
 "#,
-    );
-    assert_snapshot!(error, @"
+    ), @"
     Error: type mismatch: expected (), provided u32
        ╭─[ main.rs:4:18 ]
        │
@@ -81,8 +83,9 @@ fn main() {
     ───╯
     ");
 
-    let output = execute(
-        r#"
+    assert_eq!(
+        execute(
+            r#"
 fn main() {
     let a = false;
     let b = false;
@@ -96,8 +99,9 @@ fn main() {
     println!("{}", r);
 }
 "#,
-    )?;
-    assert_eq!(output, "3\n");
+        ),
+        "3\n"
+    );
     Ok(())
 }
 

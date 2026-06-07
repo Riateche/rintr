@@ -5,8 +5,9 @@ use {
 
 #[test]
 fn scopes() -> anyhow::Result<()> {
-    let stdout = execute(
-        r#"
+    assert_eq!(
+        execute(
+            r#"
 fn main() {
     let a = 1_u32;
     println!("{}", a);
@@ -17,15 +18,17 @@ fn main() {
     println!("{}", a);
 }
     "#,
-    )?;
-    assert_eq!(stdout, "1\n2\n1\n");
+        ),
+        "1\n2\n1\n"
+    );
     Ok(())
 }
 
 #[test]
 fn modules() -> anyhow::Result<()> {
-    let stdout = execute(
-        r#"
+    assert_eq!(
+        execute(
+            r#"
 mod hello {
     pub enum World {
         A,
@@ -41,21 +44,21 @@ fn main() {
     println!("{}", b);
 }
     "#,
-    )?;
-    assert_eq!(stdout, "A\nB\n");
+        ),
+        "A\nB\n"
+    );
     Ok(())
 }
 
 #[test]
 fn duplicate_module_definitions() {
-    let error = execute_expecting_error(
+    assert_snapshot!(execute_expecting_error(
         r#"
 mod foo {} // 1
 
 mod foo {} // 2
         "#,
-    );
-    assert_snapshot!(error, @
+    ), @
         "
     Error: the name `foo` is defined multiple times
        ╭─[ main.rs:4:5 ]
@@ -74,13 +77,12 @@ mod foo {} // 2
 
 #[test]
 fn duplicate_module_and_enum_definitions() {
-    let error = execute_expecting_error(
+    assert_snapshot!(execute_expecting_error(
         r#"
 mod foo {}
 enum foo {}
         "#,
-    );
-    assert_snapshot!(error, @r#"
+    ), @r#"
     Error: the name `foo` is defined multiple times
        ╭─[ main.rs:3:6 ]
        │
