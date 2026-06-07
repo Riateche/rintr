@@ -4,19 +4,19 @@ use crate::runner::{execute, execute_expecting_no_output};
 fn assert_success() {
     execute_expecting_no_output(
         r#"
-fn main() {
-    assert!(true);
-}
-    "#,
+        fn main() {
+            assert!(true);
+        }
+        "#,
     );
 
     execute_expecting_no_output(
         r#"
-fn main() {
-    let a = true;
-    assert!(a);
-}
-    "#,
+        fn main() {
+            let a = true;
+            assert!(a);
+        }
+        "#,
     );
 }
 
@@ -25,9 +25,9 @@ fn main() {
 fn assert_fails() {
     execute(
         r#"
-fn main() {
-    assert!(false);
-}
-    "#,
+        fn main() {
+            assert!(false);
+        }
+        "#,
     );
 }
