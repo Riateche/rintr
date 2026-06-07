@@ -2,8 +2,9 @@ use crate::runner::execute;
 
 #[test]
 fn trait_impl() {
-    let stdout = execute(
-        r#"
+    assert_eq!(
+        execute(
+            r#"
 enum X {
     A,
     B,
@@ -23,7 +24,7 @@ fn main() {
     X::A.print();
 }
 "#,
-    )
-    .unwrap();
-    assert_eq!(stdout, "A\n");
+        ),
+        "A\n"
+    );
 }

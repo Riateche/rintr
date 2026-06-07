@@ -1,13 +1,13 @@
 use {
     crate::runner::{execute, execute_expecting_error},
     insta::assert_snapshot,
-    rintr::suppress_color,
 };
 
 #[test]
 fn integer_literals() {
-    let output = execute(
-        r#"
+    assert_eq!(
+        execute(
+            r#"
 fn main() {
     let a = 1_u8;
     let b = 2_u16;
@@ -23,10 +23,8 @@ fn main() {
     println!("{}", f);
 }
     "#,
-    )
-    .unwrap();
-    assert_eq!(
-        output.trim(),
+        )
+        .trim(),
         r#"
 1
 2
@@ -38,8 +36,9 @@ fn main() {
         .trim()
     );
 
-    let output = execute(
-        r#"
+    assert_eq!(
+        execute(
+            r#"
 fn main() {
     let a = 1_i8;
     let b = 2_i16;
@@ -55,10 +54,8 @@ fn main() {
     println!("{}", f);
 }
     "#,
-    )
-    .unwrap();
-    assert_eq!(
-        output.trim(),
+        )
+        .trim(),
         r#"
 1
 2
@@ -73,13 +70,12 @@ fn main() {
 
 #[test]
 fn invalid_integer_literals() {
-    let error = execute_expecting_error(
+    assert_snapshot!(execute_expecting_error(
         r#"
 fn main() {
     let a = 258_u8;
 }"#,
-    );
-    assert_snapshot!(error, @"
+    ), @"
     Error: number too large to fit in target type
        ╭─[ main.rs:3:13 ]
        │
@@ -89,13 +85,12 @@ fn main() {
     ───╯
     ");
 
-    let error = execute_expecting_error(
+    assert_snapshot!(execute_expecting_error(
         r#"
 fn main() {
     let a = 1_u17;
 }"#,
-    );
-    assert_snapshot!(error, @"
+    ), @"
     Error: unsupported literal suffix `u17`
        ╭─[ main.rs:3:13 ]
        │
@@ -105,13 +100,12 @@ fn main() {
     ───╯
     ");
 
-    let error = execute_expecting_error(
+    assert_snapshot!(execute_expecting_error(
         r#"
 fn main() {
     let a = 1_u17;
 }"#,
-    );
-    assert_snapshot!(error, @"
+    ), @"
     Error: unsupported literal suffix `u17`
        ╭─[ main.rs:3:13 ]
        │
@@ -124,8 +118,9 @@ fn main() {
 
 #[test]
 fn integer_return() {
-    let output = execute(
-        r#"
+    assert_eq!(
+        execute(
+            r#"
 fn func() -> i32 {
     5_i32
 }
@@ -133,14 +128,14 @@ fn main() {
     println!("{}", func());
 }
     "#,
-    )
-    .unwrap();
-    assert_eq!(output, "5\n");
+        ),
+        "5\n"
+    );
 }
 
 #[test]
 fn integer_return_mismatch() {
-    let error = execute_expecting_error(
+    assert_snapshot!(execute_expecting_error(
         r#"
 fn func() -> i32 {
     5_i64
@@ -148,8 +143,7 @@ fn func() -> i32 {
 fn main() {
     func();
 }"#,
-    );
-    assert_snapshot!(error, @"
+    ), @"
     Error: type mismatch: expected i32, provided i64
        ╭─[ main.rs:3:5 ]
        │
@@ -179,7 +173,7 @@ fn main() {{
 }}
 "#
     );
-    let output = execute(&code).unwrap();
+    let output = execute(&code);
     assert_eq!(
         output.trim(),
         expected,
@@ -197,7 +191,7 @@ fn main() {{
 }}
 "#
     );
-    let output = execute(&code).unwrap();
+    let output = execute(&code);
     assert_eq!(output.trim(), expected, "for `{op}{a}_{type_}`");
 }
 
@@ -234,7 +228,7 @@ fn main() {{
 }}
 "#
         );
-        let output = execute(&code).unwrap();
+        let output = execute(&code);
         assert_eq!(output.trim(), "true", "for type {type_}");
     }
 }
@@ -284,14 +278,12 @@ fn main() {{
 }}
 "#
         );
-        let err = execute(&code)
-            .err()
-            .unwrap_or_else(|| panic!("Neg should not be implemented for {type_}"));
-        let msg = suppress_color(|| err.to_string());
+        println!("checking: Neg should not be implemented for {type_}");
+        let err = execute_expecting_error(&code);
         let expected = format!("trait `Neg` is not implemented for `{type_}`");
         assert!(
-            msg.contains(&expected),
-            "expected error to contain {expected:?}; actual error: {msg}"
+            err.contains(&expected),
+            "expected error to contain {expected:?}; actual error: {err}"
         );
     }
 }

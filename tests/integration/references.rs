@@ -5,8 +5,9 @@ use {
 
 #[test]
 fn double_immutable_reference() {
-    let output = execute(
-        r#"
+    assert_eq!(
+        execute(
+            r#"
 fn main() {
     let x = 1_u32;
     let x_ref = &x;
@@ -15,14 +16,14 @@ fn main() {
     println!("{}", x_ref2);
 }
     "#,
-    )
-    .unwrap();
-    assert_eq!(output, "1\n1\n");
+        ),
+        "1\n1\n"
+    );
 }
 
 #[test]
 fn double_mutable_reference() {
-    let error = execute_expecting_error(
+    assert_snapshot!(execute_expecting_error(
         r#"
 fn main() {
     let x = 1_u32;
@@ -32,8 +33,7 @@ fn main() {
     println!("{}", x_ref2);
 }
     "#,
-    );
-    assert_snapshot!(error, @"
+    ), @"
     Error: cannot borrow value as immutable because it is also borrowed as mutable
        ╭─[ main.rs:5:23 ]
        │
@@ -46,7 +46,7 @@ fn main() {
 
 #[test]
 fn immutable_and_mutable_reference() {
-    let error = execute_expecting_error(
+    assert_snapshot!(execute_expecting_error(
         r#"
 fn main() {
     let x = 1_u32;
@@ -56,8 +56,7 @@ fn main() {
     println!("{}", x_ref2);
 }
     "#,
-    );
-    assert_snapshot!(error, @"
+    ), @"
     Error: cannot borrow value as immutable because it is also borrowed as mutable
        ╭─[ main.rs:5:23 ]
        │
@@ -70,7 +69,7 @@ fn main() {
 
 #[test]
 fn mutable_and_immutable_reference() {
-    let error = execute_expecting_error(
+    assert_snapshot!(execute_expecting_error(
         r#"
 fn main() {
     let x = 1_u32;
@@ -80,8 +79,7 @@ fn main() {
     println!("{}", x_ref2);
 }
     "#,
-    );
-    assert_snapshot!(error, @"
+    ), @"
     Error: cannot borrow value as immutable because it is also borrowed as mutable
        ╭─[ main.rs:5:19 ]
        │
@@ -94,8 +92,9 @@ fn main() {
 
 #[test]
 fn double_mutable_reference_in_scopes() {
-    let output = execute(
-        r#"
+    assert_eq!(
+        execute(
+            r#"
 fn main() {
     let mut x = 1_u32;
     {
@@ -108,14 +107,14 @@ fn main() {
     }
 }
     "#,
-    )
-    .unwrap();
-    assert_eq!(output, "1\n1\n");
+        ),
+        "1\n1\n"
+    );
 }
 
 #[test]
 fn assign_after_mut_ref() {
-    let error = execute_expecting_error(
+    assert_snapshot!(execute_expecting_error(
         r#"
 fn main() {
     let mut x = 1_u32;
@@ -124,8 +123,7 @@ fn main() {
     x_ref;
 }
     "#,
-    );
-    assert_snapshot!(error, @"
+    ), @"
     Error: cannot borrow value as immutable because it is also borrowed as mutable
        ╭─[ main.rs:5:5 ]
        │
@@ -138,7 +136,7 @@ fn main() {
 
 #[test]
 fn assign_after_ref() {
-    let error = execute_expecting_error(
+    assert_snapshot!(execute_expecting_error(
         r#"
 fn main() {
     let mut x = 1_u32;
@@ -147,8 +145,7 @@ fn main() {
     x_ref;
 }
     "#,
-    );
-    assert_snapshot!(error, @"
+    ), @"
     Error: cannot borrow value as immutable because it is also borrowed as mutable
        ╭─[ main.rs:5:5 ]
        │
@@ -161,8 +158,9 @@ fn main() {
 
 #[test]
 fn double_mutable_reference_in_scopes_with_assign() {
-    let output = execute(
-        r#"
+    assert_eq!(
+        execute(
+            r#"
 fn main() {
     let mut x = 1_u32;
     {
@@ -176,15 +174,16 @@ fn main() {
     }
 }
     "#,
-    )
-    .unwrap();
-    assert_eq!(output, "1\n2\n");
+        ),
+        "1\n2\n"
+    );
 }
 
 #[test]
 fn single_deref_assign() {
-    let output = execute(
-        r#"
+    assert_eq!(
+        execute(
+            r#"
 fn main() {
     let mut x = 1_u32;
     {
@@ -193,15 +192,16 @@ fn main() {
     }
     println!("{}", x);
 }"#,
-    )
-    .unwrap();
-    assert_eq!(output, "2\n");
+        ),
+        "2\n"
+    );
 }
 
 #[test]
 fn double_deref_assign() {
-    let output = execute(
-        r#"
+    assert_eq!(
+        execute(
+            r#"
 fn main() {
     let mut x = 1_u32;
     {
@@ -211,15 +211,16 @@ fn main() {
     }
     println!("{}", x);
 }"#,
-    )
-    .unwrap();
-    assert_eq!(output, "2\n");
+        ),
+        "2\n"
+    );
 }
 
 #[test]
 fn triple_deref_assign() {
-    let output = execute(
-        r#"
+    assert_eq!(
+        execute(
+            r#"
 fn main() {
     let mut x = 1_u32;
     {
@@ -230,7 +231,7 @@ fn main() {
     }
     println!("{}", x);
 }"#,
-    )
-    .unwrap();
-    assert_eq!(output, "2\n");
+        ),
+        "2\n"
+    );
 }

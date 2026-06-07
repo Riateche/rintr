@@ -1,25 +1,23 @@
-use crate::runner::execute;
+use crate::runner::{execute, execute_expecting_no_output};
 
 #[test]
 fn assert_success() {
-    execute(
+    execute_expecting_no_output(
         r#"
 fn main() {
     assert!(true);
 }
     "#,
-    )
-    .unwrap();
+    );
 
-    execute(
+    execute_expecting_no_output(
         r#"
 fn main() {
     let a = true;
     assert!(a);
 }
     "#,
-    )
-    .unwrap();
+    );
 }
 
 #[test]
@@ -31,6 +29,5 @@ fn main() {
     assert!(false);
 }
     "#,
-    )
-    .unwrap();
+    );
 }

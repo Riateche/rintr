@@ -2,8 +2,9 @@ use crate::runner::execute;
 
 #[test]
 fn enum_print() -> anyhow::Result<()> {
-    let stdout = execute(
-        r#"
+    assert_eq!(
+        execute(
+            r#"
 enum Operator {
     Add,
     Subtract,
@@ -14,15 +15,17 @@ fn main() {
     println!("{}", operator);
 }
 "#,
-    )?;
-    assert_eq!(stdout, "Add\n");
+        ),
+        "Add\n"
+    );
     Ok(())
 }
 
 #[test]
 fn enum_pattern_matching() -> anyhow::Result<()> {
-    let stdout = execute(
-        r#"
+    assert_eq!(
+        execute(
+            r#"
 enum Operator {
     Add,
     Subtract,
@@ -45,7 +48,8 @@ fn main() {
     }
 }
 "#,
-    )?;
-    assert_eq!(stdout, "1\n2\n");
+        ),
+        "1\n2\n"
+    );
     Ok(())
 }
