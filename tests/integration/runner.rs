@@ -10,6 +10,7 @@ pub fn init() -> InterpreterBuilder {
 }
 
 /// Execute the code and return stdout.
+#[track_caller]
 pub fn execute(code: &str) -> String {
     try_execute(code).expect("execution failed")
 }
@@ -47,6 +48,7 @@ pub fn strip_code_block(code: &str) -> String {
     output
 }
 
+#[track_caller]
 pub fn try_execute(code: &str) -> anyhow::Result<String> {
     let code = strip_code_block(code);
     let mut interpreter = init().build();
@@ -54,6 +56,7 @@ pub fn try_execute(code: &str) -> anyhow::Result<String> {
     Ok(str::from_utf8(interpreter.stdout())?.into())
 }
 
+#[track_caller]
 pub fn execute_expecting_no_output(code: &str) {
     let output = try_execute(code).expect("execution failed");
     assert!(
@@ -62,6 +65,7 @@ pub fn execute_expecting_no_output(code: &str) {
     );
 }
 
+#[track_caller]
 pub fn execute_expecting_error(code: &str) -> String {
     match try_execute(code) {
         Ok(stdout) => panic!(

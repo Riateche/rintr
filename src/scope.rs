@@ -6,6 +6,7 @@ use {
         span::SpanExt,
         struct_::{IdentString, StructDefinition},
         trait_::TraitDefinition,
+        value::EnumValue,
     },
     anyhow::{Context, bail},
     derive_more::From,
@@ -83,6 +84,7 @@ pub enum ScopeKind {
     Closure,
     Block,
     Trait,
+    Type,
 }
 
 impl From<&'_ ScopePathComponent> for ScopeKind {
@@ -94,6 +96,7 @@ impl From<&'_ ScopePathComponent> for ScopeKind {
             ScopePathComponent::Closure(_) => Self::Closure,
             ScopePathComponent::Block(_) => Self::Block,
             ScopePathComponent::Trait(_) => Self::Trait,
+            ScopePathComponent::Type(_) => Self::Type,
         }
     }
 }
@@ -103,6 +106,8 @@ impl From<&'_ ScopePathComponent> for ScopeKind {
 pub enum ScopePathComponent {
     /// Scope introduced by a module (`mod name { ... }` or `mod name;`).
     Module(IdentString),
+    /// Scope introduced by a type.
+    Type(IdentString),
     /// Scope introduced by an `impl` block
     /// (`impl T { ... }` or `impl Tr for T { ... }`).
     Impl(UnnamedScopeId),
@@ -160,12 +165,24 @@ pub enum ValueNamespaceItem {
     /// Unit struct (`struct A`).
     UnitStruct(StructDefinition),
     // TODO: place values in enum scope for each tuple/unit variant
-    // UnitVariant(EnumValue),
+    UnitVariant(EnumValue),
 }
 
 impl From<FunctionDefinition> for ValueNamespaceItem {
     fn from(value: FunctionDefinition) -> Self {
         Self::Function(Box::new(value))
+    }
+}
+
+impl From<StructDefinition> for ValueNamespaceItem {
+    fn from(value: StructDefinition) -> Self {
+        Self::UnitStruct(value)
+    }
+}
+
+impl From<EnumValue> for ValueNamespaceItem {
+    fn from(value: EnumValue) -> Self {
+        Self::UnitVariant(value)
     }
 }
 
@@ -208,19 +225,18 @@ impl<ItemType> Namespace<ItemType> {
 
 /// See also: [Namespaces reference](https://doc.rust-lang.org/reference/names/namespaces.html)
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[expect(dead_code)]
 pub enum NamespaceKind {
     Type,
     Value,
-    #[expect(dead_code, reason = "not implemented yet")]
     Macro,
-    #[expect(dead_code, reason = "not implemented yet")]
     Lifetime,
-    #[expect(dead_code, reason = "not implemented yet")]
     Label,
 }
 
 #[derive(Debug)]
 pub struct Scope {
+    pub path: ScopePath,
     pub type_namespace: Namespace<TypeNamespaceItem>,
     pub value_namespace: Namespace<ValueNamespaceItem>,
     /// TODO: impls, extern crates, ...
@@ -229,8 +245,9 @@ pub struct Scope {
 }
 
 impl Scope {
-    pub fn new(kind: ScopeKind) -> Self {
+    pub fn new(path: ScopePath, kind: ScopeKind) -> Self {
         Self {
+            path,
             kind,
             type_namespace: Namespace::new(),
             value_namespace: Namespace::new(),
@@ -271,6 +288,7 @@ impl Display for ScopePath {
                 ScopePathComponent::Closure(id) => write!(f, "{:?}", id)?,
                 ScopePathComponent::Block(id) => write!(f, "{:?}", id)?,
                 ScopePathComponent::Trait(ident) => write!(f, "{}", ident)?,
+                ScopePathComponent::Type(ident) => write!(f, "{}", ident)?,
             }
         }
         Ok(())
@@ -326,7 +344,8 @@ impl ScopePath {
                 | ScopePathComponent::Function(_)
                 | ScopePathComponent::Closure(_)
                 | ScopePathComponent::Block(_)
-                | ScopePathComponent::Trait(_) => {
+                | ScopePathComponent::Trait(_)
+                | ScopePathComponent::Type(_) => {
                     path.components.pop().expect("checked last() above");
                 }
             }
@@ -372,7 +391,10 @@ impl ScopePath {
 
 impl Scopes {
     pub fn new(package_id: PackageId) -> Self {
-        let scope = Scope::new(ScopeKind::PackageRoot);
+        let scope = Scope::new(
+            ScopePath::new_package_root(package_id.clone()),
+            ScopeKind::PackageRoot,
+        );
         Self([(package_id, scope)].into_iter().collect())
     }
 
@@ -385,7 +407,7 @@ impl Scopes {
             scope = scope
                 .child_scopes
                 .get(item)
-                .with_context(|| format!("scope {:?} not found in {:?}", item, scope))?;
+                .with_context(|| format!("scope {:?} not found in {:?}", item, scope.path))?;
         }
         Ok(scope)
     }
@@ -399,7 +421,7 @@ impl Scopes {
             scope = scope
                 .child_scopes
                 .get_mut(item)
-                .with_context(|| format!("scope {:?} not found", path))?;
+                .with_context(|| format!("scope {:?} not found in {:?}", item, scope.path))?;
         }
         Ok(scope)
     }
@@ -435,7 +457,7 @@ impl Scopes {
             )
             .into());
         };
-        entry.insert(Scope::new((&path_component).into()));
+        entry.insert(Scope::new(new_scope_path.clone(), (&path_component).into()));
         Ok(new_scope_path)
     }
 
@@ -453,7 +475,7 @@ impl Scopes {
         let kind = ScopeKind::from(&path_component);
         match entry {
             hash_map::Entry::Vacant(entry) => {
-                entry.insert(Scope::new(kind));
+                entry.insert(Scope::new(new_scope_path.clone(), kind));
                 Ok(new_scope_path)
             }
             hash_map::Entry::Occupied(entry) => {

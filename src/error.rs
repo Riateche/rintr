@@ -53,6 +53,9 @@ pub enum ErrorId {
     FieldsKindMismatch,
     DuplicateField,
     MissingField,
+    ExpectedValue,
+    ExpectedItem,
+    ExpectedModule,
 }
 
 #[derive(Debug)]
