@@ -7,6 +7,7 @@ mod error;
 mod expressions;
 mod functions;
 mod integers;
+mod paths;
 mod plus;
 mod references;
 mod runner;
