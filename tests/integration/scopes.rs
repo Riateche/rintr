@@ -8,16 +8,16 @@ fn scopes() -> anyhow::Result<()> {
     assert_eq!(
         execute(
             r#"
-fn main() {
-    let a = 1_u32;
-    println!("{}", a);
-    {
-        let a = 2_u32;
-        println!("{}", a);
-    }
-    println!("{}", a);
-}
-    "#,
+            fn main() {
+                let a = 1_u32;
+                println!("{}", a);
+                {
+                    let a = 2_u32;
+                    println!("{}", a);
+                }
+                println!("{}", a);
+            }
+            "#,
         ),
         "1\n2\n1\n"
     );
@@ -29,21 +29,21 @@ fn modules() -> anyhow::Result<()> {
     assert_eq!(
         execute(
             r#"
-mod hello {
-    pub enum World {
-        A,
-        B,
-    }
-}
+            mod hello {
+                pub enum World {
+                    A,
+                    B,
+                }
+            }
 
-fn main() {
-    let a = hello::World::A;
-    println!("{}", a);
+            fn main() {
+                let a = hello::World::A;
+                println!("{}", a);
 
-    let b = crate::hello::World::B;
-    println!("{}", b);
-}
-    "#,
+                let b = crate::hello::World::B;
+                println!("{}", b);
+            }
+            "#,
         ),
         "A\nB\n"
     );
@@ -53,21 +53,21 @@ fn main() {
 #[test]
 fn duplicate_module_definitions() {
     assert_snapshot!(execute_expecting_error(
-        r#"
-mod foo {} // 1
+    r#"
+    mod foo {} // 1
 
-mod foo {} // 2
-        "#,
-    ), @
-        "
+    mod foo {} // 2
+    "#),
+
+    @"
     Error: the name `foo` is defined multiple times
-       ╭─[ main.rs:4:5 ]
+       ╭─[ main.rs:3:5 ]
        │
-     2 │ mod foo {} // 1
+     1 │ mod foo {} // 1
        │     ─┬─
        │      ╰─── previous definition of `foo` here
        │
-     4 │ mod foo {} // 2
+     3 │ mod foo {} // 2
        │     ─┬─
        │      ╰─── `foo` redefined here
     ───╯
@@ -78,20 +78,21 @@ mod foo {} // 2
 #[test]
 fn duplicate_module_and_enum_definitions() {
     assert_snapshot!(execute_expecting_error(
-        r#"
-mod foo {}
-enum foo {}
-        "#,
-    ), @r#"
+    r#"
+    mod foo {}
+    enum foo {}
+    "#),
+
+    @"
     Error: the name `foo` is defined multiple times
-       ╭─[ main.rs:3:6 ]
+       ╭─[ main.rs:2:6 ]
        │
-     2 │ mod foo {}
+     1 │ mod foo {}
        │     ─┬─
        │      ╰─── previous definition of `foo` here
-     3 │ enum foo {}
+     2 │ enum foo {}
        │      ─┬─
        │       ╰─── `foo` redefined here
     ───╯
-    "#);
+    ");
 }

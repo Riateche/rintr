@@ -1,5 +1,5 @@
 use {
-    crate::runner::{execute, execute_expecting_error},
+    crate::runner::{execute, execute_expecting_error, strip_code_block},
     insta::assert_snapshot,
 };
 
@@ -8,108 +8,111 @@ fn integer_literals() {
     assert_eq!(
         execute(
             r#"
-fn main() {
-    let a = 1_u8;
-    let b = 2_u16;
-    let c = 3_u32;
-    let d = 4_u64;
-    let e = 5_u128;
-    let f = 6_usize;
-    println!("{}", a);
-    println!("{}", b);
-    println!("{}", c);
-    println!("{}", d);
-    println!("{}", e);
-    println!("{}", f);
-}
-    "#,
+            fn main() {
+                let a = 1_u8;
+                let b = 2_u16;
+                let c = 3_u32;
+                let d = 4_u64;
+                let e = 5_u128;
+                let f = 6_usize;
+                println!("{}", a);
+                println!("{}", b);
+                println!("{}", c);
+                println!("{}", d);
+                println!("{}", e);
+                println!("{}", f);
+            }
+            "#,
+        ),
+        strip_code_block(
+            r#"
+            1
+            2
+            3
+            4
+            5
+            6
+            "#
         )
-        .trim(),
-        r#"
-1
-2
-3
-4
-5
-6
-    "#
-        .trim()
     );
 
     assert_eq!(
         execute(
             r#"
-fn main() {
-    let a = 1_i8;
-    let b = 2_i16;
-    let c = 3_i32;
-    let d = 4_i64;
-    let e = 5_i128;
-    let f = 6_isize;
-    println!("{}", a);
-    println!("{}", b);
-    println!("{}", c);
-    println!("{}", d);
-    println!("{}", e);
-    println!("{}", f);
-}
-    "#,
+            fn main() {
+                let a = 1_i8;
+                let b = 2_i16;
+                let c = 3_i32;
+                let d = 4_i64;
+                let e = 5_i128;
+                let f = 6_isize;
+                println!("{}", a);
+                println!("{}", b);
+                println!("{}", c);
+                println!("{}", d);
+                println!("{}", e);
+                println!("{}", f);
+            }
+            "#,
+        ),
+        strip_code_block(
+            r#"
+            1
+            2
+            3
+            4
+            5
+            6
+            "#
         )
-        .trim(),
-        r#"
-1
-2
-3
-4
-5
-6
-    "#
-        .trim()
     );
 }
 
 #[test]
 fn invalid_integer_literals() {
     assert_snapshot!(execute_expecting_error(
-        r#"
-fn main() {
-    let a = 258_u8;
-}"#,
-    ), @"
+    r#"
+    fn main() {
+        let a = 258_u8;
+    }"#),
+
+    @"
     Error: number too large to fit in target type
-       ╭─[ main.rs:3:13 ]
+       ╭─[ main.rs:2:13 ]
        │
-     3 │     let a = 258_u8;
+     2 │     let a = 258_u8;
        │             ───┬──
        │                ╰──── parse error
     ───╯
     ");
 
     assert_snapshot!(execute_expecting_error(
-        r#"
-fn main() {
-    let a = 1_u17;
-}"#,
-    ), @"
+    r#"
+    fn main() {
+        let a = 1_u17;
+    }"#),
+
+    @"
     Error: unsupported literal suffix `u17`
-       ╭─[ main.rs:3:13 ]
+       ╭─[ main.rs:2:13 ]
        │
-     3 │     let a = 1_u17;
+     2 │     let a = 1_u17;
        │             ──┬──
        │               ╰──── unsupported
     ───╯
     ");
 
     assert_snapshot!(execute_expecting_error(
-        r#"
-fn main() {
-    let a = 1_u17;
-}"#,
-    ), @"
+    r#"
+    fn main() {
+        let a = 1_u17;
+    }"#),
+
+    @"
     Error: unsupported literal suffix `u17`
-       ╭─[ main.rs:3:13 ]
+       ╭─[ main.rs:2:13 ]
        │
-     3 │     let a = 1_u17;
+     2 │     let a = 1_u17;
        │             ──┬──
        │               ╰──── unsupported
     ───╯
@@ -121,13 +124,13 @@ fn integer_return() {
     assert_eq!(
         execute(
             r#"
-fn func() -> i32 {
-    5_i32
-}
-fn main() {
-    println!("{}", func());
-}
-    "#,
+            fn func() -> i32 {
+                5_i32
+            }
+            fn main() {
+                println!("{}", func());
+            }
+            "#,
         ),
         "5\n"
     );
@@ -136,18 +139,19 @@ fn main() {
 #[test]
 fn integer_return_mismatch() {
     assert_snapshot!(execute_expecting_error(
-        r#"
-fn func() -> i32 {
-    5_i64
-}
-fn main() {
-    func();
-}"#,
-    ), @"
+    r#"
+    fn func() -> i32 {
+        5_i64
+    }
+    fn main() {
+        func();
+    }"#),
+
+    @"
     Error: type mismatch: expected i32, provided i64
-       ╭─[ main.rs:3:5 ]
+       ╭─[ main.rs:2:5 ]
        │
-     3 │     5_i64
+     2 │     5_i64
        │     ──┬──
        │       ╰──── type mismatch
     ───╯
@@ -166,12 +170,12 @@ const UNSIGNED_INTEGER_TYPES: &[&str] = &["u8", "u16", "u32", "u64", "u128", "us
 fn check_binary(type_: &str, a: &str, op: &str, b: &str, expected: &str) {
     let code = format!(
         r#"
-fn main() {{
-    let a = {a}_{type_};
-    let b = {b}_{type_};
-    println!("{{}}", a {op} b);
-}}
-"#
+        fn main() {{
+            let a = {a}_{type_};
+            let b = {b}_{type_};
+            println!("{{}}", a {op} b);
+        }}
+        "#
     );
     let output = execute(&code);
     assert_eq!(
@@ -185,11 +189,11 @@ fn main() {{
 fn check_unary(type_: &str, op: &str, a: &str, expected: &str) {
     let code = format!(
         r#"
-fn main() {{
-    let a = {a}_{type_};
-    println!("{{}}", {op}a);
-}}
-"#
+        fn main() {{
+            let a = {a}_{type_};
+            println!("{{}}", {op}a);
+        }}
+        "#
     );
     let output = execute(&code);
     assert_eq!(output.trim(), expected, "for `{op}{a}_{type_}`");
@@ -222,11 +226,11 @@ fn integer_bitwise_not() {
     for type_ in INTEGER_TYPES {
         let code = format!(
             r#"
-fn main() {{
-    let a = 5_{type_};
-    println!("{{}}", !!a == a);
-}}
-"#
+            fn main() {{
+                let a = 5_{type_};
+                println!("{{}}", !!a == a);
+            }}
+            "#
         );
         let output = execute(&code);
         assert_eq!(output.trim(), "true", "for type {type_}");
@@ -272,11 +276,11 @@ fn unsigned_integer_neg_unsupported() {
     for type_ in UNSIGNED_INTEGER_TYPES {
         let code = format!(
             r#"
-fn main() {{
-    let a = 5_{type_};
-    println!("{{}}", -a);
-}}
-"#
+            fn main() {{
+                let a = 5_{type_};
+                println!("{{}}", -a);
+            }}
+            "#
         );
         println!("checking: Neg should not be implemented for {type_}");
         let err = execute_expecting_error(&code);

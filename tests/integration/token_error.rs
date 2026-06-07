@@ -2,7 +2,12 @@ use {crate::runner::execute_expecting_error, insta::assert_snapshot};
 
 #[test]
 fn token_error() {
-    assert_snapshot!(execute_expecting_error("fn main}{"), @r#"
+    assert_snapshot!(execute_expecting_error(
+    r#"
+    fn main}{
+    "#),
+
+    @r#"
     Error: syntax error
        ╭─[ main.rs:1:8 ]
        │
@@ -16,7 +21,13 @@ fn token_error() {
 #[test]
 fn token_error_non_ascii() {
     // error should point at "}"
-    assert_snapshot!(execute_expecting_error("fn \"main✌🏿\"}{"), @r#"
+    // (but it may not visually align, depending on how it's handled on output)
+    assert_snapshot!(execute_expecting_error(
+    r#"
+    fn "main✌🏿"}{
+    "#),
+
+    @r#"
     Error: syntax error
        ╭─[ main.rs:1:12 ]
        │

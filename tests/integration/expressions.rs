@@ -8,16 +8,16 @@ fn if_expression() -> anyhow::Result<()> {
     assert_eq!(
         execute(
             r#"
-    fn main() {
-        let a = true;
-        let r = if a {
-            1_u32
-        } else {
-            2_u32
-        };
-        println!("{}", r);
-    }
-    "#,
+            fn main() {
+                let a = true;
+                let r = if a {
+                    1_u32
+                } else {
+                    2_u32
+                };
+                println!("{}", r);
+            }
+            "#,
         ),
         "1\n"
     );
@@ -25,8 +25,24 @@ fn if_expression() -> anyhow::Result<()> {
     assert_eq!(
         execute(
             r#"
+            fn main() {
+                let a = false;
+                let r = if a {
+                    1_u32
+                } else {
+                    2_u32
+                };
+                println!("{}", r);
+            }
+            "#,
+        ),
+        "2\n"
+    );
+
+    assert_snapshot!(execute_expecting_error(
+    r#"
     fn main() {
-        let a = false;
+        let a = 2_u32;
         let r = if a {
             1_u32
         } else {
@@ -34,50 +50,36 @@ fn if_expression() -> anyhow::Result<()> {
         };
         println!("{}", r);
     }
-    "#,
-        ),
-        "2\n"
-    );
+    "#),
 
-    assert_snapshot!(execute_expecting_error(
-        r#"
-fn main() {
-    let a = 2_u32;
-    let r = if a {
-        1_u32
-    } else {
-        2_u32
-    };
-    println!("{}", r);
-}
-"#,
-    ), @r#"
+    @"
     Error: type mismatch: expected bool, provided u32
-       ╭─[ main.rs:4:16 ]
+       ╭─[ main.rs:3:16 ]
        │
-     4 │     let r = if a {
+     3 │     let r = if a {
        │                ┬
        │                ╰── type mismatch
     ───╯
-    "#);
+    ");
 
     assert_snapshot!(execute_expecting_error(
-        r#"
-fn main() {
-    let a = true;
-    let r = if a {
-        1_u32
-    };
-    println!("{}", r);
-}
-"#,
-    ), @"
+    r#"
+    fn main() {
+        let a = true;
+        let r = if a {
+            1_u32
+        };
+        println!("{}", r);
+    }
+    "#),
+
+    @"
     Error: type mismatch: expected (), provided u32
-       ╭─[ main.rs:4:18 ]
+       ╭─[ main.rs:3:18 ]
        │
-     4 │ ╭─▶     let r = if a {
+     3 │ ╭─▶     let r = if a {
        ┆ ┆
-     6 │ ├─▶     };
+     5 │ ├─▶     };
        │ │
        │ ╰──────────── type mismatch
     ───╯
@@ -86,19 +88,19 @@ fn main() {
     assert_eq!(
         execute(
             r#"
-fn main() {
-    let a = false;
-    let b = false;
-    let r = if a {
-        1_u32
-    } else if b {
-        2_u32
-    } else {
-        3_u32
-    };
-    println!("{}", r);
-}
-"#,
+            fn main() {
+                let a = false;
+                let b = false;
+                let r = if a {
+                    1_u32
+                } else if b {
+                    2_u32
+                } else {
+                    3_u32
+                };
+                println!("{}", r);
+            }
+            "#,
         ),
         "3\n"
     );
@@ -106,20 +108,22 @@ fn main() {
 }
 
 const OVERFLOW_ADD: &str = r#"
-fn main() {
-    let a = 0xFFFFFFFF_u32;
-    let b = 1_u32;
-    let c = a + b;
-    println!("{}", c);
-}"#;
+    fn main() {
+        let a = 0xFFFFFFFF_u32;
+        let b = 1_u32;
+        let c = a + b;
+        println!("{}", c);
+    }
+    "#;
 
 const OVERFLOW_SUB: &str = r#"
-fn main() {
-    let a = 0_u32;
-    let b = 1_u32;
-    let c = a - b;
-    println!("{}", c);
-}"#;
+    fn main() {
+        let a = 0_u32;
+        let b = 1_u32;
+        let c = a - b;
+        println!("{}", c);
+    }
+    "#;
 
 fn run_with_overflow_checks(code: &str, enabled: bool) -> anyhow::Result<String> {
     let mut interpreter = init().overflow_checks(enabled).build();

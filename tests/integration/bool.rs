@@ -6,12 +6,13 @@ use {
 fn binary_op_program(arg1: &str, op: &str, arg2: &str) -> String {
     format!(
         r#"
-fn main() {{
-    let a = {arg1};
-    let b = {arg2};
-    let c = a {op} b;
-    println!("{{}}", c);
-}}"#
+        fn main() {{
+            let a = {arg1};
+            let b = {arg2};
+            let c = a {op} b;
+            println!("{{}}", c);
+        }}
+        "#
     )
 }
 
@@ -67,18 +68,19 @@ fn boolean_eq_method() -> anyhow::Result<()> {
             let b = true;
             assert_eq!(a.eq(&b), true);
         }
-    "#,
+        "#,
     );
 
     assert_snapshot!(execute_expecting_error(
-        r#"
-            fn main() {
-                let a = true;
-                let b = false;
-                assert_eq!(a.eq(&b), true);
-            }
-        "#),
-        @"
+    r#"
+    fn main() {
+        let a = true;
+        let b = false;
+        assert_eq!(a.eq(&b), true);
+    }
+    "#),
+
+    @"
     assertion failed: `(left == right)`
       left: `false`
      right: `true`
@@ -86,21 +88,23 @@ fn boolean_eq_method() -> anyhow::Result<()> {
     );
 
     assert_snapshot!(execute_expecting_error(
-        r#"
-        fn main() {
-            let a = true;
-            let b = false;
-            assert_eq!(a.eq(b), true);
-        }
-        "#), @"
-        Error: type mismatch: expected &bool, provided bool
-        ╭─[ main.rs:5:29 ]
-        │
-        5 │             assert_eq!(a.eq(b), true);
-        │                             ┬
-        │                             ╰── type mismatch
-        ───╯
-        ");
+    r#"
+    fn main() {
+        let a = true;
+        let b = false;
+        assert_eq!(a.eq(b), true);
+    }
+    "#),
+
+    @"
+    Error: type mismatch: expected &bool, provided bool
+       ╭─[ main.rs:4:21 ]
+       │
+     4 │     assert_eq!(a.eq(b), true);
+       │                     ┬
+       │                     ╰── type mismatch
+    ───╯
+    ");
 
     Ok(())
 }
@@ -110,11 +114,11 @@ fn bool_negate() {
     assert_eq!(
         execute(
             r#"
-fn main() {
-    let a = false;
-    println!("{}", !a);
-}
-    "#,
+            fn main() {
+                let a = false;
+                println!("{}", !a);
+            }
+            "#,
         ),
         "true\n"
     );

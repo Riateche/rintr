@@ -8,15 +8,15 @@ fn struct_initializer() {
     assert_eq!(
         execute(
             r#"
-struct Car {
-    speed: u32,
-    price: u64,
-}
-fn main() {
-    let car = Car { speed: 1_u32, price: 2_u64 };
-    println!("{}", car);
-}
-    "#,
+            struct Car {
+                speed: u32,
+                price: u64,
+            }
+            fn main() {
+                let car = Car { speed: 1_u32, price: 2_u64 };
+                println!("{}", car);
+            }
+            "#,
         ),
         "Car { speed: 1, price: 2 }\n"
     );
@@ -27,12 +27,12 @@ fn struct_initializer_tuple() {
     assert_eq!(
         execute(
             r#"
-struct Car(u32, u64);
-fn main() {
-    let car = Car(1_u32, 2_u64);
-    println!("{}", car);
-}
-    "#,
+            struct Car(u32, u64);
+            fn main() {
+                let car = Car(1_u32, 2_u64);
+                println!("{}", car);
+            }
+            "#,
         ),
         "Car(1, 2)\n"
     );
@@ -43,12 +43,12 @@ fn struct_initializer_unit() {
     assert_eq!(
         execute(
             r#"
-struct Car;
-fn main() {
-    let car = Car;
-    println!("{}", car);
-}
-    "#,
+            struct Car;
+            fn main() {
+                let car = Car;
+                println!("{}", car);
+            }
+            "#,
         ),
         "Car\n"
     );
@@ -57,21 +57,22 @@ fn main() {
 #[test]
 fn struct_initializer_unknown_field() {
     assert_snapshot!(execute_expecting_error(
-        r#"
-struct Car {
-    speed: u32,
-    price: u64,
-}
-fn main() {
-    let car = Car { speed: 1_u32, price: 2_u64, wheels: 5 };
-    println!("{}", car);
-}
-    "#,
-    ), @"
+    r#"
+    struct Car {
+        speed: u32,
+        price: u64,
+    }
+    fn main() {
+        let car = Car { speed: 1_u32, price: 2_u64, wheels: 5 };
+        println!("{}", car);
+    }
+    "#),
+
+    @"
     Error: struct `Car` has no field named `wheels`
-       ╭─[ main.rs:7:49 ]
+       ╭─[ main.rs:6:49 ]
        │
-     7 │     let car = Car { speed: 1_u32, price: 2_u64, wheels: 5 };
+     6 │     let car = Car { speed: 1_u32, price: 2_u64, wheels: 5 };
        │                                                 ───┬──
        │                                                    ╰──── no such field
     ───╯
@@ -81,21 +82,22 @@ fn main() {
 #[test]
 fn struct_initializer_missing_field() {
     assert_snapshot!(execute_expecting_error(
-        r#"
-struct Car {
-    speed: u32,
-    price: u64,
-}
-fn main() {
-    let car = Car { speed: 1_u32 };
-    println!("{}", car);
-}
-    "#,
-    ), @"
+    r#"
+    struct Car {
+        speed: u32,
+        price: u64,
+    }
+    fn main() {
+        let car = Car { speed: 1_u32 };
+        println!("{}", car);
+    }
+    "#),
+
+    @"
     Error: missing field `price` in initializer of `Car`
-       ╭─[ main.rs:7:15 ]
+       ╭─[ main.rs:6:15 ]
        │
-     7 │     let car = Car { speed: 1_u32 };
+     6 │     let car = Car { speed: 1_u32 };
        │               ─┬─
        │                ╰─── missing fields
     ───╯
@@ -105,21 +107,22 @@ fn main() {
 #[test]
 fn struct_initializer_unexpected_number_field() {
     assert_snapshot!(execute_expecting_error(
-        r#"
-struct Car {
-    speed: u32,
-    price: u64,
-}
-fn main() {
-    let car = Car { speed: 1_u32, 1: 2_u64 };
-    println!("{}", car);
-}
-    "#,
-    ), @"
+    r#"
+    struct Car {
+        speed: u32,
+        price: u64,
+    }
+    fn main() {
+        let car = Car { speed: 1_u32, 1: 2_u64 };
+        println!("{}", car);
+    }
+    "#),
+
+    @"
     Error: expected named fields for struct `Car`, provided number `1`
-       ╭─[ main.rs:7:35 ]
+       ╭─[ main.rs:6:35 ]
        │
-     7 │     let car = Car { speed: 1_u32, 1: 2_u64 };
+     6 │     let car = Car { speed: 1_u32, 1: 2_u64 };
        │                                   ┬
        │                                   ╰── unexpected number field
     ───╯
@@ -129,21 +132,22 @@ fn main() {
 #[test]
 fn struct_initializer_type_mismatch() {
     assert_snapshot!(execute_expecting_error(
-        r#"
-struct Car {
-    speed: u32,
-    price: u64,
-}
-fn main() {
-    let car = Car { speed: 1_u32, price: true };
-    println!("{}", car);
-}
-    "#,
-    ), @"
+    r#"
+    struct Car {
+        speed: u32,
+        price: u64,
+    }
+    fn main() {
+        let car = Car { speed: 1_u32, price: true };
+        println!("{}", car);
+    }
+    "#),
+
+    @"
     Error: type mismatch: expected u64, provided bool
-       ╭─[ main.rs:7:42 ]
+       ╭─[ main.rs:6:42 ]
        │
-     7 │     let car = Car { speed: 1_u32, price: true };
+     6 │     let car = Car { speed: 1_u32, price: true };
        │                                          ──┬─
        │                                            ╰─── type mismatch
     ───╯
