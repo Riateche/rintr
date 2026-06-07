@@ -547,6 +547,8 @@ fn resolve_path(
                         }
                     };
 
+                    let scope_path = scope.path.clone();
+
                     // * For non-first segment, we're only looking at the items within the current scope.
                     // * Items brought in scope outside of current module are not visible inside the module.
                     let stop = !is_first_segment
@@ -559,7 +561,11 @@ fn resolve_path(
                             Error::single(
                                 ErrorId::UnresolvedNameInPath,
                                 &segment.ident,
-                                format!("cannot find `{}` in `{:?}`", segment.ident, pos),
+                                if is_first_segment {
+                                    format!("cannot find `{}` in current scope", segment.ident)
+                                } else {
+                                    format!("cannot find `{}` in `{}`", segment.ident, scope_path)
+                                },
                                 "not found".into(),
                             )
                             .into(),
