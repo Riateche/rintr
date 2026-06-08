@@ -2,13 +2,14 @@ use {
     crate::{
         definitions::{EnumDefinition, FunctionDefinition, ModuleDefinition},
         error::{Error, ErrorId},
-        source::SourceId,
-        span::SpanExt,
-        struct_::{IdentString, StructDefinition},
+        source::{Source, SourceId, SourceKind},
+        span::{SpanExt, parse_tokens},
+        struct_::StructDefinition,
+        syntax::IdentString,
         trait_::TraitDefinition,
         value::EnumValue,
     },
-    anyhow::{Context, bail},
+    anyhow::{Context, bail, ensure},
     derive_more::From,
     std::{
         collections::{
@@ -373,9 +374,23 @@ impl ScopePath {
     }
 
     pub fn parse_std_module_path(path: &str) -> anyhow::Result<Self> {
-        let mut path_segments = path.split("::");
+        let tokens = parse_tokens(&Source::new(
+            SourceKind::NamedFragment("<built-in>".into()),
+            path.into(),
+        ))
+        .context("invalid path")?;
+        let path: syn::Path = syn::parse2(tokens).context("invalid path")?;
+        Self::parse_std_module_path_from_syn(&path)
+    }
+
+    pub fn parse_std_module_path_from_syn(path: &syn::Path) -> anyhow::Result<Self> {
+        ensure!(
+            path.segments.iter().all(|s| s.arguments.is_empty()),
+            "unsupported path arguments"
+        );
+        let mut path_segments = path.segments.iter().map(|s| &s.ident);
         let crate_ = path_segments.next().context("empty scope")?;
-        let package_id = match crate_ {
+        let package_id = match crate_.to_string().as_str() {
             "core" => CORE_PACKAGE_ID.clone(),
             "alloc" => ALLOC_PACKAGE_ID.clone(),
             "std" => STD_PACKAGE_ID.clone(),
@@ -383,7 +398,7 @@ impl ScopePath {
         };
         let mut scope_path = ScopePath::new_package_root(package_id);
         for segment in path_segments {
-            scope_path = scope_path.join(ScopePathComponent::Module(IdentString::new(segment)));
+            scope_path = scope_path.join(ScopePathComponent::Module(segment.into()));
         }
         Ok(scope_path)
     }

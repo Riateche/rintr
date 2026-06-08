@@ -75,3 +75,6 @@ impl InterpreterContext {
         Ok(())
     }
 }
+
+//const fn assert_send<T: Send>() {}
+//const _: () = assert_send::<InterpreterContext>();
