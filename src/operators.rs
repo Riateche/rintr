@@ -1,14 +1,24 @@
-use {
-    crate::{scope::ScopePath, trait_::TraitPath},
-    proc_macro2::Span,
-    syn::Ident,
+use crate::{
+    scope::ScopePath,
+    source::{Source, SourceKind},
+    span::parse_tokens,
+    trait_::TraitPath,
 };
 
 fn trait_(path: &str) -> TraitPath {
-    let (path, ident) = path.rsplit_once("::").expect("missing :: in trait path");
+    let tokens = parse_tokens(&Source::new(
+        SourceKind::NamedFragment("<built-in>".into()),
+        path.into(),
+    ))
+    .expect("invalid path");
+    let mut path: syn::Path = syn::parse2(tokens).expect("invalid path");
+    let last = path.segments.pop().expect("empty path").into_value();
+
+    assert!(last.arguments.is_empty(), "unsupported path arguments");
+
     TraitPath {
-        parent_scope_path: ScopePath::parse_std_module_path(path).unwrap(),
-        ident: Ident::new(ident, Span::call_site()),
+        parent_scope_path: ScopePath::parse_std_module_path_from_syn(&path).unwrap(),
+        ident: (&last.ident).into(),
     }
 }
 

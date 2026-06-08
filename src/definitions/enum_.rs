@@ -1,7 +1,7 @@
 use {
     crate::{
         scope::ScopePath,
-        struct_::{Ident2, Span2},
+        syntax::{Ident2, Span2},
     },
     std::fmt::Display,
 };

@@ -9,139 +9,20 @@ use {
         },
         executor::syn_type_to_type,
         scope::{ScopePath, ValueNamespaceItem},
-        source::Source,
-        span::SpanExt,
+        syntax::{Ident2, IdentString, Span2},
         type_::{FnType, Type},
         value::{Value, ValueBox},
     },
-    derive_more::PartialEq,
     itertools::Itertools,
-    proc_macro2::LineColumn,
     std::{
         collections::HashMap,
         fmt::{Debug, Display, Formatter},
-        ops::{Deref, Range},
         rc::Rc,
         sync::Arc,
     },
     syn::spanned::Spanned,
     tracing::warn,
 };
-
-#[derive(Debug, Clone, PartialEq, Eq, Hash)]
-pub struct Span2 {
-    source: Option<Source>,
-    byte_range: Range<usize>,
-    start: LineColumn,
-    end: LineColumn,
-}
-
-impl From<proc_macro2::Span> for Span2 {
-    fn from(value: proc_macro2::Span) -> Self {
-        Self {
-            source: value.source(),
-            byte_range: value.byte_range(),
-            start: value.start(),
-            end: value.end(),
-        }
-    }
-}
-
-#[derive(Debug)]
-struct Ident2Inner {
-    str: IdentString,
-    span: Span2,
-}
-
-/// Identifier string without span information.
-#[derive(Debug, Clone, PartialEq, Eq, Hash, PartialOrd, Ord)]
-pub struct IdentString(Arc<str>);
-
-impl IdentString {
-    pub fn new(ident: &str) -> Self {
-        Self(ident.into())
-    }
-
-    pub fn as_str(&self) -> &str {
-        &self.0
-    }
-}
-
-impl From<&syn::Ident> for IdentString {
-    fn from(value: &syn::Ident) -> Self {
-        IdentString(value.to_string().into())
-    }
-}
-
-impl Display for IdentString {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        write!(f, "{}", &self.0)
-    }
-}
-
-impl Deref for IdentString {
-    type Target = Arc<str>;
-
-    fn deref(&self) -> &Self::Target {
-        &self.0
-    }
-}
-
-/// Identifier with span information.
-#[derive(Debug, Clone)]
-pub struct Ident2(Arc<Ident2Inner>);
-
-impl Ident2 {
-    pub fn as_str(&self) -> &str {
-        self.0.str.as_str()
-    }
-
-    pub fn as_ident_str(&self) -> &IdentString {
-        &self.0.str
-    }
-}
-
-impl std::hash::Hash for Ident2 {
-    fn hash<H: std::hash::Hasher>(&self, state: &mut H) {
-        self.0.str.hash(state);
-    }
-}
-
-impl PartialEq for Ident2 {
-    fn eq(&self, other: &Self) -> bool {
-        self.0.str == other.0.str
-    }
-}
-impl Eq for Ident2 {}
-
-impl Display for Ident2 {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        write!(f, "{}", &self.0.str)
-    }
-}
-
-impl From<&syn::Ident> for Ident2 {
-    fn from(value: &syn::Ident) -> Self {
-        Self(Arc::new(Ident2Inner {
-            str: IdentString(value.to_string().into()),
-            span: value.span().into(),
-        }))
-    }
-}
-
-impl PartialEq<Ident2> for syn::Ident {
-    fn eq(&self, other: &Ident2) -> bool {
-        self == &other.0.str.0
-    }
-}
-
-impl Deref for Ident2 {
-    type Target = IdentString;
-
-    fn deref(&self) -> &Self::Target {
-        &self.0.str
-    }
-}
 
 #[derive(Debug)]
 struct StructDefinitionInner {
@@ -271,7 +152,7 @@ impl FieldsDefinitionKind {
 
                 let by_name = by_declaration_order
                     .iter()
-                    .map(|f| (f.ident.as_ref().unwrap().0.str.clone(), f.clone()))
+                    .map(|f| (f.ident.as_ref().unwrap().as_ident_str().clone(), f.clone()))
                     .collect();
                 Ok(Self::Named {
                     by_declaration_order,

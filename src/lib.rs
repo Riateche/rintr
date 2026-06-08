@@ -12,6 +12,7 @@ mod scope;
 mod source;
 mod span;
 mod struct_;
+mod syntax;
 #[doc(hidden)]
 pub mod tracing;
 mod trait_;
