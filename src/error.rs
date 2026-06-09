@@ -46,6 +46,7 @@ pub enum ErrorId {
     InvalidLiteral,
     MissingOperatorTraitImplementation,
     BorrowFailed,
+    BorrowAfterDrop,
     MoveFailed,
     DerefMutFailed,
     ExpectedStructLike,
