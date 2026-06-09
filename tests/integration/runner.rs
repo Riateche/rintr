@@ -75,7 +75,10 @@ pub fn execute_expecting_error(code: &str) -> String {
             ----------\n\
             stdout:\n{stdout}"
         ),
-        Err(err) => suppress_color(|| err.to_string()),
+        Err(err) => {
+            println!("err: {err:?}");
+            suppress_color(|| err.to_string())
+        }
     }
 }
 

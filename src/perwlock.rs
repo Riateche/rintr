@@ -1,0 +1,258 @@
+use {
+    crate::{Error, ErrorId},
+    parking_lot::{
+        ArcRwLockReadGuard, ArcRwLockWriteGuard, RawRwLock, RwLock, RwLockReadGuard,
+        RwLockWriteGuard,
+    },
+    std::{
+        ops::{Deref, DerefMut},
+        sync::{
+            Arc, Weak,
+            atomic::{AtomicU64, Ordering},
+        },
+    },
+    syn::spanned::Spanned,
+    tracing::{error, warn},
+};
+
+#[derive(Debug)]
+struct PermitCounter(AtomicU64);
+
+impl PermitCounter {
+    fn new() -> Self {
+        Self(AtomicU64::new(0))
+    }
+
+    fn acquire_read(&self) -> bool {
+        self.0
+            .fetch_update(Ordering::SeqCst, Ordering::SeqCst, |counter| {
+                if counter == u64::MAX {
+                    // There is a write permit.
+                    None
+                } else {
+                    // No borrows or only read permits.
+                    Some(counter + 1)
+                }
+            })
+            .is_ok()
+    }
+
+    fn release_read(&self) {
+        self.0.fetch_sub(1, Ordering::SeqCst);
+    }
+
+    fn acquire_write(&self) -> bool {
+        self.0
+            .fetch_update(Ordering::SeqCst, Ordering::SeqCst, |counter| {
+                if counter == 0 {
+                    // No permits.
+                    Some(u64::MAX)
+                } else {
+                    // There is already a read or write permit.
+                    None
+                }
+            })
+            .is_ok()
+    }
+
+    fn release_write(&self) {
+        self.0.store(0, Ordering::SeqCst);
+    }
+}
+
+#[derive(Debug)]
+struct PerwLockInner<T> {
+    /// Counter value is either the number of read permits or `u64::MAX` if there is a write permit.
+    counter: PermitCounter,
+    value: Arc<RwLock<T>>,
+}
+
+#[derive(Debug)]
+pub struct PerwLock<T>(Arc<PerwLockInner<T>>);
+
+impl<T> PerwLock<T> {
+    pub fn new(value: T) -> Self {
+        Self(Arc::new(PerwLockInner {
+            counter: PermitCounter::new(),
+            value: Arc::new(RwLock::new(value)),
+        }))
+    }
+
+    pub fn try_read(&self) -> Result<PerwLockReadGuard<'_, T>, PerwLockError> {
+        if !self.0.counter.acquire_read() {
+            return Err(PerwLockError::Borrow);
+        }
+        if let Some(guard) = self.0.value.try_read_recursive() {
+            Ok(PerwLockReadGuard {
+                counter: &self.0.counter,
+                guard,
+            })
+        } else {
+            error!("permit-guaranteed read borrow failed");
+            self.0.counter.release_read();
+            Err(PerwLockError::Borrow)
+        }
+    }
+
+    pub fn get_read_permit(&self) -> Result<PerwLockReadPermit<T>, PerwLockError> {
+        if !self.0.counter.acquire_read() {
+            return Err(PerwLockError::Borrow);
+        }
+        Ok(PerwLockReadPermit(Arc::downgrade(&self.0)))
+    }
+
+    pub fn try_write(&self) -> Result<PerwLockWriteGuard<'_, T>, PerwLockError> {
+        if !self.0.counter.acquire_write() {
+            return Err(PerwLockError::BorrowMut);
+        }
+        if let Some(guard) = self.0.value.try_write() {
+            Ok(PerwLockWriteGuard {
+                counter: &self.0.counter,
+                guard,
+            })
+        } else {
+            error!("permit-guaranteed read borrow failed");
+            self.0.counter.release_write();
+            Err(PerwLockError::BorrowMut)
+        }
+    }
+
+    pub fn get_write_permit(&self) -> Result<PerwLockWritePermit<T>, PerwLockError> {
+        if !self.0.counter.acquire_write() {
+            return Err(PerwLockError::BorrowMut);
+        }
+
+        Ok(PerwLockWritePermit(Arc::downgrade(&self.0)))
+    }
+
+    pub fn into_inner(self) -> Option<T> {
+        Arc::into_inner(self.0)
+            .and_then(|v| Arc::into_inner(v.value))
+            .map(|v| v.into_inner())
+    }
+}
+
+#[derive(Debug, Clone, thiserror::Error)]
+pub enum PerwLockError {
+    #[error("cannot borrow value as immutable because it is also borrowed as mutable")]
+    Borrow,
+    #[error("cannot borrow value as mutable more than once at a time")]
+    BorrowMut,
+    #[error("cannot borrow value because it was already dropped")]
+    BorrowAfterDrop,
+}
+
+impl PerwLockError {
+    pub fn with_span(self, span: &impl Spanned) -> Error {
+        match self {
+            PerwLockError::Borrow => Error::single(
+                ErrorId::BorrowFailed,
+                span,
+                "cannot borrow value as immutable because it is also borrowed as mutable".into(),
+                "second borrow occurs here".into(),
+            ),
+            PerwLockError::BorrowMut => Error::single(
+                ErrorId::BorrowFailed,
+                span,
+                "cannot borrow value as mutable more than once at a time".into(),
+                "second borrow occurs here".into(),
+            ),
+            PerwLockError::BorrowAfterDrop => Error::single(
+                ErrorId::BorrowAfterDrop,
+                span,
+                "cannot borrow value because it was already dropped".into(),
+                "borrow failed".into(),
+            ),
+        }
+    }
+}
+
+#[derive(Debug)]
+pub struct PerwLockReadPermit<T>(Weak<PerwLockInner<T>>);
+
+impl<T> PerwLockReadPermit<T> {
+    pub fn try_read(&self) -> Result<ArcRwLockReadGuard<RawRwLock, T>, PerwLockError> {
+        let inner = self.0.upgrade().ok_or(PerwLockError::BorrowAfterDrop)?;
+        inner.value.try_read_recursive_arc().ok_or_else(|| {
+            error!("permit-guaranteed read borrow failed");
+            PerwLockError::Borrow
+        })
+    }
+}
+
+impl<T> Drop for PerwLockReadPermit<T> {
+    fn drop(&mut self) {
+        if let Some(inner) = self.0.upgrade() {
+            inner.counter.release_read();
+        } else {
+            warn!("PerwLock dropped before its write permit");
+        }
+    }
+}
+
+#[derive(Debug)]
+pub struct PerwLockWritePermit<T>(Weak<PerwLockInner<T>>);
+
+impl<T> PerwLockWritePermit<T> {
+    pub fn try_write(&self) -> Result<ArcRwLockWriteGuard<RawRwLock, T>, PerwLockError> {
+        let inner = self.0.upgrade().ok_or(PerwLockError::BorrowAfterDrop)?;
+        inner.value.try_write_arc().ok_or_else(|| {
+            error!("permit-guaranteed write borrow failed");
+            PerwLockError::BorrowMut
+        })
+    }
+}
+
+impl<T> Drop for PerwLockWritePermit<T> {
+    fn drop(&mut self) {
+        if let Some(inner) = self.0.upgrade() {
+            inner.counter.release_write();
+        } else {
+            warn!("PerwLock dropped before its write permit");
+        }
+    }
+}
+
+pub struct PerwLockReadGuard<'a, T> {
+    counter: &'a PermitCounter,
+    guard: RwLockReadGuard<'a, T>,
+}
+
+impl<'a, T> Drop for PerwLockReadGuard<'a, T> {
+    fn drop(&mut self) {
+        self.counter.release_read();
+    }
+}
+
+impl<'a, T> Deref for PerwLockReadGuard<'a, T> {
+    type Target = T;
+
+    fn deref(&self) -> &Self::Target {
+        &self.guard
+    }
+}
+
+pub struct PerwLockWriteGuard<'a, T> {
+    counter: &'a PermitCounter,
+    guard: RwLockWriteGuard<'a, T>,
+}
+
+impl<'a, T> Drop for PerwLockWriteGuard<'a, T> {
+    fn drop(&mut self) {
+        self.counter.release_write();
+    }
+}
+
+impl<'a, T> Deref for PerwLockWriteGuard<'a, T> {
+    type Target = T;
+
+    fn deref(&self) -> &Self::Target {
+        &self.guard
+    }
+}
+
+impl<'a, T> DerefMut for PerwLockWriteGuard<'a, T> {
+    fn deref_mut(&mut self) -> &mut Self::Target {
+        &mut self.guard
+    }
+}
