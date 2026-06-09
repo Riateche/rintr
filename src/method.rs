@@ -1,7 +1,7 @@
 use {
     crate::{trait_::TraitDefinition, type_::Type, value::ValueBox},
     proc_macro2::Span,
-    std::rc::Rc,
+    std::sync::Arc,
     syn::Ident,
 };
 
@@ -41,11 +41,11 @@ impl Method {
     }
 }
 
-type BuiltinFn = Rc<dyn Fn(&[(Span, ValueBox)]) -> anyhow::Result<ValueBox>>;
+type BuiltinFn = Arc<dyn Fn(&[(Span, ValueBox)]) -> anyhow::Result<ValueBox> + Send + Sync>;
 
 #[derive(Clone)]
 pub enum MethodKind {
-    Normal(Rc<syn::ItemFn>),
+    Normal(Arc<syn::ItemFn>),
     // TODO: check return type
     Builtin(BuiltinFn),
 }

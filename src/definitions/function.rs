@@ -1,4 +1,4 @@
-use std::rc::Rc;
+use std::sync::Arc;
 
 use proc_macro2::Span;
 
@@ -15,7 +15,7 @@ pub struct FunctionDefinition {
 
 #[derive(Debug, Clone)]
 pub enum FunctionImplementation {
-    Normal(Rc<syn::ItemFn>),
+    Normal(Arc<syn::ItemFn>),
     Constructor(Constructor),
 }
 
@@ -33,4 +33,4 @@ impl std::fmt::Debug for Constructor {
     }
 }
 
-type ConstructorFn = Rc<dyn Fn(Vec<(Span, ValueBox)>) -> ValueBox>;
+type ConstructorFn = Arc<dyn Fn(Vec<(Span, ValueBox)>) -> ValueBox + Send + Sync>;
