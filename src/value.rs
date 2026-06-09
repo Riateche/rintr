@@ -2,17 +2,14 @@ use {
     crate::{
         definitions::{EnumDefinition, FunctionDefinition},
         error::{Error, ErrorId, unsupported},
+        perwlock::{
+            PerwLock, PerwLockError, PerwLockReadGuard, PerwLockReadPermit, PerwLockWriteGuard,
+            PerwLockWritePermit,
+        },
         type_::Type,
     },
-    parking_lot::{ArcRwLockReadGuard, ArcRwLockWriteGuard, RawRwLock, RwLock},
-    std::{
-        any::Any,
-        fmt::Debug,
-        sync::{
-            Arc, Weak,
-            atomic::{AtomicU64, Ordering},
-        },
-    },
+    parking_lot::{ArcRwLockReadGuard, ArcRwLockWriteGuard, RawRwLock},
+    std::{any::Any, fmt::Debug, sync::Arc},
     syn::spanned::Spanned,
 };
 
@@ -167,53 +164,16 @@ impl Value for FnValue {
     }
 }
 
-struct ValueBorrows(AtomicU64);
-
-impl ValueBorrows {
-    fn new() -> Self {
-        Self(AtomicU64::new(0))
-    }
-
-    fn acquire_read(&self) -> bool {
-        self.0
-            .fetch_update(Ordering::SeqCst, Ordering::SeqCst, |counter| {
-                if counter == u64::MAX {
-                    None
-                } else {
-                    Some(counter + 1)
-                }
-            })
-            .is_ok()
-    }
-
-    fn release_read(&self) {
-        self.0.fetch_sub(1, Ordering::SeqCst);
-    }
-
-    fn acquire_write(&self) -> bool {
-        self.0
-            .fetch_update(Ordering::SeqCst, Ordering::SeqCst, |counter| {
-                if counter == 0 { Some(u64::MAX) } else { None }
-            })
-            .is_ok()
-    }
-
-    fn release_write(&self) {
-        self.0.store(0, Ordering::SeqCst);
-    }
-}
-
 pub struct ValueBox(Arc<ValueBoxInner>);
 
 struct ValueBoxInner {
     type_: Type,
-    borrows: ValueBorrows,
-    value: Arc<RwLock<Box<dyn Value>>>,
+    value: PerwLock<Box<dyn Value>>,
 }
 
 impl Debug for ValueBox {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        if let Some(guard) = self.0.value.try_read_recursive() {
+        if let Ok(guard) = self.0.value.try_read() {
             f.debug_tuple("ValueBox").field(&*guard).finish()
         } else {
             f.debug_struct("ValueBox")
@@ -224,57 +184,11 @@ impl Debug for ValueBox {
     }
 }
 
-#[derive(Debug, thiserror::Error)]
-#[error("cannot borrow value as immutable because it is also borrowed as mutable")]
-pub struct BorrowError;
-
-impl BorrowError {
-    pub fn with_span(self, span: &impl Spanned) -> Error {
-        Error::single(
-            ErrorId::BorrowFailed,
-            span,
-            "cannot borrow value as immutable because it is also borrowed as mutable".into(),
-            "second borrow occurs here".into(),
-        )
-    }
-}
-
-#[derive(Debug, thiserror::Error)]
-#[error("cannot borrow value as mutable more than once at a time")]
-pub struct BorrowMutError;
-
-impl BorrowMutError {
-    pub fn with_span(self, span: &impl Spanned) -> Error {
-        Error::single(
-            ErrorId::BorrowFailed,
-            span,
-            "cannot borrow value as mutable more than once at a time".into(),
-            "second borrow occurs here".into(),
-        )
-    }
-}
-
-#[derive(Debug, thiserror::Error)]
-#[error("cannot borrow value because it was already dropped")]
-pub struct BorrowAfterDropError;
-
-impl BorrowAfterDropError {
-    pub fn with_span(self, span: &impl Spanned) -> Error {
-        Error::single(
-            ErrorId::BorrowAfterDrop,
-            span,
-            "cannot borrow value because it was already dropped".into(),
-            "borrow failed".into(),
-        )
-    }
-}
-
 impl ValueBox {
     pub fn new<T: Value>(value: T) -> Self {
         Self(Arc::new(ValueBoxInner {
             type_: value.type_(),
-            borrows: ValueBorrows::new(),
-            value: Arc::new(RwLock::new(Box::new(value))),
+            value: PerwLock::new(Box::new(value)),
         }))
     }
 
@@ -289,8 +203,7 @@ impl ValueBox {
 
     pub fn into_inner(self, span: &impl Spanned) -> Result<Box<dyn Value>, Error> {
         Arc::into_inner(self.0)
-            .and_then(|v| Arc::into_inner(v.value))
-            .map(|v| v.into_inner())
+            .and_then(|v| v.value.into_inner())
             .ok_or_else(|| {
                 Error::single(
                     ErrorId::MoveFailed,
@@ -301,29 +214,31 @@ impl ValueBox {
             })
     }
 
-    pub fn display(&self) -> Result<String, BorrowError> {
-        let value = self.0.value.try_read_recursive().ok_or(BorrowError)?;
+    pub fn display(&self) -> Result<String, PerwLockError> {
+        let value = self.0.value.try_read()?;
         Ok(value.display())
     }
 
-    // pub fn borrow(&self) -> Result<RwLockReadGuard<'_, Box<dyn Value>>, BorrowError> {
-    //     self.0.value.try_read_recursive().ok_or(BorrowError)
-    // }
+    pub fn try_read(
+        &self,
+        span: &impl Spanned,
+    ) -> Result<PerwLockReadGuard<'_, Box<dyn Value>>, Error> {
+        self.0.value.try_read().map_err(|err| err.with_span(span))
+    }
 
-    // pub fn borrow_mut(&self) -> Result<RwLockWriteGuard<'_, Box<dyn Value>>, BorrowError> {
-    //     self.0.value.try_write().ok_or(BorrowError)
-    // }
+    pub fn try_write(
+        &self,
+        span: &impl Spanned,
+    ) -> Result<PerwLockWriteGuard<'_, Box<dyn Value>>, Error> {
+        self.0.value.try_write().map_err(|err| err.with_span(span))
+    }
 
     pub fn with<R>(
         &self,
         span: &impl Spanned,
         f: impl FnOnce(&dyn Value) -> R,
     ) -> Result<R, Error> {
-        let value = self
-            .0
-            .value
-            .try_read_recursive()
-            .ok_or_else(|| BorrowError.with_span(span))?;
+        let value = self.0.value.try_read().map_err(|err| err.with_span(span))?;
         Ok(f(&**value))
     }
 
@@ -333,11 +248,12 @@ impl ValueBox {
         span: &impl Spanned,
         f: impl FnOnce(&mut dyn Value) -> R,
     ) -> Result<R, Error> {
-        let mut value = self
+        let value = self
             .0
             .value
-            .try_write()
-            .ok_or_else(|| BorrowError.with_span(span))?;
+            .get_write_permit()
+            .map_err(|err| err.with_span(span))?;
+        let mut value = value.try_write().map_err(|err| err.with_span(span))?;
         Ok(f(&mut **value))
     }
 }
@@ -345,41 +261,27 @@ impl ValueBox {
 #[derive(Debug)]
 pub struct Ref {
     target_type: Type,
-    target: Weak<ValueBoxInner>,
-}
-
-impl Drop for Ref {
-    fn drop(&mut self) {
-        if let Some(target) = self.target.upgrade() {
-            target.borrows.release_read();
-        }
-    }
+    target: PerwLockReadPermit<Box<dyn Value>>,
 }
 
 impl Ref {
     pub fn new(span: &impl Spanned, target: &ValueBox) -> Result<Self, Error> {
-        if !target.0.borrows.acquire_read() {
-            return Err(BorrowError.with_span(span));
-        }
+        let target_permit = target
+            .0
+            .value
+            .get_read_permit()
+            .map_err(|err| err.with_span(span))?;
         Ok(Ref {
             target_type: target.0.type_.clone(),
-            target: Arc::downgrade(&target.0),
+            target: target_permit,
         })
     }
 
-    // takes &mut to ensure single borrow per Ref
     pub fn target(
-        &mut self,
+        &self,
         span: &impl Spanned,
     ) -> Result<ArcRwLockReadGuard<RawRwLock, Box<dyn Value>>, Error> {
-        let target = self
-            .target
-            .upgrade()
-            .ok_or_else(|| BorrowAfterDropError.with_span(span))?;
-        target
-            .value
-            .try_read_recursive_arc()
-            .ok_or_else(|| BorrowError.with_span(span))
+        self.target.try_read().map_err(|err| err.with_span(span))
     }
 }
 
@@ -391,14 +293,12 @@ impl Value for Ref {
     }
 
     fn display(&self) -> String {
-        if let Some(target) = self.target.upgrade() {
-            if let Some(value) = target.value.try_read_recursive() {
-                value.display()
-            } else {
-                "<borrow error>".into()
-            }
-        } else {
-            "<dropped>".into()
+        match self.target.try_read() {
+            Ok(target) => target.display(),
+            Err(err) => match err {
+                PerwLockError::Borrow | PerwLockError::BorrowMut => "<borrowed>".into(),
+                PerwLockError::BorrowAfterDrop => "<dropped>".into(),
+            },
         }
     }
 }
@@ -406,25 +306,19 @@ impl Value for Ref {
 #[derive(Debug)]
 pub struct RefMut {
     target_type: Type,
-    target: Weak<ValueBoxInner>,
-}
-
-impl Drop for RefMut {
-    fn drop(&mut self) {
-        if let Some(target) = self.target.upgrade() {
-            target.borrows.release_write();
-        }
-    }
+    target: PerwLockWritePermit<Box<dyn Value>>,
 }
 
 impl RefMut {
     pub fn new(span: &impl Spanned, target: &ValueBox) -> Result<Self, Error> {
-        if !target.0.borrows.acquire_write() {
-            return Err(BorrowError.with_span(span));
-        }
+        let target_permit = target
+            .0
+            .value
+            .get_write_permit()
+            .map_err(|err| err.with_span(span))?;
         Ok(RefMut {
             target_type: target.0.type_.clone(),
-            target: Arc::downgrade(&target.0),
+            target: target_permit,
         })
     }
 
@@ -433,14 +327,7 @@ impl RefMut {
         &mut self,
         span: &impl Spanned,
     ) -> Result<ArcRwLockWriteGuard<RawRwLock, Box<dyn Value>>, Error> {
-        let target = self
-            .target
-            .upgrade()
-            .ok_or_else(|| BorrowAfterDropError.with_span(span))?;
-        target
-            .value
-            .try_write_arc()
-            .ok_or_else(|| BorrowMutError.with_span(span))
+        self.target.try_write().map_err(|err| err.with_span(span))
     }
 }
 
@@ -452,14 +339,12 @@ impl Value for RefMut {
     }
 
     fn display(&self) -> String {
-        if let Some(target) = self.target.upgrade() {
-            if let Some(value) = target.value.try_read_recursive() {
-                value.display()
-            } else {
-                "<borrow error>".into()
-            }
-        } else {
-            "<dropped>".into()
+        match self.target.try_write() {
+            Ok(target) => target.display(),
+            Err(err) => match err {
+                PerwLockError::Borrow | PerwLockError::BorrowMut => "<borrowed>".into(),
+                PerwLockError::BorrowAfterDrop => "<dropped>".into(),
+            },
         }
     }
 }
@@ -481,8 +366,7 @@ impl DeferredDeref {
         f: impl FnOnce(&mut Box<dyn Value>) -> anyhow::Result<R> + Send,
     ) -> anyhow::Result<R> {
         let span = span.span();
-        let mut source_ref = RefMut::new(&span, &self.source)?;
-        let mut source_lock = source_ref.target_mut(&span)?;
+        let mut source_lock = self.source.try_write(&span)?;
         if let Some(ref_) = source_lock.downcast_mut::<RefMut>() {
             let mut target = ref_.target_mut(&span)?;
             f(&mut target)

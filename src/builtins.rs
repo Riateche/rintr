@@ -4,7 +4,7 @@ use {
         scope::ScopePath,
         trait_::{TraitDefinition, TraitImpl},
         type_::Type,
-        value::{Ref, RefMut, TypeToConstRintrType, Value, ValueBox},
+        value::{Ref, TypeToConstRintrType, Value, ValueBox},
     },
     proc_macro2::Span,
     std::sync::Arc,
@@ -54,11 +54,9 @@ where
             assert_eq!(args.len(), 2);
             let (span1, arg1) = &args[0];
             let (span2, arg2) = &args[1];
-            let mut arg1_ref = Ref::new(span1, arg1)?;
-            let arg1 = arg1_ref.target(span1)?;
+            let arg1 = arg1.try_read(span1)?;
             let arg1 = arg1.downcast_ref::<T1>().expect("value type mismatch");
-            let mut arg2_ref = Ref::new(span2, arg2)?;
-            let arg2 = arg2_ref.target(span2)?;
+            let arg2 = arg2.try_read(span2)?;
             let arg2 = arg2.downcast_ref::<T2>().expect("value type mismatch");
             Ok(ValueBox::new(f(arg1, arg2)))
         })),
@@ -84,16 +82,14 @@ where
             assert_eq!(args.len(), 2);
             let (span1, arg1) = &args[0];
             let (span2, arg2) = &args[1];
-            let mut arg1_ref = RefMut::new(span1, arg1)?;
-            let mut arg1 = arg1_ref.target_mut(span1)?;
-            let arg1 = arg1.downcast_mut::<Ref>().expect("value type mismatch");
+            let arg1 = arg1.try_read(span1)?;
+            let arg1 = arg1.downcast_ref::<Ref>().expect("value type mismatch");
             let arg1_target = arg1.target(span1)?;
             let arg1_target = arg1_target
                 .downcast_ref::<T1>()
                 .expect("value type mismatch");
-            let mut arg2_ref = RefMut::new(span2, arg2)?;
-            let mut arg2 = arg2_ref.target_mut(span2)?;
-            let arg2 = arg2.downcast_mut::<Ref>().expect("value type mismatch");
+            let arg2 = arg2.try_read(span1)?;
+            let arg2 = arg2.downcast_ref::<Ref>().expect("value type mismatch");
             let arg2_target = arg2.target(span2)?;
             let arg2_target = arg2_target
                 .downcast_ref::<T2>()
