@@ -114,10 +114,10 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "799a97264921d8623a957f6c3b9011f3b5492f557bbb7a5a19b7fa6d06ba8dcb"
 dependencies = [
  "convert_case",
- "proc-macro2 1.0.106 (registry+https://github.com/rust-lang/crates.io-index)",
- "quote 1.0.45 (registry+https://github.com/rust-lang/crates.io-index)",
+ "proc-macro2",
+ "quote",
  "rustc_version",
- "syn 2.0.117 (registry+https://github.com/rust-lang/crates.io-index)",
+ "syn",
  "unicode-xid",
 ]
 
@@ -370,15 +370,8 @@ version = "0.2.37"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "479ca8adacdd7ce8f1fb39ce9ecccbfe93a3f1344b3d0d97f20bc0196208f62b"
 dependencies = [
- "proc-macro2 1.0.106 (registry+https://github.com/rust-lang/crates.io-index)",
- "syn 2.0.117 (registry+https://github.com/rust-lang/crates.io-index)",
-]
-
-[[package]]
-name = "proc-macro2"
-version = "1.0.106"
-dependencies = [
- "unicode-ident",
+ "proc-macro2",
+ "syn",
 ]
 
 [[package]]
@@ -391,10 +384,11 @@ dependencies = [
 ]
 
 [[package]]
-name = "quote"
-version = "1.0.45"
+name = "proc-macro2-send"
+version = "1.0.106"
+source = "git+https://github.com/Riateche/proc-macro2.git?branch=send#e78eceee40c19a9beb51995581ffcf0f94e7a82d"
 dependencies = [
- "proc-macro2 1.0.106",
+ "unicode-ident",
 ]
 
 [[package]]
@@ -403,7 +397,15 @@ version = "1.0.45"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "41f2619966050689382d2b44f664f4bc593e129785a36d6ee376ddf37259b924"
 dependencies = [
- "proc-macro2 1.0.106 (registry+https://github.com/rust-lang/crates.io-index)",
+ "proc-macro2",
+]
+
+[[package]]
+name = "quote-send"
+version = "1.0.45"
+source = "git+https://github.com/Riateche/quote.git?branch=send#01ed91a796e0c1135ff55fae1dbde1d56ae584c8"
+dependencies = [
+ "proc-macro2-send",
 ]
 
 [[package]]
@@ -450,10 +452,9 @@ dependencies = [
  "insta",
  "itertools",
  "parking_lot",
- "proc-macro2 1.0.106",
- "quote 1.0.45 (registry+https://github.com/rust-lang/crates.io-index)",
+ "proc-macro2-send",
  "scopeguard",
- "syn 2.0.117",
+ "syn-send",
  "thiserror",
  "tracing",
  "tracing-subscriber",
@@ -517,9 +518,9 @@ version = "1.0.228"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "d540f220d3187173da220f885ab66608367b6574e925011a9353e4badda91d79"
 dependencies = [
- "proc-macro2 1.0.106 (registry+https://github.com/rust-lang/crates.io-index)",
- "quote 1.0.45 (registry+https://github.com/rust-lang/crates.io-index)",
- "syn 2.0.117 (registry+https://github.com/rust-lang/crates.io-index)",
+ "proc-macro2",
+ "quote",
+ "syn",
 ]
 
 [[package]]
@@ -559,20 +560,21 @@ checksum = "67b1b7a3b5fe4f1376887184045fcf45c69e92af734b7aaddc05fb777b6fbd03"
 [[package]]
 name = "syn"
 version = "2.0.117"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "e665b8803e7b1d2a727f4023456bbbbe74da67099c585258af0ad9c5013b9b99"
 dependencies = [
- "proc-macro2 1.0.106",
- "quote 1.0.45",
+ "proc-macro2",
+ "quote",
  "unicode-ident",
 ]
 
 [[package]]
-name = "syn"
+name = "syn-send"
 version = "2.0.117"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "e665b8803e7b1d2a727f4023456bbbbe74da67099c585258af0ad9c5013b9b99"
+source = "git+https://github.com/Riateche/syn.git?branch=send#086d1436d02264831c558d0f3c47640c47a58cfd"
 dependencies = [
- "proc-macro2 1.0.106 (registry+https://github.com/rust-lang/crates.io-index)",
- "quote 1.0.45 (registry+https://github.com/rust-lang/crates.io-index)",
+ "proc-macro2-send",
+ "quote-send",
  "unicode-ident",
 ]
 
@@ -604,9 +606,9 @@ version = "2.0.18"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "ebc4ee7f67670e9b64d05fa4253e753e016c6c95ff35b89b7941d6b856dec1d5"
 dependencies = [
- "proc-macro2 1.0.106 (registry+https://github.com/rust-lang/crates.io-index)",
- "quote 1.0.45 (registry+https://github.com/rust-lang/crates.io-index)",
- "syn 2.0.117 (registry+https://github.com/rust-lang/crates.io-index)",
+ "proc-macro2",
+ "quote",
+ "syn",
 ]
 
 [[package]]
@@ -635,9 +637,9 @@ version = "0.1.31"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "7490cfa5ec963746568740651ac6781f701c9c5ea257c58e057f3ba8cf69e8da"
 dependencies = [
- "proc-macro2 1.0.106 (registry+https://github.com/rust-lang/crates.io-index)",
- "quote 1.0.45 (registry+https://github.com/rust-lang/crates.io-index)",
- "syn 2.0.117 (registry+https://github.com/rust-lang/crates.io-index)",
+ "proc-macro2",
+ "quote",
+ "syn",
 ]
 
 [[package]]
@@ -878,7 +880,7 @@ dependencies = [
  "heck",
  "indexmap",
  "prettyplease",
- "syn 2.0.117 (registry+https://github.com/rust-lang/crates.io-index)",
+ "syn",
  "wasm-metadata",
  "wit-bindgen-core",
  "wit-component",
@@ -892,9 +894,9 @@ checksum = "0c0f9bfd77e6a48eccf51359e3ae77140a7f50b1e2ebfe62422d8afdaffab17a"
 dependencies = [
  "anyhow",
  "prettyplease",
- "proc-macro2 1.0.106 (registry+https://github.com/rust-lang/crates.io-index)",
- "quote 1.0.45 (registry+https://github.com/rust-lang/crates.io-index)",
- "syn 2.0.117 (registry+https://github.com/rust-lang/crates.io-index)",
+ "proc-macro2",
+ "quote",
+ "syn",
  "wit-bindgen-core",
  "wit-bindgen-rust",
 ]
