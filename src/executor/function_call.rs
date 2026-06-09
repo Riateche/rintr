@@ -69,7 +69,7 @@ pub fn execute_function_call(
             // Create scope and bindings.
             let new_scope_path = context.scopes.add_if_needed(
                 &definition.scope,
-                ScopePathComponent::Function(definition.ident.as_ident_str().clone()),
+                ScopePathComponent::Function(definition.ident.clone()),
                 &item_fn.span(),
             )?;
             let bindings = context

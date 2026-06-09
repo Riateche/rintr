@@ -324,8 +324,7 @@ pub fn register_items<'a>(
                     .collect::<anyhow::Result<Vec<_>>>()?;
                 let definition = EnumDefinition {
                     parent_scope_path: scope_path.clone(),
-                    ident: (&item_enum.ident).into(),
-                    span: item_enum.span().into(),
+                    ident: item_enum.ident.clone(),
                     variants,
                 };
                 context
@@ -336,7 +335,7 @@ pub fn register_items<'a>(
 
                 let enum_scope_path = context.scopes.add(
                     scope_path,
-                    ScopePathComponent::Type((&item_enum.ident).into()),
+                    ScopePathComponent::Type(item_enum.ident.clone()),
                     &item_enum.ident,
                 )?;
                 let enum_scope = context.scopes.get_mut(&enum_scope_path)?;
@@ -377,7 +376,7 @@ pub fn register_items<'a>(
                 )?;
                 let new_scope_path = context.scopes.add(
                     scope_path,
-                    ScopePathComponent::Module((&item_mod.ident).into()),
+                    ScopePathComponent::Module(item_mod.ident.clone()),
                     &item_mod.ident,
                 )?;
 
@@ -397,7 +396,7 @@ pub fn register_items<'a>(
                 )?;
                 context.scopes.add(
                     scope_path,
-                    ScopePathComponent::Trait((&item_trait.ident).into()),
+                    ScopePathComponent::Trait(item_trait.ident.clone()),
                     &item_trait.ident,
                 )?;
             }
@@ -522,7 +521,7 @@ pub fn register_methods<'a>(
                 let return_type =
                     syn_return_type_to_type(context, scope_path, &item_fn.sig.output)?;
                 let function = FunctionDefinition {
-                    ident: (&item_fn.sig.ident).into(),
+                    ident: item_fn.sig.ident.clone(),
                     fn_type: FnType::new(arguments, return_type),
                     scope: scope_path.clone(),
                     implementation: FunctionImplementation::Normal(Arc::new(item_fn.clone())),
