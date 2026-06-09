@@ -45,7 +45,7 @@ use {
     },
     anyhow::Context,
     proc_macro2::Span,
-    std::rc::Rc,
+    std::sync::Arc,
     syn::{Expr, Ident, spanned::Spanned},
     tracing::warn,
 };
@@ -392,7 +392,7 @@ pub fn register_items<'a>(
                     &item_trait.ident,
                     TraitDefinition {
                         parent_scope_path: scope_path.clone(),
-                        syn_item: Rc::new(item_trait.clone()),
+                        syn_item: Arc::new(item_trait.clone()),
                     },
                 )?;
                 context.scopes.add(
@@ -474,7 +474,7 @@ pub fn register_methods<'a>(
                         name: impl_item_fn.sig.ident.clone(),
                         arguments: arguments_with_receiver,
                         return_type,
-                        kind: MethodKind::Normal(Rc::new(item_fn)),
+                        kind: MethodKind::Normal(Arc::new(item_fn)),
                     };
 
                     if let Some(trait_impl) = &mut trait_impl {
@@ -525,7 +525,7 @@ pub fn register_methods<'a>(
                     ident: (&item_fn.sig.ident).into(),
                     fn_type: FnType::new(arguments, return_type),
                     scope: scope_path.clone(),
-                    implementation: FunctionImplementation::Normal(Rc::new(item_fn.clone())),
+                    implementation: FunctionImplementation::Normal(Arc::new(item_fn.clone())),
                 };
                 context
                     .scopes

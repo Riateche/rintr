@@ -7,7 +7,7 @@ use {
         value::{Ref, TypeToConstRintrType, Value, ValueBox},
     },
     proc_macro2::Span,
-    std::rc::Rc,
+    std::sync::Arc,
     syn::Ident,
 };
 
@@ -15,7 +15,7 @@ fn trait_impl_unary_method<T, Out, F>(method_name: &str, f: F) -> Method
 where
     T: Value + TypeToConstRintrType + 'static,
     Out: Value + TypeToConstRintrType + 'static,
-    F: Fn(&T) -> Out + 'static,
+    F: Fn(&T) -> Out + Send + Sync + 'static,
 {
     Method {
         self_type: T::RINTR_TYPE.clone(),
@@ -24,7 +24,7 @@ where
         name: Ident::new(method_name, Span::call_site()),
         arguments: vec![T::RINTR_TYPE.clone()],
         return_type: Out::RINTR_TYPE,
-        kind: Builtin(Rc::new(move |args| {
+        kind: Builtin(Arc::new(move |args| {
             assert_eq!(args.len(), 1);
             let (span, arg) = &args[0];
             Ok(arg.with(span, |arg| {
@@ -41,7 +41,7 @@ where
     T1: Value + TypeToConstRintrType + 'static,
     T2: Value + TypeToConstRintrType + 'static,
     Out: Value + TypeToConstRintrType + 'static,
-    F: Fn(&T1, &T2) -> Out + 'static,
+    F: Fn(&T1, &T2) -> Out + Send + Sync + 'static,
 {
     Method {
         self_type: T1::RINTR_TYPE.clone(),
@@ -50,7 +50,7 @@ where
         name: Ident::new(method_name, Span::call_site()),
         arguments: vec![T1::RINTR_TYPE.clone(), T2::RINTR_TYPE],
         return_type: Out::RINTR_TYPE,
-        kind: Builtin(Rc::new(move |args| {
+        kind: Builtin(Arc::new(move |args| {
             assert_eq!(args.len(), 2);
             let (span1, arg1) = &args[0];
             let (span2, arg2) = &args[1];
@@ -69,7 +69,7 @@ where
     T1: Value + TypeToConstRintrType + 'static,
     T2: Value + TypeToConstRintrType + 'static,
     Out: Value + TypeToConstRintrType + 'static,
-    F: Fn(&T1, &T2) -> Out + 'static,
+    F: Fn(&T1, &T2) -> Out + Send + Sync + 'static,
 {
     Method {
         self_type: T1::RINTR_TYPE.clone(),
@@ -78,7 +78,7 @@ where
         name: Ident::new(method_name, Span::call_site()),
         arguments: vec![Type::new_ref(T1::RINTR_TYPE), Type::new_ref(T2::RINTR_TYPE)],
         return_type: Out::RINTR_TYPE,
-        kind: Builtin(Rc::new(move |args| {
+        kind: Builtin(Arc::new(move |args| {
             assert_eq!(args.len(), 2);
             let (span1, arg1) = &args[0];
             let (span2, arg2) = &args[1];
@@ -104,7 +104,7 @@ where
     T1: Value + TypeToConstRintrType + 'static,
     T2: Value + TypeToConstRintrType + 'static,
     Out: Value + TypeToConstRintrType + 'static,
-    F: Fn(&T1, &T2) -> Out + 'static,
+    F: Fn(&T1, &T2) -> Out + Send + Sync + 'static,
 {
     let method = trait_impl_binary_method(method_name, f);
     TraitImpl {
@@ -118,7 +118,7 @@ fn unary_trait_impl<T, Out, F>(trait_: &TraitDefinition, method_name: &str, f: F
 where
     T: Value + TypeToConstRintrType + 'static,
     Out: Value + TypeToConstRintrType + 'static,
-    F: Fn(&T) -> Out + 'static,
+    F: Fn(&T) -> Out + Send + Sync + 'static,
 {
     let method = trait_impl_unary_method(method_name, f);
     TraitImpl {
@@ -131,7 +131,7 @@ where
 fn trait_(scope: &str, code: &str) -> TraitDefinition {
     TraitDefinition {
         parent_scope_path: ScopePath::parse_std_module_path(scope).expect("invalid builtin scope"),
-        syn_item: Rc::new(syn::parse_str(code).expect("failed to parse builtin trait")),
+        syn_item: Arc::new(syn::parse_str(code).expect("failed to parse builtin trait")),
     }
 }
 

@@ -17,7 +17,6 @@ use {
     std::{
         collections::HashMap,
         fmt::{Debug, Display, Formatter},
-        rc::Rc,
         sync::Arc,
     },
     syn::spanned::Spanned,
@@ -94,7 +93,7 @@ impl StructDefinition {
                     ident: self.ident().clone(),
                     implementation: FunctionImplementation::Constructor(Constructor {
                         ident: self.ident().clone(),
-                        function: Rc::new(move |args| {
+                        function: Arc::new(move |args| {
                             let fields = args.into_iter().map(|(_span, value)| value).collect();
                             let value = StructValue::new_validated(
                                 definition.clone(),

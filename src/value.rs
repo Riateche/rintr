@@ -12,7 +12,7 @@ use {
     syn::spanned::Spanned,
 };
 
-pub trait Value: Any + Debug {
+pub trait Value: Any + Debug + Send + Sync {
     fn type_(&self) -> Type;
 
     // TODO: replace with proper Display dispatch.
@@ -357,7 +357,7 @@ impl DeferredDeref {
         &mut self,
         span: &impl Spanned,
         for_assign: bool,
-        f: impl FnOnce(&mut Box<dyn Value>) -> R,
+        f: impl FnOnce(&mut Box<dyn Value>) -> R + Send,
     ) -> anyhow::Result<R> {
         let mut source_lock = self
             .source
@@ -372,7 +372,7 @@ impl DeferredDeref {
                 Box::new(|value: &mut Box<dyn Value>| {
                     let value = value.downcast_mut::<RefMut>().expect("expected RefMut");
                     f(value.target_mut())
-                }) as Box<dyn FnOnce(&mut Box<dyn Value>) -> R>,
+                }) as Box<dyn FnOnce(&mut Box<dyn Value>) -> R + Send>,
             )
         } else if source_lock.is::<Ref>() {
             if for_assign {
