@@ -65,7 +65,7 @@ pub fn execute_struct_expression(
             for field in &expr.fields {
                 match &field.member {
                     syn::Member::Named(ident) => {
-                        let ident_str = ident.into();
+                        let ident_str = ident.to_string();
                         let Some(field_definition) = field_definitions.get(&ident_str) else {
                             return Err(Error::single(
                                 ErrorId::NoSuchField,
@@ -124,7 +124,7 @@ pub fn execute_struct_expression(
             if values.len() != field_definitions.len() {
                 let missing = field_definitions
                     .keys()
-                    .filter(|key| !values.contains_key(key))
+                    .filter(|key| !values.contains_key(*key))
                     .collect_vec();
                 return Err(Error::single(
                     ErrorId::MissingField,

@@ -1,12 +1,13 @@
 use {
-    crate::{method::Method, scope::ScopePath, syntax::Ident2, type_::Type},
+    crate::{method::Method, scope::ScopePath, type_::Type},
     std::sync::Arc,
+    syn::Ident,
 };
 
 #[derive(Debug, Clone)]
 pub struct TraitPath {
     pub parent_scope_path: ScopePath,
-    pub ident: Ident2,
+    pub ident: Ident,
 }
 
 #[derive(Debug, Clone)]

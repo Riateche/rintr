@@ -19,7 +19,7 @@ pub fn execute_function(
     // TODO: add arguments to context
     let new_scope_path = context.scopes.add(
         scope_path,
-        ScopePathComponent::Function((&function.sig.ident).into()),
+        ScopePathComponent::Function(function.sig.ident.clone()),
         &function.sig.ident,
     )?;
     context

@@ -18,7 +18,7 @@ fn trait_(path: &str) -> TraitPath {
 
     TraitPath {
         parent_scope_path: ScopePath::parse_std_module_path_from_syn(&path).unwrap(),
-        ident: (&last.ident).into(),
+        ident: last.ident.clone(),
     }
 }
 

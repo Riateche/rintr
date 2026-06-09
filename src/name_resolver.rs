@@ -341,7 +341,7 @@ fn resolve_path(
                             let resolved = match definition {
                                 TypeNamespaceItem::Module(_module_definition) => {
                                     let new_component =
-                                        ScopePathComponent::Module((&segment.ident).into());
+                                        ScopePathComponent::Module(segment.ident.clone());
                                     let new_pos = scope.path.join(new_component);
                                     if is_last_segment {
                                         if lookup_query == LookupQuery::Module
@@ -376,7 +376,7 @@ fn resolve_path(
                                         }
                                     } else {
                                         let new_component =
-                                            ScopePathComponent::Type((&segment.ident).into());
+                                            ScopePathComponent::Type(segment.ident.clone());
                                         let new_pos = scope.path.join(new_component);
                                         ResolvedSegment::Scope(new_pos)
                                     }
@@ -398,7 +398,7 @@ fn resolve_path(
                                         }
                                     } else {
                                         let new_component =
-                                            ScopePathComponent::Type((&segment.ident).into());
+                                            ScopePathComponent::Type(segment.ident.clone());
                                         let new_pos = scope.path.join(new_component);
                                         ResolvedSegment::Scope(new_pos)
                                     }
@@ -420,7 +420,7 @@ fn resolve_path(
                                         }
                                     } else {
                                         let new_component =
-                                            ScopePathComponent::Type((&segment.ident).into());
+                                            ScopePathComponent::Type(segment.ident.clone());
                                         let new_pos = scope.path.join(new_component);
                                         ResolvedSegment::Scope(new_pos)
                                     }
