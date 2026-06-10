@@ -367,7 +367,7 @@ impl Value for Ref {
         match self.target.try_read() {
             Ok(target) => target.display(),
             Err(err) => match err {
-                PerwLockError::Borrow | PerwLockError::BorrowMut => "<borrowed>".into(),
+                PerwLockError::Borrow(_) => "<borrowed>".into(),
                 PerwLockError::BorrowAfterDrop => "<dropped>".into(),
             },
         }
@@ -413,7 +413,7 @@ impl Value for RefMut {
         match self.target.try_write() {
             Ok(target) => target.display(),
             Err(err) => match err {
-                PerwLockError::Borrow | PerwLockError::BorrowMut => "<borrowed>".into(),
+                PerwLockError::Borrow(_) => "<borrowed>".into(),
                 PerwLockError::BorrowAfterDrop => "<dropped>".into(),
             },
         }

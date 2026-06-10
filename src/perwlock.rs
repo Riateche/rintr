@@ -26,7 +26,7 @@ impl PermitCounter {
         Self(AtomicU64::new(0))
     }
 
-    fn acquire_read(&self) -> bool {
+    fn acquire_read(&self) -> Result<(), BorrowError> {
         self.0
             .fetch_update(Ordering::SeqCst, Ordering::SeqCst, |counter| {
                 if counter == u64::MAX {
@@ -37,18 +37,24 @@ impl PermitCounter {
                     Some(counter + 1)
                 }
             })
-            .is_ok()
+            .map(|_| ())
+            .map_err(|_| BorrowError::RefAfterMut)
     }
 
     fn release_read(&self) {
         self.0.fetch_sub(1, Ordering::SeqCst);
     }
 
-    fn acquire_write(&self) -> bool {
+    fn acquire_write(&self) -> Result<(), BorrowError> {
         // If counter is not zero, there is already a read or write permit.
-        self.0
+        match self
+            .0
             .compare_exchange(0, u64::MAX, Ordering::SeqCst, Ordering::SeqCst)
-            .is_ok()
+        {
+            Ok(_) => Ok(()),
+            Err(previous_value) if previous_value == u64::MAX => Err(BorrowError::MutAfterMut),
+            Err(_other) => Err(BorrowError::MutAfterRef),
+        }
     }
 
     fn release_write(&self) {
@@ -97,9 +103,7 @@ impl<T> PerwLock<T> {
     /// This will fail if a write permit exists at the same time
     /// (either a `PerwLockWriteGuard` or a `PerwLockWritePermit`).
     pub fn try_read(&self) -> Result<PerwLockReadGuard<'_, T>, PerwLockError> {
-        if !self.0.counter.acquire_read() {
-            return Err(PerwLockError::Borrow);
-        }
+        self.0.counter.acquire_read()?;
         if let Some(guard) = self.0.value.try_read_recursive() {
             Ok(PerwLockReadGuard {
                 counter: &self.0.counter,
@@ -108,7 +112,7 @@ impl<T> PerwLock<T> {
         } else {
             error!("permit-guaranteed read borrow failed");
             self.0.counter.release_read();
-            Err(PerwLockError::Borrow)
+            Err(BorrowError::RefAfterMut.into())
         }
     }
 
@@ -117,9 +121,7 @@ impl<T> PerwLock<T> {
     /// This will fail if a write permit exists at the same time
     /// (either a `PerwLockWriteGuard` or a `PerwLockWritePermit`).
     pub fn get_read_permit(&self) -> Result<PerwLockReadPermit<T>, PerwLockError> {
-        if !self.0.counter.acquire_read() {
-            return Err(PerwLockError::Borrow);
-        }
+        self.0.counter.acquire_read()?;
         Ok(PerwLockReadPermit(Arc::downgrade(&self.0)))
     }
 
@@ -131,9 +133,7 @@ impl<T> PerwLock<T> {
     /// This will fail if any other permit exists at the same time
     /// (any of `PerwLockReadGuard`, `PerwLockWriteGuard`, `PerwLockReadPermit`, `PerwLockWritePermit`).
     pub fn try_write(&self) -> Result<PerwLockWriteGuard<'_, T>, PerwLockError> {
-        if !self.0.counter.acquire_write() {
-            return Err(PerwLockError::BorrowMut);
-        }
+        self.0.counter.acquire_write()?;
         if let Some(guard) = self.0.value.try_write() {
             Ok(PerwLockWriteGuard {
                 counter: &self.0.counter,
@@ -142,7 +142,7 @@ impl<T> PerwLock<T> {
         } else {
             error!("permit-guaranteed read borrow failed");
             self.0.counter.release_write();
-            Err(PerwLockError::BorrowMut)
+            Err(BorrowError::MutAfterMut.into())
         }
     }
 
@@ -151,10 +151,7 @@ impl<T> PerwLock<T> {
     /// This will fail if any other permit exists at the same time
     /// (any of `PerwLockReadGuard`, `PerwLockWriteGuard`, `PerwLockReadPermit`, `PerwLockWritePermit`).
     pub fn get_write_permit(&self) -> Result<PerwLockWritePermit<T>, PerwLockError> {
-        if !self.0.counter.acquire_write() {
-            return Err(PerwLockError::BorrowMut);
-        }
-
+        self.0.counter.acquire_write()?;
         Ok(PerwLockWritePermit(Arc::downgrade(&self.0)))
     }
 
@@ -171,11 +168,30 @@ impl<T> PerwLock<T> {
 }
 
 #[derive(Debug, Clone, thiserror::Error)]
-pub enum PerwLockError {
+pub enum BorrowError {
     #[error("cannot borrow value as immutable because it is also borrowed as mutable")]
-    Borrow,
+    RefAfterMut,
+    #[error("cannot borrow value as mutable because it is also borrowed as immutable")]
+    MutAfterRef,
     #[error("cannot borrow value as mutable more than once at a time")]
-    BorrowMut,
+    MutAfterMut,
+}
+
+impl BorrowError {
+    pub fn with_span(self, span: &impl Spanned) -> Error {
+        Error::single(
+            ErrorId::BorrowFailed,
+            span,
+            self.to_string(),
+            "second borrow occurs here".into(),
+        )
+    }
+}
+
+#[derive(Debug, Clone, thiserror::Error)]
+pub enum PerwLockError {
+    #[error(transparent)]
+    Borrow(#[from] BorrowError),
     #[error("cannot borrow value because it was already dropped")]
     BorrowAfterDrop,
 }
@@ -183,18 +199,7 @@ pub enum PerwLockError {
 impl PerwLockError {
     pub fn with_span(self, span: &impl Spanned) -> Error {
         match self {
-            PerwLockError::Borrow => Error::single(
-                ErrorId::BorrowFailed,
-                span,
-                "cannot borrow value as immutable because it is also borrowed as mutable".into(),
-                "second borrow occurs here".into(),
-            ),
-            PerwLockError::BorrowMut => Error::single(
-                ErrorId::BorrowFailed,
-                span,
-                "cannot borrow value as mutable more than once at a time".into(),
-                "second borrow occurs here".into(),
-            ),
+            PerwLockError::Borrow(e) => e.with_span(span),
             PerwLockError::BorrowAfterDrop => Error::single(
                 ErrorId::BorrowAfterDrop,
                 span,
@@ -225,7 +230,7 @@ impl<T> PerwLockReadPermit<T> {
         let inner = self.0.upgrade().ok_or(PerwLockError::BorrowAfterDrop)?;
         inner.value.try_read_recursive_arc().ok_or_else(|| {
             error!("permit-guaranteed read borrow failed");
-            PerwLockError::Borrow
+            BorrowError::RefAfterMut.into()
         })
     }
 }
@@ -261,7 +266,7 @@ impl<T> PerwLockWritePermit<T> {
         let inner = self.0.upgrade().ok_or(PerwLockError::BorrowAfterDrop)?;
         inner.value.try_write_arc().ok_or_else(|| {
             error!("permit-guaranteed write borrow failed");
-            PerwLockError::BorrowMut
+            BorrowError::MutAfterMut.into()
         })
     }
 }

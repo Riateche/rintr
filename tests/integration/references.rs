@@ -59,7 +59,7 @@ fn immutable_and_mutable_reference() {
     "#),
 
     @"
-    Error: cannot borrow value as mutable more than once at a time
+    Error: cannot borrow value as mutable because it is also borrowed as immutable
        ╭─[ main.rs:4:23 ]
        │
      4 │     let x_ref2 = &mut x;
@@ -150,7 +150,7 @@ fn assign_after_ref() {
     "#),
 
     @"
-    Error: cannot borrow value as mutable more than once at a time
+    Error: cannot borrow value as mutable because it is also borrowed as immutable
        ╭─[ main.rs:4:5 ]
        │
      4 │     x = 2_u32;
