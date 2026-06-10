@@ -386,7 +386,7 @@ dependencies = [
 [[package]]
 name = "proc-macro2-send"
 version = "1.0.106"
-source = "git+https://github.com/Riateche/proc-macro2.git?branch=send#e78eceee40c19a9beb51995581ffcf0f94e7a82d"
+source = "git+https://github.com/Riateche/proc-macro2.git?branch=send#02bfcf178226736167e009453a9d4b2b22f44e5a"
 dependencies = [
  "unicode-ident",
 ]
