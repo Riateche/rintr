@@ -1,3 +1,6 @@
+#[cfg(test)]
+mod tests;
+
 use {
     crate::{Error, ErrorId},
     parking_lot::{
@@ -255,7 +258,8 @@ impl<T> PerwLockWritePermit<T> {
     /// Lock the value for writing.
     ///
     /// This will fail if the lock has already been destroyed (by dropping it or by calling
-    /// [`PerwLock::into_inner`]).
+    /// [`PerwLock::into_inner`]) or if an `ArcRwLockWriteGuard` returned by the previous call
+    /// of this method still exists.
     ///
     /// The returned `ArcRwLockWriteGuard` does not have a lifetime parameter and can be
     /// retained indefinitely. While an `ArcRwLockWriteGuard` exists, the value will not be
