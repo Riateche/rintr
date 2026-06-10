@@ -94,7 +94,7 @@ fn struct_initializer_missing_field() {
     "#),
 
     @"
-    Error: missing field `price` in initializer of `Car`
+    Error: missing field `price` in initializer of struct `Car`
        ╭─[ main.rs:6:15 ]
        │
      6 │     let car = Car { speed: 1_u32 };

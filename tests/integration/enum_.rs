@@ -1,4 +1,4 @@
-use crate::runner::execute;
+use crate::runner::{execute, strip_code_block};
 
 #[test]
 fn enum_print() -> anyhow::Result<()> {
@@ -17,6 +17,38 @@ fn enum_print() -> anyhow::Result<()> {
             "#,
         ),
         "Add\n"
+    );
+    Ok(())
+}
+
+#[test]
+fn enum_fields_print() -> anyhow::Result<()> {
+    assert_eq!(
+        execute(
+            r#"
+            enum Operator {
+                Add,
+                Sub(u32),
+                Mul(i32, i32),
+                Div { a: u64, b: bool },
+            }
+
+            fn main() {
+                println!("{}", Operator::Add);
+                println!("{}", Operator::Sub(1_u32));
+                println!("{}", Operator::Mul(1_i32, 2_i32));
+                println!("{}", Operator::Div { a: 13_u64, b: true });
+            }
+            "#,
+        ),
+        strip_code_block(
+            "
+            Add
+            Sub(1)
+            Mul(1, 2)
+            Div { a: 13, b: true }
+            "
+        )
     );
     Ok(())
 }
