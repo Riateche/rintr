@@ -30,7 +30,7 @@ impl PermitCounter {
                     // There is a write permit.
                     None
                 } else {
-                    // No borrows or only read permits.
+                    // There are no permits or only read permits.
                     Some(counter + 1)
                 }
             })
@@ -45,7 +45,7 @@ impl PermitCounter {
         self.0
             .fetch_update(Ordering::SeqCst, Ordering::SeqCst, |counter| {
                 if counter == 0 {
-                    // No permits.
+                    // There are no permits.
                     Some(u64::MAX)
                 } else {
                     // There is already a read or write permit.
@@ -67,10 +67,25 @@ struct PerwLockInner<T> {
     value: Arc<RwLock<T>>,
 }
 
+/// A read-write lock with advisory permits.
+///
+/// `PerwLock` allows either borrowing the data for reading multiple times or
+/// borrowing it for writing once, following Rust's borrow checking rules.
+/// In addition to the usual `RwLock` synchronization, `PerwLock` implements
+/// advisory permits that allow the caller to reserve the right to read or
+/// write the data at a later time without holding a guard on the `RwLock` itself.
+/// These permits do not override `RwLock`'s guard semantics, but instead act
+/// as an extra layer of protection.
+///
+/// Permits have a few key differences from lock guards. First, they are `Send` and `Sync`,
+/// while `RwLock` guards are not `Send`. Second, unlike `Arc`-based owned `RwLock` guards,
+/// `PerwLock`'s permits only contain a weak reference to the lock data. The ownership
+/// of the data is only shared between the `PerwLock` value and the active guards.
 #[derive(Debug)]
 pub struct PerwLock<T>(Arc<PerwLockInner<T>>);
 
 impl<T> PerwLock<T> {
+    /// Create a new `PerwLock`.
     pub fn new(value: T) -> Self {
         Self(Arc::new(PerwLockInner {
             counter: PermitCounter::new(),
@@ -78,6 +93,13 @@ impl<T> PerwLock<T> {
         }))
     }
 
+    /// Try to lock the data for reading without acquiring a separate permit value.
+    ///
+    /// This function will try to acquire a read permit internally and return a guard
+    /// that is holding both the permit and the unlocked inner value.
+    ///
+    /// This will fail if a write permit exists at the same time
+    /// (either a `PerwLockWriteGuard` or a `PerwLockWritePermit`).
     pub fn try_read(&self) -> Result<PerwLockReadGuard<'_, T>, PerwLockError> {
         if !self.0.counter.acquire_read() {
             return Err(PerwLockError::Borrow);
@@ -94,6 +116,10 @@ impl<T> PerwLock<T> {
         }
     }
 
+    /// Get a new read permit that allows accessing the data at a later point in time.
+    ///
+    /// This will fail if a write permit exists at the same time
+    /// (either a `PerwLockWriteGuard` or a `PerwLockWritePermit`).
     pub fn get_read_permit(&self) -> Result<PerwLockReadPermit<T>, PerwLockError> {
         if !self.0.counter.acquire_read() {
             return Err(PerwLockError::Borrow);
@@ -101,6 +127,13 @@ impl<T> PerwLock<T> {
         Ok(PerwLockReadPermit(Arc::downgrade(&self.0)))
     }
 
+    /// Try to lock the data for writing without acquiring a separate permit value.
+    ///
+    /// This function will try to acquire a write permit internally and return a guard
+    /// that is holding both the permit and the unlocked inner value.
+    ///
+    /// This will fail if any other permit exists at the same time
+    /// (any of `PerwLockReadGuard`, `PerwLockWriteGuard`, `PerwLockReadPermit`, `PerwLockWritePermit`).
     pub fn try_write(&self) -> Result<PerwLockWriteGuard<'_, T>, PerwLockError> {
         if !self.0.counter.acquire_write() {
             return Err(PerwLockError::BorrowMut);
@@ -117,6 +150,10 @@ impl<T> PerwLock<T> {
         }
     }
 
+    /// Get a new write permit that allows accessing the data at a later point in time.
+    ///
+    /// This will fail if any other permit exists at the same time
+    /// (any of `PerwLockReadGuard`, `PerwLockWriteGuard`, `PerwLockReadPermit`, `PerwLockWritePermit`).
     pub fn get_write_permit(&self) -> Result<PerwLockWritePermit<T>, PerwLockError> {
         if !self.0.counter.acquire_write() {
             return Err(PerwLockError::BorrowMut);
@@ -125,6 +162,11 @@ impl<T> PerwLock<T> {
         Ok(PerwLockWritePermit(Arc::downgrade(&self.0)))
     }
 
+    /// Destroy the `PerwLock` and return the inner value.
+    ///
+    /// This will fail if a guard exists at the same time
+    /// (`ArcRwLockReadGuard` or `ArcRwLockWriteGuard`). Note that existing permit objects
+    /// (`PerwLockReadPermit` or `PerwLockWritePermit`) do not cause `into_inner()` to fail.
     pub fn into_inner(self) -> Option<T> {
         Arc::into_inner(self.0)
             .and_then(|v| Arc::into_inner(v.value))
@@ -167,10 +209,22 @@ impl PerwLockError {
     }
 }
 
+/// A permit that reserves the right to read a value from `PerwLock`.
+///
+/// The permit doesn't prevent the value from being dropped, but it prevents
+/// creating any write permits.
 #[derive(Debug)]
 pub struct PerwLockReadPermit<T>(Weak<PerwLockInner<T>>);
 
 impl<T> PerwLockReadPermit<T> {
+    /// Lock the value for reading.
+    ///
+    /// This will fail if the lock has already been destroyed (by dropping it or by calling
+    /// [`PerwLock::into_inner`]).
+    ///
+    /// The returned `ArcRwLockReadGuard` does not have a lifetime parameter and can be
+    /// retained indefinitely. While an `ArcRwLockReadGuard` exists, the value will not be
+    /// dropped, even if the corresponding `PerwLock` is dropped.
     pub fn try_read(&self) -> Result<ArcRwLockReadGuard<RawRwLock, T>, PerwLockError> {
         let inner = self.0.upgrade().ok_or(PerwLockError::BorrowAfterDrop)?;
         inner.value.try_read_recursive_arc().ok_or_else(|| {
@@ -190,10 +244,22 @@ impl<T> Drop for PerwLockReadPermit<T> {
     }
 }
 
+/// A permit that reserves the right to write a value from `PerwLock`.
+///
+/// The permit doesn't prevent the value from being dropped, but it prevents
+/// creating any read or write permits.
 #[derive(Debug)]
 pub struct PerwLockWritePermit<T>(Weak<PerwLockInner<T>>);
 
 impl<T> PerwLockWritePermit<T> {
+    /// Lock the value for writing.
+    ///
+    /// This will fail if the lock has already been destroyed (by dropping it or by calling
+    /// [`PerwLock::into_inner`]).
+    ///
+    /// The returned `ArcRwLockWriteGuard` does not have a lifetime parameter and can be
+    /// retained indefinitely. While an `ArcRwLockWriteGuard` exists, the value will not be
+    /// dropped, even if the corresponding `PerwLock` is dropped.
     pub fn try_write(&self) -> Result<ArcRwLockWriteGuard<RawRwLock, T>, PerwLockError> {
         let inner = self.0.upgrade().ok_or(PerwLockError::BorrowAfterDrop)?;
         inner.value.try_write_arc().ok_or_else(|| {
@@ -213,6 +279,7 @@ impl<T> Drop for PerwLockWritePermit<T> {
     }
 }
 
+/// A read-only guard for the data in a `PerwLock`.
 pub struct PerwLockReadGuard<'a, T> {
     counter: &'a PermitCounter,
     guard: RwLockReadGuard<'a, T>,
@@ -232,6 +299,7 @@ impl<'a, T> Deref for PerwLockReadGuard<'a, T> {
     }
 }
 
+/// A read-write guard for the data in a `PerwLock`.
 pub struct PerwLockWriteGuard<'a, T> {
     counter: &'a PermitCounter,
     guard: RwLockWriteGuard<'a, T>,
