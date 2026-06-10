@@ -66,6 +66,7 @@ impl StructDefinition {
         Ok(Self(Arc::new(StructDefinitionInner {
             parent_scope: scope_path.clone(),
             ident: item.ident.clone(),
+            // TODO: it's more correct to use the struct's scope, but it doesn't exist during parsing.
             fields: FieldsDefinitionKind::parse(context, scope_path, &item.fields)?,
         })))
     }

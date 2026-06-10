@@ -120,6 +120,30 @@ pub fn resolve_path_as_type(
     }
 }
 
+pub enum StructVariantOrUnion {
+    Struct(StructDefinition),
+    EnumVariant(EnumVariantDefinition),
+    // Unions are not supported yet.
+}
+
+pub fn resolve_path_as_struct_variant_or_union(
+    context: &InterpreterContext,
+    from_scope_path: &ScopePath,
+    path: &syn::Path,
+) -> anyhow::Result<StructVariantOrUnion> {
+    let resolved_path = resolve_path(
+        context,
+        from_scope_path,
+        path,
+        LookupQuery::StructVariantOrUnion,
+    )?;
+    match resolved_path {
+        ResolvedPath::Type(Type::Struct(d)) => Ok(StructVariantOrUnion::Struct(d)),
+        ResolvedPath::EnumVariant(v) => Ok(StructVariantOrUnion::EnumVariant(v)),
+        _ => bail!("path as type or enum variant resolved to {resolved_path:?}"),
+    }
+}
+
 pub fn resolve_path_as_trait(
     context: &InterpreterContext,
     from_scope_path: &ScopePath,
@@ -174,6 +198,8 @@ pub enum LookupQuery {
     Value,
     /// Looking for enum variant, e.g. in match pattern.
     EnumVariant,
+    /// Either type or enum variant, e.g. `let x = ... { a: 1 };`
+    StructVariantOrUnion,
 }
 
 impl LookupQuery {
@@ -185,6 +211,7 @@ impl LookupQuery {
             LookupQuery::Importable => "item",
             LookupQuery::Module => "module",
             LookupQuery::EnumVariant => "enum variant",
+            LookupQuery::StructVariantOrUnion => "struct, variant or union",
         }
     }
 }
@@ -202,6 +229,7 @@ fn expected_x_got_y_error(expected: LookupQuery, found: &str, path: &syn::Path) 
         LookupQuery::Importable => ErrorId::ExpectedItem,
         LookupQuery::Module => ErrorId::ExpectedModule,
         LookupQuery::EnumVariant => ErrorId::ExpectedEnumVariant,
+        LookupQuery::StructVariantOrUnion => ErrorId::ExpectedStructVariantOrUnion,
     };
     let expected_text = expected.text_for_error();
     let Some(last_segment) = path.segments.last() else {
@@ -362,6 +390,7 @@ fn resolve_path(
                         LookupQuery::Type => true,
                         LookupQuery::Trait => true,
                         LookupQuery::Value => false,
+                        LookupQuery::StructVariantOrUnion => true,
                     };
 
                 // For the first segment, we'll walk through visible scopes to find the item.
@@ -430,6 +459,7 @@ fn resolve_path(
                                     } else {
                                         // It's the last segment.
                                         if lookup_query == LookupQuery::EnumVariant
+                                            || lookup_query == LookupQuery::StructVariantOrUnion
                                             || lookup_query == LookupQuery::Importable
                                         {
                                             ResolvedSegment::Output(ResolvedPath::EnumVariant(
@@ -447,6 +477,7 @@ fn resolve_path(
                                 TypeNamespaceItem::Struct(struct_definition) => {
                                     if is_last_segment {
                                         if lookup_query == LookupQuery::Type
+                                            || lookup_query == LookupQuery::StructVariantOrUnion
                                             || lookup_query == LookupQuery::Importable
                                         {
                                             ResolvedSegment::Output(ResolvedPath::Type(

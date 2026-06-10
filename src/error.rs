@@ -49,7 +49,6 @@ pub enum ErrorId {
     BorrowAfterDrop,
     MoveFailed,
     DerefMutFailed,
-    ExpectedStructLike,
     NoSuchField,
     FieldsKindMismatch,
     DuplicateField,
@@ -58,6 +57,7 @@ pub enum ErrorId {
     ExpectedItem,
     ExpectedModule,
     ExpectedEnumVariant,
+    ExpectedStructVariantOrUnion,
 }
 
 #[derive(Debug)]

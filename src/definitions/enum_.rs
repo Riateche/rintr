@@ -5,7 +5,7 @@ use {
             FunctionDefinition,
             function::{Constructor, FunctionImplementation},
         },
-        scope::{ScopePath, ScopePathComponent, ValueNamespaceItem},
+        scope::{ScopePath, ValueNamespaceItem},
         struct_::{FieldsDefinitionKind, FieldsValueKind},
         type_::{FnType, Type},
         value::{EnumValue, ValueBox},
@@ -44,11 +44,11 @@ impl EnumDefinition {
         scope_path: &ScopePath,
         item: &syn::ItemEnum,
     ) -> anyhow::Result<Self> {
-        let enum_scope_path = scope_path.join(ScopePathComponent::Type(item.ident.clone()));
+        // TODO: it's more correct to use the enum's scope, but it doesn't exist during parsing.
         let variants_by_declaration_order = item
             .variants
             .iter()
-            .map(|v| EnumVariantInfo::parse(context, &enum_scope_path, v))
+            .map(|v| EnumVariantInfo::parse(context, scope_path, v))
             .collect::<anyhow::Result<Vec<EnumVariantInfo>>>()?;
 
         Ok(Self(Arc::new(EnumDefinitionInner {

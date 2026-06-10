@@ -3,11 +3,10 @@ use {
         context::InterpreterContext,
         error::{Error, ErrorId, unsupported},
         executor::execute_expression,
-        name_resolver::resolve_path_as_type,
+        name_resolver::{StructVariantOrUnion, resolve_path_as_struct_variant_or_union},
         scope::ScopePath,
         struct_::{FieldsDefinitionKind, FieldsValueKind, StructValue},
-        type_::Type,
-        value::ValueBox,
+        value::{EnumValue, ValueBox},
     },
     cadd::convert::IntoType,
     itertools::Itertools,
@@ -43,20 +42,21 @@ pub fn execute_struct_expression(
     if let Some(qself) = &expr.qself {
         return Err(unsupported(qself, "qualified type path").into());
     }
-    let type_ = resolve_path_as_type(context, scope_path, &expr.path)?;
-    let struct_ = match type_ {
-        Type::Struct(struct_) => struct_.clone(),
-        _ => {
-            return Err(Error::single(
-                ErrorId::ExpectedStructLike,
-                &expr.path,
-                format!("expected struct, variant or union type, found {}", type_),
-                "not a struct, variant or union type".into(),
-            )
-            .into());
-        }
+    let resolved = resolve_path_as_struct_variant_or_union(context, scope_path, &expr.path)?;
+
+    let fields_definition = match &resolved {
+        StructVariantOrUnion::Struct(definition) => definition.fields(),
+        StructVariantOrUnion::EnumVariant(definition) => definition.fields(),
     };
-    let fields = match struct_.fields() {
+    let struct_error_text = match &resolved {
+        StructVariantOrUnion::Struct(definition) => format!("struct `{}`", definition.ident()),
+        StructVariantOrUnion::EnumVariant(definition) => format!(
+            "enum variant `{}::{}`",
+            definition.enum_().ident(),
+            definition.ident()
+        ),
+    };
+    let fields = match fields_definition {
         FieldsDefinitionKind::Named {
             by_name: field_definitions,
             ..
@@ -70,11 +70,7 @@ pub fn execute_struct_expression(
                             return Err(Error::single(
                                 ErrorId::NoSuchField,
                                 ident,
-                                format!(
-                                    "struct `{}` has no field named `{}`",
-                                    struct_.ident(),
-                                    ident
-                                ),
+                                format!("{} has no field named `{}`", struct_error_text, ident),
                                 "no such field".into(),
                             )
                             .into());
@@ -110,9 +106,8 @@ pub fn execute_struct_expression(
                             ErrorId::FieldsKindMismatch,
                             index,
                             format!(
-                                "expected named fields for struct `{}`, provided number `{}`",
-                                struct_.ident(),
-                                index.index
+                                "expected named fields for {}, provided number `{}`",
+                                struct_error_text, index.index
                             ),
                             "unexpected number field".into(),
                         )
@@ -130,9 +125,9 @@ pub fn execute_struct_expression(
                     ErrorId::MissingField,
                     &expr.path,
                     format!(
-                        "missing {} in initializer of `{}`",
+                        "missing {} in initializer of {}",
                         missing_fields_error_text(&missing),
-                        struct_.ident(),
+                        struct_error_text,
                     ),
                     "missing fields".into(),
                 )
@@ -151,9 +146,8 @@ pub fn execute_struct_expression(
                             ErrorId::FieldsKindMismatch,
                             ident,
                             format!(
-                                "expected unnamed fields for struct `{}`, provided `{}`",
-                                struct_.ident(),
-                                ident
+                                "expected unnamed fields for {}, provided `{}`",
+                                struct_error_text, ident
                             ),
                             "unexpected named field".into(),
                         )
@@ -165,11 +159,7 @@ pub fn execute_struct_expression(
                             return Err(Error::single(
                                 ErrorId::NoSuchField,
                                 index,
-                                format!(
-                                    "struct `{}` has no field `{}`",
-                                    struct_.ident(),
-                                    index.index
-                                ),
+                                format!("{} has no field `{}`", struct_error_text, index.index),
                                 "no such field".into(),
                             )
                             .into());
@@ -211,9 +201,9 @@ pub fn execute_struct_expression(
                     ErrorId::MissingField,
                     &expr.path,
                     format!(
-                        "missing {} in initializer of `{}`",
+                        "missing {} in initializer of {}",
                         missing_fields_error_text(&missing),
-                        struct_.ident(),
+                        struct_error_text,
                     ),
                     "missing fields".into(),
                 )
@@ -228,8 +218,8 @@ pub fn execute_struct_expression(
                     ErrorId::FieldsKindMismatch,
                     &field.member,
                     format!(
-                        "expected no fields for struct `{}`, provided `{}`",
-                        struct_.ident(),
+                        "expected no fields for {}, provided `{}`",
+                        struct_error_text,
                         match &field.member {
                             syn::Member::Named(ident) => ident.to_string(),
                             syn::Member::Unnamed(index) => index.index.to_string(),
@@ -243,6 +233,14 @@ pub fn execute_struct_expression(
         }
     };
 
-    let value = StructValue::new_validated(struct_, fields);
-    Ok(ValueBox::new(value))
+    match resolved {
+        StructVariantOrUnion::Struct(definition) => {
+            let value = StructValue::new_validated(definition, fields);
+            Ok(ValueBox::new(value))
+        }
+        StructVariantOrUnion::EnumVariant(definition) => {
+            let value = EnumValue::new_validated(definition, fields);
+            Ok(ValueBox::new(value))
+        }
+    }
 }
