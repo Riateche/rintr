@@ -61,21 +61,30 @@ fn multiple_concurrent_reads_succeed() {
 fn read_guard_blocks_write_guard() {
     let lock = PerwLock::new(0_u32);
     let _r = lock.try_read().expect("read should succeed");
-    assert!(matches!(lock.try_write(), Err(PerwLockError::BorrowMut)));
+    assert!(matches!(
+        lock.try_write(),
+        Err(PerwLockError::Borrow(BorrowError::MutAfterRef))
+    ));
 }
 
 #[test]
 fn write_guard_blocks_read_guard() {
     let lock = PerwLock::new(0_u32);
     let _w = lock.try_write().expect("write should succeed");
-    assert!(matches!(lock.try_read(), Err(PerwLockError::Borrow)));
+    assert!(matches!(
+        lock.try_read(),
+        Err(PerwLockError::Borrow(BorrowError::RefAfterMut))
+    ));
 }
 
 #[test]
 fn write_guard_blocks_other_write_guard() {
     let lock = PerwLock::new(0_u32);
     let _w = lock.try_write().expect("write should succeed");
-    assert!(matches!(lock.try_write(), Err(PerwLockError::BorrowMut)));
+    assert!(matches!(
+        lock.try_write(),
+        Err(PerwLockError::Borrow(BorrowError::MutAfterMut))
+    ));
 }
 
 // ---- Guard drop releases the permit ----
@@ -102,9 +111,15 @@ fn dropping_all_read_guards_allows_write() {
     let r1 = lock.try_read().expect("first read");
     let r2 = lock.try_read().expect("second read");
     // Still locked while either guard is alive.
-    assert!(matches!(lock.try_write(), Err(PerwLockError::BorrowMut)));
+    assert!(matches!(
+        lock.try_write(),
+        Err(PerwLockError::Borrow(BorrowError::MutAfterRef))
+    ));
     drop(r1);
-    assert!(matches!(lock.try_write(), Err(PerwLockError::BorrowMut)));
+    assert!(matches!(
+        lock.try_write(),
+        Err(PerwLockError::Borrow(BorrowError::MutAfterRef))
+    ));
     drop(r2);
     let _w = lock.try_write().expect("write after all reads dropped");
 }
@@ -116,7 +131,10 @@ fn read_permit_blocks_write_guard() {
     let lock = PerwLock::new(0_u32);
     let _p = lock.get_read_permit().expect("read permit");
     let result = lock.try_write();
-    assert!(matches!(result, Err(PerwLockError::BorrowMut)));
+    assert!(matches!(
+        result,
+        Err(PerwLockError::Borrow(BorrowError::MutAfterRef))
+    ));
 }
 
 #[test]
@@ -124,7 +142,10 @@ fn write_permit_blocks_read_guard() {
     let lock = PerwLock::new(0_u32);
     let _p = lock.get_write_permit().expect("write permit");
     let result = lock.try_read();
-    assert!(matches!(result, Err(PerwLockError::Borrow)));
+    assert!(matches!(
+        result,
+        Err(PerwLockError::Borrow(BorrowError::RefAfterMut))
+    ));
 }
 
 #[test]
@@ -132,7 +153,10 @@ fn write_permit_blocks_write_guard() {
     let lock = PerwLock::new(0_u32);
     let _p = lock.get_write_permit().expect("write permit");
     let result = lock.try_write();
-    assert!(matches!(result, Err(PerwLockError::BorrowMut)));
+    assert!(matches!(
+        result,
+        Err(PerwLockError::Borrow(BorrowError::MutAfterMut))
+    ));
 }
 
 #[test]
@@ -150,7 +174,10 @@ fn read_permit_blocks_write_permit() {
     let lock = PerwLock::new(0_u32);
     let _p = lock.get_read_permit().expect("read permit");
     let result = lock.get_write_permit();
-    assert!(matches!(result, Err(PerwLockError::BorrowMut)));
+    assert!(matches!(
+        result,
+        Err(PerwLockError::Borrow(BorrowError::MutAfterRef))
+    ));
 }
 
 #[test]
@@ -158,14 +185,20 @@ fn write_permit_blocks_read_permit() {
     let lock = PerwLock::new(0_u32);
     let _p = lock.get_write_permit().expect("write permit");
     let result = lock.get_read_permit();
-    assert!(matches!(result, Err(PerwLockError::Borrow)));
+    assert!(matches!(
+        result,
+        Err(PerwLockError::Borrow(BorrowError::RefAfterMut))
+    ));
 }
 
 #[test]
 fn dropping_read_permit_allows_write() {
     let lock = PerwLock::new(0_u32);
     let p = lock.get_read_permit().expect("read permit");
-    assert!(matches!(lock.try_write(), Err(PerwLockError::BorrowMut)));
+    assert!(matches!(
+        lock.try_write(),
+        Err(PerwLockError::Borrow(BorrowError::MutAfterRef))
+    ));
     drop(p);
     let _w = lock.try_write().expect("write after permit dropped");
 }
@@ -174,7 +207,10 @@ fn dropping_read_permit_allows_write() {
 fn dropping_write_permit_allows_read() {
     let lock = PerwLock::new(0_u32);
     let p = lock.get_write_permit().expect("write permit");
-    assert!(matches!(lock.try_read(), Err(PerwLockError::Borrow)));
+    assert!(matches!(
+        lock.try_read(),
+        Err(PerwLockError::Borrow(BorrowError::RefAfterMut))
+    ));
     drop(p);
     let _r = lock.try_read().expect("read after permit dropped");
 }
@@ -216,7 +252,10 @@ fn write_permit_can_be_locked_multiple_times() {
     let lock = PerwLock::new(11_u32);
     let permit = lock.get_write_permit().expect("read permit");
     let g1 = permit.try_write().expect("first guard");
-    assert!(matches!(permit.try_write(), Err(PerwLockError::BorrowMut)));
+    assert!(matches!(
+        permit.try_write(),
+        Err(PerwLockError::Borrow(BorrowError::MutAfterMut))
+    ));
     assert_eq!(*g1, 11);
 }
 
