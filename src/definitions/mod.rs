@@ -1,4 +1,4 @@
-mod enum_;
+pub mod enum_;
 pub mod function;
 mod module;
 

@@ -1,13 +1,13 @@
 use {
     crate::{
         context::InterpreterContext,
-        definitions::FunctionDefinition,
+        definitions::{FunctionDefinition, enum_::EnumVariantDefinition},
         error::{Error, ErrorId, unsupported},
         scope::{ScopePath, ScopePathComponent, TypeNamespaceItem, ValueNamespaceItem},
         struct_::StructDefinition,
         trait_::TraitDefinition,
         type_::Type,
-        value::{EnumValue, FnValue, ValueBox},
+        value::{FnValue, ValueBox},
     },
     anyhow::{Context, bail, ensure},
     syn::spanned::Spanned,
@@ -17,9 +17,10 @@ use {
 pub enum ResolvedPath {
     Type(Type),
     Trait(TraitDefinition),
+    EnumVariant(EnumVariantDefinition),
     Function(FunctionDefinition),
     UnitStruct(StructDefinition),
-    UnitVariant(EnumValue),
+    UnitVariant(EnumVariantDefinition),
     Module(ScopePath),
 }
 
@@ -36,8 +37,19 @@ impl ResolvedPath {
             ResolvedPath::UnitStruct(definition) => {
                 format!("struct `{}`", definition.ident())
             }
-            ResolvedPath::UnitVariant(value) => {
-                format!("enum variant `{}::{}`", value.type_.ident, value.variant)
+            ResolvedPath::UnitVariant(variant) => {
+                format!(
+                    "enum variant `{}::{}`",
+                    variant.enum_().ident(),
+                    variant.ident()
+                )
+            }
+            ResolvedPath::EnumVariant(variant) => {
+                format!(
+                    "enum variant `{}::{}`",
+                    variant.enum_().ident(),
+                    variant.ident()
+                )
             }
         }
     }
@@ -82,6 +94,19 @@ fn ensure_keyword_is_first_segment(
     Ok(())
 }
 
+pub fn resolve_path_as_enum_variant(
+    context: &InterpreterContext,
+    from_scope_path: &ScopePath,
+    path: &syn::Path,
+) -> anyhow::Result<EnumVariantDefinition> {
+    let resolved_path = resolve_path(context, from_scope_path, path, LookupQuery::EnumVariant)?;
+    if let ResolvedPath::EnumVariant(v) = resolved_path {
+        Ok(v)
+    } else {
+        bail!("path as enum variant resolved to {resolved_path:?}")
+    }
+}
+
 pub fn resolve_path_as_type(
     context: &InterpreterContext,
     from_scope_path: &ScopePath,
@@ -118,13 +143,18 @@ pub fn resolve_path_as_value(
         ResolvedPath::Module(_) => bail!("path as value resolved to module"),
         ResolvedPath::Type(_) => bail!("path as value resolved to type"),
         ResolvedPath::Trait(_) => bail!("path as value resolved to trait"),
+        ResolvedPath::EnumVariant(_) => bail!("path as value resolved to enum variant"),
         ResolvedPath::Function(definition) => Ok(ValueBox::new(FnValue(definition))),
         ResolvedPath::UnitStruct(struct_definition) => Ok(ValueBox::new(
             struct_definition
                 .create_unit_value()
                 .context("non-unit struct in ")?,
         )),
-        ResolvedPath::UnitVariant(enum_value) => Ok(ValueBox::new(enum_value.clone())),
+        ResolvedPath::UnitVariant(variant_definition) => Ok(ValueBox::new(
+            variant_definition
+                .create_unit_value()
+                .context("non-unit struct in ")?,
+        )),
     }
 }
 
@@ -142,6 +172,8 @@ pub enum LookupQuery {
     Trait,
     /// Looking for a value, e.g. `let x = ...;`.
     Value,
+    /// Looking for enum variant, e.g. in match pattern.
+    EnumVariant,
 }
 
 impl LookupQuery {
@@ -152,11 +184,11 @@ impl LookupQuery {
             LookupQuery::Value => "value",
             LookupQuery::Importable => "item",
             LookupQuery::Module => "module",
+            LookupQuery::EnumVariant => "enum variant",
         }
     }
 }
 
-#[expect(clippy::large_enum_variant)]
 enum ResolvedSegment {
     Scope(ScopePath),
     Output(ResolvedPath),
@@ -169,6 +201,7 @@ fn expected_x_got_y_error(expected: LookupQuery, found: &str, path: &syn::Path) 
         LookupQuery::Value => ErrorId::ExpectedValue,
         LookupQuery::Importable => ErrorId::ExpectedItem,
         LookupQuery::Module => ErrorId::ExpectedModule,
+        LookupQuery::EnumVariant => ErrorId::ExpectedEnumVariant,
     };
     let expected_text = expected.text_for_error();
     let Some(last_segment) = path.segments.last() else {
@@ -325,6 +358,7 @@ fn resolve_path(
                     || match lookup_query {
                         LookupQuery::Importable => true,
                         LookupQuery::Module => true,
+                        LookupQuery::EnumVariant => true,
                         LookupQuery::Type => true,
                         LookupQuery::Trait => true,
                         LookupQuery::Value => false,
@@ -379,6 +413,35 @@ fn resolve_path(
                                             ScopePathComponent::Type(segment.ident.clone());
                                         let new_pos = scope.path.join(new_component);
                                         ResolvedSegment::Scope(new_pos)
+                                    }
+                                }
+                                TypeNamespaceItem::EnumVariant(variant) => {
+                                    if let Some((_, next)) = segments.peek() {
+                                        return Err(Error::single(
+                                            ErrorId::UnresolvedNameInPath,
+                                            &segment.ident,
+                                            format!(
+                                                "cannot find `{}` in enum variant `{}`",
+                                                next.ident, scope.path
+                                            ),
+                                            "not found".into(),
+                                        )
+                                        .into());
+                                    } else {
+                                        // It's the last segment.
+                                        if lookup_query == LookupQuery::EnumVariant
+                                            || lookup_query == LookupQuery::Importable
+                                        {
+                                            ResolvedSegment::Output(ResolvedPath::EnumVariant(
+                                                variant.clone(),
+                                            ))
+                                        } else {
+                                            return Err(expected_x_got_y_error(
+                                                lookup_query,
+                                                "enum variant",
+                                                path,
+                                            ));
+                                        }
                                     }
                                 }
                                 TypeNamespaceItem::Struct(struct_definition) => {

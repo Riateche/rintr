@@ -1,12 +1,13 @@
 use {
     crate::{
-        definitions::{EnumDefinition, FunctionDefinition, ModuleDefinition},
+        definitions::{
+            EnumDefinition, FunctionDefinition, ModuleDefinition, enum_::EnumVariantDefinition,
+        },
         error::{Error, ErrorId},
         source::{Source, SourceId, SourceKind},
         span::{SpanExt, parse_tokens},
         struct_::StructDefinition,
         trait_::TraitDefinition,
-        value::EnumValue,
     },
     anyhow::{Context, bail, ensure},
     derive_more::From,
@@ -137,6 +138,7 @@ pub enum TypeNamespaceItem {
     Enum(EnumDefinition),
     Struct(StructDefinition),
     Trait(TraitDefinition),
+    EnumVariant(EnumVariantDefinition),
 }
 
 impl TypeNamespaceItem {
@@ -159,30 +161,18 @@ impl TypeNamespaceItem {
     }
 }
 
-#[derive(Debug)]
+#[derive(Debug, From)]
 pub enum ValueNamespaceItem {
     Function(Box<FunctionDefinition>),
     /// Unit struct (`struct A`).
     UnitStruct(StructDefinition),
-    // TODO: place values in enum scope for each tuple/unit variant
-    UnitVariant(EnumValue),
+    /// Unit variant (`enum X { A, B }`).
+    UnitVariant(EnumVariantDefinition),
 }
 
 impl From<FunctionDefinition> for ValueNamespaceItem {
     fn from(value: FunctionDefinition) -> Self {
         Self::Function(Box::new(value))
-    }
-}
-
-impl From<StructDefinition> for ValueNamespaceItem {
-    fn from(value: StructDefinition) -> Self {
-        Self::UnitStruct(value)
-    }
-}
-
-impl From<EnumValue> for ValueNamespaceItem {
-    fn from(value: EnumValue) -> Self {
-        Self::UnitVariant(value)
     }
 }
 

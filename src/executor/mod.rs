@@ -18,7 +18,8 @@ use {
         binding::{Binding, BindingFrameKind},
         context::InterpreterContext,
         definitions::{
-            EnumDefinition, FunctionDefinition, ModuleDefinition, function::FunctionImplementation,
+            EnumDefinition, FunctionDefinition, ModuleDefinition, enum_::EnumVariantDefinition,
+            function::FunctionImplementation,
         },
         error::{Error, ErrorId, unsupported},
         executor::{
@@ -41,7 +42,7 @@ use {
         struct_::StructDefinition,
         trait_::{TraitDefinition, TraitImpl},
         type_::{FnType, Type},
-        value::{EnumValue, ValueBox},
+        value::ValueBox,
     },
     anyhow::Context,
     proc_macro2::Span,
@@ -312,21 +313,7 @@ pub fn register_items<'a>(
     for item in items {
         match item {
             syn::Item::Enum(item_enum) => {
-                let variants = item_enum
-                    .variants
-                    .iter()
-                    .map(|v| {
-                        if !matches!(v.fields, syn::Fields::Unit) {
-                            return Err(unsupported(v, "enum variants with fields").into());
-                        }
-                        Ok(v.ident.to_string())
-                    })
-                    .collect::<anyhow::Result<Vec<_>>>()?;
-                let definition = EnumDefinition {
-                    parent_scope_path: scope_path.clone(),
-                    ident: item_enum.ident.clone(),
-                    variants,
-                };
+                let definition = EnumDefinition::parse(context, scope_path, item_enum)?;
                 context
                     .scopes
                     .get_mut(scope_path)?
@@ -339,15 +326,16 @@ pub fn register_items<'a>(
                     &item_enum.ident,
                 )?;
                 let enum_scope = context.scopes.get_mut(&enum_scope_path)?;
-                for variant in &item_enum.variants {
-                    // TODO: check variant kind
-                    enum_scope.value_namespace.add(
-                        &variant.ident,
-                        EnumValue {
-                            type_: definition.clone(),
-                            variant: variant.ident.to_string(),
-                        },
-                    )?;
+                for variant in definition.variants_by_declaration_order() {
+                    let variant = EnumVariantDefinition::new(definition.clone(), variant.clone());
+                    enum_scope
+                        .type_namespace
+                        .add(variant.ident(), variant.clone())?;
+                    if let Some(value_item) = variant.as_value_namespace_item() {
+                        enum_scope
+                            .value_namespace
+                            .add(variant.ident(), value_item)?;
+                    }
                 }
             }
             syn::Item::Struct(item_struct) => {
