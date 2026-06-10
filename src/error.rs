@@ -57,6 +57,7 @@ pub enum ErrorId {
     ExpectedValue,
     ExpectedItem,
     ExpectedModule,
+    ExpectedEnumVariant,
 }
 
 #[derive(Debug)]

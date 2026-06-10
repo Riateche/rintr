@@ -191,6 +191,10 @@ impl FieldDefinition {
     pub fn type_(&self) -> &Type {
         &self.type_
     }
+
+    pub fn ident(&self) -> Option<&Ident> {
+        self.ident.as_ref()
+    }
 }
 
 #[derive(Debug)]
@@ -266,7 +270,7 @@ impl Display for DisplayFormatter<'_> {
     }
 }
 
-struct DebugFieldFormatter<'a>(&'a ValueBox);
+pub struct DebugFieldFormatter<'a>(pub &'a ValueBox);
 
 impl Debug for DebugFieldFormatter<'_> {
     fn fmt(&self, f: &mut Formatter<'_>) -> std::fmt::Result {
