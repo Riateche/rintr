@@ -82,12 +82,9 @@ pub fn execute_expecting_error(code: &str) -> String {
     }
 }
 
-pub fn execute_file(path: &str) -> anyhow::Result<String> {
+pub fn execute_file(path: impl AsRef<Path>) -> anyhow::Result<String> {
     let mut interpreter = init().build();
-    let absolute_path = Path::new(env!("CARGO_MANIFEST_DIR"))
-        .join("tests/integration")
-        .join(path);
-    interpreter.execute_file(absolute_path)?;
+    interpreter.execute_file(path)?;
     Ok(str::from_utf8(interpreter.stdout())?.into())
 }
 
