@@ -45,16 +45,9 @@ impl PermitCounter {
     }
 
     fn acquire_write(&self) -> bool {
+        // If counter is not zero, there is already a read or write permit.
         self.0
-            .fetch_update(Ordering::SeqCst, Ordering::SeqCst, |counter| {
-                if counter == 0 {
-                    // There are no permits.
-                    Some(u64::MAX)
-                } else {
-                    // There is already a read or write permit.
-                    None
-                }
-            })
+            .compare_exchange(0, u64::MAX, Ordering::SeqCst, Ordering::SeqCst)
             .is_ok()
     }
 
