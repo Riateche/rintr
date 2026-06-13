@@ -4,7 +4,7 @@ use {
         scope::ScopePath,
         trait_::{TraitDefinition, TraitImpl},
         type_::Type,
-        value::{Ref, TypeToConstRintrType, Value, ValueBox},
+        value::{RefValue, TypeToConstRintrType, Value, ValueBox},
     },
     proc_macro2::Span,
     std::sync::Arc,
@@ -83,13 +83,17 @@ where
             let (span1, arg1) = &args[0];
             let (span2, arg2) = &args[1];
             let arg1 = arg1.try_read(span1)?;
-            let arg1 = arg1.downcast_ref::<Ref>().expect("value type mismatch");
+            let arg1 = arg1
+                .downcast_ref::<RefValue>()
+                .expect("value type mismatch");
             let arg1_target = arg1.target(span1)?;
             let arg1_target = arg1_target
                 .downcast_ref::<T1>()
                 .expect("value type mismatch");
             let arg2 = arg2.try_read(span1)?;
-            let arg2 = arg2.downcast_ref::<Ref>().expect("value type mismatch");
+            let arg2 = arg2
+                .downcast_ref::<RefValue>()
+                .expect("value type mismatch");
             let arg2_target = arg2.target(span2)?;
             let arg2_target = arg2_target
                 .downcast_ref::<T2>()

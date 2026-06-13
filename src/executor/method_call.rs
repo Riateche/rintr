@@ -5,7 +5,7 @@ use {
         executor::{call_method, execute_expression, find_matching_method},
         scope::ScopePath,
         type_::Type,
-        value::{Ref, RefMut, ValueBox},
+        value::{RefMutValue, RefValue, ValueBox},
     },
     anyhow::{Context, ensure},
     syn::{ExprMethodCall, spanned::Spanned},
@@ -73,10 +73,10 @@ pub fn execute_method_call(
     let receiver_value = match receiver_type {
         _ if receiver_type == receiver.type_() => receiver,
         Type::Ref { target } if &**target == receiver.type_() => {
-            ValueBox::new(Ref::new(&expr_call.receiver, &receiver)?)
+            ValueBox::new(RefValue::new(&expr_call.receiver, &receiver)?)
         }
         Type::RefMut { target } if &**target == receiver.type_() => {
-            ValueBox::new(RefMut::new(&expr_call.receiver, &receiver)?)
+            ValueBox::new(RefMutValue::new(&expr_call.receiver, &receiver)?)
         }
         _ => return Err(unsupported(&expr_call.receiver, "receiver type").into()),
     };

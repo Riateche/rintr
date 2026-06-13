@@ -4,7 +4,7 @@ use {
         error::{Error, ErrorId, unsupported},
         executor::{call_method, execute_expression},
         scope::ScopePath,
-        value::{Ref, ValueBox},
+        value::{RefValue, ValueBox},
     },
     anyhow::Context,
     syn::{BinOp, ExprBinary, spanned::Spanned},
@@ -67,13 +67,13 @@ pub fn execute_binary_expression(
 
     let self_type = left.type_().clone();
     let left_arg_value = if take_ref {
-        ValueBox::new(Ref::new(&expr.left, &left)?)
+        ValueBox::new(RefValue::new(&expr.left, &left)?)
     } else {
         left
     };
 
     let right_arg_value = if take_ref {
-        ValueBox::new(Ref::new(&expr.right, &right)?)
+        ValueBox::new(RefValue::new(&expr.right, &right)?)
     } else {
         right
     };
