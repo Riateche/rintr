@@ -77,7 +77,7 @@ impl EnumDefinition {
 
 impl Display for EnumDefinition {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        write!(f, "enum {}", self.ident())
+        write!(f, "enum `{}`", self.ident())
     }
 }
 

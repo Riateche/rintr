@@ -163,7 +163,7 @@ fn missing_method() {
     "#),
 
     @"
-    Error: no method `func` found for enum X in the current scope
+    Error: no method `func` found for enum `X` in the current scope
        ╭─[ main.rs:7:7 ]
        │
      7 │     x.func();

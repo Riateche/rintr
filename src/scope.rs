@@ -58,6 +58,15 @@ impl PackageId {
     pub fn new(id: String, display: String) -> Self {
         Self { id, display }
     }
+
+    #[expect(dead_code)]
+    pub fn id(&self) -> &str {
+        &self.id
+    }
+
+    pub fn display(&self) -> &str {
+        &self.display
+    }
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]

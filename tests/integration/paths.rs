@@ -221,7 +221,7 @@ fn disallows_module_as_trait() {
     "#),
 
     @"
-    Error: expected trait, found module `mod1`
+    Error: expected trait, found module `crate::mod1`
        ╭─[ main.rs:3:6 ]
        │
      3 │ impl mod1 for S {}
@@ -241,7 +241,7 @@ fn disallows_module_as_type() {
     "#),
 
     @"
-    Error: expected type, found module `mod1`
+    Error: expected type, found module `crate::mod1`
        ╭─[ main.rs:2:11 ]
        │
      2 │ fn f() -> mod1 {
@@ -257,7 +257,7 @@ fn disallows_module_as_type() {
     "#),
 
     @"
-    Error: expected type, found module `crate`
+    Error: expected type, found crate root module
        ╭─[ main.rs:1:11 ]
        │
      1 │ fn f() -> crate {
@@ -273,7 +273,7 @@ fn disallows_module_as_type() {
     "#),
 
     @"
-    Error: expected type, found module `self`
+    Error: expected type, found crate root module
        ╭─[ main.rs:1:11 ]
        │
      1 │ fn f() -> self {
