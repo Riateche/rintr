@@ -3,7 +3,7 @@ use {
         context::InterpreterContext,
         definitions::{EnumVariantDefinition, FunctionDefinition, StructDefinition},
         error::{Error, ErrorId, unsupported},
-        scope::{ScopePath, ScopePathComponent, TypeNamespaceItem, ValueNamespaceItem},
+        scope::{Scope, ScopePath, ScopePathComponent, TypeNamespaceItem, ValueNamespaceItem},
         trait_::TraitDefinition,
         type_::Type,
         value::{FnValue, ValueBox},
@@ -11,87 +11,6 @@ use {
     anyhow::{Context, bail, ensure},
     syn::spanned::Spanned,
 };
-
-#[derive(Debug, Clone)]
-pub enum ResolvedPath {
-    Type(Type),
-    Trait(TraitDefinition),
-    EnumVariant(EnumVariantDefinition),
-    Function(FunctionDefinition),
-    UnitStruct(StructDefinition),
-    UnitVariant(EnumVariantDefinition),
-    Module(ScopePath),
-}
-
-impl ResolvedPath {
-    #[expect(dead_code, reason = "we may use it later for extra diagnostics")]
-    pub fn description_for_error(&self) -> String {
-        match self {
-            ResolvedPath::Module(scope_path) => format!("module `{scope_path}`"),
-            ResolvedPath::Type(type_) => format!("{type_}"),
-            ResolvedPath::Trait(trait_) => format!("trait `{}`", trait_.syn_item.ident),
-            ResolvedPath::Function(definition) => {
-                format!("function `{}`", definition.ident)
-            }
-            ResolvedPath::UnitStruct(definition) => {
-                format!("struct `{}`", definition.ident())
-            }
-            ResolvedPath::UnitVariant(variant) => {
-                format!(
-                    "enum variant `{}::{}`",
-                    variant.enum_().ident(),
-                    variant.ident()
-                )
-            }
-            ResolvedPath::EnumVariant(variant) => {
-                format!(
-                    "enum variant `{}::{}`",
-                    variant.enum_().ident(),
-                    variant.ident()
-                )
-            }
-        }
-    }
-}
-
-fn ensure_no_leading_colon(
-    path: &syn::Path,
-    first_segment: &syn::PathSegment,
-) -> anyhow::Result<()> {
-    if let Some(leading_colon) = &path.leading_colon {
-        let span = leading_colon
-            .span()
-            .join(first_segment.ident.span())
-            .unwrap_or(first_segment.ident.span());
-        return Err(Error::single(
-            ErrorId::KeywordInGlobalPath,
-            &span,
-            format!("global paths cannot start with `{}`", first_segment.ident),
-            "invalid path".into(),
-        )
-        .into());
-    }
-    Ok(())
-}
-
-fn ensure_keyword_is_first_segment(
-    is_first_segment: bool,
-    segment: &syn::PathSegment,
-) -> anyhow::Result<()> {
-    if !is_first_segment {
-        return Err(Error::single(
-            ErrorId::KeywordNotAtStartOfPath,
-            &segment.ident,
-            format!(
-                "`{}` in paths can only be used in start position",
-                segment.ident
-            ),
-            "invalid path".into(),
-        )
-        .into());
-    }
-    Ok(())
-}
 
 pub fn resolve_path_as_enum_variant(
     context: &InterpreterContext,
@@ -181,13 +100,92 @@ pub fn resolve_path_as_value(
     }
 }
 
+#[derive(Debug, Clone)]
+enum ResolvedPath {
+    Type(Type),
+    Trait(TraitDefinition),
+    EnumVariant(EnumVariantDefinition),
+    Function(FunctionDefinition),
+    UnitStruct(StructDefinition),
+    UnitVariant(EnumVariantDefinition),
+    Module(ScopePath),
+}
+
+impl ResolvedPath {
+    pub fn description_for_error(&self) -> String {
+        match self {
+            ResolvedPath::Module(scope_path) => {
+                if scope_path.is_package_root() {
+                    if scope_path.package_id().display() == "crate" {
+                        "crate root module".to_owned()
+                    } else {
+                        format!("crate `{}`", scope_path.package_id().display())
+                    }
+                } else {
+                    format!("module `{scope_path}`")
+                }
+            }
+            ResolvedPath::Type(type_) => format!("{type_}"),
+            ResolvedPath::Trait(trait_) => format!("trait `{}`", trait_.syn_item.ident),
+            ResolvedPath::Function(definition) => format!("function `{}`", definition.ident),
+            ResolvedPath::UnitStruct(definition) => format!("struct `{}`", definition.ident()),
+            ResolvedPath::UnitVariant(variant) | ResolvedPath::EnumVariant(variant) => format!(
+                "enum variant `{}::{}`",
+                variant.enum_().ident(),
+                variant.ident()
+            ),
+        }
+    }
+}
+
+fn ensure_no_leading_colon(
+    path: &syn::Path,
+    first_segment: &syn::PathSegment,
+) -> anyhow::Result<()> {
+    if let Some(leading_colon) = &path.leading_colon {
+        let span = leading_colon
+            .span()
+            .join(first_segment.ident.span())
+            .unwrap_or(first_segment.ident.span());
+        return Err(Error::single(
+            ErrorId::KeywordInGlobalPath,
+            &span,
+            format!("global paths cannot start with `{}`", first_segment.ident),
+            "invalid path".into(),
+        )
+        .into());
+    }
+    Ok(())
+}
+
+fn ensure_keyword_is_first_segment(
+    is_first_segment: bool,
+    segment: &syn::PathSegment,
+) -> anyhow::Result<()> {
+    if !is_first_segment {
+        return Err(Error::single(
+            ErrorId::KeywordNotAtStartOfPath,
+            &segment.ident,
+            format!(
+                "`{}` in paths can only be used in start position",
+                segment.ident
+            ),
+            "invalid path".into(),
+        )
+        .into());
+    }
+    Ok(())
+}
+
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub enum LookupQuery {
     /// Looking for any items that can be imported.
     ///
     /// See [https://doc.rust-lang.org/reference/items/use-declarations.html?highlight=use#r-items.use.path].
+    #[expect(dead_code)]
     Importable,
     /// Looking for a module, e.g. for `pub(in ...)`.
+    #[expect(dead_code)]
     Module,
     /// Looking for a type, e.g. `fn x() -> ...`.
     Type,
@@ -213,15 +211,32 @@ impl LookupQuery {
             LookupQuery::StructVariantOrUnion => "struct, variant or union",
         }
     }
+
+    fn matches(&self, resolved: &ResolvedPath) -> bool {
+        match self {
+            LookupQuery::Importable => true,
+            LookupQuery::Module => matches!(resolved, ResolvedPath::Module(_)),
+            LookupQuery::Type => matches!(resolved, ResolvedPath::Type(_)),
+            LookupQuery::Trait => matches!(resolved, ResolvedPath::Trait(_)),
+            LookupQuery::Value => matches!(
+                resolved,
+                ResolvedPath::Function(_)
+                    | ResolvedPath::UnitStruct(_)
+                    | ResolvedPath::UnitVariant(_)
+            ),
+            LookupQuery::EnumVariant => matches!(resolved, ResolvedPath::EnumVariant(_)),
+            LookupQuery::StructVariantOrUnion => {
+                matches!(
+                    resolved,
+                    ResolvedPath::Type(Type::Struct(_)) | ResolvedPath::EnumVariant(_)
+                )
+            }
+        }
+    }
 }
 
-enum ResolvedSegment {
-    Scope(ScopePath),
-    Output(ResolvedPath),
-}
-
-fn expected_x_got_y_error(expected: LookupQuery, found: &str, path: &syn::Path) -> anyhow::Error {
-    let error_id = match expected {
+fn expected_x_got_y_error(found: &str, ctx: SegmentContext<'_>) -> anyhow::Error {
+    let error_id = match ctx.lookup_query {
         LookupQuery::Type => ErrorId::ExpectedType,
         LookupQuery::Trait => ErrorId::ExpectedTrait,
         LookupQuery::Value => ErrorId::ExpectedValue,
@@ -230,18 +245,319 @@ fn expected_x_got_y_error(expected: LookupQuery, found: &str, path: &syn::Path) 
         LookupQuery::EnumVariant => ErrorId::ExpectedEnumVariant,
         LookupQuery::StructVariantOrUnion => ErrorId::ExpectedStructVariantOrUnion,
     };
-    let expected_text = expected.text_for_error();
-    let Some(last_segment) = path.segments.last() else {
-        return anyhow::format_err!("empty path");
-    };
-    let found_text = last_segment.ident.to_string();
+    let expected_text = ctx.lookup_query.text_for_error();
     Error::single(
         error_id,
-        path,
-        format!("expected {expected_text}, found {found} `{found_text}`"),
+        ctx.path,
+        format!("expected {expected_text}, found {found}"),
         format!("not a {expected_text}"),
     )
     .into()
+}
+
+fn unresolved_name_error(scope_path: &ScopePath, ctx: SegmentContext<'_>) -> anyhow::Error {
+    Error::single(
+        ErrorId::UnresolvedNameInPath,
+        &ctx.segment.ident,
+        if ctx.is_first_segment {
+            format!("cannot find `{}` in current scope", ctx.segment.ident)
+        } else {
+            format!("cannot find `{}` in `{}`", ctx.segment.ident, scope_path)
+        },
+        "not found".into(),
+    )
+    .into()
+}
+
+/// Outcome of resolution of a single path segment.
+enum ResolvedSegment {
+    /// The path continues; the next segment will be resolved within this scope.
+    Scope(ScopePath),
+    /// The path is fully resolved; this is the final result.
+    Output(ResolvedPath),
+}
+
+/// Per-segment context.
+#[derive(Clone, Copy)]
+struct SegmentContext<'a> {
+    /// The whole path being resolved (used for error reporting).
+    path: &'a syn::Path,
+    /// What kind of item the caller is looking up.
+    lookup_query: LookupQuery,
+    /// The current segment.
+    segment: &'a syn::PathSegment,
+    /// The segment following `segment`, if any.
+    next_segment: Option<&'a syn::PathSegment>,
+    is_first_segment: bool,
+    is_last_segment: bool,
+}
+
+impl SegmentContext<'_> {
+    /// True when the namespace lookup for this segment goes through the type
+    /// namespace; false means the value namespace.
+    fn use_type_namespace(self) -> bool {
+        if self.is_last_segment {
+            match self.lookup_query {
+                LookupQuery::Importable
+                | LookupQuery::Module
+                | LookupQuery::EnumVariant
+                | LookupQuery::Type
+                | LookupQuery::Trait
+                | LookupQuery::StructVariantOrUnion => true,
+                LookupQuery::Value => false,
+            }
+        } else {
+            true
+        }
+    }
+}
+
+/// Produces `Output(output)` if `ctx.lookup_query` matches the resolved item;
+/// otherwise an "expected X, found Y" error.
+fn check_item_kind(
+    output: ResolvedPath,
+    ctx: SegmentContext<'_>,
+) -> anyhow::Result<ResolvedSegment> {
+    if ctx.lookup_query.matches(&output) {
+        Ok(ResolvedSegment::Output(output))
+    } else {
+        Err(expected_x_got_y_error(&output.description_for_error(), ctx))
+    }
+}
+
+/// Handle a path segment that points at a module:
+/// either output it (if last segment) or descend into it as the next scope.
+fn module_or_descend(
+    new_pos: ScopePath,
+    ctx: SegmentContext<'_>,
+) -> anyhow::Result<ResolvedSegment> {
+    if ctx.is_last_segment {
+        check_item_kind(ResolvedPath::Module(new_pos), ctx)
+    } else {
+        Ok(ResolvedSegment::Scope(new_pos))
+    }
+}
+
+/// Handle a path segment that points at a type (enum, struct, trait):
+/// either output the given `ResolvedPath` (if last segment), or descend into the
+/// type's scope so that the rest of the path resolves inside it.
+fn type_or_descend(
+    scope_path: &ScopePath,
+    output: ResolvedPath,
+    ctx: SegmentContext<'_>,
+) -> anyhow::Result<ResolvedSegment> {
+    if ctx.is_last_segment {
+        check_item_kind(output, ctx)
+    } else {
+        Ok(ResolvedSegment::Scope(
+            scope_path.join(ScopePathComponent::Type(ctx.segment.ident.clone())),
+        ))
+    }
+}
+
+/// Handle a path segment that points at a "leaf" item: one that cannot have
+/// further segments after it (functions, unit structs/variants, enum variants).
+fn leaf_or_descend(
+    output: ResolvedPath,
+    ctx: SegmentContext<'_>,
+) -> anyhow::Result<ResolvedSegment> {
+    debug_assert!(
+        ctx.is_last_segment,
+        "leaf items only ever appear as the last path segment"
+    );
+    check_item_kind(output, ctx)
+}
+
+fn parse_builtin_type(name: &str) -> Option<Type> {
+    Some(match name {
+        "bool" => Type::Bool,
+        "char" => Type::Char,
+        "i8" => Type::I8,
+        "i16" => Type::I16,
+        "i32" => Type::I32,
+        "i64" => Type::I64,
+        "i128" => Type::I128,
+        "isize" => Type::ISize,
+        "u8" => Type::U8,
+        "u16" => Type::U16,
+        "u32" => Type::U32,
+        "u64" => Type::U64,
+        "u128" => Type::U128,
+        "usize" => Type::USize,
+        "f32" => Type::F32,
+        "f64" => Type::F64,
+        _ => return None,
+    })
+}
+
+fn resolve_builtin_type(type_: Type, ctx: SegmentContext<'_>) -> anyhow::Result<ResolvedSegment> {
+    if !ctx.is_last_segment {
+        // TODO: support things like `u32::MAX`.
+        return Err(unsupported(ctx.path, "path nested into primitive type").into());
+    }
+    check_item_kind(ResolvedPath::Type(type_), ctx)
+}
+
+fn resolve_type_ns_item(
+    item: &TypeNamespaceItem,
+    scope_path: &ScopePath,
+    ctx: SegmentContext<'_>,
+) -> anyhow::Result<ResolvedSegment> {
+    match item {
+        TypeNamespaceItem::Module(_) => module_or_descend(
+            scope_path.join(ScopePathComponent::Module(ctx.segment.ident.clone())),
+            ctx,
+        ),
+        TypeNamespaceItem::Enum(enum_definition) => type_or_descend(
+            scope_path,
+            ResolvedPath::Type(Type::Enum(enum_definition.clone())),
+            ctx,
+        ),
+        TypeNamespaceItem::EnumVariant(variant) => {
+            // Enum variants cannot have further segments after them.
+            if let Some(next) = ctx.next_segment {
+                return Err(Error::single(
+                    ErrorId::UnresolvedNameInPath,
+                    &ctx.segment.ident,
+                    format!(
+                        "cannot find `{}` in enum variant `{}`",
+                        next.ident, scope_path
+                    ),
+                    "not found".into(),
+                )
+                .into());
+            }
+            leaf_or_descend(ResolvedPath::EnumVariant(variant.clone()), ctx)
+        }
+        TypeNamespaceItem::Struct(struct_definition) => type_or_descend(
+            scope_path,
+            ResolvedPath::Type(Type::Struct(struct_definition.clone())),
+            ctx,
+        ),
+        TypeNamespaceItem::Trait(trait_) => {
+            type_or_descend(scope_path, ResolvedPath::Trait(trait_.clone()), ctx)
+        }
+    }
+}
+
+fn resolve_value_ns_item(
+    item: &ValueNamespaceItem,
+    ctx: SegmentContext<'_>,
+) -> anyhow::Result<ResolvedSegment> {
+    match item {
+        ValueNamespaceItem::Function(definition) => {
+            leaf_or_descend(ResolvedPath::Function((**definition).clone()), ctx)
+        }
+        ValueNamespaceItem::UnitStruct(definition) => {
+            leaf_or_descend(ResolvedPath::UnitStruct(definition.clone()), ctx)
+        }
+        ValueNamespaceItem::UnitVariant(definition) => {
+            leaf_or_descend(ResolvedPath::UnitVariant(definition.clone()), ctx)
+        }
+    }
+}
+
+/// Try to resolve the current segment against the namespaces of `scope` (and
+/// the builtin type prelude). Returns `Ok(Some(_))` on success, `Ok(None)` if
+/// the name isn't here (caller may walk to a parent scope), or an error if
+/// the name was found but didn't fit `ctx.lookup_query`.
+fn lookup_segment_in_scope(
+    scope: &Scope,
+    ctx: SegmentContext<'_>,
+) -> anyhow::Result<Option<ResolvedSegment>> {
+    if ctx.use_type_namespace() {
+        if let Some(item) = scope.type_namespace.get(&ctx.segment.ident) {
+            return Ok(Some(resolve_type_ns_item(item, &scope.path, ctx)?));
+        }
+        // The builtin type prelude is only available for the first segment of
+        // a path. It's checked at every enclosing scope (so it shadows
+        // user-defined items in outer scopes, but not in the innermost scope
+        // we've already checked above).
+        if ctx.is_first_segment {
+            if let Some(builtin_type) = parse_builtin_type(&ctx.segment.ident.to_string()) {
+                return Ok(Some(resolve_builtin_type(builtin_type, ctx)?));
+            }
+        }
+    } else if let Some(item) = scope.value_namespace.get(&ctx.segment.ident) {
+        return Ok(Some(resolve_value_ns_item(item, ctx)?));
+    }
+    Ok(None)
+}
+
+/// Resolve a regular identifier path segment by searching `pos` and any
+/// enclosing scopes (for the first segment) or just `pos` itself (otherwise).
+fn resolve_regular_segment(
+    context: &InterpreterContext,
+    pos: &ScopePath,
+    ctx: SegmentContext<'_>,
+) -> anyhow::Result<ResolvedSegment> {
+    if ctx.is_first_segment {
+        let mut walker = context.scopes.walker(pos.clone());
+        loop {
+            let scope = walker.current()?;
+            if let Some(resolved) = lookup_segment_in_scope(scope, ctx)? {
+                return Ok(resolved);
+            }
+            let scope_path = scope.path.clone();
+            // Items brought in scope outside of the current module are not
+            // visible inside the module — stop once we've walked up to one.
+            if walker.current_path().is_module() || !walker.go_to_parent() {
+                return Err(unresolved_name_error(&scope_path, ctx));
+            }
+        }
+    } else {
+        let scope = context.scopes.get(pos)?;
+        if let Some(resolved) = lookup_segment_in_scope(scope, ctx)? {
+            Ok(resolved)
+        } else {
+            Err(unresolved_name_error(&scope.path, ctx))
+        }
+    }
+}
+
+fn resolve_super_segment(
+    pos: ScopePath,
+    super_allowed: bool,
+    ctx: SegmentContext<'_>,
+) -> anyhow::Result<ResolvedSegment> {
+    // `super` is only allowed at the start of a path or following `self` or
+    // another `super`.
+    if !super_allowed {
+        return Err(Error::single(
+            ErrorId::KeywordNotAtStartOfPath,
+            &ctx.segment.ident,
+            format!(
+                "`{}` in paths can only be used in start position",
+                ctx.segment.ident
+            ),
+            "invalid path".into(),
+        )
+        .into());
+    }
+    let current_module = if ctx.is_first_segment {
+        // Initial scope can be (for example) inside an impl or a function,
+        // but the first `super` refers to the parent of the current module.
+        pos.current_module_or_root()
+    } else {
+        // Previous segments could only be `self` or `super`, so
+        // `pos` cannot point at anything other than a module or root.
+        ensure!(
+            pos.is_module() || pos.is_package_root(),
+            "unexpected pos while handling super: {pos:?}"
+        );
+        pos
+    };
+    let parent = current_module.parent().ok_or_else(|| {
+        Error::single(
+            ErrorId::TooManySuperInPath,
+            &ctx.segment.ident,
+            "too many leading `super` keywords".into(),
+            "too many `super`".into(),
+        )
+    })?;
+    // Previous module could be nested in another non-module scope, so we
+    // need to descend to the module scope again.
+    module_or_descend(parent.current_module_or_root(), ctx)
 }
 
 fn resolve_path(
@@ -250,7 +566,6 @@ fn resolve_path(
     path: &syn::Path,
     lookup_query: LookupQuery,
 ) -> anyhow::Result<ResolvedPath> {
-    let mut segments = path.segments.iter().enumerate().peekable();
     let mut pos = from_scope_path.clone();
 
     // Allowed path forms with `super`:
@@ -259,422 +574,69 @@ fn resolve_path(
     // Following a regular path segment with `super` is not allowed.
     let mut super_allowed = true;
 
-    while let Some((segment_index, segment)) = segments.next() {
-        let is_first_segment = segment_index == 0;
-        let is_last_segment = segments.peek().is_none();
+    let segment_count = path.segments.len();
+    for (segment_index, segment) in path.segments.iter().enumerate() {
+        let ctx = SegmentContext {
+            path,
+            lookup_query,
+            segment,
+            next_segment: path.segments.iter().nth(segment_index + 1),
+            is_first_segment: segment_index == 0,
+            is_last_segment: segment_index + 1 == segment_count,
+        };
+
         if !segment.arguments.is_none() {
             return Err(unsupported(&segment.arguments, "path arguments").into());
         }
+
         let resolved = match segment.ident.to_string().as_str() {
             "crate" => {
                 // `crate` is not allowed in the middle of path.
-                ensure_keyword_is_first_segment(is_first_segment, segment)?;
+                ensure_keyword_is_first_segment(ctx.is_first_segment, segment)?;
                 // `::crate` is not allowed.
                 ensure_no_leading_colon(path, segment)?;
                 // `super` is not allowed after `crate`.
                 super_allowed = false;
-                let new_pos = from_scope_path.package_root();
-                if is_last_segment {
-                    if lookup_query == LookupQuery::Module
-                        || lookup_query == LookupQuery::Importable
-                    {
-                        ResolvedSegment::Output(ResolvedPath::Module(new_pos))
-                    } else {
-                        return Err(expected_x_got_y_error(lookup_query, "module", path));
-                    }
-                } else {
-                    ResolvedSegment::Scope(new_pos)
-                }
+                module_or_descend(from_scope_path.package_root(), ctx)?
             }
             "self" => {
                 // `self` is not allowed in the middle of path.
-                ensure_keyword_is_first_segment(is_first_segment, segment)?;
+                ensure_keyword_is_first_segment(ctx.is_first_segment, segment)?;
                 // `::self` is not allowed.
                 ensure_no_leading_colon(path, segment)?;
-                // Initial scope can be (for example) inside an impl or a function,
-                // but `self` refers to the current module.
-                let new_pos = from_scope_path.current_module_or_root();
-                if is_last_segment {
-                    if lookup_query == LookupQuery::Module
-                        || lookup_query == LookupQuery::Importable
-                    {
-                        ResolvedSegment::Output(ResolvedPath::Module(new_pos))
-                    } else {
-                        return Err(expected_x_got_y_error(lookup_query, "module", path));
-                    }
-                } else {
-                    ResolvedSegment::Scope(new_pos)
-                }
+                // `super` is allowed after `self` (super_allowed stays at true).
+                module_or_descend(from_scope_path.current_module_or_root(), ctx)?
             }
             "Self" => {
                 // `Self` is not allowed in the middle of path.
-                ensure_keyword_is_first_segment(is_first_segment, segment)?;
+                ensure_keyword_is_first_segment(ctx.is_first_segment, segment)?;
                 // `::Self` is not allowed.
                 ensure_no_leading_colon(path, segment)?;
-                // `super` is not allowed after `Self`.
-                #[expect(unused_assignments, reason = "unimplemented yet")]
-                {
-                    super_allowed = false;
-                }
                 return Err(unsupported(&segment.arguments, "path starting with Self").into());
             }
             "super" => {
                 // `::super` is not allowed.
                 ensure_no_leading_colon(path, segment)?;
-                // `super` is only allowed at the start of path or following `self` or another `super`.
-                if !super_allowed {
-                    return Err(Error::single(
-                        ErrorId::KeywordNotAtStartOfPath,
-                        &segment.ident,
-                        format!(
-                            "`{}` in paths can only be used in start position",
-                            segment.ident
-                        ),
-                        "invalid path".into(),
-                    )
-                    .into());
-                }
-                let current_module = if is_first_segment {
-                    // Initial scope can be (for example) inside an impl or a function,
-                    // but the first `super` refers to the parent of the current module.
-                    pos.current_module_or_root()
-                } else {
-                    // Previous segments could only be `self` or `super`, so
-                    // `pos` cannot point at anything other than a module or root.
-                    ensure!(
-                        pos.is_module() || pos.is_package_root(),
-                        "unexpected pos while handling super: {pos:?}"
-                    );
-                    pos
-                };
-                let parent = current_module.parent().ok_or_else(|| {
-                    Error::single(
-                        ErrorId::TooManySuperInPath,
-                        &segment.ident,
-                        "too many leading `super` keywords".into(),
-                        "too many `super`".into(),
-                    )
-                })?;
-                // Previous module could be nested in another non-module scope,
-                // so we need to descend to the module scope again.
-                let new_pos = parent.current_module_or_root();
-                if is_last_segment {
-                    if lookup_query == LookupQuery::Module
-                        || lookup_query == LookupQuery::Importable
-                    {
-                        ResolvedSegment::Output(ResolvedPath::Module(new_pos))
-                    } else {
-                        return Err(expected_x_got_y_error(lookup_query, "module", path));
-                    }
-                } else {
-                    ResolvedSegment::Scope(new_pos)
-                }
+                // `super` is allowed after another `super` (super_allowed stays at true).
+                resolve_super_segment(pos.clone(), super_allowed, ctx)?
             }
-            // It's a regular path segment.
             _ => {
-                // `super` is not allowed after regular segments.
+                // Regular identifier segment.
                 super_allowed = false;
-
-                if is_first_segment && path.leading_colon.is_some() {
+                if ctx.is_first_segment && path.leading_colon.is_some() {
                     return Err(unsupported(&segment, "reference to another crate").into());
                 }
-
-                // If we're not on the last segment, we should always use type namespace because any
-                // items that create scopes (modules, functions, types, etc) are in type namespace.
-                let use_type_namespace = !is_last_segment
-                    || match lookup_query {
-                        LookupQuery::Importable => true,
-                        LookupQuery::Module => true,
-                        LookupQuery::EnumVariant => true,
-                        LookupQuery::Type => true,
-                        LookupQuery::Trait => true,
-                        LookupQuery::Value => false,
-                        LookupQuery::StructVariantOrUnion => true,
-                    };
-
-                // For the first segment, we'll walk through visible scopes to find the item.
-                // For the other segments, there is an unconditional break at the end of the loop,
-                // so we'll only look at the current scope.
-                let mut walker = context.scopes.walker(pos.clone());
-                loop {
-                    let scope = walker.current()?;
-                    if use_type_namespace {
-                        if let Some(definition) = scope.type_namespace.get(&segment.ident) {
-                            let resolved = match definition {
-                                TypeNamespaceItem::Module(_module_definition) => {
-                                    let new_component =
-                                        ScopePathComponent::Module(segment.ident.clone());
-                                    let new_pos = scope.path.join(new_component);
-                                    if is_last_segment {
-                                        if lookup_query == LookupQuery::Module
-                                            || lookup_query == LookupQuery::Importable
-                                        {
-                                            ResolvedSegment::Output(ResolvedPath::Module(new_pos))
-                                        } else {
-                                            return Err(expected_x_got_y_error(
-                                                lookup_query,
-                                                "module",
-                                                path,
-                                            ));
-                                        }
-                                    } else {
-                                        ResolvedSegment::Scope(new_pos)
-                                    }
-                                }
-                                TypeNamespaceItem::Enum(enum_definition) => {
-                                    if is_last_segment {
-                                        if lookup_query == LookupQuery::Type
-                                            || lookup_query == LookupQuery::Importable
-                                        {
-                                            ResolvedSegment::Output(ResolvedPath::Type(Type::Enum(
-                                                enum_definition.clone(),
-                                            )))
-                                        } else {
-                                            return Err(expected_x_got_y_error(
-                                                lookup_query,
-                                                "enum",
-                                                path,
-                                            ));
-                                        }
-                                    } else {
-                                        let new_component =
-                                            ScopePathComponent::Type(segment.ident.clone());
-                                        let new_pos = scope.path.join(new_component);
-                                        ResolvedSegment::Scope(new_pos)
-                                    }
-                                }
-                                TypeNamespaceItem::EnumVariant(variant) => {
-                                    if let Some((_, next)) = segments.peek() {
-                                        return Err(Error::single(
-                                            ErrorId::UnresolvedNameInPath,
-                                            &segment.ident,
-                                            format!(
-                                                "cannot find `{}` in enum variant `{}`",
-                                                next.ident, scope.path
-                                            ),
-                                            "not found".into(),
-                                        )
-                                        .into());
-                                    } else {
-                                        // It's the last segment.
-                                        if lookup_query == LookupQuery::EnumVariant
-                                            || lookup_query == LookupQuery::StructVariantOrUnion
-                                            || lookup_query == LookupQuery::Importable
-                                        {
-                                            ResolvedSegment::Output(ResolvedPath::EnumVariant(
-                                                variant.clone(),
-                                            ))
-                                        } else {
-                                            return Err(expected_x_got_y_error(
-                                                lookup_query,
-                                                "enum variant",
-                                                path,
-                                            ));
-                                        }
-                                    }
-                                }
-                                TypeNamespaceItem::Struct(struct_definition) => {
-                                    if is_last_segment {
-                                        if lookup_query == LookupQuery::Type
-                                            || lookup_query == LookupQuery::StructVariantOrUnion
-                                            || lookup_query == LookupQuery::Importable
-                                        {
-                                            ResolvedSegment::Output(ResolvedPath::Type(
-                                                Type::Struct(struct_definition.clone()),
-                                            ))
-                                        } else {
-                                            return Err(expected_x_got_y_error(
-                                                lookup_query,
-                                                "struct",
-                                                path,
-                                            ));
-                                        }
-                                    } else {
-                                        let new_component =
-                                            ScopePathComponent::Type(segment.ident.clone());
-                                        let new_pos = scope.path.join(new_component);
-                                        ResolvedSegment::Scope(new_pos)
-                                    }
-                                }
-                                TypeNamespaceItem::Trait(trait_) => {
-                                    if is_last_segment {
-                                        if lookup_query == LookupQuery::Trait
-                                            || lookup_query == LookupQuery::Importable
-                                        {
-                                            ResolvedSegment::Output(ResolvedPath::Trait(
-                                                trait_.clone(),
-                                            ))
-                                        } else {
-                                            return Err(expected_x_got_y_error(
-                                                lookup_query,
-                                                "trait",
-                                                path,
-                                            ));
-                                        }
-                                    } else {
-                                        let new_component =
-                                            ScopePathComponent::Type(segment.ident.clone());
-                                        let new_pos = scope.path.join(new_component);
-                                        ResolvedSegment::Scope(new_pos)
-                                    }
-                                }
-                            };
-                            break resolved;
-                        } else if is_first_segment {
-                            // No matching item in scope. Check against prelude items:
-                            let builtin_type = match segment.ident.to_string().as_str() {
-                                "bool" => Some(Type::Bool),
-                                "char" => Some(Type::Char),
-                                "i8" => Some(Type::I8),
-                                "i16" => Some(Type::I16),
-                                "i32" => Some(Type::I32),
-                                "i64" => Some(Type::I64),
-                                "i128" => Some(Type::I128),
-                                "isize" => Some(Type::ISize),
-                                "u8" => Some(Type::U8),
-                                "u16" => Some(Type::U16),
-                                "u32" => Some(Type::U32),
-                                "u64" => Some(Type::U64),
-                                "u128" => Some(Type::U128),
-                                "usize" => Some(Type::USize),
-                                "f32" => Some(Type::F32),
-                                "f64" => Some(Type::F64),
-                                _ => None,
-                            };
-                            if let Some(builtin_type) = builtin_type {
-                                if is_last_segment {
-                                    if lookup_query == LookupQuery::Type
-                                        || lookup_query == LookupQuery::Importable
-                                    {
-                                        break ResolvedSegment::Output(ResolvedPath::Type(
-                                            builtin_type,
-                                        ));
-                                    } else {
-                                        return Err(expected_x_got_y_error(
-                                            lookup_query,
-                                            "built-in type",
-                                            path,
-                                        ));
-                                    }
-                                } else {
-                                    // TODO: support things like `u32::MAX`.
-                                    return Err(unsupported(
-                                        path,
-                                        "path nested into primitive type",
-                                    )
-                                    .into());
-                                }
-                            }
-                        }
-                    } else {
-                        // Use value namespace.
-                        if let Some(definition) = scope.value_namespace.get(&segment.ident) {
-                            let resolved = match definition {
-                                ValueNamespaceItem::Function(definition) => {
-                                    let definition = (**definition).clone();
-
-                                    if is_last_segment {
-                                        if lookup_query == LookupQuery::Value
-                                            || lookup_query == LookupQuery::Importable
-                                        {
-                                            ResolvedSegment::Output(ResolvedPath::Function(
-                                                definition,
-                                            ))
-                                        } else {
-                                            return Err(expected_x_got_y_error(
-                                                lookup_query,
-                                                "function",
-                                                path,
-                                            ));
-                                        }
-                                    } else {
-                                        unreachable!(
-                                            "value namespace is used only for the last segment"
-                                        )
-                                    }
-                                }
-                                ValueNamespaceItem::UnitStruct(definition) => {
-                                    if is_last_segment {
-                                        if lookup_query == LookupQuery::Value
-                                            || lookup_query == LookupQuery::Importable
-                                        {
-                                            ResolvedSegment::Output(ResolvedPath::UnitStruct(
-                                                definition.clone(),
-                                            ))
-                                        } else {
-                                            return Err(expected_x_got_y_error(
-                                                lookup_query,
-                                                "struct constructor",
-                                                path,
-                                            ));
-                                        }
-                                    } else {
-                                        unreachable!(
-                                            "value namespace is used only for the last segment"
-                                        )
-                                    }
-                                }
-                                ValueNamespaceItem::UnitVariant(definition) => {
-                                    if is_last_segment {
-                                        if lookup_query == LookupQuery::Value
-                                            || lookup_query == LookupQuery::Importable
-                                        {
-                                            ResolvedSegment::Output(ResolvedPath::UnitVariant(
-                                                definition.clone(),
-                                            ))
-                                        } else {
-                                            return Err(expected_x_got_y_error(
-                                                lookup_query,
-                                                "enum variant",
-                                                path,
-                                            ));
-                                        }
-                                    } else {
-                                        unreachable!(
-                                            "value namespace is used only for the last segment"
-                                        )
-                                    }
-                                }
-                            };
-                            break resolved;
-                        }
-                    };
-
-                    let scope_path = scope.path.clone();
-
-                    // * For non-first segment, we're only looking at the items within the current scope.
-                    // * Items brought in scope outside of current module are not visible inside the module.
-                    let stop = !is_first_segment
-                        || walker.current_path().is_module()
-                        || !walker.go_to_parent();
-
-                    if stop {
-                        return Err(
-                            // TODO: pretty display
-                            Error::single(
-                                ErrorId::UnresolvedNameInPath,
-                                &segment.ident,
-                                if is_first_segment {
-                                    format!("cannot find `{}` in current scope", segment.ident)
-                                } else {
-                                    format!("cannot find `{}` in `{}`", segment.ident, scope_path)
-                                },
-                                "not found".into(),
-                            )
-                            .into(),
-                        );
-                    }
-                }
+                resolve_regular_segment(context, &pos, ctx)?
             }
         };
 
         match resolved {
             ResolvedSegment::Scope(scope_path) => {
-                assert!(!is_last_segment);
+                assert!(!ctx.is_last_segment);
                 pos = scope_path;
             }
             ResolvedSegment::Output(resolved_path) => {
-                assert!(is_last_segment);
+                assert!(ctx.is_last_segment);
                 return Ok(resolved_path);
             }
         }
