@@ -1,12 +1,12 @@
 use {
     crate::{
         definitions::{
-            EnumDefinition, FunctionDefinition, ModuleDefinition, enum_::EnumVariantDefinition,
+            EnumDefinition, EnumVariantDefinition, FunctionDefinition, ModuleDefinition,
+            StructDefinition,
         },
         error::{Error, ErrorId},
         source::{Source, SourceId, SourceKind},
         span::{SpanExt, parse_tokens},
-        struct_::StructDefinition,
         trait_::TraitDefinition,
     },
     anyhow::{Context, bail, ensure},

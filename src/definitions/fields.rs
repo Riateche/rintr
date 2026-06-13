@@ -1,0 +1,86 @@
+use {
+    crate::{
+        context::InterpreterContext, executor::syn_type_to_type, scope::ScopePath, type_::Type,
+    },
+    itertools::Itertools,
+    proc_macro2::Span,
+    std::{collections::HashMap, fmt::Debug},
+    syn::{Ident, spanned::Spanned},
+};
+
+#[derive(Debug, Clone)]
+pub enum FieldsDefinitionKind {
+    Named {
+        by_declaration_order: Vec<FieldDefinition>,
+        by_name: HashMap<String, FieldDefinition>,
+    },
+    Unnamed(Vec<FieldDefinition>),
+    Unit,
+}
+
+impl FieldsDefinitionKind {
+    pub fn parse(
+        context: &mut InterpreterContext,
+        scope_path: &ScopePath,
+        item: &syn::Fields,
+    ) -> anyhow::Result<Self> {
+        match item {
+            syn::Fields::Named(fields) => {
+                let by_declaration_order = fields
+                    .named
+                    .iter()
+                    .map(|f| FieldDefinition::parse(context, scope_path, f))
+                    .collect::<anyhow::Result<Vec<_>>>()?
+                    .into_iter()
+                    .collect_vec();
+
+                let by_name = by_declaration_order
+                    .iter()
+                    .map(|f| (f.ident.as_ref().unwrap().to_string(), f.clone()))
+                    .collect();
+                Ok(Self::Named {
+                    by_declaration_order,
+                    by_name,
+                })
+            }
+            syn::Fields::Unnamed(fields) => Ok(Self::Unnamed(
+                fields
+                    .unnamed
+                    .iter()
+                    .map(|f| FieldDefinition::parse(context, scope_path, f))
+                    .collect::<anyhow::Result<Vec<_>>>()?,
+            )),
+            syn::Fields::Unit => Ok(Self::Unit),
+        }
+    }
+}
+
+#[derive(Debug, Clone)]
+pub struct FieldDefinition {
+    ident: Option<Ident>,
+    type_: Type,
+    #[expect(dead_code)]
+    span: Span,
+}
+
+impl FieldDefinition {
+    pub fn parse(
+        context: &mut InterpreterContext,
+        scope_path: &ScopePath,
+        item: &syn::Field,
+    ) -> anyhow::Result<Self> {
+        Ok(Self {
+            span: item.span(),
+            ident: item.ident.clone(),
+            type_: syn_type_to_type(context, scope_path, &item.ty)?,
+        })
+    }
+
+    pub fn type_(&self) -> &Type {
+        &self.type_
+    }
+
+    pub fn ident(&self) -> Option<&Ident> {
+        self.ident.as_ref()
+    }
+}

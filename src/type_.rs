@@ -1,5 +1,5 @@
 use {
-    crate::{definitions::EnumDefinition, struct_::StructDefinition},
+    crate::definitions::{EnumDefinition, StructDefinition},
     std::fmt,
 };
 

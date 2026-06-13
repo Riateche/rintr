@@ -2,7 +2,7 @@ use {
     crate::{
         binding::{Binding, BindingFrameKind},
         context::InterpreterContext,
-        definitions::function::FunctionImplementation,
+        definitions::FunctionImplementation,
         error::{Error, ErrorId, unsupported},
         executor::{block::execute_block_inner, execute_expression},
         scope::{ScopePath, ScopePathComponent},

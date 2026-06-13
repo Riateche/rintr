@@ -2,13 +2,12 @@ use {
     crate::{
         context::InterpreterContext,
         definitions::{
-            FunctionDefinition,
+            FieldsDefinitionKind, FunctionDefinition,
             function::{Constructor, FunctionImplementation},
         },
         scope::{ScopePath, ValueNamespaceItem},
-        struct_::{FieldsDefinitionKind, FieldsValueKind},
         type_::{FnType, Type},
-        value::{EnumValue, ValueBox},
+        value::{EnumValue, FieldsValueKind, ValueBox},
     },
     std::{collections::HashMap, fmt::Display, sync::Arc},
     syn::Ident,
