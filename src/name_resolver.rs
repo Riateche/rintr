@@ -1,10 +1,9 @@
 use {
     crate::{
         context::InterpreterContext,
-        definitions::{FunctionDefinition, enum_::EnumVariantDefinition},
+        definitions::{EnumVariantDefinition, FunctionDefinition, StructDefinition},
         error::{Error, ErrorId, unsupported},
         scope::{ScopePath, ScopePathComponent, TypeNamespaceItem, ValueNamespaceItem},
-        struct_::StructDefinition,
         trait_::TraitDefinition,
         type_::Type,
         value::{FnValue, ValueBox},

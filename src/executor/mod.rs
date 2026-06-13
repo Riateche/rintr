@@ -18,8 +18,8 @@ use {
         binding::{Binding, BindingFrameKind},
         context::InterpreterContext,
         definitions::{
-            EnumDefinition, FunctionDefinition, ModuleDefinition, enum_::EnumVariantDefinition,
-            function::FunctionImplementation,
+            EnumDefinition, EnumVariantDefinition, FunctionDefinition, FunctionImplementation,
+            ModuleDefinition, StructDefinition,
         },
         error::{Error, ErrorId, unsupported},
         executor::{
@@ -39,7 +39,6 @@ use {
         method::{Method, MethodKind},
         name_resolver::{resolve_path_as_trait, resolve_path_as_type},
         scope::{ScopePath, ScopePathComponent},
-        struct_::StructDefinition,
         trait_::{TraitDefinition, TraitImpl},
         type_::{FnType, Type},
         value::ValueBox,

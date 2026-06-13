@@ -1,5 +1,14 @@
-pub mod enum_;
-pub mod function;
+mod enum_;
+mod fields;
+mod function;
 mod module;
+mod struct_;
 
-pub use {enum_::EnumDefinition, function::FunctionDefinition, module::ModuleDefinition};
+#[expect(unused_imports)]
+pub use {
+    enum_::{EnumDefinition, EnumVariantDefinition, EnumVariantInfo},
+    fields::{FieldDefinition, FieldsDefinitionKind},
+    function::{Constructor, FunctionDefinition, FunctionImplementation},
+    module::ModuleDefinition,
+    struct_::StructDefinition,
+};

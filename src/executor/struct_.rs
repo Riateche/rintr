@@ -1,12 +1,12 @@
 use {
     crate::{
         context::InterpreterContext,
+        definitions::FieldsDefinitionKind,
         error::{Error, ErrorId, unsupported},
         executor::execute_expression,
         name_resolver::{StructVariantOrUnion, resolve_path_as_struct_variant_or_union},
         scope::ScopePath,
-        struct_::{FieldsDefinitionKind, FieldsValueKind, StructValue},
-        value::{EnumValue, ValueBox},
+        value::{EnumValue, FieldsValueKind, StructValue, ValueBox},
     },
     cadd::convert::IntoType,
     itertools::Itertools,

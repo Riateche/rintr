@@ -12,7 +12,6 @@ mod perwlock;
 mod scope;
 mod source;
 mod span;
-mod struct_;
 #[doc(hidden)]
 pub mod tracing;
 mod trait_;
