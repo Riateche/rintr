@@ -38,15 +38,18 @@ use {
         },
         method::{Method, MethodKind},
         name_resolver::{resolve_path_as_trait, resolve_path_as_type},
-        scope::{ScopePath, ScopePathComponent},
+        scope::{
+            Import, ImportTargetPath, NamespaceKind, ResolveState, ScopePath, ScopePathComponent,
+        },
         trait_::{TraitDefinition, TraitImpl},
         type_::{FnType, Type},
         value::ValueBox,
     },
     anyhow::Context,
     proc_macro2::Span,
-    std::sync::Arc,
-    syn::{Expr, Ident, spanned::Spanned},
+    std::{collections::HashMap, sync::Arc},
+    strum::IntoEnumIterator,
+    syn::{Expr, Ident, UseTree, Visibility, spanned::Spanned},
     tracing::warn,
 };
 
@@ -355,10 +358,13 @@ pub fn register_items<'a>(
             syn::Item::Impl(_) => {} // Will be handled by `register_methods`
             syn::Item::Fn(_) => {}
             syn::Item::Mod(item_mod) => {
+                let module_scope_path =
+                    scope_path.join(ScopePathComponent::Module(item_mod.ident.clone()));
                 context.scopes.get_mut(scope_path)?.type_namespace.add(
                     &item_mod.ident,
                     ModuleDefinition {
-                        syn_item: item_mod.clone(),
+                        scope_path: module_scope_path,
+                        syn_item: Some(item_mod.clone()),
                     },
                 )?;
                 let new_scope_path = context.scopes.add(
@@ -387,12 +393,100 @@ pub fn register_items<'a>(
                     &item_trait.ident,
                 )?;
             }
+            syn::Item::Use(item_use) => {
+                if !item_use.attrs.is_empty() {
+                    return Err(unsupported(&item_use.attrs.first().unwrap(), "attributes").into());
+                }
+                if !matches!(item_use.vis, Visibility::Public(_)) {
+                    return Err(unsupported(&item_use, "non-public imports").into());
+                }
+
+                let prefix = ImportTargetPath {
+                    starts_with_colon: item_use.leading_colon.is_some(),
+                    segments: Vec::new(),
+                    ends_with_wildcard: false,
+                };
+                let parsed_imports = flatten_imports(&item_use.tree, &prefix)?;
+
+                let imports = &mut context.scopes.get_mut(scope_path)?.imports;
+                let resolve_state: HashMap<_, _> = NamespaceKind::iter()
+                    .map(|namespace| (namespace, ResolveState::Unknown))
+                    .collect();
+                for import in parsed_imports {
+                    let ident = import.imported_as().clone();
+                    imports.named.push(Import {
+                        target: import.path,
+                        ident,
+                        resolve_state: resolve_state.clone(),
+                    });
+                }
+            }
             _ => {
                 warn!(?item, "unsupported item");
             }
         }
     }
     Ok(())
+}
+
+struct NaiveImport {
+    path: ImportTargetPath,
+    import_as: Option<Ident>,
+}
+
+impl NaiveImport {
+    pub fn imported_as(&self) -> &Ident {
+        if let Some(import_as) = self.import_as.as_ref() {
+            import_as
+        } else {
+            self.path.segments.last().unwrap()
+        }
+    }
+}
+
+fn flatten_imports(
+    use_tree: &UseTree,
+    prefix: &ImportTargetPath,
+) -> anyhow::Result<Vec<NaiveImport>> {
+    match use_tree {
+        UseTree::Path(path) => {
+            let mut prefix = prefix.clone();
+            prefix.segments.push(path.ident.clone());
+            flatten_imports(&path.tree, &prefix)
+        }
+        UseTree::Name(name) => {
+            let mut path = prefix.clone();
+            path.segments.push(name.ident.clone());
+            Ok(vec![NaiveImport {
+                path,
+                import_as: None,
+            }])
+        }
+        UseTree::Rename(rename) => {
+            let mut path = prefix.clone();
+            path.segments.push(rename.ident.clone());
+            Ok(vec![NaiveImport {
+                path,
+                import_as: Some(rename.rename.clone()),
+            }])
+        }
+        UseTree::Glob(_) => {
+            let mut path = prefix.clone();
+            path.ends_with_wildcard = true;
+            Ok(vec![NaiveImport {
+                path,
+                import_as: None,
+            }])
+        }
+        UseTree::Group(group) => {
+            let mut paths = Vec::new();
+            for item in &group.items {
+                let sub_paths = flatten_imports(item, prefix)?;
+                paths.extend(sub_paths);
+            }
+            Ok(paths)
+        }
+    }
 }
 
 pub fn register_methods<'a>(

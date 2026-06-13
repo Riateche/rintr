@@ -1,0 +1,110 @@
+use insta::assert_snapshot;
+
+use crate::runner::{execute, execute_expecting_error, strip_code_block};
+
+#[test]
+fn simple_import() {
+    assert_eq!(
+        execute(
+            r#"
+            pub use foo::bar;
+            mod foo {
+                fn bar(value: u32) {
+                    println!("{}", value);
+                }
+            }
+
+            fn main() {
+                bar(1_u32);
+            }
+            "#,
+        ),
+        strip_code_block(r#"1"#)
+    );
+}
+
+#[test]
+fn import_as() {
+    assert_eq!(
+        execute(
+            r#"
+            pub use foo as bar;
+            fn foo(value: u32) {
+                println!("{}", value);
+            }
+
+            fn main() {
+                bar(1_u32);
+            }
+            "#,
+        ),
+        strip_code_block(r#"1"#)
+    );
+
+    assert_eq!(
+        execute(
+            r#"
+            pub use crate::foo as bar;
+            fn foo(value: u32) {
+                println!("{}", value);
+            }
+
+            fn main() {
+                bar(1_u32);
+            }
+            "#,
+        ),
+        strip_code_block(r#"1"#)
+    );
+}
+
+#[test]
+fn invalid_recursive_import() {
+    assert_snapshot!(execute_expecting_error(
+            r#"
+            pub mod foo {
+                pub use super::bar::something;
+            }
+            pub mod bar {
+                pub use super::foo::something;
+            }
+
+            fn main() {
+            }
+            "#,
+        ),
+        @"
+    Error: cannot find `something` in `crate::foo`
+       ╭─[ main.rs:5:25 ]
+       │
+     5 │     pub use super::foo::something;
+       │                         ────┬────
+       │                             ╰────── not found
+    ───╯
+    "
+    );
+}
+
+#[test]
+fn complex_import() {
+    assert_eq!(
+        execute(
+            r#"
+            pub mod foo {
+                pub fn baz(value: u32) {
+                    println!("{}", value);
+                }
+            }
+            pub mod bar {
+                pub use super::foo;
+            }
+            pub use bar::foo::baz;
+
+            fn main() {
+                baz(1_u32);
+            }
+            "#,
+        ),
+        strip_code_block(r#"1"#)
+    );
+}

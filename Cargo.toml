@@ -15,6 +15,7 @@ panic-message = "0.3.0"
 parking_lot = { version = "0.12.5", features = ["arc_lock", "hardware-lock-elision"] }
 proc-macro2 = { package = "proc-macro2-send", git = "https://github.com/Riateche/proc-macro2.git", branch = "send", features = ["span-locations"] }
 scopeguard = "1.2.0"
+strum = { version = "0.28", features = ["derive"] }
 syn = { package = "syn-send", git = "https://github.com/Riateche/syn.git", branch = "send", default-features = false, features = [
     "derive", "parsing", "printing", "clone-impls", "full", "extra-traits"
 ] }
@@ -34,4 +35,3 @@ similar.opt-level = 3
 
 collapsible_if = "allow"
 collapsible_else_if = "allow"
-

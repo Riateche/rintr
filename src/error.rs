@@ -58,6 +58,7 @@ pub enum ErrorId {
     ExpectedModule,
     ExpectedEnumVariant,
     ExpectedStructVariantOrUnion,
+    UnresolvedImport,
 }
 
 #[derive(Debug)]

@@ -1,13 +1,16 @@
 use {
     crate::{
+        context::InterpreterContext,
         definitions::{
             EnumDefinition, EnumVariantDefinition, FunctionDefinition, ModuleDefinition,
             StructDefinition,
         },
         error::{Error, ErrorId},
+        name_resolver::{LookupQuery, ResolvedPath, resolve_path},
         source::{Source, SourceId, SourceKind},
         span::{SpanExt, parse_tokens},
         trait_::TraitDefinition,
+        type_::Type,
     },
     anyhow::{Context, bail, ensure},
     derive_more::From,
@@ -21,6 +24,7 @@ use {
         ops::Range,
         sync::LazyLock,
     },
+    strum::EnumIter,
     syn::{Ident, spanned::Spanned},
 };
 
@@ -146,6 +150,7 @@ pub enum TypeNamespaceItem {
     Module(ModuleDefinition),
     Enum(EnumDefinition),
     Struct(StructDefinition),
+    PrimitiveType(Type),
     Trait(TraitDefinition),
     EnumVariant(EnumVariantDefinition),
 }
@@ -170,7 +175,7 @@ impl TypeNamespaceItem {
     }
 }
 
-#[derive(Debug, From)]
+#[derive(Debug, Clone, From)]
 pub enum ValueNamespaceItem {
     Function(Box<FunctionDefinition>),
     /// Unit struct (`struct A`).
@@ -183,6 +188,213 @@ impl From<FunctionDefinition> for ValueNamespaceItem {
     fn from(value: FunctionDefinition) -> Self {
         Self::Function(Box::new(value))
     }
+}
+
+#[derive(Debug, Clone)]
+#[allow(clippy::large_enum_variant)]
+pub enum ResolveState {
+    Unknown,
+    Resolved(ResolvedPath),
+}
+
+#[derive(Debug, Clone)]
+pub struct ImportTargetPath {
+    /// Import starts with `::`
+    pub starts_with_colon: bool,
+    /// Path segments (always non-empty)
+    pub segments: Vec<Ident>,
+    pub ends_with_wildcard: bool,
+}
+
+impl ImportTargetPath {
+    pub fn to_syn_path(&self) -> syn::Path {
+        syn::Path {
+            leading_colon: self.starts_with_colon.then_some(Default::default()),
+            segments: self
+                .segments
+                .iter()
+                .map(|ident| syn::PathSegment {
+                    arguments: syn::PathArguments::None,
+                    ident: ident.clone(),
+                })
+                .collect(),
+        }
+    }
+}
+
+#[derive(Debug)]
+pub struct Import {
+    pub target: ImportTargetPath,
+    // as
+    pub ident: Ident,
+    pub resolve_state: HashMap<NamespaceKind, ResolveState>,
+}
+
+#[derive(Debug)]
+pub struct Imports {
+    pub named: Vec<Import>,
+    #[expect(dead_code)]
+    glob: Vec<()>, // TODO
+}
+
+impl Imports {
+    pub fn new() -> Self {
+        Imports {
+            named: Vec::new(),
+            glob: Vec::new(),
+        }
+    }
+}
+
+struct ImportResolveResult {
+    import_index: usize,
+    namespace: NamespaceKind,
+    resolved_path: ResolvedPath,
+}
+
+fn resolve_imports_once_in_scope(
+    context: &mut InterpreterContext,
+    scope_path: &ScopePath,
+    return_resolve_errors: bool,
+) -> anyhow::Result<Vec<(ScopePath, Vec<ImportResolveResult>)>> {
+    let scope = context.scopes.get(scope_path)?;
+    let mut resolved_in_scope = Vec::new();
+    for (import_index, import) in scope.imports.named.iter().enumerate() {
+        let mut any_resolved = false;
+        for (namespace, state) in &import.resolve_state {
+            match state {
+                ResolveState::Unknown => {
+                    let new_state =
+                        resolve_import(context, &scope.path, &import.target, *namespace, false)?;
+                    match new_state {
+                        ResolveState::Unknown => {}
+                        ResolveState::Resolved(resolved_path) => {
+                            resolved_in_scope.push(ImportResolveResult {
+                                import_index,
+                                namespace: *namespace,
+                                resolved_path,
+                            });
+                        }
+                    }
+                }
+                ResolveState::Resolved(_) => {
+                    any_resolved = true;
+                }
+            }
+        }
+        if return_resolve_errors && !any_resolved {
+            resolve_import(
+                context,
+                &scope.path,
+                &import.target,
+                NamespaceKind::Type,
+                true,
+            )?;
+        }
+    }
+    let mut resolved = Vec::new();
+    if !resolved_in_scope.is_empty() {
+        resolved.push((scope.path.clone(), resolved_in_scope));
+    }
+
+    let child_scope_paths: Vec<_> = scope
+        .child_scopes
+        .values()
+        .map(|scope| scope.path.clone())
+        .collect();
+    for scope_path in child_scope_paths {
+        resolved.extend(resolve_imports_once_in_scope(
+            context,
+            &scope_path,
+            return_resolve_errors,
+        )?);
+    }
+    Ok(resolved)
+}
+
+pub fn resolve_imports(
+    context: &mut InterpreterContext,
+    package_id: &PackageId,
+) -> anyhow::Result<()> {
+    let root_scope = ScopePath::new_package_root(package_id.clone());
+    loop {
+        let resolved = resolve_imports_once_in_scope(context, &root_scope, false)?;
+        if resolved.is_empty() {
+            break;
+        }
+        for (scope_path, resolved_imports) in resolved {
+            let scope = context.scopes.get_mut(&scope_path)?;
+            for resolved_import in resolved_imports {
+                let import = &mut scope.imports.named[resolved_import.import_index];
+                match resolved_import.resolved_path.clone() {
+                    ResolvedPath::TypeNamespaceItem(item) => {
+                        ensure!(
+                            resolved_import.namespace == NamespaceKind::Type,
+                            "namespace kind mismatch"
+                        );
+                        scope.type_namespace.add(&import.ident, item)?;
+                    }
+                    ResolvedPath::ValueNamespaceItem(item) => {
+                        ensure!(
+                            resolved_import.namespace == NamespaceKind::Value,
+                            "namespace kind mismatch"
+                        );
+                        scope.value_namespace.add(&import.ident, item)?;
+                    }
+                }
+                import.resolve_state.insert(
+                    resolved_import.namespace,
+                    ResolveState::Resolved(resolved_import.resolved_path),
+                );
+            }
+        }
+    }
+    resolve_imports_once_in_scope(context, &root_scope, true)?;
+    Ok(())
+}
+
+fn resolve_import(
+    context: &InterpreterContext,
+    import_scope_path: &ScopePath,
+    target: &ImportTargetPath,
+    namespace: NamespaceKind,
+    return_resolve_errors: bool,
+) -> anyhow::Result<ResolveState> {
+    match resolve_path(
+        context,
+        import_scope_path,
+        &target.to_syn_path(),
+        LookupQuery::Namespace(namespace),
+    ) {
+        Ok(output) => Ok(ResolveState::Resolved(output)),
+        Err(e) => {
+            if return_resolve_errors {
+                Err(e)
+            } else {
+                Ok(ResolveState::Unknown)
+            }
+        }
+    }
+
+    // let scope = context.scopes.get(&module_path)?;
+    // if let
+
+    // let mut target_parent_path = target.clone();
+    // let (last_segment, _) = target_parent_path.segments.pop().context("empty path")?;
+    // if let Ok(module_path) = resolve_path_as_module(
+    //     context,
+    //     import_scope_path,
+    //     &target_parent_path,
+    // ) {
+    //     let module_scope = context.scopes.get(&module_path)?;
+    //     if let Some(import) = module_scope.imports.named.get(&last_segment.ident) {
+    //         return resolve_import(context, module_path, &import.target, namespace);
+    //     }
+
+    //     if let Ok(ResolveState::Resolved())
+    // }
+
+    // todo!()
 }
 
 #[derive(Debug, Clone)]
@@ -223,14 +435,11 @@ impl<ItemType> Namespace<ItemType> {
 }
 
 /// See also: [Namespaces reference](https://doc.rust-lang.org/reference/names/namespaces.html)
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-#[expect(dead_code)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, EnumIter, Hash)]
 pub enum NamespaceKind {
     Type,
     Value,
     Macro,
-    Lifetime,
-    Label,
 }
 
 #[derive(Debug)]
@@ -238,6 +447,7 @@ pub struct Scope {
     pub path: ScopePath,
     pub type_namespace: Namespace<TypeNamespaceItem>,
     pub value_namespace: Namespace<ValueNamespaceItem>,
+    pub imports: Imports,
     /// TODO: impls, extern crates, ...
     pub kind: ScopeKind,
     pub child_scopes: HashMap<ScopePathComponent, Scope>,
@@ -250,13 +460,20 @@ impl Scope {
             kind,
             type_namespace: Namespace::new(),
             value_namespace: Namespace::new(),
+            imports: Imports::new(),
             child_scopes: HashMap::new(),
         }
     }
 }
 
 #[derive(Debug)]
-pub struct Scopes(HashMap<PackageId, Scope>);
+pub struct PackageScopes {
+    root_module: ModuleDefinition,
+    root_scope: Scope,
+}
+
+#[derive(Debug)]
+pub struct Scopes(HashMap<PackageId, PackageScopes>);
 
 // TODO: cheaper construction and cloning
 
@@ -404,18 +621,24 @@ impl ScopePath {
 
 impl Scopes {
     pub fn new(package_id: PackageId) -> Self {
-        let scope = Scope::new(
-            ScopePath::new_package_root(package_id.clone()),
-            ScopeKind::PackageRoot,
-        );
-        Self([(package_id, scope)].into_iter().collect())
+        let root_path = ScopePath::new_package_root(package_id.clone());
+        let root_scope = Scope::new(root_path.clone(), ScopeKind::PackageRoot);
+        let package = PackageScopes {
+            root_module: ModuleDefinition {
+                scope_path: root_path,
+                syn_item: None,
+            },
+            root_scope,
+        };
+        Self([(package_id, package)].into_iter().collect())
     }
 
     pub fn get(&self, path: &ScopePath) -> anyhow::Result<&Scope> {
-        let mut scope = self
+        let mut scope = &self
             .0
             .get(path.package_id())
-            .with_context(|| format!("unknown package id: {:?}", path.package_id()))?;
+            .with_context(|| format!("unknown package id: {:?}", path.package_id()))?
+            .root_scope;
         for item in path.components() {
             scope = scope
                 .child_scopes
@@ -426,10 +649,11 @@ impl Scopes {
     }
 
     pub fn get_mut(&mut self, path: &ScopePath) -> anyhow::Result<&mut Scope> {
-        let mut scope = self
+        let mut scope = &mut self
             .0
             .get_mut(path.package_id())
-            .with_context(|| format!("unknown package id: {:?}", path.package_id()))?;
+            .with_context(|| format!("unknown package id: {:?}", path.package_id()))?
+            .root_scope;
         for item in path.components() {
             scope = scope
                 .child_scopes
@@ -509,6 +733,34 @@ impl Scopes {
             }
         }
     }
+
+    pub fn module(&self, scope_path: &ScopePath) -> anyhow::Result<ModuleDefinition> {
+        if let Some(parent) = scope_path.parent() {
+            let parent_scope = self.get(&parent)?;
+            let Some(ScopePathComponent::Module(ident)) = scope_path.last() else {
+                bail!("invalid module path: last segment is not module");
+            };
+            let module = parent_scope
+                .type_namespace
+                .get(ident)
+                .context("invalid module path: item not found")?;
+            let TypeNamespaceItem::Module(module) = module else {
+                bail!("invalid module path: not a module");
+            };
+            Ok(module.clone())
+        } else {
+            self.root_module(scope_path.package_id())
+        }
+    }
+
+    pub fn root_module(&self, package_id: &PackageId) -> anyhow::Result<ModuleDefinition> {
+        Ok(self
+            .0
+            .get(package_id)
+            .context("unknown package id")?
+            .root_module
+            .clone())
+    }
 }
 
 pub struct ScopeWalker<'a> {
@@ -517,7 +769,7 @@ pub struct ScopeWalker<'a> {
 }
 
 impl<'a> ScopeWalker<'a> {
-    pub fn current(&mut self) -> anyhow::Result<&Scope> {
+    pub fn current(&self) -> anyhow::Result<&Scope> {
         self.scopes.get(&self.current_path)
     }
 
