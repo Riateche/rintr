@@ -23,6 +23,7 @@ mod value;
 pub use crate::error::suppress_color;
 
 pub use crate::error::{Error, ErrorBuilder, ErrorId};
+use crate::scope::{DEFAULT_PACKAGE_ID, resolve_imports};
 
 use {
     crate::{
@@ -124,9 +125,11 @@ impl Interpreter {
 
         let scope_path = self.context.default_scope_path.clone();
         execute_module(&mut self.context, &scope_path, &ast.items)?;
+        resolve_imports(&mut self.context, &DEFAULT_PACKAGE_ID)?;
         if self.context.run_tests {
             self.run_tests(&ast)?;
         } else {
+            // TODO: call main() via execute_function_call
             let main_fn = ast
                 .items
                 .iter()
