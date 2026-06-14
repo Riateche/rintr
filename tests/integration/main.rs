@@ -20,6 +20,7 @@ mod structs;
 mod tests;
 mod token_error;
 mod traits;
+mod type_inference;
 
 #[test]
 fn main_with_arguments() {

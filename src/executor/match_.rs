@@ -16,8 +16,9 @@ pub fn execute_match_expression(
     context: &mut InterpreterContext,
     scope_path: &ScopePath,
     expr_match: &ExprMatch,
+    expected_type: Option<&Type>,
 ) -> anyhow::Result<ValueBox> {
-    let value = execute_expression(context, scope_path, &expr_match.expr)?;
+    let value = execute_expression(context, scope_path, &expr_match.expr, None)?;
     let value_type = value.type_();
     for arm in &expr_match.arms {
         let matched = match &arm.pat {
@@ -56,7 +57,7 @@ pub fn execute_match_expression(
             }
         };
         if matched {
-            return execute_expression(context, scope_path, &arm.body);
+            return execute_expression(context, scope_path, &arm.body, expected_type);
         }
     }
     Ok(ValueBox::new(()))

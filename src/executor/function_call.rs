@@ -92,7 +92,7 @@ pub fn execute_function_call(
     scope_path: &ScopePath,
     expr_call: &ExprCall,
 ) -> anyhow::Result<ValueBox> {
-    let value = execute_expression(context, scope_path, &expr_call.func)?;
+    let value = execute_expression(context, scope_path, &expr_call.func, None)?;
     let definition = value.with(&expr_call.func, |value| {
         let function = value.downcast_ref::<FnValue>().ok_or_else(|| {
             Error::single(
@@ -122,15 +122,17 @@ pub fn execute_function_call(
 
     // Evaluate arguments and check their types.
     let mut arguments = Vec::with_capacity(expr_call.args.len());
-    for (provided_arg, expected_arg) in expr_call.args.iter().zip(definition.fn_type.arguments()) {
-        let value = execute_expression(context, scope_path, provided_arg)?;
-        if value.type_() != expected_arg {
+    for (provided_arg, expected_arg_type) in
+        expr_call.args.iter().zip(definition.fn_type.arguments())
+    {
+        let value = execute_expression(context, scope_path, provided_arg, Some(expected_arg_type))?;
+        if value.type_() != expected_arg_type {
             return Err(Error::single(
                 ErrorId::TypeMismatch,
                 provided_arg,
                 format!(
                     "type mismatch: expected {}, provided {}",
-                    expected_arg.clone(),
+                    expected_arg_type.clone(),
                     value.type_()
                 ),
                 "type mismatch".into(),

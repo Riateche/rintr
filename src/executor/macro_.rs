@@ -1,7 +1,11 @@
 use {
     crate::{
-        context::InterpreterContext, error::unsupported, executor::execute_expression,
-        scope::ScopePath, value::ValueBox,
+        context::InterpreterContext,
+        error::unsupported,
+        executor::{check_type, execute_expression},
+        scope::ScopePath,
+        type_::Type,
+        value::ValueBox,
     },
     anyhow::{Context, ensure},
     syn::{Expr, Macro},
@@ -11,6 +15,7 @@ pub fn execute_macro(
     context: &mut InterpreterContext,
     scope_path: &ScopePath,
     mac: &Macro,
+    expected_type: Option<&Type>,
 ) -> anyhow::Result<ValueBox> {
     if mac.path.is_ident("println") {
         let args = mac.parse_body_with(
@@ -39,7 +44,7 @@ pub fn execute_macro(
                 unsupported(&args[0], "only `\"{}\"` format string is supported for now").into(),
             );
         }
-        let value = execute_expression(context, scope_path, &args[1])?;
+        let value = execute_expression(context, scope_path, &args[1], None)?;
         let mut output = value.display()?;
         output.push('\n');
         context.print_to_stdout(output)?;
@@ -48,8 +53,8 @@ pub fn execute_macro(
             syn::punctuated::Punctuated::<Expr, syn::Token![,]>::parse_terminated,
         )?;
         ensure!(args.len() == 2, "assert_eq! takes 2 arguments");
-        let left = execute_expression(context, scope_path, &args[0])?;
-        let right = execute_expression(context, scope_path, &args[1])?;
+        let left = execute_expression(context, scope_path, &args[0], None)?;
+        let right = execute_expression(context, scope_path, &args[1], None)?;
         ensure!(
             left.display()? == right.display()?,
             "assertion failed: `(left == right)`\n  left: `{}`\n right: `{}`",
@@ -61,7 +66,7 @@ pub fn execute_macro(
             syn::punctuated::Punctuated::<Expr, syn::Token![,]>::parse_terminated,
         )?;
         ensure!(args.len() == 1, "assert_eq! takes 1 argument");
-        let value = execute_expression(context, scope_path, &args[0])?;
+        let value = execute_expression(context, scope_path, &args[0], Some(&Type::Bool))?;
         let value = value
             .with(&args[0], |v| v.downcast_ref::<bool>().copied())?
             .context("assert expected bool")?;
@@ -73,5 +78,5 @@ pub fn execute_macro(
             .map_or_else(|| "?".to_string(), |i| i.to_string());
         return Err(unsupported(&mac.path, &format!("macro `{name}`")).into());
     }
-    Ok(ValueBox::new(()))
+    check_type(ValueBox::new(()), expected_type, mac)
 }

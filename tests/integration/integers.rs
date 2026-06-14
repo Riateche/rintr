@@ -93,12 +93,12 @@ fn invalid_integer_literals() {
     }"#),
 
     @"
-    Error: unsupported literal suffix `u17`
+    Error: invalid suffix `u17` for number literal
        ╭─[ main.rs:2:13 ]
        │
      2 │     let a = 1_u17;
        │             ──┬──
-       │               ╰──── unsupported
+       │               ╰──── invalid suffix
     ───╯
     ");
 
@@ -109,12 +109,12 @@ fn invalid_integer_literals() {
     }"#),
 
     @"
-    Error: unsupported literal suffix `u17`
+    Error: invalid suffix `u17` for number literal
        ╭─[ main.rs:2:13 ]
        │
      2 │     let a = 1_u17;
        │             ──┬──
-       │               ╰──── unsupported
+       │               ╰──── invalid suffix
     ───╯
     ");
 }
