@@ -51,7 +51,7 @@ use {
     std::{collections::BTreeMap, sync::Arc},
     strum::IntoEnumIterator,
     syn::{Expr, Ident, UseTree, spanned::Spanned},
-    tracing::warn,
+    tracing::debug,
 };
 
 fn check_return_type(
@@ -395,9 +395,6 @@ pub fn register_items<'a>(
                 )?;
             }
             syn::Item::Use(item_use) => {
-                if !item_use.attrs.is_empty() {
-                    return Err(unsupported(&item_use.attrs.first().unwrap(), "attributes").into());
-                }
                 // TODO: check import visibility
                 let prefix = ImportTargetPath {
                     starts_with_colon: item_use.leading_colon.is_some(),
@@ -420,7 +417,7 @@ pub fn register_items<'a>(
                 }
             }
             _ => {
-                warn!(?item, "unsupported item");
+                debug!(?item, "unsupported item");
             }
         }
     }
@@ -586,6 +583,10 @@ pub fn register_methods<'a>(
                 }
             }
             syn::Item::Fn(item_fn) => {
+                if !item_fn.sig.generics.params.is_empty() {
+                    debug!("skipping generic function");
+                    continue;
+                }
                 let arguments = item_fn
                     .sig
                     .inputs

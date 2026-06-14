@@ -28,6 +28,7 @@ pub fn suppress_color<R>(f: impl FnOnce() -> R) -> R {
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum ErrorId {
+    SyntaxError,
     UnresolvedName,
     InvalidNumberOfArguments,
     TypeMismatch,

@@ -36,3 +36,8 @@ similar.opt-level = 3
 collapsible_if = "allow"
 collapsible_else_if = "allow"
 iter_over_hash_type = "warn"
+
+[build-dependencies]
+anyhow = "1.0.102"
+fs-err = "3.3.0"
+regex = "1.12.4"
