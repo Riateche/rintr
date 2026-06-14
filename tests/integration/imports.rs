@@ -108,3 +108,30 @@ fn complex_import() {
         strip_code_block(r#"1"#)
     );
 }
+
+#[test]
+#[ignore = "we're not there yet"]
+fn name_resolution_test() {
+    // Taken from the "One Language, Two IDE Engines" talk by Lukas Wirth & Vlad Beskrovny
+    assert_eq!(
+        execute(
+            r#"
+            fn main() {
+                bar::blue();
+            }
+
+            pub mod foo {
+                pub use super::bar::*;
+                pub use red as blue;
+            }
+
+            pub mod bar {
+                pub use super::foo::*;
+
+                pub fn red() {}
+            }
+            "#,
+        ),
+        ""
+    );
+}
