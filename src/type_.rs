@@ -23,6 +23,7 @@ pub enum Type {
     USize,
     F32,
     F64,
+    UnstableF128,
     Unit,
     Enum(EnumDefinition),
     Struct(StructDefinition),
@@ -63,6 +64,7 @@ impl fmt::Display for Type {
             Type::USize => write!(f, "usize"),
             Type::F32 => write!(f, "f32"),
             Type::F64 => write!(f, "f64"),
+            Type::UnstableF128 => write!(f, "f128"),
             Type::Ref { target } => write!(f, "&{target}"),
             Type::RefMut { target } => write!(f, "&mut {target}"),
             // TODO: calculate actual type after dereferencing instead
