@@ -30,8 +30,8 @@ use {
 /// as provided by cargo.
 ///
 /// Examples:
-/// * "https://github.com/rust-lang/crates.io-index#bitflags@1.0.4"
-/// * "file:///path/to/my-package#0.1.0"
+/// * `"https://github.com/rust-lang/crates.io-index#bitflags@1.0.4"`
+/// * `"file:///path/to/my-package#0.1.0"`
 #[derive(Debug, Clone, PartialEq, Eq, Hash, PartialOrd, Ord)]
 pub struct PackageId {
     id: String,
@@ -67,6 +67,10 @@ impl PackageId {
 
     pub fn display(&self) -> &str {
         &self.display
+    }
+
+    pub fn new_ephemeral(crate_name: &str) -> Self {
+        Self::new(format!("rintr://ephemeral/{crate_name}"), crate_name.into())
     }
 }
 
@@ -819,6 +823,16 @@ impl Scopes {
             .context("unknown package id")?
             .root_module
             .clone())
+    }
+
+    pub fn extern_prelude(
+        &self,
+        package_id: &PackageId,
+    ) -> anyhow::Result<&BTreeMap<String, PackageId>> {
+        self.0
+            .get(package_id)
+            .with_context(|| format!("unknown package id: {package_id:?}"))
+            .map(|v| &v.extern_prelude)
     }
 }
 

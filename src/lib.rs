@@ -22,13 +22,19 @@ mod value;
 #[doc(hidden)]
 pub use crate::error::suppress_color;
 
-pub use crate::error::{Error, ErrorBuilder, ErrorId};
+pub use crate::{
+    error::{Error, ErrorBuilder, ErrorId},
+    scope::{
+        ALLOC_PACKAGE_ID, CORE_PACKAGE_ID, DEFAULT_PACKAGE_ID, PackageId, STD_PACKAGE_ID, ScopePath,
+    },
+};
+
 use {
     crate::{
         definitions::FunctionImplementation,
         error::unsupported,
         executor::call_function,
-        scope::{DEFAULT_PACKAGE_ID, PackageId, ScopePath, ValueNamespaceItem, resolve_imports},
+        scope::{ValueNamespaceItem, resolve_imports},
         type_::Type,
     },
     itertools::Itertools,
