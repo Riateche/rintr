@@ -4,6 +4,7 @@ mod assert;
 mod assignments;
 mod bool;
 mod core_tests;
+mod crates;
 mod enum_;
 mod error;
 mod expressions;

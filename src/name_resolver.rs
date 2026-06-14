@@ -408,7 +408,6 @@ fn module_path_or_descend(
 /// either output it (if last segment) or descend into it as the next scope.
 fn module_or_descend(
     module: &ModuleDefinition,
-    new_pos: ScopePath,
     ctx: SegmentContext<'_>,
 ) -> anyhow::Result<ResolvedSegment> {
     if ctx.is_last_segment {
@@ -417,7 +416,7 @@ fn module_or_descend(
             ctx,
         )
     } else {
-        Ok(ResolvedSegment::Scope(new_pos))
+        Ok(ResolvedSegment::Scope(module.scope_path.clone()))
     }
 }
 
@@ -490,9 +489,7 @@ fn resolve_type_ns_item(
     ctx: SegmentContext<'_>,
 ) -> anyhow::Result<ResolvedSegment> {
     match item {
-        TypeNamespaceItem::Module(module) => {
-            module_or_descend(module, module.scope_path.clone(), ctx)
-        }
+        TypeNamespaceItem::Module(module) => module_or_descend(module, ctx),
         TypeNamespaceItem::Enum(enum_definition) => type_or_descend(
             scope_path,
             ResolvedPath::TypeNamespaceItem(TypeNamespaceItem::Enum(enum_definition.clone())),
@@ -547,11 +544,20 @@ fn lookup_segment_in_scope(
         if let Some(item) = scope.type_namespace.get(&ctx.segment.ident) {
             return Ok(Some(resolve_type_ns_item(item, &scope.path, ctx)?));
         }
-        // The builtin type prelude is only available for the first segment of
-        // a path. It's checked at every enclosing scope (so it shadows
-        // user-defined items in outer scopes, but not in the innermost scope
-        // we've already checked above).
         if ctx.is_first_segment {
+            // Search in extern prelude.
+            let package_id = scope.path.package_id();
+            if let Some(dep_package_id) = ctx
+                .interpreter
+                .scopes
+                .extern_prelude(package_id)?
+                .get(&ctx.segment.ident.to_string())
+            {
+                let module = ctx.interpreter.scopes.root_module(dep_package_id)?;
+                return Ok(Some(module_or_descend(&module, ctx)?));
+            }
+
+            // Search in language prelude.
             if let Some(builtin_type) = parse_builtin_type(&ctx.segment.ident.to_string()) {
                 return Ok(Some(resolve_builtin_type(builtin_type, ctx)?));
             }
@@ -706,9 +712,30 @@ pub fn resolve_path(
                 // Regular identifier segment.
                 super_allowed = false;
                 if ctx.is_first_segment && path.leading_colon.is_some() {
-                    return Err(unsupported(&segment, "reference to another crate").into());
+                    let package_id = from_scope_path.package_id();
+                    if let Some(dep_package_id) = ctx
+                        .interpreter
+                        .scopes
+                        .extern_prelude(package_id)?
+                        .get(&ctx.segment.ident.to_string())
+                    {
+                        let module = ctx.interpreter.scopes.root_module(dep_package_id)?;
+                        module_or_descend(&module, ctx)?
+                    } else {
+                        return Err(Error::single(
+                            ErrorId::UnresolvedName,
+                            &ctx.segment,
+                            format!(
+                                "could not find `{}` in the list of imported crates",
+                                ctx.segment.ident
+                            ),
+                            "not found".into(),
+                        )
+                        .into());
+                    }
+                } else {
+                    resolve_regular_segment(context, &pos, ctx)?
                 }
-                resolve_regular_segment(context, &pos, ctx)?
             }
         };
 

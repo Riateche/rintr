@@ -50,7 +50,7 @@ use {
     proc_macro2::Span,
     std::{collections::BTreeMap, sync::Arc},
     strum::IntoEnumIterator,
-    syn::{Expr, Ident, UseTree, Visibility, spanned::Spanned},
+    syn::{Expr, Ident, UseTree, spanned::Spanned},
     tracing::warn,
 };
 
@@ -398,10 +398,7 @@ pub fn register_items<'a>(
                 if !item_use.attrs.is_empty() {
                     return Err(unsupported(&item_use.attrs.first().unwrap(), "attributes").into());
                 }
-                if !matches!(item_use.vis, Visibility::Public(_)) {
-                    return Err(unsupported(&item_use, "non-public imports").into());
-                }
-
+                // TODO: check import visibility
                 let prefix = ImportTargetPath {
                     starts_with_colon: item_use.leading_colon.is_some(),
                     segments: Vec::new(),
