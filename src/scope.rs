@@ -229,6 +229,7 @@ pub struct ImportTargetPath {
     pub starts_with_colon: bool,
     /// Path segments (always non-empty)
     pub segments: Vec<Ident>,
+    /// Import is a glob import
     pub ends_with_wildcard: bool,
 }
 
@@ -250,9 +251,13 @@ impl ImportTargetPath {
 
 #[derive(Debug)]
 pub struct Import {
+    /// Path of the items to import.
     pub target: ImportTargetPath,
-    // as
+    /// Identificator, under which the import is visible in the current scope.
+    /// It may be different from the last component of the target path if the
+    /// `use <path> as <ident>` construction is used.
     pub ident: Ident,
+    /// State of the name resolution across all the namespaces.
     pub resolve_state: BTreeMap<NamespaceKind, ResolveState>,
 }
 
@@ -401,26 +406,6 @@ fn resolve_import(
             }
         }
     }
-
-    // let scope = context.scopes.get(&module_path)?;
-    // if let
-
-    // let mut target_parent_path = target.clone();
-    // let (last_segment, _) = target_parent_path.segments.pop().context("empty path")?;
-    // if let Ok(module_path) = resolve_path_as_module(
-    //     context,
-    //     import_scope_path,
-    //     &target_parent_path,
-    // ) {
-    //     let module_scope = context.scopes.get(&module_path)?;
-    //     if let Some(import) = module_scope.imports.named.get(&last_segment.ident) {
-    //         return resolve_import(context, module_path, &import.target, namespace);
-    //     }
-
-    //     if let Ok(ResolveState::Resolved())
-    // }
-
-    // todo!()
 }
 
 #[derive(Debug, Clone)]
