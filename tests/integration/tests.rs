@@ -1,4 +1,8 @@
-use {crate::runner::execute_tests_from_file, insta::assert_snapshot, rintr::suppress_color};
+use {
+    crate::runner::{execute_tests_expecting_error, execute_tests_from_file},
+    insta::assert_snapshot,
+    rintr::suppress_color,
+};
 
 #[test]
 fn basic_test_success() {
@@ -41,4 +45,24 @@ fn skips_not_test_fn() {
 
     test result: ok. 2 passed; 0 failed;
     ");
+}
+
+#[test]
+fn test_with_argument() {
+    assert_snapshot!(execute_tests_expecting_error(
+        r#"
+        #[test]
+        fn test_with_arg(x: u32) {}
+        "#),
+
+        @"
+    Error: test function cannot have arguments
+       ╭─[ main.rs:2:18 ]
+       │
+     2 │ fn test_with_arg(x: u32) {}
+       │                  ───┬──
+       │                     ╰──── not allowed
+    ───╯
+    "
+    );
 }

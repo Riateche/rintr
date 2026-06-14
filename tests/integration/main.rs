@@ -1,3 +1,5 @@
+use {crate::runner::execute_expecting_error, insta::assert_snapshot};
+
 mod assert;
 mod assignments;
 mod bool;
@@ -17,3 +19,55 @@ mod structs;
 mod tests;
 mod token_error;
 mod traits;
+
+#[test]
+fn main_with_arguments() {
+    assert_snapshot!(execute_expecting_error(
+    r#"
+    fn main(x: u32) {
+        println!("{}", 1_u32);
+    }
+    "#),
+
+    @"
+    Error: `main` function cannot have arguments
+       ╭─[ main.rs:1:9 ]
+       │
+     1 │ fn main(x: u32) {
+       │         ───┬──
+       │            ╰──── not allowed
+    ───╯
+    ");
+}
+
+#[test]
+fn no_main() {
+    assert_snapshot!(execute_expecting_error(
+    r#"
+    fn not_main(x: u32) {
+        println!("{}", 1_u32);
+    }
+    "#),
+
+    @"no main function");
+}
+
+#[test]
+fn main_wrong_output() {
+    assert_snapshot!(execute_expecting_error(
+    r#"
+    fn main() -> bool {
+        true
+    }
+    "#),
+
+    @"
+    Error: unsupported non-unit return type
+       ╭─[ main.rs:1:14 ]
+       │
+     1 │ fn main() -> bool {
+       │              ──┬─
+       │                ╰─── unsupported
+    ───╯
+    ");
+}

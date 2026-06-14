@@ -52,7 +52,9 @@ pub fn strip_code_block(code: &str) -> String {
 pub fn try_execute(code: &str) -> anyhow::Result<String> {
     let code = strip_code_block(code);
     let mut interpreter = init().build();
-    interpreter.execute_str(Some("main.rs".into()), &code)?;
+    let scope = interpreter.default_scope_path().clone();
+    interpreter.load_source(&scope, Some("main.rs".into()), &code)?;
+    interpreter.execute_entry_point()?;
     Ok(str::from_utf8(interpreter.stdout())?.into())
 }
 
@@ -84,8 +86,37 @@ pub fn execute_expecting_error(code: &str) -> String {
 
 pub fn execute_file(path: impl AsRef<Path>) -> anyhow::Result<String> {
     let mut interpreter = init().build();
-    interpreter.execute_file(path)?;
+    let scope = interpreter.default_scope_path().clone();
+    interpreter.load_source_file(&scope, path)?;
+    interpreter.execute_entry_point()?;
     Ok(str::from_utf8(interpreter.stdout())?.into())
+}
+
+#[track_caller]
+pub fn try_execute_tests(code: &str) -> anyhow::Result<String> {
+    let code = strip_code_block(code);
+    let mut interpreter = init().run_tests(true).build();
+    let scope = interpreter.default_scope_path().clone();
+    interpreter.load_source(&scope, Some("main.rs".into()), &code)?;
+    interpreter.execute_entry_point()?;
+    Ok(str::from_utf8(interpreter.stdout())?.into())
+}
+
+#[track_caller]
+pub fn execute_tests_expecting_error(code: &str) -> String {
+    match try_execute_tests(code) {
+        Ok(stdout) => panic!(
+            "expected failure, but execute was successful\n\
+            ----------\n\
+            code:\n{code}\n\n\
+            ----------\n\
+            stdout:\n{stdout}"
+        ),
+        Err(err) => {
+            println!("err: {err:?}");
+            suppress_color(|| err.to_string())
+        }
+    }
 }
 
 pub fn execute_tests_from_file(path: &str) -> anyhow::Result<String> {
@@ -93,6 +124,8 @@ pub fn execute_tests_from_file(path: &str) -> anyhow::Result<String> {
     let absolute_path = Path::new(env!("CARGO_MANIFEST_DIR"))
         .join("tests/integration")
         .join(path);
-    interpreter.execute_file(absolute_path)?;
+    let scope = interpreter.default_scope_path().clone();
+    interpreter.load_source_file(&scope, absolute_path)?;
+    interpreter.execute_entry_point()?;
     Ok(str::from_utf8(interpreter.stdout())?.into())
 }

@@ -167,6 +167,7 @@ impl EnumVariantDefinition {
                 let variant_definition = self.clone();
                 let function = FunctionDefinition {
                     ident: self.ident().clone(),
+                    is_test: false,
                     implementation: FunctionImplementation::Constructor(Constructor {
                         ident: self.ident().clone(),
                         function: Arc::new(move |args| {

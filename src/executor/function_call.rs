@@ -2,14 +2,90 @@ use {
     crate::{
         binding::{Binding, BindingFrameKind},
         context::InterpreterContext,
-        definitions::FunctionImplementation,
+        definitions::{FunctionDefinition, FunctionImplementation},
         error::{Error, ErrorId, unsupported},
         executor::{block::execute_block_inner, execute_expression},
         scope::{ScopePath, ScopePathComponent},
         value::{FnValue, ValueBox},
     },
+    proc_macro2::Span,
     syn::{ExprCall, spanned::Spanned},
 };
+
+pub fn call_function(
+    context: &mut InterpreterContext,
+    function: &FunctionDefinition,
+    arguments: Vec<(Span, ValueBox)>,
+) -> anyhow::Result<ValueBox> {
+    // Check the number of arguments.
+    if arguments.len() != function.fn_type.arguments().len() {
+        return Err(Error::single(
+            ErrorId::InvalidNumberOfArguments,
+            &Span::call_site(),
+            format!(
+                "invalid number of arguments: expected {}, provided {}",
+                function.fn_type.arguments().len(),
+                arguments.len()
+            ),
+            "wrong number of arguments".into(),
+        )
+        .into());
+    }
+
+    for ((span, provided_arg), expected_arg) in arguments.iter().zip(function.fn_type.arguments()) {
+        if provided_arg.type_() != expected_arg {
+            return Err(Error::single(
+                ErrorId::TypeMismatch,
+                span,
+                format!(
+                    "type mismatch: expected {}, provided {}",
+                    expected_arg.clone(),
+                    provided_arg.type_()
+                ),
+                "type mismatch".into(),
+            )
+            .into());
+        }
+    }
+
+    match &function.implementation {
+        FunctionImplementation::Normal(item_fn) => {
+            // Create scope and bindings.
+            let new_scope_path = context.scopes.add_if_needed(
+                &function.scope,
+                ScopePathComponent::Function(function.ident.clone()),
+                &item_fn.span(),
+            )?;
+            let bindings = context
+                .binding_frames
+                .push_frame(BindingFrameKind::Function, new_scope_path.clone());
+
+            let typed_args = item_fn.sig.inputs.iter().filter_map(|a| match a {
+                syn::FnArg::Receiver(_) => None,
+                syn::FnArg::Typed(ta) => Some(ta),
+            });
+
+            for (fn_arg, (_span, value)) in typed_args.zip(arguments) {
+                if let syn::Pat::Ident(pi) = &*fn_arg.pat {
+                    bindings.add_binding(Binding::new(pi.ident.clone(), value));
+                } else {
+                    return Err(unsupported(fn_arg, "argument pattern type").into());
+                }
+            }
+
+            let result = execute_block_inner(
+                context,
+                &new_scope_path,
+                &item_fn.block,
+                Some(function.fn_type.return_type()),
+            );
+
+            context.binding_frames.pop_frame()?;
+            result
+        }
+        FunctionImplementation::Constructor(constructor) => Ok((constructor.function)(arguments)),
+    }
+}
 
 pub fn execute_function_call(
     context: &mut InterpreterContext,
@@ -37,7 +113,7 @@ pub fn execute_function_call(
             format!(
                 "invalid number of arguments: expected {}, provided {}",
                 definition.fn_type.arguments().len(),
-                expr_call.args.iter().count()
+                expr_call.args.len()
             ),
             "wrong number of arguments".into(),
         )
@@ -63,42 +139,5 @@ pub fn execute_function_call(
         }
         arguments.push((provided_arg.span(), value));
     }
-
-    match &definition.implementation {
-        FunctionImplementation::Normal(item_fn) => {
-            // Create scope and bindings.
-            let new_scope_path = context.scopes.add_if_needed(
-                &definition.scope,
-                ScopePathComponent::Function(definition.ident.clone()),
-                &item_fn.span(),
-            )?;
-            let bindings = context
-                .binding_frames
-                .push_frame(BindingFrameKind::Function, new_scope_path.clone());
-
-            let typed_args = item_fn.sig.inputs.iter().filter_map(|a| match a {
-                syn::FnArg::Receiver(_) => None,
-                syn::FnArg::Typed(ta) => Some(ta),
-            });
-
-            for (fn_arg, (_span, value)) in typed_args.zip(arguments) {
-                if let syn::Pat::Ident(pi) = &*fn_arg.pat {
-                    bindings.add_binding(Binding::new(pi.ident.clone(), value));
-                } else {
-                    return Err(unsupported(fn_arg, "argument pattern type").into());
-                }
-            }
-
-            let result = execute_block_inner(
-                context,
-                &new_scope_path,
-                &item_fn.block,
-                Some(definition.fn_type.return_type()),
-            );
-
-            context.binding_frames.pop_frame()?;
-            result
-        }
-        FunctionImplementation::Constructor(constructor) => Ok((constructor.function)(arguments)),
-    }
+    call_function(context, &definition, arguments)
 }
