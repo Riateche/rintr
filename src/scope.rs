@@ -15,10 +15,8 @@ use {
     anyhow::{Context, bail, ensure},
     derive_more::From,
     std::{
-        collections::{
-            HashMap,
-            hash_map::{self, Entry},
-        },
+        cmp::Ordering,
+        collections::{BTreeMap, HashMap, btree_map, hash_map},
         fmt::Display,
         hash::Hash,
         ops::Range,
@@ -89,6 +87,26 @@ impl UnnamedScopeId {
     }
 }
 
+impl PartialOrd for UnnamedScopeId {
+    fn partial_cmp(&self, other: &Self) -> Option<Ordering> {
+        Some(self.cmp(other))
+    }
+}
+
+impl Ord for UnnamedScopeId {
+    fn cmp(&self, other: &Self) -> Ordering {
+        match self.byte_range.start.cmp(&other.byte_range.start) {
+            Ordering::Equal => {}
+            ord => return ord,
+        }
+        match self.byte_range.end.cmp(&other.byte_range.end) {
+            Ordering::Equal => {}
+            ord => return ord,
+        }
+        self.source.cmp(&other.source)
+    }
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum ScopeKind {
     PackageRoot,
@@ -115,7 +133,7 @@ impl From<&'_ ScopePathComponent> for ScopeKind {
     }
 }
 
-#[derive(Debug, Clone, PartialEq, Eq, Hash)]
+#[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord, Hash)]
 #[expect(dead_code, reason = "not all scopes have been implemented yet")]
 pub enum ScopePathComponent {
     /// Scope introduced by a module (`mod name { ... }` or `mod name;`).
@@ -227,7 +245,7 @@ pub struct Import {
     pub target: ImportTargetPath,
     // as
     pub ident: Ident,
-    pub resolve_state: HashMap<NamespaceKind, ResolveState>,
+    pub resolve_state: BTreeMap<NamespaceKind, ResolveState>,
 }
 
 #[derive(Debug)]
@@ -411,7 +429,7 @@ impl<ItemType> Namespace<ItemType> {
 
     pub fn add(&mut self, ident: &Ident, item: impl Into<ItemType>) -> anyhow::Result<()> {
         match self.items.entry(ident.clone()) {
-            Entry::Occupied(entry) => Err(Error::new(
+            hash_map::Entry::Occupied(entry) => Err(Error::new(
                 ErrorId::DuplicateName,
                 ident,
                 format!("the name `{}` is defined multiple times", ident),
@@ -422,7 +440,7 @@ impl<ItemType> Namespace<ItemType> {
             )
             .with_detail(ident, format!("`{}` redefined here", ident))
             .into()),
-            Entry::Vacant(entry) => {
+            hash_map::Entry::Vacant(entry) => {
                 entry.insert(item.into());
                 Ok(())
             }
@@ -435,7 +453,7 @@ impl<ItemType> Namespace<ItemType> {
 }
 
 /// See also: [Namespaces reference](https://doc.rust-lang.org/reference/names/namespaces.html)
-#[derive(Debug, Clone, Copy, PartialEq, Eq, EnumIter, Hash)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, EnumIter, Hash)]
 pub enum NamespaceKind {
     Type,
     Value,
@@ -450,7 +468,7 @@ pub struct Scope {
     pub imports: Imports,
     /// TODO: impls, extern crates, ...
     pub kind: ScopeKind,
-    pub child_scopes: HashMap<ScopePathComponent, Scope>,
+    pub child_scopes: BTreeMap<ScopePathComponent, Scope>,
 }
 
 impl Scope {
@@ -461,7 +479,7 @@ impl Scope {
             type_namespace: Namespace::new(),
             value_namespace: Namespace::new(),
             imports: Imports::new(),
-            child_scopes: HashMap::new(),
+            child_scopes: BTreeMap::new(),
         }
     }
 }
@@ -681,7 +699,7 @@ impl Scopes {
             .get_mut(parent_scope_path)?
             .child_scopes
             .entry(path_component.clone());
-        let hash_map::Entry::Vacant(entry) = entry else {
+        let btree_map::Entry::Vacant(entry) = entry else {
             // TODO: pretty display
             return Err(Error::single(
                 ErrorId::DuplicateName,
@@ -711,11 +729,11 @@ impl Scopes {
             .entry(path_component.clone());
         let kind = ScopeKind::from(&path_component);
         match entry {
-            hash_map::Entry::Vacant(entry) => {
+            btree_map::Entry::Vacant(entry) => {
                 entry.insert(Scope::new(new_scope_path.clone(), kind));
                 Ok(new_scope_path)
             }
-            hash_map::Entry::Occupied(entry) => {
+            btree_map::Entry::Occupied(entry) => {
                 if entry.get().kind == kind {
                     Ok(new_scope_path)
                 } else {
