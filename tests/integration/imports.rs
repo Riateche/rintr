@@ -86,6 +86,77 @@ fn invalid_recursive_import() {
 }
 
 #[test]
+#[ignore = "underscore imports are not supported yet"]
+fn underscore_imports() {
+    assert_eq!(
+        execute(
+            r#"
+            pub mod m {
+                pub trait A {}
+                pub trait B {}
+            }
+            pub use m::A as _;
+            pub use m::B as _;
+            fn main() {}
+            "#,
+        ),
+        ""
+    );
+}
+
+#[test]
+#[ignore = "not implemented yet"]
+fn underscore_import_brings_trait_into_scope() {
+    assert_snapshot!(execute_expecting_error(
+            r#"
+            struct A {}
+            pub mod m {
+                pub trait B {
+                    fn foo(&self);
+                }
+                impl B for super::A {
+                    fn foo(self) {
+                        println!("{}", 1_u32);
+                    }
+                }
+            }
+            fn main() {
+                let a = A{};
+                a.foo();
+            }
+            "#,
+        ),
+        @"
+        There should be an error
+    "
+    );
+
+    assert_eq!(
+        execute(
+            r#"
+            struct A {}
+            pub mod m {
+                pub trait B {
+                    fn foo(&self);
+                }
+                impl B for super::A {
+                    fn foo(self) {
+                        println!("{}", 1_u32);
+                    }
+                }
+            }
+            pub use m::B as _;
+            fn main() {
+                let a = A{};
+                a.foo();
+            }
+            "#,
+        ),
+        "1\n"
+    );
+}
+
+#[test]
 fn complex_import() {
     assert_eq!(
         execute(
