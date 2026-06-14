@@ -4,7 +4,7 @@ use {
     },
     itertools::Itertools,
     proc_macro2::Span,
-    std::{collections::HashMap, fmt::Debug},
+    std::{collections::BTreeMap, fmt::Debug},
     syn::{Ident, spanned::Spanned},
 };
 
@@ -12,7 +12,7 @@ use {
 pub enum FieldsDefinitionKind {
     Named {
         by_declaration_order: Vec<FieldDefinition>,
-        by_name: HashMap<String, FieldDefinition>,
+        by_name: BTreeMap<String, FieldDefinition>,
     },
     Unnamed(Vec<FieldDefinition>),
     Unit,

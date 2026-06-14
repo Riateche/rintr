@@ -47,7 +47,7 @@ use {
     },
     anyhow::Context,
     proc_macro2::Span,
-    std::{collections::HashMap, sync::Arc},
+    std::{collections::BTreeMap, sync::Arc},
     strum::IntoEnumIterator,
     syn::{Expr, Ident, UseTree, Visibility, spanned::Spanned},
     tracing::warn,
@@ -409,7 +409,7 @@ pub fn register_items<'a>(
                 let parsed_imports = flatten_imports(&item_use.tree, &prefix)?;
 
                 let imports = &mut context.scopes.get_mut(scope_path)?.imports;
-                let resolve_state: HashMap<_, _> = NamespaceKind::iter()
+                let resolve_state: BTreeMap<_, _> = NamespaceKind::iter()
                     .map(|namespace| (namespace, ResolveState::Unknown))
                     .collect();
                 for import in parsed_imports {
