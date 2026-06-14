@@ -7,6 +7,7 @@ use crate::{scope::ScopePath, type_::FnType, value::ValueBox};
 #[derive(Debug, Clone)]
 pub struct FunctionDefinition {
     pub ident: Ident,
+    pub is_test: bool,
     pub implementation: FunctionImplementation,
     pub fn_type: FnType,
     /// Definition scope. Used as a parent scope for the block when executing the function.

@@ -1,7 +1,6 @@
 mod assign;
 mod binary;
 mod block;
-pub mod function;
 mod function_call;
 mod if_;
 mod literal;
@@ -12,6 +11,8 @@ mod path;
 mod reference;
 mod struct_;
 mod unary;
+
+pub use function_call::call_function;
 
 use {
     crate::{
@@ -603,6 +604,7 @@ pub fn register_methods<'a>(
                     syn_return_type_to_type(context, scope_path, &item_fn.sig.output)?;
                 let function = FunctionDefinition {
                     ident: item_fn.sig.ident.clone(),
+                    is_test: item_fn.attrs.iter().any(|a| a.path().is_ident("test")),
                     fn_type: FnType::new(arguments, return_type),
                     scope: scope_path.clone(),
                     implementation: FunctionImplementation::Normal(Arc::new(item_fn.clone())),

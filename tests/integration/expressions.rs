@@ -127,7 +127,9 @@ const OVERFLOW_SUB: &str = r#"
 
 fn run_with_overflow_checks(code: &str, enabled: bool) -> anyhow::Result<String> {
     let mut interpreter = init().overflow_checks(enabled).build();
-    interpreter.execute_str(Some("main.rs".into()), code)?;
+    let scope = interpreter.default_scope_path().clone();
+    interpreter.load_source(&scope, Some("main.rs".into()), code)?;
+    interpreter.execute_entry_point()?;
     Ok(str::from_utf8(interpreter.stdout())?.into())
 }
 

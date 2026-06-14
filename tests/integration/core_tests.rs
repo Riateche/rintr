@@ -13,7 +13,9 @@ use {
 #[ignore]
 fn core_tests() -> anyhow::Result<()> {
     let mut interpreter = init().run_tests(true).capture_stdout(false).build();
-    interpreter.execute_file("./tests/rust_repo/library/coretests/tests/bool.rs")
+    let scope = interpreter.default_scope_path().clone();
+    interpreter.load_source_file(&scope, "./tests/rust_repo/library/coretests/tests/bool.rs")?;
+    interpreter.execute_entry_point()
 }
 
 struct Test {

@@ -16,7 +16,7 @@ use {
     derive_more::From,
     std::{
         cmp::Ordering,
-        collections::{BTreeMap, HashMap, btree_map, hash_map},
+        collections::{BTreeMap, btree_map},
         fmt::Display,
         hash::Hash,
         ops::Range,
@@ -32,7 +32,7 @@ use {
 /// Examples:
 /// * "https://github.com/rust-lang/crates.io-index#bitflags@1.0.4"
 /// * "file:///path/to/my-package#0.1.0"
-#[derive(Debug, Clone, PartialEq, Eq, Hash)]
+#[derive(Debug, Clone, PartialEq, Eq, Hash, PartialOrd, Ord)]
 pub struct PackageId {
     id: String,
     display: String,
@@ -61,7 +61,6 @@ impl PackageId {
         Self { id, display }
     }
 
-    #[expect(dead_code)]
     pub fn id(&self) -> &str {
         &self.id
     }
@@ -134,7 +133,6 @@ impl From<&'_ ScopePathComponent> for ScopeKind {
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord, Hash)]
-#[expect(dead_code, reason = "not all scopes have been implemented yet")]
 pub enum ScopePathComponent {
     /// Scope introduced by a module (`mod name { ... }` or `mod name;`).
     Module(Ident),
@@ -200,6 +198,16 @@ pub enum ValueNamespaceItem {
     UnitStruct(StructDefinition),
     /// Unit variant (`enum X { A, B }`).
     UnitVariant(EnumVariantDefinition),
+}
+
+impl ValueNamespaceItem {
+    pub fn as_function(&self) -> Option<&FunctionDefinition> {
+        if let Self::Function(v) = self {
+            Some(v)
+        } else {
+            None
+        }
+    }
 }
 
 impl From<FunctionDefinition> for ValueNamespaceItem {
@@ -417,19 +425,19 @@ fn resolve_import(
 
 #[derive(Debug, Clone)]
 pub struct Namespace<ItemType> {
-    items: HashMap<Ident, ItemType>,
+    items: BTreeMap<Ident, ItemType>,
 }
 
 impl<ItemType> Namespace<ItemType> {
     pub fn new() -> Self {
         Self {
-            items: HashMap::new(),
+            items: BTreeMap::new(),
         }
     }
 
     pub fn add(&mut self, ident: &Ident, item: impl Into<ItemType>) -> anyhow::Result<()> {
         match self.items.entry(ident.clone()) {
-            hash_map::Entry::Occupied(entry) => Err(Error::new(
+            btree_map::Entry::Occupied(entry) => Err(Error::new(
                 ErrorId::DuplicateName,
                 ident,
                 format!("the name `{}` is defined multiple times", ident),
@@ -440,7 +448,7 @@ impl<ItemType> Namespace<ItemType> {
             )
             .with_detail(ident, format!("`{}` redefined here", ident))
             .into()),
-            hash_map::Entry::Vacant(entry) => {
+            btree_map::Entry::Vacant(entry) => {
                 entry.insert(item.into());
                 Ok(())
             }
@@ -449,6 +457,10 @@ impl<ItemType> Namespace<ItemType> {
 
     pub fn get(&self, ident: &Ident) -> Option<&ItemType> {
         self.items.get(ident)
+    }
+
+    pub fn all(&self) -> impl Iterator<Item = &ItemType> {
+        self.items.values()
     }
 }
 
@@ -486,12 +498,33 @@ impl Scope {
 
 #[derive(Debug)]
 pub struct PackageScopes {
+    /// Virtual module definition of the root module (usually the content of
+    /// `lib.rs` or `main.rs`).
     root_module: ModuleDefinition,
+    /// Scope of `lib.rs` or `main.rs` (available as `crate` within the crate itself).
+    /// It contains all child scopes within.
     root_scope: Scope,
+    /// Names available as `::crate_name` within this crate.
+    extern_prelude: BTreeMap<String, PackageId>,
+}
+
+impl PackageScopes {
+    pub fn new(package_id: PackageId) -> Self {
+        let root_path = ScopePath::new_package_root(package_id.clone());
+        let root_scope = Scope::new(root_path.clone(), ScopeKind::PackageRoot);
+        Self {
+            root_module: ModuleDefinition {
+                scope_path: root_path,
+                syn_item: None,
+            },
+            root_scope,
+            extern_prelude: BTreeMap::new(),
+        }
+    }
 }
 
 #[derive(Debug)]
-pub struct Scopes(HashMap<PackageId, PackageScopes>);
+pub struct Scopes(BTreeMap<PackageId, PackageScopes>);
 
 // TODO: cheaper construction and cloning
 
@@ -639,15 +672,7 @@ impl ScopePath {
 
 impl Scopes {
     pub fn new(package_id: PackageId) -> Self {
-        let root_path = ScopePath::new_package_root(package_id.clone());
-        let root_scope = Scope::new(root_path.clone(), ScopeKind::PackageRoot);
-        let package = PackageScopes {
-            root_module: ModuleDefinition {
-                scope_path: root_path,
-                syn_item: None,
-            },
-            root_scope,
-        };
+        let package = PackageScopes::new(package_id.clone());
         Self([(package_id, package)].into_iter().collect())
     }
 
@@ -686,6 +711,37 @@ impl Scopes {
             current_path: start_path,
             scopes: self,
         }
+    }
+
+    pub fn add_crate(&mut self, package_id: PackageId) -> anyhow::Result<()> {
+        let entry = self.0.entry(package_id.clone());
+        let btree_map::Entry::Vacant(entry) = entry else {
+            bail!("package {package_id:?} already exists");
+        };
+        entry.insert(PackageScopes::new(package_id));
+        Ok(())
+    }
+
+    pub fn add_dependency(
+        &mut self,
+        dependant: &PackageId,
+        dependency: &PackageId,
+        dependency_crate_name: &str,
+    ) -> anyhow::Result<()> {
+        ensure!(
+            self.0.contains_key(dependency),
+            "unknown package id: {dependency:?}"
+        );
+        let scope = self
+            .0
+            .get_mut(dependant)
+            .with_context(|| format!("unknown package id: {dependant:?}"))?;
+        let entry = scope.extern_prelude.entry(dependency_crate_name.to_owned());
+        let btree_map::Entry::Vacant(entry) = entry else {
+            bail!("package {dependant:?} already has a dependency named {dependency_crate_name:?}");
+        };
+        entry.insert(dependency.clone());
+        Ok(())
     }
 
     pub fn add(
