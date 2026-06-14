@@ -19,6 +19,14 @@ mod trait_impl;
 mod type_;
 mod value;
 
+mod bundled {
+    pub const CORE: &str = include_str!(concat!(env!("OUT_DIR"), "/core_expanded.rs"));
+    #[expect(dead_code)]
+    pub const ALLOC: &str = include_str!(concat!(env!("OUT_DIR"), "/alloc_expanded.rs"));
+    #[expect(dead_code)]
+    pub const STD: &str = include_str!(concat!(env!("OUT_DIR"), "/std_expanded.rs"));
+}
+
 #[doc(hidden)]
 pub use crate::error::suppress_color;
 
@@ -31,11 +39,8 @@ pub use crate::{
 
 use {
     crate::{
-        definitions::FunctionImplementation,
-        error::unsupported,
-        executor::call_function,
-        scope::{ValueNamespaceItem, resolve_imports},
-        type_::Type,
+        definitions::FunctionImplementation, error::unsupported, executor::call_function,
+        scope::ValueNamespaceItem, type_::Type,
     },
     itertools::Itertools,
     proc_macro2::Span,
@@ -43,12 +48,7 @@ use {
 };
 
 use {
-    crate::{
-        context::InterpreterContext,
-        executor::execute_module,
-        source::{Source, SourceKind},
-        span::parse_tokens,
-    },
+    crate::{context::InterpreterContext, source::SourceKind},
     anyhow::Context,
     std::{
         io::{Write, stdout},
@@ -130,7 +130,7 @@ impl Interpreter {
             .context
             .source_storage
             .add(SourceKind::File(file_path.clone()), content)?;
-        self.execute_str_from_source(scope, &source)
+        self.context.load_str_from_source(scope, &source)
     }
 
     pub fn load_source(
@@ -145,7 +145,7 @@ impl Interpreter {
             SourceKind::UnnamedFragment
         };
         let source = self.context.source_storage.add(kind, content.into())?;
-        self.execute_str_from_source(scope, &source)
+        self.context.load_str_from_source(scope, &source)
     }
 
     pub fn add_crate(&mut self, package_id: PackageId) -> anyhow::Result<()> {
@@ -161,20 +161,6 @@ impl Interpreter {
         self.context
             .scopes
             .add_dependency(dependant, dependency, dependency_crate_name)
-    }
-
-    fn execute_str_from_source(
-        &mut self,
-        scope_path: &ScopePath,
-        source: &Source,
-    ) -> anyhow::Result<()> {
-        let tokens = parse_tokens(source)?;
-        let ast: syn::File =
-            syn::parse2(tokens).map_err(|e| anyhow::anyhow!("parse error: {e}"))?;
-
-        execute_module(&mut self.context, scope_path, &ast.items)?;
-        resolve_imports(&mut self.context, &DEFAULT_PACKAGE_ID)?;
-        Ok(())
     }
 
     pub fn execute_entry_point(&mut self) -> anyhow::Result<()> {

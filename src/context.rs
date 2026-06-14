@@ -1,11 +1,15 @@
 use {
     crate::{
-        InterpreterConfig,
+        CORE_PACKAGE_ID, Error, ErrorId, InterpreterConfig,
         binding::BindingFrames,
         builtins::{builtin_methods, builtin_trait_impls},
+        bundled,
+        executor::execute_module,
         operators::WellKnownTraits,
         package::Package,
-        scope::{DEFAULT_PACKAGE_ID, PackageId, ScopePath, Scopes},
+        scope::{DEFAULT_PACKAGE_ID, PackageId, ScopePath, Scopes, resolve_imports},
+        source::Source,
+        span::parse_tokens,
     },
     std::{
         collections::HashMap,
@@ -50,7 +54,7 @@ impl InterpreterContext {
                 .or_default()
                 .push(trait_impl)
         }
-        InterpreterContext {
+        let mut context = InterpreterContext {
             well_known_traits: WellKnownTraits::new(),
             source_storage: SourceStorage::new(),
             binding_frames: BindingFrames::new(),
@@ -62,7 +66,45 @@ impl InterpreterContext {
             overflow_checks: config.overflow_checks,
             run_tests: config.run_tests,
             stdout: Vec::new(),
+        };
+
+        // TODO: actually make it work
+        if false {
+            context
+                .load_bundled_crate(&CORE_PACKAGE_ID, bundled::CORE)
+                .expect("failed to load core");
         }
+
+        context
+    }
+
+    fn load_bundled_crate(&mut self, package_id: &PackageId, content: &str) -> anyhow::Result<()> {
+        self.scopes.add_crate(package_id.clone())?;
+        let source = self.source_storage.add(
+            crate::source::SourceKind::NamedFragment(format!("{}.rs", package_id.display())),
+            content.into(),
+        )?;
+        self.load_str_from_source(&ScopePath::new_package_root(package_id.clone()), &source)
+    }
+
+    pub fn load_str_from_source(
+        &mut self,
+        scope_path: &ScopePath,
+        source: &Source,
+    ) -> anyhow::Result<()> {
+        let tokens = parse_tokens(source)?;
+        let ast: syn::File = syn::parse2(tokens).map_err(|e| {
+            Error::single(
+                ErrorId::SyntaxError,
+                &e.span(),
+                e.to_string(),
+                "invalid syntax".into(),
+            )
+        })?;
+
+        execute_module(self, scope_path, &ast.items)?;
+        resolve_imports(self, scope_path.package_id())?;
+        Ok(())
     }
 
     pub fn print_to_stdout(&mut self, data: impl AsRef<[u8]>) -> anyhow::Result<()> {
