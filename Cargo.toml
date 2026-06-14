@@ -35,3 +35,4 @@ similar.opt-level = 3
 
 collapsible_if = "allow"
 collapsible_else_if = "allow"
+iter_over_hash_type = "warn"
