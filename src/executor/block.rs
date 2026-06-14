@@ -4,7 +4,7 @@ use {
         context::InterpreterContext,
         error::unsupported,
         executor::{
-            check_return_type, execute_expression, macro_, register_items, register_methods,
+            check_type, execute_expression, macro_::execute_macro, register_items, register_methods,
         },
         scope::{ScopePath, ScopePathComponent, UnnamedScopeId},
         type_::Type,
@@ -20,7 +20,7 @@ pub fn execute_block_inner(
     context: &mut InterpreterContext,
     scope_path: &ScopePath,
     block: &Block,
-    expected_return_type: Option<&Type>,
+    expected_type: Option<&Type>,
 ) -> anyhow::Result<ValueBox> {
     let items = block.stmts.iter().filter_map(|stmt| match stmt {
         syn::Stmt::Item(item) => Some(item),
@@ -31,46 +31,68 @@ pub fn execute_block_inner(
     let mut iter = block.stmts.iter().peekable();
     while let Some(stmt) = iter.next() {
         let is_last = iter.peek().is_none();
-        match stmt {
-            syn::Stmt::Local(local) => match &local.pat {
-                syn::Pat::Ident(pat_ident) => {
-                    let init = local
-                        .init
-                        .as_ref()
-                        .ok_or_else(|| unsupported(local, "non-initialized binding"))?;
-                    let value = execute_expression(context, scope_path, &init.expr)?;
-                    context
-                        .binding_frames
-                        .last_mut()?
-                        .add_binding(Binding::new(pat_ident.ident.clone(), value));
+        let value = match stmt {
+            syn::Stmt::Local(local) => {
+                match &local.pat {
+                    syn::Pat::Ident(pat_ident) => {
+                        let init = local
+                            .init
+                            .as_ref()
+                            .ok_or_else(|| unsupported(local, "non-initialized binding"))?;
+                        let value = execute_expression(context, scope_path, &init.expr, None)?;
+                        context
+                            .binding_frames
+                            .last_mut()?
+                            .add_binding(Binding::new(pat_ident.ident.clone(), value));
+                    }
+                    pat => {
+                        return Err(unsupported(pat, "non-ident binding pattern").into());
+                    }
                 }
-                pat => {
-                    return Err(unsupported(pat, "non-ident binding pattern").into());
-                }
-            },
+                ValueBox::new(())
+            }
             syn::Stmt::Expr(expr, semi) => {
-                let val = execute_expression(context, scope_path, expr)?;
-                if is_last && semi.is_none() {
-                    return check_return_type(val, expected_return_type, expr);
+                let value = execute_expression(
+                    context,
+                    scope_path,
+                    expr,
+                    expected_type.filter(|_| is_last && semi.is_none()),
+                )?;
+                if semi.is_none() {
+                    value
+                } else {
+                    ValueBox::new(())
                 }
             }
             syn::Stmt::Macro(stmt_macro) => {
-                let val = macro_::execute_macro(context, scope_path, &stmt_macro.mac)?;
-                if is_last && stmt_macro.semi_token.is_none() {
-                    return check_return_type(val, expected_return_type, stmt_macro);
+                let value = execute_macro(
+                    context,
+                    scope_path,
+                    &stmt_macro.mac,
+                    expected_type.filter(|_| is_last && stmt_macro.semi_token.is_none()),
+                )?;
+                if stmt_macro.semi_token.is_none() {
+                    value
+                } else {
+                    ValueBox::new(())
                 }
             }
             // Handled in `register_items`.
-            syn::Stmt::Item(_) => {}
+            syn::Stmt::Item(_) => ValueBox::new(()),
+        };
+        if is_last {
+            return check_type(value, expected_type, block);
         }
     }
-    check_return_type(ValueBox::new(()), expected_return_type, block)
+    // Only reachable if the block is empty.
+    check_type(ValueBox::new(()), expected_type, block)
 }
 
 pub fn execute_block(
     context: &mut InterpreterContext,
     scope_path: &ScopePath,
     block: &Block,
+    expected_type: Option<&Type>,
 ) -> anyhow::Result<ValueBox> {
     let new_scope_path = context.scopes.add_if_needed(
         scope_path,
@@ -81,7 +103,7 @@ pub fn execute_block(
     context
         .binding_frames
         .push_frame(BindingFrameKind::Block, new_scope_path.clone());
-    let result = execute_block_inner(context, &new_scope_path, block, None);
+    let result = execute_block_inner(context, &new_scope_path, block, expected_type);
     context.binding_frames.pop_frame()?;
     result
 }
@@ -90,6 +112,7 @@ pub fn execute_block_expression(
     context: &mut InterpreterContext,
     scope_path: &ScopePath,
     expr_block: &ExprBlock,
+    expected_type: Option<&Type>,
 ) -> anyhow::Result<ValueBox> {
     if let Some(label) = &expr_block.label {
         return Err(unsupported(&label, "labeled blocks").into());
@@ -97,5 +120,5 @@ pub fn execute_block_expression(
     if let Some(attr) = expr_block.attrs.first() {
         return Err(unsupported(attr, "attributes on blocks").into());
     }
-    execute_block(context, scope_path, &expr_block.block)
+    execute_block(context, scope_path, &expr_block.block, expected_type)
 }

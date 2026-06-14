@@ -76,7 +76,12 @@ pub fn execute_struct_expression(
                             .into());
                         };
 
-                        let value = execute_expression(context, scope_path, &field.expr)?;
+                        let value = execute_expression(
+                            context,
+                            scope_path,
+                            &field.expr,
+                            Some(field_definition.type_()),
+                        )?;
                         if value.type_() != field_definition.type_() {
                             return Err(Error::single(
                                 ErrorId::TypeMismatch,
@@ -165,7 +170,12 @@ pub fn execute_struct_expression(
                             .into());
                         };
 
-                        let value = execute_expression(context, scope_path, &field.expr)?;
+                        let value = execute_expression(
+                            context,
+                            scope_path,
+                            &field.expr,
+                            Some(field_definition.type_()),
+                        )?;
                         if value.type_() != field_definition.type_() {
                             return Err(Error::single(
                                 ErrorId::TypeMismatch,

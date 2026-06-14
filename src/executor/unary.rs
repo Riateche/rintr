@@ -15,7 +15,7 @@ pub fn execute_unary_expression(
     scope_path: &ScopePath,
     expr: &ExprUnary,
 ) -> anyhow::Result<ValueBox> {
-    let source_expr = execute_expression(context, scope_path, &expr.expr)?;
+    let source_expr = execute_expression(context, scope_path, &expr.expr, None)?;
     if matches!(expr.op, syn::UnOp::Deref(_)) {
         return Ok(ValueBox::new(DeferredDeref::new(source_expr)));
     }

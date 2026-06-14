@@ -61,6 +61,7 @@ pub enum ErrorId {
     ExpectedStructVariantOrUnion,
     UnresolvedImport,
     InvalidMain,
+    InvalidLiteralSuffix,
 }
 
 #[derive(Debug)]

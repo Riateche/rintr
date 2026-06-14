@@ -15,8 +15,8 @@ pub fn execute_binary_expression(
     scope_path: &ScopePath,
     expr: &ExprBinary,
 ) -> anyhow::Result<ValueBox> {
-    let left = execute_expression(context, scope_path, &expr.left)?;
-    let right = execute_expression(context, scope_path, &expr.right)?;
+    let left = execute_expression(context, scope_path, &expr.left, None)?;
+    let right = execute_expression(context, scope_path, &expr.right, None)?;
     let (trait_path, method_name, take_ref) = match expr.op {
         BinOp::Add(_) => (&context.well_known_traits.add, "add", false),
         BinOp::Sub(_) => (&context.well_known_traits.sub, "sub", false),

@@ -2,7 +2,7 @@ use {
     crate::{
         context::InterpreterContext,
         error::{Error, ErrorId},
-        executor::{block::execute_block, execute_expression},
+        executor::{block::execute_block, check_type, execute_expression},
         scope::ScopePath,
         type_::Type,
         value::ValueBox,
@@ -14,8 +14,9 @@ pub fn execute_if_expression(
     context: &mut InterpreterContext,
     scope_path: &ScopePath,
     expr_if: &ExprIf,
+    expected_type: Option<&Type>,
 ) -> anyhow::Result<ValueBox> {
-    let condition = execute_expression(context, scope_path, &expr_if.cond)?;
+    let condition = execute_expression(context, scope_path, &expr_if.cond, Some(&Type::Bool))?;
     let Some(condition_value) =
         condition.with(&expr_if.cond, |value| value.downcast_ref::<bool>().copied())?
     else {
@@ -32,7 +33,7 @@ pub fn execute_if_expression(
         .into());
     };
     let value = if condition_value {
-        let then_value = execute_block(context, scope_path, &expr_if.then_branch)?;
+        let then_value = execute_block(context, scope_path, &expr_if.then_branch, expected_type)?;
         if expr_if.else_branch.is_none() && then_value.type_() != &Type::Unit {
             return Err(Error::single(
                 ErrorId::TypeMismatch,
@@ -49,8 +50,12 @@ pub fn execute_if_expression(
         then_value
     } else if let Some((_, else_branch)) = &expr_if.else_branch {
         match else_branch.as_ref() {
-            Expr::Block(expr_block) => execute_block(context, scope_path, &expr_block.block)?,
-            Expr::If(expr_if) => execute_if_expression(context, scope_path, expr_if)?,
+            Expr::Block(expr_block) => {
+                execute_block(context, scope_path, &expr_block.block, expected_type)?
+            }
+            Expr::If(expr_if) => {
+                execute_if_expression(context, scope_path, expr_if, expected_type)?
+            }
             _ => {
                 return Err(Error::single(
                     ErrorId::Tokenizer,
@@ -64,5 +69,5 @@ pub fn execute_if_expression(
     } else {
         ValueBox::new(())
     };
-    Ok(value)
+    check_type(value, expected_type, expr_if)
 }

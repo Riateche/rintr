@@ -54,12 +54,12 @@ use {
     tracing::debug,
 };
 
-fn check_return_type(
+fn check_type(
     value: ValueBox,
-    expected_return_type: Option<&Type>,
+    expected_type: Option<&Type>,
     expr: &impl Spanned,
 ) -> anyhow::Result<ValueBox> {
-    if let Some(expected_return_type) = expected_return_type {
+    if let Some(expected_return_type) = expected_type {
         let value_type = value.type_();
         if value_type != expected_return_type {
             return Err(Error::single(
@@ -211,15 +211,20 @@ fn execute_expression(
     context: &mut InterpreterContext,
     scope_path: &ScopePath,
     expr: &Expr,
+    expected_type: Option<&Type>,
 ) -> anyhow::Result<ValueBox> {
-    match expr {
+    let result = match expr {
         Expr::Array(expr_array) => Err(unsupported(expr_array, "array expression").into()),
-        Expr::Assign(expr_assign) => execute_assign_expression(context, scope_path, expr_assign),
+        Expr::Assign(expr_assign) => {
+            execute_assign_expression(context, scope_path, expr_assign).map(|()| ValueBox::new(()))
+        }
         Expr::Async(expr_async) => Err(unsupported(expr_async, "async block").into()),
         Expr::Await(expr_await) => Err(unsupported(expr_await, "await expression").into()),
         Expr::Binary(expr_binary) => execute_binary_expression(context, scope_path, expr_binary),
         Expr::Unary(expr_unary) => execute_unary_expression(context, scope_path, expr_unary),
-        Expr::Block(expr_block) => execute_block_expression(context, scope_path, expr_block),
+        Expr::Block(expr_block) => {
+            execute_block_expression(context, scope_path, expr_block, expected_type)
+        }
         Expr::Break(expr_break) => Err(unsupported(expr_break, "break expression").into()),
         Expr::MethodCall(expr_call) => execute_method_call(context, scope_path, expr_call),
         Expr::Call(expr_call) => execute_function_call(context, scope_path, expr_call),
@@ -232,27 +237,26 @@ fn execute_expression(
         Expr::Field(expr_field) => Err(unsupported(expr_field, "field access").into()),
         Expr::ForLoop(expr_for_loop) => Err(unsupported(expr_for_loop, "for loop").into()),
         Expr::Group(expr_group) => Err(unsupported(expr_group, "group expression").into()),
-        Expr::If(expr_if) => execute_if_expression(context, scope_path, expr_if),
+        Expr::If(expr_if) => execute_if_expression(context, scope_path, expr_if, expected_type),
         Expr::Index(expr_index) => Err(unsupported(expr_index, "index expression").into()),
         Expr::Infer(expr_infer) => Err(unsupported(expr_infer, "`_` placeholder").into()),
         Expr::Let(expr_let) => Err(unsupported(expr_let, "`let` expression").into()),
-        Expr::Lit(expr_lit) => literal::handle_literal_expression(expr_lit),
+        Expr::Lit(expr_lit) => literal::handle_literal_expression(expr_lit, expected_type),
         Expr::Loop(expr_loop) => Err(unsupported(expr_loop, "loop expression").into()),
-        Expr::Macro(expr_macro) => execute_macro(context, scope_path, &expr_macro.mac),
-        Expr::Match(expr_match) => execute_match_expression(context, scope_path, expr_match),
+        Expr::Macro(expr_macro) => {
+            execute_macro(context, scope_path, &expr_macro.mac, expected_type)
+        }
+        Expr::Match(expr_match) => {
+            execute_match_expression(context, scope_path, expr_match, expected_type)
+        }
         Expr::Paren(expr_paren) => {
-            if !expr_paren.attrs.is_empty() {
-                return Err(
-                    unsupported(expr_paren, "attributes on parenthesized expression").into(),
-                );
-            }
-            execute_expression(context, scope_path, &expr_paren.expr)
+            execute_expression(context, scope_path, &expr_paren.expr, expected_type)
         }
         Expr::Path(expr_path) => execute_path_expression(context, scope_path, expr_path),
         Expr::Range(expr_range) => Err(unsupported(expr_range, "range expression").into()),
         Expr::RawAddr(expr_raw_addr) => Err(unsupported(expr_raw_addr, "raw address-of").into()),
         Expr::Reference(expr_reference) => {
-            execute_reference_expression(context, scope_path, expr_reference)
+            execute_reference_expression(context, scope_path, expr_reference, expected_type)
         }
         Expr::Repeat(expr_repeat) => Err(unsupported(expr_repeat, "repeat expression").into()),
         Expr::Return(expr_return) => Err(unsupported(expr_return, "return expression").into()),
@@ -267,7 +271,8 @@ fn execute_expression(
         Expr::While(expr_while) => Err(unsupported(expr_while, "while loop").into()),
         Expr::Yield(expr_yield) => Err(unsupported(expr_yield, "yield expression").into()),
         other => Err(unsupported(other, "unknown expression kind").into()),
-    }
+    };
+    check_type(result?, expected_type, expr)
 }
 
 pub fn syn_type_to_type(
@@ -624,6 +629,7 @@ mod tests {
     use {
         crate::{
             Interpreter, executor::block::execute_block, source::SourceKind, span::parse_tokens,
+            type_::Type,
         },
         anyhow::Context,
     };
@@ -658,7 +664,12 @@ fn main() {
             .context("no `main` function found")?;
 
         let path = interpreter.context.default_scope_path.clone();
-        execute_block(&mut interpreter.context, &path, &main_fn.block)?;
+        execute_block(
+            &mut interpreter.context,
+            &path,
+            &main_fn.block,
+            Some(&Type::Unit),
+        )?;
         Ok(())
     }
 }
