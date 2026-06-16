@@ -3,11 +3,12 @@ use {
         Error, ErrorId,
         context::InterpreterContext,
         error::unsupported,
-        executor::execute_expression,
+        executor::{ExpressionOutput, execute_expression},
         name_resolver::resolve_path_as_enum_variant,
+        pass_control_flow,
         scope::ScopePath,
         type_::Type,
-        value::{EnumValue, ValueBox},
+        value::EnumValue,
     },
     syn::ExprMatch,
 };
@@ -17,8 +18,13 @@ pub fn execute_match_expression(
     scope_path: &ScopePath,
     expr_match: &ExprMatch,
     expected_type: Option<&Type>,
-) -> anyhow::Result<ValueBox> {
-    let value = execute_expression(context, scope_path, &expr_match.expr, None)?;
+) -> anyhow::Result<ExpressionOutput> {
+    let value = pass_control_flow!(execute_expression(
+        context,
+        scope_path,
+        &expr_match.expr,
+        None
+    )?);
     let value_type = value.type_();
     for arm in &expr_match.arms {
         let matched = match &arm.pat {
@@ -60,5 +66,11 @@ pub fn execute_match_expression(
             return execute_expression(context, scope_path, &arm.body, expected_type);
         }
     }
-    Ok(ValueBox::new(()))
+    Err(Error::single(
+        ErrorId::NonExhaustivePatterns,
+        expr_match,
+        "non-exhaustive patterns".into(),
+        "value did not match any match arm".into(),
+    )
+    .into())
 }

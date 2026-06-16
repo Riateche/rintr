@@ -62,6 +62,11 @@ pub enum ErrorId {
     UnresolvedImport,
     InvalidMain,
     InvalidLiteralSuffix,
+    BreakOutsideLoop,
+    ContinueOutsideLoop,
+    NonExhaustivePatterns,
+    BreakWithoutLabelInCondition,
+    ContinueWithoutLabelInCondition,
 }
 
 #[derive(Debug)]

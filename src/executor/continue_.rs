@@ -1,0 +1,13 @@
+use {
+    crate::executor::{ContinueRequest, ExpressionOutput},
+    syn::spanned::Spanned,
+};
+
+pub fn execute_continue_expression(
+    expr_continue: &syn::ExprContinue,
+) -> anyhow::Result<ExpressionOutput> {
+    Ok(ExpressionOutput::Continue(ContinueRequest {
+        span: expr_continue.span(),
+        label: expr_continue.label.clone().map(Into::into),
+    }))
+}

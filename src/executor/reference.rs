@@ -1,7 +1,8 @@
 use {
     crate::{
         context::InterpreterContext,
-        executor::execute_expression,
+        executor::{ExpressionOutput, execute_expression},
+        pass_control_flow,
         scope::ScopePath,
         type_::Type,
         value::{RefMutValue, RefValue, ValueBox},
@@ -14,15 +15,24 @@ pub fn execute_reference_expression(
     scope_path: &ScopePath,
     expr: &ExprReference,
     expected_type: Option<&Type>,
-) -> anyhow::Result<ValueBox> {
+) -> anyhow::Result<ExpressionOutput> {
     let expected_target_type = expected_type.and_then(|expected_type| match expected_type {
         Type::Ref { target } | Type::RefMut { target } => Some(&**target),
         _ => None,
     });
-    let target = execute_expression(context, scope_path, &expr.expr, expected_target_type)?;
+    let target = pass_control_flow!(execute_expression(
+        context,
+        scope_path,
+        &expr.expr,
+        expected_target_type
+    )?);
     if expr.mutability.is_some() {
-        Ok(ValueBox::new(RefMutValue::new(&expr.expr, &target)?))
+        Ok(ExpressionOutput::Value(ValueBox::new(RefMutValue::new(
+            &expr.expr, &target,
+        )?)))
     } else {
-        Ok(ValueBox::new(RefValue::new(&expr.expr, &target)?))
+        Ok(ExpressionOutput::Value(ValueBox::new(RefValue::new(
+            &expr.expr, &target,
+        )?)))
     }
 }

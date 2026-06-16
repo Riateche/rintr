@@ -1,0 +1,30 @@
+use {
+    super::BreakRequest,
+    crate::{
+        ScopePath,
+        context::InterpreterContext,
+        executor::{ExpressionOutput, execute_expression},
+        pass_control_flow,
+    },
+    syn::spanned::Spanned,
+};
+
+pub fn execute_break_expression(
+    context: &mut InterpreterContext,
+    scope_path: &ScopePath,
+    expr_break: &syn::ExprBreak,
+) -> anyhow::Result<ExpressionOutput> {
+    let value = if let Some(value_expr) = &expr_break.expr {
+        // TODO: pass expected return types of loops
+        Some(pass_control_flow!(execute_expression(
+            context, scope_path, value_expr, None
+        )?))
+    } else {
+        None
+    };
+    Ok(ExpressionOutput::Break(BreakRequest {
+        span: expr_break.span(),
+        label: expr_break.label.clone().map(Into::into),
+        value,
+    }))
+}

@@ -1,6 +1,8 @@
 mod assign;
 mod binary;
 mod block;
+mod break_;
+mod continue_;
 mod function_call;
 mod if_;
 mod literal;
@@ -9,8 +11,10 @@ mod match_;
 mod method_call;
 mod path;
 mod reference;
+mod return_;
 mod struct_;
 mod unary;
+mod while_;
 
 pub use function_call::call_function;
 
@@ -27,6 +31,8 @@ use {
             assign::execute_assign_expression,
             binary::execute_binary_expression,
             block::{execute_block_expression, execute_block_inner},
+            break_::execute_break_expression,
+            continue_::execute_continue_expression,
             function_call::execute_function_call,
             if_::execute_if_expression,
             macro_::execute_macro,
@@ -34,8 +40,10 @@ use {
             method_call::execute_method_call,
             path::execute_path_expression,
             reference::execute_reference_expression,
+            return_::execute_return_expression,
             struct_::execute_struct_expression,
             unary::execute_unary_expression,
+            while_::execute_while_expression,
         },
         method::{Method, MethodKind},
         name_resolver::{resolve_path_as_trait, resolve_path_as_type},
@@ -53,6 +61,67 @@ use {
     syn::{Expr, Ident, UseTree, spanned::Spanned},
     tracing::debug,
 };
+
+#[derive(Debug, Clone, PartialEq)]
+struct Label(Ident);
+
+impl From<syn::Label> for Label {
+    fn from(value: syn::Label) -> Self {
+        Self(value.name.ident.clone())
+    }
+}
+
+impl From<syn::Lifetime> for Label {
+    fn from(value: syn::Lifetime) -> Self {
+        Self(value.ident.clone())
+    }
+}
+
+struct BreakRequest {
+    span: Span,
+    label: Option<crate::executor::Label>,
+    value: Option<ValueBox>,
+}
+
+struct ContinueRequest {
+    span: Span,
+    label: Option<Label>,
+}
+
+struct ReturnRequest {
+    span: Span,
+    value: Option<ValueBox>,
+}
+
+enum ExpressionOutput {
+    Value(ValueBox),
+    Break(BreakRequest),
+    Continue(ContinueRequest),
+    Return(ReturnRequest),
+}
+
+#[macro_export]
+macro_rules! pass_control_flow {
+    ($value:expr) => {
+        match $value {
+            $crate::executor::ExpressionOutput::Value(value) => value,
+            other => return Ok(other),
+        }
+    };
+}
+
+impl ExpressionOutput {
+    fn check_type(self, expected_type: Option<&Type>, expr: &impl Spanned) -> anyhow::Result<Self> {
+        match self {
+            ExpressionOutput::Value(value) => Ok(ExpressionOutput::Value(check_type(
+                value,
+                expected_type,
+                expr,
+            )?)),
+            _ => Ok(self),
+        }
+    }
+}
 
 fn check_type(
     value: ValueBox,
@@ -201,7 +270,28 @@ fn call_method(
                 Some(&method.return_type),
             );
             context.binding_frames.pop_frame()?;
-            result
+            match result? {
+                ExpressionOutput::Value(value) => Ok(value),
+                ExpressionOutput::Break(request) => Err(Error::single(
+                    ErrorId::BreakOutsideLoop,
+                    &request.span,
+                    "`break` outside of a loop or labeled block".into(),
+                    "cannot `break` outside of a loop or labeled block".into(),
+                )
+                .into()),
+                ExpressionOutput::Continue(request) => Err(Error::single(
+                    ErrorId::ContinueOutsideLoop,
+                    &request.span,
+                    "`continue` outside of a loop or labeled block".into(),
+                    "cannot `continue` outside of a loop or labeled block".into(),
+                )
+                .into()),
+                ExpressionOutput::Return(request) => check_type(
+                    request.value.unwrap_or_else(|| ValueBox::new(())),
+                    Some(&method.return_type),
+                    &request.span,
+                ),
+            }
         }
         MethodKind::Builtin(f) => f(&args),
     }
@@ -212,12 +302,10 @@ fn execute_expression(
     scope_path: &ScopePath,
     expr: &Expr,
     expected_type: Option<&Type>,
-) -> anyhow::Result<ValueBox> {
+) -> anyhow::Result<ExpressionOutput> {
     let result = match expr {
         Expr::Array(expr_array) => Err(unsupported(expr_array, "array expression").into()),
-        Expr::Assign(expr_assign) => {
-            execute_assign_expression(context, scope_path, expr_assign).map(|()| ValueBox::new(()))
-        }
+        Expr::Assign(expr_assign) => execute_assign_expression(context, scope_path, expr_assign),
         Expr::Async(expr_async) => Err(unsupported(expr_async, "async block").into()),
         Expr::Await(expr_await) => Err(unsupported(expr_await, "await expression").into()),
         Expr::Binary(expr_binary) => execute_binary_expression(context, scope_path, expr_binary),
@@ -225,15 +313,13 @@ fn execute_expression(
         Expr::Block(expr_block) => {
             execute_block_expression(context, scope_path, expr_block, expected_type)
         }
-        Expr::Break(expr_break) => Err(unsupported(expr_break, "break expression").into()),
+        Expr::Break(expr_break) => execute_break_expression(context, scope_path, expr_break),
         Expr::MethodCall(expr_call) => execute_method_call(context, scope_path, expr_call),
         Expr::Call(expr_call) => execute_function_call(context, scope_path, expr_call),
         Expr::Cast(expr_cast) => Err(unsupported(expr_cast, "cast expression").into()),
         Expr::Closure(expr_closure) => Err(unsupported(expr_closure, "closure expression").into()),
         Expr::Const(expr_const) => Err(unsupported(expr_const, "const block").into()),
-        Expr::Continue(expr_continue) => {
-            Err(unsupported(expr_continue, "continue expression").into())
-        }
+        Expr::Continue(expr_continue) => execute_continue_expression(expr_continue),
         Expr::Field(expr_field) => Err(unsupported(expr_field, "field access").into()),
         Expr::ForLoop(expr_for_loop) => Err(unsupported(expr_for_loop, "for loop").into()),
         Expr::Group(expr_group) => Err(unsupported(expr_group, "group expression").into()),
@@ -241,7 +327,9 @@ fn execute_expression(
         Expr::Index(expr_index) => Err(unsupported(expr_index, "index expression").into()),
         Expr::Infer(expr_infer) => Err(unsupported(expr_infer, "`_` placeholder").into()),
         Expr::Let(expr_let) => Err(unsupported(expr_let, "`let` expression").into()),
-        Expr::Lit(expr_lit) => literal::handle_literal_expression(expr_lit, expected_type),
+        Expr::Lit(expr_lit) => {
+            literal::handle_literal_expression(expr_lit, expected_type).map(ExpressionOutput::Value)
+        }
         Expr::Loop(expr_loop) => Err(unsupported(expr_loop, "loop expression").into()),
         Expr::Macro(expr_macro) => {
             execute_macro(context, scope_path, &expr_macro.mac, expected_type)
@@ -252,14 +340,16 @@ fn execute_expression(
         Expr::Paren(expr_paren) => {
             execute_expression(context, scope_path, &expr_paren.expr, expected_type)
         }
-        Expr::Path(expr_path) => execute_path_expression(context, scope_path, expr_path),
+        Expr::Path(expr_path) => {
+            execute_path_expression(context, scope_path, expr_path).map(ExpressionOutput::Value)
+        }
         Expr::Range(expr_range) => Err(unsupported(expr_range, "range expression").into()),
         Expr::RawAddr(expr_raw_addr) => Err(unsupported(expr_raw_addr, "raw address-of").into()),
         Expr::Reference(expr_reference) => {
             execute_reference_expression(context, scope_path, expr_reference, expected_type)
         }
         Expr::Repeat(expr_repeat) => Err(unsupported(expr_repeat, "repeat expression").into()),
-        Expr::Return(expr_return) => Err(unsupported(expr_return, "return expression").into()),
+        Expr::Return(expr_return) => execute_return_expression(context, scope_path, expr_return),
         Expr::Struct(expr_struct) => execute_struct_expression(context, scope_path, expr_struct),
         Expr::Try(expr_try) => Err(unsupported(expr_try, "try `?` expression").into()),
         Expr::TryBlock(expr_try_block) => Err(unsupported(expr_try_block, "try block").into()),
@@ -268,11 +358,13 @@ fn execute_expression(
         Expr::Verbatim(token_stream) => {
             Err(unsupported(token_stream, "verbatim expression").into())
         }
-        Expr::While(expr_while) => Err(unsupported(expr_while, "while loop").into()),
+        Expr::While(expr_while) => {
+            execute_while_expression(context, scope_path, expr_while, expected_type)
+        }
         Expr::Yield(expr_yield) => Err(unsupported(expr_yield, "yield expression").into()),
         other => Err(unsupported(other, "unknown expression kind").into()),
     };
-    check_type(result?, expected_type, expr)
+    result?.check_type(expected_type, expr)
 }
 
 pub fn syn_type_to_type(

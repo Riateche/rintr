@@ -2,7 +2,8 @@ use {
     crate::{
         context::InterpreterContext,
         error::{Error, ErrorId, unsupported},
-        executor::{call_method, execute_expression},
+        executor::{ExpressionOutput, call_method, execute_expression},
+        pass_control_flow,
         scope::ScopePath,
         value::{RefValue, ValueBox},
     },
@@ -14,9 +15,9 @@ pub fn execute_binary_expression(
     context: &mut InterpreterContext,
     scope_path: &ScopePath,
     expr: &ExprBinary,
-) -> anyhow::Result<ValueBox> {
-    let left = execute_expression(context, scope_path, &expr.left, None)?;
-    let right = execute_expression(context, scope_path, &expr.right, None)?;
+) -> anyhow::Result<ExpressionOutput> {
+    let left = pass_control_flow!(execute_expression(context, scope_path, &expr.left, None)?);
+    let right = pass_control_flow!(execute_expression(context, scope_path, &expr.right, None)?);
     let (trait_path, method_name, take_ref) = match expr.op {
         BinOp::Add(_) => (&context.well_known_traits.add, "add", false),
         BinOp::Sub(_) => (&context.well_known_traits.sub, "sub", false),
@@ -130,5 +131,5 @@ pub fn execute_binary_expression(
         (expr.left.span(), left_arg_value),
         (expr.right.span(), right_arg_value),
     ];
-    call_method(context, expr, &method, args)
+    call_method(context, expr, &method, args).map(ExpressionOutput::Value)
 }

@@ -2,7 +2,8 @@ use {
     crate::{
         context::InterpreterContext,
         error::{Error, ErrorId, unsupported},
-        executor::{call_method, execute_expression, find_matching_method},
+        executor::{ExpressionOutput, call_method, execute_expression, find_matching_method},
+        pass_control_flow,
         scope::ScopePath,
         type_::Type,
         value::{RefMutValue, RefValue, ValueBox},
@@ -15,8 +16,13 @@ pub fn execute_method_call(
     context: &mut InterpreterContext,
     scope_path: &ScopePath,
     expr_call: &ExprMethodCall,
-) -> anyhow::Result<ValueBox> {
-    let receiver = execute_expression(context, scope_path, &expr_call.receiver, None)?;
+) -> anyhow::Result<ExpressionOutput> {
+    let receiver = pass_control_flow!(execute_expression(
+        context,
+        scope_path,
+        &expr_call.receiver,
+        None
+    )?);
 
     let Some(method) = find_matching_method(
         context,
@@ -87,7 +93,12 @@ pub fn execute_method_call(
         .iter()
         .zip(method.arguments_excluding_receiver())
     {
-        let value = execute_expression(context, scope_path, provided_arg, Some(expected_arg_type))?;
+        let value = pass_control_flow!(execute_expression(
+            context,
+            scope_path,
+            provided_arg,
+            Some(expected_arg_type)
+        )?);
         if value.type_() != expected_arg_type {
             return Err(Error::single(
                 ErrorId::TypeMismatch,
@@ -104,5 +115,5 @@ pub fn execute_method_call(
         args.push((provided_arg.span(), value));
     }
 
-    call_method(context, expr_call, &method, args)
+    call_method(context, expr_call, &method, args).map(ExpressionOutput::Value)
 }

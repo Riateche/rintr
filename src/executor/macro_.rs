@@ -2,7 +2,8 @@ use {
     crate::{
         context::InterpreterContext,
         error::unsupported,
-        executor::{check_type, execute_expression},
+        executor::{ExpressionOutput, check_type, execute_expression},
+        pass_control_flow,
         scope::ScopePath,
         type_::Type,
         value::ValueBox,
@@ -16,7 +17,7 @@ pub fn execute_macro(
     scope_path: &ScopePath,
     mac: &Macro,
     expected_type: Option<&Type>,
-) -> anyhow::Result<ValueBox> {
+) -> anyhow::Result<ExpressionOutput> {
     if mac.path.is_ident("println") {
         let args = mac.parse_body_with(
             syn::punctuated::Punctuated::<Expr, syn::Token![,]>::parse_terminated,
@@ -44,7 +45,7 @@ pub fn execute_macro(
                 unsupported(&args[0], "only `\"{}\"` format string is supported for now").into(),
             );
         }
-        let value = execute_expression(context, scope_path, &args[1], None)?;
+        let value = pass_control_flow!(execute_expression(context, scope_path, &args[1], None)?);
         let mut output = value.display()?;
         output.push('\n');
         context.print_to_stdout(output)?;
@@ -53,8 +54,8 @@ pub fn execute_macro(
             syn::punctuated::Punctuated::<Expr, syn::Token![,]>::parse_terminated,
         )?;
         ensure!(args.len() == 2, "assert_eq! takes 2 arguments");
-        let left = execute_expression(context, scope_path, &args[0], None)?;
-        let right = execute_expression(context, scope_path, &args[1], None)?;
+        let left = pass_control_flow!(execute_expression(context, scope_path, &args[0], None)?);
+        let right = pass_control_flow!(execute_expression(context, scope_path, &args[1], None)?);
         ensure!(
             left.display()? == right.display()?,
             "assertion failed: `(left == right)`\n  left: `{}`\n right: `{}`",
@@ -66,7 +67,12 @@ pub fn execute_macro(
             syn::punctuated::Punctuated::<Expr, syn::Token![,]>::parse_terminated,
         )?;
         ensure!(args.len() == 1, "assert_eq! takes 1 argument");
-        let value = execute_expression(context, scope_path, &args[0], Some(&Type::Bool))?;
+        let value = pass_control_flow!(execute_expression(
+            context,
+            scope_path,
+            &args[0],
+            Some(&Type::Bool)
+        )?);
         let value = value
             .with(&args[0], |v| v.downcast_ref::<bool>().copied())?
             .context("assert expected bool")?;
@@ -78,5 +84,5 @@ pub fn execute_macro(
             .map_or_else(|| "?".to_string(), |i| i.to_string());
         return Err(unsupported(&mac.path, &format!("macro `{name}`")).into());
     }
-    check_type(ValueBox::new(()), expected_type, mac)
+    check_type(ValueBox::new(()), expected_type, mac).map(ExpressionOutput::Value)
 }
