@@ -2,7 +2,8 @@ use {
     crate::{
         context::InterpreterContext,
         error::{Error, ErrorId, unsupported},
-        executor::execute_expression,
+        executor::{ExpressionOutput, execute_expression},
+        pass_control_flow,
         scope::ScopePath,
         value::{DeferredDeref, ValueBox},
     },
@@ -14,10 +15,13 @@ pub fn execute_unary_expression(
     context: &mut InterpreterContext,
     scope_path: &ScopePath,
     expr: &ExprUnary,
-) -> anyhow::Result<ValueBox> {
-    let source_expr = execute_expression(context, scope_path, &expr.expr, None)?;
+) -> anyhow::Result<ExpressionOutput> {
+    let source_expr =
+        pass_control_flow!(execute_expression(context, scope_path, &expr.expr, None)?);
     if matches!(expr.op, syn::UnOp::Deref(_)) {
-        return Ok(ValueBox::new(DeferredDeref::new(source_expr)));
+        return Ok(ExpressionOutput::Value(ValueBox::new(DeferredDeref::new(
+            source_expr,
+        ))));
     }
 
     let (trait_path, method_name) = match expr.op {
@@ -74,6 +78,6 @@ pub fn execute_unary_expression(
         crate::method::MethodKind::Normal(_item_fn) => {
             Err(unsupported(expr, "non-builtin operator").into())
         }
-        crate::method::MethodKind::Builtin(f) => f(&args),
+        crate::method::MethodKind::Builtin(f) => f(&args).map(ExpressionOutput::Value),
     }
 }

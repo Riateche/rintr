@@ -1,10 +1,12 @@
 use {
+    super::ExpressionOutput,
     crate::{
         binding::{Binding, BindingFrameKind},
         context::InterpreterContext,
         definitions::{FunctionDefinition, FunctionImplementation},
         error::{Error, ErrorId, unsupported},
-        executor::{block::execute_block_inner, execute_expression},
+        executor::{block::execute_block_inner, check_type, execute_expression},
+        pass_control_flow,
         scope::{ScopePath, ScopePathComponent},
         value::{FnValue, ValueBox},
     },
@@ -81,7 +83,28 @@ pub fn call_function(
             );
 
             context.binding_frames.pop_frame()?;
-            result
+            match result? {
+                ExpressionOutput::Value(value) => Ok(value),
+                ExpressionOutput::Break(request) => Err(Error::single(
+                    ErrorId::BreakOutsideLoop,
+                    &request.span,
+                    "`break` outside of a loop or labeled block".into(),
+                    "cannot `break` outside of a loop or labeled block".into(),
+                )
+                .into()),
+                ExpressionOutput::Continue(request) => Err(Error::single(
+                    ErrorId::ContinueOutsideLoop,
+                    &request.span,
+                    "`continue` outside of a loop or labeled block".into(),
+                    "cannot `continue` outside of a loop or labeled block".into(),
+                )
+                .into()),
+                ExpressionOutput::Return(request) => check_type(
+                    request.value.unwrap_or_else(|| ValueBox::new(())),
+                    Some(function.fn_type.return_type()),
+                    &request.span,
+                ),
+            }
         }
         FunctionImplementation::Constructor(constructor) => Ok((constructor.function)(arguments)),
     }
@@ -91,9 +114,14 @@ pub fn execute_function_call(
     context: &mut InterpreterContext,
     scope_path: &ScopePath,
     expr_call: &ExprCall,
-) -> anyhow::Result<ValueBox> {
-    let value = execute_expression(context, scope_path, &expr_call.func, None)?;
-    let definition = value.with(&expr_call.func, |value| {
+) -> anyhow::Result<ExpressionOutput> {
+    let callable = pass_control_flow!(execute_expression(
+        context,
+        scope_path,
+        &expr_call.func,
+        None
+    )?);
+    let definition = callable.with(&expr_call.func, |value| {
         let function = value.downcast_ref::<FnValue>().ok_or_else(|| {
             Error::single(
                 ErrorId::ExpectedFunction,
@@ -125,7 +153,12 @@ pub fn execute_function_call(
     for (provided_arg, expected_arg_type) in
         expr_call.args.iter().zip(definition.fn_type.arguments())
     {
-        let value = execute_expression(context, scope_path, provided_arg, Some(expected_arg_type))?;
+        let value = pass_control_flow!(execute_expression(
+            context,
+            scope_path,
+            provided_arg,
+            Some(expected_arg_type)
+        )?);
         if value.type_() != expected_arg_type {
             return Err(Error::single(
                 ErrorId::TypeMismatch,
@@ -141,5 +174,5 @@ pub fn execute_function_call(
         }
         arguments.push((provided_arg.span(), value));
     }
-    call_function(context, &definition, arguments)
+    call_function(context, &definition, arguments).map(ExpressionOutput::Value)
 }

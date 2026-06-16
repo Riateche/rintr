@@ -2,7 +2,8 @@ use {
     crate::{
         context::InterpreterContext,
         error::{Error, ErrorId},
-        executor::{block::execute_block, check_type, execute_expression},
+        executor::{ExpressionOutput, block::execute_block, check_type, execute_expression},
+        pass_control_flow,
         scope::ScopePath,
         type_::Type,
         value::ValueBox,
@@ -15,8 +16,13 @@ pub fn execute_if_expression(
     scope_path: &ScopePath,
     expr_if: &ExprIf,
     expected_type: Option<&Type>,
-) -> anyhow::Result<ValueBox> {
-    let condition = execute_expression(context, scope_path, &expr_if.cond, Some(&Type::Bool))?;
+) -> anyhow::Result<ExpressionOutput> {
+    let condition = pass_control_flow!(execute_expression(
+        context,
+        scope_path,
+        &expr_if.cond,
+        Some(&Type::Bool)
+    )?);
     let Some(condition_value) =
         condition.with(&expr_if.cond, |value| value.downcast_ref::<bool>().copied())?
     else {
@@ -33,7 +39,12 @@ pub fn execute_if_expression(
         .into());
     };
     let value = if condition_value {
-        let then_value = execute_block(context, scope_path, &expr_if.then_branch, expected_type)?;
+        let then_value = pass_control_flow!(execute_block(
+            context,
+            scope_path,
+            &expr_if.then_branch,
+            expected_type
+        )?);
         if expr_if.else_branch.is_none() && then_value.type_() != &Type::Unit {
             return Err(Error::single(
                 ErrorId::TypeMismatch,
@@ -51,10 +62,20 @@ pub fn execute_if_expression(
     } else if let Some((_, else_branch)) = &expr_if.else_branch {
         match else_branch.as_ref() {
             Expr::Block(expr_block) => {
-                execute_block(context, scope_path, &expr_block.block, expected_type)?
+                pass_control_flow!(execute_block(
+                    context,
+                    scope_path,
+                    &expr_block.block,
+                    expected_type
+                )?)
             }
             Expr::If(expr_if) => {
-                execute_if_expression(context, scope_path, expr_if, expected_type)?
+                pass_control_flow!(execute_if_expression(
+                    context,
+                    scope_path,
+                    expr_if,
+                    expected_type
+                )?)
             }
             _ => {
                 return Err(Error::single(
@@ -69,5 +90,5 @@ pub fn execute_if_expression(
     } else {
         ValueBox::new(())
     };
-    check_type(value, expected_type, expr_if)
+    check_type(value, expected_type, expr_if).map(ExpressionOutput::Value)
 }

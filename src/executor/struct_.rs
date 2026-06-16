@@ -3,8 +3,9 @@ use {
         context::InterpreterContext,
         definitions::FieldsDefinitionKind,
         error::{Error, ErrorId, unsupported},
-        executor::execute_expression,
+        executor::{ExpressionOutput, execute_expression},
         name_resolver::{StructVariantOrUnion, resolve_path_as_struct_variant_or_union},
+        pass_control_flow,
         scope::ScopePath,
         value::{EnumValue, FieldsValueKind, StructValue, ValueBox},
     },
@@ -38,7 +39,7 @@ pub fn execute_struct_expression(
     context: &mut InterpreterContext,
     scope_path: &ScopePath,
     expr: &ExprStruct,
-) -> anyhow::Result<ValueBox> {
+) -> anyhow::Result<ExpressionOutput> {
     if let Some(qself) = &expr.qself {
         return Err(unsupported(qself, "qualified type path").into());
     }
@@ -76,12 +77,12 @@ pub fn execute_struct_expression(
                             .into());
                         };
 
-                        let value = execute_expression(
+                        let value = pass_control_flow!(execute_expression(
                             context,
                             scope_path,
                             &field.expr,
                             Some(field_definition.type_()),
-                        )?;
+                        )?);
                         if value.type_() != field_definition.type_() {
                             return Err(Error::single(
                                 ErrorId::TypeMismatch,
@@ -170,12 +171,12 @@ pub fn execute_struct_expression(
                             .into());
                         };
 
-                        let value = execute_expression(
+                        let value = pass_control_flow!(execute_expression(
                             context,
                             scope_path,
                             &field.expr,
                             Some(field_definition.type_()),
-                        )?;
+                        )?);
                         if value.type_() != field_definition.type_() {
                             return Err(Error::single(
                                 ErrorId::TypeMismatch,
@@ -246,11 +247,11 @@ pub fn execute_struct_expression(
     match resolved {
         StructVariantOrUnion::Struct(definition) => {
             let value = StructValue::new_validated(definition, fields);
-            Ok(ValueBox::new(value))
+            Ok(ExpressionOutput::Value(ValueBox::new(value)))
         }
         StructVariantOrUnion::EnumVariant(definition) => {
             let value = EnumValue::new_validated(definition, fields);
-            Ok(ValueBox::new(value))
+            Ok(ExpressionOutput::Value(ValueBox::new(value)))
         }
     }
 }

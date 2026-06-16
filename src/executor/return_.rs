@@ -1,0 +1,29 @@
+use {
+    super::ReturnRequest,
+    crate::{
+        ScopePath,
+        context::InterpreterContext,
+        executor::{ExpressionOutput, execute_expression},
+        pass_control_flow,
+    },
+    syn::spanned::Spanned,
+};
+
+pub fn execute_return_expression(
+    context: &mut InterpreterContext,
+    scope_path: &ScopePath,
+    expr_return: &syn::ExprReturn,
+) -> anyhow::Result<ExpressionOutput> {
+    let value = if let Some(value_expr) = &expr_return.expr {
+        // TODO: pass expected return types of loops
+        Some(pass_control_flow!(execute_expression(
+            context, scope_path, value_expr, None
+        )?))
+    } else {
+        None
+    };
+    Ok(ExpressionOutput::Return(ReturnRequest {
+        span: expr_return.span(),
+        value,
+    }))
+}
