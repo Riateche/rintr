@@ -1,6 +1,12 @@
 use {
-    crate::definitions::{EnumDefinition, StructDefinition},
+    crate::{
+        ScopePath,
+        definitions::{EnumDefinition, StructDefinition},
+        scope::{LANGUAGE_PRELUDE_PACKAGE_ID, ScopePathComponent},
+    },
+    proc_macro2::Span,
     std::fmt,
+    syn::Ident,
 };
 
 use itertools::Itertools;
@@ -39,6 +45,42 @@ impl Type {
             target: Box::new(target),
         }
     }
+
+    pub fn type_scope(&self) -> Option<ScopePath> {
+        let scope = match self {
+            Type::Enum(definition) => definition.type_scope(),
+            Type::Struct(definition) => definition.type_scope(),
+            Type::Bool => lang_type_scope("bool"),
+            Type::Char => lang_type_scope("char"),
+            Type::I8 => lang_type_scope("i8"),
+            Type::I16 => lang_type_scope("i16"),
+            Type::I32 => lang_type_scope("i32"),
+            Type::I64 => lang_type_scope("i64"),
+            Type::I128 => lang_type_scope("i128"),
+            Type::U8 => lang_type_scope("u8"),
+            Type::U16 => lang_type_scope("u16"),
+            Type::U32 => lang_type_scope("u32"),
+            Type::U64 => lang_type_scope("u64"),
+            Type::U128 => lang_type_scope("u128"),
+            Type::ISize => lang_type_scope("isize"),
+            Type::USize => lang_type_scope("usize"),
+            Type::F32 => lang_type_scope("f32"),
+            Type::F64 => lang_type_scope("f64"),
+            Type::UnstableF128 => lang_type_scope("f128"),
+            Type::Unit
+            | Type::Fn(_)
+            | Type::Ref { .. }
+            | Type::RefMut { .. }
+            | Type::DeferredDeref { .. } => return None,
+        };
+        Some(scope)
+    }
+}
+
+fn lang_type_scope(name: &str) -> ScopePath {
+    ScopePath::new_package_root(LANGUAGE_PRELUDE_PACKAGE_ID.clone()).join(ScopePathComponent::Type(
+        Ident::new(name, Span::call_site()),
+    ))
 }
 
 impl fmt::Display for Type {
