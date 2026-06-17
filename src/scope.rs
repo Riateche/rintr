@@ -2,8 +2,8 @@ use {
     crate::{
         context::InterpreterContext,
         definitions::{
-            EnumDefinition, EnumVariantDefinition, FunctionDefinition, ModuleDefinition,
-            StructDefinition,
+            ConstDefinition, EnumDefinition, EnumVariantDefinition, FunctionDefinition,
+            ModuleDefinition, StructDefinition,
         },
         error::{Error, ErrorId},
         name_resolver::{LookupQuery, ResolvedPath, resolve_path},
@@ -193,6 +193,38 @@ impl TypeNamespaceItem {
             None
         }
     }
+
+    pub fn description_for_error(&self) -> String {
+        match self {
+            TypeNamespaceItem::Module(definition) => {
+                let scope_path = &definition.scope_path;
+                if scope_path.is_package_root() {
+                    if scope_path.package_id().display() == "crate" {
+                        "crate root module".to_owned()
+                    } else {
+                        format!("crate `{}`", scope_path.package_id().display())
+                    }
+                } else {
+                    format!("module `{scope_path}`")
+                }
+            }
+            TypeNamespaceItem::Struct(type_) => format!("{type_}"),
+            TypeNamespaceItem::Enum(type_) => format!("{type_}"),
+            TypeNamespaceItem::PrimitiveType(type_) => {
+                format!("primitive type {type_}")
+            }
+            TypeNamespaceItem::Trait(trait_) => {
+                format!("trait `{}`", trait_.syn_item.ident)
+            }
+            TypeNamespaceItem::EnumVariant(variant) => {
+                format!(
+                    "enum variant `{}::{}`",
+                    variant.enum_().ident(),
+                    variant.ident()
+                )
+            }
+        }
+    }
 }
 
 #[derive(Debug, Clone, From)]
@@ -202,6 +234,8 @@ pub enum ValueNamespaceItem {
     UnitStruct(StructDefinition),
     /// Unit variant (`enum X { A, B }`).
     UnitVariant(EnumVariantDefinition),
+    /// `const` binding
+    Const(ConstDefinition),
 }
 
 impl ValueNamespaceItem {
@@ -210,6 +244,36 @@ impl ValueNamespaceItem {
             Some(v)
         } else {
             None
+        }
+    }
+
+    pub fn description_for_error(&self) -> String {
+        match self {
+            ValueNamespaceItem::Function(definition) => {
+                format!("function `{}`", definition.ident)
+            }
+            ValueNamespaceItem::UnitStruct(definition) => {
+                format!("struct `{}`", definition.ident())
+            }
+            ValueNamespaceItem::Const(definition) => {
+                format!("const `{}`", definition.ident())
+            }
+            ValueNamespaceItem::UnitVariant(variant) => {
+                format!(
+                    "enum variant `{}::{}`",
+                    variant.enum_().ident(),
+                    variant.ident()
+                )
+            }
+        }
+    }
+
+    pub fn ident(&self) -> &Ident {
+        match self {
+            ValueNamespaceItem::Function(v) => &v.ident,
+            ValueNamespaceItem::UnitStruct(v) => v.ident(),
+            ValueNamespaceItem::UnitVariant(v) => v.ident(),
+            ValueNamespaceItem::Const(v) => v.ident(),
         }
     }
 }

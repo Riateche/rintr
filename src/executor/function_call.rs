@@ -85,20 +85,10 @@ pub fn call_function(
             context.binding_frames.pop_frame()?;
             match result? {
                 ExpressionOutput::Value(value) => Ok(value),
-                ExpressionOutput::Break(request) => Err(Error::single(
-                    ErrorId::BreakOutsideLoop,
-                    &request.span,
-                    "`break` outside of a loop or labeled block".into(),
-                    "cannot `break` outside of a loop or labeled block".into(),
-                )
-                .into()),
-                ExpressionOutput::Continue(request) => Err(Error::single(
-                    ErrorId::ContinueOutsideLoop,
-                    &request.span,
-                    "`continue` outside of a loop or labeled block".into(),
-                    "cannot `continue` outside of a loop or labeled block".into(),
-                )
-                .into()),
+                ExpressionOutput::Break(request) => Err(request.break_outside_loop_error().into()),
+                ExpressionOutput::Continue(request) => {
+                    Err(request.continue_outside_loop_error().into())
+                }
                 ExpressionOutput::Return(request) => check_type(
                     request.value.unwrap_or_else(|| ValueBox::new(())),
                     Some(function.fn_type.return_type()),

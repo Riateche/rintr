@@ -307,3 +307,80 @@ fn integer_clone() {
         "1\n"
     );
 }
+
+#[test]
+fn integer_const() {
+    assert_eq!(
+        execute(
+            r#"
+            const VALUE: u32 = 1;
+            fn main() {
+                println!("{}", VALUE);
+                let a = VALUE;
+                println!("{}", a);
+            }
+            "#,
+        ),
+        "1\n1\n"
+    );
+}
+
+#[test]
+fn integer_const_shadow() {
+    assert_eq!(
+        execute(
+            r#"
+            const VALUE: u32 = 1;
+            fn main() {
+                const VALUE: u32 = 2;
+                println!("{}", VALUE);
+                let a = VALUE;
+                println!("{}", a);
+            }
+            "#,
+        ),
+        "2\n2\n"
+    );
+}
+
+#[test]
+fn const_wrong_type() {
+    assert_snapshot!(execute_expecting_error(
+    r#"
+    const VALUE: u32 = true;
+    fn main() {
+        println!("{}", VALUE);
+    }
+    "#),
+
+    @"
+    Error: type mismatch: expected u32, provided bool
+       ╭─[ main.rs:1:20 ]
+       │
+     1 │ const VALUE: u32 = true;
+       │                    ──┬─
+       │                      ╰─── type mismatch
+    ───╯
+    ");
+}
+
+#[test]
+fn const_return() {
+    assert_snapshot!(execute_expecting_error(
+    r#"
+    const VALUE: u32 = { return 1_u32; };
+    fn main() {
+        println!("{}", VALUE);
+    }
+    "#),
+
+    @"
+    Error: `return` statement outside of function body
+       ╭─[ main.rs:1:29 ]
+       │
+     1 │ const VALUE: u32 = { return 1_u32; };
+       │                             ──┬──
+       │                               ╰──── cannot `return` outside of a function
+    ───╯
+    ");
+}

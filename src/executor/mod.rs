@@ -23,8 +23,8 @@ use {
         binding::{Binding, BindingFrameKind},
         context::InterpreterContext,
         definitions::{
-            EnumDefinition, EnumVariantDefinition, FunctionDefinition, FunctionImplementation,
-            ModuleDefinition, StructDefinition,
+            ConstDefinition, EnumDefinition, EnumVariantDefinition, FunctionDefinition,
+            FunctionImplementation, ModuleDefinition, StructDefinition,
         },
         error::{Error, ErrorId, unsupported},
         executor::{
@@ -81,7 +81,7 @@ fn bool_value(value: &ValueBox, span: &impl Spanned) -> anyhow::Result<bool> {
 }
 
 #[derive(Debug, Clone, PartialEq)]
-struct Label(Ident);
+pub struct Label(Ident);
 
 impl From<syn::Label> for Label {
     fn from(value: syn::Label) -> Self {
@@ -95,23 +95,56 @@ impl From<syn::Lifetime> for Label {
     }
 }
 
-struct BreakRequest {
-    span: Span,
-    label: Option<crate::executor::Label>,
-    value: Option<ValueBox>,
+pub struct BreakRequest {
+    pub span: Span,
+    pub label: Option<Label>,
+    pub value: Option<ValueBox>,
 }
 
-struct ContinueRequest {
-    span: Span,
-    label: Option<Label>,
+impl BreakRequest {
+    pub fn break_outside_loop_error(&self) -> Error {
+        Error::single(
+            ErrorId::BreakOutsideLoop,
+            &self.span,
+            "`break` outside of a loop or labeled block".into(),
+            "cannot `break` outside of a loop or labeled block".into(),
+        )
+    }
 }
 
-struct ReturnRequest {
-    span: Span,
-    value: Option<ValueBox>,
+pub struct ContinueRequest {
+    pub span: Span,
+    pub label: Option<Label>,
 }
 
-enum ExpressionOutput {
+impl ContinueRequest {
+    pub fn continue_outside_loop_error(&self) -> Error {
+        Error::single(
+            ErrorId::ContinueOutsideLoop,
+            &self.span,
+            "`continue` outside of a loop or labeled block".into(),
+            "cannot `continue` outside of a loop or labeled block".into(),
+        )
+    }
+}
+
+pub struct ReturnRequest {
+    pub span: Span,
+    pub value: Option<ValueBox>,
+}
+
+impl ReturnRequest {
+    pub fn return_outside_fn_error(&self) -> Error {
+        Error::single(
+            ErrorId::ReturnOutsideFn,
+            &self.span,
+            "`return` statement outside of function body".into(),
+            "cannot `return` outside of a function".into(),
+        )
+    }
+}
+
+pub enum ExpressionOutput {
     Value(ValueBox),
     Break(BreakRequest),
     Continue(ContinueRequest),
@@ -290,20 +323,10 @@ fn call_method(
             context.binding_frames.pop_frame()?;
             match result? {
                 ExpressionOutput::Value(value) => Ok(value),
-                ExpressionOutput::Break(request) => Err(Error::single(
-                    ErrorId::BreakOutsideLoop,
-                    &request.span,
-                    "`break` outside of a loop or labeled block".into(),
-                    "cannot `break` outside of a loop or labeled block".into(),
-                )
-                .into()),
-                ExpressionOutput::Continue(request) => Err(Error::single(
-                    ErrorId::ContinueOutsideLoop,
-                    &request.span,
-                    "`continue` outside of a loop or labeled block".into(),
-                    "cannot `continue` outside of a loop or labeled block".into(),
-                )
-                .into()),
+                ExpressionOutput::Break(request) => Err(request.break_outside_loop_error().into()),
+                ExpressionOutput::Continue(request) => {
+                    Err(request.continue_outside_loop_error().into())
+                }
                 ExpressionOutput::Return(request) => check_type(
                     request.value.unwrap_or_else(|| ValueBox::new(())),
                     Some(&method.return_type),
@@ -315,7 +338,7 @@ fn call_method(
     }
 }
 
-fn execute_expression(
+pub fn execute_expression(
     context: &mut InterpreterContext,
     scope_path: &ScopePath,
     expr: &Expr,
@@ -472,8 +495,9 @@ pub fn register_items<'a>(
                     .type_namespace
                     .add(&item_struct.ident, struct_)?;
             }
-            syn::Item::Impl(_) => {} // Will be handled by `register_methods`
-            syn::Item::Fn(_) => {}
+            syn::Item::Impl(_) | syn::Item::Fn(_) | syn::Item::Const(_) => {
+                // Will be handled by `register_methods`
+            }
             syn::Item::Mod(item_mod) => {
                 let module_scope_path =
                     scope_path.join(ScopePathComponent::Module(item_mod.ident.clone()));
@@ -728,6 +752,14 @@ pub fn register_methods<'a>(
                     .get_mut(scope_path)?
                     .value_namespace
                     .add(&item_fn.sig.ident, function)?;
+            }
+            syn::Item::Const(item_const) => {
+                let const_definition = ConstDefinition::parse(context, scope_path, item_const)?;
+                context
+                    .scopes
+                    .get_mut(scope_path)?
+                    .value_namespace
+                    .add(&item_const.ident, const_definition)?;
             }
             _ => {}
         }
