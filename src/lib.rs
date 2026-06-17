@@ -180,20 +180,14 @@ impl Interpreter {
             .context("no main function")?;
         let function = match main {
             ValueNamespaceItem::Function(definition) => definition.clone(),
-            ValueNamespaceItem::UnitStruct(definition) => {
+            _ => {
                 return Err(Error::single(
                     ErrorId::InvalidMain,
-                    &definition.ident(),
-                    "expected `main` function, provided struct".into(),
-                    "not a function".into(),
-                )
-                .into());
-            }
-            ValueNamespaceItem::UnitVariant(definition) => {
-                return Err(Error::single(
-                    ErrorId::InvalidMain,
-                    &definition.ident(),
-                    "expected `main` function, provided enum variant".into(),
+                    main.ident(),
+                    format!(
+                        "expected `main` function, provided {}",
+                        main.description_for_error()
+                    ),
                     "not a function".into(),
                 )
                 .into());

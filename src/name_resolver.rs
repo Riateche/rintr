@@ -3,6 +3,7 @@ use {
         context::InterpreterContext,
         definitions::{EnumVariantDefinition, ModuleDefinition, StructDefinition},
         error::{Error, ErrorId, unsupported},
+        executor::{ExpressionOutput, execute_expression},
         scope::{
             NamespaceKind, Scope, ScopePath, ScopePathComponent, TypeNamespaceItem,
             ValueNamespaceItem,
@@ -92,7 +93,7 @@ pub fn resolve_path_as_trait(
 }
 
 pub fn resolve_path_as_value(
-    context: &InterpreterContext,
+    context: &mut InterpreterContext,
     from_scope_path: &ScopePath,
     path: &syn::Path,
 ) -> anyhow::Result<ValueBox> {
@@ -103,37 +104,42 @@ pub fn resolve_path_as_value(
         LookupQuery::Namespace(NamespaceKind::Value),
     )?;
     match resolved_path {
-        ResolvedPath::TypeNamespaceItem(TypeNamespaceItem::Module(_)) => {
-            bail!("path as value resolved to module")
+        ResolvedPath::TypeNamespaceItem(_) => {
+            bail!("path as value resolved to a type namespace item")
         }
-        ResolvedPath::TypeNamespaceItem(TypeNamespaceItem::Enum(_))
-        | ResolvedPath::TypeNamespaceItem(TypeNamespaceItem::PrimitiveType(_))
-        | ResolvedPath::TypeNamespaceItem(TypeNamespaceItem::Struct(_)) => {
-            bail!("path as value resolved to type")
-        }
-        ResolvedPath::TypeNamespaceItem(TypeNamespaceItem::Trait(_)) => {
-            bail!("path as value resolved to trait")
-        }
-        ResolvedPath::TypeNamespaceItem(TypeNamespaceItem::EnumVariant(_)) => {
-            bail!("path as value resolved to enum variant")
-        }
-        ResolvedPath::ValueNamespaceItem(ValueNamespaceItem::Function(definition)) => {
-            Ok(ValueBox::new(FnValue(*definition)))
-        }
-        ResolvedPath::ValueNamespaceItem(ValueNamespaceItem::UnitStruct(struct_definition)) => {
-            Ok(ValueBox::new(
-                struct_definition
+        ResolvedPath::ValueNamespaceItem(item) => match item {
+            ValueNamespaceItem::Function(definition) => Ok(ValueBox::new(FnValue(*definition))),
+            ValueNamespaceItem::UnitStruct(definition) => Ok(ValueBox::new(
+                definition
                     .create_unit_value()
                     .context("non-unit struct in ")?,
-            ))
-        }
-        ResolvedPath::ValueNamespaceItem(ValueNamespaceItem::UnitVariant(variant_definition)) => {
-            Ok(ValueBox::new(
-                variant_definition
+            )),
+            ValueNamespaceItem::UnitVariant(definition) => Ok(ValueBox::new(
+                definition
                     .create_unit_value()
                     .context("non-unit struct in ")?,
-            ))
-        }
+            )),
+            ValueNamespaceItem::Const(definition) => {
+                let value = execute_expression(
+                    context,
+                    definition.parent_scope(),
+                    definition.expr(),
+                    Some(definition.type_()),
+                )?;
+                match value {
+                    ExpressionOutput::Value(value) => Ok(value),
+                    ExpressionOutput::Break(request) => {
+                        Err(request.break_outside_loop_error().into())
+                    }
+                    ExpressionOutput::Continue(request) => {
+                        Err(request.continue_outside_loop_error().into())
+                    }
+                    ExpressionOutput::Return(request) => {
+                        Err(request.return_outside_fn_error().into())
+                    }
+                }
+            }
+        },
     }
 }
 
@@ -147,40 +153,8 @@ pub enum ResolvedPath {
 impl ResolvedPath {
     pub fn description_for_error(&self) -> String {
         match self {
-            ResolvedPath::TypeNamespaceItem(TypeNamespaceItem::Module(definition)) => {
-                let scope_path = &definition.scope_path;
-                if scope_path.is_package_root() {
-                    if scope_path.package_id().display() == "crate" {
-                        "crate root module".to_owned()
-                    } else {
-                        format!("crate `{}`", scope_path.package_id().display())
-                    }
-                } else {
-                    format!("module `{scope_path}`")
-                }
-            }
-            ResolvedPath::TypeNamespaceItem(TypeNamespaceItem::Struct(type_)) => format!("{type_}"),
-            ResolvedPath::TypeNamespaceItem(TypeNamespaceItem::Enum(type_)) => format!("{type_}"),
-            ResolvedPath::TypeNamespaceItem(TypeNamespaceItem::PrimitiveType(type_)) => {
-                format!("primitive type {type_}")
-            }
-            ResolvedPath::TypeNamespaceItem(TypeNamespaceItem::Trait(trait_)) => {
-                format!("trait `{}`", trait_.syn_item.ident)
-            }
-            ResolvedPath::ValueNamespaceItem(ValueNamespaceItem::Function(definition)) => {
-                format!("function `{}`", definition.ident)
-            }
-            ResolvedPath::ValueNamespaceItem(ValueNamespaceItem::UnitStruct(definition)) => {
-                format!("struct `{}`", definition.ident())
-            }
-            ResolvedPath::ValueNamespaceItem(ValueNamespaceItem::UnitVariant(variant))
-            | ResolvedPath::TypeNamespaceItem(TypeNamespaceItem::EnumVariant(variant)) => {
-                format!(
-                    "enum variant `{}::{}`",
-                    variant.enum_().ident(),
-                    variant.ident()
-                )
-            }
+            ResolvedPath::TypeNamespaceItem(item) => item.description_for_error(),
+            ResolvedPath::ValueNamespaceItem(item) => item.description_for_error(),
         }
     }
 }

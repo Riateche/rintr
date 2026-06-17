@@ -67,6 +67,7 @@ pub enum ErrorId {
     NonExhaustivePatterns,
     BreakWithoutLabelInCondition,
     ContinueWithoutLabelInCondition,
+    ReturnOutsideFn,
 }
 
 #[derive(Debug)]
