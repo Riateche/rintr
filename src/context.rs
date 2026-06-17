@@ -2,7 +2,7 @@ use {
     crate::{
         CORE_PACKAGE_ID, Error, ErrorId, InterpreterConfig,
         binding::BindingFrames,
-        builtins::{builtin_methods, builtin_trait_impls},
+        builtins::{builtin_methods, builtin_trait_impls, register_language_prelude},
         bundled,
         executor::execute_module,
         operators::WellKnownTraits,
@@ -67,6 +67,8 @@ impl InterpreterContext {
             run_tests: config.run_tests,
             stdout: Vec::new(),
         };
+
+        register_language_prelude(&mut context).expect("failed to initialize context");
 
         // TODO: actually make it work
         if false {

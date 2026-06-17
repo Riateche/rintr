@@ -384,3 +384,22 @@ fn const_return() {
     ───╯
     ");
 }
+
+#[test]
+fn int_associated_const() -> anyhow::Result<()> {
+    assert_eq!(
+        execute(
+            r#"
+            impl u32 {
+                const MAX: u32 = 5;
+            }
+
+            fn main() {
+                println!("{}", u32::MAX);
+            }
+            "#,
+        ),
+        "5\n"
+    );
+    Ok(())
+}

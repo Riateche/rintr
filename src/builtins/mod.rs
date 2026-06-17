@@ -2,8 +2,11 @@ mod trait_definitions;
 
 use {
     crate::{
+        ScopePath,
         builtins::trait_definitions::TraitDefinitions,
+        context::InterpreterContext,
         method::{Method, MethodKind::Builtin},
+        scope::{LANGUAGE_PRELUDE_PACKAGE_ID, ScopePathComponent},
         trait_::{TraitDefinition, TraitImpl},
         type_::Type,
         value::{RefValue, TypeToConstRintrType, Value, ValueBox},
@@ -389,4 +392,24 @@ pub fn builtin_trait_impls(overflow_checks: bool) -> Vec<TraitImpl> {
 
 pub fn builtin_methods() -> Vec<Method> {
     vec![]
+}
+
+pub fn register_language_prelude(context: &mut InterpreterContext) -> anyhow::Result<()> {
+    context
+        .scopes
+        .add_crate(LANGUAGE_PRELUDE_PACKAGE_ID.clone())?;
+    let scope_path = ScopePath::new_package_root(LANGUAGE_PRELUDE_PACKAGE_ID.clone());
+    let span = Span::call_site();
+    for name in [
+        "bool", "char", "i8", "i16", "i32", "i64", "i128", "u8", "u16", "u32", "u64", "u128",
+        "isize", "usize", "f32", "f64", "f128",
+    ] {
+        context.scopes.add(
+            &scope_path,
+            ScopePathComponent::Type(Ident::new(name, span)),
+            &span,
+        )?;
+    }
+
+    Ok(())
 }

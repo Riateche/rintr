@@ -448,14 +448,17 @@ fn parse_builtin_type(name: &str) -> Option<Type> {
 }
 
 fn resolve_builtin_type(type_: Type, ctx: SegmentContext<'_>) -> anyhow::Result<ResolvedSegment> {
-    if !ctx.is_last_segment {
-        // TODO: support things like `u32::MAX`.
-        return Err(unsupported(ctx.path, "path nested into primitive type").into());
+    if ctx.is_last_segment {
+        check_item_kind(
+            ResolvedPath::TypeNamespaceItem(TypeNamespaceItem::PrimitiveType(type_)),
+            ctx,
+        )
+    } else {
+        let Some(path) = type_.type_scope() else {
+            return Err(unsupported(ctx.path, &format!("path nested into type {type_}")).into());
+        };
+        Ok(ResolvedSegment::Scope(path))
     }
-    check_item_kind(
-        ResolvedPath::TypeNamespaceItem(TypeNamespaceItem::PrimitiveType(type_)),
-        ctx,
-    )
 }
 
 fn resolve_type_ns_item(

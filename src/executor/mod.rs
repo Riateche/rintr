@@ -714,16 +714,12 @@ pub fn register_methods<'a>(
                             }
                         }
                         syn::ImplItem::Const(impl_item_const) => {
-                            let type_scope = match &self_type {
-                                Type::Enum(definition) => definition.type_scope(),
-                                Type::Struct(definition) => definition.type_scope(),
-                                _ => {
-                                    return Err(unsupported(
-                                        impl_item_const,
-                                        &format!("associated const for type {self_type}"),
-                                    )
-                                    .into());
-                                }
+                            let Some(type_scope) = self_type.type_scope() else {
+                                return Err(unsupported(
+                                    impl_item_const,
+                                    &format!("associated const for type {self_type}"),
+                                )
+                                .into());
                             };
                             let const_definition =
                                 ConstDefinition::parse_impl(context, scope_path, impl_item_const)?;
