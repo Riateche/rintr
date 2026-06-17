@@ -48,6 +48,8 @@ pub struct TraitDefinitions {
     pub sub_assign: TraitDefinition,
     pub partial_eq: TraitDefinition,
     pub partial_ord: TraitDefinition,
+    pub clone: TraitDefinition,
+    pub copy: TraitDefinition,
 }
 
 impl TraitDefinitions {
@@ -418,6 +420,27 @@ pub trait PartialOrd<Rhs: PointeeSized = Self>:
     }
 }
 "#,
+            ),
+            clone: trait_(
+                "core::clone",
+                r#"
+pub trait Clone: Sized {
+    fn clone(&self) -> Self;
+
+    fn clone_from(&mut self, source: &Self)
+    where
+        Self: [const] Destruct,
+    {
+        *self = source.clone()
+    }
+}"#,
+            ),
+            copy: trait_(
+                "core::marker",
+                r#"
+pub trait Copy: Clone {
+    // Empty.
+}"#,
             ),
         }
     }

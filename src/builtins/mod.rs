@@ -134,6 +134,49 @@ where
     }
 }
 
+fn clone_impl<T>(traits: &TraitDefinitions) -> TraitImpl
+where
+    T: Value + TypeToConstRintrType + Clone + 'static,
+{
+    let ref_type = Type::Ref {
+        target: Box::new(T::RINTR_TYPE),
+    };
+    let method = Method {
+        self_type: ref_type.clone(),
+        trait_: Some(traits.clone.clone()),
+        has_receiver_argument: true,
+        name: Ident::new("clone", Span::call_site()),
+        arguments: vec![ref_type.clone()],
+        return_type: T::RINTR_TYPE,
+        kind: Builtin(Arc::new(move |args| {
+            assert_eq!(args.len(), 1);
+            let (span, arg) = &args[0];
+
+            let arg = arg.try_read(span)?;
+            let arg = arg.downcast_ref::<RefValue>().expect("value type mismatch");
+            let arg_target = arg.target(span)?;
+            let arg_target = arg_target.downcast_ref::<T>().expect("value type mismatch");
+            Ok(ValueBox::new(T::clone(arg_target)))
+        })),
+    };
+    TraitImpl {
+        type_: T::RINTR_TYPE,
+        trait_: traits.clone.clone(),
+        methods: vec![method],
+    }
+}
+
+fn copy_impl<T>(traits: &TraitDefinitions) -> TraitImpl
+where
+    T: Value + TypeToConstRintrType + Copy + 'static,
+{
+    TraitImpl {
+        type_: T::RINTR_TYPE,
+        trait_: traits.copy.clone(),
+        methods: Vec::new(),
+    }
+}
+
 pub fn builtin_trait_impls(overflow_checks: bool) -> Vec<TraitImpl> {
     let mut trait_impls = Vec::new();
 
@@ -158,6 +201,9 @@ pub fn builtin_trait_impls(overflow_checks: bool) -> Vec<TraitImpl> {
     ));
 
     trait_impls.push(unary_trait_impl(&traits.not, "not", |a: &bool| !*a));
+
+    trait_impls.push(clone_impl::<bool>(&traits));
+    trait_impls.push(copy_impl::<bool>(&traits));
 
     macro_rules! add_partial_eq {
         ($type: ty) => {
@@ -211,6 +257,9 @@ pub fn builtin_trait_impls(overflow_checks: bool) -> Vec<TraitImpl> {
                 |a: &$type, b: &$type| *a ^ *b,
             ));
             trait_impls.push(unary_trait_impl(&traits.not, "not", |a: &$type| !*a));
+
+            trait_impls.push(clone_impl::<$type>(&traits));
+            trait_impls.push(copy_impl::<$type>(&traits));
 
             if overflow_checks {
                 trait_impls.push(binary_trait_impl(
