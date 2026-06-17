@@ -85,3 +85,31 @@ fn enum_pattern_matching() -> anyhow::Result<()> {
     );
     Ok(())
 }
+
+#[test]
+fn enum_const() -> anyhow::Result<()> {
+    assert_eq!(
+        execute(
+            r#"
+            enum Operator {
+                Add,
+                Subtract,
+            }
+
+            impl Operator {
+                const X: u32 = 1;
+                const Y: Operator = Operator::Add;
+            }
+
+            fn main() {
+                let operator = Operator::Y;
+                let one = Operator::X;
+                println!("{}", one);
+                println!("{}", operator);
+            }
+            "#,
+        ),
+        "1\nAdd\n"
+    );
+    Ok(())
+}

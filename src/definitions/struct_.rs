@@ -5,7 +5,7 @@ use {
             FieldsDefinitionKind, FunctionDefinition,
             function::{Constructor, FunctionImplementation},
         },
-        scope::{ScopePath, ValueNamespaceItem},
+        scope::{ScopePath, ScopePathComponent, ValueNamespaceItem},
         type_::{FnType, Type},
         value::{FieldsValueKind, StructValue, ValueBox},
     },
@@ -113,5 +113,11 @@ impl StructDefinition {
         } else {
             None
         }
+    }
+
+    pub fn type_scope(&self) -> ScopePath {
+        self.0
+            .parent_scope
+            .join(ScopePathComponent::Type(self.0.ident.clone()))
     }
 }

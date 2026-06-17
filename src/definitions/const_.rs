@@ -31,6 +31,21 @@ impl ConstDefinition {
         Ok(Self(Arc::new(data)))
     }
 
+    pub fn parse_impl(
+        context: &mut InterpreterContext,
+        scope_path: &ScopePath,
+        item: &syn::ImplItemConst,
+    ) -> anyhow::Result<Self> {
+        let data = ConstDefinitionInner {
+            parent_scope: scope_path.clone(),
+            ident: item.ident.clone(),
+            type_: syn_type_to_type(context, scope_path, &item.ty)?,
+            expr: item.expr.clone(),
+        };
+
+        Ok(Self(Arc::new(data)))
+    }
+
     pub fn parent_scope(&self) -> &ScopePath {
         &self.0.parent_scope
     }
