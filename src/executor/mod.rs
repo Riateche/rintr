@@ -62,6 +62,24 @@ use {
     tracing::debug,
 };
 
+fn bool_value(value: &ValueBox, span: &impl Spanned) -> anyhow::Result<bool> {
+    value
+        .with(span, |value| value.downcast_ref::<bool>().copied())?
+        .ok_or_else(|| {
+            Error::single(
+                ErrorId::TypeMismatch,
+                span,
+                format!(
+                    "type mismatch: expected {}, provided {}",
+                    Type::Bool,
+                    value.type_()
+                ),
+                "type mismatch".into(),
+            )
+            .into()
+        })
+}
+
 #[derive(Debug, Clone, PartialEq)]
 struct Label(Ident);
 
@@ -328,7 +346,8 @@ fn execute_expression(
         Expr::Infer(expr_infer) => Err(unsupported(expr_infer, "`_` placeholder").into()),
         Expr::Let(expr_let) => Err(unsupported(expr_let, "`let` expression").into()),
         Expr::Lit(expr_lit) => {
-            literal::handle_literal_expression(expr_lit, expected_type).map(ExpressionOutput::Value)
+            let value = literal::handle_literal_expression(expr_lit, expected_type)?;
+            check_type(value, expected_type, expr_lit).map(ExpressionOutput::Value)
         }
         Expr::Loop(expr_loop) => Err(unsupported(expr_loop, "loop expression").into()),
         Expr::Macro(expr_macro) => {

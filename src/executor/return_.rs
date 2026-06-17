@@ -23,7 +23,11 @@ pub fn execute_return_expression(
         None
     };
     Ok(ExpressionOutput::Return(ReturnRequest {
-        span: expr_return.span(),
+        span: if let Some(value_expr) = &expr_return.expr {
+            value_expr.span()
+        } else {
+            expr_return.span()
+        },
         value,
     }))
 }

@@ -23,7 +23,11 @@ pub fn execute_break_expression(
         None
     };
     Ok(ExpressionOutput::Break(BreakRequest {
-        span: expr_break.span(),
+        span: if let Some(value_expr) = &expr_break.expr {
+            value_expr.span()
+        } else {
+            expr_break.span()
+        },
         label: expr_break.label.clone().map(Into::into),
         value,
     }))

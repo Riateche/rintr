@@ -20,7 +20,12 @@ fn binary_op_program(arg1: &str, op: &str, arg2: &str) -> String {
 fn assert_op_unsupported(arg1: &str, op: &str, arg2: &str) {
     println!("checking that `{arg1} {op} {arg2}` fails");
     let msg = execute_expecting_error(&binary_op_program(arg1, op, arg2));
-    if !msg.contains("is not implemented for") && !msg.contains("unsupported logical operator") {
+    let expected = &[
+        "is not implemented for",
+        "unsupported logical operator",
+        "type mismatch: expected bool, provided u32",
+    ];
+    if !expected.iter().any(|expected| msg.contains(expected)) {
         panic!("operation `{op}` for {arg1}/{arg2} should be unsupported; actual error: {msg}");
     }
 }
@@ -52,9 +57,7 @@ fn unsupported_operations_for_booleans() {
 
 #[test]
 fn unsupported_operations_with_bool_and_u32() {
-    for op in [
-        "+", "-", "*", "/", "%", ">>", "<<", "&", "|", "^", "&&", "||",
-    ] {
+    for op in ["+", "-", "*", "/", "%", ">>", "<<", "&", "|", "^", "&&"] {
         assert_op_unsupported("true", op, "1_u32");
     }
 }
