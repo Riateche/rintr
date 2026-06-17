@@ -5,7 +5,8 @@ use {
         binding::BindingFrameKind,
         context::InterpreterContext,
         executor::{
-            ExpressionOutput, Label, block::execute_block_inner, check_type, execute_expression,
+            ExpressionOutput, Label, block::execute_block_inner, bool_value, check_type,
+            execute_expression,
         },
         scope::{ScopePathComponent, UnnamedScopeId},
         type_::Type,
@@ -124,23 +125,7 @@ pub fn execute_while_iteration(
         }
         ExpressionOutput::Return(request) => return Ok(ExpressionOutput::Return(request)),
     };
-
-    let Some(condition_value) = condition_value.with(&expr_while.cond, |value| {
-        value.downcast_ref::<bool>().copied()
-    })?
-    else {
-        return Err(Error::single(
-            ErrorId::TypeMismatch,
-            &expr_while.cond,
-            format!(
-                "type mismatch: expected {}, provided {}",
-                Type::Bool,
-                condition_value.type_()
-            ),
-            "type mismatch".into(),
-        )
-        .into());
-    };
+    let condition_value = bool_value(&condition_value, &expr_while.cond)?;
     if !condition_value {
         return Ok(ExpressionOutput::Break(BreakRequest {
             span: expr_while.cond.span(),

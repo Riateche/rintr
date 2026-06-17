@@ -226,3 +226,101 @@ fn incorrect_return_type_from_a_function() {
     ",
     );
 }
+
+#[test]
+fn function_return() -> anyhow::Result<()> {
+    assert_eq!(
+        execute(
+            r#"
+            fn x() -> u32 {
+                println!("{}", 1_u32);
+                return 42_u32;
+                println!("{}", 2_u32);
+            }
+
+            fn main() {
+                println!("{}", x());
+            }
+            "#,
+        ),
+        "1\n42\n"
+    );
+    Ok(())
+}
+
+#[test]
+fn function_empty_return() -> anyhow::Result<()> {
+    assert_eq!(
+        execute(
+            r#"
+            fn x() {
+                println!("{}", 1_u32);
+                return;
+                println!("{}", 2_u32);
+            }
+
+            fn main() {
+                x();
+            }
+            "#,
+        ),
+        "1\n"
+    );
+    Ok(())
+}
+
+#[test]
+fn incorrect_empty_early_return_from_a_function() {
+    assert_snapshot!(execute_expecting_error(
+    r#"
+    fn foo(a: u32, b: u32) -> u32 {
+        if a == b {
+            return;
+        }
+        1_u32
+    }
+
+    fn main() {
+        println!("{}", foo(1, 1));
+    }
+    "#),
+
+    @"
+    Error: type mismatch: expected u32, provided ()
+       ╭─[ main.rs:3:9 ]
+       │
+     3 │         return;
+       │         ───┬──
+       │            ╰──── type mismatch
+    ───╯
+    ",
+    );
+}
+
+#[test]
+fn incorrect_early_return_type_from_a_function() {
+    assert_snapshot!(execute_expecting_error(
+    r#"
+    fn foo(a: u32, b: u32) -> u32 {
+        if a == b {
+            return true;
+        }
+        1_u32
+    }
+
+    fn main() {
+        println!("{}", foo(1, 1));
+    }
+    "#),
+
+    @"
+    Error: type mismatch: expected u32, provided bool
+       ╭─[ main.rs:3:16 ]
+       │
+     3 │         return true;
+       │                ──┬─
+       │                  ╰─── type mismatch
+    ───╯
+    ",
+    );
+}

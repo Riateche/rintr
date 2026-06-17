@@ -2,9 +2,10 @@ use {
     crate::{
         context::InterpreterContext,
         error::{Error, ErrorId, unsupported},
-        executor::{ExpressionOutput, call_method, execute_expression},
+        executor::{ExpressionOutput, bool_value, call_method, execute_expression},
         pass_control_flow,
         scope::ScopePath,
+        type_::Type,
         value::{RefValue, ValueBox},
     },
     anyhow::Context,
@@ -16,6 +17,54 @@ pub fn execute_binary_expression(
     scope_path: &ScopePath,
     expr: &ExprBinary,
 ) -> anyhow::Result<ExpressionOutput> {
+    // Handle && and || separately due to special behavior:
+    // * Short circuiting (second part is not always evaluated)
+    // * No overloading with traits
+    // * Both parts must be boolean
+    match expr.op {
+        BinOp::And(_) => {
+            let left = pass_control_flow!(execute_expression(
+                context,
+                scope_path,
+                &expr.left,
+                Some(&Type::Bool)
+            )?);
+            let left = bool_value(&left, &expr.left)?;
+            if !left {
+                return Ok(ExpressionOutput::Value(ValueBox::new(false)));
+            }
+            let right = pass_control_flow!(execute_expression(
+                context,
+                scope_path,
+                &expr.right,
+                Some(&Type::Bool)
+            )?);
+            let right = bool_value(&right, &expr.right)?;
+            return Ok(ExpressionOutput::Value(ValueBox::new(right)));
+        }
+        BinOp::Or(_) => {
+            let left = pass_control_flow!(execute_expression(
+                context,
+                scope_path,
+                &expr.left,
+                Some(&Type::Bool)
+            )?);
+            let left = bool_value(&left, &expr.left)?;
+            if left {
+                return Ok(ExpressionOutput::Value(ValueBox::new(true)));
+            }
+            let right = pass_control_flow!(execute_expression(
+                context,
+                scope_path,
+                &expr.right,
+                Some(&Type::Bool)
+            )?);
+            let right = bool_value(&right, &expr.right)?;
+            return Ok(ExpressionOutput::Value(ValueBox::new(right)));
+        }
+        _ => {}
+    }
+
     let left = pass_control_flow!(execute_expression(context, scope_path, &expr.left, None)?);
     let right = pass_control_flow!(execute_expression(context, scope_path, &expr.right, None)?);
     let (trait_path, method_name, take_ref) = match expr.op {
@@ -58,7 +107,7 @@ pub fn execute_binary_expression(
         BinOp::ShlAssign(_) => (&context.well_known_traits.shl_assign, "shl_assign", false),
         BinOp::ShrAssign(_) => (&context.well_known_traits.shr_assign, "shr_assign", false),
         BinOp::And(_) | BinOp::Or(_) => {
-            return Err(unsupported(&expr.op, "logical operator").into());
+            unreachable!("handled above")
         }
         _ => {
             return Err(unsupported(&expr.op, "binary operation").into());

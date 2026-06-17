@@ -2,7 +2,9 @@ use {
     crate::{
         context::InterpreterContext,
         error::{Error, ErrorId},
-        executor::{ExpressionOutput, block::execute_block, check_type, execute_expression},
+        executor::{
+            ExpressionOutput, block::execute_block, bool_value, check_type, execute_expression,
+        },
         pass_control_flow,
         scope::ScopePath,
         type_::Type,
@@ -23,21 +25,7 @@ pub fn execute_if_expression(
         &expr_if.cond,
         Some(&Type::Bool)
     )?);
-    let Some(condition_value) =
-        condition.with(&expr_if.cond, |value| value.downcast_ref::<bool>().copied())?
-    else {
-        return Err(Error::single(
-            ErrorId::TypeMismatch,
-            &expr_if.cond,
-            format!(
-                "type mismatch: expected {}, provided {}",
-                Type::Bool,
-                condition.type_()
-            ),
-            "type mismatch".into(),
-        )
-        .into());
-    };
+    let condition_value = bool_value(&condition, &expr_if.cond)?;
     let value = if condition_value {
         let then_value = pass_control_flow!(execute_block(
             context,
