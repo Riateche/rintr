@@ -12,9 +12,12 @@ use {
 fn unnightly(code: &str) -> String {
     let code = code.replace(" is !null", "");
     let regex = Regex::new(r" is ((const ([\w_\-]+|'\\u\{\w+\}')){0,1}\.\.={0,1}(const ([\w_\-]+|'\\u\{\w+\}')){0,1}( \| ){0,1})*").expect("invalid regex");
-    regex
-        .replace_all(&code, "")
-        .replace("const trait", "trait")
+
+    let regex2 = Regex::new(r"\sconst impl").expect("invalid regex");
+
+    let code = regex.replace_all(&code, "");
+    let code = regex2.replace_all(&code, " impl");
+    code.replace("const trait", "trait")
         .replace("const unsafe trait", "unsafe trait")
         .replace("impl const", "impl")
         .replace("is !null", "")
@@ -49,6 +52,10 @@ fn test_unnightly() {
     assert_eq!(
         unnightly(r"pub const unsafe trait TrivialClone: [const] Clone { }"),
         "pub unsafe trait TrivialClone: [const] Clone { }"
+    );
+    assert_eq!(
+        unnightly("\nconst impl<I: [const] Clone> Cycle<I> {"),
+        " impl<I: [const] Clone> Cycle<I> {"
     );
     assert_eq!(
         unnightly(r"impl<T: PointeeSized, U: PointeeSized> CoerceUnsized<*const U is !null>"),

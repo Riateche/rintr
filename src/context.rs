@@ -79,6 +79,7 @@ impl InterpreterContext {
     }
 
     fn load_bundled_crate(&mut self, package_id: &PackageId, content: &str) -> anyhow::Result<()> {
+        tracing::trace!("OUT_DIR={:?}", env!("OUT_DIR"));
         self.scopes.add_crate(package_id.clone())?;
         let source = self.source_storage.add(
             crate::source::SourceKind::NamedFragment(format!("{}.rs", package_id.display())),
