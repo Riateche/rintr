@@ -61,6 +61,9 @@ pub struct WellKnownTraits {
 
     pub partial_eq: TraitPath,
     pub partial_ord: TraitPath,
+
+    pub clone: TraitPath,
+    pub copy: TraitPath,
 }
 
 impl WellKnownTraits {
@@ -103,6 +106,9 @@ impl WellKnownTraits {
 
             partial_eq: trait_("core::cmp::PartialEq"),
             partial_ord: trait_("core::cmp::PartialOrd"),
+
+            clone: trait_("core::clone::Clone"),
+            copy: trait_("core::marker::Copy"),
         }
     }
 }

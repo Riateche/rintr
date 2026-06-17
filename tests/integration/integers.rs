@@ -291,3 +291,19 @@ fn unsigned_integer_neg_unsupported() {
         );
     }
 }
+
+#[test]
+fn integer_clone() {
+    assert_eq!(
+        execute(
+            r#"
+            fn main() {
+                let a = 1_u32;
+                let b = a.clone();
+                println!("{}", a);
+            }
+            "#,
+        ),
+        "1\n"
+    );
+}
