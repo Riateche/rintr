@@ -5,7 +5,7 @@ use {
             FieldsDefinitionKind, FunctionDefinition,
             function::{Constructor, FunctionImplementation},
         },
-        scope::{ScopePath, ValueNamespaceItem},
+        scope::{ScopePath, ScopePathComponent, ValueNamespaceItem},
         type_::{FnType, Type},
         value::{EnumValue, FieldsValueKind, ValueBox},
     },
@@ -15,7 +15,6 @@ use {
 
 #[derive(Debug)]
 struct EnumDefinitionInner {
-    #[expect(dead_code)]
     parent_scope: ScopePath,
     ident: Ident,
     variants_by_declaration_order: Vec<EnumVariantInfo>,
@@ -72,6 +71,12 @@ impl EnumDefinition {
 
     pub fn variants_by_declaration_order(&self) -> &[EnumVariantInfo] {
         &self.0.variants_by_declaration_order
+    }
+
+    pub fn type_scope(&self) -> ScopePath {
+        self.0
+            .parent_scope
+            .join(ScopePathComponent::Type(self.0.ident.clone()))
     }
 }
 

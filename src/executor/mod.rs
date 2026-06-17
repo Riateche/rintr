@@ -650,62 +650,94 @@ pub fn register_methods<'a>(
                     });
                 }
                 for impl_item in &item_impl.items {
-                    let syn::ImplItem::Fn(impl_item_fn) = impl_item else {
-                        return Err(unsupported(impl_item, "non-fn impl item").into());
-                    };
-                    let first_arg = impl_item_fn.sig.inputs.first();
-                    let Some(syn::FnArg::Receiver(receiver)) = first_arg else {
-                        return Err(unsupported(impl_item_fn, "method without receiver").into());
-                    };
-                    if receiver.reference.is_some() || receiver.colon_token.is_some() {
-                        return Err(unsupported(
-                            receiver,
-                            "only bare `self` receiver is supported",
-                        )
-                        .into());
-                    }
-                    let item_fn = syn::ItemFn {
-                        attrs: impl_item_fn.attrs.clone(),
-                        vis: impl_item_fn.vis.clone(),
-                        sig: impl_item_fn.sig.clone(),
-                        block: Box::new(impl_item_fn.block.clone()),
-                    };
-                    let arguments_with_receiver = impl_item_fn
-                        .sig
-                        .inputs
-                        .iter()
-                        .map(|arg| match arg {
-                            // TODO: replace with actual receiver type
-                            syn::FnArg::Receiver(_) => Ok(self_type.clone()),
-                            syn::FnArg::Typed(pt) => syn_type_to_type(context, scope_path, &pt.ty),
-                        })
-                        .collect::<anyhow::Result<Vec<_>>>()?;
-                    let return_type =
-                        syn_return_type_to_type(context, scope_path, &impl_item_fn.sig.output)?;
-                    let method = Method {
-                        self_type: self_type.clone(),
-                        trait_: None,
-                        has_receiver_argument: true,
-                        name: impl_item_fn.sig.ident.clone(),
-                        arguments: arguments_with_receiver,
-                        return_type,
-                        kind: MethodKind::Normal(Arc::new(item_fn)),
-                    };
+                    match impl_item {
+                        syn::ImplItem::Fn(impl_item_fn) => {
+                            let first_arg = impl_item_fn.sig.inputs.first();
+                            let Some(syn::FnArg::Receiver(receiver)) = first_arg else {
+                                return Err(
+                                    unsupported(impl_item_fn, "method without receiver").into()
+                                );
+                            };
+                            if receiver.reference.is_some() || receiver.colon_token.is_some() {
+                                return Err(unsupported(
+                                    receiver,
+                                    "only bare `self` receiver is supported",
+                                )
+                                .into());
+                            }
+                            let item_fn = syn::ItemFn {
+                                attrs: impl_item_fn.attrs.clone(),
+                                vis: impl_item_fn.vis.clone(),
+                                sig: impl_item_fn.sig.clone(),
+                                block: Box::new(impl_item_fn.block.clone()),
+                            };
+                            let arguments_with_receiver = impl_item_fn
+                                .sig
+                                .inputs
+                                .iter()
+                                .map(|arg| match arg {
+                                    // TODO: replace with actual receiver type
+                                    syn::FnArg::Receiver(_) => Ok(self_type.clone()),
+                                    syn::FnArg::Typed(pt) => {
+                                        syn_type_to_type(context, scope_path, &pt.ty)
+                                    }
+                                })
+                                .collect::<anyhow::Result<Vec<_>>>()?;
+                            let return_type = syn_return_type_to_type(
+                                context,
+                                scope_path,
+                                &impl_item_fn.sig.output,
+                            )?;
+                            let method = Method {
+                                self_type: self_type.clone(),
+                                trait_: None,
+                                has_receiver_argument: true,
+                                name: impl_item_fn.sig.ident.clone(),
+                                arguments: arguments_with_receiver,
+                                return_type,
+                                kind: MethodKind::Normal(Arc::new(item_fn)),
+                            };
 
-                    if let Some(trait_impl) = &mut trait_impl {
-                        trait_impl.methods.push(method);
-                    } else {
-                        let package = context
-                            .packages
-                            .get_mut(scope_path.package_id())
-                            .with_context(|| {
-                                format!("unknown package {:?}", scope_path.package_id())
-                            })?;
-                        package.methods.insert(
-                            (self_type.clone(), impl_item_fn.sig.ident.to_string()),
-                            method,
-                        );
-                    }
+                            if let Some(trait_impl) = &mut trait_impl {
+                                trait_impl.methods.push(method);
+                            } else {
+                                let package = context
+                                    .packages
+                                    .get_mut(scope_path.package_id())
+                                    .with_context(|| {
+                                        format!("unknown package {:?}", scope_path.package_id())
+                                    })?;
+                                package.methods.insert(
+                                    (self_type.clone(), impl_item_fn.sig.ident.to_string()),
+                                    method,
+                                );
+                            }
+                        }
+                        syn::ImplItem::Const(impl_item_const) => {
+                            let type_scope = match &self_type {
+                                Type::Enum(definition) => definition.type_scope(),
+                                Type::Struct(definition) => definition.type_scope(),
+                                _ => {
+                                    return Err(unsupported(
+                                        impl_item_const,
+                                        &format!("associated const for type {self_type}"),
+                                    )
+                                    .into());
+                                }
+                            };
+                            let const_definition =
+                                ConstDefinition::parse_impl(context, scope_path, impl_item_const)?;
+                            context
+                                .scopes
+                                .get_mut(&type_scope)?
+                                .value_namespace
+                                .add(&impl_item_const.ident, const_definition)?;
+                        }
+
+                        _ => {
+                            return Err(unsupported(impl_item, "non-fn impl item").into());
+                        }
+                    };
                 }
                 if let Some(trait_impl) = trait_impl {
                     // TODO: check conformance to trait
