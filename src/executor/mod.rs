@@ -467,11 +467,8 @@ pub fn register_items<'a>(
                     .type_namespace
                     .add(&item_enum.ident, definition.clone())?;
 
-                let enum_scope_path = context.scopes.add(
-                    scope_path,
-                    ScopePathComponent::Type(item_enum.ident.clone()),
-                    &item_enum.ident,
-                )?;
+                let enum_scope_path =
+                    scope_path.join(ScopePathComponent::Type(item_enum.ident.clone()));
                 let enum_scope = context.scopes.get_mut(&enum_scope_path)?;
                 for variant in definition.variants_by_declaration_order() {
                     let variant = EnumVariantDefinition::new(definition.clone(), variant.clone());
@@ -513,11 +510,8 @@ pub fn register_items<'a>(
                         syn_item: Some(item_mod.clone()),
                     },
                 )?;
-                let new_scope_path = context.scopes.add(
-                    scope_path,
-                    ScopePathComponent::Module(item_mod.ident.clone()),
-                    &item_mod.ident,
-                )?;
+                let new_scope_path =
+                    scope_path.join(ScopePathComponent::Module(item_mod.ident.clone()));
 
                 if let Some((_brace, content)) = &item_mod.content {
                     execute_module(context, &new_scope_path, content)?;
@@ -532,11 +526,6 @@ pub fn register_items<'a>(
                         parent_scope_path: scope_path.clone(),
                         syn_item: Arc::new(item_trait.clone()),
                     },
-                )?;
-                context.scopes.add(
-                    scope_path,
-                    ScopePathComponent::Trait(item_trait.ident.clone()),
-                    &item_trait.ident,
                 )?;
             }
             syn::Item::Use(item_use) => {
