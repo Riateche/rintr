@@ -7,7 +7,7 @@ use {
         executor::flatten_imports,
         scope::{
             Import, ImportTargetPath, NamespaceKind, ResolveState, ScopePathComponent,
-            TypeNamespaceStage1Item, UnnamedScopeId, ValueNamespaceStage1Item,
+            TypeNamespaceStage1Item, ValueNamespaceStage1Item,
         },
     },
     std::collections::BTreeMap,
@@ -113,11 +113,10 @@ fn init_scopes_for_item(
             // skip (unsupported)
         }
         syn::Item::Impl(item) => {
-            let impl_scope_path = context.scopes.add(
-                scope_path,
-                ScopePathComponent::Impl(UnnamedScopeId::from_spanned(item)),
-                item,
-            )?;
+            let impl_scope_path =
+                context
+                    .scopes
+                    .add(scope_path, ScopePathComponent::impl_(item), item)?;
             for item in &item.items {
                 init_scopes_for_impl_item(context, &impl_scope_path, item)?;
             }
@@ -259,11 +258,10 @@ fn init_scopes_for_expr(
             init_scopes_for_expr(context, scope_path, &expr.expr)?;
         }
         syn::Expr::Closure(expr) => {
-            let closure_scope_path = context.scopes.add(
-                scope_path,
-                ScopePathComponent::Closure(UnnamedScopeId::from_spanned(expr)),
-                expr,
-            )?;
+            let closure_scope_path =
+                context
+                    .scopes
+                    .add(scope_path, ScopePathComponent::closure(expr), expr)?;
             init_scopes_for_expr(context, &closure_scope_path, &expr.body)?;
         }
         syn::Expr::Const(expr) => {
@@ -276,7 +274,7 @@ fn init_scopes_for_expr(
         syn::Expr::ForLoop(expr) => {
             let loop_scope_path = context.scopes.add_if_needed(
                 scope_path,
-                ScopePathComponent::Block(UnnamedScopeId::from_spanned(expr)),
+                ScopePathComponent::for_loop(expr),
                 expr,
             )?;
             init_scopes_for_expr(context, &loop_scope_path, &expr.expr)?;
@@ -288,15 +286,17 @@ fn init_scopes_for_expr(
             init_scopes_for_expr(context, scope_path, &expr.expr)?;
         }
         syn::Expr::If(expr) => {
-            let if_scope_path = context.scopes.add_if_needed(
+            let if_then_scope_path = context.scopes.add_if_needed(
                 scope_path,
-                ScopePathComponent::Block(UnnamedScopeId::from_spanned(expr)),
+                ScopePathComponent::if_then(expr),
                 expr,
             )?;
-            init_scopes_for_expr(context, &if_scope_path, &expr.cond)?;
-            init_scopes_for_block(context, &if_scope_path, &expr.then_branch)?;
+            init_scopes_for_expr(context, &if_then_scope_path, &expr.cond)?;
+            for statement in &expr.then_branch.stmts {
+                init_scopes_for_statement(context, &if_then_scope_path, statement)?;
+            }
             if let Some((_, else_branch)) = &expr.else_branch {
-                init_scopes_for_expr(context, &if_scope_path, else_branch)?;
+                init_scopes_for_expr(context, scope_path, else_branch)?;
             }
         }
         syn::Expr::Index(expr) => {
@@ -315,7 +315,7 @@ fn init_scopes_for_expr(
             for arm in &expr.arms {
                 let arm_scope_path = context.scopes.add_if_needed(
                     scope_path,
-                    ScopePathComponent::Block(UnnamedScopeId::from_spanned(arm)),
+                    ScopePathComponent::match_arm(arm),
                     expr,
                 )?;
                 init_scopes_for_expr(context, &arm_scope_path, &arm.body)?;
@@ -367,11 +367,10 @@ fn init_scopes_for_expr(
         syn::Expr::Unsafe(expr) => init_scopes_for_block(context, scope_path, &expr.block)?,
         syn::Expr::Verbatim(_) => {}
         syn::Expr::While(expr) => {
-            let loop_scope_path = context.scopes.add_if_needed(
-                scope_path,
-                ScopePathComponent::Block(UnnamedScopeId::from_spanned(expr)),
-                expr,
-            )?;
+            let loop_scope_path =
+                context
+                    .scopes
+                    .add_if_needed(scope_path, ScopePathComponent::while_(expr), expr)?;
             init_scopes_for_expr(context, &loop_scope_path, &expr.cond)?;
             for statement in &expr.body.stmts {
                 init_scopes_for_statement(context, &loop_scope_path, statement)?;
@@ -392,11 +391,10 @@ fn init_scopes_for_block(
     scope_path: &ScopePath,
     block: &syn::Block,
 ) -> anyhow::Result<()> {
-    let impl_scope_path = context.scopes.add(
-        scope_path,
-        ScopePathComponent::Block(UnnamedScopeId::from_spanned(block)),
-        block,
-    )?;
+    let impl_scope_path =
+        context
+            .scopes
+            .add(scope_path, ScopePathComponent::block(block), block)?;
     for statement in &block.stmts {
         init_scopes_for_statement(context, &impl_scope_path, statement)?;
     }
