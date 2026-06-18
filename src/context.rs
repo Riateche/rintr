@@ -106,7 +106,6 @@ impl InterpreterContext {
         })?;
 
         execute_module(self, scope_path, &ast.items)?;
-        resolve_imports(self, scope_path.package_id())?;
         Ok(())
     }
 

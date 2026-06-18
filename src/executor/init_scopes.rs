@@ -7,7 +7,7 @@ use {
         executor::flatten_imports,
         scope::{
             Import, ImportTargetPath, NamespaceKind, ResolveState, ScopePathComponent,
-            UnnamedScopeId,
+            TypeNamespaceStage1Item, UnnamedScopeId, ValueNamespaceStage1Item,
         },
     },
     std::collections::BTreeMap,
@@ -15,7 +15,7 @@ use {
     tracing::warn,
 };
 
-fn init_scopes_for_items(
+pub fn init_scopes_for_items(
     context: &mut InterpreterContext,
     scope_path: &ScopePath,
     items: &[syn::Item],
@@ -34,27 +34,48 @@ fn init_scopes_for_item(
     let scope = context.scopes.get_mut(scope_path)?;
     match item {
         syn::Item::Const(item) => {
-            scope.value_item_declarations.insert(item.ident.clone());
+            scope.value_namespace_stage1.add(
+                &item.ident,
+                ValueNamespaceStage1Item::Const {
+                    parent_scope: scope_path.clone(),
+                    ident: item.ident.clone(),
+                },
+            )?;
             init_scopes_for_expr(context, scope_path, &item.expr)?;
         }
         syn::Item::Enum(item) => {
-            scope.type_item_declarations.insert(item.ident.clone());
             let enum_scope_path = context.scopes.add(
                 scope_path,
                 ScopePathComponent::Type(item.ident.clone()),
                 &item.ident,
             )?;
+            context
+                .scopes
+                .get_mut(scope_path)?
+                .type_namespace_stage1
+                .add(
+                    &item.ident,
+                    TypeNamespaceStage1Item::Enum(enum_scope_path.clone()),
+                )?;
             let enum_scope = context.scopes.get_mut(&enum_scope_path)?;
             for variant in &item.variants {
-                enum_scope
-                    .type_item_declarations
-                    .insert(variant.ident.clone());
+                enum_scope.type_namespace_stage1.add(
+                    &variant.ident,
+                    TypeNamespaceStage1Item::EnumVariant {
+                        enum_scope: enum_scope_path.clone(),
+                        variant: variant.ident.clone(),
+                    },
+                )?;
                 match &variant.fields {
                     syn::Fields::Named(_) => {}
                     syn::Fields::Unnamed(_) | syn::Fields::Unit => {
-                        enum_scope
-                            .value_item_declarations
-                            .insert(variant.ident.clone());
+                        enum_scope.value_namespace_stage1.add(
+                            &variant.ident,
+                            ValueNamespaceStage1Item::Variant {
+                                enum_scope: enum_scope_path.clone(),
+                                variant: variant.ident.clone(),
+                            },
+                        )?;
                     }
                 }
             }
@@ -65,15 +86,25 @@ fn init_scopes_for_item(
             } else {
                 item.ident.clone()
             };
-            scope.type_item_declarations.insert(ident.clone());
+            scope.type_namespace_stage1.add(
+                &ident,
+                TypeNamespaceStage1Item::ExternCrate(item.ident.clone()),
+            )?;
         }
         syn::Item::Fn(item) => {
-            scope.value_item_declarations.insert(item.sig.ident.clone());
             let fn_scope_path = context.scopes.add(
                 scope_path,
                 ScopePathComponent::Function(item.sig.ident.clone()),
                 item,
             )?;
+            context
+                .scopes
+                .get_mut(scope_path)?
+                .value_namespace_stage1
+                .add(
+                    &item.sig.ident,
+                    ValueNamespaceStage1Item::Function(fn_scope_path.clone()),
+                )?;
             for statement in &item.block.stmts {
                 init_scopes_for_statement(context, &fn_scope_path, statement)?;
             }
@@ -95,40 +126,66 @@ fn init_scopes_for_item(
             // TODO: add to macro namespace
         }
         syn::Item::Mod(item) => {
-            scope.type_item_declarations.insert(item.ident.clone());
             let mod_scope_path = context.scopes.add(
                 scope_path,
                 ScopePathComponent::Module(item.ident.clone()),
                 &item.ident,
             )?;
+            context
+                .scopes
+                .get_mut(scope_path)?
+                .type_namespace_stage1
+                .add(
+                    &item.ident,
+                    TypeNamespaceStage1Item::Module(mod_scope_path.clone()),
+                )?;
             if let Some((_, content)) = &item.content {
                 init_scopes_for_items(context, &mod_scope_path, content)?;
             }
         }
         syn::Item::Static(item) => {
-            scope.value_item_declarations.insert(item.ident.clone());
+            scope.value_namespace_stage1.add(
+                &item.ident,
+                ValueNamespaceStage1Item::Static {
+                    parent_scope: scope_path.clone(),
+                    ident: item.ident.clone(),
+                },
+            )?;
             init_scopes_for_expr(context, scope_path, &item.expr)?;
         }
         syn::Item::Struct(item) => {
-            scope.type_item_declarations.insert(item.ident.clone());
+            let struct_scope = scope_path.join(ScopePathComponent::Type(item.ident.clone()));
+            scope.type_namespace_stage1.add(
+                &item.ident,
+                TypeNamespaceStage1Item::Struct(struct_scope.clone()),
+            )?;
             match &item.fields {
                 syn::Fields::Named(_) => {}
                 syn::Fields::Unnamed(_) | syn::Fields::Unit => {
-                    scope.value_item_declarations.insert(item.ident.clone());
+                    scope
+                        .value_namespace_stage1
+                        .add(&item.ident, ValueNamespaceStage1Item::Struct(struct_scope))?;
                 }
             }
         }
         syn::Item::Trait(item) => {
-            scope.type_item_declarations.insert(item.ident.clone());
+            let trait_scope = scope_path.join(ScopePathComponent::Trait(item.ident.clone()));
+            scope
+                .type_namespace_stage1
+                .add(&item.ident, TypeNamespaceStage1Item::Trait(trait_scope))?;
         }
-        syn::Item::TraitAlias(item) => {
-            scope.type_item_declarations.insert(item.ident.clone());
+        syn::Item::TraitAlias(_) => {
+            // Skip (unsupported, unstable)
         }
         syn::Item::Type(item) => {
-            scope.type_item_declarations.insert(item.ident.clone());
+            let type_alias_scope = scope_path.join(ScopePathComponent::Type(item.ident.clone()));
+            scope.type_namespace_stage1.add(
+                &item.ident,
+                TypeNamespaceStage1Item::TypeAlias(type_alias_scope),
+            )?;
         }
-        syn::Item::Union(item) => {
-            scope.type_item_declarations.insert(item.ident.clone());
+        syn::Item::Union(_) => {
+            // Unsupported
         }
         syn::Item::Use(item) => {
             // TODO: check import visibility

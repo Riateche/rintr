@@ -16,7 +16,7 @@ use {
     derive_more::From,
     std::{
         cmp::Ordering,
-        collections::{BTreeMap, BTreeSet, btree_map},
+        collections::{BTreeMap, btree_map},
         fmt::Display,
         hash::Hash,
         ops::Range,
@@ -231,6 +231,21 @@ impl TypeNamespaceItem {
     }
 }
 
+#[derive(Debug, Clone)]
+pub enum TypeNamespaceStage1Item {
+    ExternCrate(Ident),
+    Module(ScopePath),
+    Enum(ScopePath),
+    Struct(ScopePath),
+    PrimitiveType(Type),
+    Trait(ScopePath),
+    TypeAlias(ScopePath),
+    EnumVariant {
+        enum_scope: ScopePath,
+        variant: Ident,
+    },
+}
+
 #[derive(Debug, Clone, From)]
 pub enum ValueNamespaceItem {
     Function(Box<FunctionDefinition>),
@@ -286,6 +301,28 @@ impl From<FunctionDefinition> for ValueNamespaceItem {
     fn from(value: FunctionDefinition) -> Self {
         Self::Function(Box::new(value))
     }
+}
+
+#[derive(Debug, Clone)]
+pub enum ValueNamespaceStage1Item {
+    Function(ScopePath),
+    /// Unit or function-like struct (`struct A`).
+    Struct(ScopePath),
+    /// Unit or function-like variant (`enum X { A, B }`).
+    Variant {
+        enum_scope: ScopePath,
+        variant: Ident,
+    },
+    /// `const` binding
+    Const {
+        parent_scope: ScopePath,
+        ident: Ident,
+    },
+    /// `static` binding
+    Static {
+        parent_scope: ScopePath,
+        ident: Ident,
+    },
 }
 
 #[derive(Debug, Clone)]
@@ -539,8 +576,8 @@ pub struct Scope {
     pub kind: ScopeKind,
     pub child_scopes: BTreeMap<ScopePathComponent, Scope>,
 
-    pub value_item_declarations: BTreeSet<Ident>,
-    pub type_item_declarations: BTreeSet<Ident>,
+    pub type_namespace_stage1: Namespace<TypeNamespaceStage1Item>,
+    pub value_namespace_stage1: Namespace<ValueNamespaceStage1Item>,
 }
 
 impl Scope {
@@ -552,8 +589,8 @@ impl Scope {
             value_namespace: Namespace::new(),
             imports: Imports::new(),
             child_scopes: BTreeMap::new(),
-            type_item_declarations: BTreeSet::new(),
-            value_item_declarations: BTreeSet::new(),
+            type_namespace_stage1: Namespace::new(),
+            value_namespace_stage1: Namespace::new(),
         }
     }
 }
