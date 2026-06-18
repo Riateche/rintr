@@ -36,6 +36,7 @@ use {
             continue_::execute_continue_expression,
             function_call::execute_function_call,
             if_::execute_if_expression,
+            init_scopes::init_scopes_for_items,
             macro_::execute_macro,
             match_::execute_match_expression,
             method_call::execute_method_call,
@@ -50,6 +51,7 @@ use {
         name_resolver::{resolve_path_as_trait, resolve_path_as_type},
         scope::{
             Import, ImportTargetPath, NamespaceKind, ResolveState, ScopePath, ScopePathComponent,
+            resolve_imports,
         },
         trait_::{TraitDefinition, TraitImpl},
         type_::{FnType, Type},
@@ -443,6 +445,8 @@ pub fn execute_module(
     scope_path: &ScopePath,
     items: &[syn::Item],
 ) -> anyhow::Result<()> {
+    init_scopes_for_items(context, scope_path, items)?;
+    resolve_imports(context, scope_path.package_id())?;
     register_items(context, scope_path, items.iter())?;
     register_methods(context, scope_path, items.iter())?;
     Ok(())
