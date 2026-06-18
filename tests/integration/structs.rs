@@ -153,3 +153,82 @@ fn struct_initializer_type_mismatch() {
     ───╯
     ");
 }
+
+#[test]
+fn struct_in_struct() {
+    assert_eq!(
+        execute(
+            r#"
+            struct Engine {
+                horses: usize,
+            }
+            struct Car {
+                speed: u32,
+                price: u64,
+                engine: Engine,
+            }
+
+            fn main() {
+                let car = Car { speed: 1, price: 2, engine: Engine { horses: 3 } };
+                println!("{}", car);
+            }
+            "#,
+        ),
+        "Car { speed: 1, price: 2, engine: Engine { horses: 3 } }\n"
+    );
+}
+
+#[test]
+#[ignore]
+fn struct_in_struct_reversed() {
+    assert_eq!(
+        execute(
+            r#"
+            struct Car {
+                speed: u32,
+                price: u64,
+                engine: Engine,
+            }
+            struct Engine {
+                horses: usize,
+            }
+
+            fn main() {
+                let car = Car { speed: 1, price: 2, engine: Engine { horses: 3 } };
+                println!("{}", car);
+            }
+            "#,
+        ),
+        "Car { speed: 1, price: 2, engine: Engine { horses: 3 } }\n"
+    );
+}
+
+#[test]
+#[ignore]
+fn struct_in_struct_module() {
+    assert_eq!(
+        execute(
+            r#"
+            use mod1::Engine;
+
+            struct Car {
+                speed: u32,
+                price: u64,
+                engine: Engine,
+            }
+
+            mod mod1 {
+                pub struct Engine {
+                    pub horses: usize,
+                }
+            }
+
+            fn main() {
+                let car = Car { speed: 1, price: 2, engine: Engine { horses: 3 } };
+                println!("{}", car);
+            }
+            "#,
+        ),
+        "Car { speed: 1, price: 2, engine: Engine { horses: 3 } }\n"
+    );
+}

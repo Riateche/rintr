@@ -1,0 +1,397 @@
+#![allow(dead_code)]
+
+use {
+    crate::{
+        ScopePath,
+        context::InterpreterContext,
+        executor::flatten_imports,
+        scope::{
+            Import, ImportTargetPath, NamespaceKind, ResolveState, ScopePathComponent,
+            UnnamedScopeId,
+        },
+    },
+    std::collections::BTreeMap,
+    strum::IntoEnumIterator,
+    tracing::warn,
+};
+
+fn init_scopes_for_items(
+    context: &mut InterpreterContext,
+    scope_path: &ScopePath,
+    items: &[syn::Item],
+) -> anyhow::Result<()> {
+    for item in items {
+        init_scopes_for_item(context, scope_path, item)?;
+    }
+    Ok(())
+}
+
+fn init_scopes_for_item(
+    context: &mut InterpreterContext,
+    scope_path: &ScopePath,
+    item: &syn::Item,
+) -> anyhow::Result<()> {
+    let scope = context.scopes.get_mut(scope_path)?;
+    match item {
+        syn::Item::Const(item) => {
+            scope.value_item_declarations.insert(item.ident.clone());
+            init_scopes_for_expr(context, scope_path, &item.expr)?;
+        }
+        syn::Item::Enum(item) => {
+            scope.type_item_declarations.insert(item.ident.clone());
+            let enum_scope_path = context.scopes.add(
+                scope_path,
+                ScopePathComponent::Type(item.ident.clone()),
+                &item.ident,
+            )?;
+            let enum_scope = context.scopes.get_mut(&enum_scope_path)?;
+            for variant in &item.variants {
+                enum_scope
+                    .type_item_declarations
+                    .insert(variant.ident.clone());
+                match &variant.fields {
+                    syn::Fields::Named(_) => {}
+                    syn::Fields::Unnamed(_) | syn::Fields::Unit => {
+                        enum_scope
+                            .value_item_declarations
+                            .insert(variant.ident.clone());
+                    }
+                }
+            }
+        }
+        syn::Item::ExternCrate(item) => {
+            let ident = if let Some((_, rename)) = &item.rename {
+                rename.clone()
+            } else {
+                item.ident.clone()
+            };
+            scope.type_item_declarations.insert(ident.clone());
+        }
+        syn::Item::Fn(item) => {
+            scope.value_item_declarations.insert(item.sig.ident.clone());
+            let fn_scope_path = context.scopes.add(
+                scope_path,
+                ScopePathComponent::Function(item.sig.ident.clone()),
+                item,
+            )?;
+            for statement in &item.block.stmts {
+                init_scopes_for_statement(context, &fn_scope_path, statement)?;
+            }
+        }
+        syn::Item::ForeignMod(_) => {
+            // skip (unsupported)
+        }
+        syn::Item::Impl(item) => {
+            let impl_scope_path = context.scopes.add(
+                scope_path,
+                ScopePathComponent::Impl(UnnamedScopeId::from_spanned(item)),
+                item,
+            )?;
+            for item in &item.items {
+                init_scopes_for_impl_item(context, &impl_scope_path, item)?;
+            }
+        }
+        syn::Item::Macro(_) => {
+            // TODO: add to macro namespace
+        }
+        syn::Item::Mod(item) => {
+            scope.type_item_declarations.insert(item.ident.clone());
+            let mod_scope_path = context.scopes.add(
+                scope_path,
+                ScopePathComponent::Module(item.ident.clone()),
+                &item.ident,
+            )?;
+            if let Some((_, content)) = &item.content {
+                init_scopes_for_items(context, &mod_scope_path, content)?;
+            }
+        }
+        syn::Item::Static(item) => {
+            scope.value_item_declarations.insert(item.ident.clone());
+            init_scopes_for_expr(context, scope_path, &item.expr)?;
+        }
+        syn::Item::Struct(item) => {
+            scope.type_item_declarations.insert(item.ident.clone());
+            match &item.fields {
+                syn::Fields::Named(_) => {}
+                syn::Fields::Unnamed(_) | syn::Fields::Unit => {
+                    scope.value_item_declarations.insert(item.ident.clone());
+                }
+            }
+        }
+        syn::Item::Trait(item) => {
+            scope.type_item_declarations.insert(item.ident.clone());
+        }
+        syn::Item::TraitAlias(item) => {
+            scope.type_item_declarations.insert(item.ident.clone());
+        }
+        syn::Item::Type(item) => {
+            scope.type_item_declarations.insert(item.ident.clone());
+        }
+        syn::Item::Union(item) => {
+            scope.type_item_declarations.insert(item.ident.clone());
+        }
+        syn::Item::Use(item) => {
+            // TODO: check import visibility
+            let prefix = ImportTargetPath {
+                starts_with_colon: item.leading_colon.is_some(),
+                segments: Vec::new(),
+                ends_with_wildcard: false,
+            };
+            let parsed_imports = flatten_imports(&item.tree, &prefix)?;
+
+            let resolve_state: BTreeMap<_, _> = NamespaceKind::iter()
+                .map(|namespace| (namespace, ResolveState::Unknown))
+                .collect();
+            for import in parsed_imports {
+                let ident = import.imported_as().clone();
+                scope.imports.named.push(Import {
+                    target: import.path,
+                    ident,
+                    resolve_state: resolve_state.clone(),
+                });
+            }
+        }
+        syn::Item::Verbatim(_) => {}
+        other => warn!(?other, "unknown item"),
+    }
+    Ok(())
+}
+
+fn init_scopes_for_expr(
+    context: &mut InterpreterContext,
+    scope_path: &ScopePath,
+    expr: &syn::Expr,
+) -> anyhow::Result<()> {
+    match expr {
+        syn::Expr::Array(expr) => {
+            for expr in &expr.elems {
+                init_scopes_for_expr(context, scope_path, expr)?;
+            }
+        }
+        syn::Expr::Assign(expr) => {
+            for expr in [&expr.left, &expr.right] {
+                init_scopes_for_expr(context, scope_path, expr)?;
+            }
+        }
+        syn::Expr::Async(expr) => {
+            init_scopes_for_block(context, scope_path, &expr.block)?;
+        }
+        syn::Expr::Await(expr) => {
+            init_scopes_for_expr(context, scope_path, &expr.base)?;
+        }
+        syn::Expr::Binary(expr) => {
+            for expr in [&expr.left, &expr.right] {
+                init_scopes_for_expr(context, scope_path, expr)?;
+            }
+        }
+        syn::Expr::Block(expr) => {
+            init_scopes_for_block(context, scope_path, &expr.block)?;
+        }
+        syn::Expr::Break(expr) => {
+            if let Some(expr) = &expr.expr {
+                init_scopes_for_expr(context, scope_path, expr)?;
+            }
+        }
+        syn::Expr::Call(expr) => {
+            init_scopes_for_expr(context, scope_path, &expr.func)?;
+            for arg in &expr.args {
+                init_scopes_for_expr(context, scope_path, arg)?;
+            }
+        }
+        syn::Expr::Cast(expr) => {
+            init_scopes_for_expr(context, scope_path, &expr.expr)?;
+        }
+        syn::Expr::Closure(expr) => {
+            let closure_scope_path = context.scopes.add(
+                scope_path,
+                ScopePathComponent::Closure(UnnamedScopeId::from_spanned(expr)),
+                expr,
+            )?;
+            init_scopes_for_expr(context, &closure_scope_path, &expr.body)?;
+        }
+        syn::Expr::Const(expr) => {
+            init_scopes_for_block(context, scope_path, &expr.block)?;
+        }
+        syn::Expr::Continue(_) => {}
+        syn::Expr::Field(expr) => {
+            init_scopes_for_expr(context, scope_path, &expr.base)?;
+        }
+        syn::Expr::ForLoop(expr) => {
+            let loop_scope_path = context.scopes.add_if_needed(
+                scope_path,
+                ScopePathComponent::Block(UnnamedScopeId::from_spanned(expr)),
+                expr,
+            )?;
+            init_scopes_for_expr(context, &loop_scope_path, &expr.expr)?;
+            for statement in &expr.body.stmts {
+                init_scopes_for_statement(context, &loop_scope_path, statement)?;
+            }
+        }
+        syn::Expr::Group(expr) => {
+            init_scopes_for_expr(context, scope_path, &expr.expr)?;
+        }
+        syn::Expr::If(expr) => {
+            let if_scope_path = context.scopes.add_if_needed(
+                scope_path,
+                ScopePathComponent::Block(UnnamedScopeId::from_spanned(expr)),
+                expr,
+            )?;
+            init_scopes_for_expr(context, &if_scope_path, &expr.cond)?;
+            init_scopes_for_block(context, &if_scope_path, &expr.then_branch)?;
+            if let Some((_, else_branch)) = &expr.else_branch {
+                init_scopes_for_expr(context, &if_scope_path, else_branch)?;
+            }
+        }
+        syn::Expr::Index(expr) => {
+            init_scopes_for_expr(context, scope_path, &expr.expr)?;
+            init_scopes_for_expr(context, scope_path, &expr.index)?;
+        }
+        syn::Expr::Infer(_) => {}
+        syn::Expr::Let(expr) => {
+            init_scopes_for_expr(context, scope_path, &expr.expr)?;
+        }
+        syn::Expr::Lit(_) => {}
+        syn::Expr::Loop(expr) => init_scopes_for_block(context, scope_path, &expr.body)?,
+        syn::Expr::Macro(_) => {}
+        syn::Expr::Match(expr) => {
+            init_scopes_for_expr(context, scope_path, &expr.expr)?;
+            for arm in &expr.arms {
+                let arm_scope_path = context.scopes.add_if_needed(
+                    scope_path,
+                    ScopePathComponent::Block(UnnamedScopeId::from_spanned(arm)),
+                    expr,
+                )?;
+                init_scopes_for_expr(context, &arm_scope_path, &arm.body)?;
+            }
+        }
+        syn::Expr::MethodCall(expr) => {
+            init_scopes_for_expr(context, scope_path, &expr.receiver)?;
+            for arg in &expr.args {
+                init_scopes_for_expr(context, scope_path, arg)?;
+            }
+        }
+        syn::Expr::Paren(expr) => init_scopes_for_expr(context, scope_path, &expr.expr)?,
+        syn::Expr::Path(_) => {}
+        syn::Expr::Range(expr) => {
+            if let Some(start) = &expr.start {
+                init_scopes_for_expr(context, scope_path, start)?;
+            }
+            if let Some(end) = &expr.end {
+                init_scopes_for_expr(context, scope_path, end)?;
+            }
+        }
+        syn::Expr::RawAddr(expr) => init_scopes_for_expr(context, scope_path, &expr.expr)?,
+        syn::Expr::Reference(expr) => init_scopes_for_expr(context, scope_path, &expr.expr)?,
+        syn::Expr::Repeat(expr) => {
+            init_scopes_for_expr(context, scope_path, &expr.expr)?;
+            init_scopes_for_expr(context, scope_path, &expr.len)?;
+        }
+        syn::Expr::Return(expr) => {
+            if let Some(expr) = &expr.expr {
+                init_scopes_for_expr(context, scope_path, expr)?;
+            }
+        }
+        syn::Expr::Struct(expr) => {
+            for field in &expr.fields {
+                init_scopes_for_expr(context, scope_path, &field.expr)?;
+            }
+            if let Some(rest) = &expr.rest {
+                init_scopes_for_expr(context, scope_path, rest)?;
+            }
+        }
+        syn::Expr::Try(expr) => init_scopes_for_expr(context, scope_path, &expr.expr)?,
+        syn::Expr::TryBlock(expr) => init_scopes_for_block(context, scope_path, &expr.block)?,
+        syn::Expr::Tuple(expr) => {
+            for elem in &expr.elems {
+                init_scopes_for_expr(context, scope_path, elem)?;
+            }
+        }
+        syn::Expr::Unary(expr) => init_scopes_for_expr(context, scope_path, &expr.expr)?,
+        syn::Expr::Unsafe(expr) => init_scopes_for_block(context, scope_path, &expr.block)?,
+        syn::Expr::Verbatim(_) => {}
+        syn::Expr::While(expr) => {
+            let loop_scope_path = context.scopes.add_if_needed(
+                scope_path,
+                ScopePathComponent::Block(UnnamedScopeId::from_spanned(expr)),
+                expr,
+            )?;
+            init_scopes_for_expr(context, &loop_scope_path, &expr.cond)?;
+            for statement in &expr.body.stmts {
+                init_scopes_for_statement(context, &loop_scope_path, statement)?;
+            }
+        }
+        syn::Expr::Yield(expr) => {
+            if let Some(expr) = &expr.expr {
+                init_scopes_for_expr(context, scope_path, expr)?;
+            }
+        }
+        other => warn!(?other, "unknown expr"),
+    }
+    Ok(())
+}
+
+fn init_scopes_for_block(
+    context: &mut InterpreterContext,
+    scope_path: &ScopePath,
+    block: &syn::Block,
+) -> anyhow::Result<()> {
+    let impl_scope_path = context.scopes.add(
+        scope_path,
+        ScopePathComponent::Block(UnnamedScopeId::from_spanned(block)),
+        block,
+    )?;
+    for statement in &block.stmts {
+        init_scopes_for_statement(context, &impl_scope_path, statement)?;
+    }
+    Ok(())
+}
+
+fn init_scopes_for_statement(
+    context: &mut InterpreterContext,
+    scope_path: &ScopePath,
+    statement: &syn::Stmt,
+) -> anyhow::Result<()> {
+    match statement {
+        syn::Stmt::Local(local) => {
+            if let Some(init) = &local.init {
+                init_scopes_for_expr(context, scope_path, &init.expr)?;
+                if let Some((_, diverge)) = &init.diverge {
+                    init_scopes_for_expr(context, scope_path, diverge)?;
+                }
+            }
+        }
+        syn::Stmt::Item(item) => {
+            init_scopes_for_item(context, scope_path, item)?;
+        }
+        syn::Stmt::Expr(expr, _semi) => {
+            init_scopes_for_expr(context, scope_path, expr)?;
+        }
+        syn::Stmt::Macro(_) => {}
+    }
+    Ok(())
+}
+
+fn init_scopes_for_impl_item(
+    context: &mut InterpreterContext,
+    scope_path: &ScopePath,
+    item: &syn::ImplItem,
+) -> anyhow::Result<()> {
+    match item {
+        syn::ImplItem::Const(item) => {
+            init_scopes_for_expr(context, scope_path, &item.expr)?;
+        }
+        syn::ImplItem::Fn(item) => {
+            let fn_scope_path = context.scopes.add(
+                scope_path,
+                ScopePathComponent::Function(item.sig.ident.clone()),
+                item,
+            )?;
+            for statement in &item.block.stmts {
+                init_scopes_for_statement(context, &fn_scope_path, statement)?;
+            }
+        }
+        syn::ImplItem::Type(_) | syn::ImplItem::Macro(_) | syn::ImplItem::Verbatim(_) => {}
+        other => warn!(?other, "unknown item"),
+    }
+    Ok(())
+}

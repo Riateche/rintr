@@ -16,7 +16,7 @@ use {
     derive_more::From,
     std::{
         cmp::Ordering,
-        collections::{BTreeMap, btree_map},
+        collections::{BTreeMap, BTreeSet, btree_map},
         fmt::Display,
         hash::Hash,
         ops::Range,
@@ -538,6 +538,9 @@ pub struct Scope {
     /// TODO: impls, extern crates, ...
     pub kind: ScopeKind,
     pub child_scopes: BTreeMap<ScopePathComponent, Scope>,
+
+    pub value_item_declarations: BTreeSet<Ident>,
+    pub type_item_declarations: BTreeSet<Ident>,
 }
 
 impl Scope {
@@ -549,6 +552,8 @@ impl Scope {
             value_namespace: Namespace::new(),
             imports: Imports::new(),
             child_scopes: BTreeMap::new(),
+            type_item_declarations: BTreeSet::new(),
+            value_item_declarations: BTreeSet::new(),
         }
     }
 }

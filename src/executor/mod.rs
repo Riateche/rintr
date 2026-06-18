@@ -5,6 +5,7 @@ mod break_;
 mod continue_;
 mod function_call;
 mod if_;
+mod init_scopes;
 mod literal;
 mod macro_;
 mod match_;
@@ -535,6 +536,8 @@ pub fn register_items<'a>(
                 )?;
             }
             syn::Item::Use(item_use) => {
+                // TODO: should be handled in `init_scopes`
+
                 // TODO: check import visibility
                 let prefix = ImportTargetPath {
                     starts_with_colon: item_use.leading_colon.is_some(),
