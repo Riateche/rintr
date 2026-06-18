@@ -14,6 +14,7 @@ use {
     },
     anyhow::{Context, bail, ensure},
     derive_more::From,
+    proc_macro2::Span,
     std::{
         cmp::Ordering,
         collections::{BTreeMap, btree_map},
@@ -86,7 +87,9 @@ pub struct UnnamedScopeId {
 
 impl UnnamedScopeId {
     pub fn from_spanned<T: Spanned>(spanned: &T) -> Self {
-        let span = spanned.span();
+        Self::from_span(spanned.span())
+    }
+    pub fn from_span(span: Span) -> Self {
         Self {
             byte_range: span.byte_range(),
             source: span.source().map(|s| s.id()),
@@ -124,6 +127,10 @@ pub enum ScopeKind {
     Block,
     Trait,
     Type,
+    MatchArm,
+    ForLoop,
+    IfThen,
+    WhileLoop,
 }
 
 impl From<&'_ ScopePathComponent> for ScopeKind {
@@ -136,10 +143,16 @@ impl From<&'_ ScopePathComponent> for ScopeKind {
             ScopePathComponent::Block(_) => Self::Block,
             ScopePathComponent::Trait(_) => Self::Trait,
             ScopePathComponent::Type(_) => Self::Type,
+            ScopePathComponent::MatchArm(_) => Self::MatchArm,
+            ScopePathComponent::ForLoop(_) => Self::ForLoop,
+            ScopePathComponent::IfThen(_) => Self::IfThen,
+            ScopePathComponent::WhileLoop(_) => Self::WhileLoop,
         }
     }
 }
 
+/// Note: some items (e.g. `let` bindings) have limited scope within the scope.
+/// Currently we're not creating an explicit `Scope` for each of them.
 #[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub enum ScopePathComponent {
     /// Scope introduced by a module (`mod name { ... }` or `mod name;`).
@@ -148,18 +161,60 @@ pub enum ScopePathComponent {
     Type(Ident),
     /// Scope introduced by an `impl` block
     /// (`impl T { ... }` or `impl Tr for T { ... }`).
+    /// Note: associated consts within `impl` blocks are placed in the
+    /// owning type's scope, not in the `impl` block scope.
     Impl(UnnamedScopeId),
     /// Scope introduced by a function declaration (`fn x() { ... }`).
+    /// It contains the function's arguments.
     Function(Ident),
     /// Scope introduced by a closure declaration (`|a| { ... }`).
+    /// It contains the closure's arguments.
     Closure(UnnamedScopeId),
-    /// Scope introduced by a block (`{ ... }`), function body,
-    /// `for`, `while`, `loop`, `if`, `else` keywords, match arms.
-    /// Note: some items (e.g. `let` bindings) have limited scope within the block.
-    /// Currently we're not creating an explicit `Scope` for each of them.
+    /// Scope introduced by a match arm.
+    /// It contains the bindings introduced in the pattern.
+    MatchArm(UnnamedScopeId),
+    /// Scope introduced by a for loop.
+    /// It contains binding(s) introduced at the beginning of the for loop.
+    ForLoop(UnnamedScopeId),
+    /// Scope for the condition and then branch of an if expression.
+    /// It contains bindings introduced in the condition.
+    /// Note: else branch is a separate Block scope.
+    IfThen(UnnamedScopeId),
+    /// Scope introduced by a while loop.
+    /// It contains binding(s) introduced in the condition of the loop.
+    WhileLoop(UnnamedScopeId),
+    /// Scope introduced by an unnamed block (`{ ... }`), unless it's a part of
+    /// a syntax node covered by the above variants.
     Block(UnnamedScopeId),
     /// Scope introduced by a trait declaration.
     Trait(Ident),
+}
+
+impl ScopePathComponent {
+    pub fn impl_(impl_: &syn::ItemImpl) -> Self {
+        ScopePathComponent::Impl(UnnamedScopeId::from_spanned(impl_))
+    }
+    pub fn closure(closure: &syn::ExprClosure) -> Self {
+        ScopePathComponent::Closure(UnnamedScopeId::from_spanned(closure))
+    }
+    pub fn match_arm(arm: &syn::Arm) -> Self {
+        ScopePathComponent::MatchArm(UnnamedScopeId::from_spanned(arm))
+    }
+    pub fn for_loop(for_loop: &syn::ExprForLoop) -> Self {
+        ScopePathComponent::ForLoop(UnnamedScopeId::from_spanned(for_loop))
+    }
+    pub fn if_then(if_: &syn::ExprIf) -> Self {
+        let cond_span = if_.cond.span();
+        ScopePathComponent::IfThen(UnnamedScopeId::from_span(
+            cond_span.join(if_.then_branch.span()).unwrap_or(cond_span),
+        ))
+    }
+    pub fn while_(while_: &syn::ExprWhile) -> Self {
+        ScopePathComponent::WhileLoop(UnnamedScopeId::from_spanned(while_))
+    }
+    pub fn block(block: &syn::Block) -> Self {
+        ScopePathComponent::Block(UnnamedScopeId::from_spanned(block))
+    }
 }
 
 impl ScopePathComponent {
@@ -716,6 +771,10 @@ impl Display for ScopePath {
                 ScopePathComponent::Block(id) => write!(f, "{:?}", id)?,
                 ScopePathComponent::Trait(ident) => write!(f, "{}", ident)?,
                 ScopePathComponent::Type(ident) => write!(f, "{}", ident)?,
+                ScopePathComponent::MatchArm(id) => write!(f, "{:?}", id)?,
+                ScopePathComponent::ForLoop(id) => write!(f, "{:?}", id)?,
+                ScopePathComponent::IfThen(id) => write!(f, "{:?}", id)?,
+                ScopePathComponent::WhileLoop(id) => write!(f, "{:?}", id)?,
             }
         }
         Ok(())
@@ -772,6 +831,10 @@ impl ScopePath {
                 | ScopePathComponent::Closure(_)
                 | ScopePathComponent::Block(_)
                 | ScopePathComponent::Trait(_)
+                | ScopePathComponent::MatchArm(_)
+                | ScopePathComponent::ForLoop(_)
+                | ScopePathComponent::IfThen(_)
+                | ScopePathComponent::WhileLoop(_)
                 | ScopePathComponent::Type(_) => {
                     path.components.pop().expect("checked last() above");
                 }
