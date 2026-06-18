@@ -78,7 +78,7 @@ impl StructDefinition {
             FieldsDefinitionKind::Unnamed(fields) => {
                 let fn_type = FnType::new(
                     fields.iter().map(|f| f.type_().clone()).collect(),
-                    Type::Struct(self.clone()),
+                    Type::Struct(self.type_scope()),
                 );
                 let definition = self.clone();
                 let function = FunctionDefinition {

@@ -349,11 +349,13 @@ pub enum ValueNamespaceStage1Item {
     },
     /// `const` binding
     Const {
+        #[expect(dead_code)]
         parent_scope: ScopePath,
         ident: Ident,
     },
     /// `static` binding
     Static {
+        #[expect(dead_code)]
         parent_scope: ScopePath,
         ident: Ident,
     },

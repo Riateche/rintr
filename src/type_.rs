@@ -1,7 +1,6 @@
 use {
     crate::{
         ScopePath,
-        definitions::{EnumDefinition, StructDefinition},
         scope::{LANGUAGE_PRELUDE_PACKAGE_ID, ScopePathComponent},
     },
     proc_macro2::Span,
@@ -31,8 +30,8 @@ pub enum Type {
     F64,
     UnstableF128,
     Unit,
-    Enum(EnumDefinition),
-    Struct(StructDefinition),
+    Enum(ScopePath),
+    Struct(ScopePath),
     Fn(Box<FnType>),
     Ref { target: Box<Type> },
     RefMut { target: Box<Type> },
@@ -48,8 +47,8 @@ impl Type {
 
     pub fn type_scope(&self) -> Option<ScopePath> {
         let scope = match self {
-            Type::Enum(definition) => definition.type_scope(),
-            Type::Struct(definition) => definition.type_scope(),
+            Type::Enum(scope) => scope.clone(),
+            Type::Struct(scope) => scope.clone(),
             Type::Bool => lang_type_scope("bool"),
             Type::Char => lang_type_scope("char"),
             Type::I8 => lang_type_scope("i8"),
