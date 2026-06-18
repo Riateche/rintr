@@ -6,7 +6,7 @@ use {
             ModuleDefinition, StructDefinition,
         },
         error::{Error, ErrorId},
-        name_resolver_stage1::{LookupQuery, ResolvedPathStage1, resolve_path_stage1},
+        name_resolver_stage1::{ResolvedPathStage1, resolve_path_stage1},
         source::{Source, SourceId, SourceKind},
         span::{SpanExt, parse_tokens},
         trait_::TraitDefinition,
@@ -616,12 +616,7 @@ fn resolve_import(
     namespace: NamespaceKind,
     return_resolve_errors: bool,
 ) -> anyhow::Result<ResolveState> {
-    match resolve_path_stage1(
-        context,
-        import_scope_path,
-        &target.to_syn_path(),
-        LookupQuery::Namespace(namespace),
-    ) {
+    match resolve_path_stage1(context, import_scope_path, &target.to_syn_path(), namespace) {
         Ok(output) => Ok(ResolveState::Resolved(output)),
         Err(e) => {
             if return_resolve_errors {
@@ -680,6 +675,16 @@ pub enum NamespaceKind {
     Type,
     Value,
     Macro,
+}
+
+impl NamespaceKind {
+    pub fn text_for_error(&self) -> &str {
+        match self {
+            NamespaceKind::Type => "type namespace item",
+            NamespaceKind::Value => "value namespace item",
+            NamespaceKind::Macro => "macro",
+        }
+    }
 }
 
 #[derive(Debug)]

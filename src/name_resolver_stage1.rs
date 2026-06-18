@@ -20,6 +20,15 @@ pub enum ResolvedPathStage1 {
 }
 
 impl ResolvedPathStage1 {
+    fn matches(&self, namespace: NamespaceKind) -> bool {
+        match self {
+            Self::TypeNamespaceItem(_) => namespace == NamespaceKind::Type,
+            Self::ValueNamespaceItem(_) => namespace == NamespaceKind::Value,
+        }
+    }
+}
+
+impl ResolvedPathStage1 {
     pub fn description_for_error(&self) -> String {
         match self {
             ResolvedPathStage1::TypeNamespaceItem(item) => item.description_for_error(),
@@ -67,50 +76,13 @@ fn ensure_keyword_is_first_segment(
     Ok(())
 }
 
-#[derive(Debug, Clone, Copy, PartialEq)]
-pub enum LookupQuery {
-    /// Looking for any items that can be imported.
-    ///
-    /// See [https://doc.rust-lang.org/reference/items/use-declarations.html?highlight=use#r-items.use.path].
-    Namespace(NamespaceKind),
-}
-
-impl LookupQuery {
-    fn text_for_error(&self) -> &str {
-        match self {
-            LookupQuery::Namespace(namespace) => match namespace {
-                NamespaceKind::Type => "type namespace item",
-                NamespaceKind::Value => "value namespace item",
-                NamespaceKind::Macro => "macro",
-            },
-        }
-    }
-
-    fn matches(&self, resolved: &ResolvedPathStage1) -> bool {
-        match self {
-            LookupQuery::Namespace(NamespaceKind::Type) => {
-                matches!(resolved, ResolvedPathStage1::TypeNamespaceItem(_))
-            }
-            LookupQuery::Namespace(NamespaceKind::Value) => {
-                matches!(resolved, ResolvedPathStage1::ValueNamespaceItem(_))
-            }
-            LookupQuery::Namespace(NamespaceKind::Macro) => {
-                // unimplemented
-                false
-            }
-        }
-    }
-}
-
 fn expected_x_got_y_error(found: &str, ctx: SegmentContext<'_>) -> anyhow::Error {
-    let error_id = match ctx.lookup_query {
-        LookupQuery::Namespace(namespace) => match namespace {
-            NamespaceKind::Type => ErrorId::ExpectedType,
-            NamespaceKind::Value => ErrorId::ExpectedValue,
-            NamespaceKind::Macro => ErrorId::Unsupported,
-        },
+    let error_id = match ctx.namespace {
+        NamespaceKind::Type => ErrorId::ExpectedType,
+        NamespaceKind::Value => ErrorId::ExpectedValue,
+        NamespaceKind::Macro => ErrorId::Unsupported,
     };
-    let expected_text = ctx.lookup_query.text_for_error();
+    let expected_text = ctx.namespace.text_for_error();
     Error::single(
         error_id,
         ctx.path,
@@ -149,7 +121,7 @@ struct SegmentContext<'a> {
     /// The whole path being resolved (used for error reporting).
     path: &'a syn::Path,
     /// What kind of item the caller is looking up.
-    lookup_query: LookupQuery,
+    namespace: NamespaceKind,
     /// The current segment.
     segment: &'a syn::PathSegment,
     /// The segment following `segment`, if any.
@@ -163,10 +135,7 @@ impl SegmentContext<'_> {
     /// namespace; false means the value namespace.
     fn use_type_namespace(self) -> bool {
         if self.is_last_segment {
-            !matches!(
-                self.lookup_query,
-                LookupQuery::Namespace(NamespaceKind::Value)
-            )
+            self.namespace != NamespaceKind::Value
         } else {
             true
         }
@@ -179,7 +148,7 @@ fn check_item_kind(
     output: ResolvedPathStage1,
     ctx: SegmentContext<'_>,
 ) -> anyhow::Result<ResolvedSegment> {
-    if ctx.lookup_query.matches(&output) {
+    if output.matches(ctx.namespace) {
         Ok(ResolvedSegment::Output(output))
     } else {
         Err(expected_x_got_y_error(&output.description_for_error(), ctx))
@@ -455,7 +424,7 @@ pub fn resolve_path_stage1(
     context: &InterpreterContext,
     from_scope_path: &ScopePath,
     path: &syn::Path,
-    lookup_query: LookupQuery,
+    namespace: NamespaceKind,
 ) -> anyhow::Result<ResolvedPathStage1> {
     let mut pos = from_scope_path.clone();
 
@@ -470,7 +439,7 @@ pub fn resolve_path_stage1(
         let ctx = SegmentContext {
             interpreter: context,
             path,
-            lookup_query,
+            namespace,
             segment,
             next_segment: path.segments.iter().nth(segment_index + 1),
             is_first_segment: segment_index == 0,
