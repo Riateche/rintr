@@ -7,7 +7,7 @@ use {
         executor::execute_module,
         operators::WellKnownTraits,
         package::Package,
-        scope::{DEFAULT_PACKAGE_ID, PackageId, ScopePath, Scopes, resolve_imports},
+        scope::{DEFAULT_PACKAGE_ID, PackageId, ScopePath, Scopes},
         source::Source,
         span::parse_tokens,
     },

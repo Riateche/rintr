@@ -6,7 +6,7 @@ use {
             ModuleDefinition, StructDefinition,
         },
         error::{Error, ErrorId},
-        name_resolver::{LookupQuery, ResolvedPath, resolve_path},
+        name_resolver_stage1::{LookupQuery, ResolvedPathStage1, resolve_path_stage1},
         source::{Source, SourceId, SourceKind},
         span::{SpanExt, parse_tokens},
         trait_::TraitDefinition,
@@ -246,6 +246,40 @@ pub enum TypeNamespaceStage1Item {
     },
 }
 
+impl TypeNamespaceStage1Item {
+    pub fn description_for_error(&self) -> String {
+        match self {
+            TypeNamespaceStage1Item::Module(scope_path) => {
+                if scope_path.is_package_root() {
+                    if scope_path.package_id().display() == "crate" {
+                        "crate root module".to_owned()
+                    } else {
+                        format!("crate `{}`", scope_path.package_id().display())
+                    }
+                } else {
+                    format!("module `{scope_path}`")
+                }
+            }
+            TypeNamespaceStage1Item::Struct(scope_path) => format!("struct {scope_path}"),
+            TypeNamespaceStage1Item::Enum(scope_path) => format!("enum {scope_path}"),
+            TypeNamespaceStage1Item::PrimitiveType(type_) => {
+                format!("primitive type `{type_}`")
+            }
+            TypeNamespaceStage1Item::Trait(scope_path) => {
+                format!("trait `{scope_path}`")
+            }
+            TypeNamespaceStage1Item::EnumVariant {
+                enum_scope,
+                variant,
+            } => {
+                format!("enum variant `{}::{}`", enum_scope, variant)
+            }
+            TypeNamespaceStage1Item::ExternCrate(ident) => format!("extern crate {ident}"),
+            TypeNamespaceStage1Item::TypeAlias(scope_path) => format!("type alias {scope_path}"),
+        }
+    }
+}
+
 #[derive(Debug, Clone, From)]
 pub enum ValueNamespaceItem {
     Function(Box<FunctionDefinition>),
@@ -325,11 +359,36 @@ pub enum ValueNamespaceStage1Item {
     },
 }
 
+impl ValueNamespaceStage1Item {
+    pub fn description_for_error(&self) -> String {
+        match self {
+            ValueNamespaceStage1Item::Function(scope_path) => {
+                format!("function `{scope_path}`")
+            }
+            ValueNamespaceStage1Item::Struct(scope_path) => {
+                format!("struct `{scope_path}`")
+            }
+            ValueNamespaceStage1Item::Const { ident, .. } => {
+                format!("const `{ident}`")
+            }
+            ValueNamespaceStage1Item::Static { ident, .. } => {
+                format!("static `{ident}`")
+            }
+            ValueNamespaceStage1Item::Variant {
+                enum_scope,
+                variant,
+            } => {
+                format!("enum variant `{}::{}`", enum_scope, variant)
+            }
+        }
+    }
+}
+
 #[derive(Debug, Clone)]
 #[allow(clippy::large_enum_variant)]
 pub enum ResolveState {
     Unknown,
-    Resolved(ResolvedPath),
+    Resolved(ResolvedPathStage1),
 }
 
 #[derive(Debug, Clone)]
@@ -389,7 +448,7 @@ impl Imports {
 struct ImportResolveResult {
     import_index: usize,
     namespace: NamespaceKind,
-    resolved_path: ResolvedPath,
+    resolved_path: ResolvedPathStage1,
 }
 
 fn resolve_imports_once_in_scope(
@@ -467,19 +526,19 @@ pub fn resolve_imports(
             for resolved_import in resolved_imports {
                 let import = &mut scope.imports.named[resolved_import.import_index];
                 match resolved_import.resolved_path.clone() {
-                    ResolvedPath::TypeNamespaceItem(item) => {
+                    ResolvedPathStage1::TypeNamespaceItem(item) => {
                         ensure!(
                             resolved_import.namespace == NamespaceKind::Type,
                             "namespace kind mismatch"
                         );
-                        scope.type_namespace.add(&import.ident, item)?;
+                        scope.type_namespace_stage1.add(&import.ident, item)?;
                     }
-                    ResolvedPath::ValueNamespaceItem(item) => {
+                    ResolvedPathStage1::ValueNamespaceItem(item) => {
                         ensure!(
                             resolved_import.namespace == NamespaceKind::Value,
                             "namespace kind mismatch"
                         );
-                        scope.value_namespace.add(&import.ident, item)?;
+                        scope.value_namespace_stage1.add(&import.ident, item)?;
                     }
                 }
                 import.resolve_state.insert(
@@ -500,7 +559,7 @@ fn resolve_import(
     namespace: NamespaceKind,
     return_resolve_errors: bool,
 ) -> anyhow::Result<ResolveState> {
-    match resolve_path(
+    match resolve_path_stage1(
         context,
         import_scope_path,
         &target.to_syn_path(),
