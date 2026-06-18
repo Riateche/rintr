@@ -167,7 +167,7 @@ impl EnumVariantDefinition {
             FieldsDefinitionKind::Unnamed(fields) => {
                 let fn_type = FnType::new(
                     fields.iter().map(|f| f.type_().clone()).collect(),
-                    Type::Enum(self.enum_.clone()),
+                    Type::Enum(self.enum_.type_scope()),
                 );
                 let variant_definition = self.clone();
                 let function = FunctionDefinition {

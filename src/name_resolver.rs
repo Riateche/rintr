@@ -37,8 +37,12 @@ pub fn resolve_path_as_type(
     let resolved_path = resolve_path(context, from_scope_path, path, LookupQuery::Type)?;
     if let ResolvedPath::TypeNamespaceItem(type_) = resolved_path {
         match type_ {
-            TypeNamespaceItem::Enum(enum_definition) => Ok(Type::Enum(enum_definition)),
-            TypeNamespaceItem::Struct(struct_definition) => Ok(Type::Struct(struct_definition)),
+            TypeNamespaceItem::Enum(enum_definition) => {
+                Ok(Type::Enum(enum_definition.type_scope()))
+            }
+            TypeNamespaceItem::Struct(struct_definition) => {
+                Ok(Type::Struct(struct_definition.type_scope()))
+            }
             TypeNamespaceItem::PrimitiveType(type_) => Ok(type_),
             TypeNamespaceItem::Module(_)
             | TypeNamespaceItem::Trait(_)

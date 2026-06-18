@@ -37,7 +37,7 @@ impl EnumValue {
 
 impl Value for EnumValue {
     fn type_(&self) -> Type {
-        Type::Enum(self.variant_definition.enum_().clone())
+        Type::Enum(self.variant_definition.enum_().type_scope())
     }
 
     fn display(&self) -> String {

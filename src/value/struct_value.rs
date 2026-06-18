@@ -23,7 +23,7 @@ impl StructValue {
 
 impl Value for StructValue {
     fn type_(&self) -> Type {
-        Type::Struct(self.type_.clone())
+        Type::Struct(self.type_.type_scope())
     }
 
     fn display(&self) -> String {
