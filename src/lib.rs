@@ -6,6 +6,7 @@ mod error;
 mod executor;
 mod method;
 mod name_resolver;
+mod name_resolver_stage1;
 mod operators;
 mod package;
 mod perwlock;
