@@ -8,7 +8,7 @@ use {
             register_items, register_methods,
         },
         pass_control_flow,
-        scope::{ScopePath, ScopePathComponent, UnnamedScopeId},
+        scope::{ScopePath, ScopePathComponent},
         type_::Type,
         value::ValueBox,
     },
@@ -98,11 +98,7 @@ pub fn execute_block(
     block: &Block,
     expected_type: Option<&Type>,
 ) -> anyhow::Result<ExpressionOutput> {
-    let new_scope_path = context.scopes.add_if_needed(
-        scope_path,
-        ScopePathComponent::Block(UnnamedScopeId::from_spanned(block)),
-        block,
-    )?;
+    let new_scope_path = scope_path.join(ScopePathComponent::block(block));
 
     context
         .binding_frames

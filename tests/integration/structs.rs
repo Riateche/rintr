@@ -179,7 +179,6 @@ fn struct_in_struct() {
 }
 
 #[test]
-#[ignore]
 fn struct_in_struct_reversed() {
     assert_eq!(
         execute(
@@ -204,7 +203,6 @@ fn struct_in_struct_reversed() {
 }
 
 #[test]
-#[ignore]
 fn struct_in_struct_module() {
     assert_eq!(
         execute(

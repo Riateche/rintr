@@ -39,23 +39,23 @@ pub fn execute_match_expression(
                 let Type::Enum(value_type) = value_type else {
                     return Err(unsupported(&arm.pat, "matching on non-enum").into());
                 };
-                if value_type != &enum_variant.enum_().type_scope() {
+                if value_type != &enum_variant.enum_scope {
                     return Err(Error::single(
                         ErrorId::TypeMismatch,
                         &expr_match.expr,
                         format!(
-                            "type mismatch: expected {}, provided {}",
-                            enum_variant.enum_(),
-                            value_type
+                            "type mismatch: expected enum `{}`, provided enum `{}`",
+                            enum_variant.enum_scope, value_type
                         ),
                         "type mismatch".into(),
                     )
                     .into());
                 }
                 value.with(&expr_match.expr, |value| {
-                    value
-                        .downcast_ref::<EnumValue>()
-                        .is_some_and(|e| e.variant_definition() == &enum_variant)
+                    value.downcast_ref::<EnumValue>().is_some_and(|e| {
+                        e.variant_definition().enum_().type_scope() == enum_variant.enum_scope
+                            && e.variant_definition().ident() == &enum_variant.variant
+                    })
                 })?
             }
             _ => {

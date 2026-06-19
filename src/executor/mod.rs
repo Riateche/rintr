@@ -17,7 +17,7 @@ mod struct_;
 mod unary;
 mod while_;
 
-pub use function_call::call_function;
+pub use {function_call::call_function, init_scopes::init_scopes_for_items};
 
 use {
     crate::{
@@ -36,7 +36,6 @@ use {
             continue_::execute_continue_expression,
             function_call::execute_function_call,
             if_::execute_if_expression,
-            init_scopes::init_scopes_for_items,
             macro_::execute_macro,
             match_::execute_match_expression,
             method_call::execute_method_call,
@@ -51,13 +50,13 @@ use {
         name_resolver::{resolve_path_as_trait, resolve_path_as_type},
         scope::{
             Import, ImportTargetPath, NamespaceKind, ResolveState, ScopePath, ScopePathComponent,
-            resolve_imports,
+            ValueNamespaceStage1Item,
         },
         trait_::{TraitDefinition, TraitImpl},
         type_::{FnType, Type},
         value::ValueBox,
     },
-    anyhow::Context,
+    anyhow::{Context, bail},
     proc_macro2::Span,
     std::{collections::BTreeMap, sync::Arc},
     strum::IntoEnumIterator,
@@ -445,8 +444,6 @@ pub fn execute_module(
     scope_path: &ScopePath,
     items: &[syn::Item],
 ) -> anyhow::Result<()> {
-    init_scopes_for_items(context, scope_path, items)?;
-    resolve_imports(context, scope_path.package_id())?;
     register_items(context, scope_path, items.iter())?;
     register_methods(context, scope_path, items.iter())?;
     Ok(())
@@ -638,7 +635,24 @@ pub fn register_methods<'a>(
                     if negative.is_some() {
                         return Err(unsupported(negative, "negative trait impl").into());
                     }
-                    let resolved_trait = resolve_path_as_trait(context, scope_path, trait_path)?;
+                    let resolved_trait_path =
+                        resolve_path_as_trait(context, scope_path, trait_path)?;
+
+                    let Some((parent_scope_path, ScopePathComponent::Trait(ident))) =
+                        resolved_trait_path.split_last()
+                    else {
+                        bail!("invalid trait path: {resolved_trait_path:?}");
+                    };
+                    let resolved_trait = context
+                        .scopes
+                        .get(&parent_scope_path)?
+                        .type_namespace
+                        .get(&ident)
+                        .context("missing trait definition")?
+                        .as_trait()
+                        .context("expected trait definition")?
+                        .clone();
+
                     trait_impl = Some(TraitImpl {
                         type_: self_type.clone(),
                         trait_: resolved_trait,
@@ -719,9 +733,15 @@ pub fn register_methods<'a>(
                             };
                             let const_definition =
                                 ConstDefinition::parse_impl(context, scope_path, impl_item_const)?;
-                            context
-                                .scopes
-                                .get_mut(&type_scope)?
+                            let scope = context.scopes.get_mut(&type_scope)?;
+                            scope.value_namespace_stage1.add(
+                                &impl_item_const.ident,
+                                ValueNamespaceStage1Item::Const {
+                                    parent_scope: type_scope,
+                                    ident: impl_item_const.ident.clone(),
+                                },
+                            )?;
+                            scope
                                 .value_namespace
                                 .add(&impl_item_const.ident, const_definition)?;
                         }

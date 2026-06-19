@@ -53,11 +53,9 @@ pub fn call_function(
     match &function.implementation {
         FunctionImplementation::Normal(item_fn) => {
             // Create scope and bindings.
-            let new_scope_path = context.scopes.add_if_needed(
-                &function.scope,
-                ScopePathComponent::Function(function.ident.clone()),
-                &item_fn.span(),
-            )?;
+            let new_scope_path = function
+                .scope
+                .join(ScopePathComponent::Function(function.ident.clone()));
             let bindings = context
                 .binding_frames
                 .push_frame(BindingFrameKind::Function, new_scope_path.clone());

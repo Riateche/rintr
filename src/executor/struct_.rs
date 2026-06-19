@@ -1,14 +1,15 @@
 use {
     crate::{
         context::InterpreterContext,
-        definitions::FieldsDefinitionKind,
+        definitions::{EnumVariantDefinition, FieldsDefinitionKind, StructDefinition},
         error::{Error, ErrorId, unsupported},
         executor::{ExpressionOutput, execute_expression},
         name_resolver::{StructVariantOrUnion, resolve_path_as_struct_variant_or_union},
         pass_control_flow,
-        scope::ScopePath,
+        scope::{ScopePath, ScopePathComponent},
         value::{EnumValue, FieldsValueKind, StructValue, ValueBox},
     },
+    anyhow::{Context, bail},
     cadd::convert::IntoType,
     itertools::Itertools,
     std::{
@@ -35,6 +36,11 @@ fn missing_fields_error_text<T: Display>(missing: &[T]) -> String {
     }
 }
 
+enum StructVariantOrUnionDefinition {
+    Struct(StructDefinition),
+    EnumVariant(EnumVariantDefinition),
+}
+
 pub fn execute_struct_expression(
     context: &mut InterpreterContext,
     scope_path: &ScopePath,
@@ -44,14 +50,46 @@ pub fn execute_struct_expression(
         return Err(unsupported(qself, "qualified type path").into());
     }
     let resolved = resolve_path_as_struct_variant_or_union(context, scope_path, &expr.path)?;
-
-    let fields_definition = match &resolved {
-        StructVariantOrUnion::Struct(definition) => definition.fields(),
-        StructVariantOrUnion::EnumVariant(definition) => definition.fields(),
+    let definition = match resolved {
+        StructVariantOrUnion::Struct(path) => {
+            let Some((parent_scope_path, ScopePathComponent::Type(ident))) = path.split_last()
+            else {
+                bail!("invalid struct path: {path:?}");
+            };
+            StructVariantOrUnionDefinition::Struct(
+                context
+                    .scopes
+                    .get(&parent_scope_path)?
+                    .type_namespace
+                    .get(&ident)
+                    .context("missing struct definition")?
+                    .as_struct()
+                    .context("expected struct definition")?
+                    .clone(),
+            )
+        }
+        StructVariantOrUnion::EnumVariant(variant) => StructVariantOrUnionDefinition::EnumVariant(
+            context
+                .scopes
+                .get(&variant.enum_scope)?
+                .type_namespace
+                .get(&variant.variant)
+                .context("missing enum variant definition")?
+                .as_enum_variant()
+                .context("expected enum variant definition")?
+                .clone(),
+        ),
     };
-    let struct_error_text = match &resolved {
-        StructVariantOrUnion::Struct(definition) => format!("struct `{}`", definition.ident()),
-        StructVariantOrUnion::EnumVariant(definition) => format!(
+
+    let fields_definition = match &definition {
+        StructVariantOrUnionDefinition::Struct(definition) => definition.fields(),
+        StructVariantOrUnionDefinition::EnumVariant(definition) => definition.fields(),
+    };
+    let struct_error_text = match &definition {
+        StructVariantOrUnionDefinition::Struct(definition) => {
+            format!("struct `{}`", definition.ident())
+        }
+        StructVariantOrUnionDefinition::EnumVariant(definition) => format!(
             "enum variant `{}::{}`",
             definition.enum_().ident(),
             definition.ident()
@@ -244,12 +282,12 @@ pub fn execute_struct_expression(
         }
     };
 
-    match resolved {
-        StructVariantOrUnion::Struct(definition) => {
+    match definition {
+        StructVariantOrUnionDefinition::Struct(definition) => {
             let value = StructValue::new_validated(definition, fields);
             Ok(ExpressionOutput::Value(ValueBox::new(value)))
         }
-        StructVariantOrUnion::EnumVariant(definition) => {
+        StructVariantOrUnionDefinition::EnumVariant(definition) => {
             let value = EnumValue::new_validated(definition, fields);
             Ok(ExpressionOutput::Value(ValueBox::new(value)))
         }

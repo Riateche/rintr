@@ -201,7 +201,7 @@ fn disallows_type_as_trait() {
     "#),
 
     @"
-    Error: expected trait, found enum `X`
+    Error: expected trait, found enum `crate::X`
        ╭─[ main.rs:3:6 ]
        │
      3 │ impl X for S {}
