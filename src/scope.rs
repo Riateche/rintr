@@ -6,7 +6,7 @@ use {
             ModuleDefinition, StructDefinition,
         },
         error::{Error, ErrorId},
-        name_resolver_stage1::{ResolvedPathStage1, resolve_path_stage1},
+        name_resolver::{EnumVariantPath, ResolvedPath, resolve_path},
         source::{Source, SourceId, SourceKind},
         span::{SpanExt, parse_tokens},
         trait_::TraitDefinition,
@@ -229,12 +229,41 @@ pub enum TypeNamespaceItem {
     Module(ModuleDefinition),
     Enum(EnumDefinition),
     Struct(StructDefinition),
-    PrimitiveType(Type),
     Trait(TraitDefinition),
     EnumVariant(EnumVariantDefinition),
 }
 
 impl TypeNamespaceItem {
+    #[expect(dead_code)]
+    pub fn description_for_error(&self) -> String {
+        match self {
+            TypeNamespaceItem::Module(definition) => {
+                let scope_path = &definition.scope_path;
+                if scope_path.is_package_root() {
+                    if scope_path.package_id().display() == "crate" {
+                        "crate root module".to_owned()
+                    } else {
+                        format!("crate `{}`", scope_path.package_id().display())
+                    }
+                } else {
+                    format!("module `{scope_path}`")
+                }
+            }
+            TypeNamespaceItem::Struct(type_) => format!("{type_}"),
+            TypeNamespaceItem::Enum(type_) => format!("{type_}"),
+            TypeNamespaceItem::Trait(trait_) => {
+                format!("trait `{}`", trait_.syn_item.ident)
+            }
+            TypeNamespaceItem::EnumVariant(variant) => {
+                format!(
+                    "enum variant `{}::{}`",
+                    variant.enum_().ident(),
+                    variant.ident()
+                )
+            }
+        }
+    }
+
     #[expect(dead_code)]
     pub fn as_module(&self) -> Option<&ModuleDefinition> {
         if let Self::Module(v) = self {
@@ -253,35 +282,27 @@ impl TypeNamespaceItem {
         }
     }
 
-    pub fn description_for_error(&self) -> String {
-        match self {
-            TypeNamespaceItem::Module(definition) => {
-                let scope_path = &definition.scope_path;
-                if scope_path.is_package_root() {
-                    if scope_path.package_id().display() == "crate" {
-                        "crate root module".to_owned()
-                    } else {
-                        format!("crate `{}`", scope_path.package_id().display())
-                    }
-                } else {
-                    format!("module `{scope_path}`")
-                }
-            }
-            TypeNamespaceItem::Struct(type_) => format!("{type_}"),
-            TypeNamespaceItem::Enum(type_) => format!("{type_}"),
-            TypeNamespaceItem::PrimitiveType(type_) => {
-                format!("primitive type {type_}")
-            }
-            TypeNamespaceItem::Trait(trait_) => {
-                format!("trait `{}`", trait_.syn_item.ident)
-            }
-            TypeNamespaceItem::EnumVariant(variant) => {
-                format!(
-                    "enum variant `{}::{}`",
-                    variant.enum_().ident(),
-                    variant.ident()
-                )
-            }
+    pub fn as_struct(&self) -> Option<&StructDefinition> {
+        if let Self::Struct(v) = self {
+            Some(v)
+        } else {
+            None
+        }
+    }
+
+    pub fn as_enum_variant(&self) -> Option<&EnumVariantDefinition> {
+        if let Self::EnumVariant(v) = self {
+            Some(v)
+        } else {
+            None
+        }
+    }
+
+    pub fn as_trait(&self) -> Option<&TraitDefinition> {
+        if let Self::Trait(v) = self {
+            Some(v)
+        } else {
+            None
         }
     }
 }
@@ -295,10 +316,7 @@ pub enum TypeNamespaceStage1Item {
     PrimitiveType(Type),
     Trait(ScopePath),
     TypeAlias(ScopePath),
-    EnumVariant {
-        enum_scope: ScopePath,
-        variant: Ident,
-    },
+    EnumVariant(EnumVariantPath),
 }
 
 impl TypeNamespaceStage1Item {
@@ -315,19 +333,16 @@ impl TypeNamespaceStage1Item {
                     format!("module `{scope_path}`")
                 }
             }
-            TypeNamespaceStage1Item::Struct(scope_path) => format!("struct {scope_path}"),
-            TypeNamespaceStage1Item::Enum(scope_path) => format!("enum {scope_path}"),
+            TypeNamespaceStage1Item::Struct(scope_path) => format!("struct `{scope_path}`"),
+            TypeNamespaceStage1Item::Enum(scope_path) => format!("enum `{scope_path}`"),
             TypeNamespaceStage1Item::PrimitiveType(type_) => {
                 format!("primitive type `{type_}`")
             }
             TypeNamespaceStage1Item::Trait(scope_path) => {
                 format!("trait `{scope_path}`")
             }
-            TypeNamespaceStage1Item::EnumVariant {
-                enum_scope,
-                variant,
-            } => {
-                format!("enum variant `{}::{}`", enum_scope, variant)
+            TypeNamespaceStage1Item::EnumVariant(variant) => {
+                format!("enum variant `{}::{}`", variant.enum_scope, variant.variant)
             }
             TypeNamespaceStage1Item::ExternCrate(ident) => format!("extern crate {ident}"),
             TypeNamespaceStage1Item::TypeAlias(scope_path) => format!("type alias {scope_path}"),
@@ -398,19 +413,14 @@ pub enum ValueNamespaceStage1Item {
     /// Unit or function-like struct (`struct A`).
     Struct(ScopePath),
     /// Unit or function-like variant (`enum X { A, B }`).
-    Variant {
-        enum_scope: ScopePath,
-        variant: Ident,
-    },
+    Variant(EnumVariantPath),
     /// `const` binding
     Const {
-        #[expect(dead_code)]
         parent_scope: ScopePath,
         ident: Ident,
     },
     /// `static` binding
     Static {
-        #[expect(dead_code)]
         parent_scope: ScopePath,
         ident: Ident,
     },
@@ -431,11 +441,8 @@ impl ValueNamespaceStage1Item {
             ValueNamespaceStage1Item::Static { ident, .. } => {
                 format!("static `{ident}`")
             }
-            ValueNamespaceStage1Item::Variant {
-                enum_scope,
-                variant,
-            } => {
-                format!("enum variant `{}::{}`", enum_scope, variant)
+            ValueNamespaceStage1Item::Variant(variant) => {
+                format!("enum variant `{}::{}`", variant.enum_scope, variant.variant)
             }
         }
     }
@@ -445,7 +452,7 @@ impl ValueNamespaceStage1Item {
 #[allow(clippy::large_enum_variant)]
 pub enum ResolveState {
     Unknown,
-    Resolved(ResolvedPathStage1),
+    Resolved(ResolvedPath),
 }
 
 #[derive(Debug, Clone)]
@@ -505,7 +512,7 @@ impl Imports {
 struct ImportResolveResult {
     import_index: usize,
     namespace: NamespaceKind,
-    resolved_path: ResolvedPathStage1,
+    resolved_path: ResolvedPath,
 }
 
 fn resolve_imports_once_in_scope(
@@ -583,14 +590,14 @@ pub fn resolve_imports(
             for resolved_import in resolved_imports {
                 let import = &mut scope.imports.named[resolved_import.import_index];
                 match resolved_import.resolved_path.clone() {
-                    ResolvedPathStage1::TypeNamespaceItem(item) => {
+                    ResolvedPath::TypeNamespaceItem(item) => {
                         ensure!(
                             resolved_import.namespace == NamespaceKind::Type,
                             "namespace kind mismatch"
                         );
                         scope.type_namespace_stage1.add(&import.ident, item)?;
                     }
-                    ResolvedPathStage1::ValueNamespaceItem(item) => {
+                    ResolvedPath::ValueNamespaceItem(item) => {
                         ensure!(
                             resolved_import.namespace == NamespaceKind::Value,
                             "namespace kind mismatch"
@@ -616,7 +623,7 @@ fn resolve_import(
     namespace: NamespaceKind,
     return_resolve_errors: bool,
 ) -> anyhow::Result<ResolveState> {
-    match resolve_path_stage1(context, import_scope_path, &target.to_syn_path(), namespace) {
+    match resolve_path(context, import_scope_path, &target.to_syn_path(), namespace) {
         Ok(output) => Ok(ResolveState::Resolved(output)),
         Err(e) => {
             if return_resolve_errors {
@@ -689,11 +696,13 @@ impl NamespaceKind {
 
 #[derive(Debug)]
 pub struct Scope {
+    pub ident: Option<Ident>,
     pub path: ScopePath,
     pub type_namespace: Namespace<TypeNamespaceItem>,
     pub value_namespace: Namespace<ValueNamespaceItem>,
     pub imports: Imports,
     /// TODO: impls, extern crates, ...
+    #[expect(dead_code)]
     pub kind: ScopeKind,
     pub child_scopes: BTreeMap<ScopePathComponent, Scope>,
 
@@ -702,8 +711,9 @@ pub struct Scope {
 }
 
 impl Scope {
-    pub fn new(path: ScopePath, kind: ScopeKind) -> Self {
+    pub fn new(ident: Option<Ident>, path: ScopePath, kind: ScopeKind) -> Self {
         Self {
+            ident,
             path,
             kind,
             type_namespace: Namespace::new(),
@@ -731,7 +741,7 @@ pub struct PackageScopes {
 impl PackageScopes {
     pub fn new(package_id: PackageId) -> Self {
         let root_path = ScopePath::new_package_root(package_id.clone());
-        let root_scope = Scope::new(root_path.clone(), ScopeKind::PackageRoot);
+        let root_scope = Scope::new(None, root_path.clone(), ScopeKind::PackageRoot);
         Self {
             root_module: ModuleDefinition {
                 scope_path: root_path,
@@ -813,6 +823,12 @@ impl ScopePath {
         let mut path = self.clone();
         path.components.pop()?;
         Some(path)
+    }
+
+    pub fn split_last(&self) -> Option<(Self, ScopePathComponent)> {
+        let mut path = self.clone();
+        let last = path.components.pop()?;
+        Some((path, last))
     }
 
     pub fn package_root(&self) -> ScopePath {
@@ -978,64 +994,88 @@ impl Scopes {
         path_component: ScopePathComponent,
         span: &impl Spanned,
     ) -> anyhow::Result<ScopePath> {
+        let ident = match &path_component {
+            ScopePathComponent::Module(ident)
+            | ScopePathComponent::Type(ident)
+            | ScopePathComponent::Function(ident)
+            | ScopePathComponent::Trait(ident) => Some(ident.clone()),
+            ScopePathComponent::Impl(_)
+            | ScopePathComponent::Closure(_)
+            | ScopePathComponent::MatchArm(_)
+            | ScopePathComponent::ForLoop(_)
+            | ScopePathComponent::IfThen(_)
+            | ScopePathComponent::WhileLoop(_)
+            | ScopePathComponent::Block(_) => None,
+        };
         let new_scope_path = parent_scope_path.join(path_component.clone());
         let entry = self
             .get_mut(parent_scope_path)?
             .child_scopes
             .entry(path_component.clone());
-        let btree_map::Entry::Vacant(entry) = entry else {
-            // TODO: pretty display
-            return Err(Error::single(
-                ErrorId::DuplicateName,
-                span,
-                format!(
-                    "{:?} already exists in `{:?}`",
-                    path_component, parent_scope_path
-                ),
-                "duplicate name".into(),
-            )
-            .into());
+        let entry = match entry {
+            btree_map::Entry::Vacant(entry) => entry,
+            btree_map::Entry::Occupied(entry) => {
+                let ident = ident.context("attempted to create duplicate unnamed scope")?;
+                let error = Error::new(
+                    ErrorId::DuplicateName,
+                    span,
+                    format!("the name `{}` is defined multiple times", ident),
+                );
+                let error = if let Some(ident) = &entry.get().ident {
+                    error
+                        .with_detail(&ident, format!("previous definition of `{}` here", ident))
+                        .with_detail(span, format!("`{}` redefined here", ident))
+                } else {
+                    error.with_detail(span, format!("`{}` redefined here", ident))
+                };
+                return Err(error.into());
+            }
         };
-        entry.insert(Scope::new(new_scope_path.clone(), (&path_component).into()));
+        entry.insert(Scope::new(
+            ident,
+            new_scope_path.clone(),
+            (&path_component).into(),
+        ));
         Ok(new_scope_path)
     }
 
-    pub fn add_if_needed(
-        &mut self,
-        parent_scope_path: &ScopePath,
-        path_component: ScopePathComponent,
-        span: &impl Spanned,
-    ) -> anyhow::Result<ScopePath> {
-        let new_scope_path = parent_scope_path.join(path_component.clone());
-        let entry = self
-            .get_mut(parent_scope_path)?
-            .child_scopes
-            .entry(path_component.clone());
-        let kind = ScopeKind::from(&path_component);
-        match entry {
-            btree_map::Entry::Vacant(entry) => {
-                entry.insert(Scope::new(new_scope_path.clone(), kind));
-                Ok(new_scope_path)
-            }
-            btree_map::Entry::Occupied(entry) => {
-                if entry.get().kind == kind {
-                    Ok(new_scope_path)
-                } else {
-                    Err(Error::single(
-                        ErrorId::DuplicateName,
-                        span,
-                        format!(
-                            "{:?} already exists in `{:?}`",
-                            path_component, parent_scope_path
-                        ),
-                        "duplicate name".into(),
-                    )
-                    .into())
-                }
-            }
-        }
-    }
+    // pub fn add_if_needed(
+    //     &mut self,
+    //     parent_scope_path: &ScopePath,
+    //     path_component: ScopePathComponent,
+    //     span: &impl Spanned,
+    // ) -> anyhow::Result<ScopePath> {
+    //     let new_scope_path = parent_scope_path.join(path_component.clone());
+    //     let entry = self
+    //         .get_mut(parent_scope_path)?
+    //         .child_scopes
+    //         .entry(path_component.clone());
+    //     let kind = ScopeKind::from(&path_component);
+    //     match entry {
+    //         btree_map::Entry::Vacant(entry) => {
+    //             entry.insert(Scope::new(new_scope_path.clone(), kind));
+    //             Ok(new_scope_path)
+    //         }
+    //         btree_map::Entry::Occupied(entry) => {
+    //             if entry.get().kind == kind {
+    //                 Ok(new_scope_path)
+    //             } else {
+    //                 Err(Error::single(
+    //                     ErrorId::DuplicateName,
+    //                     span,
+    //                     format!(
+    //                         "{:?} already exists in `{:?}`",
+    //                         path_component, parent_scope_path
+    //                     ),
+    //                     "duplicate name".into(),
+    //                 )
+    //                 .into())
+    //             }
+    //         }
+    //     }
+    // }
 
+    #[expect(dead_code)]
     pub fn module(&self, scope_path: &ScopePath) -> anyhow::Result<ModuleDefinition> {
         if let Some(parent) = scope_path.parent() {
             let parent_scope = self.get(&parent)?;

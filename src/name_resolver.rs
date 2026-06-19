@@ -1,31 +1,44 @@
 use {
     crate::{
         context::InterpreterContext,
-        definitions::{EnumVariantDefinition, ModuleDefinition, StructDefinition},
         error::{Error, ErrorId, unsupported},
         executor::{ExpressionOutput, execute_expression},
         scope::{
-            NamespaceKind, Scope, ScopePath, ScopePathComponent, TypeNamespaceItem,
-            ValueNamespaceItem,
+            NamespaceKind, Scope, ScopePath, ScopePathComponent, TypeNamespaceStage1Item,
+            ValueNamespaceItem, ValueNamespaceStage1Item,
         },
-        trait_::TraitDefinition,
         type_::Type,
         value::{FnValue, ValueBox},
     },
     anyhow::{Context, bail, ensure},
-    syn::spanned::Spanned,
+    syn::{Ident, spanned::Spanned},
 };
+
+#[derive(Debug, Clone)]
+pub struct EnumVariantPath {
+    pub enum_scope: ScopePath,
+    pub variant: Ident,
+}
 
 pub fn resolve_path_as_enum_variant(
     context: &InterpreterContext,
     from_scope_path: &ScopePath,
     path: &syn::Path,
-) -> anyhow::Result<EnumVariantDefinition> {
-    let resolved_path = resolve_path(context, from_scope_path, path, LookupQuery::EnumVariant)?;
-    if let ResolvedPath::TypeNamespaceItem(TypeNamespaceItem::EnumVariant(v)) = resolved_path {
-        Ok(v)
-    } else {
-        bail!("path as enum variant resolved to {resolved_path:?}")
+) -> anyhow::Result<EnumVariantPath> {
+    let resolved = resolve_path(context, from_scope_path, path, NamespaceKind::Type)?;
+    match resolved {
+        ResolvedPath::TypeNamespaceItem(resolved) => match resolved {
+            TypeNamespaceStage1Item::EnumVariant(variant) => Ok(variant),
+            _ => Err(expected_x_got_y_error2(
+                ErrorId::ExpectedEnumVariant,
+                "enum variant",
+                &resolved.description_for_error(),
+                path,
+            )),
+        },
+        ResolvedPath::ValueNamespaceItem(_) => {
+            bail!("requested resolve path for Type, got Value");
+        }
     }
 }
 
@@ -34,30 +47,32 @@ pub fn resolve_path_as_type(
     from_scope_path: &ScopePath,
     path: &syn::Path,
 ) -> anyhow::Result<Type> {
-    let resolved_path = resolve_path(context, from_scope_path, path, LookupQuery::Type)?;
-    if let ResolvedPath::TypeNamespaceItem(type_) = resolved_path {
-        match type_ {
-            TypeNamespaceItem::Enum(enum_definition) => {
-                Ok(Type::Enum(enum_definition.type_scope()))
-            }
-            TypeNamespaceItem::Struct(struct_definition) => {
-                Ok(Type::Struct(struct_definition.type_scope()))
-            }
-            TypeNamespaceItem::PrimitiveType(type_) => Ok(type_),
-            TypeNamespaceItem::Module(_)
-            | TypeNamespaceItem::Trait(_)
-            | TypeNamespaceItem::EnumVariant(_) => {
-                bail!("path as type resolved to {type_:?}")
-            }
+    let resolved = resolve_path(context, from_scope_path, path, NamespaceKind::Type)?;
+    match resolved {
+        ResolvedPath::TypeNamespaceItem(resolved) => match resolved {
+            TypeNamespaceStage1Item::Enum(scope_path) => Ok(Type::Enum(scope_path)),
+            TypeNamespaceStage1Item::Struct(scope_path) => Ok(Type::Struct(scope_path)),
+            TypeNamespaceStage1Item::PrimitiveType(type_) => Ok(type_),
+            TypeNamespaceStage1Item::TypeAlias(_) => Err(unsupported(path, "type alias").into()),
+            TypeNamespaceStage1Item::ExternCrate(_)
+            | TypeNamespaceStage1Item::Module(_)
+            | TypeNamespaceStage1Item::Trait(_)
+            | TypeNamespaceStage1Item::EnumVariant { .. } => Err(expected_x_got_y_error2(
+                ErrorId::ExpectedType,
+                "type",
+                &resolved.description_for_error(),
+                path,
+            )),
+        },
+        ResolvedPath::ValueNamespaceItem(_) => {
+            bail!("requested resolve path for Type, got Value");
         }
-    } else {
-        bail!("path as type resolved to {resolved_path:?}")
     }
 }
 
 pub enum StructVariantOrUnion {
-    Struct(StructDefinition),
-    EnumVariant(EnumVariantDefinition),
+    Struct(ScopePath),
+    EnumVariant(EnumVariantPath),
     // Unions are not supported yet.
 }
 
@@ -66,20 +81,25 @@ pub fn resolve_path_as_struct_variant_or_union(
     from_scope_path: &ScopePath,
     path: &syn::Path,
 ) -> anyhow::Result<StructVariantOrUnion> {
-    let resolved_path = resolve_path(
-        context,
-        from_scope_path,
-        path,
-        LookupQuery::StructVariantOrUnion,
-    )?;
-    match resolved_path {
-        ResolvedPath::TypeNamespaceItem(TypeNamespaceItem::Struct(d)) => {
-            Ok(StructVariantOrUnion::Struct(d))
+    let resolved = resolve_path(context, from_scope_path, path, NamespaceKind::Type)?;
+    match resolved {
+        ResolvedPath::TypeNamespaceItem(resolved) => match resolved {
+            TypeNamespaceStage1Item::Struct(scope_path) => {
+                Ok(StructVariantOrUnion::Struct(scope_path))
+            }
+            TypeNamespaceStage1Item::EnumVariant(variant) => {
+                Ok(StructVariantOrUnion::EnumVariant(variant))
+            }
+            _ => Err(expected_x_got_y_error2(
+                ErrorId::ExpectedStructVariantOrUnion,
+                "struct, variant or union",
+                &resolved.description_for_error(),
+                path,
+            )),
+        },
+        ResolvedPath::ValueNamespaceItem(_) => {
+            bail!("requested resolve path for Type, got Value");
         }
-        ResolvedPath::TypeNamespaceItem(TypeNamespaceItem::EnumVariant(v)) => {
-            Ok(StructVariantOrUnion::EnumVariant(v))
-        }
-        _ => bail!("path as type or enum variant resolved to {resolved_path:?}"),
     }
 }
 
@@ -87,12 +107,21 @@ pub fn resolve_path_as_trait(
     context: &InterpreterContext,
     from_scope_path: &ScopePath,
     path: &syn::Path,
-) -> anyhow::Result<TraitDefinition> {
-    let resolved_path = resolve_path(context, from_scope_path, path, LookupQuery::Trait)?;
-    if let ResolvedPath::TypeNamespaceItem(TypeNamespaceItem::Trait(trait_)) = resolved_path {
-        Ok(trait_)
-    } else {
-        bail!("path as trait resolved to {resolved_path:?}")
+) -> anyhow::Result<ScopePath> {
+    let resolved = resolve_path(context, from_scope_path, path, NamespaceKind::Type)?;
+    match resolved {
+        ResolvedPath::TypeNamespaceItem(resolved) => match resolved {
+            TypeNamespaceStage1Item::Trait(scope_path) => Ok(scope_path),
+            _ => Err(expected_x_got_y_error2(
+                ErrorId::ExpectedTrait,
+                "trait",
+                &resolved.description_for_error(),
+                path,
+            )),
+        },
+        ResolvedPath::ValueNamespaceItem(_) => {
+            bail!("requested resolve path for Type, got Value");
+        }
     }
 }
 
@@ -101,57 +130,110 @@ pub fn resolve_path_as_value(
     from_scope_path: &ScopePath,
     path: &syn::Path,
 ) -> anyhow::Result<ValueBox> {
-    let resolved_path = resolve_path(
-        context,
-        from_scope_path,
-        path,
-        LookupQuery::Namespace(NamespaceKind::Value),
-    )?;
-    match resolved_path {
-        ResolvedPath::TypeNamespaceItem(_) => {
-            bail!("path as value resolved to a type namespace item")
-        }
-        ResolvedPath::ValueNamespaceItem(item) => match item {
-            ValueNamespaceItem::Function(definition) => Ok(ValueBox::new(FnValue(*definition))),
-            ValueNamespaceItem::UnitStruct(definition) => Ok(ValueBox::new(
-                definition
-                    .create_unit_value()
-                    .context("non-unit struct in ")?,
-            )),
-            ValueNamespaceItem::UnitVariant(definition) => Ok(ValueBox::new(
-                definition
-                    .create_unit_value()
-                    .context("non-unit struct in ")?,
-            )),
-            ValueNamespaceItem::Const(definition) => {
-                let value = execute_expression(
-                    context,
-                    definition.parent_scope(),
-                    definition.expr(),
-                    Some(definition.type_()),
-                )?;
-                match value {
-                    ExpressionOutput::Value(value) => Ok(value),
-                    ExpressionOutput::Break(request) => {
-                        Err(request.break_outside_loop_error().into())
-                    }
-                    ExpressionOutput::Continue(request) => {
-                        Err(request.continue_outside_loop_error().into())
-                    }
-                    ExpressionOutput::Return(request) => {
-                        Err(request.return_outside_fn_error().into())
-                    }
+    let resolved = resolve_path(context, from_scope_path, path, NamespaceKind::Value)?;
+    let item = match resolved {
+        ResolvedPath::ValueNamespaceItem(resolved) => {
+            let (scope_path, ident) = match resolved {
+                ValueNamespaceStage1Item::Function(scope_path) => {
+                    let Some((parent_scope_path, ScopePathComponent::Function(ident))) =
+                        scope_path.split_last()
+                    else {
+                        bail!("invalid function path: {path:?}");
+                    };
+                    (parent_scope_path, ident)
                 }
+                ValueNamespaceStage1Item::Struct(scope_path) => {
+                    let Some((parent_scope_path, ScopePathComponent::Type(ident))) =
+                        scope_path.split_last()
+                    else {
+                        bail!("invalid struct path: {path:?}");
+                    };
+                    (parent_scope_path, ident)
+                }
+                ValueNamespaceStage1Item::Variant(variant) => (variant.enum_scope, variant.variant),
+                ValueNamespaceStage1Item::Const {
+                    parent_scope,
+                    ident,
+                }
+                | ValueNamespaceStage1Item::Static {
+                    parent_scope,
+                    ident,
+                } => (parent_scope, ident),
+            };
+
+            context
+                .scopes
+                .get(&scope_path)?
+                .value_namespace
+                .get(&ident)
+                .context("missing value namespace item")?
+                .clone()
+        }
+        ResolvedPath::TypeNamespaceItem(_) => {
+            bail!("requested resolve path for Value, got Type");
+        }
+    };
+
+    match item {
+        ValueNamespaceItem::Function(definition) => Ok(ValueBox::new(FnValue(*definition))),
+        ValueNamespaceItem::UnitStruct(definition) => Ok(ValueBox::new(
+            definition
+                .create_unit_value()
+                .context("non-unit struct in ")?,
+        )),
+        ValueNamespaceItem::UnitVariant(definition) => Ok(ValueBox::new(
+            definition
+                .create_unit_value()
+                .context("non-unit struct in ")?,
+        )),
+        ValueNamespaceItem::Const(definition) => {
+            let value = execute_expression(
+                context,
+                definition.parent_scope(),
+                definition.expr(),
+                Some(definition.type_()),
+            )?;
+            match value {
+                ExpressionOutput::Value(value) => Ok(value),
+                ExpressionOutput::Break(request) => Err(request.break_outside_loop_error().into()),
+                ExpressionOutput::Continue(request) => {
+                    Err(request.continue_outside_loop_error().into())
+                }
+                ExpressionOutput::Return(request) => Err(request.return_outside_fn_error().into()),
             }
-        },
+        }
     }
+}
+
+fn expected_x_got_y_error2(
+    error_id: ErrorId,
+    expected: &str,
+    found: &str,
+    path: &syn::Path,
+) -> anyhow::Error {
+    Error::single(
+        error_id,
+        path,
+        format!("expected {expected}, found {found}"),
+        format!("not a {expected}"),
+    )
+    .into()
 }
 
 #[derive(Debug, Clone)]
 #[allow(clippy::large_enum_variant)]
 pub enum ResolvedPath {
-    TypeNamespaceItem(TypeNamespaceItem),
-    ValueNamespaceItem(ValueNamespaceItem),
+    TypeNamespaceItem(TypeNamespaceStage1Item),
+    ValueNamespaceItem(ValueNamespaceStage1Item),
+}
+
+impl ResolvedPath {
+    fn matches(&self, namespace: NamespaceKind) -> bool {
+        match self {
+            Self::TypeNamespaceItem(_) => namespace == NamespaceKind::Type,
+            Self::ValueNamespaceItem(_) => namespace == NamespaceKind::Value,
+        }
+    }
 }
 
 impl ResolvedPath {
@@ -202,96 +284,13 @@ fn ensure_keyword_is_first_segment(
     Ok(())
 }
 
-#[derive(Debug, Clone, Copy, PartialEq)]
-pub enum LookupQuery {
-    /// Looking for any items that can be imported.
-    ///
-    /// See [https://doc.rust-lang.org/reference/items/use-declarations.html?highlight=use#r-items.use.path].
-    Namespace(NamespaceKind),
-    /// Looking for a module, e.g. for `pub(in ...)`.
-    #[expect(dead_code)]
-    Module,
-    /// Looking for a type, e.g. `fn x() -> ...`.
-    Type,
-    /// Looking for a trait, e.g. `impl ... for u32 {}`.
-    Trait,
-    /// Looking for enum variant, e.g. in match pattern.
-    EnumVariant,
-    /// Either type or enum variant, e.g. `let x = ... { a: 1 };`
-    StructVariantOrUnion,
-}
-
-impl LookupQuery {
-    fn text_for_error(&self) -> &str {
-        match self {
-            LookupQuery::Type => "type",
-            LookupQuery::Trait => "trait",
-            LookupQuery::Namespace(namespace) => match namespace {
-                NamespaceKind::Type => "type namespace item",
-                NamespaceKind::Value => "value namespace item",
-                NamespaceKind::Macro => "macro",
-            },
-            LookupQuery::Module => "module",
-            LookupQuery::EnumVariant => "enum variant",
-            LookupQuery::StructVariantOrUnion => "struct, variant or union",
-        }
-    }
-
-    fn matches(&self, resolved: &ResolvedPath) -> bool {
-        match self {
-            LookupQuery::Module => matches!(
-                resolved,
-                ResolvedPath::TypeNamespaceItem(TypeNamespaceItem::Module(_))
-            ),
-            LookupQuery::Type => matches!(
-                resolved,
-                ResolvedPath::TypeNamespaceItem(
-                    TypeNamespaceItem::Enum(_)
-                        | TypeNamespaceItem::Struct(_)
-                        | TypeNamespaceItem::PrimitiveType(_)
-                )
-            ),
-            LookupQuery::Trait => matches!(
-                resolved,
-                ResolvedPath::TypeNamespaceItem(TypeNamespaceItem::Trait(_))
-            ),
-            LookupQuery::EnumVariant => matches!(
-                resolved,
-                ResolvedPath::TypeNamespaceItem(TypeNamespaceItem::EnumVariant(_))
-            ),
-            LookupQuery::StructVariantOrUnion => {
-                matches!(
-                    resolved,
-                    ResolvedPath::TypeNamespaceItem(
-                        TypeNamespaceItem::Struct(_) | TypeNamespaceItem::EnumVariant(_)
-                    )
-                )
-            }
-            LookupQuery::Namespace(NamespaceKind::Type) => {
-                matches!(resolved, ResolvedPath::TypeNamespaceItem(_))
-            }
-            LookupQuery::Namespace(NamespaceKind::Value) => {
-                matches!(resolved, ResolvedPath::ValueNamespaceItem(_))
-            }
-            LookupQuery::Namespace(NamespaceKind::Macro) => false,
-        }
-    }
-}
-
 fn expected_x_got_y_error(found: &str, ctx: SegmentContext<'_>) -> anyhow::Error {
-    let error_id = match ctx.lookup_query {
-        LookupQuery::Type => ErrorId::ExpectedType,
-        LookupQuery::Trait => ErrorId::ExpectedTrait,
-        LookupQuery::Module => ErrorId::ExpectedModule,
-        LookupQuery::EnumVariant => ErrorId::ExpectedEnumVariant,
-        LookupQuery::StructVariantOrUnion => ErrorId::ExpectedStructVariantOrUnion,
-        LookupQuery::Namespace(namespace) => match namespace {
-            NamespaceKind::Type => ErrorId::ExpectedType,
-            NamespaceKind::Value => ErrorId::ExpectedValue,
-            NamespaceKind::Macro => ErrorId::Unsupported,
-        },
+    let error_id = match ctx.namespace {
+        NamespaceKind::Type => ErrorId::ExpectedType,
+        NamespaceKind::Value => ErrorId::ExpectedValue,
+        NamespaceKind::Macro => ErrorId::Unsupported,
     };
-    let expected_text = ctx.lookup_query.text_for_error();
+    let expected_text = ctx.namespace.text_for_error();
     Error::single(
         error_id,
         ctx.path,
@@ -330,7 +329,7 @@ struct SegmentContext<'a> {
     /// The whole path being resolved (used for error reporting).
     path: &'a syn::Path,
     /// What kind of item the caller is looking up.
-    lookup_query: LookupQuery,
+    namespace: NamespaceKind,
     /// The current segment.
     segment: &'a syn::PathSegment,
     /// The segment following `segment`, if any.
@@ -344,10 +343,7 @@ impl SegmentContext<'_> {
     /// namespace; false means the value namespace.
     fn use_type_namespace(self) -> bool {
         if self.is_last_segment {
-            !matches!(
-                self.lookup_query,
-                LookupQuery::Namespace(NamespaceKind::Value)
-            )
+            self.namespace != NamespaceKind::Value
         } else {
             true
         }
@@ -360,7 +356,7 @@ fn check_item_kind(
     output: ResolvedPath,
     ctx: SegmentContext<'_>,
 ) -> anyhow::Result<ResolvedSegment> {
-    if ctx.lookup_query.matches(&output) {
+    if output.matches(ctx.namespace) {
         Ok(ResolvedSegment::Output(output))
     } else {
         Err(expected_x_got_y_error(&output.description_for_error(), ctx))
@@ -372,29 +368,12 @@ fn module_path_or_descend(
     ctx: SegmentContext<'_>,
 ) -> anyhow::Result<ResolvedSegment> {
     if ctx.is_last_segment {
-        let module = ctx.interpreter.scopes.module(&new_pos)?;
         check_item_kind(
-            ResolvedPath::TypeNamespaceItem(TypeNamespaceItem::Module(module)),
+            ResolvedPath::TypeNamespaceItem(TypeNamespaceStage1Item::Module(new_pos)),
             ctx,
         )
     } else {
         Ok(ResolvedSegment::Scope(new_pos))
-    }
-}
-
-/// Handle a path segment that points at a module:
-/// either output it (if last segment) or descend into it as the next scope.
-fn module_or_descend(
-    module: &ModuleDefinition,
-    ctx: SegmentContext<'_>,
-) -> anyhow::Result<ResolvedSegment> {
-    if ctx.is_last_segment {
-        check_item_kind(
-            ResolvedPath::TypeNamespaceItem(TypeNamespaceItem::Module(module.clone())),
-            ctx,
-        )
-    } else {
-        Ok(ResolvedSegment::Scope(module.scope_path.clone()))
     }
 }
 
@@ -454,7 +433,7 @@ fn parse_builtin_type(name: &str) -> Option<Type> {
 fn resolve_builtin_type(type_: Type, ctx: SegmentContext<'_>) -> anyhow::Result<ResolvedSegment> {
     if ctx.is_last_segment {
         check_item_kind(
-            ResolvedPath::TypeNamespaceItem(TypeNamespaceItem::PrimitiveType(type_)),
+            ResolvedPath::TypeNamespaceItem(TypeNamespaceStage1Item::PrimitiveType(type_)),
             ctx,
         )
     } else {
@@ -466,18 +445,20 @@ fn resolve_builtin_type(type_: Type, ctx: SegmentContext<'_>) -> anyhow::Result<
 }
 
 fn resolve_type_ns_item(
-    item: &TypeNamespaceItem,
+    item: &TypeNamespaceStage1Item,
     scope_path: &ScopePath,
     ctx: SegmentContext<'_>,
 ) -> anyhow::Result<ResolvedSegment> {
     match item {
-        TypeNamespaceItem::Module(module) => module_or_descend(module, ctx),
-        TypeNamespaceItem::Enum(enum_definition) => type_or_descend(
+        TypeNamespaceStage1Item::Module(scope_path) => {
+            module_path_or_descend(scope_path.clone(), ctx)
+        }
+        TypeNamespaceStage1Item::Enum(enum_definition) => type_or_descend(
             scope_path,
-            ResolvedPath::TypeNamespaceItem(TypeNamespaceItem::Enum(enum_definition.clone())),
+            ResolvedPath::TypeNamespaceItem(TypeNamespaceStage1Item::Enum(enum_definition.clone())),
             ctx,
         ),
-        TypeNamespaceItem::EnumVariant(variant) => {
+        TypeNamespaceStage1Item::EnumVariant(variant) => {
             // Enum variants cannot have further segments after them.
             if let Some(next) = ctx.next_segment {
                 return Err(Error::single(
@@ -492,25 +473,29 @@ fn resolve_type_ns_item(
                 .into());
             }
             leaf_or_descend(
-                ResolvedPath::TypeNamespaceItem(TypeNamespaceItem::EnumVariant(variant.clone())),
+                ResolvedPath::TypeNamespaceItem(TypeNamespaceStage1Item::EnumVariant(
+                    variant.clone(),
+                )),
                 ctx,
             )
         }
-        TypeNamespaceItem::Struct(struct_definition) => type_or_descend(
+        TypeNamespaceStage1Item::Struct(scope_path) => type_or_descend(
             scope_path,
-            ResolvedPath::TypeNamespaceItem(TypeNamespaceItem::Struct(struct_definition.clone())),
+            ResolvedPath::TypeNamespaceItem(TypeNamespaceStage1Item::Struct(scope_path.clone())),
             ctx,
         ),
-        TypeNamespaceItem::PrimitiveType(type_) => type_or_descend(
+        TypeNamespaceStage1Item::PrimitiveType(type_) => type_or_descend(
             scope_path,
-            ResolvedPath::TypeNamespaceItem(TypeNamespaceItem::PrimitiveType(type_.clone())),
+            ResolvedPath::TypeNamespaceItem(TypeNamespaceStage1Item::PrimitiveType(type_.clone())),
             ctx,
         ),
-        TypeNamespaceItem::Trait(trait_) => type_or_descend(
+        TypeNamespaceStage1Item::Trait(scope_path) => type_or_descend(
             scope_path,
-            ResolvedPath::TypeNamespaceItem(TypeNamespaceItem::Trait(trait_.clone())),
+            ResolvedPath::TypeNamespaceItem(TypeNamespaceStage1Item::Trait(scope_path.clone())),
             ctx,
         ),
+        TypeNamespaceStage1Item::ExternCrate(_ident) => unimplemented!("extern crate"),
+        TypeNamespaceStage1Item::TypeAlias(_scope_path) => unimplemented!("type alias"),
     }
 }
 
@@ -523,7 +508,7 @@ fn lookup_segment_in_scope(
     ctx: SegmentContext<'_>,
 ) -> anyhow::Result<Option<ResolvedSegment>> {
     if ctx.use_type_namespace() {
-        if let Some(item) = scope.type_namespace.get(&ctx.segment.ident) {
+        if let Some(item) = scope.type_namespace_stage1.get(&ctx.segment.ident) {
             return Ok(Some(resolve_type_ns_item(item, &scope.path, ctx)?));
         }
         if ctx.is_first_segment {
@@ -535,8 +520,10 @@ fn lookup_segment_in_scope(
                 .extern_prelude(package_id)?
                 .get(&ctx.segment.ident.to_string())
             {
-                let module = ctx.interpreter.scopes.root_module(dep_package_id)?;
-                return Ok(Some(module_or_descend(&module, ctx)?));
+                return Ok(Some(module_path_or_descend(
+                    ScopePath::new_package_root(dep_package_id.clone()),
+                    ctx,
+                )?));
             }
 
             // Search in language prelude.
@@ -544,7 +531,7 @@ fn lookup_segment_in_scope(
                 return Ok(Some(resolve_builtin_type(builtin_type, ctx)?));
             }
         }
-    } else if let Some(item) = scope.value_namespace.get(&ctx.segment.ident) {
+    } else if let Some(item) = scope.value_namespace_stage1.get(&ctx.segment.ident) {
         return Ok(Some(leaf_or_descend(
             ResolvedPath::ValueNamespaceItem(item.clone()),
             ctx,
@@ -633,7 +620,7 @@ pub fn resolve_path(
     context: &InterpreterContext,
     from_scope_path: &ScopePath,
     path: &syn::Path,
-    lookup_query: LookupQuery,
+    namespace: NamespaceKind,
 ) -> anyhow::Result<ResolvedPath> {
     let mut pos = from_scope_path.clone();
 
@@ -648,7 +635,7 @@ pub fn resolve_path(
         let ctx = SegmentContext {
             interpreter: context,
             path,
-            lookup_query,
+            namespace,
             segment,
             next_segment: path.segments.iter().nth(segment_index + 1),
             is_first_segment: segment_index == 0,
@@ -701,8 +688,10 @@ pub fn resolve_path(
                         .extern_prelude(package_id)?
                         .get(&ctx.segment.ident.to_string())
                     {
-                        let module = ctx.interpreter.scopes.root_module(dep_package_id)?;
-                        module_or_descend(&module, ctx)?
+                        module_path_or_descend(
+                            ScopePath::new_package_root(dep_package_id.clone()),
+                            ctx,
+                        )?
                     } else {
                         return Err(Error::single(
                             ErrorId::UnresolvedName,

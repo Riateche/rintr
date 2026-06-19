@@ -8,7 +8,7 @@ use {
             ExpressionOutput, Label, block::execute_block_inner, bool_value, check_type,
             execute_expression,
         },
-        scope::{ScopePathComponent, UnnamedScopeId},
+        scope::ScopePathComponent,
         type_::Type,
         value::ValueBox,
     },
@@ -23,11 +23,7 @@ pub fn execute_while_expression(
 ) -> anyhow::Result<ExpressionOutput> {
     // Scope for both the condition (and any binding it might introduce)
     // and the loop body.
-    let new_scope_path = context.scopes.add_if_needed(
-        scope_path,
-        ScopePathComponent::Block(UnnamedScopeId::from_spanned(expr_while)),
-        expr_while,
-    )?;
+    let new_scope_path = scope_path.join(ScopePathComponent::while_(expr_while));
 
     let loop_label: Option<crate::executor::Label> = expr_while.label.clone().map(Label::from);
     loop {

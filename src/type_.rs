@@ -87,8 +87,8 @@ impl fmt::Display for Type {
         match self {
             Type::Unit => write!(f, "()"),
             Type::Bool => write!(f, "bool"),
-            Type::Enum(definition) => write!(f, "{definition}"),
-            Type::Struct(definition) => write!(f, "{definition}"),
+            Type::Enum(scope_path) => write!(f, "enum `{scope_path}`"),
+            Type::Struct(scope_path) => write!(f, "struct `{scope_path}`"),
             Type::Fn(fn_type) => write!(f, "{fn_type}"),
             Type::Char => write!(f, "char"),
             Type::I8 => write!(f, "i8"),

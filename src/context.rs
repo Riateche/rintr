@@ -4,10 +4,10 @@ use {
         binding::BindingFrames,
         builtins::{builtin_methods, builtin_trait_impls, register_language_prelude},
         bundled,
-        executor::execute_module,
+        executor::{execute_module, init_scopes_for_items},
         operators::WellKnownTraits,
         package::Package,
-        scope::{DEFAULT_PACKAGE_ID, PackageId, ScopePath, Scopes},
+        scope::{DEFAULT_PACKAGE_ID, PackageId, ScopePath, Scopes, resolve_imports},
         source::Source,
         span::parse_tokens,
     },
@@ -104,6 +104,9 @@ impl InterpreterContext {
                 "invalid syntax".into(),
             )
         })?;
+
+        init_scopes_for_items(self, scope_path, &ast.items)?;
+        resolve_imports(self, scope_path.package_id())?;
 
         execute_module(self, scope_path, &ast.items)?;
         Ok(())

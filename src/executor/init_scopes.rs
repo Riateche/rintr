@@ -5,6 +5,7 @@ use {
         ScopePath,
         context::InterpreterContext,
         executor::flatten_imports,
+        name_resolver::EnumVariantPath,
         scope::{
             Import, ImportTargetPath, NamespaceKind, ResolveState, ScopePathComponent,
             TypeNamespaceStage1Item, ValueNamespaceStage1Item,
@@ -61,20 +62,20 @@ fn init_scopes_for_item(
             for variant in &item.variants {
                 enum_scope.type_namespace_stage1.add(
                     &variant.ident,
-                    TypeNamespaceStage1Item::EnumVariant {
+                    TypeNamespaceStage1Item::EnumVariant(EnumVariantPath {
                         enum_scope: enum_scope_path.clone(),
                         variant: variant.ident.clone(),
-                    },
+                    }),
                 )?;
                 match &variant.fields {
                     syn::Fields::Named(_) => {}
                     syn::Fields::Unnamed(_) | syn::Fields::Unit => {
                         enum_scope.value_namespace_stage1.add(
                             &variant.ident,
-                            ValueNamespaceStage1Item::Variant {
+                            ValueNamespaceStage1Item::Variant(EnumVariantPath {
                                 enum_scope: enum_scope_path.clone(),
                                 variant: variant.ident.clone(),
-                            },
+                            }),
                         )?;
                     }
                 }
@@ -272,11 +273,10 @@ fn init_scopes_for_expr(
             init_scopes_for_expr(context, scope_path, &expr.base)?;
         }
         syn::Expr::ForLoop(expr) => {
-            let loop_scope_path = context.scopes.add_if_needed(
-                scope_path,
-                ScopePathComponent::for_loop(expr),
-                expr,
-            )?;
+            let loop_scope_path =
+                context
+                    .scopes
+                    .add(scope_path, ScopePathComponent::for_loop(expr), expr)?;
             init_scopes_for_expr(context, &loop_scope_path, &expr.expr)?;
             for statement in &expr.body.stmts {
                 init_scopes_for_statement(context, &loop_scope_path, statement)?;
@@ -286,11 +286,10 @@ fn init_scopes_for_expr(
             init_scopes_for_expr(context, scope_path, &expr.expr)?;
         }
         syn::Expr::If(expr) => {
-            let if_then_scope_path = context.scopes.add_if_needed(
-                scope_path,
-                ScopePathComponent::if_then(expr),
-                expr,
-            )?;
+            let if_then_scope_path =
+                context
+                    .scopes
+                    .add(scope_path, ScopePathComponent::if_then(expr), expr)?;
             init_scopes_for_expr(context, &if_then_scope_path, &expr.cond)?;
             for statement in &expr.then_branch.stmts {
                 init_scopes_for_statement(context, &if_then_scope_path, statement)?;
@@ -313,11 +312,10 @@ fn init_scopes_for_expr(
         syn::Expr::Match(expr) => {
             init_scopes_for_expr(context, scope_path, &expr.expr)?;
             for arm in &expr.arms {
-                let arm_scope_path = context.scopes.add_if_needed(
-                    scope_path,
-                    ScopePathComponent::match_arm(arm),
-                    expr,
-                )?;
+                let arm_scope_path =
+                    context
+                        .scopes
+                        .add(scope_path, ScopePathComponent::match_arm(arm), expr)?;
                 init_scopes_for_expr(context, &arm_scope_path, &arm.body)?;
             }
         }
@@ -370,7 +368,7 @@ fn init_scopes_for_expr(
             let loop_scope_path =
                 context
                     .scopes
-                    .add_if_needed(scope_path, ScopePathComponent::while_(expr), expr)?;
+                    .add(scope_path, ScopePathComponent::while_(expr), expr)?;
             init_scopes_for_expr(context, &loop_scope_path, &expr.cond)?;
             for statement in &expr.body.stmts {
                 init_scopes_for_statement(context, &loop_scope_path, statement)?;
