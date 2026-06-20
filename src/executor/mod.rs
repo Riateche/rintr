@@ -207,13 +207,12 @@ fn find_matching_method(
     method_name: &Ident,
     mut diagnostics_methods: Option<&mut Vec<(Method, String)>>,
 ) -> anyhow::Result<Option<Method>> {
-    let key = (receiver_type.clone(), method_name.to_string());
     // TODO: select package that own the receiver type instead.
-    let package = context
-        .packages
-        .get(scope_path.package_id())
-        .with_context(|| format!("unknown package {:?}", scope_path.package_id()))?;
-    if let Some(method) = package.methods.get(&key) {
+    if let Some(method) =
+        context
+            .scopes
+            .method(scope_path.package_id(), &receiver_type, method_name)?
+    {
         if !method.has_receiver_argument {
             if let Some(diagnostics_methods) = &mut diagnostics_methods {
                 diagnostics_methods.push((
@@ -228,22 +227,23 @@ fn find_matching_method(
     }
 
     // TODO: check trait impls in all packages (or in packages that own all traits that are currently in scope).
-    if let Some(trait_impls) = package.trait_impls.get(&receiver_type) {
-        for trait_impl in trait_impls {
-            // TODO: check that trait impl bounds are satisfied and trait is in scope.
-            for method in &trait_impl.methods {
-                if &method.name == method_name {
-                    if !method.has_receiver_argument {
-                        if let Some(diagnostics_methods) = &mut diagnostics_methods {
-                            diagnostics_methods.push((
-                                method.clone(),
-                                "this is an associated function, not a method".into(),
-                            ));
-                        }
-                    } else {
-                        // TODO: verify receiver type.
-                        return Ok(Some(method.clone()));
+    for trait_impl in context
+        .scopes
+        .trait_impls(scope_path.package_id(), &receiver_type)?
+    {
+        // TODO: check that trait impl bounds are satisfied and trait is in scope.
+        for method in &trait_impl.methods {
+            if &method.name == method_name {
+                if !method.has_receiver_argument {
+                    if let Some(diagnostics_methods) = &mut diagnostics_methods {
+                        diagnostics_methods.push((
+                            method.clone(),
+                            "this is an associated function, not a method".into(),
+                        ));
                     }
+                } else {
+                    // TODO: verify receiver type.
+                    return Ok(Some(method.clone()));
                 }
             }
         }
@@ -711,16 +711,7 @@ pub fn register_impls_fns_consts<'a>(
                             if let Some(trait_impl) = &mut trait_impl {
                                 trait_impl.methods.push(method);
                             } else {
-                                let package = context
-                                    .packages
-                                    .get_mut(scope_path.package_id())
-                                    .with_context(|| {
-                                        format!("unknown package {:?}", scope_path.package_id())
-                                    })?;
-                                package.methods.insert(
-                                    (self_type.clone(), impl_item_fn.sig.ident.to_string()),
-                                    method,
-                                );
+                                context.scopes.add_method(scope_path.package_id(), method)?;
                             }
                         }
                         syn::ImplItem::Const(impl_item_const) => {
@@ -762,17 +753,9 @@ pub fn register_impls_fns_consts<'a>(
                 }
                 if let Some(trait_impl) = trait_impl {
                     // TODO: check conformance to trait
-                    let package = context
-                        .packages
-                        .get_mut(scope_path.package_id())
-                        .with_context(|| {
-                            format!("unknown package {:?}", scope_path.package_id())
-                        })?;
-                    package
-                        .trait_impls
-                        .entry(trait_impl.type_.clone())
-                        .or_default()
-                        .push(trait_impl);
+                    context
+                        .scopes
+                        .add_trait_impl(scope_path.package_id(), trait_impl)?;
                 }
             }
             syn::Item::Fn(item_fn) => {

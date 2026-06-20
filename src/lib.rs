@@ -7,7 +7,6 @@ mod executor;
 mod method;
 mod name_resolver;
 mod operators;
-mod package;
 mod perwlock;
 mod scope;
 mod source;
