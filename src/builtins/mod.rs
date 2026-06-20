@@ -2,11 +2,11 @@ mod trait_definitions;
 
 use {
     crate::{
-        ScopePath,
         builtins::trait_definitions::TraitDefinitions,
         context::InterpreterContext,
         method::{Method, MethodKind::Builtin},
-        scope::{LANGUAGE_PRELUDE_PACKAGE_ID, ScopePathComponent},
+        package_id::LANGUAGE_PRELUDE_PACKAGE_ID,
+        scope_path::{ScopePath, ScopePathComponent},
         trait_::{TraitDefinition, TraitImpl},
         type_::Type,
         value::{RefValue, TypeToConstRintrType, Value, ValueBox},

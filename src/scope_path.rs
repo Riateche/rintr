@@ -1,0 +1,260 @@
+use {
+    crate::{
+        package_id::{ALLOC_PACKAGE_ID, CORE_PACKAGE_ID, PackageId, STD_PACKAGE_ID},
+        scope::UnnamedScopeId,
+        source::{Source, SourceKind},
+        span::parse_tokens,
+    },
+    anyhow::{Context, bail, ensure},
+    std::fmt::Display,
+    syn::{Ident, spanned::Spanned},
+};
+
+/// Note: some items (e.g. `let` bindings) have limited scope within the scope.
+/// Currently we're not creating an explicit `Scope` for each of them.
+#[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub enum ScopePathComponent {
+    /// Scope introduced by a module (`mod name { ... }` or `mod name;`).
+    Module(Ident),
+    /// Scope introduced by a type.
+    Type(Ident),
+    /// Scope introduced by an `impl` block
+    /// (`impl T { ... }` or `impl Tr for T { ... }`).
+    /// Note: associated consts within `impl` blocks are placed in the
+    /// owning type's scope, not in the `impl` block scope.
+    Impl(UnnamedScopeId),
+    /// Scope introduced by a function declaration (`fn x() { ... }`).
+    /// It contains the function's arguments.
+    Function(Ident),
+    /// Scope introduced by a closure declaration (`|a| { ... }`).
+    /// It contains the closure's arguments.
+    Closure(UnnamedScopeId),
+    /// Scope introduced by a match arm.
+    /// It contains the bindings introduced in the pattern.
+    MatchArm(UnnamedScopeId),
+    /// Scope introduced by a for loop.
+    /// It contains binding(s) introduced at the beginning of the for loop.
+    ForLoop(UnnamedScopeId),
+    /// Scope for the condition and then branch of an if expression.
+    /// It contains bindings introduced in the condition.
+    /// Note: else branch is a separate Block scope.
+    IfThen(UnnamedScopeId),
+    /// Scope introduced by a while loop.
+    /// It contains binding(s) introduced in the condition of the loop.
+    WhileLoop(UnnamedScopeId),
+    /// Scope introduced by an unnamed block (`{ ... }`), unless it's a part of
+    /// a syntax node covered by the above variants.
+    Block(UnnamedScopeId),
+    /// Scope introduced by a trait declaration.
+    Trait(Ident),
+}
+
+impl ScopePathComponent {
+    pub fn impl_(impl_: &syn::ItemImpl) -> Self {
+        ScopePathComponent::Impl(UnnamedScopeId::from_spanned(impl_))
+    }
+    pub fn closure(closure: &syn::ExprClosure) -> Self {
+        ScopePathComponent::Closure(UnnamedScopeId::from_spanned(closure))
+    }
+    pub fn match_arm(arm: &syn::Arm) -> Self {
+        ScopePathComponent::MatchArm(UnnamedScopeId::from_spanned(arm))
+    }
+    pub fn for_loop(for_loop: &syn::ExprForLoop) -> Self {
+        ScopePathComponent::ForLoop(UnnamedScopeId::from_spanned(for_loop))
+    }
+    pub fn if_then(if_: &syn::ExprIf) -> Self {
+        let cond_span = if_.cond.span();
+        ScopePathComponent::IfThen(UnnamedScopeId::from_span(
+            cond_span.join(if_.then_branch.span()).unwrap_or(cond_span),
+        ))
+    }
+    pub fn while_(while_: &syn::ExprWhile) -> Self {
+        ScopePathComponent::WhileLoop(UnnamedScopeId::from_spanned(while_))
+    }
+    pub fn block(block: &syn::Block) -> Self {
+        ScopePathComponent::Block(UnnamedScopeId::from_spanned(block))
+    }
+
+    #[must_use]
+    pub fn is_module(&self) -> bool {
+        matches!(self, Self::Module(..))
+    }
+}
+
+// TODO: cheaper construction and cloning
+
+/// Unique identifier of a scope.
+///
+/// Each crate has its own hierarchy of scopes. `PackageId` identifies the package
+/// (crate instance) this scope belongs to.
+///
+/// For now, we consider each package to only have one target.
+/// For the current crate, it's the target currently being executed.
+/// For a dependency crate, it's the lib target.
+#[derive(Debug, Clone, PartialEq, Eq, Hash, PartialOrd, Ord)]
+pub struct ScopePath {
+    package_id: PackageId,
+    components: Vec<ScopePathComponent>,
+}
+
+impl Display for ScopePath {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(f, "{}", self.package_id.display())?;
+        for component in &self.components {
+            write!(f, "::")?;
+            match component {
+                // TODO: prettier display for unnamed blocks
+                ScopePathComponent::Module(ident) => write!(f, "{}", ident)?,
+                ScopePathComponent::Impl(id) => write!(f, "{:?}", id)?,
+                ScopePathComponent::Function(ident) => write!(f, "{}", ident)?,
+                ScopePathComponent::Closure(id) => write!(f, "{:?}", id)?,
+                ScopePathComponent::Block(id) => write!(f, "{:?}", id)?,
+                ScopePathComponent::Trait(ident) => write!(f, "{}", ident)?,
+                ScopePathComponent::Type(ident) => write!(f, "{}", ident)?,
+                ScopePathComponent::MatchArm(id) => write!(f, "{:?}", id)?,
+                ScopePathComponent::ForLoop(id) => write!(f, "{:?}", id)?,
+                ScopePathComponent::IfThen(id) => write!(f, "{:?}", id)?,
+                ScopePathComponent::WhileLoop(id) => write!(f, "{:?}", id)?,
+            }
+        }
+        Ok(())
+    }
+}
+
+impl ScopePath {
+    /// Constructs a root scope of a package. In that package, `crate` keyword refers to this scope.
+    ///
+    /// Crate root contains items (e.g. modules, types, functions)
+    /// declared directly on the top level of the main file (typically `lib.rs` or `main.rs`),
+    /// as well as items brought in that scope by `use` statements.
+    ///
+    /// Note that it doesn't contain extern crates. Those can be referred to by starting
+    /// a path with a crate name (e.g. `anyhow::Error`) or with `::` followed by a crate name
+    /// (e.g. `::anyhow::Error`).
+    pub fn new_package_root(package_id: PackageId) -> Self {
+        Self {
+            package_id,
+            components: Vec::new(),
+        }
+    }
+
+    pub fn join(&self, component: ScopePathComponent) -> Self {
+        let mut path = self.clone();
+        path.components.push(component);
+        path
+    }
+
+    pub fn parent(&self) -> Option<Self> {
+        let mut path = self.clone();
+        path.components.pop()?;
+        Some(path)
+    }
+
+    pub fn split_last(&self) -> Option<(Self, ScopePathComponent)> {
+        let mut path = self.clone();
+        let last = path.components.pop()?;
+        Some((path, last))
+    }
+
+    pub fn package_root(&self) -> ScopePath {
+        Self::new_package_root(self.package_id.clone())
+    }
+
+    /// Return the scope of the current module, or package root if there is no current module.
+    pub fn current_module_or_root(&self) -> ScopePath {
+        let mut path = self.clone();
+        loop {
+            let Some(last) = path.components.last() else {
+                // Package root is considered a module
+                return path;
+            };
+            match last {
+                ScopePathComponent::Module(_) => {
+                    return path;
+                }
+                ScopePathComponent::Impl(_)
+                | ScopePathComponent::Function(_)
+                | ScopePathComponent::Closure(_)
+                | ScopePathComponent::Block(_)
+                | ScopePathComponent::Trait(_)
+                | ScopePathComponent::MatchArm(_)
+                | ScopePathComponent::ForLoop(_)
+                | ScopePathComponent::IfThen(_)
+                | ScopePathComponent::WhileLoop(_)
+                | ScopePathComponent::Type(_) => {
+                    path.components.pop().expect("checked last() above");
+                }
+            }
+        }
+    }
+
+    pub fn last(&self) -> Option<&ScopePathComponent> {
+        self.components.last()
+    }
+
+    pub fn package_id(&self) -> &PackageId {
+        &self.package_id
+    }
+
+    pub fn components(&self) -> &[ScopePathComponent] {
+        &self.components
+    }
+
+    pub fn is_module(&self) -> bool {
+        self.last().is_some_and(|c| c.is_module())
+    }
+
+    pub fn is_package_root(&self) -> bool {
+        self.components.is_empty()
+    }
+
+    pub fn parse_std_module_path(path: &str) -> anyhow::Result<Self> {
+        let tokens = parse_tokens(&Source::new(
+            SourceKind::NamedFragment("<built-in>".into()),
+            path.into(),
+        ))
+        .context("invalid path")?;
+        let path: syn::Path = syn::parse2(tokens).context("invalid path")?;
+        Self::parse_std_module_path_from_syn(&path)
+    }
+
+    pub fn parse_std_module_path_from_syn(path: &syn::Path) -> anyhow::Result<Self> {
+        ensure!(
+            path.segments.iter().all(|s| s.arguments.is_empty()),
+            "unsupported path arguments"
+        );
+        let mut path_segments = path.segments.iter().map(|s| &s.ident);
+        let crate_ = path_segments.next().context("empty scope")?;
+        let package_id = match crate_.to_string().as_str() {
+            "core" => CORE_PACKAGE_ID.clone(),
+            "alloc" => ALLOC_PACKAGE_ID.clone(),
+            "std" => STD_PACKAGE_ID.clone(),
+            _ => bail!("unknown standard crate: {crate_:?}"),
+        };
+        let mut scope_path = ScopePath::new_package_root(package_id);
+        for segment in path_segments {
+            scope_path = scope_path.join(ScopePathComponent::Module(segment.clone()));
+        }
+        Ok(scope_path)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use {super::*, proc_macro2::Span};
+
+    #[test]
+    fn test_scope_path_parent() {
+        let root_path = ScopePath::new_package_root(PackageId::new("test".into(), "test".into()));
+        let path = root_path.join(ScopePathComponent::Module(Ident::new(
+            "test",
+            Span::call_site(),
+        )));
+
+        let parent = path.parent();
+        assert_eq!(parent, Some(root_path));
+
+        let root_parent = parent.unwrap().parent();
+        assert_eq!(root_parent, None);
+    }
+}

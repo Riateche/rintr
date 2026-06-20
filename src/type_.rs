@@ -1,7 +1,7 @@
 use {
     crate::{
-        ScopePath,
-        scope::{LANGUAGE_PRELUDE_PACKAGE_ID, ScopePathComponent},
+        package_id::LANGUAGE_PRELUDE_PACKAGE_ID,
+        scope_path::{ScopePath, ScopePathComponent},
     },
     proc_macro2::Span,
     std::fmt,

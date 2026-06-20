@@ -1,7 +1,7 @@
 use {
     crate::{
         binding::BindingFrameKind, context::InterpreterContext, error::unsupported,
-        name_resolver::resolve_path_as_value, scope::ScopePath, value::ValueBox,
+        name_resolver::resolve_path_as_value, scope_path::ScopePath, value::ValueBox,
     },
     syn::ExprPath,
 };

@@ -4,11 +4,18 @@ mod context;
 mod definitions;
 mod error;
 mod executor;
+mod import;
 mod method;
 mod name_resolver;
+mod namespace;
 mod operators;
+mod package;
+mod package_id;
 mod perwlock;
 mod scope;
+mod scope_path;
+mod scope_walker;
+mod scopes;
 mod source;
 mod span;
 #[doc(hidden)]
@@ -31,15 +38,16 @@ pub use crate::error::suppress_color;
 
 pub use crate::{
     error::{Error, ErrorBuilder, ErrorId},
-    scope::{
-        ALLOC_PACKAGE_ID, CORE_PACKAGE_ID, DEFAULT_PACKAGE_ID, PackageId, STD_PACKAGE_ID, ScopePath,
+    package_id::{
+        ALLOC_PACKAGE_ID, CORE_PACKAGE_ID, DEFAULT_PACKAGE_ID, PackageId, STD_PACKAGE_ID,
     },
+    scope_path::ScopePath,
 };
 
 use {
     crate::{
         definitions::FunctionImplementation, error::unsupported, executor::call_function,
-        scope::ValueNamespaceItem, type_::Type,
+        namespace::ValueNamespaceItem, type_::Type,
     },
     itertools::Itertools,
     proc_macro2::Span,

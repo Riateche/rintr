@@ -1,13 +1,11 @@
 use {
     crate::{
-        ScopePath,
         context::InterpreterContext,
         executor::flatten_imports,
+        import::{Import, ImportTargetPath, ResolveState},
         name_resolver::EnumVariantPath,
-        scope::{
-            Import, ImportTargetPath, NamespaceKind, ResolveState, ScopePathComponent,
-            TypeNamespaceStage1Item, ValueNamespaceStage1Item,
-        },
+        namespace::{NamespaceKind, TypeNamespaceStage1Item, ValueNamespaceStage1Item},
+        scope_path::{ScopePath, ScopePathComponent},
     },
     std::collections::BTreeMap,
     strum::IntoEnumIterator,

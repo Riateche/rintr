@@ -6,7 +6,7 @@ use {
         executor::{ExpressionOutput, execute_expression},
         name_resolver::{StructVariantOrUnion, resolve_path_as_struct_variant_or_union},
         pass_control_flow,
-        scope::{ScopePath, ScopePathComponent},
+        scope_path::{ScopePath, ScopePathComponent},
         value::{EnumValue, FieldsValueKind, StructValue, ValueBox},
     },
     anyhow::{Context, bail},

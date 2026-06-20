@@ -1,6 +1,6 @@
 use {
     crate::{
-        context::InterpreterContext, executor::syn_type_to_type, scope::ScopePath, type_::Type,
+        context::InterpreterContext, executor::syn_type_to_type, scope_path::ScopePath, type_::Type,
     },
     itertools::Itertools,
     proc_macro2::Span,
