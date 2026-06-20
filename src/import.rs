@@ -152,20 +152,28 @@ pub fn resolve_imports(
             let scope = context.scopes.get_mut(&scope_path)?;
             for resolved_import in resolved_imports {
                 let import = &mut scope.imports.named[resolved_import.import_index];
-                match resolved_import.resolved_path.clone() {
-                    ResolvedPath::TypeNamespaceItem(item) => {
-                        ensure!(
-                            resolved_import.namespace == NamespaceKind::Type,
-                            "namespace kind mismatch"
-                        );
-                        scope.type_namespace_stage1.add(&import.ident, item)?;
-                    }
-                    ResolvedPath::ValueNamespaceItem(item) => {
-                        ensure!(
-                            resolved_import.namespace == NamespaceKind::Value,
-                            "namespace kind mismatch"
-                        );
-                        scope.value_namespace_stage1.add(&import.ident, item)?;
+                if !import.target.ends_with_wildcard && import.ident != "_" {
+                    match resolved_import.resolved_path.clone() {
+                        ResolvedPath::TypeNamespaceItem(item) => {
+                            ensure!(
+                                resolved_import.namespace == NamespaceKind::Type,
+                                "namespace kind mismatch"
+                            );
+                            if import.ident == "range" {
+                                println!("resolved Type import {:?} -> {:?}", import, item);
+                            }
+                            scope.type_namespace_stage1.add(&import.ident, item)?;
+                        }
+                        ResolvedPath::ValueNamespaceItem(item) => {
+                            ensure!(
+                                resolved_import.namespace == NamespaceKind::Value,
+                                "namespace kind mismatch"
+                            );
+                            if import.ident == "range" {
+                                println!("resolved Value import {:?} -> {:?}", import, item);
+                            }
+                            scope.value_namespace_stage1.add(&import.ident, item)?;
+                        }
                     }
                 }
                 import.resolve_state.insert(
