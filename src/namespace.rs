@@ -100,7 +100,7 @@ impl TypeNamespaceItem {
 }
 
 #[derive(Debug, Clone)]
-pub enum TypeNamespaceStage1Item {
+pub enum TypeNamespaceStage1ItemKind {
     ExternCrate(Ident),
     Module(ScopePath),
     Enum(ScopePath),
@@ -111,10 +111,31 @@ pub enum TypeNamespaceStage1Item {
     EnumVariant(EnumVariantPath),
 }
 
-impl TypeNamespaceStage1Item {
+#[derive(Debug, Clone)]
+pub struct TypeNamespaceStage1Item {
+    pub kind: TypeNamespaceStage1ItemKind,
+    pub visibility: Visibility,
+}
+
+#[derive(Debug, Clone)]
+pub enum Visibility {
+    Public,
+    Restricted(ScopePath),
+}
+
+impl Visibility {
+    pub fn is_visible_in(&self, scope: &ScopePath) -> bool {
+        match self {
+            Visibility::Public => true,
+            Visibility::Restricted(visible_area) => scope.is_within(visible_area),
+        }
+    }
+}
+
+impl TypeNamespaceStage1ItemKind {
     pub fn description_for_error(&self) -> String {
         match self {
-            TypeNamespaceStage1Item::Module(scope_path) => {
+            TypeNamespaceStage1ItemKind::Module(scope_path) => {
                 if scope_path.is_package_root() {
                     if scope_path.package_id().display() == "crate" {
                         "crate root module".to_owned()
@@ -125,19 +146,21 @@ impl TypeNamespaceStage1Item {
                     format!("module `{scope_path}`")
                 }
             }
-            TypeNamespaceStage1Item::Struct(scope_path) => format!("struct `{scope_path}`"),
-            TypeNamespaceStage1Item::Enum(scope_path) => format!("enum `{scope_path}`"),
-            TypeNamespaceStage1Item::PrimitiveType(type_) => {
+            TypeNamespaceStage1ItemKind::Struct(scope_path) => format!("struct `{scope_path}`"),
+            TypeNamespaceStage1ItemKind::Enum(scope_path) => format!("enum `{scope_path}`"),
+            TypeNamespaceStage1ItemKind::PrimitiveType(type_) => {
                 format!("primitive type `{type_}`")
             }
-            TypeNamespaceStage1Item::Trait(scope_path) => {
+            TypeNamespaceStage1ItemKind::Trait(scope_path) => {
                 format!("trait `{scope_path}`")
             }
-            TypeNamespaceStage1Item::EnumVariant(variant) => {
+            TypeNamespaceStage1ItemKind::EnumVariant(variant) => {
                 format!("enum variant `{}::{}`", variant.enum_scope, variant.variant)
             }
-            TypeNamespaceStage1Item::ExternCrate(ident) => format!("extern crate {ident}"),
-            TypeNamespaceStage1Item::TypeAlias(scope_path) => format!("type alias {scope_path}"),
+            TypeNamespaceStage1ItemKind::ExternCrate(ident) => format!("extern crate {ident}"),
+            TypeNamespaceStage1ItemKind::TypeAlias(scope_path) => {
+                format!("type alias {scope_path}")
+            }
         }
     }
 }
@@ -194,7 +217,13 @@ impl ValueNamespaceItem {
 }
 
 #[derive(Debug, Clone)]
-pub enum ValueNamespaceStage1Item {
+pub struct ValueNamespaceStage1Item {
+    pub kind: ValueNamespaceStage1ItemKind,
+    pub visibility: Visibility,
+}
+
+#[derive(Debug, Clone)]
+pub enum ValueNamespaceStage1ItemKind {
     Function(ScopePath),
     /// Unit or function-like struct (`struct A`).
     Struct(ScopePath),
@@ -212,22 +241,22 @@ pub enum ValueNamespaceStage1Item {
     },
 }
 
-impl ValueNamespaceStage1Item {
+impl ValueNamespaceStage1ItemKind {
     pub fn description_for_error(&self) -> String {
         match self {
-            ValueNamespaceStage1Item::Function(scope_path) => {
+            ValueNamespaceStage1ItemKind::Function(scope_path) => {
                 format!("function `{scope_path}`")
             }
-            ValueNamespaceStage1Item::Struct(scope_path) => {
+            ValueNamespaceStage1ItemKind::Struct(scope_path) => {
                 format!("struct `{scope_path}`")
             }
-            ValueNamespaceStage1Item::Const { ident, .. } => {
+            ValueNamespaceStage1ItemKind::Const { ident, .. } => {
                 format!("const `{ident}`")
             }
-            ValueNamespaceStage1Item::Static { ident, .. } => {
+            ValueNamespaceStage1ItemKind::Static { ident, .. } => {
                 format!("static `{ident}`")
             }
-            ValueNamespaceStage1Item::Variant(variant) => {
+            ValueNamespaceStage1ItemKind::Variant(variant) => {
                 format!("enum variant `{}::{}`", variant.enum_scope, variant.variant)
             }
         }

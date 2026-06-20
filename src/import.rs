@@ -2,12 +2,13 @@ use {
     crate::{
         context::InterpreterContext,
         name_resolver::{ResolvedPath, resolve_path},
-        namespace::NamespaceKind,
+        namespace::{NamespaceKind, TypeNamespaceStage1Item, ValueNamespaceStage1Item, Visibility},
         package_id::PackageId,
         scope_path::ScopePath,
     },
     anyhow::ensure,
-    std::collections::BTreeMap,
+    itertools::Itertools,
+    std::{collections::BTreeMap, fmt::Display},
     syn::Ident,
 };
 
@@ -26,6 +27,19 @@ pub struct ImportTargetPath {
     pub segments: Vec<Ident>,
     /// Import is a glob import
     pub ends_with_wildcard: bool,
+}
+
+impl Display for ImportTargetPath {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        if self.starts_with_colon {
+            write!(f, "::")?;
+        }
+        write!(f, "{}", self.segments.iter().join("::"))?;
+        if self.ends_with_wildcard {
+            write!(f, "::*")?;
+        }
+        Ok(())
+    }
 }
 
 impl ImportTargetPath {
@@ -48,6 +62,8 @@ impl ImportTargetPath {
 pub struct Import {
     /// Path of the items to import.
     pub target: ImportTargetPath,
+    /// Visibility of the import itself.
+    pub visibility: Visibility,
     /// Identificator, under which the import is visible in the current scope.
     /// It may be different from the last component of the target path if the
     /// `use <path> as <ident>` construction is used.
@@ -154,25 +170,33 @@ pub fn resolve_imports(
                 let import = &mut scope.imports.named[resolved_import.import_index];
                 if !import.target.ends_with_wildcard && import.ident != "_" {
                     match resolved_import.resolved_path.clone() {
-                        ResolvedPath::TypeNamespaceItem(item) => {
+                        ResolvedPath::TypeNamespaceItem(kind) => {
                             ensure!(
                                 resolved_import.namespace == NamespaceKind::Type,
                                 "namespace kind mismatch"
                             );
-                            if import.ident == "range" {
-                                println!("resolved Type import {:?} -> {:?}", import, item);
-                            }
-                            scope.type_namespace_stage1.add(&import.ident, item)?;
+                            println!("resolved Type import {}\n  -> {:?}\n", import.target, kind);
+                            scope.type_namespace_stage1.add(
+                                &import.ident,
+                                TypeNamespaceStage1Item {
+                                    visibility: import.visibility.clone(),
+                                    kind,
+                                },
+                            )?;
                         }
-                        ResolvedPath::ValueNamespaceItem(item) => {
+                        ResolvedPath::ValueNamespaceItem(kind) => {
                             ensure!(
                                 resolved_import.namespace == NamespaceKind::Value,
                                 "namespace kind mismatch"
                             );
-                            if import.ident == "range" {
-                                println!("resolved Value import {:?} -> {:?}", import, item);
-                            }
-                            scope.value_namespace_stage1.add(&import.ident, item)?;
+                            println!("resolved Value import {:?}\n  -> {:?}", import, kind);
+                            scope.value_namespace_stage1.add(
+                                &import.ident,
+                                ValueNamespaceStage1Item {
+                                    visibility: import.visibility.clone(),
+                                    kind,
+                                },
+                            )?;
                         }
                     }
                 }
@@ -195,7 +219,12 @@ fn resolve_import(
     return_resolve_errors: bool,
 ) -> anyhow::Result<ResolveState> {
     match resolve_path(context, import_scope_path, &target.to_syn_path(), namespace) {
-        Ok(output) => Ok(ResolveState::Resolved(output)),
+        Ok(output) => {
+            println!(
+                "resolved import\nscope: {import_scope_path}\ntarget: {target}\nnamespace: {namespace:?}\noutput: {output:?}\n"
+            );
+            Ok(ResolveState::Resolved(output))
+        }
         Err(e) => {
             if return_resolve_errors {
                 Err(e)

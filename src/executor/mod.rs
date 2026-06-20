@@ -36,6 +36,7 @@ use {
             continue_::execute_continue_expression,
             function_call::execute_function_call,
             if_::execute_if_expression,
+            init_scopes::parse_visibility,
             macro_::execute_macro,
             match_::execute_match_expression,
             method_call::execute_method_call,
@@ -49,7 +50,9 @@ use {
         import::{Import, ImportTargetPath, ResolveState},
         method::{Method, MethodKind},
         name_resolver::{resolve_path_as_trait, resolve_path_as_type},
-        namespace::{NamespaceKind, ValueNamespaceStage1Item},
+        namespace::{
+            NamespaceKind, ValueNamespaceStage1Item, ValueNamespaceStage1ItemKind, Visibility,
+        },
         scope_path::{ScopePath, ScopePathComponent},
         trait_::{TraitDefinition, TraitImpl},
         type_::{FnType, Type},
@@ -527,13 +530,13 @@ pub fn register_items<'a>(
             syn::Item::Use(item_use) => {
                 // TODO: should be handled in `init_scopes`
 
-                // TODO: check import visibility
                 let prefix = ImportTargetPath {
                     starts_with_colon: item_use.leading_colon.is_some(),
                     segments: Vec::new(),
                     ends_with_wildcard: false,
                 };
-                let parsed_imports = flatten_imports(&item_use.tree, &prefix)?;
+                let visibility = parse_visibility(context, scope_path, &item_use.vis)?;
+                let parsed_imports = flatten_imports(&item_use.tree, &visibility, &prefix)?;
 
                 let imports = &mut context.scopes.get_mut(scope_path)?.imports;
                 let resolve_state: BTreeMap<_, _> = NamespaceKind::iter()
@@ -543,6 +546,7 @@ pub fn register_items<'a>(
                     let ident = import.imported_as().clone();
                     imports.named.push(Import {
                         target: import.path,
+                        visibility: import.visibility,
                         ident,
                         resolve_state: resolve_state.clone(),
                     });
@@ -558,6 +562,7 @@ pub fn register_items<'a>(
 
 struct NaiveImport {
     path: ImportTargetPath,
+    visibility: Visibility,
     import_as: Option<Ident>,
 }
 
@@ -573,18 +578,20 @@ impl NaiveImport {
 
 fn flatten_imports(
     use_tree: &UseTree,
+    visibility: &Visibility,
     prefix: &ImportTargetPath,
 ) -> anyhow::Result<Vec<NaiveImport>> {
     match use_tree {
         UseTree::Path(path) => {
             let mut prefix = prefix.clone();
             prefix.segments.push(path.ident.clone());
-            flatten_imports(&path.tree, &prefix)
+            flatten_imports(&path.tree, visibility, &prefix)
         }
         UseTree::Name(name) => {
             let mut path = prefix.clone();
             path.segments.push(name.ident.clone());
             Ok(vec![NaiveImport {
+                visibility: visibility.clone(),
                 path,
                 import_as: None,
             }])
@@ -593,6 +600,7 @@ fn flatten_imports(
             let mut path = prefix.clone();
             path.segments.push(rename.ident.clone());
             Ok(vec![NaiveImport {
+                visibility: visibility.clone(),
                 path,
                 import_as: Some(rename.rename.clone()),
             }])
@@ -601,6 +609,7 @@ fn flatten_imports(
             let mut path = prefix.clone();
             path.ends_with_wildcard = true;
             Ok(vec![NaiveImport {
+                visibility: visibility.clone(),
                 path,
                 import_as: None,
             }])
@@ -608,7 +617,7 @@ fn flatten_imports(
         UseTree::Group(group) => {
             let mut paths = Vec::new();
             for item in &group.items {
-                let sub_paths = flatten_imports(item, prefix)?;
+                let sub_paths = flatten_imports(item, visibility, prefix)?;
                 paths.extend(sub_paths);
             }
             Ok(paths)
@@ -732,12 +741,17 @@ pub fn register_impls_fns_consts<'a>(
                             }
                             let const_definition =
                                 ConstDefinition::parse_impl(context, scope_path, impl_item_const)?;
+                            let visibility =
+                                parse_visibility(context, scope_path, &impl_item_const.vis)?;
                             let scope = context.scopes.get_mut(&type_scope)?;
                             scope.value_namespace_stage1.add(
                                 &impl_item_const.ident,
-                                ValueNamespaceStage1Item::Const {
-                                    parent_scope: type_scope,
-                                    ident: impl_item_const.ident.clone(),
+                                ValueNamespaceStage1Item {
+                                    visibility,
+                                    kind: ValueNamespaceStage1ItemKind::Const {
+                                        parent_scope: type_scope,
+                                        ident: impl_item_const.ident.clone(),
+                                    },
                                 },
                             )?;
                             scope

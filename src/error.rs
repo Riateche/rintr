@@ -69,6 +69,8 @@ pub enum ErrorId {
     ContinueWithoutLabelInCondition,
     ReturnOutsideFn,
     UnnamedConst,
+    IncorrectVisibility,
+    VisibilityNotAncestorModule,
 }
 
 #[derive(Debug)]
@@ -84,6 +86,7 @@ pub struct Error {
     source: Option<Source>,
     range: Range<usize>,
     details: Vec<ErrorDetail>,
+    notes: Vec<String>,
 }
 
 /// Incomplete `Error` builder.
@@ -117,6 +120,7 @@ impl Error {
             source: span.source(),
             range: span.byte_range(),
             details: Vec::new(),
+            notes: Vec::new(),
         })
     }
 
@@ -143,6 +147,15 @@ impl Error {
         self
     }
 
+    /// Add a note to the error.
+    ///
+    /// Detail is a message attached to a code span. Every error must have at least one detail.
+    #[must_use]
+    pub fn with_note(mut self, note: impl Display) -> Self {
+        self.notes.push(note.to_string());
+        self
+    }
+
     pub fn id(&self) -> ErrorId {
         self.id
     }
@@ -162,7 +175,7 @@ impl Display for Error {
         sources.insert(id.clone(), content);
 
         let color = !SUPPRESS_COLOR.with(Cell::get);
-        let report = ariadne::Report::build(ReportKind::Error, (id.clone(), range))
+        let mut report = ariadne::Report::build(ReportKind::Error, (id.clone(), range))
             .with_config(
                 Config::default()
                     .with_color(color)
@@ -183,8 +196,11 @@ impl Display for Error {
                 // they all have the same value.
                 sources.insert(id.clone(), content);
                 Label::new((id, range)).with_message(&detail.message)
-            }))
-            .finish();
+            }));
+        for note in &self.notes {
+            report.add_note(note);
+        }
+        let report = report.finish();
         let cache = FnCache::new(|id: &String| {
             sources
                 .get(id)

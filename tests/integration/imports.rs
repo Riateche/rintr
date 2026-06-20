@@ -9,7 +9,7 @@ fn simple_import() {
             r#"
             pub use foo::bar;
             mod foo {
-                fn bar(value: u32) {
+                pub fn bar(value: u32) {
                     println!("{}", value);
                 }
             }
@@ -20,6 +20,34 @@ fn simple_import() {
             "#,
         ),
         strip_code_block(r#"1"#)
+    );
+}
+
+#[test]
+fn import_disallows_private() {
+    assert_snapshot!(execute_expecting_error(
+            r#"
+            pub use foo::bar;
+            mod foo {
+                fn bar(value: u32) {
+                    println!("{}", value);
+                }
+            }
+
+            fn main() {
+                bar(1_u32);
+            }
+            "#,
+        ),
+        @"
+    Error: cannot find `bar` in `crate::foo`
+       ╭─[ main.rs:1:14 ]
+       │
+     1 │ pub use foo::bar;
+       │              ─┬─
+       │               ╰─── not found
+    ───╯
+    "
     );
 }
 
@@ -244,5 +272,100 @@ fn import_type_and_value_same_name() {
             "#,
         ),
         ""
+    );
+}
+
+#[test]
+fn visible_value_invisible_type_import_does_not_conflict_with_other() {
+    assert_eq!(
+        execute(
+            r#"
+            pub mod m {
+                mod a {}
+                pub fn a() {}
+            }
+
+            use m::a;
+
+            struct a {}
+
+            fn main() {
+                a();
+            }
+            "#,
+        ),
+        ""
+    );
+}
+
+#[test]
+fn value_and_type_import_conflicts_with_other_in_submodule() {
+    assert_snapshot!(execute_expecting_error(
+            r#"
+            pub mod m {
+                mod a {}
+                pub fn a() {}
+
+                mod m2 {
+                    use crate::m::a;
+                    struct a {}
+                }
+            }
+
+            fn main() {
+            }
+            "#,
+        ),
+        @"
+    Error: the name `a` is defined multiple times
+       ╭─[ main.rs:6:23 ]
+       │
+     7 │         struct a {}
+       │                ┬
+       │                ╰── previous definition of `a` here
+       │
+       ├─[ main.rs:6:23 ]
+       │
+     6 │         use crate::m::a;
+       │                       ┬
+       │                       ╰── `a` redefined here
+    ───╯
+    "
+    );
+}
+
+#[test]
+fn value_and_type_import_conflicts_with_other() {
+    assert_snapshot!(execute_expecting_error(
+            r#"
+            pub mod m {
+                pub mod a {}
+                pub fn a() {}
+            }
+
+            use m::a;
+
+            struct a {}
+
+            fn main() {
+                a();
+            }
+            "#,
+        ),
+        @"
+    Error: the name `a` is defined multiple times
+       ╭─[ main.rs:6:8 ]
+       │
+     8 │ struct a {}
+       │        ┬
+       │        ╰── previous definition of `a` here
+       │
+       ├─[ main.rs:6:8 ]
+       │
+     6 │ use m::a;
+       │        ┬
+       │        ╰── `a` redefined here
+    ───╯
+    "
     );
 }

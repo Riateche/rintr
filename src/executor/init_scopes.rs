@@ -1,10 +1,14 @@
 use {
     crate::{
+        Error, ErrorId,
         context::InterpreterContext,
         executor::flatten_imports,
         import::{Import, ImportTargetPath, ResolveState},
-        name_resolver::EnumVariantPath,
-        namespace::{NamespaceKind, TypeNamespaceStage1Item, ValueNamespaceStage1Item},
+        name_resolver::{EnumVariantPath, resolve_path_as_module},
+        namespace::{
+            NamespaceKind, TypeNamespaceStage1Item, TypeNamespaceStage1ItemKind,
+            ValueNamespaceStage1Item, ValueNamespaceStage1ItemKind, Visibility,
+        },
         scope_path::{ScopePath, ScopePathComponent},
     },
     std::collections::BTreeMap,
@@ -23,22 +27,86 @@ pub fn init_scopes_for_items(
     Ok(())
 }
 
+pub fn parse_visibility(
+    context: &mut InterpreterContext,
+    scope_path: &ScopePath,
+    visibility: &syn::Visibility,
+) -> anyhow::Result<Visibility> {
+    match visibility {
+        syn::Visibility::Public(_) => Ok(Visibility::Public),
+        syn::Visibility::Restricted(visibility) => {
+            let scope = if visibility.in_token.is_none() {
+                if visibility.path.is_ident("crate") {
+                    scope_path.package_root()
+                } else if visibility.path.is_ident("super") {
+                    scope_path.parent().ok_or_else(|| {
+                        Error::single(
+                            ErrorId::TooManySuperInPath,
+                            &visibility.path,
+                            "too many leading `super` keywords".into(),
+                            "too many `super`".into(),
+                        )
+                    })?
+                } else {
+                    return Err(Error::single(
+                        ErrorId::IncorrectVisibility,
+                        &visibility.path,
+                        "incorrect visibility restriction".into(),
+                        "not allowed".into(),
+                    )
+                    .with_note(
+                        "some possible visibility restrictions are:\n\
+                        `pub(crate)`: visible only on the current crate\n\
+                        `pub(super)`: visible only in the current module's parent\n\
+                        `pub(in path::to::module)`: visible only on the specified path",
+                    )
+                    .into());
+                }
+            } else {
+                let path = resolve_path_as_module(context, scope_path, &visibility.path)?;
+                if !path.is_ancestor_of(scope_path) {
+                    return Err(Error::single(
+                        ErrorId::VisibilityNotAncestorModule,
+                        &visibility.path,
+                        "visibilities can only be restricted to ancestor modules".into(),
+                        "not an ancestor module".into(),
+                    )
+                    .into());
+                }
+
+                path
+            };
+            Ok(Visibility::Restricted(scope))
+        }
+        syn::Visibility::Inherited => {
+            Ok(Visibility::Restricted(scope_path.current_module_or_root()))
+        }
+    }
+}
+
 fn init_scopes_for_item(
     context: &mut InterpreterContext,
     scope_path: &ScopePath,
     item: &syn::Item,
 ) -> anyhow::Result<()> {
-    let scope = context.scopes.get_mut(scope_path)?;
     match item {
         syn::Item::Const(item) => {
             if item.ident != "_" {
-                scope.value_namespace_stage1.add(
-                    &item.ident,
-                    ValueNamespaceStage1Item::Const {
-                        parent_scope: scope_path.clone(),
-                        ident: item.ident.clone(),
-                    },
-                )?;
+                let visibility = parse_visibility(context, scope_path, &item.vis)?;
+                context
+                    .scopes
+                    .get_mut(scope_path)?
+                    .value_namespace_stage1
+                    .add(
+                        &item.ident,
+                        ValueNamespaceStage1Item {
+                            visibility,
+                            kind: ValueNamespaceStage1ItemKind::Const {
+                                parent_scope: scope_path.clone(),
+                                ident: item.ident.clone(),
+                            },
+                        },
+                    )?;
             }
             init_scopes_for_expr(context, scope_path, &item.expr)?;
         }
@@ -48,32 +116,39 @@ fn init_scopes_for_item(
                 ScopePathComponent::Type(item.ident.clone()),
                 &item.ident,
             )?;
+            let namespace_item = TypeNamespaceStage1Item {
+                visibility: parse_visibility(context, scope_path, &item.vis)?,
+                kind: TypeNamespaceStage1ItemKind::Enum(enum_scope_path.clone()),
+            };
             context
                 .scopes
                 .get_mut(scope_path)?
                 .type_namespace_stage1
-                .add(
-                    &item.ident,
-                    TypeNamespaceStage1Item::Enum(enum_scope_path.clone()),
-                )?;
+                .add(&item.ident, namespace_item)?;
             let enum_scope = context.scopes.get_mut(&enum_scope_path)?;
             for variant in &item.variants {
                 enum_scope.type_namespace_stage1.add(
                     &variant.ident,
-                    TypeNamespaceStage1Item::EnumVariant(EnumVariantPath {
-                        enum_scope: enum_scope_path.clone(),
-                        variant: variant.ident.clone(),
-                    }),
+                    TypeNamespaceStage1Item {
+                        visibility: Visibility::Public,
+                        kind: TypeNamespaceStage1ItemKind::EnumVariant(EnumVariantPath {
+                            enum_scope: enum_scope_path.clone(),
+                            variant: variant.ident.clone(),
+                        }),
+                    },
                 )?;
                 match &variant.fields {
                     syn::Fields::Named(_) => {}
                     syn::Fields::Unnamed(_) | syn::Fields::Unit => {
                         enum_scope.value_namespace_stage1.add(
                             &variant.ident,
-                            ValueNamespaceStage1Item::Variant(EnumVariantPath {
-                                enum_scope: enum_scope_path.clone(),
-                                variant: variant.ident.clone(),
-                            }),
+                            ValueNamespaceStage1Item {
+                                visibility: Visibility::Public,
+                                kind: ValueNamespaceStage1ItemKind::Variant(EnumVariantPath {
+                                    enum_scope: enum_scope_path.clone(),
+                                    variant: variant.ident.clone(),
+                                }),
+                            },
                         )?;
                     }
                 }
@@ -85,10 +160,18 @@ fn init_scopes_for_item(
             } else {
                 item.ident.clone()
             };
-            scope.type_namespace_stage1.add(
-                &ident,
-                TypeNamespaceStage1Item::ExternCrate(item.ident.clone()),
-            )?;
+            let visibility = parse_visibility(context, scope_path, &item.vis)?;
+            context
+                .scopes
+                .get_mut(scope_path)?
+                .type_namespace_stage1
+                .add(
+                    &ident,
+                    TypeNamespaceStage1Item {
+                        visibility,
+                        kind: TypeNamespaceStage1ItemKind::ExternCrate(item.ident.clone()),
+                    },
+                )?;
         }
         syn::Item::Fn(item) => {
             let fn_scope_path = context.scopes.add(
@@ -96,13 +179,17 @@ fn init_scopes_for_item(
                 ScopePathComponent::Function(item.sig.ident.clone()),
                 item,
             )?;
+            let visibility = parse_visibility(context, scope_path, &item.vis)?;
             context
                 .scopes
                 .get_mut(scope_path)?
                 .value_namespace_stage1
                 .add(
                     &item.sig.ident,
-                    ValueNamespaceStage1Item::Function(fn_scope_path.clone()),
+                    ValueNamespaceStage1Item {
+                        visibility,
+                        kind: ValueNamespaceStage1ItemKind::Function(fn_scope_path.clone()),
+                    },
                 )?;
             for statement in &item.block.stmts {
                 init_scopes_for_statement(context, &fn_scope_path, statement)?;
@@ -129,26 +216,38 @@ fn init_scopes_for_item(
                 ScopePathComponent::Module(item.ident.clone()),
                 &item.ident,
             )?;
+            let visibility = parse_visibility(context, scope_path, &item.vis)?;
             context
                 .scopes
                 .get_mut(scope_path)?
                 .type_namespace_stage1
                 .add(
                     &item.ident,
-                    TypeNamespaceStage1Item::Module(mod_scope_path.clone()),
+                    TypeNamespaceStage1Item {
+                        visibility,
+                        kind: TypeNamespaceStage1ItemKind::Module(mod_scope_path.clone()),
+                    },
                 )?;
             if let Some((_, content)) = &item.content {
                 init_scopes_for_items(context, &mod_scope_path, content)?;
             }
         }
         syn::Item::Static(item) => {
-            scope.value_namespace_stage1.add(
-                &item.ident,
-                ValueNamespaceStage1Item::Static {
-                    parent_scope: scope_path.clone(),
-                    ident: item.ident.clone(),
-                },
-            )?;
+            let visibility = parse_visibility(context, scope_path, &item.vis)?;
+            context
+                .scopes
+                .get_mut(scope_path)?
+                .value_namespace_stage1
+                .add(
+                    &item.ident,
+                    ValueNamespaceStage1Item {
+                        visibility,
+                        kind: ValueNamespaceStage1ItemKind::Static {
+                            parent_scope: scope_path.clone(),
+                            ident: item.ident.clone(),
+                        },
+                    },
+                )?;
             init_scopes_for_expr(context, scope_path, &item.expr)?;
         }
         syn::Item::Struct(item) => {
@@ -157,36 +256,60 @@ fn init_scopes_for_item(
                 ScopePathComponent::Type(item.ident.clone()),
                 &item.ident,
             )?;
+            let visibility = parse_visibility(context, scope_path, &item.vis)?;
             let scope = context.scopes.get_mut(scope_path)?;
             scope.type_namespace_stage1.add(
                 &item.ident,
-                TypeNamespaceStage1Item::Struct(struct_scope_path.clone()),
+                TypeNamespaceStage1Item {
+                    visibility: visibility.clone(),
+                    kind: TypeNamespaceStage1ItemKind::Struct(struct_scope_path.clone()),
+                },
             )?;
             match &item.fields {
                 syn::Fields::Named(_) => {}
                 syn::Fields::Unnamed(_) | syn::Fields::Unit => {
                     scope.value_namespace_stage1.add(
                         &item.ident,
-                        ValueNamespaceStage1Item::Struct(struct_scope_path),
+                        ValueNamespaceStage1Item {
+                            visibility,
+                            kind: ValueNamespaceStage1ItemKind::Struct(struct_scope_path),
+                        },
                     )?;
                 }
             }
         }
         syn::Item::Trait(item) => {
             let trait_scope = scope_path.join(ScopePathComponent::Trait(item.ident.clone()));
-            scope
+            let visibility = parse_visibility(context, scope_path, &item.vis)?;
+            context
+                .scopes
+                .get_mut(scope_path)?
                 .type_namespace_stage1
-                .add(&item.ident, TypeNamespaceStage1Item::Trait(trait_scope))?;
+                .add(
+                    &item.ident,
+                    TypeNamespaceStage1Item {
+                        visibility,
+                        kind: TypeNamespaceStage1ItemKind::Trait(trait_scope),
+                    },
+                )?;
         }
         syn::Item::TraitAlias(_) => {
             // Skip (unsupported, unstable)
         }
         syn::Item::Type(item) => {
             let type_alias_scope = scope_path.join(ScopePathComponent::Type(item.ident.clone()));
-            scope.type_namespace_stage1.add(
-                &item.ident,
-                TypeNamespaceStage1Item::TypeAlias(type_alias_scope),
-            )?;
+            let visibility = parse_visibility(context, scope_path, &item.vis)?;
+            context
+                .scopes
+                .get_mut(scope_path)?
+                .type_namespace_stage1
+                .add(
+                    &item.ident,
+                    TypeNamespaceStage1Item {
+                        visibility,
+                        kind: TypeNamespaceStage1ItemKind::TypeAlias(type_alias_scope),
+                    },
+                )?;
         }
         syn::Item::Union(_) => {
             // Unsupported
@@ -198,14 +321,18 @@ fn init_scopes_for_item(
                 segments: Vec::new(),
                 ends_with_wildcard: false,
             };
-            let parsed_imports = flatten_imports(&item.tree, &prefix)?;
+            let visibility = parse_visibility(context, scope_path, &item.vis)?;
+            let parsed_imports = flatten_imports(&item.tree, &visibility, &prefix)?;
 
             let resolve_state: BTreeMap<_, _> = NamespaceKind::iter()
                 .map(|namespace| (namespace, ResolveState::Unknown))
                 .collect();
+
+            let scope = context.scopes.get_mut(scope_path)?;
             for import in parsed_imports {
                 let ident = import.imported_as().clone();
                 scope.imports.named.push(Import {
+                    visibility: import.visibility,
                     target: import.path,
                     ident,
                     resolve_state: resolve_state.clone(),
