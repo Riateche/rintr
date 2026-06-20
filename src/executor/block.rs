@@ -5,7 +5,7 @@ use {
         error::unsupported,
         executor::{
             ExpressionOutput, check_type, execute_expression, macro_::execute_macro,
-            register_items, register_methods,
+            register_impls_fns_consts, register_items,
         },
         pass_control_flow,
         scope::{ScopePath, ScopePathComponent},
@@ -29,7 +29,7 @@ pub fn execute_block_inner(
         _ => None,
     });
     register_items(context, scope_path, items.clone())?;
-    register_methods(context, scope_path, items)?;
+    register_impls_fns_consts(context, scope_path, items)?;
     let mut iter = block.stmts.iter().peekable();
     while let Some(stmt) = iter.next() {
         let is_last = iter.peek().is_none();

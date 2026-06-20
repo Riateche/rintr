@@ -445,7 +445,7 @@ pub fn execute_module(
     items: &[syn::Item],
 ) -> anyhow::Result<()> {
     register_items(context, scope_path, items.iter())?;
-    register_methods(context, scope_path, items.iter())?;
+    register_impls_fns_consts(context, scope_path, items.iter())?;
     Ok(())
 }
 
@@ -495,7 +495,7 @@ pub fn register_items<'a>(
                     .add(&item_struct.ident, struct_)?;
             }
             syn::Item::Impl(_) | syn::Item::Fn(_) | syn::Item::Const(_) => {
-                // Will be handled by `register_methods`
+                // Will be handled by `register_impls`
             }
             syn::Item::Mod(item_mod) => {
                 let module_scope_path =
@@ -617,7 +617,7 @@ fn flatten_imports(
     }
 }
 
-pub fn register_methods<'a>(
+pub fn register_impls_fns_consts<'a>(
     context: &mut InterpreterContext,
     scope_path: &ScopePath,
     items: impl Iterator<Item = &'a syn::Item>,
@@ -731,6 +731,15 @@ pub fn register_methods<'a>(
                                 )
                                 .into());
                             };
+                            if impl_item_const.ident == "_" {
+                                return Err(Error::single(
+                                    ErrorId::UnnamedConst,
+                                    &impl_item_const.ident,
+                                    "`const` items in this context need a name".into(),
+                                    "`_` is not a valid name for this `const` item".into(),
+                                )
+                                .into());
+                            }
                             let const_definition =
                                 ConstDefinition::parse_impl(context, scope_path, impl_item_const)?;
                             let scope = context.scopes.get_mut(&type_scope)?;
@@ -799,11 +808,31 @@ pub fn register_methods<'a>(
             }
             syn::Item::Const(item_const) => {
                 let const_definition = ConstDefinition::parse(context, scope_path, item_const)?;
-                context
-                    .scopes
-                    .get_mut(scope_path)?
-                    .value_namespace
-                    .add(&item_const.ident, const_definition)?;
+                let value = execute_expression(
+                    context,
+                    scope_path,
+                    const_definition.expr(),
+                    Some(const_definition.type_()),
+                )?;
+                match value {
+                    ExpressionOutput::Value(_) => {}
+                    ExpressionOutput::Break(request) => {
+                        return Err(request.break_outside_loop_error().into());
+                    }
+                    ExpressionOutput::Continue(request) => {
+                        return Err(request.continue_outside_loop_error().into());
+                    }
+                    ExpressionOutput::Return(request) => {
+                        return Err(request.return_outside_fn_error().into());
+                    }
+                }
+                if item_const.ident != "_" {
+                    context
+                        .scopes
+                        .get_mut(scope_path)?
+                        .value_namespace
+                        .add(&item_const.ident, const_definition)?;
+                }
             }
             _ => {}
         }

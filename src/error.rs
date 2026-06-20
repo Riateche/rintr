@@ -68,6 +68,7 @@ pub enum ErrorId {
     BreakWithoutLabelInCondition,
     ContinueWithoutLabelInCondition,
     ReturnOutsideFn,
+    UnnamedConst,
 }
 
 #[derive(Debug)]

@@ -1,5 +1,3 @@
-#![allow(dead_code)]
-
 use {
     crate::{
         ScopePath,
@@ -35,13 +33,15 @@ fn init_scopes_for_item(
     let scope = context.scopes.get_mut(scope_path)?;
     match item {
         syn::Item::Const(item) => {
-            scope.value_namespace_stage1.add(
-                &item.ident,
-                ValueNamespaceStage1Item::Const {
-                    parent_scope: scope_path.clone(),
-                    ident: item.ident.clone(),
-                },
-            )?;
+            if item.ident != "_" {
+                scope.value_namespace_stage1.add(
+                    &item.ident,
+                    ValueNamespaceStage1Item::Const {
+                        parent_scope: scope_path.clone(),
+                        ident: item.ident.clone(),
+                    },
+                )?;
+            }
             init_scopes_for_expr(context, scope_path, &item.expr)?;
         }
         syn::Item::Enum(item) => {
@@ -154,17 +154,23 @@ fn init_scopes_for_item(
             init_scopes_for_expr(context, scope_path, &item.expr)?;
         }
         syn::Item::Struct(item) => {
-            let struct_scope = scope_path.join(ScopePathComponent::Type(item.ident.clone()));
+            let struct_scope_path = context.scopes.add(
+                scope_path,
+                ScopePathComponent::Type(item.ident.clone()),
+                &item.ident,
+            )?;
+            let scope = context.scopes.get_mut(scope_path)?;
             scope.type_namespace_stage1.add(
                 &item.ident,
-                TypeNamespaceStage1Item::Struct(struct_scope.clone()),
+                TypeNamespaceStage1Item::Struct(struct_scope_path.clone()),
             )?;
             match &item.fields {
                 syn::Fields::Named(_) => {}
                 syn::Fields::Unnamed(_) | syn::Fields::Unit => {
-                    scope
-                        .value_namespace_stage1
-                        .add(&item.ident, ValueNamespaceStage1Item::Struct(struct_scope))?;
+                    scope.value_namespace_stage1.add(
+                        &item.ident,
+                        ValueNamespaceStage1Item::Struct(struct_scope_path),
+                    )?;
                 }
             }
         }
