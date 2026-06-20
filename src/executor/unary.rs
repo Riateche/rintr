@@ -34,15 +34,9 @@ pub fn execute_unary_expression(
     };
     let trait_path = trait_path.clone();
 
-    let package = context
-        .packages
-        .get(scope_path.package_id())
-        .with_context(|| format!("unknown package {:?}", scope_path.package_id()))?;
-    let trait_impl = package
-        .trait_impls
-        .get(source_expr.type_())
-        .into_iter()
-        .flatten()
+    let trait_impl = context
+        .scopes
+        .trait_impls(scope_path.package_id(), source_expr.type_())?
         .find(|impl_| {
             impl_.trait_.parent_scope_path == trait_path.parent_scope_path
                 && impl_.trait_.syn_item.ident == trait_path.ident

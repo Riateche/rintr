@@ -128,15 +128,9 @@ pub fn execute_binary_expression(
         right
     };
 
-    let package = context
-        .packages
-        .get(scope_path.package_id())
-        .with_context(|| format!("unknown package {:?}", scope_path.package_id()))?;
-    let trait_impl = package
-        .trait_impls
-        .get(&self_type)
-        .into_iter()
-        .flatten()
+    let trait_impl = context
+        .scopes
+        .trait_impls(scope_path.package_id(), &self_type)?
         .find(|impl_| {
             // TODO: also check that the trait's generic parameter in the impl
             // matches `right.type_()`. For now, as a substitute for generic paramter check,

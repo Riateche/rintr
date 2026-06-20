@@ -6,10 +6,11 @@ use {
             ModuleDefinition, StructDefinition,
         },
         error::{Error, ErrorId},
+        method::Method,
         name_resolver::{EnumVariantPath, ResolvedPath, resolve_path},
         source::{Source, SourceId, SourceKind},
         span::{SpanExt, parse_tokens},
-        trait_::TraitDefinition,
+        trait_::{TraitDefinition, TraitImpl},
         type_::Type,
     },
     anyhow::{Context, bail, ensure},
@@ -736,6 +737,19 @@ pub struct PackageScopes {
     root_scope: Scope,
     /// Names available as `::crate_name` within this crate.
     extern_prelude: BTreeMap<String, PackageId>,
+    /// Methods declared within this package.
+    /// The key is `(receiver_type, ident)`.
+    /// Methods can only be declared for a receiver type
+    /// that belongs to the current package.
+    methods: BTreeMap<(Type, String), Method>,
+    /// Trait implementations contained within this package.
+    /// The key is the type that implements the trait.
+    /// Trait implementations follow the orphan rule:
+    /// either the trait or at least one of the types
+    /// in the implementation is defined in the current crate.
+    /// See [docs](https://doc.rust-lang.org/reference/items/implementations.html)
+    /// for more specific rules.
+    trait_impls: BTreeMap<Type, Vec<TraitImpl>>,
 }
 
 impl PackageScopes {
@@ -749,6 +763,8 @@ impl PackageScopes {
             },
             root_scope,
             extern_prelude: BTreeMap::new(),
+            methods: BTreeMap::new(),
+            trait_impls: BTreeMap::new(),
         }
     }
 }
@@ -766,7 +782,7 @@ pub struct Scopes(BTreeMap<PackageId, PackageScopes>);
 /// For now, we consider each package to only have one target.
 /// For the current crate, it's the target currently being executed.
 /// For a dependency crate, it's the lib target.
-#[derive(Debug, Clone, PartialEq, Eq, Hash)]
+#[derive(Debug, Clone, PartialEq, Eq, Hash, PartialOrd, Ord)]
 pub struct ScopePath {
     package_id: PackageId,
     components: Vec<ScopePathComponent>,
@@ -1112,6 +1128,90 @@ impl Scopes {
             .get(package_id)
             .with_context(|| format!("unknown package id: {package_id:?}"))
             .map(|v| &v.extern_prelude)
+    }
+
+    pub fn add_method(&mut self, package_id: &PackageId, method: Method) -> anyhow::Result<()> {
+        let package = self
+            .0
+            .get_mut(package_id)
+            .with_context(|| format!("unknown package id: {package_id:?}"))?;
+        if let Some(receiver_type) = method.receiver_type() {
+            let key = (receiver_type.clone(), method.name.to_string());
+            match package.methods.entry(key) {
+                btree_map::Entry::Vacant(entry) => {
+                    entry.insert(method);
+                }
+                btree_map::Entry::Occupied(entry) => {
+                    return Err(Error::new(
+                        ErrorId::DuplicateName,
+                        &method.name,
+                        format!("duplicate definitions with name `{}`", method.name),
+                    )
+                    .with_detail(
+                        &entry.get().name,
+                        format!("other definition for `{}`", method.name),
+                    )
+                    .with_detail(
+                        &method.name,
+                        format!("duplicate definitions for `{}`", method.name),
+                    )
+                    .into());
+                }
+            };
+        } else {
+            // TODO: handle methods without receiver arg
+        }
+        Ok(())
+    }
+
+    pub fn add_trait_impl(
+        &mut self,
+        package_id: &PackageId,
+        trait_impl: TraitImpl,
+    ) -> anyhow::Result<()> {
+        let package = self
+            .0
+            .get_mut(package_id)
+            .with_context(|| format!("unknown package id: {package_id:?}"))?;
+        // TODO: check impl conflicts
+        package
+            .trait_impls
+            .entry(trait_impl.type_.clone())
+            .or_default()
+            .push(trait_impl);
+        Ok(())
+    }
+
+    pub fn method<'a>(
+        &'a self,
+        package_id: &PackageId,
+        receiver_type_: &Type,
+        method_name: &Ident,
+    ) -> anyhow::Result<Option<&'a Method>> {
+        let package = self
+            .0
+            .get(package_id)
+            .with_context(|| format!("unknown package id: {package_id:?}"))?;
+        Ok(package
+            .methods
+            .get(&(receiver_type_.clone(), method_name.to_string())))
+    }
+
+    pub fn trait_impls<'a>(
+        &'a self,
+        package_id: &PackageId,
+        type_: &Type,
+    ) -> anyhow::Result<impl Iterator<Item = &'a TraitImpl>> {
+        let package = self
+            .0
+            .get(package_id)
+            .with_context(|| format!("unknown package id: {package_id:?}"))?;
+        Ok(package
+            .trait_impls
+            .get(type_)
+            .map(|v| &v[..])
+            .unwrap_or(&[])
+            .iter())
     }
 }
 
