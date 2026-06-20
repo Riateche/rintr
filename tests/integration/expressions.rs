@@ -158,3 +158,88 @@ fn subtraction_without_overflow_checks() -> anyhow::Result<()> {
     assert_eq!(stdout, "4294967295\n"); // 2^32 - 1
     Ok(())
 }
+
+#[test]
+fn const_in_module() {
+    assert_eq!(
+        execute(
+            r#"
+            const A: u32 = 1;
+            fn main() {
+                println!("{}", A);
+            }
+            "#,
+        ),
+        "1\n"
+    );
+}
+
+#[test]
+fn const_assertions() {
+    assert_eq!(
+        execute(
+            r#"
+            const _: () = assert!(1 == 1);
+
+            const _: () = assert!(2 == 2);
+
+            fn main() {
+            }
+            "#,
+        ),
+        ""
+    );
+}
+
+#[test]
+fn const_assertion_fails() {
+    assert_snapshot!(execute_expecting_error(
+    r#"
+    const _: () = assert!(1 == 2);
+    fn main() {}
+    "#),
+
+    @"assertion failed");
+}
+
+#[test]
+fn unnamed_const_forbidden_in_impl() {
+    assert_snapshot!(execute_expecting_error(
+    r#"
+    struct S;
+    impl S {
+        const _: () = assert!(2 == 2);
+    }
+
+    fn main() {
+    }
+    "#),
+
+    @"
+    Error: `const` items in this context need a name
+       ╭─[ main.rs:3:11 ]
+       │
+     3 │     const _: () = assert!(2 == 2);
+       │           ┬
+       │           ╰── `_` is not a valid name for this `const` item
+    ───╯
+    ");
+}
+
+#[test]
+fn const_assertions_not_evaluated_in_impl() {
+    assert_eq!(
+        execute(
+            r#"
+            struct S;
+            impl S {
+                const A: () = assert!(1 == 2);
+            }
+
+            fn main() {
+            }
+            "#,
+        ),
+        ""
+    );
+}
