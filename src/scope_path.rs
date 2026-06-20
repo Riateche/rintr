@@ -237,6 +237,16 @@ impl ScopePath {
         }
         Ok(scope_path)
     }
+
+    pub fn is_ancestor_of(&self, other: &ScopePath) -> bool {
+        self.package_id == other.package_id
+            && self.components.len() <= other.components.len()
+            && self.components == other.components[..self.components.len()]
+    }
+
+    pub fn is_within(&self, other: &ScopePath) -> bool {
+        other.is_ancestor_of(self)
+    }
 }
 
 #[cfg(test)]

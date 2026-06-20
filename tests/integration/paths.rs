@@ -92,7 +92,7 @@ fn resolves_function_ignoring_module() {
                 3_u32
             }
             mod name1 {
-                fn name1() -> u32 {
+                pub fn name1() -> u32 {
                     4_u32
                 }
             }

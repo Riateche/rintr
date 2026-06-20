@@ -22,6 +22,7 @@ mod tests;
 mod token_error;
 mod traits;
 mod type_inference;
+mod visibility;
 
 #[test]
 fn main_with_arguments() {
