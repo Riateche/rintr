@@ -144,7 +144,7 @@ impl TypeNamespaceStage1Item {
 
 #[derive(Debug, Clone, From)]
 pub enum ValueNamespaceItem {
-    Function(Box<FunctionDefinition>),
+    Function(FunctionDefinition),
     /// Unit struct (`struct A`).
     UnitStruct(StructDefinition),
     /// Unit variant (`enum X { A, B }`).
@@ -165,7 +165,7 @@ impl ValueNamespaceItem {
     pub fn description_for_error(&self) -> String {
         match self {
             ValueNamespaceItem::Function(definition) => {
-                format!("function `{}`", definition.ident)
+                format!("function `{}`", definition.ident())
             }
             ValueNamespaceItem::UnitStruct(definition) => {
                 format!("struct `{}`", definition.ident())
@@ -185,17 +185,11 @@ impl ValueNamespaceItem {
 
     pub fn ident(&self) -> &Ident {
         match self {
-            ValueNamespaceItem::Function(v) => &v.ident,
+            ValueNamespaceItem::Function(v) => v.ident(),
             ValueNamespaceItem::UnitStruct(v) => v.ident(),
             ValueNamespaceItem::UnitVariant(v) => v.ident(),
             ValueNamespaceItem::Const(v) => v.ident(),
         }
-    }
-}
-
-impl From<FunctionDefinition> for ValueNamespaceItem {
-    fn from(value: FunctionDefinition) -> Self {
-        Self::Function(Box::new(value))
     }
 }
 

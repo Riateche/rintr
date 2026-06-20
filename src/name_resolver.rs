@@ -176,7 +176,7 @@ pub fn resolve_path_as_value(
     };
 
     match item {
-        ValueNamespaceItem::Function(definition) => Ok(ValueBox::new(FnValue(*definition))),
+        ValueNamespaceItem::Function(definition) => Ok(ValueBox::new(FnValue(definition))),
         ValueNamespaceItem::UnitStruct(definition) => Ok(ValueBox::new(
             definition
                 .create_unit_value()
