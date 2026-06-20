@@ -1,5 +1,5 @@
 use {
-    crate::{scope::ScopePath, trait_::TraitDefinition},
+    crate::{scope_path::ScopePath, trait_::TraitDefinition},
     std::sync::Arc,
 };
 

@@ -3,10 +3,11 @@ use {
         context::InterpreterContext,
         error::{Error, ErrorId, unsupported},
         executor::{ExpressionOutput, execute_expression},
-        scope::{
-            NamespaceKind, Scope, ScopePath, ScopePathComponent, TypeNamespaceStage1Item,
-            ValueNamespaceItem, ValueNamespaceStage1Item,
+        namespace::{
+            NamespaceKind, TypeNamespaceStage1Item, ValueNamespaceItem, ValueNamespaceStage1Item,
         },
+        scope::Scope,
+        scope_path::{ScopePath, ScopePathComponent},
         type_::Type,
         value::{FnValue, ValueBox},
     },

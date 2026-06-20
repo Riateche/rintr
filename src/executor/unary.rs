@@ -4,7 +4,7 @@ use {
         error::{Error, ErrorId, unsupported},
         executor::{ExpressionOutput, execute_expression},
         pass_control_flow,
-        scope::ScopePath,
+        scope_path::ScopePath,
         value::{DeferredDeref, ValueBox},
     },
     anyhow::Context,

@@ -4,7 +4,7 @@ use {
         error::unsupported,
         executor::{ExpressionOutput, check_type, execute_expression},
         pass_control_flow,
-        scope::ScopePath,
+        scope_path::ScopePath,
         type_::Type,
         value::ValueBox,
     },

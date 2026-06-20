@@ -1,5 +1,5 @@
 use {
-    crate::{scope::ScopePath, value::ValueBox},
+    crate::{scope_path::ScopePath, value::ValueBox},
     anyhow::Context as _,
     syn::Ident,
 };

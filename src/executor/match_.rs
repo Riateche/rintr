@@ -6,7 +6,7 @@ use {
         executor::{ExpressionOutput, execute_expression},
         name_resolver::resolve_path_as_enum_variant,
         pass_control_flow,
-        scope::ScopePath,
+        scope_path::ScopePath,
         type_::Type,
         value::EnumValue,
     },

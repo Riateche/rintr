@@ -6,7 +6,7 @@ use {
             ExpressionOutput, block::execute_block, bool_value, check_type, execute_expression,
         },
         pass_control_flow,
-        scope::ScopePath,
+        scope_path::ScopePath,
         type_::Type,
         value::ValueBox,
     },

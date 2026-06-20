@@ -4,7 +4,7 @@ use {
         error::{Error, ErrorId, unsupported},
         executor::{ExpressionOutput, call_method, execute_expression, find_matching_method},
         pass_control_flow,
-        scope::ScopePath,
+        scope_path::ScopePath,
         type_::Type,
         value::{RefMutValue, RefValue, ValueBox},
     },

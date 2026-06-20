@@ -8,7 +8,7 @@ use {
             register_impls_fns_consts, register_items,
         },
         pass_control_flow,
-        scope::{ScopePath, ScopePathComponent},
+        scope_path::{ScopePath, ScopePathComponent},
         type_::Type,
         value::ValueBox,
     },

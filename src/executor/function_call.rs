@@ -7,7 +7,7 @@ use {
         error::{Error, ErrorId, unsupported},
         executor::{block::execute_block_inner, check_type, execute_expression},
         pass_control_flow,
-        scope::{ScopePath, ScopePathComponent},
+        scope_path::{ScopePath, ScopePathComponent},
         value::{FnValue, ValueBox},
     },
     proc_macro2::Span,

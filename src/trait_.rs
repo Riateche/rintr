@@ -1,5 +1,5 @@
 use {
-    crate::{method::Method, scope::ScopePath, type_::Type},
+    crate::{method::Method, scope_path::ScopePath, type_::Type},
     std::sync::Arc,
     syn::Ident,
 };

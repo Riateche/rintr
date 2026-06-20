@@ -3,7 +3,7 @@ use {
         context::InterpreterContext,
         executor::{ExpressionOutput, execute_expression},
         pass_control_flow,
-        scope::ScopePath,
+        scope_path::ScopePath,
         type_::Type,
         value::{RefMutValue, RefValue, ValueBox},
     },

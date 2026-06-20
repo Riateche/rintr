@@ -1,4 +1,4 @@
-use crate::scope::ScopePath;
+use crate::scope_path::ScopePath;
 
 #[derive(Debug, Clone)]
 pub struct ModuleDefinition {

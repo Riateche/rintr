@@ -8,7 +8,7 @@ use {
             ExpressionOutput, Label, block::execute_block_inner, bool_value, check_type,
             execute_expression,
         },
-        scope::ScopePathComponent,
+        scope_path::ScopePathComponent,
         type_::Type,
         value::ValueBox,
     },

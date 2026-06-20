@@ -1,5 +1,5 @@
 use crate::{
-    scope::ScopePath,
+    scope_path::ScopePath,
     source::{Source, SourceKind},
     span::parse_tokens,
     trait_::TraitPath,

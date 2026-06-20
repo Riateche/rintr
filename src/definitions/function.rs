@@ -2,7 +2,7 @@ use {std::sync::Arc, syn::Ident};
 
 use proc_macro2::Span;
 
-use crate::{scope::ScopePath, type_::FnType, value::ValueBox};
+use crate::{scope_path::ScopePath, type_::FnType, value::ValueBox};
 
 #[derive(Debug, Clone)]
 pub struct FunctionDefinition {
