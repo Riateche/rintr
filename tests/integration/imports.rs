@@ -105,6 +105,24 @@ fn underscore_imports() {
 }
 
 #[test]
+fn useless_underscore_imports() {
+    assert_eq!(
+        execute(
+            r#"
+            pub mod m {
+                pub struct A {}
+                pub struct B {}
+            }
+            pub use m::A as _;
+            pub use m::B as _;
+            fn main() {}
+            "#,
+        ),
+        ""
+    );
+}
+
+#[test]
 #[ignore = "not implemented yet"]
 fn underscore_import_brings_trait_into_scope() {
     assert_snapshot!(execute_expecting_error(
@@ -200,6 +218,28 @@ fn name_resolution_test() {
                 pub use super::foo::*;
 
                 pub fn red() {}
+            }
+            "#,
+        ),
+        ""
+    );
+}
+
+#[test]
+fn import_type_and_value_same_name() {
+    assert_eq!(
+        execute(
+            r#"
+            mod mod1 {
+            }
+            mod mod2 {
+                pub fn mod1() {}
+            }
+            mod mod3 {
+                use crate::mod1;
+                use crate::mod2::mod1;
+            }
+            fn main() {
             }
             "#,
         ),

@@ -495,8 +495,12 @@ fn resolve_type_ns_item(
             ResolvedPath::TypeNamespaceItem(TypeNamespaceStage1Item::Trait(scope_path.clone())),
             ctx,
         ),
-        TypeNamespaceStage1Item::ExternCrate(_ident) => unimplemented!("extern crate"),
-        TypeNamespaceStage1Item::TypeAlias(_scope_path) => unimplemented!("type alias"),
+        TypeNamespaceStage1Item::ExternCrate(_ident) => {
+            Err(unsupported(ctx.path, "extern crate").into())
+        }
+        TypeNamespaceStage1Item::TypeAlias(_scope_path) => {
+            Err(unsupported(ctx.path, "type alias").into())
+        }
     }
 }
 
