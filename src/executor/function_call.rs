@@ -20,13 +20,13 @@ pub fn call_function(
     arguments: Vec<(Span, ValueBox)>,
 ) -> anyhow::Result<ValueBox> {
     // Check the number of arguments.
-    if arguments.len() != function.fn_type.arguments().len() {
+    if arguments.len() != function.fn_type().arguments().len() {
         return Err(Error::single(
             ErrorId::InvalidNumberOfArguments,
             &Span::call_site(),
             format!(
                 "invalid number of arguments: expected {}, provided {}",
-                function.fn_type.arguments().len(),
+                function.fn_type().arguments().len(),
                 arguments.len()
             ),
             "wrong number of arguments".into(),
@@ -34,7 +34,8 @@ pub fn call_function(
         .into());
     }
 
-    for ((span, provided_arg), expected_arg) in arguments.iter().zip(function.fn_type.arguments()) {
+    for ((span, provided_arg), expected_arg) in arguments.iter().zip(function.fn_type().arguments())
+    {
         if provided_arg.type_() != expected_arg {
             return Err(Error::single(
                 ErrorId::TypeMismatch,
@@ -50,12 +51,12 @@ pub fn call_function(
         }
     }
 
-    match &function.implementation {
+    match function.implementation() {
         FunctionImplementation::Normal(item_fn) => {
             // Create scope and bindings.
             let new_scope_path = function
-                .scope
-                .join(ScopePathComponent::Function(function.ident.clone()));
+                .scope_path()
+                .join(ScopePathComponent::Function(function.ident().clone()));
             let bindings = context
                 .binding_frames
                 .push_frame(BindingFrameKind::Function, new_scope_path.clone());
@@ -77,7 +78,7 @@ pub fn call_function(
                 context,
                 &new_scope_path,
                 &item_fn.block,
-                Some(function.fn_type.return_type()),
+                Some(function.fn_type().return_type()),
             );
 
             context.binding_frames.pop_frame()?;
@@ -89,7 +90,7 @@ pub fn call_function(
                 }
                 ExpressionOutput::Return(request) => check_type(
                     request.value.unwrap_or_else(|| ValueBox::new(())),
-                    Some(function.fn_type.return_type()),
+                    Some(function.fn_type().return_type()),
                     &request.span,
                 ),
             }
@@ -122,13 +123,13 @@ pub fn execute_function_call(
     })??;
 
     // Check the number of arguments.
-    if expr_call.args.len() != definition.fn_type.arguments().len() {
+    if expr_call.args.len() != definition.fn_type().arguments().len() {
         return Err(Error::single(
             ErrorId::InvalidNumberOfArguments,
             &expr_call,
             format!(
                 "invalid number of arguments: expected {}, provided {}",
-                definition.fn_type.arguments().len(),
+                definition.fn_type().arguments().len(),
                 expr_call.args.len()
             ),
             "wrong number of arguments".into(),
@@ -139,7 +140,7 @@ pub fn execute_function_call(
     // Evaluate arguments and check their types.
     let mut arguments = Vec::with_capacity(expr_call.args.len());
     for (provided_arg, expected_arg_type) in
-        expr_call.args.iter().zip(definition.fn_type.arguments())
+        expr_call.args.iter().zip(definition.fn_type().arguments())
     {
         let value = pass_control_flow!(execute_expression(
             context,

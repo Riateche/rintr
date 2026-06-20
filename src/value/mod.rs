@@ -54,10 +54,10 @@ pub struct FnValue(pub FunctionDefinition);
 
 impl Value for FnValue {
     fn type_(&self) -> Type {
-        Type::Fn(Box::new(self.0.fn_type.clone()))
+        Type::Fn(Box::new(self.0.fn_type().clone()))
     }
 
     fn display(&self) -> String {
-        self.0.ident.to_string()
+        self.0.ident().to_string()
     }
 }

@@ -82,10 +82,10 @@ impl StructDefinition {
                     Type::Struct(self.type_scope()),
                 );
                 let definition = self.clone();
-                let function = FunctionDefinition {
-                    ident: self.ident().clone(),
-                    is_test: false,
-                    implementation: FunctionImplementation::Constructor(Constructor {
+                let function = FunctionDefinition::new(
+                    self.ident().clone(),
+                    false,
+                    FunctionImplementation::Constructor(Constructor {
                         ident: self.ident().clone(),
                         function: Arc::new(move |args| {
                             let fields = args.into_iter().map(|(_span, value)| value).collect();
@@ -97,9 +97,9 @@ impl StructDefinition {
                         }),
                     }),
                     fn_type,
-                    scope: self.0.parent_scope.clone(),
-                };
-                Some(ValueNamespaceItem::Function(Box::new(function)))
+                    self.0.parent_scope.clone(),
+                );
+                Some(ValueNamespaceItem::Function(function))
             }
             FieldsDefinitionKind::Unit => Some(ValueNamespaceItem::UnitStruct(self.clone())),
         }

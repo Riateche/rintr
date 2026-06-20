@@ -775,13 +775,13 @@ pub fn register_impls_fns_consts<'a>(
                     .collect::<anyhow::Result<Vec<_>>>()?;
                 let return_type =
                     syn_return_type_to_type(context, scope_path, &item_fn.sig.output)?;
-                let function = FunctionDefinition {
-                    ident: item_fn.sig.ident.clone(),
-                    is_test: item_fn.attrs.iter().any(|a| a.path().is_ident("test")),
-                    fn_type: FnType::new(arguments, return_type),
-                    scope: scope_path.clone(),
-                    implementation: FunctionImplementation::Normal(Arc::new(item_fn.clone())),
-                };
+                let function = FunctionDefinition::new(
+                    item_fn.sig.ident.clone(),
+                    item_fn.attrs.iter().any(|a| a.path().is_ident("test")),
+                    FunctionImplementation::Normal(Box::new(item_fn.clone())),
+                    FnType::new(arguments, return_type),
+                    scope_path.clone(),
+                );
                 context
                     .scopes
                     .get_mut(scope_path)?

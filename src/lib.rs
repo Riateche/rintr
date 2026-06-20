@@ -200,25 +200,25 @@ impl Interpreter {
                 .into());
             }
         };
-        if !function.fn_type.arguments().is_empty() {
+        if !function.fn_type().arguments().is_empty() {
             return Err(Error::single(
                 ErrorId::InvalidMain,
-                &match &function.implementation {
+                &match function.implementation() {
                     FunctionImplementation::Normal(item_fn) => item_fn.sig.inputs.span(),
-                    FunctionImplementation::Constructor(_) => function.ident.span(),
+                    FunctionImplementation::Constructor(_) => function.ident().span(),
                 },
                 "`main` function cannot have arguments".into(),
                 "not allowed".into(),
             )
             .into());
         }
-        if function.fn_type.return_type() != &Type::Unit {
-            let span = match &function.implementation {
+        if function.fn_type().return_type() != &Type::Unit {
+            let span = match function.implementation() {
                 FunctionImplementation::Normal(item_fn) => match &item_fn.sig.output {
-                    syn::ReturnType::Default => function.ident.span(),
+                    syn::ReturnType::Default => function.ident().span(),
                     syn::ReturnType::Type(_, type_) => type_.span(),
                 },
-                FunctionImplementation::Constructor(_) => function.ident.span(),
+                FunctionImplementation::Constructor(_) => function.ident().span(),
             };
             // TODO: allow and handle types that implement `std::process::Termination`.
             return Err(unsupported(&span, "non-unit return type").into());
@@ -235,7 +235,7 @@ impl Interpreter {
             .value_namespace
             .all()
             .filter_map(|v| v.as_function())
-            .filter(|v| v.is_test)
+            .filter(|v| v.is_test())
             .cloned()
             .collect_vec();
 
@@ -249,30 +249,30 @@ impl Interpreter {
         let mut failures: Vec<(String, anyhow::Error)> = Vec::new();
 
         for test_fn in &test_fns {
-            if !test_fn.fn_type.arguments().is_empty() {
+            if !test_fn.fn_type().arguments().is_empty() {
                 return Err(Error::single(
                     ErrorId::InvalidMain,
-                    &match &test_fn.implementation {
+                    &match test_fn.implementation() {
                         FunctionImplementation::Normal(item_fn) => item_fn.sig.inputs.span(),
-                        FunctionImplementation::Constructor(_) => test_fn.ident.span(),
+                        FunctionImplementation::Constructor(_) => test_fn.ident().span(),
                     },
                     "test function cannot have arguments".into(),
                     "not allowed".into(),
                 )
                 .into());
             }
-            if test_fn.fn_type.return_type() != &Type::Unit {
-                let span = match &test_fn.implementation {
+            if test_fn.fn_type().return_type() != &Type::Unit {
+                let span = match &test_fn.implementation() {
                     FunctionImplementation::Normal(item_fn) => match &item_fn.sig.output {
-                        syn::ReturnType::Default => test_fn.ident.span(),
+                        syn::ReturnType::Default => test_fn.ident().span(),
                         syn::ReturnType::Type(_, type_) => type_.span(),
                     },
-                    FunctionImplementation::Constructor(_) => test_fn.ident.span(),
+                    FunctionImplementation::Constructor(_) => test_fn.ident().span(),
                 };
                 // TODO: allow and handle types that implement `std::process::Termination`.
                 return Err(unsupported(&span, "non-unit return type").into());
             }
-            let name = test_fn.ident.to_string();
+            let name = test_fn.ident().to_string();
             self.context.print_to_stdout(format!("test {name} ... "))?;
             stdout().flush()?;
 
