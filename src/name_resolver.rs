@@ -54,6 +54,9 @@ pub fn resolve_path_as_type(
         ResolvedPath::TypeNamespaceItem(resolved) => match resolved {
             TypeNamespaceStage1ItemKind::Enum(scope_path) => Ok(Type::Enum(scope_path)),
             TypeNamespaceStage1ItemKind::Struct(scope_path) => Ok(Type::Struct(scope_path)),
+            TypeNamespaceStage1ItemKind::Union(_scope_path) => {
+                Err(unsupported(path, "union").into())
+            }
             TypeNamespaceStage1ItemKind::PrimitiveType(type_) => Ok(type_),
             TypeNamespaceStage1ItemKind::TypeAlias(_) => {
                 Err(unsupported(path, "type alias").into())
@@ -511,6 +514,11 @@ fn resolve_type_ns_item(
             ResolvedPath::TypeNamespaceItem(TypeNamespaceStage1ItemKind::Struct(
                 scope_path.clone(),
             )),
+            ctx,
+        ),
+        TypeNamespaceStage1ItemKind::Union(scope_path) => type_or_descend(
+            scope_path,
+            ResolvedPath::TypeNamespaceItem(TypeNamespaceStage1ItemKind::Union(scope_path.clone())),
             ctx,
         ),
         TypeNamespaceStage1ItemKind::PrimitiveType(type_) => type_or_descend(

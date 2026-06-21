@@ -105,6 +105,7 @@ pub enum TypeNamespaceStage1ItemKind {
     Module(ScopePath),
     Enum(ScopePath),
     Struct(ScopePath),
+    Union(ScopePath),
     PrimitiveType(Type),
     Trait(ScopePath),
     TypeAlias(ScopePath),
@@ -147,6 +148,7 @@ impl TypeNamespaceStage1ItemKind {
                 }
             }
             TypeNamespaceStage1ItemKind::Struct(scope_path) => format!("struct `{scope_path}`"),
+            TypeNamespaceStage1ItemKind::Union(scope_path) => format!("union `{scope_path}`"),
             TypeNamespaceStage1ItemKind::Enum(scope_path) => format!("enum `{scope_path}`"),
             TypeNamespaceStage1ItemKind::PrimitiveType(type_) => {
                 format!("primitive type `{type_}`")
