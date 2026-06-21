@@ -13,7 +13,10 @@ use {
         source::Source,
         span::parse_tokens,
     },
-    std::io::{Write, stdout},
+    std::{
+        env,
+        io::{Write, stdout},
+    },
 };
 
 use crate::source::SourceStorage;
@@ -66,7 +69,7 @@ impl InterpreterContext {
         register_language_prelude(&mut context).expect("failed to initialize context");
 
         // TODO: actually make it work
-        if false {
+        if env::var("RINTR_LOAD_CORE").is_ok_and(|v| v == "1") {
             context
                 .load_bundled_crate(&CORE_PACKAGE_ID, bundled::CORE)
                 .expect("failed to load core");

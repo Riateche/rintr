@@ -2,8 +2,8 @@ use {
     crate::{
         import::Imports,
         namespace::{
-            Namespace, TypeNamespaceItem, TypeNamespaceStage1Item, ValueNamespaceItem,
-            ValueNamespaceStage1Item,
+            MacroNamespaceStage1Item, Namespace, TypeNamespaceItem, TypeNamespaceStage1Item,
+            ValueNamespaceItem, ValueNamespaceStage1Item,
         },
         scope_path::{ScopePath, ScopePathComponent},
         source::SourceId,
@@ -100,6 +100,7 @@ pub struct Scope {
 
     pub type_namespace_stage1: Namespace<TypeNamespaceStage1Item>,
     pub value_namespace_stage1: Namespace<ValueNamespaceStage1Item>,
+    pub macro_namespace_stage1: Namespace<MacroNamespaceStage1Item>,
 }
 
 impl Scope {
@@ -114,6 +115,7 @@ impl Scope {
             child_scopes: BTreeMap::new(),
             type_namespace_stage1: Namespace::new(),
             value_namespace_stage1: Namespace::new(),
+            macro_namespace_stage1: Namespace::new(),
         }
     }
 }

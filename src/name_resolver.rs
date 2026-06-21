@@ -4,8 +4,8 @@ use {
         error::{Error, ErrorId, unsupported},
         executor::{ExpressionOutput, execute_expression},
         namespace::{
-            NamespaceKind, TypeNamespaceStage1ItemKind, ValueNamespaceItem,
-            ValueNamespaceStage1ItemKind,
+            MacroNamespaceStage1Item, NamespaceKind, TypeNamespaceStage1ItemKind,
+            ValueNamespaceItem, ValueNamespaceStage1ItemKind,
         },
         scope::Scope,
         scope_path::{ScopePath, ScopePathComponent},
@@ -38,8 +38,8 @@ pub fn resolve_path_as_enum_variant(
                 path,
             )),
         },
-        ResolvedPath::ValueNamespaceItem(_) => {
-            bail!("requested resolve path for Type, got Value");
+        ResolvedPath::ValueNamespaceItem(_) | ResolvedPath::MacroNamespaceItem(_) => {
+            bail!("requested resolve path for Type, got {resolved:?}");
         }
     }
 }
@@ -68,8 +68,8 @@ pub fn resolve_path_as_type(
                 path,
             )),
         },
-        ResolvedPath::ValueNamespaceItem(_) => {
-            bail!("requested resolve path for Type, got Value");
+        ResolvedPath::ValueNamespaceItem(_) | ResolvedPath::MacroNamespaceItem(_) => {
+            bail!("requested resolve path for Type, got {resolved:?}");
         }
     }
 }
@@ -90,8 +90,8 @@ pub fn resolve_path_as_module(
                 path,
             )),
         },
-        ResolvedPath::ValueNamespaceItem(_) => {
-            bail!("requested resolve path for Type, got Value");
+        ResolvedPath::ValueNamespaceItem(_) | ResolvedPath::MacroNamespaceItem(_) => {
+            bail!("requested resolve path for Type, got {resolved:?}");
         }
     }
 }
@@ -123,8 +123,8 @@ pub fn resolve_path_as_struct_variant_or_union(
                 path,
             )),
         },
-        ResolvedPath::ValueNamespaceItem(_) => {
-            bail!("requested resolve path for Type, got Value");
+        ResolvedPath::ValueNamespaceItem(_) | ResolvedPath::MacroNamespaceItem(_) => {
+            bail!("requested resolve path for Type, got {resolved:?}");
         }
     }
 }
@@ -145,8 +145,8 @@ pub fn resolve_path_as_trait(
                 path,
             )),
         },
-        ResolvedPath::ValueNamespaceItem(_) => {
-            bail!("requested resolve path for Type, got Value");
+        ResolvedPath::ValueNamespaceItem(_) | ResolvedPath::MacroNamespaceItem(_) => {
+            bail!("requested resolve path for Type, got {resolved:?}");
         }
     }
 }
@@ -197,8 +197,8 @@ pub fn resolve_path_as_value(
                 .context("missing value namespace item")?
                 .clone()
         }
-        ResolvedPath::TypeNamespaceItem(_) => {
-            bail!("requested resolve path for Value, got Type");
+        ResolvedPath::TypeNamespaceItem(_) | ResolvedPath::MacroNamespaceItem(_) => {
+            bail!("requested resolve path for Value, got {resolved:?}");
         }
     };
 
@@ -250,9 +250,14 @@ fn expected_x_got_y_error2(
 
 #[derive(Debug, Clone)]
 #[allow(clippy::large_enum_variant)]
+#[allow(
+    clippy::enum_variant_names,
+    reason = "just Type as variant name would be confusing because it's not just types"
+)]
 pub enum ResolvedPath {
     TypeNamespaceItem(TypeNamespaceStage1ItemKind),
     ValueNamespaceItem(ValueNamespaceStage1ItemKind),
+    MacroNamespaceItem(MacroNamespaceStage1Item),
 }
 
 impl ResolvedPath {
@@ -260,6 +265,7 @@ impl ResolvedPath {
         match self {
             Self::TypeNamespaceItem(_) => namespace == NamespaceKind::Type,
             Self::ValueNamespaceItem(_) => namespace == NamespaceKind::Value,
+            Self::MacroNamespaceItem(_) => namespace == NamespaceKind::Macro,
         }
     }
 }
@@ -269,6 +275,7 @@ impl ResolvedPath {
         match self {
             ResolvedPath::TypeNamespaceItem(item) => item.description_for_error(),
             ResolvedPath::ValueNamespaceItem(item) => item.description_for_error(),
+            ResolvedPath::MacroNamespaceItem(item) => item.description_for_error(),
         }
     }
 }
@@ -366,18 +373,6 @@ struct SegmentContext<'a> {
     is_last_segment: bool,
     /// Scope that contains the original path (for visibility resolution).
     original_scope_path: &'a ScopePath,
-}
-
-impl SegmentContext<'_> {
-    /// True when the namespace lookup for this segment goes through the type
-    /// namespace; false means the value namespace.
-    fn use_type_namespace(self) -> bool {
-        if self.is_last_segment {
-            self.namespace != NamespaceKind::Value
-        } else {
-            true
-        }
-    }
 }
 
 /// Produces `Output(output)` if `ctx.lookup_query` matches the resolved item;
@@ -533,9 +528,13 @@ fn resolve_type_ns_item(
         TypeNamespaceStage1ItemKind::ExternCrate(_ident) => {
             Err(unsupported(ctx.path, "extern crate").into())
         }
-        TypeNamespaceStage1ItemKind::TypeAlias(_scope_path) => {
-            Err(unsupported(ctx.path, "type alias").into())
-        }
+        TypeNamespaceStage1ItemKind::TypeAlias(scope_path) => type_or_descend(
+            scope_path,
+            ResolvedPath::TypeNamespaceItem(TypeNamespaceStage1ItemKind::TypeAlias(
+                scope_path.clone(),
+            )),
+            ctx,
+        ),
     }
 }
 
@@ -547,7 +546,8 @@ fn lookup_segment_in_scope(
     scope: &Scope,
     ctx: SegmentContext<'_>,
 ) -> anyhow::Result<Option<ResolvedSegment>> {
-    if ctx.use_type_namespace() {
+    // Always use type namespace for all segments except the last one.
+    if !ctx.is_last_segment || ctx.namespace == NamespaceKind::Type {
         if let Some(item) = scope.type_namespace_stage1.get(&ctx.segment.ident) {
             if item.visibility.is_visible_in(ctx.original_scope_path) {
                 return Ok(Some(resolve_type_ns_item(&item.kind, &scope.path, ctx)?));
@@ -573,12 +573,29 @@ fn lookup_segment_in_scope(
                 return Ok(Some(resolve_builtin_type(builtin_type, ctx)?));
             }
         }
-    } else if let Some(item) = scope.value_namespace_stage1.get(&ctx.segment.ident) {
-        if item.visibility.is_visible_in(ctx.original_scope_path) {
-            return Ok(Some(leaf_or_descend(
-                ResolvedPath::ValueNamespaceItem(item.kind.clone()),
-                ctx,
-            )?));
+    } else {
+        match ctx.namespace {
+            NamespaceKind::Type => unreachable!("handled above"),
+            NamespaceKind::Value => {
+                if let Some(item) = scope.value_namespace_stage1.get(&ctx.segment.ident) {
+                    if item.visibility.is_visible_in(ctx.original_scope_path) {
+                        return Ok(Some(leaf_or_descend(
+                            ResolvedPath::ValueNamespaceItem(item.kind.clone()),
+                            ctx,
+                        )?));
+                    }
+                }
+            }
+            NamespaceKind::Macro => {
+                if let Some(item) = scope.macro_namespace_stage1.get(&ctx.segment.ident) {
+                    if item.visibility.is_visible_in(ctx.original_scope_path) {
+                        return Ok(Some(leaf_or_descend(
+                            ResolvedPath::MacroNamespaceItem(item.clone()),
+                            ctx,
+                        )?));
+                    }
+                }
+            }
         }
     }
     Ok(None)

@@ -321,3 +321,17 @@ impl NamespaceKind {
         }
     }
 }
+
+#[derive(Debug, Clone)]
+pub struct MacroNamespaceStage1Item {
+    pub visibility: Visibility,
+    #[expect(dead_code)]
+    pub parent_scope: ScopePath,
+    pub ident: Ident,
+}
+
+impl MacroNamespaceStage1Item {
+    pub fn description_for_error(&self) -> String {
+        format!("macro `{}`", self.ident)
+    }
+}
