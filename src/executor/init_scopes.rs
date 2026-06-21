@@ -350,8 +350,22 @@ fn init_scopes_for_item(
                     },
                 )?;
         }
-        syn::Item::Union(_) => {
-            // Unsupported
+        syn::Item::Union(item) => {
+            let union_scope_path = context.scopes.add(
+                scope_path,
+                ScopePathComponent::Type(item.ident.clone()),
+                &item.ident,
+            )?;
+            let visibility = parse_visibility(context, scope_path, &item.vis)?;
+            let scope = context.scopes.get_mut(scope_path)?;
+            scope.type_namespace_stage1.add(
+                &item.ident,
+                TypeNamespaceStage1Item {
+                    visibility: visibility.clone(),
+                    kind: TypeNamespaceStage1ItemKind::Union(union_scope_path.clone()),
+                },
+            )?;
+            // Unions always have named fields, so they do not appear in value namespace.
         }
         syn::Item::Use(item) => {
             // TODO: check import visibility
