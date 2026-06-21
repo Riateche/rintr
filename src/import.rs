@@ -1,5 +1,6 @@
 use {
     crate::{
+        Error, ErrorId,
         context::InterpreterContext,
         name_resolver::{ResolvedPath, resolve_path},
         namespace::{
@@ -11,9 +12,147 @@ use {
     },
     anyhow::ensure,
     itertools::Itertools,
+    proc_macro2::Span,
     std::{collections::BTreeMap, fmt::Display},
-    syn::Ident,
+    syn::{Ident, spanned::Spanned},
 };
+
+#[derive(Debug)]
+pub struct NaiveImport {
+    path: ImportTargetPath,
+    visibility: Visibility,
+    import_as: Ident,
+}
+
+impl NaiveImport {
+    pub fn new(
+        path: ImportTargetPath,
+        visibility: Visibility,
+        import_as: Option<Ident>,
+        span: Span,
+    ) -> anyhow::Result<Self> {
+        let import_as = if let Some(import_as) = import_as {
+            import_as
+        } else {
+            path.segments
+                .last()
+                .ok_or_else(|| {
+                    Error::single(
+                        ErrorId::UnnamedImport,
+                        &span,
+                        "imports need to be explicitly named".into(),
+                        "unnamed import".into(),
+                    )
+                })?
+                .clone()
+        };
+
+        if import_as == "self" {
+            return Err(Error::single(
+                ErrorId::UnnamedImport,
+                &import_as,
+                "imports need to be explicitly named".into(),
+                "unnamed import".into(),
+            )
+            .into());
+        }
+
+        if path.starts_with_colon && path.segments.is_empty() {
+            if path.ends_with_wildcard {
+                return Err(Error::single(
+                    ErrorId::ExternPreludeWildcardImport,
+                    &span,
+                    "cannot glob-import all possible crates".into(),
+                    "wildcard import from extern prelude".into(),
+                )
+                .into());
+            } else {
+                return Err(Error::single(
+                    ErrorId::ExternPreludeImport,
+                    &span,
+                    "extern prelude cannot be imported".into(),
+                    "extern prelude import".into(),
+                )
+                .into());
+            }
+        }
+
+        Ok(Self {
+            path,
+            visibility,
+            import_as,
+        })
+    }
+
+    pub fn import_as(&self) -> &Ident {
+        &self.import_as
+    }
+
+    pub fn visibility(&self) -> &Visibility {
+        &self.visibility
+    }
+
+    pub fn path(&self) -> &ImportTargetPath {
+        &self.path
+    }
+}
+
+pub fn flatten_imports(
+    use_tree: &syn::UseTree,
+    in_group: bool,
+    visibility: &Visibility,
+    prefix: &ImportTargetPath,
+) -> anyhow::Result<Vec<NaiveImport>> {
+    match use_tree {
+        syn::UseTree::Path(path) => {
+            let mut prefix = prefix.clone();
+            prefix.segments.push(path.ident.clone());
+            flatten_imports(&path.tree, false, visibility, &prefix)
+        }
+        syn::UseTree::Name(name) => {
+            let mut path = prefix.clone();
+            if !(name.ident == "self" && in_group) {
+                path.segments.push(name.ident.clone());
+            }
+            Ok(vec![NaiveImport::new(
+                path,
+                visibility.clone(),
+                None,
+                use_tree.span(),
+            )?])
+        }
+        syn::UseTree::Rename(rename) => {
+            let mut path = prefix.clone();
+            if !(rename.ident == "self" && in_group) {
+                path.segments.push(rename.ident.clone());
+            }
+            Ok(vec![NaiveImport::new(
+                path,
+                visibility.clone(),
+                Some(rename.rename.clone()),
+                use_tree.span(),
+            )?])
+        }
+        syn::UseTree::Glob(_) => {
+            let mut path = prefix.clone();
+            path.ends_with_wildcard = true;
+            Ok(vec![NaiveImport::new(
+                path,
+                visibility.clone(),
+                None,
+                use_tree.span(),
+            )?])
+        }
+        syn::UseTree::Group(group) => {
+            let mut paths = Vec::new();
+            for item in &group.items {
+                let sub_paths = flatten_imports(item, true, visibility, prefix)?;
+                paths.extend(sub_paths);
+            }
+            Ok(paths)
+        }
+    }
+}
 
 #[derive(Debug, Clone)]
 #[allow(clippy::large_enum_variant)]
