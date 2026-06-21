@@ -2,8 +2,7 @@ use {
     crate::{
         Error, ErrorId,
         context::InterpreterContext,
-        executor::flatten_imports,
-        import::{Import, ImportTargetPath, ResolveState},
+        import::{Import, ImportTargetPath, ResolveState, flatten_imports},
         name_resolver::{EnumVariantPath, resolve_path_as_module},
         namespace::{
             MacroNamespaceStage1Item, NamespaceKind, TypeNamespaceStage1Item,
@@ -339,8 +338,8 @@ fn init_scopes_for_item(
             for import in parsed_imports {
                 let ident = import.import_as().clone();
                 scope.imports.named.push(Import {
-                    visibility: import.visibility,
-                    target: import.path,
+                    visibility: import.visibility().clone(),
+                    target: import.path().clone(),
                     ident,
                     resolve_state: resolve_state.clone(),
                 });

@@ -47,12 +47,9 @@ use {
             unary::execute_unary_expression,
             while_::execute_while_expression,
         },
-        import::{Import, ImportTargetPath, ResolveState},
         method::{Method, MethodKind},
         name_resolver::{resolve_path_as_trait, resolve_path_as_type},
-        namespace::{
-            NamespaceKind, ValueNamespaceStage1Item, ValueNamespaceStage1ItemKind, Visibility,
-        },
+        namespace::{ValueNamespaceStage1Item, ValueNamespaceStage1ItemKind},
         scope_path::{ScopePath, ScopePathComponent},
         trait_::{TraitDefinition, TraitImpl},
         type_::{FnType, Type},
@@ -60,9 +57,8 @@ use {
     },
     anyhow::{Context, bail},
     proc_macro2::Span,
-    std::{collections::BTreeMap, sync::Arc},
-    strum::IntoEnumIterator,
-    syn::{Expr, Ident, UseTree, spanned::Spanned},
+    std::sync::Arc,
+    syn::{Expr, Ident, spanned::Spanned},
     tracing::debug,
 };
 
@@ -527,30 +523,8 @@ pub fn register_items<'a>(
                     },
                 )?;
             }
-            syn::Item::Use(item_use) => {
-                // TODO: should be handled in `init_scopes`
-
-                let prefix = ImportTargetPath {
-                    starts_with_colon: item_use.leading_colon.is_some(),
-                    segments: Vec::new(),
-                    ends_with_wildcard: false,
-                };
-                let visibility = parse_visibility(context, scope_path, &item_use.vis)?;
-                let parsed_imports = flatten_imports(&item_use.tree, false, &visibility, &prefix)?;
-
-                let imports = &mut context.scopes.get_mut(scope_path)?.imports;
-                let resolve_state: BTreeMap<_, _> = NamespaceKind::iter()
-                    .map(|namespace| (namespace, ResolveState::Unknown))
-                    .collect();
-                for import in parsed_imports {
-                    let ident = import.import_as().clone();
-                    imports.named.push(Import {
-                        target: import.path,
-                        visibility: import.visibility,
-                        ident,
-                        resolve_state: resolve_state.clone(),
-                    });
-                }
+            syn::Item::Use(_) => {
+                // handled in `init_scopes_for_item`.
             }
             _ => {
                 debug!(?item, "unsupported item");
@@ -558,135 +532,6 @@ pub fn register_items<'a>(
         }
     }
     Ok(())
-}
-
-#[derive(Debug)]
-struct NaiveImport {
-    path: ImportTargetPath,
-    visibility: Visibility,
-    import_as: Ident,
-}
-
-impl NaiveImport {
-    fn new(
-        path: ImportTargetPath,
-        visibility: Visibility,
-        import_as: Option<Ident>,
-        span: Span,
-    ) -> anyhow::Result<Self> {
-        let import_as = if let Some(import_as) = import_as {
-            import_as
-        } else {
-            path.segments
-                .last()
-                .ok_or_else(|| {
-                    Error::single(
-                        ErrorId::UnnamedImport,
-                        &span,
-                        "imports need to be explicitly named".into(),
-                        "unnamed import".into(),
-                    )
-                })?
-                .clone()
-        };
-
-        if import_as == "self" {
-            return Err(Error::single(
-                ErrorId::UnnamedImport,
-                &import_as,
-                "imports need to be explicitly named".into(),
-                "unnamed import".into(),
-            )
-            .into());
-        }
-
-        if path.starts_with_colon && path.segments.is_empty() {
-            if path.ends_with_wildcard {
-                return Err(Error::single(
-                    ErrorId::ExternPreludeWildcardImport,
-                    &span,
-                    "cannot glob-import all possible crates".into(),
-                    "wildcard import from extern prelude".into(),
-                )
-                .into());
-            } else {
-                return Err(Error::single(
-                    ErrorId::ExternPreludeImport,
-                    &span,
-                    "extern prelude cannot be imported".into(),
-                    "extern prelude import".into(),
-                )
-                .into());
-            }
-        }
-
-        Ok(Self {
-            path,
-            visibility,
-            import_as,
-        })
-    }
-
-    pub fn import_as(&self) -> &Ident {
-        &self.import_as
-    }
-}
-
-fn flatten_imports(
-    use_tree: &UseTree,
-    in_group: bool,
-    visibility: &Visibility,
-    prefix: &ImportTargetPath,
-) -> anyhow::Result<Vec<NaiveImport>> {
-    match use_tree {
-        UseTree::Path(path) => {
-            let mut prefix = prefix.clone();
-            prefix.segments.push(path.ident.clone());
-            flatten_imports(&path.tree, false, visibility, &prefix)
-        }
-        UseTree::Name(name) => {
-            let mut path = prefix.clone();
-            if !(name.ident == "self" && in_group) {
-                path.segments.push(name.ident.clone());
-            }
-            Ok(vec![NaiveImport::new(
-                path,
-                visibility.clone(),
-                None,
-                use_tree.span(),
-            )?])
-        }
-        UseTree::Rename(rename) => {
-            let mut path = prefix.clone();
-            if !(rename.ident == "self" && in_group) {
-                path.segments.push(rename.ident.clone());
-            }
-            Ok(vec![NaiveImport::new(
-                path,
-                visibility.clone(),
-                Some(rename.rename.clone()),
-                use_tree.span(),
-            )?])
-        }
-        UseTree::Glob(_) => {
-            let mut path = prefix.clone();
-            path.ends_with_wildcard = true;
-            Ok(vec![NaiveImport::new(
-                path,
-                visibility.clone(),
-                None,
-                use_tree.span(),
-            )?])
-        }
-        UseTree::Group(group) => {
-            let mut paths = Vec::new();
-            for item in &group.items {
-                let sub_paths = flatten_imports(item, true, visibility, prefix)?;
-                paths.extend(sub_paths);
-            }
-            Ok(paths)
-        }
-    }
 }
 
 pub fn register_impls_fns_consts<'a>(
