@@ -15,7 +15,7 @@ use {
     std::collections::BTreeMap,
     strum::IntoEnumIterator,
     syn::{
-        Attribute, Ident, braced,
+        Attribute, Ident, Token, braced,
         parse::{Parse, ParseStream},
         token,
     },
@@ -213,8 +213,41 @@ fn init_scopes_for_item(
                 init_scopes_for_impl_item(context, &impl_scope_path, item)?;
             }
         }
-        syn::Item::Macro(_) => {
-            // TODO: add to macro namespace
+        syn::Item::Macro(macro_item) => {
+            if let Some(ident) = &macro_item.ident {
+                let namespace_item = MacroNamespaceStage1Item {
+                    visibility: Visibility::Restricted(scope_path.clone()),
+                    parent_scope: scope_path.clone(),
+                    ident: ident.clone(),
+                };
+                // NOTE: macro_rules! macros are not added to the current scope by default.
+                // If you want to refer to a macro by module path (`module::macro_name!`),
+                // you actually have to import them into the current scope with a `use` statement,
+                // even though they are already defined and can be used in it.
+
+                if macro_item
+                    .attrs
+                    .iter()
+                    .any(|attr| attr.path().is_ident("macro_export"))
+                {
+                    let package_root_path = scope_path.package_root();
+                    context
+                        .scopes
+                        .get_mut(&package_root_path)?
+                        .macro_namespace_stage1
+                        .add(
+                            ident,
+                            MacroNamespaceStage1Item {
+                                visibility: Visibility::Public,
+                                ..namespace_item
+                            },
+                        )?;
+                    println!(
+                        "registered macro_rules macro {} in {}",
+                        ident, package_root_path
+                    );
+                }
+            }
         }
         syn::Item::Mod(item) => {
             let mod_scope_path = context.scopes.add(
@@ -361,6 +394,24 @@ fn init_scopes_for_item(
                             ident: macro_item.ident.clone(),
                         },
                     )?;
+            } else if let Ok(fn_no_body) = syn::parse2::<ItemFnNoBody>(tokens.clone()) {
+                let fn_scope_path = context.scopes.add(
+                    scope_path,
+                    ScopePathComponent::Function(fn_no_body.sig.ident.clone()),
+                    item,
+                )?;
+                let visibility = parse_visibility(context, scope_path, &fn_no_body.vis)?;
+                context
+                    .scopes
+                    .get_mut(scope_path)?
+                    .value_namespace_stage1
+                    .add(
+                        &fn_no_body.sig.ident,
+                        ValueNamespaceStage1Item {
+                            visibility,
+                            kind: ValueNamespaceStage1ItemKind::Function(fn_scope_path.clone()),
+                        },
+                    )?;
             }
         }
         other => warn!(?other, "unknown item"),
@@ -397,6 +448,30 @@ impl Parse for NightlyMacroItem {
             macro_token,
             ident: name,
             body,
+        })
+    }
+}
+
+pub struct ItemFnNoBody {
+    #[expect(dead_code)]
+    pub attrs: Vec<Attribute>,
+    pub vis: syn::Visibility,
+    pub sig: syn::Signature,
+    #[expect(dead_code)]
+    pub semi: Token![;],
+}
+
+impl Parse for ItemFnNoBody {
+    fn parse(input: ParseStream<'_>) -> syn::Result<Self> {
+        let attrs = input.call(Attribute::parse_outer)?;
+        let vis: syn::Visibility = input.parse()?;
+        let sig: syn::Signature = input.parse()?;
+        let semi: Token![;] = input.parse()?;
+        Ok(Self {
+            attrs,
+            vis,
+            sig,
+            semi,
         })
     }
 }
