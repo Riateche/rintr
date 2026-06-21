@@ -71,6 +71,9 @@ pub enum ErrorId {
     UnnamedConst,
     IncorrectVisibility,
     VisibilityNotAncestorModule,
+    UnnamedImport,
+    ExternPreludeImport,
+    ExternPreludeWildcardImport,
 }
 
 #[derive(Debug)]

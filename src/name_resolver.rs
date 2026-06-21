@@ -692,6 +692,9 @@ pub fn resolve_path(
     let mut super_allowed = true;
 
     let segment_count = path.segments.len();
+    if path.segments.is_empty() {
+        bail!("cannot resolve empty path");
+    }
     for (segment_index, segment) in path.segments.iter().enumerate() {
         let ctx = SegmentContext {
             interpreter: context,
