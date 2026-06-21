@@ -369,3 +369,333 @@ fn value_and_type_import_conflicts_with_other() {
     "
     );
 }
+
+#[test]
+fn import_final_self() {
+    assert_eq!(
+        execute(
+            r#"
+            mod foo {
+                pub mod foo2 {
+                    pub fn bar(value: u32) {
+                        println!("{}", value);
+                    }
+                }
+            }
+
+            use foo::foo2::{self, bar};
+
+            fn main() {
+                bar(1_u32);
+                foo2::bar(2_u32);
+            }
+            "#,
+        ),
+        "1\n2\n"
+    );
+}
+
+#[test]
+fn import_final_self_rename() {
+    assert_eq!(
+        execute(
+            r#"
+            mod foo {
+                pub mod foo2 {
+                    pub fn bar(value: u32) {
+                        println!("{}", value);
+                    }
+                }
+            }
+
+            use foo::foo2::{self as foo3, bar};
+
+            fn main() {
+                bar(1_u32);
+                foo3::bar(2_u32);
+            }
+            "#,
+        ),
+        "1\n2\n"
+    );
+}
+
+#[test]
+fn import_self() {
+    assert_snapshot!(execute_expecting_error(
+    r#"
+    use self;
+
+    fn main() {
+    }
+    "#),
+
+    @"
+    Error: imports need to be explicitly named
+       ╭─[ main.rs:1:5 ]
+       │
+     1 │ use self;
+       │     ──┬─
+       │       ╰─── unnamed import
+    ───╯
+    "
+    );
+}
+
+#[test]
+fn import_group_self() {
+    assert_snapshot!(execute_expecting_error(
+    r#"
+    use {self};
+
+    fn main() {
+    }
+    "#),
+
+    @"
+    Error: imports need to be explicitly named
+       ╭─[ main.rs:1:6 ]
+       │
+     1 │ use {self};
+       │      ──┬─
+       │        ╰─── unnamed import
+    ───╯
+    "
+    );
+}
+
+#[test]
+fn import_colon_self() {
+    assert_snapshot!(execute_expecting_error(
+    r#"
+    use ::self;
+
+    fn main() {
+    }
+    "#),
+
+    @"
+    Error: imports need to be explicitly named
+       ╭─[ main.rs:1:7 ]
+       │
+     1 │ use ::self;
+       │       ──┬─
+       │         ╰─── unnamed import
+    ───╯
+    "
+    );
+}
+
+#[test]
+fn import_colon_group_self() {
+    assert_snapshot!(execute_expecting_error(
+    r#"
+    use ::{self};
+
+    fn main() {
+    }
+    "#),
+
+    @"
+    Error: imports need to be explicitly named
+       ╭─[ main.rs:1:8 ]
+       │
+     1 │ use ::{self};
+       │        ──┬─
+       │          ╰─── unnamed import
+    ───╯
+    "
+    );
+}
+
+#[test]
+fn import_colon_group_self_rename() {
+    assert_snapshot!(execute_expecting_error(
+    r#"
+    use ::{self as x};
+
+    fn main() {
+    }
+    "#),
+
+    @"
+    Error: extern prelude cannot be imported
+       ╭─[ main.rs:1:8 ]
+       │
+     1 │ use ::{self as x};
+       │        ────┬────
+       │            ╰────── extern prelude import
+    ───╯
+    "
+    );
+}
+
+#[test]
+fn import_colon_group_self_underscore() {
+    assert_snapshot!(execute_expecting_error(
+    r#"
+    use ::{self as _};
+
+    fn main() {
+    }
+    "#),
+
+    @"
+    Error: extern prelude cannot be imported
+       ╭─[ main.rs:1:8 ]
+       │
+     1 │ use ::{self as _};
+       │        ────┬────
+       │            ╰────── extern prelude import
+    ───╯
+    "
+    );
+}
+
+#[test]
+fn import_colon_start() {
+    assert_snapshot!(execute_expecting_error(
+    r#"
+    use ::*;
+
+    fn main() {
+    }
+    "#),
+
+    @"
+    Error: imports need to be explicitly named
+       ╭─[ main.rs:1:7 ]
+       │
+     1 │ use ::*;
+       │       ┬
+       │       ╰── unnamed import
+    ───╯
+    "
+    );
+}
+
+#[test]
+fn import_module_self_no_group() {
+    assert_snapshot!(execute_expecting_error(
+    r#"
+    use foo::self;
+
+    mod foo {}
+
+    fn main() {
+
+    }
+    "#),
+
+    @"
+    Error: imports need to be explicitly named
+       ╭─[ main.rs:1:10 ]
+       │
+     1 │ use foo::self;
+       │          ──┬─
+       │            ╰─── unnamed import
+    ───╯
+    "
+    );
+}
+
+#[test]
+fn import_as_crate() {
+    assert_snapshot!(execute_expecting_error(
+    r#"
+    use foo as crate;
+
+    mod foo {}
+
+    fn main() {
+
+    }
+    "#),
+
+    @"
+    Error: expected identifier or underscore
+       ╭─[ main.rs:1:12 ]
+       │
+     1 │ use foo as crate;
+       │            ──┬──
+       │              ╰──── invalid syntax
+    ───╯
+    "
+    );
+}
+
+#[test]
+fn import_as_self() {
+    assert_snapshot!(execute_expecting_error(
+    r#"
+    use foo as self;
+
+    mod foo {}
+
+    fn main() {
+
+    }
+    "#),
+
+    @"
+    Error: expected identifier or underscore
+       ╭─[ main.rs:1:12 ]
+       │
+     1 │ use foo as self;
+       │            ──┬─
+       │              ╰─── invalid syntax
+    ───╯
+    "
+    );
+}
+
+#[test]
+#[expect(non_snake_case)]
+fn import_as_Self() {
+    assert_snapshot!(execute_expecting_error(
+    r#"
+    use foo as Self;
+
+    mod foo {}
+
+    fn main() {
+
+    }
+    "#),
+
+    @"
+    Error: expected identifier or underscore
+       ╭─[ main.rs:1:12 ]
+       │
+     1 │ use foo as Self;
+       │            ──┬─
+       │              ╰─── invalid syntax
+    ───╯
+    "
+    );
+}
+
+#[test]
+fn import_as_super() {
+    assert_snapshot!(execute_expecting_error(
+    r#"
+    use foo as super;
+
+    mod foo {}
+
+    fn main() {
+
+    }
+    "#),
+
+    @"
+    Error: expected identifier or underscore
+       ╭─[ main.rs:1:12 ]
+       │
+     1 │ use foo as super;
+       │            ──┬──
+       │              ╰──── invalid syntax
+    ───╯
+    "
+    );
+}

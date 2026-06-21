@@ -329,7 +329,7 @@ fn init_scopes_for_item(
                 ends_with_wildcard: false,
             };
             let visibility = parse_visibility(context, scope_path, &item.vis)?;
-            let parsed_imports = flatten_imports(&item.tree, &visibility, &prefix)?;
+            let parsed_imports = flatten_imports(&item.tree, false, &visibility, &prefix)?;
 
             let resolve_state: BTreeMap<_, _> = NamespaceKind::iter()
                 .map(|namespace| (namespace, ResolveState::Unknown))
@@ -337,7 +337,7 @@ fn init_scopes_for_item(
 
             let scope = context.scopes.get_mut(scope_path)?;
             for import in parsed_imports {
-                let ident = import.imported_as().clone();
+                let ident = import.import_as().clone();
                 scope.imports.named.push(Import {
                     visibility: import.visibility,
                     target: import.path,
