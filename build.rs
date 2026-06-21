@@ -19,6 +19,7 @@ fn unnightly(code: &str) -> String {
     let code = regex2.replace_all(&code, " impl");
     code.replace("const trait", "trait")
         .replace("const unsafe trait", "unsafe trait")
+        .replace(" + const ", " + ")
         .replace("impl const", "impl")
         .replace("is !null", "")
 }
@@ -60,6 +61,18 @@ fn test_unnightly() {
     assert_eq!(
         unnightly(r"impl<T: PointeeSized, U: PointeeSized> CoerceUnsized<*const U is !null>"),
         "impl<T: PointeeSized, U: PointeeSized> CoerceUnsized<*const U>"
+    );
+    assert_eq!(
+        unnightly(
+            r"pub(crate) unsafe trait SimdElement: Copy + const PartialEq +
+    crate::fmt::Debug {
+}
+"
+        ),
+        "pub(crate) unsafe trait SimdElement: Copy + PartialEq +
+    crate::fmt::Debug {
+}
+"
     );
 }
 

@@ -1,5 +1,6 @@
 use {
     crate::{
+        PackageId,
         definitions::{
             ConstDefinition, EnumDefinition, EnumVariantDefinition, FunctionDefinition,
             ModuleDefinition, StructDefinition,
@@ -102,7 +103,7 @@ impl TypeNamespaceItem {
 
 #[derive(Debug, Clone)]
 pub enum TypeNamespaceStage1ItemKind {
-    ExternCrate(Ident),
+    ExternCrate(PackageId),
     Module(ScopePath),
     Enum(ScopePath),
     Struct(ScopePath),
@@ -160,7 +161,9 @@ impl TypeNamespaceStage1ItemKind {
             TypeNamespaceStage1ItemKind::EnumVariant(variant) => {
                 format!("enum variant `{}::{}`", variant.enum_scope, variant.variant)
             }
-            TypeNamespaceStage1ItemKind::ExternCrate(ident) => format!("extern crate {ident}"),
+            TypeNamespaceStage1ItemKind::ExternCrate(target) => {
+                format!("extern crate `{}`", target.display())
+            }
             TypeNamespaceStage1ItemKind::TypeAlias(scope_path) => {
                 format!("type alias {scope_path}")
             }

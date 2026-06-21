@@ -36,7 +36,7 @@ impl Scopes {
             scope = scope
                 .child_scopes
                 .get(item)
-                .with_context(|| format!("scope {:?} not found in {:?}", item, scope.path))?;
+                .with_context(|| format!("scope {} not found in {}", item, scope.path))?;
         }
         Ok(scope)
     }
@@ -51,7 +51,7 @@ impl Scopes {
             scope = scope
                 .child_scopes
                 .get_mut(item)
-                .with_context(|| format!("scope {:?} not found in {:?}", item, scope.path))?;
+                .with_context(|| format!("scope {} not found in {}", item, scope.path))?;
         }
         Ok(scope)
     }
@@ -181,6 +181,47 @@ impl Scopes {
             .get(package_id)
             .with_context(|| format!("unknown package id: {package_id:?}"))
             .map(|v| v.extern_prelude())
+    }
+
+    pub fn global_extern_crates(
+        &self,
+        package_id: &PackageId,
+    ) -> anyhow::Result<&BTreeMap<Ident, PackageId>> {
+        self.0
+            .get(package_id)
+            .with_context(|| format!("unknown package id: {package_id:?}"))
+            .map(|v| v.global_extern_crates())
+    }
+
+    pub fn add_global_extern_crate(
+        &mut self,
+        package_id: &PackageId,
+        ident: Ident,
+        target: PackageId,
+    ) -> anyhow::Result<()> {
+        let package = self
+            .0
+            .get_mut(package_id)
+            .with_context(|| format!("unknown package id: {package_id:?}"))?;
+        match package.global_extern_crates_mut().entry(ident.clone()) {
+            btree_map::Entry::Vacant(entry) => {
+                entry.insert(target);
+                Ok(())
+            }
+            btree_map::Entry::Occupied(entry) => {
+                let error = Error::new(
+                    ErrorId::DuplicateName,
+                    &ident,
+                    format!("the name `{}` is defined multiple times", ident),
+                )
+                .with_detail(
+                    entry.key(),
+                    format!("previous definition of `{}` here", ident),
+                )
+                .with_detail(&ident, format!("`{}` redefined here", ident));
+                Err(error.into())
+            }
+        }
     }
 
     pub fn add_method(&mut self, package_id: &PackageId, method: Method) -> anyhow::Result<()> {

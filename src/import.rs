@@ -2,6 +2,7 @@ use {
     crate::{
         Error, ErrorId,
         context::InterpreterContext,
+        error::Errors,
         name_resolver::{ResolvedPath, resolve_path},
         namespace::{
             MacroNamespaceStage1Item, NamespaceKind, TypeNamespaceStage1Item,
@@ -10,7 +11,7 @@ use {
         package_id::PackageId,
         scope_path::ScopePath,
     },
-    anyhow::ensure,
+    anyhow::{bail, ensure},
     itertools::Itertools,
     proc_macro2::Span,
     std::{collections::BTreeMap, fmt::Display},
@@ -243,6 +244,7 @@ fn resolve_imports_once_in_scope(
 ) -> anyhow::Result<Vec<(ScopePath, Vec<ImportResolveResult>)>> {
     let scope = context.scopes.get(scope_path)?;
     let mut resolved_in_scope = Vec::new();
+    let mut errors = Errors::new();
     for (import_index, import) in scope.imports.named.iter().enumerate() {
         let mut any_resolved = false;
         for (namespace, state) in &import.resolve_state {
@@ -267,13 +269,19 @@ fn resolve_imports_once_in_scope(
             }
         }
         if return_resolve_errors && !any_resolved {
-            resolve_import(
+            match resolve_import(
                 context,
                 &scope.path,
                 &import.target,
                 NamespaceKind::Type,
                 true,
-            )?;
+            ) {
+                Ok(_) => bail!("expected resolve_import to fail because it failed before"),
+                Err(err) => match err.downcast::<Error>() {
+                    Ok(err) => errors.push(err),
+                    Err(err) => return Err(err),
+                },
+            }
         }
     }
     let mut resolved = Vec::new();
@@ -287,11 +295,26 @@ fn resolve_imports_once_in_scope(
         .map(|scope| scope.path.clone())
         .collect();
     for scope_path in child_scope_paths {
-        resolved.extend(resolve_imports_once_in_scope(
-            context,
-            &scope_path,
-            return_resolve_errors,
-        )?);
+        let result = resolve_imports_once_in_scope(context, &scope_path, return_resolve_errors);
+        match result {
+            Ok(imports) => resolved.extend(imports),
+            Err(err) => {
+                if return_resolve_errors {
+                    match err.downcast::<Errors>() {
+                        Ok(err) => errors.extend(err),
+                        Err(err) => match err.downcast::<Error>() {
+                            Ok(err) => errors.push(err),
+                            Err(err) => return Err(err),
+                        },
+                    }
+                } else {
+                    return Err(err);
+                }
+            }
+        }
+    }
+    if !errors.is_empty() {
+        return Err(errors.into());
     }
     Ok(resolved)
 }
@@ -329,6 +352,11 @@ pub fn resolve_imports(
                                     kind,
                                 },
                             )?;
+                            tracing::trace!(
+                                "imported type item {} to scope {}",
+                                import.ident,
+                                scope_path
+                            );
                         }
                         ResolvedPath::ValueNamespaceItem(kind) => {
                             ensure!(

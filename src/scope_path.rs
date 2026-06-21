@@ -49,6 +49,24 @@ pub enum ScopePathComponent {
     Trait(Ident),
 }
 
+impl Display for ScopePathComponent {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Self::Module(ident) => write!(f, "Module({})", ident),
+            Self::Type(ident) => write!(f, "Type({})", ident),
+            Self::Impl(unnamed_scope_id) => write!(f, "Impl({:?})", unnamed_scope_id),
+            Self::Function(ident) => write!(f, "Function({})", ident),
+            Self::Closure(unnamed_scope_id) => write!(f, "Closure({:?})", unnamed_scope_id),
+            Self::MatchArm(unnamed_scope_id) => write!(f, "MatchArm({:?})", unnamed_scope_id),
+            Self::ForLoop(unnamed_scope_id) => write!(f, "ForLoop({:?})", unnamed_scope_id),
+            Self::IfThen(unnamed_scope_id) => write!(f, "IfThen({:?})", unnamed_scope_id),
+            Self::WhileLoop(unnamed_scope_id) => write!(f, "WhileLoop({:?})", unnamed_scope_id),
+            Self::Block(unnamed_scope_id) => write!(f, "Block({:?})", unnamed_scope_id),
+            Self::Trait(ident) => write!(f, "Trait({})", ident),
+        }
+    }
+}
+
 impl ScopePathComponent {
     pub fn impl_(impl_: &syn::ItemImpl) -> Self {
         ScopePathComponent::Impl(UnnamedScopeId::from_spanned(impl_))

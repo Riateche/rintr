@@ -409,16 +409,36 @@ fn module_path_or_descend(
 /// either output the given `ResolvedPath` (if last segment), or descend into the
 /// type's scope so that the rest of the path resolves inside it.
 fn type_or_descend(
-    scope_path: &ScopePath,
-    output: ResolvedPath,
+    output: TypeNamespaceStage1ItemKind,
     ctx: SegmentContext<'_>,
 ) -> anyhow::Result<ResolvedSegment> {
     if ctx.is_last_segment {
-        check_item_kind(output, ctx)
+        check_item_kind(ResolvedPath::TypeNamespaceItem(output), ctx)
     } else {
-        Ok(ResolvedSegment::Scope(
-            scope_path.join(ScopePathComponent::Type(ctx.segment.ident.clone())),
-        ))
+        let new_scope_path = match &output {
+            TypeNamespaceStage1ItemKind::ExternCrate(target) => {
+                ScopePath::new_package_root(target.clone())
+            }
+            TypeNamespaceStage1ItemKind::Module(scope_path) => scope_path.clone(),
+            TypeNamespaceStage1ItemKind::Enum(scope_path) => scope_path.clone(),
+            TypeNamespaceStage1ItemKind::Struct(scope_path) => scope_path.clone(),
+            TypeNamespaceStage1ItemKind::Union(scope_path) => scope_path.clone(),
+            TypeNamespaceStage1ItemKind::Trait(scope_path) => scope_path.clone(),
+            TypeNamespaceStage1ItemKind::PrimitiveType(type_) => {
+                if let Some(scope) = type_.type_scope() {
+                    scope
+                } else {
+                    bail!("cannot descend into primitive type `{}`", type_);
+                }
+            }
+            TypeNamespaceStage1ItemKind::TypeAlias(_scope_path) => {
+                return Err(unsupported(&ctx.path, "type alias").into());
+            }
+            TypeNamespaceStage1ItemKind::EnumVariant(_) => {
+                bail!("cannot descend into enum variant")
+            }
+        };
+        Ok(ResolvedSegment::Scope(new_scope_path))
     }
 }
 
@@ -482,10 +502,7 @@ fn resolve_type_ns_item(
             module_path_or_descend(scope_path.clone(), ctx)
         }
         TypeNamespaceStage1ItemKind::Enum(enum_definition) => type_or_descend(
-            scope_path,
-            ResolvedPath::TypeNamespaceItem(TypeNamespaceStage1ItemKind::Enum(
-                enum_definition.clone(),
-            )),
+            TypeNamespaceStage1ItemKind::Enum(enum_definition.clone()),
             ctx,
         ),
         TypeNamespaceStage1ItemKind::EnumVariant(variant) => {
@@ -509,38 +526,24 @@ fn resolve_type_ns_item(
                 ctx,
             )
         }
-        TypeNamespaceStage1ItemKind::Struct(scope_path) => type_or_descend(
-            scope_path,
-            ResolvedPath::TypeNamespaceItem(TypeNamespaceStage1ItemKind::Struct(
-                scope_path.clone(),
-            )),
-            ctx,
-        ),
-        TypeNamespaceStage1ItemKind::Union(scope_path) => type_or_descend(
-            scope_path,
-            ResolvedPath::TypeNamespaceItem(TypeNamespaceStage1ItemKind::Union(scope_path.clone())),
-            ctx,
-        ),
+        TypeNamespaceStage1ItemKind::Struct(scope_path) => {
+            type_or_descend(TypeNamespaceStage1ItemKind::Struct(scope_path.clone()), ctx)
+        }
+        TypeNamespaceStage1ItemKind::Union(scope_path) => {
+            type_or_descend(TypeNamespaceStage1ItemKind::Union(scope_path.clone()), ctx)
+        }
         TypeNamespaceStage1ItemKind::PrimitiveType(type_) => type_or_descend(
-            scope_path,
-            ResolvedPath::TypeNamespaceItem(TypeNamespaceStage1ItemKind::PrimitiveType(
-                type_.clone(),
-            )),
+            TypeNamespaceStage1ItemKind::PrimitiveType(type_.clone()),
             ctx,
         ),
-        TypeNamespaceStage1ItemKind::Trait(scope_path) => type_or_descend(
-            scope_path,
-            ResolvedPath::TypeNamespaceItem(TypeNamespaceStage1ItemKind::Trait(scope_path.clone())),
-            ctx,
-        ),
+        TypeNamespaceStage1ItemKind::Trait(scope_path) => {
+            type_or_descend(TypeNamespaceStage1ItemKind::Trait(scope_path.clone()), ctx)
+        }
         TypeNamespaceStage1ItemKind::ExternCrate(_ident) => {
             Err(unsupported(ctx.path, "extern crate").into())
         }
         TypeNamespaceStage1ItemKind::TypeAlias(scope_path) => type_or_descend(
-            scope_path,
-            ResolvedPath::TypeNamespaceItem(TypeNamespaceStage1ItemKind::TypeAlias(
-                scope_path.clone(),
-            )),
+            TypeNamespaceStage1ItemKind::TypeAlias(scope_path.clone()),
             ctx,
         ),
     }
@@ -777,6 +780,14 @@ pub fn resolve_path(
                         )
                         .into());
                     }
+                } else if ctx.is_first_segment
+                    && let global_extern_crates = ctx
+                        .interpreter
+                        .scopes
+                        .global_extern_crates(original_scope_path.package_id())?
+                    && let Some(target) = global_extern_crates.get(&ctx.segment.ident)
+                {
+                    module_path_or_descend(ScopePath::new_package_root(target.clone()), ctx)?
                 } else {
                     resolve_regular_segment(context, &pos, ctx)?
                 }

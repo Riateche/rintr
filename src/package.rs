@@ -9,6 +9,7 @@ use {
         type_::Type,
     },
     std::collections::BTreeMap,
+    syn::Ident,
 };
 
 #[derive(Debug)]
@@ -34,6 +35,8 @@ pub struct PackageScopes {
     /// See [docs](https://doc.rust-lang.org/reference/items/implementations.html)
     /// for more specific rules.
     trait_impls: BTreeMap<Type, Vec<TraitImpl>>,
+
+    global_extern_crates: BTreeMap<Ident, PackageId>,
 }
 
 impl PackageScopes {
@@ -49,6 +52,7 @@ impl PackageScopes {
             extern_prelude: BTreeMap::new(),
             methods: BTreeMap::new(),
             trait_impls: BTreeMap::new(),
+            global_extern_crates: BTreeMap::new(),
         }
     }
 
@@ -86,5 +90,13 @@ impl PackageScopes {
 
     pub fn trait_impls_mut(&mut self) -> &mut BTreeMap<Type, Vec<TraitImpl>> {
         &mut self.trait_impls
+    }
+
+    pub fn global_extern_crates(&self) -> &BTreeMap<Ident, PackageId> {
+        &self.global_extern_crates
+    }
+
+    pub fn global_extern_crates_mut(&mut self) -> &mut BTreeMap<Ident, PackageId> {
+        &mut self.global_extern_crates
     }
 }

@@ -109,6 +109,14 @@ fn invalid_recursive_import() {
        │                         ────┬────
        │                             ╰────── not found
     ───╯
+
+    Error: cannot find `something` in `crate::bar`
+       ╭─[ main.rs:2:25 ]
+       │
+     2 │     pub use super::bar::something;
+       │                         ────┬────
+       │                             ╰────── not found
+    ───╯
     "
     );
 }

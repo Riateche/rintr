@@ -131,6 +131,7 @@ fn init_scopes_for_item(
                 .get_mut(scope_path)?
                 .type_namespace_stage1
                 .add(&item.ident, namespace_item)?;
+            tracing::trace!("registered enum {} in {}", item.ident, scope_path);
             let enum_scope = context.scopes.get_mut(&enum_scope_path)?;
             for variant in &item.variants {
                 enum_scope.type_namespace_stage1.add(
@@ -164,20 +165,56 @@ fn init_scopes_for_item(
             let ident = if let Some((_, rename)) = &item.rename {
                 rename.clone()
             } else {
+                if item.ident == "self" {
+                    return Err(Error::single(
+                        ErrorId::UnnamedImport,
+                        &item,
+                        "`extern crate self;` requires renaming".into(),
+                        "missing `as name`".into(),
+                    )
+                    .into());
+                }
                 item.ident.clone()
             };
-            let visibility = parse_visibility(context, scope_path, &item.vis)?;
-            context
+            let package_id = scope_path.package_id().clone();
+            let target = if item.ident == "self" {
+                package_id.clone()
+            } else if let Some(target) = context
                 .scopes
-                .get_mut(scope_path)?
-                .type_namespace_stage1
-                .add(
-                    &ident,
-                    TypeNamespaceStage1Item {
-                        visibility,
-                        kind: TypeNamespaceStage1ItemKind::ExternCrate(item.ident.clone()),
-                    },
-                )?;
+                .extern_prelude(&package_id)?
+                .get(&item.ident.to_string())
+            {
+                target.clone()
+            } else {
+                return Err(Error::single(
+                    ErrorId::UnresolvedName,
+                    &item.ident,
+                    format!(
+                        "could not find `{}` in the list of imported crates",
+                        item.ident
+                    ),
+                    "not found".into(),
+                )
+                .into());
+            };
+            if scope_path.is_package_root() {
+                context
+                    .scopes
+                    .add_global_extern_crate(&package_id, ident, target)?;
+            } else {
+                let visibility = parse_visibility(context, scope_path, &item.vis)?;
+                context
+                    .scopes
+                    .get_mut(scope_path)?
+                    .type_namespace_stage1
+                    .add(
+                        &ident,
+                        TypeNamespaceStage1Item {
+                            visibility,
+                            kind: TypeNamespaceStage1ItemKind::ExternCrate(target),
+                        },
+                    )?;
+            }
         }
         syn::Item::Fn(item) => {
             let fn_scope_path = context.scopes.add(
@@ -246,9 +283,10 @@ fn init_scopes_for_item(
                                 ident: ident.clone(),
                             },
                         )?;
-                    println!(
+                    tracing::trace!(
                         "registered macro_rules macro {} in {}",
-                        ident, package_root_path
+                        ident,
+                        package_root_path
                     );
                 }
             }
@@ -335,6 +373,7 @@ fn init_scopes_for_item(
                         kind: TypeNamespaceStage1ItemKind::Trait(trait_scope),
                     },
                 )?;
+            tracing::trace!("registered trait {} in {}", item.ident, scope_path);
         }
         syn::Item::TraitAlias(_) => {
             // Skip (unsupported, unstable)
