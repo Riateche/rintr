@@ -6,13 +6,20 @@ use {
         import::{Import, ImportTargetPath, ResolveState},
         name_resolver::{EnumVariantPath, resolve_path_as_module},
         namespace::{
-            NamespaceKind, TypeNamespaceStage1Item, TypeNamespaceStage1ItemKind,
-            ValueNamespaceStage1Item, ValueNamespaceStage1ItemKind, Visibility,
+            MacroNamespaceStage1Item, NamespaceKind, TypeNamespaceStage1Item,
+            TypeNamespaceStage1ItemKind, ValueNamespaceStage1Item, ValueNamespaceStage1ItemKind,
+            Visibility,
         },
         scope_path::{ScopePath, ScopePathComponent},
     },
+    proc_macro2::TokenStream,
     std::collections::BTreeMap,
     strum::IntoEnumIterator,
+    syn::{
+        Attribute, Ident, braced,
+        parse::{Parse, ParseStream},
+        token,
+    },
     tracing::warn,
 };
 
@@ -339,10 +346,60 @@ fn init_scopes_for_item(
                 });
             }
         }
-        syn::Item::Verbatim(_) => {}
+        syn::Item::Verbatim(tokens) => {
+            if let Ok(macro_item) = syn::parse2::<NightlyMacroItem>(tokens.clone()) {
+                let visibility = parse_visibility(context, scope_path, &macro_item.vis)?;
+                tracing::trace!("registering macro {} in {}", macro_item.ident, scope_path);
+                context
+                    .scopes
+                    .get_mut(scope_path)?
+                    .macro_namespace_stage1
+                    .add(
+                        &macro_item.ident,
+                        MacroNamespaceStage1Item {
+                            visibility,
+                            parent_scope: scope_path.clone(),
+                            ident: macro_item.ident.clone(),
+                        },
+                    )?;
+            }
+        }
         other => warn!(?other, "unknown item"),
     }
     Ok(())
+}
+
+#[derive(Debug)]
+struct NightlyMacroItem {
+    #[expect(dead_code)]
+    attrs: Vec<Attribute>,
+    vis: syn::Visibility,
+    #[expect(dead_code)]
+    macro_token: token::Macro,
+    ident: Ident,
+    #[expect(dead_code)]
+    body: TokenStream,
+}
+
+impl Parse for NightlyMacroItem {
+    fn parse(input: ParseStream<'_>) -> syn::Result<Self> {
+        let attrs = input.call(Attribute::parse_outer)?;
+        let vis: syn::Visibility = input.parse()?;
+        let macro_token: token::Macro = input.parse()?;
+        let name: Ident = input.parse()?;
+
+        let content;
+        braced!(content in input);
+        let body: TokenStream = content.parse()?;
+
+        Ok(Self {
+            attrs,
+            vis,
+            macro_token,
+            ident: name,
+            body,
+        })
+    }
 }
 
 fn init_scopes_for_expr(

@@ -2,7 +2,10 @@ use {
     crate::{
         context::InterpreterContext,
         name_resolver::{ResolvedPath, resolve_path},
-        namespace::{NamespaceKind, TypeNamespaceStage1Item, ValueNamespaceStage1Item, Visibility},
+        namespace::{
+            MacroNamespaceStage1Item, NamespaceKind, TypeNamespaceStage1Item,
+            ValueNamespaceStage1Item, Visibility,
+        },
         package_id::PackageId,
         scope_path::ScopePath,
     },
@@ -175,7 +178,11 @@ pub fn resolve_imports(
                                 resolved_import.namespace == NamespaceKind::Type,
                                 "namespace kind mismatch"
                             );
-                            println!("resolved Type import {}\n  -> {:?}\n", import.target, kind);
+                            tracing::trace!(
+                                "resolved Type import {}\n  -> {:?}\n",
+                                import.target,
+                                kind
+                            );
                             scope.type_namespace_stage1.add(
                                 &import.ident,
                                 TypeNamespaceStage1Item {
@@ -189,12 +196,26 @@ pub fn resolve_imports(
                                 resolved_import.namespace == NamespaceKind::Value,
                                 "namespace kind mismatch"
                             );
-                            println!("resolved Value import {:?}\n  -> {:?}", import, kind);
+                            tracing::trace!("resolved Value import {:?}\n  -> {:?}", import, kind);
                             scope.value_namespace_stage1.add(
                                 &import.ident,
                                 ValueNamespaceStage1Item {
                                     visibility: import.visibility.clone(),
                                     kind,
+                                },
+                            )?;
+                        }
+                        ResolvedPath::MacroNamespaceItem(item) => {
+                            ensure!(
+                                resolved_import.namespace == NamespaceKind::Macro,
+                                "namespace kind mismatch"
+                            );
+                            tracing::trace!("resolved Macro import {:?}\n  -> {:?}", import, item);
+                            scope.macro_namespace_stage1.add(
+                                &import.ident,
+                                MacroNamespaceStage1Item {
+                                    visibility: import.visibility.clone(),
+                                    ..item
                                 },
                             )?;
                         }
@@ -220,7 +241,7 @@ fn resolve_import(
 ) -> anyhow::Result<ResolveState> {
     match resolve_path(context, import_scope_path, &target.to_syn_path(), namespace) {
         Ok(output) => {
-            println!(
+            tracing::trace!(
                 "resolved import\nscope: {import_scope_path}\ntarget: {target}\nnamespace: {namespace:?}\noutput: {output:?}\n"
             );
             Ok(ResolveState::Resolved(output))
