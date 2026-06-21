@@ -217,13 +217,15 @@ fn init_scopes_for_item(
             if let Some(ident) = &macro_item.ident {
                 let namespace_item = MacroNamespaceStage1Item {
                     visibility: Visibility::Restricted(scope_path.clone()),
+                    is_macro_rules_item: true,
                     parent_scope: scope_path.clone(),
                     ident: ident.clone(),
                 };
-                // NOTE: macro_rules! macros are not added to the current scope by default.
-                // If you want to refer to a macro by module path (`module::macro_name!`),
-                // you actually have to import them into the current scope with a `use` statement,
-                // even though they are already defined and can be used in it.
+                context
+                    .scopes
+                    .get_mut(scope_path)?
+                    .macro_namespace_stage1
+                    .add(ident, namespace_item.clone())?;
 
                 if macro_item
                     .attrs
@@ -239,7 +241,9 @@ fn init_scopes_for_item(
                             ident,
                             MacroNamespaceStage1Item {
                                 visibility: Visibility::Public,
-                                ..namespace_item
+                                is_macro_rules_item: false,
+                                parent_scope: scope_path.clone(),
+                                ident: ident.clone(),
                             },
                         )?;
                     println!(
@@ -404,6 +408,7 @@ fn init_scopes_for_item(
                         &macro_item.ident,
                         MacroNamespaceStage1Item {
                             visibility,
+                            is_macro_rules_item: false,
                             parent_scope: scope_path.clone(),
                             ident: macro_item.ident.clone(),
                         },

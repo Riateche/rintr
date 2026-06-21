@@ -350,11 +350,23 @@ pub fn resolve_imports(
                                 "namespace kind mismatch"
                             );
                             tracing::trace!("resolved Macro import {:?}\n  -> {:?}", import, item);
+                            if scope
+                                .macro_namespace_stage1
+                                .get(&import.ident)
+                                .is_some_and(|old| {
+                                    old.is_macro_rules_item && old.parent_scope == item.parent_scope
+                                })
+                            {
+                                // Allow shadowing the macro with re-export of itself.
+                                scope.macro_namespace_stage1.remove(&import.ident)?;
+                            }
                             scope.macro_namespace_stage1.add(
                                 &import.ident,
                                 MacroNamespaceStage1Item {
                                     visibility: import.visibility.clone(),
-                                    ..item
+                                    is_macro_rules_item: false,
+                                    parent_scope: item.parent_scope,
+                                    ident: item.ident,
                                 },
                             )?;
                         }

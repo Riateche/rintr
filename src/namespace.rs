@@ -10,6 +10,7 @@ use {
         trait_::TraitDefinition,
         type_::Type,
     },
+    anyhow::ensure,
     derive_more::From,
     std::collections::{BTreeMap, btree_map},
     strum::EnumIter,
@@ -118,7 +119,7 @@ pub struct TypeNamespaceStage1Item {
     pub visibility: Visibility,
 }
 
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, PartialEq)]
 pub enum Visibility {
     Public,
     Restricted(ScopePath),
@@ -301,6 +302,12 @@ impl<ItemType> Namespace<ItemType> {
         self.items.get(ident)
     }
 
+    pub fn remove(&mut self, ident: &Ident) -> anyhow::Result<()> {
+        let old = self.items.remove(ident);
+        ensure!(old.is_some(), "namespace item not found: {ident}");
+        Ok(())
+    }
+
     pub fn all(&self) -> impl Iterator<Item = &ItemType> {
         self.items.values()
     }
@@ -324,12 +331,17 @@ impl NamespaceKind {
     }
 }
 
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, PartialEq)]
 pub struct MacroNamespaceStage1Item {
     pub visibility: Visibility,
-    #[expect(dead_code)]
     pub parent_scope: ScopePath,
     pub ident: Ident,
+    /// True if this is a macro defined with `macro_rules!`,
+    /// not a nightly `macro` item and not a re-export.
+    ///
+    /// Unlike other items, `macro_rules!` items do not participate
+    /// in path resolution unless you re-export them explicitly.
+    pub is_macro_rules_item: bool,
 }
 
 impl MacroNamespaceStage1Item {
