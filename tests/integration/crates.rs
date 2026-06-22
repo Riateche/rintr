@@ -30,7 +30,7 @@ fn execute_with_dependency(dep_source: &str, main_source: &str) -> anyhow::Resul
 }
 
 #[track_caller]
-fn expect_output(dep_source: &str, main_source: &str, expected: &str) {
+fn expect_output_with_dependency(dep_source: &str, main_source: &str, expected: &str) {
     let output = execute_with_dependency(dep_source, main_source).expect("execution failed");
     assert_eq!(output, expected, "output mismatch");
 }
@@ -56,7 +56,7 @@ pub fn execute_with_dependency_expecting_error(dep_source: &str, main_source: &s
 
 #[test]
 fn dependency_by_path() {
-    expect_output(
+    expect_output_with_dependency(
         r#"
         pub fn fn1() {
             println!("{}", 42_u32);
@@ -73,7 +73,7 @@ fn dependency_by_path() {
 
 #[test]
 fn dependency_by_path_with_leading_colon() {
-    expect_output(
+    expect_output_with_dependency(
         r#"
         pub fn fn1() {
             println!("{}", 42_u32);
@@ -90,7 +90,7 @@ fn dependency_by_path_with_leading_colon() {
 
 #[test]
 fn use_dependency() {
-    expect_output(
+    expect_output_with_dependency(
         r#"
         pub fn fn1() {
             println!("{}", 42_u32);
@@ -156,6 +156,518 @@ fn dependency_has_separate_scope() {
        │      ╰─── not found
     ───╯
     "
+    );
+}
+
+// =========================================================================
+// `extern crate` at root: visible globally, accessible & importable by the
+// declared name (or its rename) from every module without a leading `::`.
+// =========================================================================
+
+#[test]
+fn extern_crate_rename_at_root_visible_in_all_modules() {
+    expect_output_with_dependency(
+        r#"
+        pub fn fn1() {
+            println!("{}", 42_u32);
+        }
+        "#,
+        r#"
+        extern crate dep1 as renamed;
+
+        mod a {
+            pub fn invoke() {
+                renamed::fn1();
+            }
+        }
+        mod b {
+            pub mod c {
+                pub fn invoke() {
+                    renamed::fn1();
+                }
+            }
+        }
+
+        fn main() {
+            renamed::fn1();
+            a::invoke();
+            b::c::invoke();
+        }
+        "#,
+        "42\n42\n42\n",
+    );
+}
+
+#[test]
+fn extern_crate_rename_at_root_importable_via_use_from_another_module() {
+    expect_output_with_dependency(
+        r#"
+        pub fn fn1() {
+            println!("{}", 42_u32);
+        }
+        "#,
+        r#"
+        extern crate dep1 as renamed;
+
+        mod a {
+            use renamed::fn1;
+            pub fn invoke() {
+                fn1();
+            }
+        }
+
+        fn main() {
+            a::invoke();
+        }
+        "#,
+        "42\n",
+    );
+}
+
+#[test]
+fn extern_crate_at_root_visible_in_all_modules() {
+    // Same shape as the renamed variant, but using the bare name `dep1`.
+    // The name is also present in the extern prelude, so this test exercises
+    // the redundant-but-accepted `extern crate dep1;` declaration.
+    expect_output_with_dependency(
+        r#"
+        pub fn fn1() {
+            println!("{}", 42_u32);
+        }
+        "#,
+        r#"
+        extern crate dep1;
+
+        mod a {
+            pub fn invoke() {
+                dep1::fn1();
+            }
+        }
+        mod b {
+            pub mod c {
+                pub fn invoke() {
+                    dep1::fn1();
+                }
+            }
+        }
+
+        fn main() {
+            dep1::fn1();
+            a::invoke();
+            b::c::invoke();
+        }
+        "#,
+        "42\n42\n42\n",
+    );
+}
+
+#[test]
+fn extern_crate_at_root_importable_via_use_from_another_module() {
+    expect_output_with_dependency(
+        r#"
+        pub fn fn1() {
+            println!("{}", 42_u32);
+        }
+        "#,
+        r#"
+        extern crate dep1;
+
+        mod a {
+            use dep1::fn1;
+            pub fn invoke() {
+                fn1();
+            }
+        }
+
+        fn main() {
+            a::invoke();
+        }
+        "#,
+        "42\n",
+    );
+}
+
+// =========================================================================
+// `extern crate` in a non-root module: visible only inside that module.
+// =========================================================================
+
+#[test]
+#[ignore = "TODO: in-module extern crate not yet resolved by the path resolver"]
+fn extern_crate_rename_in_module_visible_only_in_that_module() {
+    expect_output_with_dependency(
+        r#"
+        pub fn fn1() {
+            println!("{}", 42_u32);
+        }
+        "#,
+        r#"
+        mod a {
+            extern crate dep1 as r;
+            pub fn invoke() {
+                r::fn1();
+            }
+        }
+
+        fn main() {
+            a::invoke();
+        }
+        "#,
+        "42\n",
+    );
+}
+
+#[test]
+fn extern_crate_rename_in_module_not_visible_outside() {
+    assert_snapshot!(
+        execute_with_dependency_expecting_error(
+            r#"
+            pub fn fn1() {
+                println!("{}", 42_u32);
+            }
+            "#,
+            r#"
+            mod a {
+                extern crate dep1 as r;
+            }
+
+            fn main() {
+                r::fn1();
+            }
+            "#,
+        ),
+        @"
+        Error: cannot find `r` in current scope
+           ╭─[ main.rs:6:5 ]
+           │
+         6 │     r::fn1();
+           │     ┬
+           │     ╰── not found
+        ───╯
+        "
+    );
+}
+
+#[test]
+#[ignore = "TODO: in-module extern crate not yet resolved by the path resolver"]
+fn extern_crate_in_module_visible_only_in_that_module() {
+    // Mirrors the renamed variant. Note: even without `extern crate dep1;`
+    // the bare name `dep1` would be reachable inside `a` thanks to the
+    // extern prelude — this test still exercises the in-module declaration
+    // path for path resolution.
+    expect_output_with_dependency(
+        r#"
+        pub fn fn1() {
+            println!("{}", 42_u32);
+        }
+        "#,
+        r#"
+        mod a {
+            extern crate dep1;
+            pub fn invoke() {
+                dep1::fn1();
+            }
+        }
+
+        fn main() {
+            a::invoke();
+        }
+        "#,
+        "42\n",
+    );
+}
+
+#[test]
+fn extern_crate_in_module_dep_still_visible_outside_via_extern_prelude() {
+    // Without rename, `dep1` is *also* in the extern prelude, so even though
+    // the in-module `extern crate` doesn't extend visibility outside `a`,
+    // outer scopes can still reach the dep through the prelude. The renamed
+    // counterpart `extern_crate_in_module_not_visible_outside` shows the
+    // opposite: a rename `r` is only valid inside `a`.
+    expect_output_with_dependency(
+        r#"
+        pub fn fn1() {
+            println!("{}", 42_u32);
+        }
+        "#,
+        r#"
+        mod a {
+            extern crate dep1;
+        }
+
+        fn main() {
+            dep1::fn1();
+        }
+        "#,
+        "42\n",
+    );
+}
+
+// =========================================================================
+// `extern crate` not matching any dependency is rejected.
+// =========================================================================
+
+#[test]
+fn extern_crate_unknown_dependency_rejected() {
+    assert_snapshot!(
+        execute_with_dependency_expecting_error(
+            r#"
+            pub fn fn1() {}
+            "#,
+            r#"
+            extern crate nonexistent;
+
+            fn main() {}
+            "#,
+        ),
+        @"
+        Error: could not find `nonexistent` in the list of imported crates
+           ╭─[ main.rs:1:14 ]
+           │
+         1 │ extern crate nonexistent;
+           │              ─────┬─────
+           │                   ╰─────── not found
+        ───╯
+        "
+    );
+}
+
+// =========================================================================
+// `extern crate` conflicts with another item in the same scope.
+// Six cases: conflict with module / type / another extern crate, each with
+// and without a rename.
+// =========================================================================
+
+#[test]
+#[ignore = "TODO: extern crate at root not yet checked against existing module"]
+fn extern_crate_conflicts_with_module() {
+    assert_snapshot!(
+        execute_with_dependency_expecting_error(
+            r#"
+            pub fn fn1() {}
+            "#,
+            r#"
+            mod dep1 {}
+            extern crate dep1;
+
+            fn main() {}
+            "#,
+        ),
+        @""
+    );
+}
+
+#[test]
+#[ignore = "TODO: extern crate at root not yet checked against existing module"]
+fn extern_crate_with_rename_conflicts_with_module() {
+    assert_snapshot!(
+        execute_with_dependency_expecting_error(
+            r#"
+            pub fn fn1() {}
+            "#,
+            r#"
+            mod x {}
+            extern crate dep1 as x;
+
+            fn main() {}
+            "#,
+        ),
+        @""
+    );
+}
+
+#[test]
+#[ignore = "TODO: extern crate at root not yet checked against existing type"]
+fn extern_crate_conflicts_with_type() {
+    assert_snapshot!(
+        execute_with_dependency_expecting_error(
+            r#"
+            pub fn fn1() {}
+            "#,
+            r#"
+            struct dep1 {}
+            extern crate dep1;
+
+            fn main() {}
+            "#,
+        ),
+        @""
+    );
+}
+
+#[test]
+#[ignore = "TODO: extern crate at root not yet checked against existing type"]
+fn extern_crate_with_rename_conflicts_with_type() {
+    assert_snapshot!(
+        execute_with_dependency_expecting_error(
+            r#"
+            pub fn fn1() {}
+            "#,
+            r#"
+            struct X {}
+            extern crate dep1 as X;
+
+            fn main() {}
+            "#,
+        ),
+        @""
+    );
+}
+
+#[test]
+fn extern_crate_conflicts_with_another_extern_crate() {
+    assert_snapshot!(
+        execute_with_dependency_expecting_error(
+            r#"
+            pub fn fn1() {}
+            "#,
+            r#"
+            extern crate dep1;
+            extern crate dep1;
+
+            fn main() {}
+            "#,
+        ),
+        @"
+        Error: the name `dep1` is defined multiple times
+           ╭─[ main.rs:2:14 ]
+           │
+         1 │ extern crate dep1;
+           │              ──┬─
+           │                ╰─── previous definition of `dep1` here
+         2 │ extern crate dep1;
+           │              ──┬─
+           │                ╰─── `dep1` redefined here
+        ───╯
+        "
+    );
+}
+
+#[test]
+fn extern_crate_with_rename_conflicts_with_another_extern_crate() {
+    assert_snapshot!(
+        execute_with_dependency_expecting_error(
+            r#"
+            pub fn fn1() {}
+            "#,
+            r#"
+            extern crate dep1 as x;
+            extern crate dep1 as x;
+
+            fn main() {}
+            "#,
+        ),
+        @"
+        Error: the name `x` is defined multiple times
+           ╭─[ main.rs:2:22 ]
+           │
+         1 │ extern crate dep1 as x;
+           │                      ┬
+           │                      ╰── previous definition of `x` here
+         2 │ extern crate dep1 as x;
+           │                      ┬
+           │                      ╰── `x` redefined here
+        ───╯
+        "
+    );
+}
+
+// =========================================================================
+// `extern crate self`
+// =========================================================================
+
+#[test]
+fn extern_crate_self_as_alias() {
+    expect_output_with_dependency(
+        r#"
+        pub fn fn1() {}
+        "#,
+        r#"
+        extern crate self as me;
+
+        fn helper() {
+            println!("{}", 7_u32);
+        }
+
+        fn main() {
+            me::helper();
+        }
+        "#,
+        "7\n",
+    );
+}
+
+#[test]
+fn extern_crate_self_without_rename_rejected() {
+    assert_snapshot!(
+        execute_with_dependency_expecting_error(
+            r#"
+            pub fn fn1() {}
+            "#,
+            r#"
+            extern crate self;
+
+            fn main() {}
+            "#,
+        ),
+        @"
+        Error: `extern crate self;` requires renaming
+           ╭─[ main.rs:1:1 ]
+           │
+         1 │ extern crate self;
+           │ ─────────┬────────
+           │          ╰────────── missing `as name`
+        ───╯
+        "
+    );
+}
+
+#[test]
+fn extern_crate_self_as_self_rejected() {
+    assert_snapshot!(
+        execute_with_dependency_expecting_error(
+            r#"
+            pub fn fn1() {}
+            "#,
+            r#"
+            extern crate self as self;
+
+            fn main() {}
+            "#,
+        ),
+        @"
+        Error: expected identifier, found keyword `self`
+           ╭─[ main.rs:1:22 ]
+           │
+         1 │ extern crate self as self;
+           │                      ──┬─
+           │                        ╰─── invalid syntax
+        ───╯
+        "
+    );
+}
+
+#[test]
+fn extern_crate_self_as_crate_rejected() {
+    assert_snapshot!(
+        execute_with_dependency_expecting_error(
+            r#"
+            pub fn fn1() {}
+            "#,
+            r#"
+            extern crate self as crate;
+
+            fn main() {}
+            "#,
+        ),
+        @"
+        Error: expected identifier, found keyword `crate`
+           ╭─[ main.rs:1:22 ]
+           │
+         1 │ extern crate self as crate;
+           │                      ──┬──
+           │                        ╰──── invalid syntax
+        ───╯
+        "
     );
 }
 
