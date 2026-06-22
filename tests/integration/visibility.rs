@@ -1,5 +1,8 @@
 use {
-    crate::runner::{execute, execute_expecting_error},
+    crate::{
+        crates::execute_with_dependency_expecting_error,
+        runner::{execute, execute_expecting_error},
+    },
     insta::assert_snapshot,
 };
 
@@ -516,4 +519,322 @@ fn private_not_importable_outside_two_modules() {
     "
     );
     assert_eq!(PRIVATE_VISIBILITIES.len(), 3, "update test if changed");
+}
+
+// ----- Private: cross-crate (completes private visibility coverage) -----
+
+#[test]
+fn private_not_available_in_another_crate() {
+    let dep = r#"
+        pub mod m {
+            fn item() {
+                println!("{}", 1);
+            }
+        }
+        "#;
+    let main = r#"
+        fn main() {
+            dep1::m::item();
+        }
+        "#;
+    assert_snapshot!(execute_with_dependency_expecting_error(dep, main), @"
+    Error: cannot find `item` in `dep1::m`
+       ╭─[ main.rs:2:14 ]
+       │
+     2 │     dep1::m::item();
+       │              ──┬─
+       │                ╰─── not found
+    ───╯
+    ");
+}
+
+// ----- pub(crate) -----
+
+#[test]
+fn pub_crate_visible_within_crate() {
+    // Bundle all in-crate positions in one execution:
+    //   - same module    (`m::from_same`)
+    //   - child module   (`m::child::from_child`)
+    //   - sibling module (`sibling::from_sibling`)
+    //   - parent module  (call from crate root via `m::item()`)
+    assert_eq!(
+        execute(
+            r#"
+            mod m {
+                pub(crate) fn item() {
+                    println!("{}", 1);
+                }
+                pub fn from_same() {
+                    item();
+                }
+                pub mod child {
+                    pub fn from_child() {
+                        super::item();
+                    }
+                }
+            }
+            mod sibling {
+                pub fn from_sibling() {
+                    crate::m::item();
+                }
+            }
+            fn main() {
+                m::from_same();
+                m::child::from_child();
+                sibling::from_sibling();
+                m::item();
+            }
+            "#,
+        ),
+        "1\n1\n1\n1\n",
+    );
+}
+
+#[test]
+fn pub_crate_not_available_in_another_crate() {
+    let dep = r#"
+        pub mod m {
+            pub(crate) fn item() {
+                println!("{}", 1);
+            }
+        }
+        "#;
+    let main = r#"
+        fn main() {
+            dep1::m::item();
+        }
+        "#;
+    assert_snapshot!(execute_with_dependency_expecting_error(dep, main), @"
+    Error: cannot find `item` in `dep1::m`
+       ╭─[ main.rs:2:14 ]
+       │
+     2 │     dep1::m::item();
+       │              ──┬─
+       │                ╰─── not found
+    ───╯
+    ");
+}
+
+// ----- pub(super) -----
+//
+// For `pub(super) fn item` defined in `crate::a::b`, super is `crate::a`. So
+// the item is visible in `crate::a` and all of its descendants (including
+// siblings of `b` such as `a::other`), but not in the crate root or above.
+
+#[test]
+fn pub_super_visible_in_super_and_descendants() {
+    // Bundles:
+    //   - same module        (`a::b::from_same`)
+    //   - child module       (`a::b::c::from_child`)
+    //   - parent module (super) (`a::from_super`)
+    //   - sibling module (cousin) (`a::other::from_sibling`)
+    assert_eq!(
+        execute(
+            r#"
+            mod a {
+                pub mod b {
+                    pub(super) fn item() {
+                        println!("{}", 1);
+                    }
+                    pub fn from_same() {
+                        item();
+                    }
+                    pub mod c {
+                        pub fn from_child() {
+                            super::item();
+                        }
+                    }
+                }
+                pub fn from_super() {
+                    b::item();
+                }
+                pub mod other {
+                    pub fn from_sibling() {
+                        super::b::item();
+                    }
+                }
+            }
+            fn main() {
+                a::b::from_same();
+                a::b::c::from_child();
+                a::from_super();
+                a::other::from_sibling();
+            }
+            "#,
+        ),
+        "1\n1\n1\n1\n",
+    );
+}
+
+#[test]
+fn pub_super_not_visible_above_super() {
+    // Item is `pub(super)` in `crate::a::b`, so super is `crate::a`. The crate
+    // root sits above super and cannot access it.
+    assert_snapshot!(
+        execute_expecting_error(
+            r#"
+            mod a {
+                pub mod b {
+                    pub(super) fn item() {
+                        println!("{}", 1);
+                    }
+                }
+            }
+            fn main() {
+                a::b::item();
+            }
+            "#,
+        ),
+        @"
+        Error: cannot find `item` in `crate::a::b`
+           ╭─[ main.rs:9:11 ]
+           │
+         9 │     a::b::item();
+           │           ──┬─
+           │             ╰─── not found
+        ───╯
+        "
+    );
+}
+
+#[test]
+fn pub_super_not_available_in_another_crate() {
+    let dep = r#"
+        pub mod a {
+            pub mod b {
+                pub(super) fn item() {
+                    println!("{}", 1);
+                }
+            }
+        }
+        "#;
+    let main = r#"
+        fn main() {
+            dep1::a::b::item();
+        }
+        "#;
+    assert_snapshot!(execute_with_dependency_expecting_error(dep, main), @"
+    Error: cannot find `item` in `dep1::a::b`
+       ╭─[ main.rs:2:17 ]
+       │
+     2 │     dep1::a::b::item();
+       │                 ──┬─
+       │                   ╰─── not found
+    ───╯
+    ");
+}
+
+// ----- pub(in some::module) -----
+//
+// For `pub(in crate::a) fn item` defined in `crate::a::b::c`, the item is
+// visible in `crate::a` and all of its descendants (including siblings of `b`
+// such as `a::d`), but not above `a` in the path tree.
+
+#[test]
+fn pub_in_module_visible_in_module_and_descendants() {
+    // Bundles:
+    //   - same module    (`a::b::c::from_same`)
+    //   - child module   would be `a::b::c::child` — covered by `from_same`
+    //                    via direct call, plus we add an explicit `from_b`
+    //                    one level up
+    //   - parent (the boundary, `a`) (`a::from_a`)
+    //   - sibling of the inner module (`a::d::from_sibling`)
+    assert_eq!(
+        execute(
+            r#"
+            mod a {
+                pub mod b {
+                    pub mod c {
+                        pub(in crate::a) fn item() {
+                            println!("{}", 1);
+                        }
+                        pub fn from_same() {
+                            item();
+                        }
+                    }
+                    pub fn from_b() {
+                        c::item();
+                    }
+                }
+                pub fn from_a() {
+                    b::c::item();
+                }
+                pub mod d {
+                    pub fn from_sibling() {
+                        crate::a::b::c::item();
+                    }
+                }
+            }
+            fn main() {
+                a::b::c::from_same();
+                a::b::from_b();
+                a::from_a();
+                a::d::from_sibling();
+            }
+            "#,
+        ),
+        "1\n1\n1\n1\n",
+    );
+}
+
+#[test]
+fn pub_in_module_not_visible_above_module() {
+    // `pub(in crate::a)` defined in `crate::a::b::c` is invisible to the
+    // crate root, which sits above `a`.
+    assert_snapshot!(
+        execute_expecting_error(
+            r#"
+            mod a {
+                pub mod b {
+                    pub mod c {
+                        pub(in crate::a) fn item() {
+                            println!("{}", 1);
+                        }
+                    }
+                }
+            }
+            fn main() {
+                a::b::c::item();
+            }
+            "#,
+        ),
+        @"
+        Error: cannot find `item` in `crate::a::b::c`
+            ╭─[ main.rs:11:14 ]
+            │
+         11 │     a::b::c::item();
+            │              ──┬─
+            │                ╰─── not found
+        ────╯
+        "
+    );
+}
+
+#[test]
+fn pub_in_module_not_available_in_another_crate() {
+    let dep = r#"
+        pub mod a {
+            pub mod b {
+                pub mod c {
+                    pub(in crate::a) fn item() {
+                        println!("{}", 1);
+                    }
+                }
+            }
+        }
+        "#;
+    let main = r#"
+        fn main() {
+            dep1::a::b::c::item();
+        }
+        "#;
+    assert_snapshot!(execute_with_dependency_expecting_error(dep, main), @"
+    Error: cannot find `item` in `dep1::a::b::c`
+       ╭─[ main.rs:2:20 ]
+       │
+     2 │     dep1::a::b::c::item();
+       │                    ──┬─
+       │                      ╰─── not found
+    ───╯
+    ");
 }
