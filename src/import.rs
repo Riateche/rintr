@@ -23,6 +23,7 @@ pub struct NaiveImport {
     path: ImportTargetPath,
     visibility: Visibility,
     import_as: Ident,
+    only_type_namespace: bool,
 }
 
 impl NaiveImport {
@@ -30,6 +31,7 @@ impl NaiveImport {
         path: ImportTargetPath,
         visibility: Visibility,
         import_as: Option<Ident>,
+        only_type_namespace: bool,
         span: Span,
     ) -> anyhow::Result<Self> {
         let import_as = if let Some(import_as) = import_as {
@@ -82,6 +84,7 @@ impl NaiveImport {
             path,
             visibility,
             import_as,
+            only_type_namespace,
         })
     }
 
@@ -95,6 +98,39 @@ impl NaiveImport {
 
     pub fn path(&self) -> &ImportTargetPath {
         &self.path
+    }
+
+    pub fn only_type_namespace(&self) -> bool {
+        self.only_type_namespace
+    }
+}
+
+fn flatten_single_import(
+    ident: &Ident,
+    import_as: Option<&Ident>,
+    span: Span,
+    in_group: bool,
+    visibility: &Visibility,
+    prefix: &ImportTargetPath,
+) -> anyhow::Result<Vec<NaiveImport>> {
+    let mut path = prefix.clone();
+    if ident == "self" && in_group {
+        Ok(vec![NaiveImport::new(
+            path,
+            visibility.clone(),
+            import_as.cloned(),
+            true,
+            span,
+        )?])
+    } else {
+        path.segments.push(ident.clone());
+        Ok(vec![NaiveImport::new(
+            path,
+            visibility.clone(),
+            import_as.cloned(),
+            false,
+            span,
+        )?])
     }
 }
 
@@ -110,30 +146,22 @@ pub fn flatten_imports(
             prefix.segments.push(path.ident.clone());
             flatten_imports(&path.tree, false, visibility, &prefix)
         }
-        syn::UseTree::Name(name) => {
-            let mut path = prefix.clone();
-            if !(name.ident == "self" && in_group) {
-                path.segments.push(name.ident.clone());
-            }
-            Ok(vec![NaiveImport::new(
-                path,
-                visibility.clone(),
-                None,
-                use_tree.span(),
-            )?])
-        }
-        syn::UseTree::Rename(rename) => {
-            let mut path = prefix.clone();
-            if !(rename.ident == "self" && in_group) {
-                path.segments.push(rename.ident.clone());
-            }
-            Ok(vec![NaiveImport::new(
-                path,
-                visibility.clone(),
-                Some(rename.rename.clone()),
-                use_tree.span(),
-            )?])
-        }
+        syn::UseTree::Name(name) => flatten_single_import(
+            &name.ident,
+            None,
+            use_tree.span(),
+            in_group,
+            visibility,
+            prefix,
+        ),
+        syn::UseTree::Rename(rename) => flatten_single_import(
+            &rename.ident,
+            Some(&rename.rename),
+            use_tree.span(),
+            in_group,
+            visibility,
+            prefix,
+        ),
         syn::UseTree::Glob(_) => {
             let mut path = prefix.clone();
             path.ends_with_wildcard = true;
@@ -141,6 +169,7 @@ pub fn flatten_imports(
                 path,
                 visibility.clone(),
                 None,
+                true,
                 use_tree.span(),
             )?])
         }

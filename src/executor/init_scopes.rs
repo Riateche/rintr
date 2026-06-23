@@ -12,7 +12,6 @@ use {
         scope_path::{ScopePath, ScopePathComponent},
     },
     proc_macro2::TokenStream,
-    std::collections::BTreeMap,
     strum::IntoEnumIterator,
     syn::{
         Attribute, Ident, Token, braced,
@@ -176,12 +175,13 @@ fn init_scopes_for_item(
                 }
                 item.ident.clone()
             };
+
             let package_id = scope_path.package_id().clone();
             let target = if item.ident == "self" {
                 package_id.clone()
             } else if let Some(target) = context
                 .scopes
-                .extern_prelude(&package_id)?
+                .dependencies(&package_id)?
                 .get(&item.ident.to_string())
             {
                 target.clone()
@@ -197,23 +197,24 @@ fn init_scopes_for_item(
                 )
                 .into());
             };
+
+            let visibility = parse_visibility(context, scope_path, &item.vis)?;
+            context
+                .scopes
+                .get_mut(scope_path)?
+                .type_namespace_stage1
+                .add(
+                    &ident,
+                    TypeNamespaceStage1Item {
+                        visibility,
+                        kind: TypeNamespaceStage1ItemKind::ExternCrate(target.clone()),
+                    },
+                )?;
+
             if scope_path.is_package_root() {
                 context
                     .scopes
-                    .add_global_extern_crate(&package_id, ident, target)?;
-            } else {
-                let visibility = parse_visibility(context, scope_path, &item.vis)?;
-                context
-                    .scopes
-                    .get_mut(scope_path)?
-                    .type_namespace_stage1
-                    .add(
-                        &ident,
-                        TypeNamespaceStage1Item {
-                            visibility,
-                            kind: TypeNamespaceStage1ItemKind::ExternCrate(target),
-                        },
-                    )?;
+                    .add_extern_prelude_item(&package_id, ident, target)?;
             }
         }
         syn::Item::Fn(item) => {
@@ -420,18 +421,24 @@ fn init_scopes_for_item(
             let visibility = parse_visibility(context, scope_path, &item.vis)?;
             let parsed_imports = flatten_imports(&item.tree, false, &visibility, &prefix)?;
 
-            let resolve_state: BTreeMap<_, _> = NamespaceKind::iter()
-                .map(|namespace| (namespace, ResolveState::Unknown))
-                .collect();
-
             let scope = context.scopes.get_mut(scope_path)?;
             for import in parsed_imports {
                 let ident = import.import_as().clone();
+
+                let resolve_state = if import.only_type_namespace() {
+                    [(NamespaceKind::Type, ResolveState::Unknown)]
+                        .into_iter()
+                        .collect()
+                } else {
+                    NamespaceKind::iter()
+                        .map(|namespace| (namespace, ResolveState::Unknown))
+                        .collect()
+                };
                 scope.imports.named.push(Import {
                     visibility: import.visibility().clone(),
                     target: import.path().clone(),
                     ident,
-                    resolve_state: resolve_state.clone(),
+                    resolve_state,
                 });
             }
         }
