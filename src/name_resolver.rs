@@ -539,8 +539,8 @@ fn resolve_type_ns_item(
         TypeNamespaceStage1ItemKind::Trait(scope_path) => {
             type_or_descend(TypeNamespaceStage1ItemKind::Trait(scope_path.clone()), ctx)
         }
-        TypeNamespaceStage1ItemKind::ExternCrate(_ident) => {
-            Err(unsupported(ctx.path, "extern crate").into())
+        TypeNamespaceStage1ItemKind::ExternCrate(package_id) => {
+            module_path_or_descend(ScopePath::new_package_root(package_id.clone()), ctx)
         }
         TypeNamespaceStage1ItemKind::TypeAlias(scope_path) => type_or_descend(
             TypeNamespaceStage1ItemKind::TypeAlias(scope_path.clone()),
@@ -571,7 +571,7 @@ fn lookup_segment_in_scope(
                 .interpreter
                 .scopes
                 .extern_prelude(package_id)?
-                .get(&ctx.segment.ident.to_string())
+                .get(&ctx.segment.ident)
             {
                 return Ok(Some(module_path_or_descend(
                     ScopePath::new_package_root(dep_package_id.clone()),
@@ -762,7 +762,7 @@ pub fn resolve_path(
                         .interpreter
                         .scopes
                         .extern_prelude(package_id)?
-                        .get(&ctx.segment.ident.to_string())
+                        .get(&ctx.segment.ident)
                     {
                         module_path_or_descend(
                             ScopePath::new_package_root(dep_package_id.clone()),
@@ -780,14 +780,6 @@ pub fn resolve_path(
                         )
                         .into());
                     }
-                } else if ctx.is_first_segment
-                    && let global_extern_crates = ctx
-                        .interpreter
-                        .scopes
-                        .global_extern_crates(original_scope_path.package_id())?
-                    && let Some(target) = global_extern_crates.get(&ctx.segment.ident)
-                {
-                    module_path_or_descend(ScopePath::new_package_root(target.clone()), ctx)?
                 } else {
                     resolve_regular_segment(context, &pos, ctx)?
                 }

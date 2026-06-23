@@ -20,8 +20,12 @@ pub struct PackageScopes {
     /// Scope of `lib.rs` or `main.rs` (available as `crate` within the crate itself).
     /// It contains all child scopes within.
     root_scope: Scope,
+    /// List of dependencies available to this package.
+    dependencies: BTreeMap<String, PackageId>,
     /// Names available as `::crate_name` within this crate.
-    extern_prelude: BTreeMap<String, PackageId>,
+    /// In Rust 2018 or later, it's automatically populated from the list of
+    /// dependencies. However, `extern crate` items can still modify it.
+    extern_prelude: BTreeMap<Ident, PackageId>,
     /// Methods declared within this package.
     /// The key is `(receiver_type, ident)`.
     /// Methods can only be declared for a receiver type
@@ -35,8 +39,6 @@ pub struct PackageScopes {
     /// See [docs](https://doc.rust-lang.org/reference/items/implementations.html)
     /// for more specific rules.
     trait_impls: BTreeMap<Type, Vec<TraitImpl>>,
-
-    global_extern_crates: BTreeMap<Ident, PackageId>,
 }
 
 impl PackageScopes {
@@ -49,10 +51,10 @@ impl PackageScopes {
                 syn_item: None,
             },
             root_scope,
+            dependencies: BTreeMap::new(),
             extern_prelude: BTreeMap::new(),
             methods: BTreeMap::new(),
             trait_impls: BTreeMap::new(),
-            global_extern_crates: BTreeMap::new(),
         }
     }
 
@@ -68,11 +70,11 @@ impl PackageScopes {
         &mut self.root_scope
     }
 
-    pub fn extern_prelude(&self) -> &BTreeMap<String, PackageId> {
+    pub fn extern_prelude(&self) -> &BTreeMap<Ident, PackageId> {
         &self.extern_prelude
     }
 
-    pub fn extern_prelude_mut(&mut self) -> &mut BTreeMap<String, PackageId> {
+    pub fn extern_prelude_mut(&mut self) -> &mut BTreeMap<Ident, PackageId> {
         &mut self.extern_prelude
     }
 
@@ -92,11 +94,11 @@ impl PackageScopes {
         &mut self.trait_impls
     }
 
-    pub fn global_extern_crates(&self) -> &BTreeMap<Ident, PackageId> {
-        &self.global_extern_crates
+    pub fn dependencies(&self) -> &BTreeMap<String, PackageId> {
+        &self.dependencies
     }
 
-    pub fn global_extern_crates_mut(&mut self) -> &mut BTreeMap<Ident, PackageId> {
-        &mut self.global_extern_crates
+    pub fn dependencies_mut(&mut self) -> &mut BTreeMap<String, PackageId> {
+        &mut self.dependencies
     }
 }

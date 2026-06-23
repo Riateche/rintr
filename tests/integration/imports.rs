@@ -122,7 +122,6 @@ fn invalid_recursive_import() {
 }
 
 #[test]
-#[ignore = "underscore imports are not supported yet"]
 fn underscore_imports() {
     assert_eq!(
         execute(
@@ -704,6 +703,36 @@ fn import_as_super() {
        │            ──┬──
        │              ╰──── invalid syntax
     ───╯
+    "
+    );
+}
+
+#[test]
+fn import_self_only_imports_type_namespace() {
+    assert_snapshot!(execute_expecting_error(
+    r#"
+    mod bar {
+        pub mod foo {}
+        pub fn foo() {}
+    }
+
+    // This only imports the module `foo`. The function `foo` lives in
+    // the value namespace and is not imported.
+    use bar::foo::{self};
+
+    fn main() {
+        foo();
+    }
+    "#),
+
+    @"
+    Error: cannot find `foo` in current scope
+        ╭─[ main.rs:11:5 ]
+        │
+     11 │     foo();
+        │     ─┬─
+        │      ╰─── not found
+    ────╯
     "
     );
 }

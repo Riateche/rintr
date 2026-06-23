@@ -292,7 +292,6 @@ fn extern_crate_at_root_importable_via_use_from_another_module() {
 // =========================================================================
 
 #[test]
-#[ignore = "TODO: in-module extern crate not yet resolved by the path resolver"]
 fn extern_crate_rename_in_module_visible_only_in_that_module() {
     expect_output_with_dependency(
         r#"
@@ -348,7 +347,6 @@ fn extern_crate_rename_in_module_not_visible_outside() {
 }
 
 #[test]
-#[ignore = "TODO: in-module extern crate not yet resolved by the path resolver"]
 fn extern_crate_in_module_visible_only_in_that_module() {
     // Mirrors the renamed variant. Note: even without `extern crate dep1;`
     // the bare name `dep1` would be reachable inside `a` thanks to the
@@ -438,7 +436,6 @@ fn extern_crate_unknown_dependency_rejected() {
 // =========================================================================
 
 #[test]
-#[ignore = "TODO: extern crate at root not yet checked against existing module"]
 fn extern_crate_conflicts_with_module() {
     assert_snapshot!(
         execute_with_dependency_expecting_error(
@@ -452,12 +449,22 @@ fn extern_crate_conflicts_with_module() {
             fn main() {}
             "#,
         ),
-        @""
+        @"
+    Error: the name `dep1` is defined multiple times
+       ╭─[ main.rs:2:14 ]
+       │
+     1 │ mod dep1 {}
+       │     ──┬─
+       │       ╰─── previous definition of `dep1` here
+     2 │ extern crate dep1;
+       │              ──┬─
+       │                ╰─── `dep1` redefined here
+    ───╯
+    "
     );
 }
 
 #[test]
-#[ignore = "TODO: extern crate at root not yet checked against existing module"]
 fn extern_crate_with_rename_conflicts_with_module() {
     assert_snapshot!(
         execute_with_dependency_expecting_error(
@@ -471,12 +478,22 @@ fn extern_crate_with_rename_conflicts_with_module() {
             fn main() {}
             "#,
         ),
-        @""
+        @"
+    Error: the name `x` is defined multiple times
+       ╭─[ main.rs:2:22 ]
+       │
+     1 │ mod x {}
+       │     ┬
+       │     ╰── previous definition of `x` here
+     2 │ extern crate dep1 as x;
+       │                      ┬
+       │                      ╰── `x` redefined here
+    ───╯
+    "
     );
 }
 
 #[test]
-#[ignore = "TODO: extern crate at root not yet checked against existing type"]
 fn extern_crate_conflicts_with_type() {
     assert_snapshot!(
         execute_with_dependency_expecting_error(
@@ -490,12 +507,22 @@ fn extern_crate_conflicts_with_type() {
             fn main() {}
             "#,
         ),
-        @""
+        @"
+    Error: the name `dep1` is defined multiple times
+       ╭─[ main.rs:2:14 ]
+       │
+     1 │ struct dep1 {}
+       │        ──┬─
+       │          ╰─── previous definition of `dep1` here
+     2 │ extern crate dep1;
+       │              ──┬─
+       │                ╰─── `dep1` redefined here
+    ───╯
+    "
     );
 }
 
 #[test]
-#[ignore = "TODO: extern crate at root not yet checked against existing type"]
 fn extern_crate_with_rename_conflicts_with_type() {
     assert_snapshot!(
         execute_with_dependency_expecting_error(
@@ -509,7 +536,18 @@ fn extern_crate_with_rename_conflicts_with_type() {
             fn main() {}
             "#,
         ),
-        @""
+        @"
+    Error: the name `X` is defined multiple times
+       ╭─[ main.rs:2:22 ]
+       │
+     1 │ struct X {}
+       │        ┬
+       │        ╰── previous definition of `X` here
+     2 │ extern crate dep1 as X;
+       │                      ┬
+       │                      ╰── `X` redefined here
+    ───╯
+    "
     );
 }
 

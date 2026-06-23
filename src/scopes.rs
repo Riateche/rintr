@@ -13,8 +13,11 @@ use {
         type_::Type,
     },
     anyhow::{Context, bail, ensure},
+    itertools::Itertools,
+    proc_macro2::Span,
     std::collections::{BTreeMap, btree_map},
     syn::{Ident, spanned::Spanned},
+    tracing::error,
 };
 
 #[derive(Debug)]
@@ -84,13 +87,31 @@ impl Scopes {
             .get_mut(dependant)
             .with_context(|| format!("unknown package id: {dependant:?}"))?;
         let entry = scope
-            .extern_prelude_mut()
+            .dependencies_mut()
             .entry(dependency_crate_name.to_owned());
         let btree_map::Entry::Vacant(entry) = entry else {
             bail!("package {dependant:?} already has a dependency named {dependency_crate_name:?}");
         };
         entry.insert(dependency.clone());
+        let ident = Ident::new(dependency_crate_name, Span::call_site());
+        if let btree_map::Entry::Vacant(entry) = scope.extern_prelude_mut().entry(ident) {
+            entry.insert(dependency.clone());
+        } else {
+            error!(
+                "package {dependant:?} already has an extern prelude item {dependency_crate_name:?}"
+            );
+        }
         Ok(())
+    }
+
+    pub fn dependencies(
+        &self,
+        package_id: &PackageId,
+    ) -> anyhow::Result<&BTreeMap<String, PackageId>> {
+        self.0
+            .get(package_id)
+            .with_context(|| format!("unknown package id: {package_id:?}"))
+            .map(|v| v.dependencies())
     }
 
     pub fn add(
@@ -176,52 +197,33 @@ impl Scopes {
     pub fn extern_prelude(
         &self,
         package_id: &PackageId,
-    ) -> anyhow::Result<&BTreeMap<String, PackageId>> {
+    ) -> anyhow::Result<&BTreeMap<Ident, PackageId>> {
         self.0
             .get(package_id)
             .with_context(|| format!("unknown package id: {package_id:?}"))
             .map(|v| v.extern_prelude())
     }
 
-    pub fn global_extern_crates(
-        &self,
-        package_id: &PackageId,
-    ) -> anyhow::Result<&BTreeMap<Ident, PackageId>> {
-        self.0
-            .get(package_id)
-            .with_context(|| format!("unknown package id: {package_id:?}"))
-            .map(|v| v.global_extern_crates())
-    }
-
-    pub fn add_global_extern_crate(
+    pub fn add_extern_prelude_item(
         &mut self,
         package_id: &PackageId,
         ident: Ident,
-        target: PackageId,
+        target_package_id: PackageId,
     ) -> anyhow::Result<()> {
         let package = self
             .0
             .get_mut(package_id)
             .with_context(|| format!("unknown package id: {package_id:?}"))?;
-        match package.global_extern_crates_mut().entry(ident.clone()) {
-            btree_map::Entry::Vacant(entry) => {
-                entry.insert(target);
-                Ok(())
-            }
-            btree_map::Entry::Occupied(entry) => {
-                let error = Error::new(
-                    ErrorId::DuplicateName,
-                    &ident,
-                    format!("the name `{}` is defined multiple times", ident),
-                )
-                .with_detail(
-                    entry.key(),
-                    format!("previous definition of `{}` here", ident),
-                )
-                .with_detail(&ident, format!("`{}` redefined here", ident));
-                Err(error.into())
-            }
+        if package_id != &target_package_id
+            && !package.dependencies().values().contains(&target_package_id)
+        {
+            bail!("cannot add extern prelude item referencing unreachable package");
         }
+        // Overwriting existing item is permitted.
+        package
+            .extern_prelude_mut()
+            .insert(ident, target_package_id);
+        Ok(())
     }
 
     pub fn add_method(&mut self, package_id: &PackageId, method: Method) -> anyhow::Result<()> {
