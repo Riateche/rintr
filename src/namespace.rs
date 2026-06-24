@@ -236,6 +236,7 @@ pub enum NamespaceKind {
 }
 
 impl NamespaceKind {
+    #[expect(dead_code)]
     pub fn text_for_error(&self) -> &str {
         match self {
             NamespaceKind::Type => "type namespace item",
