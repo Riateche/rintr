@@ -3,7 +3,7 @@ use {
         PackageId,
         definitions::{
             ConstDefinition, EnumDefinition, EnumVariantDefinition, FunctionDefinition,
-            ModuleDefinition, StructDefinition,
+            StructDefinition,
         },
         error::{Error, ErrorId},
         executor::ItemFnNoBody,
@@ -25,7 +25,6 @@ use {
 
 #[derive(Debug, Clone, From)]
 pub enum TypeNamespaceItem {
-    Module(ModuleDefinition),
     Enum(EnumDefinition),
     Struct(StructDefinition),
     Trait(TraitDefinition),
@@ -36,18 +35,6 @@ impl TypeNamespaceItem {
     #[expect(dead_code)]
     pub fn description_for_error(&self) -> String {
         match self {
-            TypeNamespaceItem::Module(definition) => {
-                let scope_path = &definition.scope_path;
-                if scope_path.is_package_root() {
-                    if scope_path.package_id().display() == "crate" {
-                        "crate root module".to_owned()
-                    } else {
-                        format!("crate `{}`", scope_path.package_id().display())
-                    }
-                } else {
-                    format!("module `{scope_path}`")
-                }
-            }
             TypeNamespaceItem::Struct(type_) => format!("{type_}"),
             TypeNamespaceItem::Enum(type_) => format!("{type_}"),
             TypeNamespaceItem::Trait(trait_) => {
@@ -60,15 +47,6 @@ impl TypeNamespaceItem {
                     variant.ident()
                 )
             }
-        }
-    }
-
-    #[expect(dead_code)]
-    pub fn as_module(&self) -> Option<&ModuleDefinition> {
-        if let Self::Module(v) = self {
-            Some(v)
-        } else {
-            None
         }
     }
 

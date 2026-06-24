@@ -1,9 +1,7 @@
 use {
     crate::{
-        definitions::ModuleDefinition,
         error::{Error, ErrorId},
         method::Method,
-        namespace::TypeNamespaceItem,
         package::PackageScopes,
         package_id::PackageId,
         scope::Scope,
@@ -163,35 +161,6 @@ impl Scopes {
             (&path_component).into(),
         ));
         Ok(new_scope_path)
-    }
-
-    #[expect(dead_code)]
-    pub fn module(&self, scope_path: &ScopePath) -> anyhow::Result<ModuleDefinition> {
-        if let Some(parent) = scope_path.parent() {
-            let parent_scope = self.get(&parent)?;
-            let Some(ScopePathComponent::Module(ident)) = scope_path.last() else {
-                bail!("invalid module path: last segment is not module");
-            };
-            let module = parent_scope
-                .type_namespace
-                .get(ident)
-                .context("invalid module path: item not found")?;
-            let TypeNamespaceItem::Module(module) = module else {
-                bail!("invalid module path: not a module");
-            };
-            Ok(module.clone())
-        } else {
-            self.root_module(scope_path.package_id())
-        }
-    }
-
-    pub fn root_module(&self, package_id: &PackageId) -> anyhow::Result<ModuleDefinition> {
-        Ok(self
-            .0
-            .get(package_id)
-            .context("unknown package id")?
-            .root_module()
-            .clone())
     }
 
     pub fn extern_prelude(

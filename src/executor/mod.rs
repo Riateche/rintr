@@ -28,7 +28,7 @@ use {
         context::InterpreterContext,
         definitions::{
             ConstDefinition, EnumDefinition, EnumVariantDefinition, FunctionDefinition,
-            FunctionImplementation, ModuleDefinition, StructDefinition,
+            FunctionImplementation, StructDefinition,
         },
         error::{Error, ErrorId, unsupported},
         executor::{
@@ -499,15 +499,6 @@ pub fn register_items<'a>(
                 // Will be handled by `register_impls`
             }
             syn::Item::Mod(item_mod) => {
-                let module_scope_path =
-                    scope_path.join(ScopePathComponent::Module(item_mod.ident.clone()));
-                context.scopes.get_mut(scope_path)?.type_namespace.add(
-                    &item_mod.ident,
-                    ModuleDefinition {
-                        scope_path: module_scope_path,
-                        syn_item: Some(item_mod.clone()),
-                    },
-                )?;
                 let new_scope_path =
                     scope_path.join(ScopePathComponent::Module(item_mod.ident.clone()));
 

@@ -186,9 +186,10 @@ pub fn resolve_path_as_value(
                     variant.path().enum_scope.clone(),
                     variant.path().variant.clone(),
                 ),
-                ValueNamespaceStage1ItemKind::Const(item) => {
-                    (item.parent_scope_path().clone(), item.item().ident().clone())
-                }
+                ValueNamespaceStage1ItemKind::Const(item) => (
+                    item.parent_scope_path().clone(),
+                    item.item().ident().clone(),
+                ),
                 ValueNamespaceStage1ItemKind::Static(item) => {
                     (item.parent_scope_path().clone(), item.item().ident.clone())
                 }
