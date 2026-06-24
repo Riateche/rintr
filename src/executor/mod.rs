@@ -17,15 +17,13 @@ mod struct_;
 mod unary;
 mod while_;
 
-pub use {
-    function_call::call_function,
-    init_scopes::{ItemFnNoBody, init_scopes_for_items},
-};
+pub use {function_call::call_function, init_scopes::init_scopes_for_items};
 
 use {
     crate::{
         binding::{Binding, BindingFrameKind},
         context::InterpreterContext,
+        definitions::ConstItem,
         error::{Error, ErrorId, unsupported},
         executor::{
             assign::execute_assign_expression,
@@ -48,7 +46,7 @@ use {
         },
         method::{Method, MethodKind},
         name_resolver::{resolve_path_as_trait, resolve_path_as_type},
-        namespace::{ConstItem, ValueNamespaceItem, ValueNamespaceStage1ItemKind},
+        namespace::{ValueNamespaceItem, ValueNamespaceStage1ItemKind},
         scope_path::{ScopePath, ScopePathComponent},
         trait_::{TraitDefinition, TraitImpl},
         type_::Type,

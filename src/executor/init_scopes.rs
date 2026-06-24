@@ -2,25 +2,23 @@ use {
     crate::{
         Error, ErrorId,
         context::InterpreterContext,
+        definitions::{
+            ConstItem, EnumItem, EnumVariantItem, EnumVariantValueItem, FunctionItem, StaticItem,
+            StructItem, StructValueItem,
+        },
         import::{Import, ImportTargetPath, ResolveState, flatten_imports},
         name_resolver::{EnumVariantPath, resolve_path_as_module},
         namespace::{
-            ConstItem, EnumItem, EnumVariantItem, FunctionItem, MacroNamespaceItem, NamespaceKind,
-            StaticItem, StructItem, StructValueItem, TraitItem, TypeNamespaceItem,
-            TypeNamespaceStage1ItemKind, ValueNamespaceItem, ValueNamespaceStage1ItemKind,
-            VariantValueItem, Visibility,
+            MacroNamespaceItem, NamespaceKind, TypeNamespaceItem, TypeNamespaceItemKind,
+            ValueNamespaceItem, ValueNamespaceStage1ItemKind, Visibility,
         },
+        parser::{ItemFnNoBody, NightlyMacroItem},
         scope_path::{ScopePath, ScopePathComponent},
+        trait_::TraitItem,
     },
     parking_lot::Mutex,
-    proc_macro2::TokenStream,
     std::sync::Arc,
     strum::IntoEnumIterator,
-    syn::{
-        Attribute, Ident, Token, braced,
-        parse::{Parse, ParseStream},
-        token,
-    },
     tracing::warn,
 };
 
@@ -122,7 +120,7 @@ fn init_scopes_for_item(
             )?;
             let namespace_item = TypeNamespaceItem {
                 visibility: parse_visibility(context, scope_path, &item.vis)?,
-                kind: TypeNamespaceStage1ItemKind::Enum(EnumItem::new(
+                kind: TypeNamespaceItemKind::Enum(EnumItem::new(
                     enum_scope_path.clone(),
                     item.clone(),
                 )),
@@ -141,7 +139,7 @@ fn init_scopes_for_item(
                     &variant.ident,
                     TypeNamespaceItem {
                         visibility: Visibility::Public,
-                        kind: TypeNamespaceStage1ItemKind::EnumVariant(EnumVariantItem::new(
+                        kind: TypeNamespaceItemKind::EnumVariant(EnumVariantItem::new(
                             EnumVariantPath {
                                 enum_scope: enum_scope_path.clone(),
                                 variant: variant.ident.clone(),
@@ -158,14 +156,16 @@ fn init_scopes_for_item(
                             &variant.ident,
                             ValueNamespaceItem {
                                 visibility: Visibility::Public,
-                                kind: ValueNamespaceStage1ItemKind::Variant(VariantValueItem::new(
-                                    EnumVariantPath {
-                                        enum_scope: enum_scope_path.clone(),
-                                        variant: variant.ident.clone(),
-                                    },
-                                    arc_variant,
-                                    variant_definition_slot,
-                                )),
+                                kind: ValueNamespaceStage1ItemKind::Variant(
+                                    EnumVariantValueItem::new(
+                                        EnumVariantPath {
+                                            enum_scope: enum_scope_path.clone(),
+                                            variant: variant.ident.clone(),
+                                        },
+                                        arc_variant,
+                                        variant_definition_slot,
+                                    ),
+                                ),
                             },
                         )?;
                     }
@@ -215,7 +215,7 @@ fn init_scopes_for_item(
                 &ident,
                 TypeNamespaceItem {
                     visibility,
-                    kind: TypeNamespaceStage1ItemKind::ExternCrate(target.clone()),
+                    kind: TypeNamespaceItemKind::ExternCrate(target.clone()),
                 },
             )?;
 
@@ -310,7 +310,7 @@ fn init_scopes_for_item(
                 &item.ident,
                 TypeNamespaceItem {
                     visibility,
-                    kind: TypeNamespaceStage1ItemKind::Module(mod_scope_path.clone()),
+                    kind: TypeNamespaceItemKind::Module(mod_scope_path.clone()),
                 },
             )?;
             if let Some((_, content)) = &item.content {
@@ -345,7 +345,7 @@ fn init_scopes_for_item(
                 &item.ident,
                 TypeNamespaceItem {
                     visibility: visibility.clone(),
-                    kind: TypeNamespaceStage1ItemKind::Struct(StructItem::new(
+                    kind: TypeNamespaceItemKind::Struct(StructItem::new(
                         struct_scope_path.clone(),
                         arc_item.clone(),
                         definition_slot.clone(),
@@ -376,10 +376,7 @@ fn init_scopes_for_item(
                 &item.ident,
                 TypeNamespaceItem {
                     visibility,
-                    kind: TypeNamespaceStage1ItemKind::Trait(TraitItem::new(
-                        trait_scope,
-                        item.clone(),
-                    )),
+                    kind: TypeNamespaceItemKind::Trait(TraitItem::new(trait_scope, item.clone())),
                 },
             )?;
             tracing::trace!("registered trait {} in {}", item.ident, scope_path);
@@ -392,7 +389,7 @@ fn init_scopes_for_item(
                 &item.ident,
                 TypeNamespaceItem {
                     visibility,
-                    kind: TypeNamespaceStage1ItemKind::TraitAlias(trait_scope),
+                    kind: TypeNamespaceItemKind::TraitAlias(trait_scope),
                 },
             )?;
             tracing::trace!("registered trait {} in {}", item.ident, scope_path);
@@ -404,7 +401,7 @@ fn init_scopes_for_item(
                 &item.ident,
                 TypeNamespaceItem {
                     visibility,
-                    kind: TypeNamespaceStage1ItemKind::TypeAlias(type_alias_scope),
+                    kind: TypeNamespaceItemKind::TypeAlias(type_alias_scope),
                 },
             )?;
         }
@@ -420,7 +417,7 @@ fn init_scopes_for_item(
                 &item.ident,
                 TypeNamespaceItem {
                     visibility: visibility.clone(),
-                    kind: TypeNamespaceStage1ItemKind::Union(union_scope_path.clone()),
+                    kind: TypeNamespaceItemKind::Union(union_scope_path.clone()),
                 },
             )?;
             // Unions always have named fields, so they do not appear in value namespace.
@@ -490,62 +487,6 @@ fn init_scopes_for_item(
         other => warn!(?other, "unknown item"),
     }
     Ok(())
-}
-
-#[derive(Debug)]
-struct NightlyMacroItem {
-    #[expect(dead_code)]
-    attrs: Vec<Attribute>,
-    vis: syn::Visibility,
-    #[expect(dead_code)]
-    macro_token: token::Macro,
-    ident: Ident,
-    #[expect(dead_code)]
-    body: TokenStream,
-}
-
-impl Parse for NightlyMacroItem {
-    fn parse(input: ParseStream<'_>) -> syn::Result<Self> {
-        let attrs = input.call(Attribute::parse_outer)?;
-        let vis: syn::Visibility = input.parse()?;
-        let macro_token: token::Macro = input.parse()?;
-        let name: Ident = input.parse()?;
-
-        let content;
-        braced!(content in input);
-        let body: TokenStream = content.parse()?;
-
-        Ok(Self {
-            attrs,
-            vis,
-            macro_token,
-            ident: name,
-            body,
-        })
-    }
-}
-
-#[derive(Debug, Clone, PartialEq)]
-pub struct ItemFnNoBody {
-    pub attrs: Vec<Attribute>,
-    pub vis: syn::Visibility,
-    pub sig: syn::Signature,
-    pub semi: Token![;],
-}
-
-impl Parse for ItemFnNoBody {
-    fn parse(input: ParseStream<'_>) -> syn::Result<Self> {
-        let attrs = input.call(Attribute::parse_outer)?;
-        let vis: syn::Visibility = input.parse()?;
-        let sig: syn::Signature = input.parse()?;
-        let semi: Token![;] = input.parse()?;
-        Ok(Self {
-            attrs,
-            vis,
-            sig,
-            semi,
-        })
-    }
 }
 
 fn init_scopes_for_expr(

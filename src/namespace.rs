@@ -1,166 +1,23 @@
 use {
     crate::{
         PackageId,
-        context::InterpreterContext,
         definitions::{
-            ConstDefinition, EnumDefinition, EnumVariantDefinition, FunctionDefinition,
-            StructDefinition,
+            ConstItem, EnumItem, EnumVariantItem, EnumVariantValueItem, FunctionItem, StaticItem,
+            StructItem, StructValueItem,
         },
         error::{Error, ErrorId},
-        executor::ItemFnNoBody,
-        name_resolver::EnumVariantPath,
         scope_path::ScopePath,
-        trait_::TraitDefinition,
+        trait_::TraitItem,
         type_::Type,
     },
-    anyhow::{Context, bail, ensure},
-    derive_more::From,
-    parking_lot::Mutex,
-    std::{
-        collections::{BTreeMap, btree_map},
-        sync::Arc,
-    },
+    anyhow::ensure,
+    std::collections::{BTreeMap, btree_map},
     strum::EnumIter,
     syn::Ident,
 };
 
-#[derive(Debug, Clone)]
-pub struct EnumItem {
-    pub scope_path: ScopePath,
-    pub item: syn::ItemEnum,
-    pub definition: Arc<Mutex<Option<EnumDefinition>>>,
-}
-
-impl PartialEq for EnumItem {
-    fn eq(&self, other: &Self) -> bool {
-        self.scope_path == other.scope_path
-            && self.item == other.item
-            && Arc::ptr_eq(&self.definition, &other.definition)
-    }
-}
-
-impl EnumItem {
-    pub fn new(scope_path: ScopePath, item: syn::ItemEnum) -> Self {
-        Self {
-            scope_path,
-            item,
-            definition: Arc::new(Mutex::new(None)),
-        }
-    }
-}
-
-#[derive(Debug, Clone)]
-pub struct StructItem {
-    pub scope_path: ScopePath,
-    pub item: Arc<syn::ItemStruct>,
-    pub definition: Arc<Mutex<Option<StructDefinition>>>,
-}
-
-impl PartialEq for StructItem {
-    fn eq(&self, other: &Self) -> bool {
-        self.scope_path == other.scope_path
-            && self.item == other.item
-            && Arc::ptr_eq(&self.definition, &other.definition)
-    }
-}
-
-impl StructItem {
-    pub fn new(
-        scope_path: ScopePath,
-        item: Arc<syn::ItemStruct>,
-        definition: Arc<Mutex<Option<StructDefinition>>>,
-    ) -> Self {
-        Self {
-            scope_path,
-            item,
-            definition,
-        }
-    }
-
-    pub fn definition(&self, context: &InterpreterContext) -> anyhow::Result<StructDefinition> {
-        let mut lock = self.definition.lock();
-        if let Some(value) = &*lock {
-            return Ok(value.clone());
-        }
-        let definition = StructDefinition::parse(
-            context,
-            &self.scope_path.parent().context("invalid struct path")?,
-            &self.item,
-        )?;
-        *lock = Some(definition.clone());
-        Ok(definition)
-    }
-}
-
-#[derive(Debug, Clone)]
-pub struct TraitItem {
-    pub scope_path: ScopePath,
-    pub item: syn::ItemTrait,
-    pub definition: Arc<Mutex<Option<TraitDefinition>>>,
-}
-
-impl PartialEq for TraitItem {
-    fn eq(&self, other: &Self) -> bool {
-        self.scope_path == other.scope_path
-            && self.item == other.item
-            && Arc::ptr_eq(&self.definition, &other.definition)
-    }
-}
-
-impl TraitItem {
-    pub fn new(scope_path: ScopePath, item: syn::ItemTrait) -> Self {
-        Self {
-            scope_path,
-            item,
-            definition: Arc::new(Mutex::new(None)),
-        }
-    }
-}
-
-#[derive(Debug, Clone)]
-pub struct EnumVariantItem {
-    pub path: EnumVariantPath,
-    pub item: Arc<syn::Variant>,
-    pub definition: Arc<Mutex<Option<EnumVariantDefinition>>>,
-}
-
-impl PartialEq for EnumVariantItem {
-    fn eq(&self, other: &Self) -> bool {
-        self.path == other.path
-            && self.item == other.item
-            && Arc::ptr_eq(&self.definition, &other.definition)
-    }
-}
-
-impl EnumVariantItem {
-    pub fn new(
-        path: EnumVariantPath,
-        item: Arc<syn::Variant>,
-        definition: Arc<Mutex<Option<EnumVariantDefinition>>>,
-    ) -> Self {
-        Self {
-            path,
-            item,
-            definition,
-        }
-    }
-
-    pub fn definition(
-        &self,
-        context: &InterpreterContext,
-    ) -> anyhow::Result<EnumVariantDefinition> {
-        let mut lock = self.definition.lock();
-        if let Some(value) = &*lock {
-            return Ok(value.clone());
-        }
-        let definition = EnumVariantDefinition::parse(context, &self.path.enum_scope, &self.item)?;
-        *lock = Some(definition.clone());
-        Ok(definition)
-    }
-}
-
 #[derive(Debug, Clone, PartialEq)]
-pub enum TypeNamespaceStage1ItemKind {
+pub enum TypeNamespaceItemKind {
     ExternCrate(PackageId),
     Module(ScopePath),
     Enum(EnumItem),
@@ -175,7 +32,7 @@ pub enum TypeNamespaceStage1ItemKind {
 
 #[derive(Debug, Clone)]
 pub struct TypeNamespaceItem {
-    pub kind: TypeNamespaceStage1ItemKind,
+    pub kind: TypeNamespaceItemKind,
     pub visibility: Visibility,
 }
 
@@ -194,10 +51,10 @@ impl Visibility {
     }
 }
 
-impl TypeNamespaceStage1ItemKind {
+impl TypeNamespaceItemKind {
     pub fn description_for_error(&self) -> String {
         match self {
-            TypeNamespaceStage1ItemKind::Module(scope_path) => {
+            TypeNamespaceItemKind::Module(scope_path) => {
                 if scope_path.is_package_root() {
                     if scope_path.package_id().display() == "crate" {
                         "crate root module".to_owned()
@@ -208,28 +65,28 @@ impl TypeNamespaceStage1ItemKind {
                     format!("module `{scope_path}`")
                 }
             }
-            TypeNamespaceStage1ItemKind::Struct(item) => format!("struct `{}`", item.scope_path),
-            TypeNamespaceStage1ItemKind::Union(scope_path) => format!("union `{scope_path}`"),
-            TypeNamespaceStage1ItemKind::Enum(item) => format!("enum `{}`", item.scope_path),
-            TypeNamespaceStage1ItemKind::PrimitiveType(type_) => {
+            TypeNamespaceItemKind::Struct(item) => format!("struct `{}`", item.scope_path),
+            TypeNamespaceItemKind::Union(scope_path) => format!("union `{scope_path}`"),
+            TypeNamespaceItemKind::Enum(item) => format!("enum `{}`", item.scope_path),
+            TypeNamespaceItemKind::PrimitiveType(type_) => {
                 format!("primitive type `{type_}`")
             }
-            TypeNamespaceStage1ItemKind::Trait(item) => {
+            TypeNamespaceItemKind::Trait(item) => {
                 format!("trait `{}`", item.scope_path)
             }
-            TypeNamespaceStage1ItemKind::TraitAlias(scope_path) => {
+            TypeNamespaceItemKind::TraitAlias(scope_path) => {
                 format!("trait alias `{}`", scope_path)
             }
-            TypeNamespaceStage1ItemKind::EnumVariant(item) => {
+            TypeNamespaceItemKind::EnumVariant(item) => {
                 format!(
                     "enum variant `{}::{}`",
                     item.path.enum_scope, item.path.variant
                 )
             }
-            TypeNamespaceStage1ItemKind::ExternCrate(target) => {
+            TypeNamespaceItemKind::ExternCrate(target) => {
                 format!("extern crate `{}`", target.display())
             }
-            TypeNamespaceStage1ItemKind::TypeAlias(scope_path) => {
+            TypeNamespaceItemKind::TypeAlias(scope_path) => {
                 format!("type alias {scope_path}")
             }
         }
@@ -266,288 +123,13 @@ pub struct ValueNamespaceItem {
     pub visibility: Visibility,
 }
 
-#[derive(Debug, Clone, PartialEq, From)]
-pub enum FunctionItemKind {
-    Regular(syn::ItemFn),
-    NoBody(ItemFnNoBody),
-}
-
-#[derive(Debug)]
-struct FunctionItemInner {
-    scope_path: ScopePath,
-    item: FunctionItemKind,
-    definition: Arc<Mutex<Option<FunctionDefinition>>>,
-}
-
-#[derive(Debug, Clone)]
-pub struct FunctionItem(Arc<FunctionItemInner>);
-
-impl PartialEq for FunctionItem {
-    fn eq(&self, other: &Self) -> bool {
-        Arc::ptr_eq(&self.0, &other.0)
-    }
-}
-
-impl FunctionItem {
-    pub fn new(scope_path: ScopePath, item: impl Into<FunctionItemKind>) -> Self {
-        Self(Arc::new(FunctionItemInner {
-            scope_path,
-            item: item.into(),
-            definition: Arc::new(Mutex::new(None)),
-        }))
-    }
-
-    pub fn ident(&self) -> &Ident {
-        match &self.0.item {
-            FunctionItemKind::Regular(item) => &item.sig.ident,
-            FunctionItemKind::NoBody(item) => &item.sig.ident,
-        }
-    }
-
-    pub fn scope_path(&self) -> &ScopePath {
-        &self.0.scope_path
-    }
-
-    pub fn definition(&self, context: &InterpreterContext) -> anyhow::Result<FunctionDefinition> {
-        let mut lock = self.0.definition.lock();
-        if let Some(value) = &*lock {
-            return Ok(value.clone());
-        }
-        let definition = match &self.0.item {
-            FunctionItemKind::Regular(item) => FunctionDefinition::parse(
-                context,
-                &self
-                    .scope_path()
-                    .parent()
-                    .context("invalid function path")?,
-                item,
-            )?,
-            FunctionItemKind::NoBody(item) => {
-                bail!("cannot call function without body: {}", item.sig.ident)
-            }
-        };
-
-        *lock = Some(definition.clone());
-        Ok(definition)
-    }
-}
-
-#[derive(Debug)]
-struct StructValueItemInner {
-    scope_path: ScopePath,
-    item: Arc<syn::ItemStruct>,
-    definition: Arc<Mutex<Option<StructDefinition>>>,
-}
-
-#[derive(Debug, Clone)]
-pub struct StructValueItem(Arc<StructValueItemInner>);
-
-impl PartialEq for StructValueItem {
-    fn eq(&self, other: &Self) -> bool {
-        Arc::ptr_eq(&self.0, &other.0)
-    }
-}
-
-impl StructValueItem {
-    pub fn new(
-        scope_path: ScopePath,
-        item: Arc<syn::ItemStruct>,
-        definition: Arc<Mutex<Option<StructDefinition>>>,
-    ) -> Self {
-        Self(Arc::new(StructValueItemInner {
-            scope_path,
-            item,
-            definition,
-        }))
-    }
-
-    pub fn item(&self) -> &syn::ItemStruct {
-        &self.0.item
-    }
-
-    pub fn scope_path(&self) -> &ScopePath {
-        &self.0.scope_path
-    }
-
-    pub fn definition(&self, context: &InterpreterContext) -> anyhow::Result<StructDefinition> {
-        let mut lock = self.0.definition.lock();
-        if let Some(value) = &*lock {
-            return Ok(value.clone());
-        }
-        let definition = StructDefinition::parse(context, &self.0.scope_path, &self.0.item)?;
-        *lock = Some(definition.clone());
-        Ok(definition)
-    }
-}
-
-#[derive(Debug)]
-struct VariantValueItemInner {
-    path: EnumVariantPath,
-    item: Arc<syn::Variant>,
-    definition: Arc<Mutex<Option<EnumVariantDefinition>>>,
-}
-
-#[derive(Debug, Clone)]
-pub struct VariantValueItem(Arc<VariantValueItemInner>);
-
-impl PartialEq for VariantValueItem {
-    fn eq(&self, other: &Self) -> bool {
-        Arc::ptr_eq(&self.0, &other.0)
-    }
-}
-
-impl VariantValueItem {
-    pub fn new(
-        path: EnumVariantPath,
-        item: Arc<syn::Variant>,
-        definition: Arc<Mutex<Option<EnumVariantDefinition>>>,
-    ) -> Self {
-        Self(Arc::new(VariantValueItemInner {
-            path,
-            item,
-            definition,
-        }))
-    }
-
-    pub fn path(&self) -> &EnumVariantPath {
-        &self.0.path
-    }
-
-    pub fn definition(
-        &self,
-        context: &InterpreterContext,
-    ) -> anyhow::Result<EnumVariantDefinition> {
-        let mut lock = self.0.definition.lock();
-        if let Some(value) = &*lock {
-            return Ok(value.clone());
-        }
-        let definition =
-            EnumVariantDefinition::parse(context, &self.0.path.enum_scope, &self.0.item)?;
-        *lock = Some(definition.clone());
-        Ok(definition)
-    }
-}
-
-#[derive(Debug, Clone, PartialEq, From)]
-pub enum ConstItemKind {
-    Regular(Box<syn::ItemConst>),
-    Impl(Box<syn::ImplItemConst>),
-}
-
-impl From<syn::ItemConst> for ConstItemKind {
-    fn from(value: syn::ItemConst) -> Self {
-        Self::Regular(Box::new(value))
-    }
-}
-
-impl From<syn::ImplItemConst> for ConstItemKind {
-    fn from(value: syn::ImplItemConst) -> Self {
-        Self::Impl(Box::new(value))
-    }
-}
-
-impl ConstItemKind {
-    pub fn ident(&self) -> &Ident {
-        match self {
-            ConstItemKind::Regular(item) => &item.ident,
-            ConstItemKind::Impl(item) => &item.ident,
-        }
-    }
-}
-
-#[derive(Debug)]
-struct ConstItemInner {
-    parent_scope_path: ScopePath,
-    item: ConstItemKind,
-    definition: Arc<Mutex<Option<ConstDefinition>>>,
-}
-
-#[derive(Debug, Clone)]
-pub struct ConstItem(Arc<ConstItemInner>);
-
-impl PartialEq for ConstItem {
-    fn eq(&self, other: &Self) -> bool {
-        Arc::ptr_eq(&self.0, &other.0)
-    }
-}
-
-impl ConstItem {
-    pub fn new(parent_scope_path: ScopePath, item: impl Into<ConstItemKind>) -> Self {
-        Self(Arc::new(ConstItemInner {
-            parent_scope_path,
-            item: item.into(),
-            definition: Arc::new(Mutex::new(None)),
-        }))
-    }
-
-    #[expect(dead_code)]
-    pub fn parent_scope_path(&self) -> &ScopePath {
-        &self.0.parent_scope_path
-    }
-
-    pub fn item(&self) -> &ConstItemKind {
-        &self.0.item
-    }
-
-    pub fn definition(&self, context: &InterpreterContext) -> anyhow::Result<ConstDefinition> {
-        let mut lock = self.0.definition.lock();
-        if let Some(value) = &*lock {
-            return Ok(value.clone());
-        }
-        let definition = match &self.0.item {
-            ConstItemKind::Regular(item) => {
-                ConstDefinition::parse(context, &self.0.parent_scope_path, item)?
-            }
-            ConstItemKind::Impl(item) => {
-                ConstDefinition::parse_impl(context, &self.0.parent_scope_path, item)?
-            }
-        };
-        *lock = Some(definition.clone());
-        Ok(definition)
-    }
-}
-
-#[derive(Debug)]
-struct StaticItemInner {
-    parent_scope_path: ScopePath,
-    item: syn::ItemStatic,
-    // definition and value - coming soon
-}
-
-#[derive(Debug, Clone)]
-pub struct StaticItem(Arc<StaticItemInner>);
-
-impl PartialEq for StaticItem {
-    fn eq(&self, other: &Self) -> bool {
-        Arc::ptr_eq(&self.0, &other.0)
-    }
-}
-
-impl StaticItem {
-    pub fn new(parent_scope_path: ScopePath, item: syn::ItemStatic) -> Self {
-        Self(Arc::new(StaticItemInner {
-            parent_scope_path,
-            item,
-        }))
-    }
-
-    #[expect(dead_code)]
-    pub fn parent_scope_path(&self) -> &ScopePath {
-        &self.0.parent_scope_path
-    }
-
-    pub fn item(&self) -> &syn::ItemStatic {
-        &self.0.item
-    }
-}
-
 #[derive(Debug, Clone, PartialEq)]
 pub enum ValueNamespaceStage1ItemKind {
     Function(FunctionItem),
     /// Unit or function-like struct (`struct A`).
     Struct(StructValueItem),
     /// Unit or function-like variant (`enum X { A, B }`).
-    Variant(VariantValueItem),
+    Variant(EnumVariantValueItem),
     /// `const` binding
     Const(ConstItem),
     /// `static` binding

@@ -5,14 +5,41 @@ use {
             FieldsDefinitionKind, FunctionDefinition,
             function::{Constructor, FunctionImplementation},
         },
+        name_resolver::EnumVariantPath,
         scope_path::{ScopePath, ScopePathComponent},
         type_::{FnType, Type},
         value::{EnumValue, FieldsValueKind, FnValue, ValueBox},
     },
     itertools::Itertools,
+    parking_lot::Mutex,
     std::{collections::HashMap, fmt::Display, sync::Arc},
     syn::Ident,
 };
+
+#[derive(Debug, Clone)]
+pub struct EnumItem {
+    pub scope_path: ScopePath,
+    pub item: syn::ItemEnum,
+    pub definition: Arc<Mutex<Option<EnumDefinition>>>,
+}
+
+impl PartialEq for EnumItem {
+    fn eq(&self, other: &Self) -> bool {
+        self.scope_path == other.scope_path
+            && self.item == other.item
+            && Arc::ptr_eq(&self.definition, &other.definition)
+    }
+}
+
+impl EnumItem {
+    pub fn new(scope_path: ScopePath, item: syn::ItemEnum) -> Self {
+        Self {
+            scope_path,
+            item,
+            definition: Arc::new(Mutex::new(None)),
+        }
+    }
+}
 
 #[derive(Debug)]
 struct EnumDefinitionInner {
@@ -80,6 +107,48 @@ impl EnumDefinition {
 impl Display for EnumDefinition {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         write!(f, "enum `{}`", self.ident())
+    }
+}
+
+#[derive(Debug, Clone)]
+pub struct EnumVariantItem {
+    pub path: EnumVariantPath,
+    pub item: Arc<syn::Variant>,
+    pub definition: Arc<Mutex<Option<EnumVariantDefinition>>>,
+}
+
+impl PartialEq for EnumVariantItem {
+    fn eq(&self, other: &Self) -> bool {
+        self.path == other.path
+            && self.item == other.item
+            && Arc::ptr_eq(&self.definition, &other.definition)
+    }
+}
+
+impl EnumVariantItem {
+    pub fn new(
+        path: EnumVariantPath,
+        item: Arc<syn::Variant>,
+        definition: Arc<Mutex<Option<EnumVariantDefinition>>>,
+    ) -> Self {
+        Self {
+            path,
+            item,
+            definition,
+        }
+    }
+
+    pub fn definition(
+        &self,
+        context: &InterpreterContext,
+    ) -> anyhow::Result<EnumVariantDefinition> {
+        let mut lock = self.definition.lock();
+        if let Some(value) = &*lock {
+            return Ok(value.clone());
+        }
+        let definition = EnumVariantDefinition::parse(context, &self.path.enum_scope, &self.item)?;
+        *lock = Some(definition.clone());
+        Ok(definition)
     }
 }
 
@@ -163,5 +232,53 @@ impl EnumVariantDefinition {
                 Some(ValueBox::new(value))
             }
         }
+    }
+}
+
+#[derive(Debug)]
+struct VariantValueItemInner {
+    path: EnumVariantPath,
+    item: Arc<syn::Variant>,
+    definition: Arc<Mutex<Option<EnumVariantDefinition>>>,
+}
+
+#[derive(Debug, Clone)]
+pub struct EnumVariantValueItem(Arc<VariantValueItemInner>);
+
+impl PartialEq for EnumVariantValueItem {
+    fn eq(&self, other: &Self) -> bool {
+        Arc::ptr_eq(&self.0, &other.0)
+    }
+}
+
+impl EnumVariantValueItem {
+    pub fn new(
+        path: EnumVariantPath,
+        item: Arc<syn::Variant>,
+        definition: Arc<Mutex<Option<EnumVariantDefinition>>>,
+    ) -> Self {
+        Self(Arc::new(VariantValueItemInner {
+            path,
+            item,
+            definition,
+        }))
+    }
+
+    pub fn path(&self) -> &EnumVariantPath {
+        &self.0.path
+    }
+
+    pub fn definition(
+        &self,
+        context: &InterpreterContext,
+    ) -> anyhow::Result<EnumVariantDefinition> {
+        let mut lock = self.0.definition.lock();
+        if let Some(value) = &*lock {
+            return Ok(value.clone());
+        }
+        let definition =
+            EnumVariantDefinition::parse(context, &self.0.path.enum_scope, &self.0.item)?;
+        *lock = Some(definition.clone());
+        Ok(definition)
     }
 }
