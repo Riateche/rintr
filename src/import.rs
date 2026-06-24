@@ -6,12 +6,12 @@ use {
         name_resolver::{ResolvedPath, resolve_path},
         namespace::{
             MacroNamespaceStage1Item, NamespaceKind, TypeNamespaceStage1Item,
-            ValueNamespaceStage1Item, Visibility,
+            TypeNamespaceStage1ItemKind, ValueNamespaceStage1Item, Visibility,
         },
         package_id::PackageId,
         scope_path::ScopePath,
     },
-    anyhow::{bail, ensure},
+    anyhow::{Context, bail, ensure},
     itertools::Itertools,
     proc_macro2::Span,
     std::{collections::BTreeMap, fmt::Display},
@@ -22,7 +22,7 @@ use {
 pub struct NaiveImport {
     path: ImportTargetPath,
     visibility: Visibility,
-    import_as: Ident,
+    import_as: Option<Ident>,
     only_type_namespace: bool,
 }
 
@@ -35,22 +35,31 @@ impl NaiveImport {
         span: Span,
     ) -> anyhow::Result<Self> {
         let import_as = if let Some(import_as) = import_as {
-            import_as
+            ensure!(!path.is_glob(), "glob import cannot be renamed");
+            if import_as == "_" {
+                None
+            } else {
+                Some(import_as)
+            }
+        } else if path.is_glob() {
+            None
         } else {
-            path.segments
-                .last()
-                .ok_or_else(|| {
-                    Error::single(
-                        ErrorId::UnnamedImport,
-                        &span,
-                        "imports need to be explicitly named".into(),
-                        "unnamed import".into(),
-                    )
-                })?
-                .clone()
+            Some(
+                path.segments
+                    .last()
+                    .ok_or_else(|| {
+                        Error::single(
+                            ErrorId::UnnamedImport,
+                            &span,
+                            "imports need to be explicitly named".into(),
+                            "unnamed import".into(),
+                        )
+                    })?
+                    .clone(),
+            )
         };
 
-        if import_as == "self" {
+        if import_as.as_ref().is_some_and(|i| i == "self") {
             return Err(Error::single(
                 ErrorId::UnnamedImport,
                 &import_as,
@@ -61,12 +70,12 @@ impl NaiveImport {
         }
 
         if path.starts_with_colon && path.segments.is_empty() {
-            if path.ends_with_wildcard {
+            if path.is_glob() {
                 return Err(Error::single(
-                    ErrorId::ExternPreludeWildcardImport,
+                    ErrorId::ExternPreludeGlobImport,
                     &span,
                     "cannot glob-import all possible crates".into(),
-                    "wildcard import from extern prelude".into(),
+                    "glob import from extern prelude".into(),
                 )
                 .into());
             } else {
@@ -88,8 +97,8 @@ impl NaiveImport {
         })
     }
 
-    pub fn import_as(&self) -> &Ident {
-        &self.import_as
+    pub fn import_as(&self) -> Option<&Ident> {
+        self.import_as.as_ref()
     }
 
     pub fn visibility(&self) -> &Visibility {
@@ -115,6 +124,7 @@ fn flatten_single_import(
 ) -> anyhow::Result<Vec<NaiveImport>> {
     let mut path = prefix.clone();
     if ident == "self" && in_group {
+        // `...::{self}` imports only use Type namespace.
         Ok(vec![NaiveImport::new(
             path,
             visibility.clone(),
@@ -123,6 +133,7 @@ fn flatten_single_import(
             span,
         )?])
     } else {
+        // Regular imports use all namespaces.
         path.segments.push(ident.clone());
         Ok(vec![NaiveImport::new(
             path,
@@ -162,9 +173,10 @@ pub fn flatten_imports(
             visibility,
             prefix,
         ),
-        syn::UseTree::Glob(_) => {
+        syn::UseTree::Glob(glob) => {
             let mut path = prefix.clone();
-            path.ends_with_wildcard = true;
+            path.glob = Some(glob.clone());
+            // For glob imports, the parent path must be resolved in Type namespace.
             Ok(vec![NaiveImport::new(
                 path,
                 visibility.clone(),
@@ -197,8 +209,8 @@ pub struct ImportTargetPath {
     pub starts_with_colon: bool,
     /// Path segments (always non-empty)
     pub segments: Vec<Ident>,
-    /// Import is a glob import
-    pub ends_with_wildcard: bool,
+    /// Last part of a glob import ("*")
+    pub glob: Option<syn::UseGlob>,
 }
 
 impl Display for ImportTargetPath {
@@ -207,7 +219,7 @@ impl Display for ImportTargetPath {
             write!(f, "::")?;
         }
         write!(f, "{}", self.segments.iter().join("::"))?;
-        if self.ends_with_wildcard {
+        if self.is_glob() {
             write!(f, "::*")?;
         }
         Ok(())
@@ -215,6 +227,10 @@ impl Display for ImportTargetPath {
 }
 
 impl ImportTargetPath {
+    pub fn is_glob(&self) -> bool {
+        self.glob.is_some()
+    }
+
     pub fn to_syn_path(&self) -> syn::Path {
         syn::Path {
             leading_colon: self.starts_with_colon.then_some(Default::default()),
@@ -239,23 +255,20 @@ pub struct Import {
     /// Identificator, under which the import is visible in the current scope.
     /// It may be different from the last component of the target path if the
     /// `use <path> as <ident>` construction is used.
-    pub ident: Ident,
+    pub ident: Option<Ident>,
     /// State of the name resolution across all the namespaces.
     pub resolve_state: BTreeMap<NamespaceKind, ResolveState>,
 }
 
 #[derive(Debug)]
 pub struct Imports {
-    pub named: Vec<Import>,
-    #[expect(dead_code)]
-    glob: Vec<()>, // TODO
+    pub imports: Vec<Import>,
 }
 
 impl Imports {
     pub fn new() -> Self {
         Imports {
-            named: Vec::new(),
-            glob: Vec::new(),
+            imports: Vec::new(),
         }
     }
 }
@@ -266,6 +279,12 @@ struct ImportResolveResult {
     resolved_path: ResolvedPath,
 }
 
+#[derive(Debug)]
+pub struct ResolvedGlobImport {
+    pub span: Span,
+    pub base_scope: ScopePath,
+}
+
 fn resolve_imports_once_in_scope(
     context: &mut InterpreterContext,
     scope_path: &ScopePath,
@@ -274,7 +293,7 @@ fn resolve_imports_once_in_scope(
     let scope = context.scopes.get(scope_path)?;
     let mut resolved_in_scope = Vec::new();
     let mut errors = Errors::new();
-    for (import_index, import) in scope.imports.named.iter().enumerate() {
+    for (import_index, import) in scope.imports.imports.iter().enumerate() {
         let mut any_resolved = false;
         for (namespace, state) in &import.resolve_state {
             match state {
@@ -361,8 +380,39 @@ pub fn resolve_imports(
         for (scope_path, resolved_imports) in resolved {
             let scope = context.scopes.get_mut(&scope_path)?;
             for resolved_import in resolved_imports {
-                let import = &mut scope.imports.named[resolved_import.import_index];
-                if !import.target.ends_with_wildcard && import.ident != "_" {
+                let import = &mut scope.imports.imports[resolved_import.import_index];
+                if let Some(glob) = import.target.glob.clone() {
+                    let ResolvedPath::TypeNamespaceItem(kind) = &resolved_import.resolved_path
+                    else {
+                        bail!("expected Type namespace resolution for glob import");
+                    };
+
+                    let base_scope = match kind {
+                        TypeNamespaceStage1ItemKind::ExternCrate(package_id) => {
+                            ScopePath::new_package_root(package_id.clone())
+                        }
+                        TypeNamespaceStage1ItemKind::Module(scope_path)
+                        | TypeNamespaceStage1ItemKind::Enum(scope_path) => scope_path.clone(),
+                        TypeNamespaceStage1ItemKind::Struct(_)
+                        | TypeNamespaceStage1ItemKind::Union(_)
+                        | TypeNamespaceStage1ItemKind::Trait(_)
+                        | TypeNamespaceStage1ItemKind::TypeAlias(_)
+                        | TypeNamespaceStage1ItemKind::PrimitiveType(_)
+                        | TypeNamespaceStage1ItemKind::EnumVariant(_) => {
+                            return Err(Error::single(
+                                ErrorId::InvalidGlobImportBase,
+                                &import.target.segments.last().context("empty path")?,
+                                format!("cannot glob-import from {}", kind.description_for_error()),
+                                "expected module or enum".into(),
+                            )
+                            .into());
+                        }
+                    };
+                    scope.glob_imports.push(ResolvedGlobImport {
+                        span: glob.span(),
+                        base_scope,
+                    });
+                } else if let Some(ident) = import.ident.clone() {
                     match resolved_import.resolved_path.clone() {
                         ResolvedPath::TypeNamespaceItem(kind) => {
                             ensure!(
@@ -375,17 +425,13 @@ pub fn resolve_imports(
                                 kind
                             );
                             scope.type_namespace_stage1.add(
-                                &import.ident,
+                                &ident,
                                 TypeNamespaceStage1Item {
                                     visibility: import.visibility.clone(),
                                     kind,
                                 },
                             )?;
-                            tracing::trace!(
-                                "imported type item {} to scope {}",
-                                import.ident,
-                                scope_path
-                            );
+                            tracing::trace!("imported type item {} to scope {}", ident, scope_path);
                         }
                         ResolvedPath::ValueNamespaceItem(kind) => {
                             ensure!(
@@ -394,7 +440,7 @@ pub fn resolve_imports(
                             );
                             tracing::trace!("resolved Value import {:?}\n  -> {:?}", import, kind);
                             scope.value_namespace_stage1.add(
-                                &import.ident,
+                                &ident,
                                 ValueNamespaceStage1Item {
                                     visibility: import.visibility.clone(),
                                     kind,
@@ -407,18 +453,14 @@ pub fn resolve_imports(
                                 "namespace kind mismatch"
                             );
                             tracing::trace!("resolved Macro import {:?}\n  -> {:?}", import, item);
-                            if scope
-                                .macro_namespace_stage1
-                                .get(&import.ident)
-                                .is_some_and(|old| {
-                                    old.is_macro_rules_item && old.parent_scope == item.parent_scope
-                                })
-                            {
+                            if scope.macro_namespace_stage1.get(&ident).is_some_and(|old| {
+                                old.is_macro_rules_item && old.parent_scope == item.parent_scope
+                            }) {
                                 // Allow shadowing the macro with re-export of itself.
-                                scope.macro_namespace_stage1.remove(&import.ident)?;
+                                scope.macro_namespace_stage1.remove(&ident)?;
                             }
                             scope.macro_namespace_stage1.add(
-                                &import.ident,
+                                &ident,
                                 MacroNamespaceStage1Item {
                                     visibility: import.visibility.clone(),
                                     is_macro_rules_item: false,

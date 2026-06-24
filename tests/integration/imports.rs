@@ -570,12 +570,12 @@ fn import_colon_start() {
     "#),
 
     @"
-    Error: imports need to be explicitly named
+    Error: cannot glob-import all possible crates
        ╭─[ main.rs:1:7 ]
        │
      1 │ use ::*;
        │       ┬
-       │       ╰── unnamed import
+       │       ╰── glob import from extern prelude
     ───╯
     "
     );
@@ -734,5 +734,26 @@ fn import_self_only_imports_type_namespace() {
         │      ╰─── not found
     ────╯
     "
+    );
+}
+
+#[test]
+fn glob_import() {
+    assert_eq!(
+        execute(
+            r#"
+            pub use foo::*;
+            mod foo {
+                pub fn bar(value: u32) {
+                    println!("{}", value);
+                }
+            }
+
+            fn main() {
+                bar(1);
+            }
+            "#,
+        ),
+        "1\n",
     );
 }

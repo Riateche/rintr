@@ -412,18 +412,17 @@ fn init_scopes_for_item(
             // Unions always have named fields, so they do not appear in value namespace.
         }
         syn::Item::Use(item) => {
-            // TODO: check import visibility
             let prefix = ImportTargetPath {
                 starts_with_colon: item.leading_colon.is_some(),
                 segments: Vec::new(),
-                ends_with_wildcard: false,
+                glob: None,
             };
             let visibility = parse_visibility(context, scope_path, &item.vis)?;
             let parsed_imports = flatten_imports(&item.tree, false, &visibility, &prefix)?;
 
             let scope = context.scopes.get_mut(scope_path)?;
             for import in parsed_imports {
-                let ident = import.import_as().clone();
+                let ident = import.import_as().cloned();
 
                 let resolve_state = if import.only_type_namespace() {
                     [(NamespaceKind::Type, ResolveState::Unknown)]
@@ -434,7 +433,7 @@ fn init_scopes_for_item(
                         .map(|namespace| (namespace, ResolveState::Unknown))
                         .collect()
                 };
-                scope.imports.named.push(Import {
+                scope.imports.imports.push(Import {
                     visibility: import.visibility().clone(),
                     target: import.path().clone(),
                     ident,

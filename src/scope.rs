@@ -1,6 +1,6 @@
 use {
     crate::{
-        import::Imports,
+        import::{Imports, ResolvedGlobImport},
         namespace::{
             MacroNamespaceStage1Item, Namespace, TypeNamespaceItem, TypeNamespaceStage1Item,
             ValueNamespaceItem, ValueNamespaceStage1Item,
@@ -101,6 +101,7 @@ pub struct Scope {
     pub type_namespace_stage1: Namespace<TypeNamespaceStage1Item>,
     pub value_namespace_stage1: Namespace<ValueNamespaceStage1Item>,
     pub macro_namespace_stage1: Namespace<MacroNamespaceStage1Item>,
+    pub glob_imports: Vec<ResolvedGlobImport>,
 }
 
 impl Scope {
@@ -116,6 +117,7 @@ impl Scope {
             type_namespace_stage1: Namespace::new(),
             value_namespace_stage1: Namespace::new(),
             macro_namespace_stage1: Namespace::new(),
+            glob_imports: Vec::new(),
         }
     }
 }

@@ -352,14 +352,6 @@ fn unresolved_name_error(scope_path: &ScopePath, ctx: SegmentContext<'_>) -> any
     .into()
 }
 
-/// Outcome of resolution of a single path segment.
-enum ResolvedSegment {
-    /// The path continues; the next segment will be resolved within this scope.
-    Scope(ScopePath),
-    /// The path is fully resolved; this is the final result.
-    Output(ResolvedPath),
-}
-
 /// Per-segment context.
 #[derive(Clone, Copy)]
 struct SegmentContext<'a> {
@@ -380,12 +372,9 @@ struct SegmentContext<'a> {
 
 /// Produces `Output(output)` if `ctx.lookup_query` matches the resolved item;
 /// otherwise an "expected X, found Y" error.
-fn check_item_kind(
-    output: ResolvedPath,
-    ctx: SegmentContext<'_>,
-) -> anyhow::Result<ResolvedSegment> {
+fn check_item_kind(output: ResolvedPath, ctx: SegmentContext<'_>) -> anyhow::Result<ResolvedPath> {
     if output.matches(ctx.namespace) {
-        Ok(ResolvedSegment::Output(output))
+        Ok(output)
     } else {
         Err(expected_x_got_y_error(&output.description_for_error(), ctx))
     }
@@ -394,14 +383,12 @@ fn check_item_kind(
 fn module_path_or_descend(
     new_pos: ScopePath,
     ctx: SegmentContext<'_>,
-) -> anyhow::Result<ResolvedSegment> {
+) -> anyhow::Result<ResolvedPath> {
+    let resolved = ResolvedPath::TypeNamespaceItem(TypeNamespaceStage1ItemKind::Module(new_pos));
     if ctx.is_last_segment {
-        check_item_kind(
-            ResolvedPath::TypeNamespaceItem(TypeNamespaceStage1ItemKind::Module(new_pos)),
-            ctx,
-        )
+        check_item_kind(resolved, ctx)
     } else {
-        Ok(ResolvedSegment::Scope(new_pos))
+        Ok(resolved)
     }
 }
 
@@ -411,48 +398,13 @@ fn module_path_or_descend(
 fn type_or_descend(
     output: TypeNamespaceStage1ItemKind,
     ctx: SegmentContext<'_>,
-) -> anyhow::Result<ResolvedSegment> {
+) -> anyhow::Result<ResolvedPath> {
+    let resolved = ResolvedPath::TypeNamespaceItem(output);
     if ctx.is_last_segment {
-        check_item_kind(ResolvedPath::TypeNamespaceItem(output), ctx)
+        check_item_kind(resolved, ctx)
     } else {
-        let new_scope_path = match &output {
-            TypeNamespaceStage1ItemKind::ExternCrate(target) => {
-                ScopePath::new_package_root(target.clone())
-            }
-            TypeNamespaceStage1ItemKind::Module(scope_path) => scope_path.clone(),
-            TypeNamespaceStage1ItemKind::Enum(scope_path) => scope_path.clone(),
-            TypeNamespaceStage1ItemKind::Struct(scope_path) => scope_path.clone(),
-            TypeNamespaceStage1ItemKind::Union(scope_path) => scope_path.clone(),
-            TypeNamespaceStage1ItemKind::Trait(scope_path) => scope_path.clone(),
-            TypeNamespaceStage1ItemKind::PrimitiveType(type_) => {
-                if let Some(scope) = type_.type_scope() {
-                    scope
-                } else {
-                    bail!("cannot descend into primitive type `{}`", type_);
-                }
-            }
-            TypeNamespaceStage1ItemKind::TypeAlias(_scope_path) => {
-                return Err(unsupported(&ctx.path, "type alias").into());
-            }
-            TypeNamespaceStage1ItemKind::EnumVariant(_) => {
-                bail!("cannot descend into enum variant")
-            }
-        };
-        Ok(ResolvedSegment::Scope(new_scope_path))
+        Ok(resolved)
     }
-}
-
-/// Handle a path segment that points at a "leaf" item: one that cannot have
-/// further segments after it (functions, unit structs/variants, enum variants).
-fn leaf_or_descend(
-    output: ResolvedPath,
-    ctx: SegmentContext<'_>,
-) -> anyhow::Result<ResolvedSegment> {
-    debug_assert!(
-        ctx.is_last_segment,
-        "leaf items only ever appear as the last path segment"
-    );
-    check_item_kind(output, ctx)
 }
 
 fn parse_builtin_type(name: &str) -> Option<Type> {
@@ -478,17 +430,13 @@ fn parse_builtin_type(name: &str) -> Option<Type> {
     })
 }
 
-fn resolve_builtin_type(type_: Type, ctx: SegmentContext<'_>) -> anyhow::Result<ResolvedSegment> {
+fn resolve_builtin_type(type_: Type, ctx: SegmentContext<'_>) -> anyhow::Result<ResolvedPath> {
+    let resolved =
+        ResolvedPath::TypeNamespaceItem(TypeNamespaceStage1ItemKind::PrimitiveType(type_));
     if ctx.is_last_segment {
-        check_item_kind(
-            ResolvedPath::TypeNamespaceItem(TypeNamespaceStage1ItemKind::PrimitiveType(type_)),
-            ctx,
-        )
+        check_item_kind(resolved, ctx)
     } else {
-        let Some(path) = type_.type_scope() else {
-            return Err(unsupported(ctx.path, &format!("path nested into type {type_}")).into());
-        };
-        Ok(ResolvedSegment::Scope(path))
+        Ok(resolved)
     }
 }
 
@@ -496,7 +444,7 @@ fn resolve_type_ns_item(
     item: &TypeNamespaceStage1ItemKind,
     scope_path: &ScopePath,
     ctx: SegmentContext<'_>,
-) -> anyhow::Result<ResolvedSegment> {
+) -> anyhow::Result<ResolvedPath> {
     match item {
         TypeNamespaceStage1ItemKind::Module(scope_path) => {
             module_path_or_descend(scope_path.clone(), ctx)
@@ -519,12 +467,9 @@ fn resolve_type_ns_item(
                 )
                 .into());
             }
-            leaf_or_descend(
-                ResolvedPath::TypeNamespaceItem(TypeNamespaceStage1ItemKind::EnumVariant(
-                    variant.clone(),
-                )),
-                ctx,
-            )
+            Ok(ResolvedPath::TypeNamespaceItem(
+                TypeNamespaceStage1ItemKind::EnumVariant(variant.clone()),
+            ))
         }
         TypeNamespaceStage1ItemKind::Struct(scope_path) => {
             type_or_descend(TypeNamespaceStage1ItemKind::Struct(scope_path.clone()), ctx)
@@ -556,7 +501,26 @@ fn resolve_type_ns_item(
 fn lookup_segment_in_scope(
     scope: &Scope,
     ctx: SegmentContext<'_>,
-) -> anyhow::Result<Option<ResolvedSegment>> {
+    from_glob_imports: bool,
+    allow_prelude: bool,
+) -> anyhow::Result<Option<ResolvedPath>> {
+    if from_glob_imports {
+        return Ok(None);
+    }
+    //     let mut candidates = Vec::new();
+    //     for import in &scope.glob_imports {
+    //         let base_scope = ctx.interpreter.scopes.get(&import.base_scope)?;
+    //         if let Some(output) = lookup_segment_in_scope(base_scope, ctx, false, false)? {
+    //             candidates.push((import, output));
+    //         } else if let Some(output) = lookup_segment_in_scope(base_scope, ctx, true, false)? {
+    //             candidates.push((import, output));
+    //         }
+    //     }
+    //     // if candidates.len() > 1 {
+
+    //     // }
+    //     //todo!()
+    // }
     // Always use type namespace for all segments except the last one.
     if !ctx.is_last_segment || ctx.namespace == NamespaceKind::Type {
         if let Some(item) = scope.type_namespace_stage1.get(&ctx.segment.ident) {
@@ -564,7 +528,7 @@ fn lookup_segment_in_scope(
                 return Ok(Some(resolve_type_ns_item(&item.kind, &scope.path, ctx)?));
             }
         }
-        if ctx.is_first_segment {
+        if ctx.is_first_segment && allow_prelude {
             // Search in extern prelude.
             let package_id = scope.path.package_id();
             if let Some(dep_package_id) = ctx
@@ -590,20 +554,14 @@ fn lookup_segment_in_scope(
             NamespaceKind::Value => {
                 if let Some(item) = scope.value_namespace_stage1.get(&ctx.segment.ident) {
                     if item.visibility.is_visible_in(ctx.original_scope_path) {
-                        return Ok(Some(leaf_or_descend(
-                            ResolvedPath::ValueNamespaceItem(item.kind.clone()),
-                            ctx,
-                        )?));
+                        return Ok(Some(ResolvedPath::ValueNamespaceItem(item.kind.clone())));
                     }
                 }
             }
             NamespaceKind::Macro => {
                 if let Some(item) = scope.macro_namespace_stage1.get(&ctx.segment.ident) {
                     if item.visibility.is_visible_in(ctx.original_scope_path) {
-                        return Ok(Some(leaf_or_descend(
-                            ResolvedPath::MacroNamespaceItem(item.clone()),
-                            ctx,
-                        )?));
+                        return Ok(Some(ResolvedPath::MacroNamespaceItem(item.clone())));
                     }
                 }
             }
@@ -618,27 +576,43 @@ fn resolve_regular_segment(
     context: &InterpreterContext,
     pos: &ScopePath,
     ctx: SegmentContext<'_>,
-) -> anyhow::Result<ResolvedSegment> {
+) -> anyhow::Result<ResolvedPath> {
+    if let Some(output) = resolve_regular_segment_stage(context, pos, ctx, false)? {
+        return Ok(output);
+    }
+
+    if let Some(output) = resolve_regular_segment_stage(context, pos, ctx, true)? {
+        return Ok(output);
+    }
+
+    Err(unresolved_name_error(pos, ctx))
+}
+
+fn resolve_regular_segment_stage(
+    context: &InterpreterContext,
+    pos: &ScopePath,
+    ctx: SegmentContext<'_>,
+    from_glob_imports: bool,
+) -> anyhow::Result<Option<ResolvedPath>> {
     if ctx.is_first_segment {
         let mut walker = context.scopes.walker(pos.clone());
         loop {
             let scope = walker.current()?;
-            if let Some(resolved) = lookup_segment_in_scope(scope, ctx)? {
-                return Ok(resolved);
+            if let Some(resolved) = lookup_segment_in_scope(scope, ctx, from_glob_imports, true)? {
+                return Ok(Some(resolved));
             }
-            let scope_path = scope.path.clone();
             // Items brought in scope outside of the current module are not
             // visible inside the module — stop once we've walked up to one.
             if walker.current_path().is_module() || !walker.go_to_parent() {
-                return Err(unresolved_name_error(&scope_path, ctx));
+                return Ok(None);
             }
         }
     } else {
         let scope = context.scopes.get(pos)?;
-        if let Some(resolved) = lookup_segment_in_scope(scope, ctx)? {
-            Ok(resolved)
+        if let Some(resolved) = lookup_segment_in_scope(scope, ctx, from_glob_imports, true)? {
+            Ok(Some(resolved))
         } else {
-            Err(unresolved_name_error(&scope.path, ctx))
+            Ok(None)
         }
     }
 }
@@ -647,7 +621,7 @@ fn resolve_super_segment(
     pos: ScopePath,
     super_allowed: bool,
     ctx: SegmentContext<'_>,
-) -> anyhow::Result<ResolvedSegment> {
+) -> anyhow::Result<ResolvedPath> {
     // `super` is only allowed at the start of a path or following `self` or
     // another `super`.
     if !super_allowed {
@@ -786,16 +760,36 @@ pub fn resolve_path(
             }
         };
 
-        match resolved {
-            ResolvedSegment::Scope(scope_path) => {
-                assert!(!ctx.is_last_segment);
-                pos = scope_path;
-            }
-            ResolvedSegment::Output(resolved_path) => {
-                assert!(ctx.is_last_segment);
-                return Ok(resolved_path);
-            }
+        if ctx.is_last_segment {
+            return Ok(resolved);
+        } else {
+            pos = match resolved {
+                ResolvedPath::TypeNamespaceItem(item) => match item {
+                    TypeNamespaceStage1ItemKind::ExternCrate(package_id) => {
+                        ScopePath::new_package_root(package_id)
+                    }
+                    TypeNamespaceStage1ItemKind::Module(scope_path)
+                    | TypeNamespaceStage1ItemKind::Enum(scope_path)
+                    | TypeNamespaceStage1ItemKind::Struct(scope_path)
+                    | TypeNamespaceStage1ItemKind::Union(scope_path)
+                    | TypeNamespaceStage1ItemKind::Trait(scope_path)
+                    | TypeNamespaceStage1ItemKind::TypeAlias(scope_path) => scope_path,
+                    TypeNamespaceStage1ItemKind::PrimitiveType(type_) => {
+                        if let Some(scope) = type_.type_scope() {
+                            scope
+                        } else {
+                            bail!("cannot descend into primitive type `{}`", type_);
+                        }
+                    }
+                    TypeNamespaceStage1ItemKind::EnumVariant(enum_variant_path) => {
+                        bail!("cannot descend into enum variant");
+                    }
+                },
+                ResolvedPath::ValueNamespaceItem(_) | ResolvedPath::MacroNamespaceItem(_) => bail!(
+                    "expected ResolvedPath::TypeNamespaceItem for all segments except the last one"
+                ),
+            };
         }
     }
-    unreachable!("last iteration should return ResolvedSegment::Output")
+    unreachable!()
 }
