@@ -5,10 +5,10 @@ use {
         import::{Import, ImportTargetPath, ResolveState, flatten_imports},
         name_resolver::{EnumVariantPath, resolve_path_as_module},
         namespace::{
-            ConstItem, EnumItem, EnumVariantItem, FunctionItem, MacroNamespaceStage1Item,
-            NamespaceKind, StaticItem, StructItem, StructValueItem, TraitItem,
-            TypeNamespaceStage1Item, TypeNamespaceStage1ItemKind, ValueNamespaceStage1Item,
-            ValueNamespaceStage1ItemKind, VariantValueItem, Visibility,
+            ConstItem, EnumItem, EnumVariantItem, FunctionItem, MacroNamespaceItem, NamespaceKind,
+            StaticItem, StructItem, StructValueItem, TraitItem, TypeNamespaceItem,
+            TypeNamespaceStage1ItemKind, ValueNamespaceItem, ValueNamespaceStage1ItemKind,
+            VariantValueItem, Visibility,
         },
         scope_path::{ScopePath, ScopePathComponent},
     },
@@ -101,20 +101,16 @@ fn init_scopes_for_item(
         syn::Item::Const(item) => {
             if item.ident != "_" {
                 let visibility = parse_visibility(context, scope_path, &item.vis)?;
-                context
-                    .scopes
-                    .get_mut(scope_path)?
-                    .value_namespace_stage1
-                    .add(
-                        &item.ident,
-                        ValueNamespaceStage1Item {
-                            visibility,
-                            kind: ValueNamespaceStage1ItemKind::Const(ConstItem::new(
-                                scope_path.clone(),
-                                item.clone(),
-                            )),
-                        },
-                    )?;
+                context.scopes.get_mut(scope_path)?.value_namespace.add(
+                    &item.ident,
+                    ValueNamespaceItem {
+                        visibility,
+                        kind: ValueNamespaceStage1ItemKind::Const(ConstItem::new(
+                            scope_path.clone(),
+                            item.clone(),
+                        )),
+                    },
+                )?;
             }
             init_scopes_for_expr(context, scope_path, &item.expr)?;
         }
@@ -124,7 +120,7 @@ fn init_scopes_for_item(
                 ScopePathComponent::Type(item.ident.clone()),
                 &item.ident,
             )?;
-            let namespace_item = TypeNamespaceStage1Item {
+            let namespace_item = TypeNamespaceItem {
                 visibility: parse_visibility(context, scope_path, &item.vis)?,
                 kind: TypeNamespaceStage1ItemKind::Enum(EnumItem::new(
                     enum_scope_path.clone(),
@@ -134,16 +130,16 @@ fn init_scopes_for_item(
             context
                 .scopes
                 .get_mut(scope_path)?
-                .type_namespace_stage1
+                .type_namespace
                 .add(&item.ident, namespace_item)?;
             tracing::trace!("registered enum {} in {}", item.ident, scope_path);
             let enum_scope = context.scopes.get_mut(&enum_scope_path)?;
             for variant in &item.variants {
                 let arc_variant = Arc::new(variant.clone());
                 let variant_definition_slot = Arc::new(Mutex::new(None));
-                enum_scope.type_namespace_stage1.add(
+                enum_scope.type_namespace.add(
                     &variant.ident,
-                    TypeNamespaceStage1Item {
+                    TypeNamespaceItem {
                         visibility: Visibility::Public,
                         kind: TypeNamespaceStage1ItemKind::EnumVariant(EnumVariantItem::new(
                             EnumVariantPath {
@@ -158,9 +154,9 @@ fn init_scopes_for_item(
                 match &variant.fields {
                     syn::Fields::Named(_) => {}
                     syn::Fields::Unnamed(_) | syn::Fields::Unit => {
-                        enum_scope.value_namespace_stage1.add(
+                        enum_scope.value_namespace.add(
                             &variant.ident,
-                            ValueNamespaceStage1Item {
+                            ValueNamespaceItem {
                                 visibility: Visibility::Public,
                                 kind: ValueNamespaceStage1ItemKind::Variant(VariantValueItem::new(
                                     EnumVariantPath {
@@ -215,17 +211,13 @@ fn init_scopes_for_item(
             };
 
             let visibility = parse_visibility(context, scope_path, &item.vis)?;
-            context
-                .scopes
-                .get_mut(scope_path)?
-                .type_namespace_stage1
-                .add(
-                    &ident,
-                    TypeNamespaceStage1Item {
-                        visibility,
-                        kind: TypeNamespaceStage1ItemKind::ExternCrate(target.clone()),
-                    },
-                )?;
+            context.scopes.get_mut(scope_path)?.type_namespace.add(
+                &ident,
+                TypeNamespaceItem {
+                    visibility,
+                    kind: TypeNamespaceStage1ItemKind::ExternCrate(target.clone()),
+                },
+            )?;
 
             if scope_path.is_package_root() {
                 context
@@ -240,20 +232,16 @@ fn init_scopes_for_item(
                 item,
             )?;
             let visibility = parse_visibility(context, scope_path, &item.vis)?;
-            context
-                .scopes
-                .get_mut(scope_path)?
-                .value_namespace_stage1
-                .add(
-                    &item.sig.ident,
-                    ValueNamespaceStage1Item {
-                        visibility,
-                        kind: ValueNamespaceStage1ItemKind::Function(FunctionItem::new(
-                            fn_scope_path.clone(),
-                            item.clone(),
-                        )),
-                    },
-                )?;
+            context.scopes.get_mut(scope_path)?.value_namespace.add(
+                &item.sig.ident,
+                ValueNamespaceItem {
+                    visibility,
+                    kind: ValueNamespaceStage1ItemKind::Function(FunctionItem::new(
+                        fn_scope_path.clone(),
+                        item.clone(),
+                    )),
+                },
+            )?;
             for statement in &item.block.stmts {
                 init_scopes_for_statement(context, &fn_scope_path, statement)?;
             }
@@ -272,7 +260,7 @@ fn init_scopes_for_item(
         }
         syn::Item::Macro(macro_item) => {
             if let Some(ident) = &macro_item.ident {
-                let namespace_item = MacroNamespaceStage1Item {
+                let namespace_item = MacroNamespaceItem {
                     visibility: Visibility::Restricted(scope_path.clone()),
                     is_macro_rules_item: true,
                     parent_scope: scope_path.clone(),
@@ -281,7 +269,7 @@ fn init_scopes_for_item(
                 context
                     .scopes
                     .get_mut(scope_path)?
-                    .macro_namespace_stage1
+                    .macro_namespace
                     .add(ident, namespace_item.clone())?;
 
                 if macro_item
@@ -293,10 +281,10 @@ fn init_scopes_for_item(
                     context
                         .scopes
                         .get_mut(&package_root_path)?
-                        .macro_namespace_stage1
+                        .macro_namespace
                         .add(
                             ident,
-                            MacroNamespaceStage1Item {
+                            MacroNamespaceItem {
                                 visibility: Visibility::Public,
                                 is_macro_rules_item: false,
                                 parent_scope: scope_path.clone(),
@@ -318,37 +306,29 @@ fn init_scopes_for_item(
                 &item.ident,
             )?;
             let visibility = parse_visibility(context, scope_path, &item.vis)?;
-            context
-                .scopes
-                .get_mut(scope_path)?
-                .type_namespace_stage1
-                .add(
-                    &item.ident,
-                    TypeNamespaceStage1Item {
-                        visibility,
-                        kind: TypeNamespaceStage1ItemKind::Module(mod_scope_path.clone()),
-                    },
-                )?;
+            context.scopes.get_mut(scope_path)?.type_namespace.add(
+                &item.ident,
+                TypeNamespaceItem {
+                    visibility,
+                    kind: TypeNamespaceStage1ItemKind::Module(mod_scope_path.clone()),
+                },
+            )?;
             if let Some((_, content)) = &item.content {
                 init_scopes_for_items(context, &mod_scope_path, content)?;
             }
         }
         syn::Item::Static(item) => {
             let visibility = parse_visibility(context, scope_path, &item.vis)?;
-            context
-                .scopes
-                .get_mut(scope_path)?
-                .value_namespace_stage1
-                .add(
-                    &item.ident,
-                    ValueNamespaceStage1Item {
-                        visibility,
-                        kind: ValueNamespaceStage1ItemKind::Static(StaticItem::new(
-                            scope_path.clone(),
-                            item.clone(),
-                        )),
-                    },
-                )?;
+            context.scopes.get_mut(scope_path)?.value_namespace.add(
+                &item.ident,
+                ValueNamespaceItem {
+                    visibility,
+                    kind: ValueNamespaceStage1ItemKind::Static(StaticItem::new(
+                        scope_path.clone(),
+                        item.clone(),
+                    )),
+                },
+            )?;
             init_scopes_for_expr(context, scope_path, &item.expr)?;
         }
         syn::Item::Struct(item) => {
@@ -361,9 +341,9 @@ fn init_scopes_for_item(
             let scope = context.scopes.get_mut(scope_path)?;
             let arc_item = Arc::new(item.clone());
             let definition_slot = Arc::new(Mutex::new(None));
-            scope.type_namespace_stage1.add(
+            scope.type_namespace.add(
                 &item.ident,
-                TypeNamespaceStage1Item {
+                TypeNamespaceItem {
                     visibility: visibility.clone(),
                     kind: TypeNamespaceStage1ItemKind::Struct(StructItem::new(
                         struct_scope_path.clone(),
@@ -375,9 +355,9 @@ fn init_scopes_for_item(
             match &item.fields {
                 syn::Fields::Named(_) => {}
                 syn::Fields::Unnamed(_) | syn::Fields::Unit => {
-                    scope.value_namespace_stage1.add(
+                    scope.value_namespace.add(
                         &item.ident,
-                        ValueNamespaceStage1Item {
+                        ValueNamespaceItem {
                             visibility,
                             kind: ValueNamespaceStage1ItemKind::Struct(StructValueItem::new(
                                 struct_scope_path,
@@ -392,53 +372,41 @@ fn init_scopes_for_item(
         syn::Item::Trait(item) => {
             let trait_scope = scope_path.join(ScopePathComponent::Trait(item.ident.clone()));
             let visibility = parse_visibility(context, scope_path, &item.vis)?;
-            context
-                .scopes
-                .get_mut(scope_path)?
-                .type_namespace_stage1
-                .add(
-                    &item.ident,
-                    TypeNamespaceStage1Item {
-                        visibility,
-                        kind: TypeNamespaceStage1ItemKind::Trait(TraitItem::new(
-                            trait_scope,
-                            item.clone(),
-                        )),
-                    },
-                )?;
+            context.scopes.get_mut(scope_path)?.type_namespace.add(
+                &item.ident,
+                TypeNamespaceItem {
+                    visibility,
+                    kind: TypeNamespaceStage1ItemKind::Trait(TraitItem::new(
+                        trait_scope,
+                        item.clone(),
+                    )),
+                },
+            )?;
             tracing::trace!("registered trait {} in {}", item.ident, scope_path);
         }
         syn::Item::TraitAlias(item) => {
             // Nightly only.
             let trait_scope = scope_path.join(ScopePathComponent::Trait(item.ident.clone()));
             let visibility = parse_visibility(context, scope_path, &item.vis)?;
-            context
-                .scopes
-                .get_mut(scope_path)?
-                .type_namespace_stage1
-                .add(
-                    &item.ident,
-                    TypeNamespaceStage1Item {
-                        visibility,
-                        kind: TypeNamespaceStage1ItemKind::TraitAlias(trait_scope),
-                    },
-                )?;
+            context.scopes.get_mut(scope_path)?.type_namespace.add(
+                &item.ident,
+                TypeNamespaceItem {
+                    visibility,
+                    kind: TypeNamespaceStage1ItemKind::TraitAlias(trait_scope),
+                },
+            )?;
             tracing::trace!("registered trait {} in {}", item.ident, scope_path);
         }
         syn::Item::Type(item) => {
             let type_alias_scope = scope_path.join(ScopePathComponent::Type(item.ident.clone()));
             let visibility = parse_visibility(context, scope_path, &item.vis)?;
-            context
-                .scopes
-                .get_mut(scope_path)?
-                .type_namespace_stage1
-                .add(
-                    &item.ident,
-                    TypeNamespaceStage1Item {
-                        visibility,
-                        kind: TypeNamespaceStage1ItemKind::TypeAlias(type_alias_scope),
-                    },
-                )?;
+            context.scopes.get_mut(scope_path)?.type_namespace.add(
+                &item.ident,
+                TypeNamespaceItem {
+                    visibility,
+                    kind: TypeNamespaceStage1ItemKind::TypeAlias(type_alias_scope),
+                },
+            )?;
         }
         syn::Item::Union(item) => {
             let union_scope_path = context.scopes.add(
@@ -448,9 +416,9 @@ fn init_scopes_for_item(
             )?;
             let visibility = parse_visibility(context, scope_path, &item.vis)?;
             let scope = context.scopes.get_mut(scope_path)?;
-            scope.type_namespace_stage1.add(
+            scope.type_namespace.add(
                 &item.ident,
-                TypeNamespaceStage1Item {
+                TypeNamespaceItem {
                     visibility: visibility.clone(),
                     kind: TypeNamespaceStage1ItemKind::Union(union_scope_path.clone()),
                 },
@@ -491,19 +459,15 @@ fn init_scopes_for_item(
             if let Ok(macro_item) = syn::parse2::<NightlyMacroItem>(tokens.clone()) {
                 let visibility = parse_visibility(context, scope_path, &macro_item.vis)?;
                 tracing::trace!("registering macro {} in {}", macro_item.ident, scope_path);
-                context
-                    .scopes
-                    .get_mut(scope_path)?
-                    .macro_namespace_stage1
-                    .add(
-                        &macro_item.ident,
-                        MacroNamespaceStage1Item {
-                            visibility,
-                            is_macro_rules_item: false,
-                            parent_scope: scope_path.clone(),
-                            ident: macro_item.ident.clone(),
-                        },
-                    )?;
+                context.scopes.get_mut(scope_path)?.macro_namespace.add(
+                    &macro_item.ident,
+                    MacroNamespaceItem {
+                        visibility,
+                        is_macro_rules_item: false,
+                        parent_scope: scope_path.clone(),
+                        ident: macro_item.ident.clone(),
+                    },
+                )?;
             } else if let Ok(fn_no_body) = syn::parse2::<ItemFnNoBody>(tokens.clone()) {
                 let fn_scope_path = context.scopes.add(
                     scope_path,
@@ -511,20 +475,16 @@ fn init_scopes_for_item(
                     item,
                 )?;
                 let visibility = parse_visibility(context, scope_path, &fn_no_body.vis)?;
-                context
-                    .scopes
-                    .get_mut(scope_path)?
-                    .value_namespace_stage1
-                    .add(
-                        &fn_no_body.sig.ident,
-                        ValueNamespaceStage1Item {
-                            visibility,
-                            kind: ValueNamespaceStage1ItemKind::Function(FunctionItem::new(
-                                fn_scope_path,
-                                fn_no_body.clone(),
-                            )),
-                        },
-                    )?;
+                context.scopes.get_mut(scope_path)?.value_namespace.add(
+                    &fn_no_body.sig.ident,
+                    ValueNamespaceItem {
+                        visibility,
+                        kind: ValueNamespaceStage1ItemKind::Function(FunctionItem::new(
+                            fn_scope_path,
+                            fn_no_body.clone(),
+                        )),
+                    },
+                )?;
             }
         }
         other => warn!(?other, "unknown item"),

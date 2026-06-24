@@ -4,7 +4,7 @@ use {
         binding::BindingFrames,
         builtins::{builtin_methods, builtin_trait_impls, register_language_prelude},
         bundled,
-        executor::{execute_module, init_scopes_for_items},
+        executor::{init_scopes_for_items, register_impls},
         import::resolve_imports,
         operators::WellKnownTraits,
         package_id::{DEFAULT_PACKAGE_ID, PackageId},
@@ -105,8 +105,8 @@ impl InterpreterContext {
 
         init_scopes_for_items(self, scope_path, &ast.items)?;
         resolve_imports(self, scope_path.package_id())?;
-
-        execute_module(self, scope_path, &ast.items)?;
+        // TODO: handle impls inside fns, etc.
+        register_impls(self, scope_path, ast.items.iter())?;
         Ok(())
     }
 

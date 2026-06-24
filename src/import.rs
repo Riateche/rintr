@@ -5,8 +5,8 @@ use {
         error::Errors,
         name_resolver::{ResolvedPath, resolve_path},
         namespace::{
-            MacroNamespaceStage1Item, NamespaceKind, TypeNamespaceStage1Item,
-            TypeNamespaceStage1ItemKind, ValueNamespaceStage1Item, Visibility,
+            MacroNamespaceItem, NamespaceKind, TypeNamespaceItem, TypeNamespaceStage1ItemKind,
+            ValueNamespaceItem, Visibility,
         },
         package_id::PackageId,
         scope_path::ScopePath,
@@ -425,9 +425,9 @@ pub fn resolve_imports(
                                 import.target,
                                 kind
                             );
-                            scope.type_namespace_stage1.add(
+                            scope.type_namespace.add(
                                 &ident,
-                                TypeNamespaceStage1Item {
+                                TypeNamespaceItem {
                                     visibility: import.visibility.clone(),
                                     kind,
                                 },
@@ -440,9 +440,9 @@ pub fn resolve_imports(
                                 "namespace kind mismatch"
                             );
                             tracing::trace!("resolved Value import {:?}\n  -> {:?}", import, kind);
-                            scope.value_namespace_stage1.add(
+                            scope.value_namespace.add(
                                 &ident,
-                                ValueNamespaceStage1Item {
+                                ValueNamespaceItem {
                                     visibility: import.visibility.clone(),
                                     kind,
                                 },
@@ -454,15 +454,15 @@ pub fn resolve_imports(
                                 "namespace kind mismatch"
                             );
                             tracing::trace!("resolved Macro import {:?}\n  -> {:?}", import, item);
-                            if scope.macro_namespace_stage1.get(&ident).is_some_and(|old| {
+                            if scope.macro_namespace.get(&ident).is_some_and(|old| {
                                 old.is_macro_rules_item && old.parent_scope == item.parent_scope
                             }) {
                                 // Allow shadowing the macro with re-export of itself.
-                                scope.macro_namespace_stage1.remove(&ident)?;
+                                scope.macro_namespace.remove(&ident)?;
                             }
-                            scope.macro_namespace_stage1.add(
+                            scope.macro_namespace.add(
                                 &ident,
-                                MacroNamespaceStage1Item {
+                                MacroNamespaceItem {
                                     visibility: import.visibility.clone(),
                                     is_macro_rules_item: false,
                                     parent_scope: item.parent_scope,

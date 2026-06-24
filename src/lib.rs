@@ -181,7 +181,7 @@ impl Interpreter {
         let scope_path = self.context.default_scope_path.clone();
         let scope = self.context.scopes.get(&scope_path)?;
         let main = scope
-            .value_namespace_stage1
+            .value_namespace
             .get(&Ident::new("main", Span::call_site()))
             .context("no main function")?;
         let main_function = match &main.kind {
@@ -232,7 +232,7 @@ impl Interpreter {
 
         // TODO: find in all namespaces
         let test_fns = scope
-            .value_namespace_stage1
+            .value_namespace
             .all()
             .filter_map(|v| v.kind.as_function())
             .map(|v| v.definition(&self.context))
