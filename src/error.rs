@@ -73,7 +73,8 @@ pub enum ErrorId {
     VisibilityNotAncestorModule,
     UnnamedImport,
     ExternPreludeImport,
-    ExternPreludeWildcardImport,
+    ExternPreludeGlobImport,
+    InvalidGlobImportBase,
 }
 
 #[derive(Debug)]
