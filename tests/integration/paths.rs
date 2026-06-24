@@ -136,6 +136,9 @@ fn disallows_unknown_type() {
     r#"
     fn f() -> Unknown {
     }
+    fn main() {
+        f();
+    }
     "#),
 
     @"
@@ -155,6 +158,9 @@ fn disallows_unknown_type_in_module() {
     r#"
     mod mod1 {}
     fn f() -> mod1::Unknown {
+    }
+    fn main() {
+        f();
     }
     "#),
 
@@ -238,6 +244,9 @@ fn disallows_module_as_type() {
     mod mod1 {}
     fn f() -> mod1 {
     }
+    fn main() {
+        f();
+    }
     "#),
 
     @"
@@ -249,10 +258,15 @@ fn disallows_module_as_type() {
        │             ╰─── not a type
     ───╯
     ");
-
+}
+#[test]
+fn disallows_crate_as_type() {
     assert_snapshot!(execute_expecting_error(
     r#"
     fn f() -> crate {
+    }
+    fn main() {
+        f();
     }
     "#),
 
@@ -265,10 +279,15 @@ fn disallows_module_as_type() {
        │             ╰──── not a type
     ───╯
     ");
-
+}
+#[test]
+fn disallows_self_as_type() {
     assert_snapshot!(execute_expecting_error(
     r#"
     fn f() -> self {
+    }
+    fn main() {
+        f();
     }
     "#),
 
@@ -284,7 +303,7 @@ fn disallows_module_as_type() {
 }
 
 #[test]
-fn disallows_keyword_in_middle() {
+fn disallows_self_in_middle() {
     assert_snapshot!(execute_expecting_error(
     r#"
     mod mod1 {
@@ -292,6 +311,9 @@ fn disallows_keyword_in_middle() {
     }
     struct X {
         a: mod1::self::Y,
+    }
+    fn main() {
+        X {};
     }
     "#),
 
@@ -304,7 +326,9 @@ fn disallows_keyword_in_middle() {
        │                ╰─── invalid path
     ───╯
     ");
-
+}
+#[test]
+fn disallows_super_in_middle() {
     assert_snapshot!(execute_expecting_error(
     r#"
     mod mod1 {
@@ -312,6 +336,9 @@ fn disallows_keyword_in_middle() {
     }
     struct X {
         a: mod1::super::Y,
+    }
+    fn main() {
+        X {};
     }
     "#),
 
@@ -324,7 +351,9 @@ fn disallows_keyword_in_middle() {
        │                ╰──── invalid path
     ───╯
     ");
-
+}
+#[test]
+fn disallows_crate_in_middle() {
     assert_snapshot!(execute_expecting_error(
     r#"
     mod mod1 {
@@ -332,6 +361,9 @@ fn disallows_keyword_in_middle() {
     }
     struct X {
         a: mod1::crate::Y,
+    }
+    fn main() {
+        X {};
     }
     "#),
 
@@ -344,7 +376,11 @@ fn disallows_keyword_in_middle() {
        │                ╰──── invalid path
     ───╯
     ");
+}
 
+#[test]
+#[expect(non_snake_case)]
+fn disallows_Self_in_middle() {
     assert_snapshot!(execute_expecting_error(
     r#"
     mod mod1 {
@@ -352,6 +388,9 @@ fn disallows_keyword_in_middle() {
     }
     struct X {
         a: mod1::Self::Y,
+    }
+    fn main() {
+        X {};
     }
     "#),
 
@@ -374,6 +413,9 @@ fn disallows_too_many_super() {
     struct X {
         a: super::Y,
     }
+    fn main() {
+        X {};
+    }
     "#),
 
     @"
@@ -385,14 +427,19 @@ fn disallows_too_many_super() {
        │          ╰──── too many `super`
     ───╯
     ");
-
+}
+#[test]
+fn disallows_too_many_super_in_mod() {
     assert_snapshot!(execute_expecting_error(
     r#"
     enum Y { A, B }
     mod mod1 {
-        struct X {
+        pub struct X {
             a: super::super::Y,
         }
+    }
+    fn main() {
+        mod1::X {};
     }
     "#),
 
@@ -405,14 +452,19 @@ fn disallows_too_many_super() {
        │                     ╰──── too many `super`
     ───╯
     ");
-
+}
+#[test]
+fn disallows_too_many_super_after_self() {
     assert_snapshot!(execute_expecting_error(
     r#"
     enum Y { A, B }
     mod mod1 {
-        struct X {
+        pub struct X {
             a: self::super::super::Y,
         }
+    }
+    fn main() {
+        mod1::X {};
     }
     "#),
 

@@ -1,5 +1,11 @@
 use {
-    crate::{ScopePath, context::InterpreterContext, executor::syn_type_to_type, type_::Type},
+    crate::{
+        ScopePath,
+        context::InterpreterContext,
+        executor::{ExpressionOutput, execute_expression, syn_type_to_type},
+        type_::Type,
+        value::ValueBox,
+    },
     std::sync::Arc,
     syn::Ident,
 };
@@ -29,7 +35,7 @@ impl std::hash::Hash for ConstDefinition {
 
 impl ConstDefinition {
     pub fn parse(
-        context: &mut InterpreterContext,
+        context: &InterpreterContext,
         scope_path: &ScopePath,
         item: &syn::ItemConst,
     ) -> anyhow::Result<Self> {
@@ -44,7 +50,7 @@ impl ConstDefinition {
     }
 
     pub fn parse_impl(
-        context: &mut InterpreterContext,
+        context: &InterpreterContext,
         scope_path: &ScopePath,
         item: &syn::ImplItemConst,
     ) -> anyhow::Result<Self> {
@@ -58,19 +64,40 @@ impl ConstDefinition {
         Ok(Self(Arc::new(data)))
     }
 
+    #[expect(dead_code)]
     pub fn parent_scope(&self) -> &ScopePath {
         &self.0.parent_scope
     }
 
+    #[expect(dead_code)]
     pub fn ident(&self) -> &Ident {
         &self.0.ident
     }
 
+    #[expect(dead_code)]
     pub fn type_(&self) -> &Type {
         &self.0.type_
     }
 
+    #[expect(dead_code)]
     pub fn expr(&self) -> &syn::Expr {
         &self.0.expr
+    }
+
+    pub fn evaluate(&self, context: &mut InterpreterContext) -> anyhow::Result<ValueBox> {
+        let value = execute_expression(
+            context,
+            &self.0.parent_scope,
+            &self.0.expr,
+            Some(&self.0.type_),
+        )?;
+        match value {
+            ExpressionOutput::Value(value) => Ok(value),
+            ExpressionOutput::Break(request) => Err(request.break_outside_loop_error().into()),
+            ExpressionOutput::Continue(request) => {
+                Err(request.continue_outside_loop_error().into())
+            }
+            ExpressionOutput::Return(request) => Err(request.return_outside_fn_error().into()),
+        }
     }
 }

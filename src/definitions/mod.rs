@@ -7,7 +7,7 @@ mod struct_;
 #[expect(unused_imports)]
 pub use {
     const_::ConstDefinition,
-    enum_::{EnumDefinition, EnumVariantDefinition, EnumVariantInfo},
+    enum_::{EnumDefinition, EnumVariantDefinition},
     fields::{FieldDefinition, FieldsDefinitionKind},
     function::{Constructor, FunctionDefinition, FunctionImplementation},
     struct_::StructDefinition,

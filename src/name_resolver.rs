@@ -2,15 +2,14 @@ use {
     crate::{
         context::InterpreterContext,
         error::{Error, ErrorId, unsupported},
-        executor::{ExpressionOutput, execute_expression},
         namespace::{
             MacroNamespaceStage1Item, NamespaceKind, TypeNamespaceStage1ItemKind,
-            ValueNamespaceItem, ValueNamespaceStage1ItemKind,
+            ValueNamespaceStage1ItemKind,
         },
         scope::Scope,
-        scope_path::{ScopePath, ScopePathComponent},
+        scope_path::ScopePath,
         type_::Type,
-        value::{FnValue, ValueBox},
+        value::ValueBox,
     },
     anyhow::{Context, bail, ensure},
     itertools::Itertools,
@@ -163,78 +162,26 @@ pub fn resolve_path_as_value(
     path: &syn::Path,
 ) -> anyhow::Result<ValueBox> {
     let resolved = resolve_path(context, from_scope_path, path, NamespaceKind::Value)?;
-    let item = match resolved {
-        ResolvedPath::ValueNamespaceItem(resolved) => {
-            let (scope_path, ident) = match resolved {
-                ValueNamespaceStage1ItemKind::Function(item) => {
-                    let Some((parent_scope_path, ScopePathComponent::Function(ident))) =
-                        item.scope_path().split_last()
-                    else {
-                        bail!("invalid function path: {path:?}");
-                    };
-                    (parent_scope_path, ident)
-                }
-                ValueNamespaceStage1ItemKind::Struct(item) => {
-                    let Some((parent_scope_path, ScopePathComponent::Type(ident))) =
-                        item.scope_path().split_last()
-                    else {
-                        bail!("invalid struct path: {path:?}");
-                    };
-                    (parent_scope_path, ident)
-                }
-                ValueNamespaceStage1ItemKind::Variant(variant) => (
-                    variant.path().enum_scope.clone(),
-                    variant.path().variant.clone(),
-                ),
-                ValueNamespaceStage1ItemKind::Const(item) => (
-                    item.parent_scope_path().clone(),
-                    item.item().ident().clone(),
-                ),
-                ValueNamespaceStage1ItemKind::Static(item) => {
-                    (item.parent_scope_path().clone(), item.item().ident.clone())
-                }
-            };
-
-            context
-                .scopes
-                .get(&scope_path)?
-                .value_namespace
-                .get(&ident)
-                .context("missing value namespace item")?
-                .clone()
-        }
+    match resolved {
+        ResolvedPath::ValueNamespaceItem(resolved) => match resolved {
+            ValueNamespaceStage1ItemKind::Function(item) => {
+                Ok(item.definition(context)?.as_value())
+            }
+            ValueNamespaceStage1ItemKind::Struct(item) => item
+                .definition(context)?
+                .as_value()
+                .context("invalid value namespace item for struct"),
+            ValueNamespaceStage1ItemKind::Variant(item) => item
+                .definition(context)?
+                .as_value()
+                .context("invalid value namespace item for variant"),
+            ValueNamespaceStage1ItemKind::Const(item) => {
+                item.definition(context)?.evaluate(context)
+            }
+            ValueNamespaceStage1ItemKind::Static(_) => Err(unsupported(path, "static item").into()),
+        },
         ResolvedPath::TypeNamespaceItem(_) | ResolvedPath::MacroNamespaceItem(_) => {
             bail!("requested resolve path for Value, got {resolved:?}");
-        }
-    };
-
-    match item {
-        ValueNamespaceItem::Function(definition) => Ok(ValueBox::new(FnValue(definition))),
-        ValueNamespaceItem::UnitStruct(definition) => Ok(ValueBox::new(
-            definition
-                .create_unit_value()
-                .context("non-unit struct in ")?,
-        )),
-        ValueNamespaceItem::UnitVariant(definition) => Ok(ValueBox::new(
-            definition
-                .create_unit_value()
-                .context("non-unit struct in ")?,
-        )),
-        ValueNamespaceItem::Const(definition) => {
-            let value = execute_expression(
-                context,
-                definition.parent_scope(),
-                definition.expr(),
-                Some(definition.type_()),
-            )?;
-            match value {
-                ExpressionOutput::Value(value) => Ok(value),
-                ExpressionOutput::Break(request) => Err(request.break_outside_loop_error().into()),
-                ExpressionOutput::Continue(request) => {
-                    Err(request.continue_outside_loop_error().into())
-                }
-                ExpressionOutput::Return(request) => Err(request.return_outside_fn_error().into()),
-            }
         }
     }
 }

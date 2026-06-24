@@ -5,10 +5,9 @@ use {
             FieldsDefinitionKind, FunctionDefinition,
             function::{Constructor, FunctionImplementation},
         },
-        namespace::ValueNamespaceItem,
         scope_path::{ScopePath, ScopePathComponent},
         type_::{FnType, Type},
-        value::{FieldsValueKind, StructValue, ValueBox},
+        value::{FieldsValueKind, FnValue, StructValue, ValueBox},
     },
     std::{
         fmt::{Debug, Display},
@@ -73,7 +72,7 @@ impl StructDefinition {
         &self.0.ident
     }
 
-    pub fn as_value_namespace_item(&self) -> Option<ValueNamespaceItem> {
+    pub fn as_value(&self) -> Option<ValueBox> {
         match &self.0.fields {
             FieldsDefinitionKind::Named { .. } => None,
             FieldsDefinitionKind::Unnamed(fields) => {
@@ -82,7 +81,7 @@ impl StructDefinition {
                     Type::Struct(self.type_scope()),
                 );
                 let definition = self.clone();
-                let function = FunctionDefinition::new(
+                let func = FunctionDefinition::new(
                     self.ident().clone(),
                     false,
                     FunctionImplementation::Constructor(Constructor {
@@ -99,20 +98,12 @@ impl StructDefinition {
                     fn_type,
                     self.0.parent_scope.clone(),
                 );
-                Some(ValueNamespaceItem::Function(function))
+                Some(ValueBox::new(FnValue(func)))
             }
-            FieldsDefinitionKind::Unit => Some(ValueNamespaceItem::UnitStruct(self.clone())),
-        }
-    }
-
-    pub fn create_unit_value(&self) -> Option<StructValue> {
-        if let &FieldsDefinitionKind::Unit = &self.0.fields {
-            Some(StructValue::new_validated(
-                self.clone(),
-                FieldsValueKind::Unit,
-            ))
-        } else {
-            None
+            FieldsDefinitionKind::Unit => {
+                let value = StructValue::new_validated(self.clone(), FieldsValueKind::Unit);
+                Some(ValueBox::new(value))
+            }
         }
     }
 

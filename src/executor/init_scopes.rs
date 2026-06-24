@@ -805,6 +805,16 @@ fn init_scopes_for_impl_item(
 ) -> anyhow::Result<()> {
     match item {
         syn::ImplItem::Const(item) => {
+            if item.ident == "_" {
+                return Err(Error::single(
+                    ErrorId::UnnamedConst,
+                    &item.ident,
+                    "`const` items in this context need a name".into(),
+                    "`_` is not a valid name for this `const` item".into(),
+                )
+                .into());
+            }
+
             init_scopes_for_expr(context, scope_path, &item.expr)?;
         }
         syn::ImplItem::Fn(item) => {

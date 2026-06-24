@@ -13,7 +13,7 @@ use {
         trait_::TraitDefinition,
         type_::Type,
     },
-    anyhow::{Context, ensure},
+    anyhow::{Context, bail, ensure},
     derive_more::From,
     parking_lot::Mutex,
     std::{
@@ -23,71 +23,6 @@ use {
     strum::EnumIter,
     syn::Ident,
 };
-
-#[derive(Debug, Clone, From)]
-pub enum TypeNamespaceItem {
-    Enum(EnumDefinition),
-    Struct(StructDefinition),
-    Trait(TraitDefinition),
-    EnumVariant(EnumVariantDefinition),
-}
-
-impl TypeNamespaceItem {
-    #[expect(dead_code)]
-    pub fn description_for_error(&self) -> String {
-        match self {
-            TypeNamespaceItem::Struct(type_) => format!("{type_}"),
-            TypeNamespaceItem::Enum(type_) => format!("{type_}"),
-            TypeNamespaceItem::Trait(trait_) => {
-                format!("trait `{}`", trait_.syn_item.ident)
-            }
-            TypeNamespaceItem::EnumVariant(variant) => {
-                format!(
-                    "enum variant `{}::{}`",
-                    variant
-                        .parent_scope()
-                        .last()
-                        .map(|i| i.to_string())
-                        .unwrap_or_default(),
-                    variant.ident()
-                )
-            }
-        }
-    }
-
-    #[expect(dead_code)]
-    pub fn as_enum(&self) -> Option<&EnumDefinition> {
-        if let Self::Enum(v) = self {
-            Some(v)
-        } else {
-            None
-        }
-    }
-
-    pub fn as_struct(&self) -> Option<&StructDefinition> {
-        if let Self::Struct(v) = self {
-            Some(v)
-        } else {
-            None
-        }
-    }
-
-    pub fn as_enum_variant(&self) -> Option<&EnumVariantDefinition> {
-        if let Self::EnumVariant(v) = self {
-            Some(v)
-        } else {
-            None
-        }
-    }
-
-    pub fn as_trait(&self) -> Option<&TraitDefinition> {
-        if let Self::Trait(v) = self {
-            Some(v)
-        } else {
-            None
-        }
-    }
-}
 
 #[derive(Debug, Clone)]
 pub struct EnumItem {
@@ -325,61 +260,6 @@ impl TypeNamespaceStage1ItemKind {
     }
 }
 
-#[derive(Debug, Clone, From)]
-pub enum ValueNamespaceItem {
-    Function(FunctionDefinition),
-    /// Unit struct (`struct A`).
-    UnitStruct(StructDefinition),
-    /// Unit variant (`enum X { A, B }`).
-    UnitVariant(EnumVariantDefinition),
-    /// `const` binding
-    Const(ConstDefinition),
-}
-
-impl ValueNamespaceItem {
-    pub fn as_function(&self) -> Option<&FunctionDefinition> {
-        if let Self::Function(v) = self {
-            Some(v)
-        } else {
-            None
-        }
-    }
-
-    pub fn description_for_error(&self) -> String {
-        match self {
-            ValueNamespaceItem::Function(definition) => {
-                format!("function `{}`", definition.ident())
-            }
-            ValueNamespaceItem::UnitStruct(definition) => {
-                format!("struct `{}`", definition.ident())
-            }
-            ValueNamespaceItem::Const(definition) => {
-                format!("const `{}`", definition.ident())
-            }
-            ValueNamespaceItem::UnitVariant(variant) => {
-                format!(
-                    "enum variant `{}::{}`",
-                    variant
-                        .parent_scope()
-                        .last()
-                        .map(|v| v.to_string())
-                        .unwrap_or_default(),
-                    variant.ident()
-                )
-            }
-        }
-    }
-
-    pub fn ident(&self) -> &Ident {
-        match self {
-            ValueNamespaceItem::Function(v) => v.ident(),
-            ValueNamespaceItem::UnitStruct(v) => v.ident(),
-            ValueNamespaceItem::UnitVariant(v) => v.ident(),
-            ValueNamespaceItem::Const(v) => v.ident(),
-        }
-    }
-}
-
 #[derive(Debug, Clone)]
 pub struct ValueNamespaceStage1Item {
     pub kind: ValueNamespaceStage1ItemKind,
@@ -395,9 +275,7 @@ pub enum FunctionItemKind {
 #[derive(Debug)]
 struct FunctionItemInner {
     scope_path: ScopePath,
-    #[expect(dead_code)]
     item: FunctionItemKind,
-    #[expect(dead_code)]
     definition: Arc<Mutex<Option<FunctionDefinition>>>,
 }
 
@@ -419,17 +297,45 @@ impl FunctionItem {
         }))
     }
 
+    pub fn ident(&self) -> &Ident {
+        match &self.0.item {
+            FunctionItemKind::Regular(item) => &item.sig.ident,
+            FunctionItemKind::NoBody(item) => &item.sig.ident,
+        }
+    }
+
     pub fn scope_path(&self) -> &ScopePath {
         &self.0.scope_path
+    }
+
+    pub fn definition(&self, context: &InterpreterContext) -> anyhow::Result<FunctionDefinition> {
+        let mut lock = self.0.definition.lock();
+        if let Some(value) = &*lock {
+            return Ok(value.clone());
+        }
+        let definition = match &self.0.item {
+            FunctionItemKind::Regular(item) => FunctionDefinition::parse(
+                context,
+                &self
+                    .scope_path()
+                    .parent()
+                    .context("invalid function path")?,
+                item,
+            )?,
+            FunctionItemKind::NoBody(item) => {
+                bail!("cannot call function without body: {}", item.sig.ident)
+            }
+        };
+
+        *lock = Some(definition.clone());
+        Ok(definition)
     }
 }
 
 #[derive(Debug)]
 struct StructValueItemInner {
     scope_path: ScopePath,
-    #[expect(dead_code)]
     item: Arc<syn::ItemStruct>,
-    #[expect(dead_code)]
     definition: Arc<Mutex<Option<StructDefinition>>>,
 }
 
@@ -455,17 +361,29 @@ impl StructValueItem {
         }))
     }
 
+    pub fn item(&self) -> &syn::ItemStruct {
+        &self.0.item
+    }
+
     pub fn scope_path(&self) -> &ScopePath {
         &self.0.scope_path
+    }
+
+    pub fn definition(&self, context: &InterpreterContext) -> anyhow::Result<StructDefinition> {
+        let mut lock = self.0.definition.lock();
+        if let Some(value) = &*lock {
+            return Ok(value.clone());
+        }
+        let definition = StructDefinition::parse(context, &self.0.scope_path, &self.0.item)?;
+        *lock = Some(definition.clone());
+        Ok(definition)
     }
 }
 
 #[derive(Debug)]
 struct VariantValueItemInner {
     path: EnumVariantPath,
-    #[expect(dead_code)]
     item: Arc<syn::Variant>,
-    #[expect(dead_code)]
     definition: Arc<Mutex<Option<EnumVariantDefinition>>>,
 }
 
@@ -493,6 +411,20 @@ impl VariantValueItem {
 
     pub fn path(&self) -> &EnumVariantPath {
         &self.0.path
+    }
+
+    pub fn definition(
+        &self,
+        context: &InterpreterContext,
+    ) -> anyhow::Result<EnumVariantDefinition> {
+        let mut lock = self.0.definition.lock();
+        if let Some(value) = &*lock {
+            return Ok(value.clone());
+        }
+        let definition =
+            EnumVariantDefinition::parse(context, &self.0.path.enum_scope, &self.0.item)?;
+        *lock = Some(definition.clone());
+        Ok(definition)
     }
 }
 
@@ -527,7 +459,6 @@ impl ConstItemKind {
 struct ConstItemInner {
     parent_scope_path: ScopePath,
     item: ConstItemKind,
-    #[expect(dead_code)]
     definition: Arc<Mutex<Option<ConstDefinition>>>,
 }
 
@@ -549,12 +480,30 @@ impl ConstItem {
         }))
     }
 
+    #[expect(dead_code)]
     pub fn parent_scope_path(&self) -> &ScopePath {
         &self.0.parent_scope_path
     }
 
     pub fn item(&self) -> &ConstItemKind {
         &self.0.item
+    }
+
+    pub fn definition(&self, context: &InterpreterContext) -> anyhow::Result<ConstDefinition> {
+        let mut lock = self.0.definition.lock();
+        if let Some(value) = &*lock {
+            return Ok(value.clone());
+        }
+        let definition = match &self.0.item {
+            ConstItemKind::Regular(item) => {
+                ConstDefinition::parse(context, &self.0.parent_scope_path, item)?
+            }
+            ConstItemKind::Impl(item) => {
+                ConstDefinition::parse_impl(context, &self.0.parent_scope_path, item)?
+            }
+        };
+        *lock = Some(definition.clone());
+        Ok(definition)
     }
 }
 
@@ -582,6 +531,7 @@ impl StaticItem {
         }))
     }
 
+    #[expect(dead_code)]
     pub fn parent_scope_path(&self) -> &ScopePath {
         &self.0.parent_scope_path
     }
@@ -626,6 +576,24 @@ impl ValueNamespaceStage1ItemKind {
                     variant.path().variant
                 )
             }
+        }
+    }
+
+    pub fn ident(&self) -> &Ident {
+        match self {
+            ValueNamespaceStage1ItemKind::Function(item) => item.ident(),
+            ValueNamespaceStage1ItemKind::Struct(item) => &item.item().ident,
+            ValueNamespaceStage1ItemKind::Variant(item) => &item.path().variant,
+            ValueNamespaceStage1ItemKind::Const(item) => item.item().ident(),
+            ValueNamespaceStage1ItemKind::Static(item) => &item.item().ident,
+        }
+    }
+
+    pub fn as_function(&self) -> Option<&FunctionItem> {
+        if let Self::Function(v) = self {
+            Some(v)
+        } else {
+            None
         }
     }
 }
