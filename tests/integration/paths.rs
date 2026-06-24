@@ -478,3 +478,24 @@ fn disallows_too_many_super_after_self() {
     ───╯
     ");
 }
+
+#[test]
+fn disallows_path_into_enum_variant() {
+    assert_snapshot!(execute_expecting_error(
+    r#"
+    enum X { A, B }
+    fn main() {
+        X::A::C;
+    }
+    "#),
+
+    @"
+    Error: cannot find `C` in enum variant `crate::X::A`
+       ╭─[ main.rs:3:11 ]
+       │
+     3 │     X::A::C;
+       │           ┬
+       │           ╰── cannot descend into enum variant
+    ───╯
+    ");
+}
