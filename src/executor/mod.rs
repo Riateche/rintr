@@ -26,10 +26,6 @@ use {
     crate::{
         binding::{Binding, BindingFrameKind},
         context::InterpreterContext,
-        definitions::{
-            ConstDefinition, EnumVariantDefinition, FunctionDefinition, FunctionImplementation,
-            StructDefinition,
-        },
         error::{Error, ErrorId, unsupported},
         executor::{
             assign::execute_assign_expression,
@@ -55,7 +51,7 @@ use {
         namespace::{ConstItem, ValueNamespaceStage1Item, ValueNamespaceStage1ItemKind},
         scope_path::{ScopePath, ScopePathComponent},
         trait_::{TraitDefinition, TraitImpl},
-        type_::{FnType, Type},
+        type_::Type,
         value::ValueBox,
     },
     anyhow::{Context, bail},
@@ -429,8 +425,8 @@ pub fn syn_type_to_type(
     }
 }
 
-fn syn_return_type_to_type(
-    context: &mut InterpreterContext,
+pub fn syn_return_type_to_type(
+    context: &InterpreterContext,
     scope_path: &ScopePath,
     output: &syn::ReturnType,
 ) -> anyhow::Result<Type> {
@@ -457,29 +453,8 @@ pub fn register_items<'a>(
 ) -> anyhow::Result<()> {
     for item in items {
         match item {
-            syn::Item::Enum(item_enum) => {
-                let enum_scope_path =
-                    scope_path.join(ScopePathComponent::Type(item_enum.ident.clone()));
-                for variant in &item_enum.variants {
-                    let variant = EnumVariantDefinition::parse(context, &enum_scope_path, variant)?;
-                    let enum_scope = context.scopes.get_mut(&enum_scope_path)?;
-                    if let Some(value_item) = variant.as_value_namespace_item() {
-                        enum_scope
-                            .value_namespace
-                            .add(variant.ident(), value_item)?;
-                    }
-                }
-            }
-            syn::Item::Struct(item_struct) => {
-                let struct_ = StructDefinition::parse(context, scope_path, item_struct)?;
-                if let Some(value_item) = struct_.as_value_namespace_item() {
-                    context
-                        .scopes
-                        .get_mut(scope_path)?
-                        .value_namespace
-                        .add(&item_struct.ident, value_item)?;
-                }
-            }
+            syn::Item::Enum(_) => {}
+            syn::Item::Struct(_) => {}
             syn::Item::Impl(_) | syn::Item::Fn(_) | syn::Item::Const(_) => {
                 // Will be handled by `register_impls`
             }
@@ -620,17 +595,7 @@ pub fn register_impls_fns_consts<'a>(
                                 )
                                 .into());
                             };
-                            if impl_item_const.ident == "_" {
-                                return Err(Error::single(
-                                    ErrorId::UnnamedConst,
-                                    &impl_item_const.ident,
-                                    "`const` items in this context need a name".into(),
-                                    "`_` is not a valid name for this `const` item".into(),
-                                )
-                                .into());
-                            }
-                            let const_definition =
-                                ConstDefinition::parse_impl(context, scope_path, impl_item_const)?;
+
                             let visibility =
                                 parse_visibility(context, scope_path, &impl_item_const.vis)?;
                             let scope = context.scopes.get_mut(&type_scope)?;
@@ -644,9 +609,6 @@ pub fn register_impls_fns_consts<'a>(
                                     )),
                                 },
                             )?;
-                            scope
-                                .value_namespace
-                                .add(&impl_item_const.ident, const_definition)?;
                         }
 
                         _ => {
@@ -661,65 +623,8 @@ pub fn register_impls_fns_consts<'a>(
                         .add_trait_impl(scope_path.package_id(), trait_impl)?;
                 }
             }
-            syn::Item::Fn(item_fn) => {
-                if !item_fn.sig.generics.params.is_empty() {
-                    debug!("skipping generic function");
-                    continue;
-                }
-                let arguments = item_fn
-                    .sig
-                    .inputs
-                    .iter()
-                    .filter_map(|arg| match arg {
-                        syn::FnArg::Typed(pt) => {
-                            Some(syn_type_to_type(context, scope_path, &pt.ty))
-                        }
-                        _ => None,
-                    })
-                    .collect::<anyhow::Result<Vec<_>>>()?;
-                let return_type =
-                    syn_return_type_to_type(context, scope_path, &item_fn.sig.output)?;
-                let function = FunctionDefinition::new(
-                    item_fn.sig.ident.clone(),
-                    item_fn.attrs.iter().any(|a| a.path().is_ident("test")),
-                    FunctionImplementation::Normal(Box::new(item_fn.clone())),
-                    FnType::new(arguments, return_type),
-                    scope_path.clone(),
-                );
-                context
-                    .scopes
-                    .get_mut(scope_path)?
-                    .value_namespace
-                    .add(&item_fn.sig.ident, function)?;
-            }
-            syn::Item::Const(item_const) => {
-                let const_definition = ConstDefinition::parse(context, scope_path, item_const)?;
-                let value = execute_expression(
-                    context,
-                    scope_path,
-                    const_definition.expr(),
-                    Some(const_definition.type_()),
-                )?;
-                match value {
-                    ExpressionOutput::Value(_) => {}
-                    ExpressionOutput::Break(request) => {
-                        return Err(request.break_outside_loop_error().into());
-                    }
-                    ExpressionOutput::Continue(request) => {
-                        return Err(request.continue_outside_loop_error().into());
-                    }
-                    ExpressionOutput::Return(request) => {
-                        return Err(request.return_outside_fn_error().into());
-                    }
-                }
-                if item_const.ident != "_" {
-                    context
-                        .scopes
-                        .get_mut(scope_path)?
-                        .value_namespace
-                        .add(&item_const.ident, const_definition)?;
-                }
-            }
+            syn::Item::Fn(_) => {}
+            syn::Item::Const(_) => {}
             _ => {}
         }
     }

@@ -1,4 +1,13 @@
-use {std::sync::Arc, syn::Ident};
+use {
+    crate::{
+        context::InterpreterContext,
+        executor::{syn_return_type_to_type, syn_type_to_type},
+        value::FnValue,
+    },
+    anyhow::bail,
+    std::sync::Arc,
+    syn::Ident,
+};
 
 use proc_macro2::Span;
 
@@ -32,6 +41,33 @@ impl std::hash::Hash for FunctionDefinition {
 }
 
 impl FunctionDefinition {
+    pub fn parse(
+        context: &InterpreterContext,
+        scope_path: &ScopePath,
+        item: &syn::ItemFn,
+    ) -> anyhow::Result<Self> {
+        if !item.sig.generics.params.is_empty() {
+            bail!("skipping generic function");
+        }
+        let arguments = item
+            .sig
+            .inputs
+            .iter()
+            .filter_map(|arg| match arg {
+                syn::FnArg::Typed(pt) => Some(syn_type_to_type(context, scope_path, &pt.ty)),
+                _ => None,
+            })
+            .collect::<anyhow::Result<Vec<_>>>()?;
+        let return_type = syn_return_type_to_type(context, scope_path, &item.sig.output)?;
+        Ok(FunctionDefinition::new(
+            item.sig.ident.clone(),
+            item.attrs.iter().any(|a| a.path().is_ident("test")),
+            FunctionImplementation::Normal(Box::new(item.clone())),
+            FnType::new(arguments, return_type),
+            scope_path.clone(),
+        ))
+    }
+
     pub fn new(
         ident: Ident,
         is_test: bool,
@@ -66,6 +102,10 @@ impl FunctionDefinition {
 
     pub fn scope_path(&self) -> &ScopePath {
         &self.0.scope_path
+    }
+
+    pub fn as_value(&self) -> ValueBox {
+        ValueBox::new(FnValue(self.clone()))
     }
 }
 

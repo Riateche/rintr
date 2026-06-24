@@ -195,8 +195,10 @@ fn const_assertions() {
 fn const_assertion_fails() {
     assert_snapshot!(execute_expecting_error(
     r#"
-    const _: () = assert!(1 == 2);
-    fn main() {}
+    const A: () = assert!(1 == 2);
+    fn main() {
+        A;
+    }
     "#),
 
     @"assertion failed");

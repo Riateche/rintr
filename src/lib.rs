@@ -47,9 +47,8 @@ pub use crate::{
 use {
     crate::{
         definitions::FunctionImplementation, error::unsupported, executor::call_function,
-        namespace::ValueNamespaceItem, type_::Type,
+        namespace::ValueNamespaceStage1ItemKind, type_::Type,
     },
-    itertools::Itertools,
     proc_macro2::Span,
     syn::{Ident, spanned::Spanned},
 };
@@ -182,48 +181,48 @@ impl Interpreter {
         let scope_path = self.context.default_scope_path.clone();
         let scope = self.context.scopes.get(&scope_path)?;
         let main = scope
-            .value_namespace
+            .value_namespace_stage1
             .get(&Ident::new("main", Span::call_site()))
             .context("no main function")?;
-        let function = match main {
-            ValueNamespaceItem::Function(definition) => definition.clone(),
+        let main_function = match &main.kind {
+            ValueNamespaceStage1ItemKind::Function(item) => item.definition(&self.context)?,
             _ => {
                 return Err(Error::single(
                     ErrorId::InvalidMain,
-                    main.ident(),
+                    main.kind.ident(),
                     format!(
                         "expected `main` function, provided {}",
-                        main.description_for_error()
+                        main.kind.description_for_error()
                     ),
                     "not a function".into(),
                 )
                 .into());
             }
         };
-        if !function.fn_type().arguments().is_empty() {
+        if !main_function.fn_type().arguments().is_empty() {
             return Err(Error::single(
                 ErrorId::InvalidMain,
-                &match function.implementation() {
+                &match main_function.implementation() {
                     FunctionImplementation::Normal(item_fn) => item_fn.sig.inputs.span(),
-                    FunctionImplementation::Constructor(_) => function.ident().span(),
+                    FunctionImplementation::Constructor(_) => main_function.ident().span(),
                 },
                 "`main` function cannot have arguments".into(),
                 "not allowed".into(),
             )
             .into());
         }
-        if function.fn_type().return_type() != &Type::Unit {
-            let span = match function.implementation() {
+        if main_function.fn_type().return_type() != &Type::Unit {
+            let span = match main_function.implementation() {
                 FunctionImplementation::Normal(item_fn) => match &item_fn.sig.output {
-                    syn::ReturnType::Default => function.ident().span(),
+                    syn::ReturnType::Default => main_function.ident().span(),
                     syn::ReturnType::Type(_, type_) => type_.span(),
                 },
-                FunctionImplementation::Constructor(_) => function.ident().span(),
+                FunctionImplementation::Constructor(_) => main_function.ident().span(),
             };
             // TODO: allow and handle types that implement `std::process::Termination`.
             return Err(unsupported(&span, "non-unit return type").into());
         }
-        call_function(&mut self.context, &function, Vec::new())?;
+        call_function(&mut self.context, &main_function, Vec::new())?;
         Ok(())
     }
 
@@ -231,13 +230,14 @@ impl Interpreter {
         let scope_path = self.context.default_scope_path.clone();
         let scope = self.context.scopes.get(&scope_path)?;
 
+        // TODO: find in all namespaces
         let test_fns = scope
-            .value_namespace
+            .value_namespace_stage1
             .all()
-            .filter_map(|v| v.as_function())
-            .filter(|v| v.is_test())
-            .cloned()
-            .collect_vec();
+            .filter_map(|v| v.kind.as_function())
+            .map(|v| v.definition(&self.context))
+            .filter(|v| v.as_ref().is_ok_and(|v| v.is_test()))
+            .collect::<anyhow::Result<Vec<_>>>()?;
 
         let count = test_fns.len();
         self.context.print_to_stdout(format!(
