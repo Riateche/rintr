@@ -13,10 +13,12 @@ use {
         value::{FnValue, ValueBox},
     },
     anyhow::{Context, bail, ensure},
+    itertools::Itertools,
+    std::collections::HashSet,
     syn::{Ident, spanned::Spanned},
 };
 
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, PartialEq)]
 pub struct EnumVariantPath {
     pub enum_scope: ScopePath,
     pub variant: Ident,
@@ -251,7 +253,7 @@ fn expected_x_got_y_error2(
     .into()
 }
 
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, PartialEq)]
 #[allow(clippy::large_enum_variant)]
 #[allow(
     clippy::enum_variant_names,
@@ -503,24 +505,49 @@ fn lookup_segment_in_scope(
     ctx: SegmentContext<'_>,
     from_glob_imports: bool,
     allow_prelude: bool,
+    visited_scopes: &mut HashSet<ScopePath>,
 ) -> anyhow::Result<Option<ResolvedPath>> {
     if from_glob_imports {
-        return Ok(None);
+        let mut candidates = Vec::new();
+        for import in &scope.glob_imports {
+            if visited_scopes.insert(import.base_scope.clone()) {
+                let base_scope = ctx.interpreter.scopes.get(&import.base_scope)?;
+                if let Some(output) =
+                    lookup_segment_in_scope(base_scope, ctx, false, false, visited_scopes)?
+                {
+                    candidates.push((import, output));
+                } else if let Some(output) =
+                    lookup_segment_in_scope(base_scope, ctx, true, false, visited_scopes)?
+                {
+                    candidates.push((import, output));
+                }
+            }
+        }
+        if candidates.len() > 1 {
+            if candidates.iter().map(|(_, resolved)| resolved).all_equal() {
+                return Ok(Some(candidates.pop().unwrap().1));
+            } else {
+                let mut error = Error::single(
+                    ErrorId::AmbiguousGlobImport,
+                    &ctx.path,
+                    "ambiguous glob import".into(),
+                    "ambiguous because of multiple glob imports of a name in the same module"
+                        .into(),
+                );
+                for (import, resolved) in candidates {
+                    error = error.with_detail(
+                        &import.span,
+                        format!("import of {} here", resolved.description_for_error()),
+                    );
+                }
+                return Err(error.into());
+            }
+        } else if let Some((_, resolved)) = candidates.pop() {
+            return Ok(Some(resolved));
+        } else {
+            return Ok(None);
+        }
     }
-    //     let mut candidates = Vec::new();
-    //     for import in &scope.glob_imports {
-    //         let base_scope = ctx.interpreter.scopes.get(&import.base_scope)?;
-    //         if let Some(output) = lookup_segment_in_scope(base_scope, ctx, false, false)? {
-    //             candidates.push((import, output));
-    //         } else if let Some(output) = lookup_segment_in_scope(base_scope, ctx, true, false)? {
-    //             candidates.push((import, output));
-    //         }
-    //     }
-    //     // if candidates.len() > 1 {
-
-    //     // }
-    //     //todo!()
-    // }
     // Always use type namespace for all segments except the last one.
     if !ctx.is_last_segment || ctx.namespace == NamespaceKind::Type {
         if let Some(item) = scope.type_namespace_stage1.get(&ctx.segment.ident) {
@@ -598,7 +625,10 @@ fn resolve_regular_segment_stage(
         let mut walker = context.scopes.walker(pos.clone());
         loop {
             let scope = walker.current()?;
-            if let Some(resolved) = lookup_segment_in_scope(scope, ctx, from_glob_imports, true)? {
+            let mut visited_scopes = HashSet::new();
+            if let Some(resolved) =
+                lookup_segment_in_scope(scope, ctx, from_glob_imports, true, &mut visited_scopes)?
+            {
                 return Ok(Some(resolved));
             }
             // Items brought in scope outside of the current module are not
@@ -609,7 +639,10 @@ fn resolve_regular_segment_stage(
         }
     } else {
         let scope = context.scopes.get(pos)?;
-        if let Some(resolved) = lookup_segment_in_scope(scope, ctx, from_glob_imports, true)? {
+        let mut visited_scopes = HashSet::new();
+        if let Some(resolved) =
+            lookup_segment_in_scope(scope, ctx, from_glob_imports, true, &mut visited_scopes)?
+        {
             Ok(Some(resolved))
         } else {
             Ok(None)
@@ -781,7 +814,7 @@ pub fn resolve_path(
                             bail!("cannot descend into primitive type `{}`", type_);
                         }
                     }
-                    TypeNamespaceStage1ItemKind::EnumVariant(enum_variant_path) => {
+                    TypeNamespaceStage1ItemKind::EnumVariant(_) => {
                         bail!("cannot descend into enum variant");
                     }
                 },

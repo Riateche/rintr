@@ -75,6 +75,7 @@ pub enum ErrorId {
     ExternPreludeImport,
     ExternPreludeGlobImport,
     InvalidGlobImportBase,
+    AmbiguousGlobImport,
 }
 
 #[derive(Debug)]

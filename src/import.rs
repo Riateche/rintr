@@ -491,6 +491,27 @@ fn resolve_import(
 ) -> anyhow::Result<ResolveState> {
     match resolve_path(context, import_scope_path, &target.to_syn_path(), namespace) {
         Ok(output) => {
+            if target.is_glob() {
+                let is_same = match &output {
+                    ResolvedPath::TypeNamespaceItem(TypeNamespaceStage1ItemKind::Module(
+                        scope_path,
+                    )) => import_scope_path == scope_path,
+                    ResolvedPath::TypeNamespaceItem(TypeNamespaceStage1ItemKind::ExternCrate(
+                        package_id,
+                    )) => import_scope_path == &ScopePath::new_package_root(package_id.clone()),
+                    _ => false,
+                };
+
+                if is_same {
+                    return Err(Error::single(
+                        ErrorId::InvalidGlobImportBase,
+                        target.segments.last().context("empty path")?,
+                        "cannot glob-import a module into itself".into(),
+                        "cannot glob-import a module into itself".into(),
+                    )
+                    .into());
+                }
+            }
             tracing::trace!(
                 "resolved import\nscope: {import_scope_path}\ntarget: {target}\nnamespace: {namespace:?}\noutput: {output:?}\n"
             );

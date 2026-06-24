@@ -101,7 +101,7 @@ impl TypeNamespaceItem {
     }
 }
 
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, PartialEq)]
 pub enum TypeNamespaceStage1ItemKind {
     ExternCrate(PackageId),
     Module(ScopePath),
@@ -228,7 +228,7 @@ pub struct ValueNamespaceStage1Item {
     pub visibility: Visibility,
 }
 
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, PartialEq)]
 pub enum ValueNamespaceStage1ItemKind {
     Function(ScopePath),
     /// Unit or function-like struct (`struct A`).
