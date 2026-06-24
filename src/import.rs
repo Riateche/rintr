@@ -391,11 +391,12 @@ pub fn resolve_imports(
                         TypeNamespaceStage1ItemKind::ExternCrate(package_id) => {
                             ScopePath::new_package_root(package_id.clone())
                         }
-                        TypeNamespaceStage1ItemKind::Module(scope_path)
-                        | TypeNamespaceStage1ItemKind::Enum(scope_path) => scope_path.clone(),
+                        TypeNamespaceStage1ItemKind::Module(scope_path) => scope_path.clone(),
+                        TypeNamespaceStage1ItemKind::Enum(item) => item.scope_path.clone(),
                         TypeNamespaceStage1ItemKind::Struct(_)
                         | TypeNamespaceStage1ItemKind::Union(_)
                         | TypeNamespaceStage1ItemKind::Trait(_)
+                        | TypeNamespaceStage1ItemKind::TraitAlias(_)
                         | TypeNamespaceStage1ItemKind::TypeAlias(_)
                         | TypeNamespaceStage1ItemKind::PrimitiveType(_)
                         | TypeNamespaceStage1ItemKind::EnumVariant(_) => {

@@ -32,7 +32,7 @@ pub fn resolve_path_as_enum_variant(
     let resolved = resolve_path(context, from_scope_path, path, NamespaceKind::Type)?;
     match resolved {
         ResolvedPath::TypeNamespaceItem(resolved) => match resolved {
-            TypeNamespaceStage1ItemKind::EnumVariant(variant) => Ok(variant),
+            TypeNamespaceStage1ItemKind::EnumVariant(item) => Ok(item.path),
             _ => Err(expected_x_got_y_error2(
                 ErrorId::ExpectedEnumVariant,
                 "enum variant",
@@ -54,8 +54,8 @@ pub fn resolve_path_as_type(
     let resolved = resolve_path(context, from_scope_path, path, NamespaceKind::Type)?;
     match resolved {
         ResolvedPath::TypeNamespaceItem(resolved) => match resolved {
-            TypeNamespaceStage1ItemKind::Enum(scope_path) => Ok(Type::Enum(scope_path)),
-            TypeNamespaceStage1ItemKind::Struct(scope_path) => Ok(Type::Struct(scope_path)),
+            TypeNamespaceStage1ItemKind::Enum(item) => Ok(Type::Enum(item.scope_path)),
+            TypeNamespaceStage1ItemKind::Struct(item) => Ok(Type::Struct(item.scope_path)),
             TypeNamespaceStage1ItemKind::Union(_scope_path) => {
                 Err(unsupported(path, "union").into())
             }
@@ -66,6 +66,7 @@ pub fn resolve_path_as_type(
             TypeNamespaceStage1ItemKind::ExternCrate(_)
             | TypeNamespaceStage1ItemKind::Module(_)
             | TypeNamespaceStage1ItemKind::Trait(_)
+            | TypeNamespaceStage1ItemKind::TraitAlias(_)
             | TypeNamespaceStage1ItemKind::EnumVariant { .. } => Err(expected_x_got_y_error2(
                 ErrorId::ExpectedType,
                 "type",
@@ -115,11 +116,11 @@ pub fn resolve_path_as_struct_variant_or_union(
     let resolved = resolve_path(context, from_scope_path, path, NamespaceKind::Type)?;
     match resolved {
         ResolvedPath::TypeNamespaceItem(resolved) => match resolved {
-            TypeNamespaceStage1ItemKind::Struct(scope_path) => {
-                Ok(StructVariantOrUnion::Struct(scope_path))
+            TypeNamespaceStage1ItemKind::Struct(item) => {
+                Ok(StructVariantOrUnion::Struct(item.scope_path))
             }
-            TypeNamespaceStage1ItemKind::EnumVariant(variant) => {
-                Ok(StructVariantOrUnion::EnumVariant(variant))
+            TypeNamespaceStage1ItemKind::EnumVariant(item) => {
+                Ok(StructVariantOrUnion::EnumVariant(item.path))
             }
             _ => Err(expected_x_got_y_error2(
                 ErrorId::ExpectedStructVariantOrUnion,
@@ -142,7 +143,7 @@ pub fn resolve_path_as_trait(
     let resolved = resolve_path(context, from_scope_path, path, NamespaceKind::Type)?;
     match resolved {
         ResolvedPath::TypeNamespaceItem(resolved) => match resolved {
-            TypeNamespaceStage1ItemKind::Trait(scope_path) => Ok(scope_path),
+            TypeNamespaceStage1ItemKind::Trait(item) => Ok(item.scope_path),
             _ => Err(expected_x_got_y_error2(
                 ErrorId::ExpectedTrait,
                 "trait",
@@ -165,33 +166,31 @@ pub fn resolve_path_as_value(
     let item = match resolved {
         ResolvedPath::ValueNamespaceItem(resolved) => {
             let (scope_path, ident) = match resolved {
-                ValueNamespaceStage1ItemKind::Function(scope_path) => {
+                ValueNamespaceStage1ItemKind::Function(item) => {
                     let Some((parent_scope_path, ScopePathComponent::Function(ident))) =
-                        scope_path.split_last()
+                        item.scope_path.split_last()
                     else {
                         bail!("invalid function path: {path:?}");
                     };
                     (parent_scope_path, ident)
                 }
-                ValueNamespaceStage1ItemKind::Struct(scope_path) => {
+                ValueNamespaceStage1ItemKind::Struct(item) => {
                     let Some((parent_scope_path, ScopePathComponent::Type(ident))) =
-                        scope_path.split_last()
+                        item.scope_path.split_last()
                     else {
                         bail!("invalid struct path: {path:?}");
                     };
                     (parent_scope_path, ident)
                 }
                 ValueNamespaceStage1ItemKind::Variant(variant) => {
-                    (variant.enum_scope, variant.variant)
+                    (variant.path.enum_scope, variant.path.variant)
                 }
-                ValueNamespaceStage1ItemKind::Const {
-                    parent_scope,
-                    ident,
+                ValueNamespaceStage1ItemKind::Const(item) => {
+                    (item.parent_scope_path, item.item.ident().clone())
                 }
-                | ValueNamespaceStage1ItemKind::Static {
-                    parent_scope,
-                    ident,
-                } => (parent_scope, ident),
+                ValueNamespaceStage1ItemKind::Static(item) => {
+                    (item.parent_scope_path, item.item.ident)
+                }
             };
 
             context
@@ -474,8 +473,8 @@ fn resolve_type_ns_item(
                 TypeNamespaceStage1ItemKind::EnumVariant(variant.clone()),
             ))
         }
-        TypeNamespaceStage1ItemKind::Struct(scope_path) => {
-            type_or_descend(TypeNamespaceStage1ItemKind::Struct(scope_path.clone()), ctx)
+        TypeNamespaceStage1ItemKind::Struct(item) => {
+            type_or_descend(TypeNamespaceStage1ItemKind::Struct(item.clone()), ctx)
         }
         TypeNamespaceStage1ItemKind::Union(scope_path) => {
             type_or_descend(TypeNamespaceStage1ItemKind::Union(scope_path.clone()), ctx)
@@ -484,9 +483,13 @@ fn resolve_type_ns_item(
             TypeNamespaceStage1ItemKind::PrimitiveType(type_.clone()),
             ctx,
         ),
-        TypeNamespaceStage1ItemKind::Trait(scope_path) => {
-            type_or_descend(TypeNamespaceStage1ItemKind::Trait(scope_path.clone()), ctx)
+        TypeNamespaceStage1ItemKind::Trait(item) => {
+            type_or_descend(TypeNamespaceStage1ItemKind::Trait(item.clone()), ctx)
         }
+        TypeNamespaceStage1ItemKind::TraitAlias(scope_path) => type_or_descend(
+            TypeNamespaceStage1ItemKind::TraitAlias(scope_path.clone()),
+            ctx,
+        ),
         TypeNamespaceStage1ItemKind::ExternCrate(package_id) => {
             module_path_or_descend(ScopePath::new_package_root(package_id.clone()), ctx)
         }
@@ -802,12 +805,13 @@ pub fn resolve_path(
                     TypeNamespaceStage1ItemKind::ExternCrate(package_id) => {
                         ScopePath::new_package_root(package_id)
                     }
-                    TypeNamespaceStage1ItemKind::Module(scope_path)
-                    | TypeNamespaceStage1ItemKind::Enum(scope_path)
-                    | TypeNamespaceStage1ItemKind::Struct(scope_path)
-                    | TypeNamespaceStage1ItemKind::Union(scope_path)
-                    | TypeNamespaceStage1ItemKind::Trait(scope_path)
-                    | TypeNamespaceStage1ItemKind::TypeAlias(scope_path) => scope_path,
+                    TypeNamespaceStage1ItemKind::Module(scope_path) => scope_path,
+                    TypeNamespaceStage1ItemKind::Enum(item) => item.scope_path,
+                    TypeNamespaceStage1ItemKind::Struct(item) => item.scope_path,
+                    TypeNamespaceStage1ItemKind::Union(scope_path) => scope_path,
+                    TypeNamespaceStage1ItemKind::Trait(item) => item.scope_path,
+                    TypeNamespaceStage1ItemKind::TraitAlias(scope_path) => scope_path,
+                    TypeNamespaceStage1ItemKind::TypeAlias(scope_path) => scope_path,
                     TypeNamespaceStage1ItemKind::PrimitiveType(type_) => {
                         if let Some(scope) = type_.type_scope() {
                             scope

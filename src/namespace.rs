@@ -6,6 +6,7 @@ use {
             ModuleDefinition, StructDefinition,
         },
         error::{Error, ErrorId},
+        executor::ItemFnNoBody,
         name_resolver::EnumVariantPath,
         scope_path::ScopePath,
         trait_::TraitDefinition,
@@ -13,7 +14,10 @@ use {
     },
     anyhow::ensure,
     derive_more::From,
-    std::collections::{BTreeMap, btree_map},
+    std::{
+        collections::{BTreeMap, btree_map},
+        sync::Arc,
+    },
     strum::EnumIter,
     syn::Ident,
 };
@@ -102,16 +106,85 @@ impl TypeNamespaceItem {
 }
 
 #[derive(Debug, Clone, PartialEq)]
+pub struct EnumItem {
+    pub scope_path: ScopePath,
+    pub item: syn::ItemEnum,
+    pub definition: Option<EnumDefinition>,
+}
+
+impl EnumItem {
+    pub fn new(scope_path: ScopePath, item: syn::ItemEnum) -> Self {
+        Self {
+            scope_path,
+            item,
+            definition: None,
+        }
+    }
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub struct StructItem {
+    pub scope_path: ScopePath,
+    pub item: Arc<syn::ItemStruct>,
+    pub definition: Option<StructDefinition>,
+}
+
+impl StructItem {
+    pub fn new(scope_path: ScopePath, item: Arc<syn::ItemStruct>) -> Self {
+        Self {
+            scope_path,
+            item,
+            definition: None,
+        }
+    }
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub struct TraitItem {
+    pub scope_path: ScopePath,
+    pub item: syn::ItemTrait,
+    pub definition: Option<TraitDefinition>,
+}
+
+impl TraitItem {
+    pub fn new(scope_path: ScopePath, item: syn::ItemTrait) -> Self {
+        Self {
+            scope_path,
+            item,
+            definition: None,
+        }
+    }
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub struct EnumVariantItem {
+    pub path: EnumVariantPath,
+    pub item: Arc<syn::Variant>,
+    pub definition: Option<EnumVariantDefinition>,
+}
+
+impl EnumVariantItem {
+    pub fn new(path: EnumVariantPath, item: Arc<syn::Variant>) -> Self {
+        Self {
+            path,
+            item,
+            definition: None,
+        }
+    }
+}
+
+#[derive(Debug, Clone, PartialEq)]
 pub enum TypeNamespaceStage1ItemKind {
     ExternCrate(PackageId),
     Module(ScopePath),
-    Enum(ScopePath),
-    Struct(ScopePath),
+    Enum(EnumItem),
+    Struct(StructItem),
     Union(ScopePath),
     PrimitiveType(Type),
-    Trait(ScopePath),
+    Trait(TraitItem),
+    TraitAlias(ScopePath),
     TypeAlias(ScopePath),
-    EnumVariant(EnumVariantPath),
+    EnumVariant(EnumVariantItem),
 }
 
 #[derive(Debug, Clone)]
@@ -149,17 +222,23 @@ impl TypeNamespaceStage1ItemKind {
                     format!("module `{scope_path}`")
                 }
             }
-            TypeNamespaceStage1ItemKind::Struct(scope_path) => format!("struct `{scope_path}`"),
+            TypeNamespaceStage1ItemKind::Struct(item) => format!("struct `{}`", item.scope_path),
             TypeNamespaceStage1ItemKind::Union(scope_path) => format!("union `{scope_path}`"),
-            TypeNamespaceStage1ItemKind::Enum(scope_path) => format!("enum `{scope_path}`"),
+            TypeNamespaceStage1ItemKind::Enum(item) => format!("enum `{}`", item.scope_path),
             TypeNamespaceStage1ItemKind::PrimitiveType(type_) => {
                 format!("primitive type `{type_}`")
             }
-            TypeNamespaceStage1ItemKind::Trait(scope_path) => {
-                format!("trait `{scope_path}`")
+            TypeNamespaceStage1ItemKind::Trait(item) => {
+                format!("trait `{}`", item.scope_path)
             }
-            TypeNamespaceStage1ItemKind::EnumVariant(variant) => {
-                format!("enum variant `{}::{}`", variant.enum_scope, variant.variant)
+            TypeNamespaceStage1ItemKind::TraitAlias(scope_path) => {
+                format!("trait alias `{}`", scope_path)
+            }
+            TypeNamespaceStage1ItemKind::EnumVariant(item) => {
+                format!(
+                    "enum variant `{}::{}`",
+                    item.path.enum_scope, item.path.variant
+                )
             }
             TypeNamespaceStage1ItemKind::ExternCrate(target) => {
                 format!("extern crate `{}`", target.display())
@@ -228,42 +307,147 @@ pub struct ValueNamespaceStage1Item {
     pub visibility: Visibility,
 }
 
+#[derive(Debug, Clone, PartialEq, From)]
+pub enum FunctionItemKind {
+    Regular(syn::ItemFn),
+    NoBody(ItemFnNoBody),
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub struct FunctionItem {
+    pub scope_path: ScopePath,
+    pub item: FunctionItemKind,
+    pub definition: Option<FunctionDefinition>,
+}
+
+impl FunctionItem {
+    pub fn new(scope_path: ScopePath, item: impl Into<FunctionItemKind>) -> Self {
+        Self {
+            scope_path,
+            item: item.into(),
+            definition: None,
+        }
+    }
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub struct StructValueItem {
+    pub scope_path: ScopePath,
+    pub item: Arc<syn::ItemStruct>,
+    pub definition: Option<StructDefinition>,
+}
+
+impl StructValueItem {
+    pub fn new(scope_path: ScopePath, item: Arc<syn::ItemStruct>) -> Self {
+        Self {
+            scope_path,
+            item,
+            definition: None,
+        }
+    }
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub struct VariantValueItem {
+    pub path: EnumVariantPath,
+    pub item: Arc<syn::Variant>,
+    pub definition: Option<EnumVariantDefinition>,
+}
+
+impl VariantValueItem {
+    pub fn new(path: EnumVariantPath, item: Arc<syn::Variant>) -> Self {
+        Self {
+            path,
+            item,
+            definition: None,
+        }
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, From)]
+pub enum ConstItemKind {
+    Regular(Box<syn::ItemConst>),
+    Impl(Box<syn::ImplItemConst>),
+}
+
+impl From<syn::ItemConst> for ConstItemKind {
+    fn from(value: syn::ItemConst) -> Self {
+        Self::Regular(Box::new(value))
+    }
+}
+
+impl From<syn::ImplItemConst> for ConstItemKind {
+    fn from(value: syn::ImplItemConst) -> Self {
+        Self::Impl(Box::new(value))
+    }
+}
+
+impl ConstItemKind {
+    pub fn ident(&self) -> &Ident {
+        match self {
+            ConstItemKind::Regular(item) => &item.ident,
+            ConstItemKind::Impl(item) => &item.ident,
+        }
+    }
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub struct ConstItem {
+    pub parent_scope_path: ScopePath,
+    pub item: ConstItemKind,
+    pub definition: Option<ConstDefinition>,
+}
+
+impl ConstItem {
+    pub fn new(parent_scope_path: ScopePath, item: impl Into<ConstItemKind>) -> Self {
+        Self {
+            parent_scope_path,
+            item: item.into(),
+            definition: None,
+        }
+    }
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub struct StaticItem {
+    pub parent_scope_path: ScopePath,
+    pub item: syn::ItemStatic,
+    // definition and value - coming soon
+}
+
 #[derive(Debug, Clone, PartialEq)]
 pub enum ValueNamespaceStage1ItemKind {
-    Function(ScopePath),
+    Function(FunctionItem),
     /// Unit or function-like struct (`struct A`).
-    Struct(ScopePath),
+    Struct(StructValueItem),
     /// Unit or function-like variant (`enum X { A, B }`).
-    Variant(EnumVariantPath),
+    Variant(VariantValueItem),
     /// `const` binding
-    Const {
-        parent_scope: ScopePath,
-        ident: Ident,
-    },
+    Const(ConstItem),
     /// `static` binding
-    Static {
-        parent_scope: ScopePath,
-        ident: Ident,
-    },
+    Static(StaticItem),
 }
 
 impl ValueNamespaceStage1ItemKind {
     pub fn description_for_error(&self) -> String {
         match self {
-            ValueNamespaceStage1ItemKind::Function(scope_path) => {
-                format!("function `{scope_path}`")
+            ValueNamespaceStage1ItemKind::Function(item) => {
+                format!("function `{}`", item.scope_path)
             }
-            ValueNamespaceStage1ItemKind::Struct(scope_path) => {
-                format!("struct `{scope_path}`")
+            ValueNamespaceStage1ItemKind::Struct(item) => {
+                format!("struct `{}`", item.scope_path)
             }
-            ValueNamespaceStage1ItemKind::Const { ident, .. } => {
-                format!("const `{ident}`")
+            ValueNamespaceStage1ItemKind::Const(item) => {
+                format!("const `{}`", item.item.ident())
             }
-            ValueNamespaceStage1ItemKind::Static { ident, .. } => {
-                format!("static `{ident}`")
+            ValueNamespaceStage1ItemKind::Static(item) => {
+                format!("static `{}`", item.item.ident)
             }
             ValueNamespaceStage1ItemKind::Variant(variant) => {
-                format!("enum variant `{}::{}`", variant.enum_scope, variant.variant)
+                format!(
+                    "enum variant `{}::{}`",
+                    variant.path.enum_scope, variant.path.variant
+                )
             }
         }
     }

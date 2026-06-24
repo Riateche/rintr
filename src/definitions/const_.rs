@@ -15,6 +15,18 @@ struct ConstDefinitionInner {
 #[derive(Debug, Clone)]
 pub struct ConstDefinition(Arc<ConstDefinitionInner>);
 
+impl PartialEq for ConstDefinition {
+    fn eq(&self, other: &Self) -> bool {
+        Arc::ptr_eq(&self.0, &other.0)
+    }
+}
+impl Eq for ConstDefinition {}
+impl std::hash::Hash for ConstDefinition {
+    fn hash<H: std::hash::Hasher>(&self, state: &mut H) {
+        Arc::as_ptr(&self.0).hash(state);
+    }
+}
+
 impl ConstDefinition {
     pub fn parse(
         context: &mut InterpreterContext,
