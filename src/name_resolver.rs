@@ -168,7 +168,7 @@ pub fn resolve_path_as_value(
             let (scope_path, ident) = match resolved {
                 ValueNamespaceStage1ItemKind::Function(item) => {
                     let Some((parent_scope_path, ScopePathComponent::Function(ident))) =
-                        item.scope_path.split_last()
+                        item.scope_path().split_last()
                     else {
                         bail!("invalid function path: {path:?}");
                     };
@@ -176,20 +176,21 @@ pub fn resolve_path_as_value(
                 }
                 ValueNamespaceStage1ItemKind::Struct(item) => {
                     let Some((parent_scope_path, ScopePathComponent::Type(ident))) =
-                        item.scope_path.split_last()
+                        item.scope_path().split_last()
                     else {
                         bail!("invalid struct path: {path:?}");
                     };
                     (parent_scope_path, ident)
                 }
-                ValueNamespaceStage1ItemKind::Variant(variant) => {
-                    (variant.path.enum_scope, variant.path.variant)
-                }
+                ValueNamespaceStage1ItemKind::Variant(variant) => (
+                    variant.path().enum_scope.clone(),
+                    variant.path().variant.clone(),
+                ),
                 ValueNamespaceStage1ItemKind::Const(item) => {
-                    (item.parent_scope_path, item.item.ident().clone())
+                    (item.parent_scope_path().clone(), item.item().ident().clone())
                 }
                 ValueNamespaceStage1ItemKind::Static(item) => {
-                    (item.parent_scope_path, item.item.ident)
+                    (item.parent_scope_path().clone(), item.item().ident.clone())
                 }
             };
 

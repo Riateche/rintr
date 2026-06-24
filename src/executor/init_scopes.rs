@@ -343,10 +343,10 @@ fn init_scopes_for_item(
                     &item.ident,
                     ValueNamespaceStage1Item {
                         visibility,
-                        kind: ValueNamespaceStage1ItemKind::Static(StaticItem {
-                            parent_scope_path: scope_path.clone(),
-                            item: item.clone(),
-                        }),
+                        kind: ValueNamespaceStage1ItemKind::Static(StaticItem::new(
+                            scope_path.clone(),
+                            item.clone(),
+                        )),
                     },
                 )?;
             init_scopes_for_expr(context, scope_path, &item.expr)?;
