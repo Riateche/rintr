@@ -174,7 +174,7 @@ pub enum TypeNamespaceStage1ItemKind {
 }
 
 #[derive(Debug, Clone)]
-pub struct TypeNamespaceStage1Item {
+pub struct TypeNamespaceItem {
     pub kind: TypeNamespaceStage1ItemKind,
     pub visibility: Visibility,
 }
@@ -261,7 +261,7 @@ impl TypeNamespaceStage1ItemKind {
 }
 
 #[derive(Debug, Clone)]
-pub struct ValueNamespaceStage1Item {
+pub struct ValueNamespaceItem {
     pub kind: ValueNamespaceStage1ItemKind,
     pub visibility: Visibility,
 }
@@ -664,7 +664,7 @@ impl NamespaceKind {
 }
 
 #[derive(Debug, Clone, PartialEq)]
-pub struct MacroNamespaceStage1Item {
+pub struct MacroNamespaceItem {
     pub visibility: Visibility,
     pub parent_scope: ScopePath,
     pub ident: Ident,
@@ -676,7 +676,7 @@ pub struct MacroNamespaceStage1Item {
     pub is_macro_rules_item: bool,
 }
 
-impl MacroNamespaceStage1Item {
+impl MacroNamespaceItem {
     pub fn description_for_error(&self) -> String {
         format!("macro `{}`", self.ident)
     }

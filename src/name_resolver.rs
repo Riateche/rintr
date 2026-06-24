@@ -3,7 +3,7 @@ use {
         context::InterpreterContext,
         error::{Error, ErrorId, unsupported},
         namespace::{
-            MacroNamespaceStage1Item, NamespaceKind, TypeNamespaceStage1ItemKind,
+            MacroNamespaceItem, NamespaceKind, TypeNamespaceStage1ItemKind,
             ValueNamespaceStage1ItemKind,
         },
         scope::Scope,
@@ -210,7 +210,7 @@ fn expected_x_got_y_error2(
 pub enum ResolvedPath {
     TypeNamespaceItem(TypeNamespaceStage1ItemKind),
     ValueNamespaceItem(ValueNamespaceStage1ItemKind),
-    MacroNamespaceItem(MacroNamespaceStage1Item),
+    MacroNamespaceItem(MacroNamespaceItem),
 }
 
 impl ResolvedPath {
@@ -503,7 +503,7 @@ fn lookup_segment_in_scope(
     }
     // Always use type namespace for all segments except the last one.
     if !ctx.is_last_segment || ctx.namespace == NamespaceKind::Type {
-        if let Some(item) = scope.type_namespace_stage1.get(&ctx.segment.ident) {
+        if let Some(item) = scope.type_namespace.get(&ctx.segment.ident) {
             if item.visibility.is_visible_in(ctx.original_scope_path) {
                 return Ok(Some(resolve_type_ns_item(&item.kind, &scope.path, ctx)?));
             }
@@ -532,14 +532,14 @@ fn lookup_segment_in_scope(
         match ctx.namespace {
             NamespaceKind::Type => unreachable!("handled above"),
             NamespaceKind::Value => {
-                if let Some(item) = scope.value_namespace_stage1.get(&ctx.segment.ident) {
+                if let Some(item) = scope.value_namespace.get(&ctx.segment.ident) {
                     if item.visibility.is_visible_in(ctx.original_scope_path) {
                         return Ok(Some(ResolvedPath::ValueNamespaceItem(item.kind.clone())));
                     }
                 }
             }
             NamespaceKind::Macro => {
-                if let Some(item) = scope.macro_namespace_stage1.get(&ctx.segment.ident) {
+                if let Some(item) = scope.macro_namespace.get(&ctx.segment.ident) {
                     if item.visibility.is_visible_in(ctx.original_scope_path) {
                         return Ok(Some(ResolvedPath::MacroNamespaceItem(item.clone())));
                     }

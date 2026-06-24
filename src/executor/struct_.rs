@@ -60,7 +60,7 @@ pub fn execute_struct_expression(
                 context
                     .scopes
                     .get(&parent_scope_path)?
-                    .type_namespace_stage1
+                    .type_namespace
                     .get(&ident)
                     .context("missing struct item")?
                     .kind
@@ -73,7 +73,7 @@ pub fn execute_struct_expression(
             context
                 .scopes
                 .get(&variant.enum_scope)?
-                .type_namespace_stage1
+                .type_namespace
                 .get(&variant.variant)
                 .context("missing enum variant definition")?
                 .kind

@@ -3,10 +3,7 @@ use {
         binding::{Binding, BindingFrameKind},
         context::InterpreterContext,
         error::unsupported,
-        executor::{
-            ExpressionOutput, check_type, execute_expression, macro_::execute_macro,
-            register_impls_fns_consts, register_items,
-        },
+        executor::{ExpressionOutput, check_type, execute_expression, macro_::execute_macro},
         pass_control_flow,
         scope_path::{ScopePath, ScopePathComponent},
         type_::Type,
@@ -24,12 +21,6 @@ pub fn execute_block_inner(
     block: &Block,
     expected_type: Option<&Type>,
 ) -> anyhow::Result<ExpressionOutput> {
-    let items = block.stmts.iter().filter_map(|stmt| match stmt {
-        syn::Stmt::Item(item) => Some(item),
-        _ => None,
-    });
-    register_items(context, scope_path, items.clone())?;
-    register_impls_fns_consts(context, scope_path, items)?;
     let mut iter = block.stmts.iter().peekable();
     while let Some(stmt) = iter.next() {
         let is_last = iter.peek().is_none();

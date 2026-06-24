@@ -48,7 +48,7 @@ use {
         },
         method::{Method, MethodKind},
         name_resolver::{resolve_path_as_trait, resolve_path_as_type},
-        namespace::{ConstItem, ValueNamespaceStage1Item, ValueNamespaceStage1ItemKind},
+        namespace::{ConstItem, ValueNamespaceItem, ValueNamespaceStage1ItemKind},
         scope_path::{ScopePath, ScopePathComponent},
         trait_::{TraitDefinition, TraitImpl},
         type_::Type,
@@ -58,7 +58,6 @@ use {
     proc_macro2::Span,
     std::sync::Arc,
     syn::{Expr, Ident, spanned::Spanned},
-    tracing::debug,
 };
 
 fn bool_value(value: &ValueBox, span: &impl Spanned) -> anyhow::Result<bool> {
@@ -436,51 +435,7 @@ pub fn syn_return_type_to_type(
     }
 }
 
-pub fn execute_module(
-    context: &mut InterpreterContext,
-    scope_path: &ScopePath,
-    items: &[syn::Item],
-) -> anyhow::Result<()> {
-    register_items(context, scope_path, items.iter())?;
-    register_impls_fns_consts(context, scope_path, items.iter())?;
-    Ok(())
-}
-
-pub fn register_items<'a>(
-    context: &mut InterpreterContext,
-    scope_path: &ScopePath,
-    items: impl Iterator<Item = &'a syn::Item>,
-) -> anyhow::Result<()> {
-    for item in items {
-        match item {
-            syn::Item::Enum(_) => {}
-            syn::Item::Struct(_) => {}
-            syn::Item::Impl(_) | syn::Item::Fn(_) | syn::Item::Const(_) => {
-                // Will be handled by `register_impls`
-            }
-            syn::Item::Mod(item_mod) => {
-                let new_scope_path =
-                    scope_path.join(ScopePathComponent::Module(item_mod.ident.clone()));
-
-                if let Some((_brace, content)) = &item_mod.content {
-                    execute_module(context, &new_scope_path, content)?;
-                } else {
-                    return Err(unsupported(&item_mod, "external module file").into());
-                }
-            }
-            syn::Item::Trait(_) => {}
-            syn::Item::Use(_) => {
-                // handled in `init_scopes_for_item`.
-            }
-            _ => {
-                debug!(?item, "unsupported item");
-            }
-        }
-    }
-    Ok(())
-}
-
-pub fn register_impls_fns_consts<'a>(
+pub fn register_impls<'a>(
     context: &mut InterpreterContext,
     scope_path: &ScopePath,
     items: impl Iterator<Item = &'a syn::Item>,
@@ -509,7 +464,7 @@ pub fn register_impls_fns_consts<'a>(
                     let resolved_trait = context
                         .scopes
                         .get(&parent_scope_path)?
-                        .type_namespace_stage1
+                        .type_namespace
                         .get(&ident)
                         .context("missing trait item")?
                         .kind
@@ -599,9 +554,9 @@ pub fn register_impls_fns_consts<'a>(
                             let visibility =
                                 parse_visibility(context, scope_path, &impl_item_const.vis)?;
                             let scope = context.scopes.get_mut(&type_scope)?;
-                            scope.value_namespace_stage1.add(
+                            scope.value_namespace.add(
                                 &impl_item_const.ident,
-                                ValueNamespaceStage1Item {
+                                ValueNamespaceItem {
                                     visibility,
                                     kind: ValueNamespaceStage1ItemKind::Const(ConstItem::new(
                                         type_scope,
@@ -623,8 +578,16 @@ pub fn register_impls_fns_consts<'a>(
                         .add_trait_impl(scope_path.package_id(), trait_impl)?;
                 }
             }
-            syn::Item::Fn(_) => {}
-            syn::Item::Const(_) => {}
+            syn::Item::Mod(item_mod) => {
+                let new_scope_path =
+                    scope_path.join(ScopePathComponent::Module(item_mod.ident.clone()));
+
+                if let Some((_brace, content)) = &item_mod.content {
+                    register_impls(context, &new_scope_path, content.iter())?;
+                } else {
+                    return Err(unsupported(&item_mod, "external module file").into());
+                }
+            }
             _ => {}
         }
     }
