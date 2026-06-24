@@ -354,43 +354,53 @@ pub enum FunctionItemKind {
     NoBody(ItemFnNoBody),
 }
 
-#[derive(Debug, Clone)]
-pub struct FunctionItem {
-    pub scope_path: ScopePath,
-    pub item: FunctionItemKind,
-    pub definition: Arc<Mutex<Option<FunctionDefinition>>>,
+#[derive(Debug)]
+struct FunctionItemInner {
+    scope_path: ScopePath,
+    #[expect(dead_code)]
+    item: FunctionItemKind,
+    #[expect(dead_code)]
+    definition: Arc<Mutex<Option<FunctionDefinition>>>,
 }
+
+#[derive(Debug, Clone)]
+pub struct FunctionItem(Arc<FunctionItemInner>);
 
 impl PartialEq for FunctionItem {
     fn eq(&self, other: &Self) -> bool {
-        self.scope_path == other.scope_path
-            && self.item == other.item
-            && Arc::ptr_eq(&self.definition, &other.definition)
+        Arc::ptr_eq(&self.0, &other.0)
     }
 }
 
 impl FunctionItem {
     pub fn new(scope_path: ScopePath, item: impl Into<FunctionItemKind>) -> Self {
-        Self {
+        Self(Arc::new(FunctionItemInner {
             scope_path,
             item: item.into(),
             definition: Arc::new(Mutex::new(None)),
-        }
+        }))
+    }
+
+    pub fn scope_path(&self) -> &ScopePath {
+        &self.0.scope_path
     }
 }
 
-#[derive(Debug, Clone)]
-pub struct StructValueItem {
-    pub scope_path: ScopePath,
-    pub item: Arc<syn::ItemStruct>,
-    pub definition: Arc<Mutex<Option<StructDefinition>>>,
+#[derive(Debug)]
+struct StructValueItemInner {
+    scope_path: ScopePath,
+    #[expect(dead_code)]
+    item: Arc<syn::ItemStruct>,
+    #[expect(dead_code)]
+    definition: Arc<Mutex<Option<StructDefinition>>>,
 }
+
+#[derive(Debug, Clone)]
+pub struct StructValueItem(Arc<StructValueItemInner>);
 
 impl PartialEq for StructValueItem {
     fn eq(&self, other: &Self) -> bool {
-        self.scope_path == other.scope_path
-            && self.item == other.item
-            && Arc::ptr_eq(&self.definition, &other.definition)
+        Arc::ptr_eq(&self.0, &other.0)
     }
 }
 
@@ -400,26 +410,33 @@ impl StructValueItem {
         item: Arc<syn::ItemStruct>,
         definition: Arc<Mutex<Option<StructDefinition>>>,
     ) -> Self {
-        Self {
+        Self(Arc::new(StructValueItemInner {
             scope_path,
             item,
             definition,
-        }
+        }))
+    }
+
+    pub fn scope_path(&self) -> &ScopePath {
+        &self.0.scope_path
     }
 }
 
-#[derive(Debug, Clone)]
-pub struct VariantValueItem {
-    pub path: EnumVariantPath,
-    pub item: Arc<syn::Variant>,
-    pub definition: Arc<Mutex<Option<EnumVariantDefinition>>>,
+#[derive(Debug)]
+struct VariantValueItemInner {
+    path: EnumVariantPath,
+    #[expect(dead_code)]
+    item: Arc<syn::Variant>,
+    #[expect(dead_code)]
+    definition: Arc<Mutex<Option<EnumVariantDefinition>>>,
 }
+
+#[derive(Debug, Clone)]
+pub struct VariantValueItem(Arc<VariantValueItemInner>);
 
 impl PartialEq for VariantValueItem {
     fn eq(&self, other: &Self) -> bool {
-        self.path == other.path
-            && self.item == other.item
-            && Arc::ptr_eq(&self.definition, &other.definition)
+        Arc::ptr_eq(&self.0, &other.0)
     }
 }
 
@@ -429,11 +446,15 @@ impl VariantValueItem {
         item: Arc<syn::Variant>,
         definition: Arc<Mutex<Option<EnumVariantDefinition>>>,
     ) -> Self {
-        Self {
+        Self(Arc::new(VariantValueItemInner {
             path,
             item,
             definition,
-        }
+        }))
+    }
+
+    pub fn path(&self) -> &EnumVariantPath {
+        &self.0.path
     }
 }
 
@@ -464,36 +485,72 @@ impl ConstItemKind {
     }
 }
 
-#[derive(Debug, Clone)]
-pub struct ConstItem {
-    pub parent_scope_path: ScopePath,
-    pub item: ConstItemKind,
-    pub definition: Arc<Mutex<Option<ConstDefinition>>>,
+#[derive(Debug)]
+struct ConstItemInner {
+    parent_scope_path: ScopePath,
+    item: ConstItemKind,
+    #[expect(dead_code)]
+    definition: Arc<Mutex<Option<ConstDefinition>>>,
 }
+
+#[derive(Debug, Clone)]
+pub struct ConstItem(Arc<ConstItemInner>);
 
 impl PartialEq for ConstItem {
     fn eq(&self, other: &Self) -> bool {
-        self.parent_scope_path == other.parent_scope_path
-            && self.item == other.item
-            && Arc::ptr_eq(&self.definition, &other.definition)
+        Arc::ptr_eq(&self.0, &other.0)
     }
 }
 
 impl ConstItem {
     pub fn new(parent_scope_path: ScopePath, item: impl Into<ConstItemKind>) -> Self {
-        Self {
+        Self(Arc::new(ConstItemInner {
             parent_scope_path,
             item: item.into(),
             definition: Arc::new(Mutex::new(None)),
-        }
+        }))
+    }
+
+    pub fn parent_scope_path(&self) -> &ScopePath {
+        &self.0.parent_scope_path
+    }
+
+    pub fn item(&self) -> &ConstItemKind {
+        &self.0.item
     }
 }
 
-#[derive(Debug, Clone, PartialEq)]
-pub struct StaticItem {
-    pub parent_scope_path: ScopePath,
-    pub item: syn::ItemStatic,
+#[derive(Debug)]
+struct StaticItemInner {
+    parent_scope_path: ScopePath,
+    item: syn::ItemStatic,
     // definition and value - coming soon
+}
+
+#[derive(Debug, Clone)]
+pub struct StaticItem(Arc<StaticItemInner>);
+
+impl PartialEq for StaticItem {
+    fn eq(&self, other: &Self) -> bool {
+        Arc::ptr_eq(&self.0, &other.0)
+    }
+}
+
+impl StaticItem {
+    pub fn new(parent_scope_path: ScopePath, item: syn::ItemStatic) -> Self {
+        Self(Arc::new(StaticItemInner {
+            parent_scope_path,
+            item,
+        }))
+    }
+
+    pub fn parent_scope_path(&self) -> &ScopePath {
+        &self.0.parent_scope_path
+    }
+
+    pub fn item(&self) -> &syn::ItemStatic {
+        &self.0.item
+    }
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -513,21 +570,22 @@ impl ValueNamespaceStage1ItemKind {
     pub fn description_for_error(&self) -> String {
         match self {
             ValueNamespaceStage1ItemKind::Function(item) => {
-                format!("function `{}`", item.scope_path)
+                format!("function `{}`", item.scope_path())
             }
             ValueNamespaceStage1ItemKind::Struct(item) => {
-                format!("struct `{}`", item.scope_path)
+                format!("struct `{}`", item.scope_path())
             }
             ValueNamespaceStage1ItemKind::Const(item) => {
-                format!("const `{}`", item.item.ident())
+                format!("const `{}`", item.item().ident())
             }
             ValueNamespaceStage1ItemKind::Static(item) => {
-                format!("static `{}`", item.item.ident)
+                format!("static `{}`", item.item().ident)
             }
             ValueNamespaceStage1ItemKind::Variant(variant) => {
                 format!(
                     "enum variant `{}::{}`",
-                    variant.path.enum_scope, variant.path.variant
+                    variant.path().enum_scope,
+                    variant.path().variant
                 )
             }
         }
