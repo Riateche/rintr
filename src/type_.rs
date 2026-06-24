@@ -29,6 +29,7 @@ pub enum Type {
     F32,
     F64,
     UnstableF128,
+    Str,
     Unit,
     Enum(ScopePath),
     Struct(ScopePath),
@@ -66,6 +67,7 @@ impl Type {
             Type::F32 => lang_type_scope("f32"),
             Type::F64 => lang_type_scope("f64"),
             Type::UnstableF128 => lang_type_scope("f128"),
+            Type::Str => lang_type_scope("str"),
             Type::Unit
             | Type::Fn(_)
             | Type::Ref { .. }
@@ -106,6 +108,7 @@ impl fmt::Display for Type {
             Type::F32 => write!(f, "f32"),
             Type::F64 => write!(f, "f64"),
             Type::UnstableF128 => write!(f, "f128"),
+            Type::Str => write!(f, "str"),
             Type::Ref { target } => write!(f, "&{target}"),
             Type::RefMut { target } => write!(f, "&mut {target}"),
             // TODO: calculate actual type after dereferencing instead

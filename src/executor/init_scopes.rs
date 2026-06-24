@@ -376,8 +376,22 @@ fn init_scopes_for_item(
                 )?;
             tracing::trace!("registered trait {} in {}", item.ident, scope_path);
         }
-        syn::Item::TraitAlias(_) => {
-            // Skip (unsupported, unstable)
+        syn::Item::TraitAlias(item) => {
+            // Nightly only.
+            let trait_scope = scope_path.join(ScopePathComponent::Trait(item.ident.clone()));
+            let visibility = parse_visibility(context, scope_path, &item.vis)?;
+            context
+                .scopes
+                .get_mut(scope_path)?
+                .type_namespace_stage1
+                .add(
+                    &item.ident,
+                    TypeNamespaceStage1Item {
+                        visibility,
+                        kind: TypeNamespaceStage1ItemKind::Trait(trait_scope),
+                    },
+                )?;
+            tracing::trace!("registered trait {} in {}", item.ident, scope_path);
         }
         syn::Item::Type(item) => {
             let type_alias_scope = scope_path.join(ScopePathComponent::Type(item.ident.clone()));
