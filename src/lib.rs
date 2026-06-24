@@ -11,6 +11,7 @@ mod namespace;
 mod operators;
 mod package;
 mod package_id;
+mod parser;
 mod perwlock;
 mod scope;
 mod scope_path;

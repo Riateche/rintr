@@ -9,12 +9,57 @@ use {
         type_::{FnType, Type},
         value::{FieldsValueKind, FnValue, StructValue, ValueBox},
     },
+    anyhow::Context,
+    parking_lot::Mutex,
     std::{
         fmt::{Debug, Display},
         sync::Arc,
     },
     syn::Ident,
 };
+
+#[derive(Debug, Clone)]
+pub struct StructItem {
+    pub scope_path: ScopePath,
+    pub item: Arc<syn::ItemStruct>,
+    pub definition: Arc<Mutex<Option<StructDefinition>>>,
+}
+
+impl PartialEq for StructItem {
+    fn eq(&self, other: &Self) -> bool {
+        self.scope_path == other.scope_path
+            && self.item == other.item
+            && Arc::ptr_eq(&self.definition, &other.definition)
+    }
+}
+
+impl StructItem {
+    pub fn new(
+        scope_path: ScopePath,
+        item: Arc<syn::ItemStruct>,
+        definition: Arc<Mutex<Option<StructDefinition>>>,
+    ) -> Self {
+        Self {
+            scope_path,
+            item,
+            definition,
+        }
+    }
+
+    pub fn definition(&self, context: &InterpreterContext) -> anyhow::Result<StructDefinition> {
+        let mut lock = self.definition.lock();
+        if let Some(value) = &*lock {
+            return Ok(value.clone());
+        }
+        let definition = StructDefinition::parse(
+            context,
+            &self.scope_path.parent().context("invalid struct path")?,
+            &self.item,
+        )?;
+        *lock = Some(definition.clone());
+        Ok(definition)
+    }
+}
 
 #[derive(Debug)]
 struct StructDefinitionInner {
@@ -111,5 +156,53 @@ impl StructDefinition {
         self.0
             .parent_scope
             .join(ScopePathComponent::Type(self.0.ident.clone()))
+    }
+}
+
+#[derive(Debug)]
+struct StructValueItemInner {
+    scope_path: ScopePath,
+    item: Arc<syn::ItemStruct>,
+    definition: Arc<Mutex<Option<StructDefinition>>>,
+}
+
+#[derive(Debug, Clone)]
+pub struct StructValueItem(Arc<StructValueItemInner>);
+
+impl PartialEq for StructValueItem {
+    fn eq(&self, other: &Self) -> bool {
+        Arc::ptr_eq(&self.0, &other.0)
+    }
+}
+
+impl StructValueItem {
+    pub fn new(
+        scope_path: ScopePath,
+        item: Arc<syn::ItemStruct>,
+        definition: Arc<Mutex<Option<StructDefinition>>>,
+    ) -> Self {
+        Self(Arc::new(StructValueItemInner {
+            scope_path,
+            item,
+            definition,
+        }))
+    }
+
+    pub fn item(&self) -> &syn::ItemStruct {
+        &self.0.item
+    }
+
+    pub fn scope_path(&self) -> &ScopePath {
+        &self.0.scope_path
+    }
+
+    pub fn definition(&self, context: &InterpreterContext) -> anyhow::Result<StructDefinition> {
+        let mut lock = self.0.definition.lock();
+        if let Some(value) = &*lock {
+            return Ok(value.clone());
+        }
+        let definition = StructDefinition::parse(context, &self.0.scope_path, &self.0.item)?;
+        *lock = Some(definition.clone());
+        Ok(definition)
     }
 }

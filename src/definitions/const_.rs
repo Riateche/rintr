@@ -6,9 +6,90 @@ use {
         type_::Type,
         value::ValueBox,
     },
+    derive_more::From,
+    parking_lot::Mutex,
     std::sync::Arc,
     syn::Ident,
 };
+
+#[derive(Debug, Clone, PartialEq, From)]
+pub enum ConstItemKind {
+    Regular(Box<syn::ItemConst>),
+    Impl(Box<syn::ImplItemConst>),
+}
+
+impl From<syn::ItemConst> for ConstItemKind {
+    fn from(value: syn::ItemConst) -> Self {
+        Self::Regular(Box::new(value))
+    }
+}
+
+impl From<syn::ImplItemConst> for ConstItemKind {
+    fn from(value: syn::ImplItemConst) -> Self {
+        Self::Impl(Box::new(value))
+    }
+}
+
+impl ConstItemKind {
+    pub fn ident(&self) -> &Ident {
+        match self {
+            ConstItemKind::Regular(item) => &item.ident,
+            ConstItemKind::Impl(item) => &item.ident,
+        }
+    }
+}
+
+#[derive(Debug)]
+struct ConstItemInner {
+    parent_scope_path: ScopePath,
+    item: ConstItemKind,
+    definition: Arc<Mutex<Option<ConstDefinition>>>,
+}
+
+#[derive(Debug, Clone)]
+pub struct ConstItem(Arc<ConstItemInner>);
+
+impl PartialEq for ConstItem {
+    fn eq(&self, other: &Self) -> bool {
+        Arc::ptr_eq(&self.0, &other.0)
+    }
+}
+
+impl ConstItem {
+    pub fn new(parent_scope_path: ScopePath, item: impl Into<ConstItemKind>) -> Self {
+        Self(Arc::new(ConstItemInner {
+            parent_scope_path,
+            item: item.into(),
+            definition: Arc::new(Mutex::new(None)),
+        }))
+    }
+
+    #[expect(dead_code)]
+    pub fn parent_scope_path(&self) -> &ScopePath {
+        &self.0.parent_scope_path
+    }
+
+    pub fn item(&self) -> &ConstItemKind {
+        &self.0.item
+    }
+
+    pub fn definition(&self, context: &InterpreterContext) -> anyhow::Result<ConstDefinition> {
+        let mut lock = self.0.definition.lock();
+        if let Some(value) = &*lock {
+            return Ok(value.clone());
+        }
+        let definition = match &self.0.item {
+            ConstItemKind::Regular(item) => {
+                ConstDefinition::parse(context, &self.0.parent_scope_path, item)?
+            }
+            ConstItemKind::Impl(item) => {
+                ConstDefinition::parse_impl(context, &self.0.parent_scope_path, item)?
+            }
+        };
+        *lock = Some(definition.clone());
+        Ok(definition)
+    }
+}
 
 #[derive(Debug)]
 struct ConstDefinitionInner {

@@ -5,7 +5,7 @@ use {
         error::Errors,
         name_resolver::{ResolvedPath, resolve_path},
         namespace::{
-            MacroNamespaceItem, NamespaceKind, TypeNamespaceItem, TypeNamespaceStage1ItemKind,
+            MacroNamespaceItem, NamespaceKind, TypeNamespaceItem, TypeNamespaceItemKind,
             ValueNamespaceItem, Visibility,
         },
         package_id::PackageId,
@@ -388,18 +388,18 @@ pub fn resolve_imports(
                     };
 
                     let base_scope = match kind {
-                        TypeNamespaceStage1ItemKind::ExternCrate(package_id) => {
+                        TypeNamespaceItemKind::ExternCrate(package_id) => {
                             ScopePath::new_package_root(package_id.clone())
                         }
-                        TypeNamespaceStage1ItemKind::Module(scope_path) => scope_path.clone(),
-                        TypeNamespaceStage1ItemKind::Enum(item) => item.scope_path.clone(),
-                        TypeNamespaceStage1ItemKind::Struct(_)
-                        | TypeNamespaceStage1ItemKind::Union(_)
-                        | TypeNamespaceStage1ItemKind::Trait(_)
-                        | TypeNamespaceStage1ItemKind::TraitAlias(_)
-                        | TypeNamespaceStage1ItemKind::TypeAlias(_)
-                        | TypeNamespaceStage1ItemKind::PrimitiveType(_)
-                        | TypeNamespaceStage1ItemKind::EnumVariant(_) => {
+                        TypeNamespaceItemKind::Module(scope_path) => scope_path.clone(),
+                        TypeNamespaceItemKind::Enum(item) => item.scope_path.clone(),
+                        TypeNamespaceItemKind::Struct(_)
+                        | TypeNamespaceItemKind::Union(_)
+                        | TypeNamespaceItemKind::Trait(_)
+                        | TypeNamespaceItemKind::TraitAlias(_)
+                        | TypeNamespaceItemKind::TypeAlias(_)
+                        | TypeNamespaceItemKind::PrimitiveType(_)
+                        | TypeNamespaceItemKind::EnumVariant(_) => {
                             return Err(Error::single(
                                 ErrorId::InvalidGlobImportBase,
                                 &import.target.segments.last().context("empty path")?,
@@ -494,10 +494,10 @@ fn resolve_import(
         Ok(output) => {
             if target.is_glob() {
                 let is_same = match &output {
-                    ResolvedPath::TypeNamespaceItem(TypeNamespaceStage1ItemKind::Module(
-                        scope_path,
-                    )) => import_scope_path == scope_path,
-                    ResolvedPath::TypeNamespaceItem(TypeNamespaceStage1ItemKind::ExternCrate(
+                    ResolvedPath::TypeNamespaceItem(TypeNamespaceItemKind::Module(scope_path)) => {
+                        import_scope_path == scope_path
+                    }
+                    ResolvedPath::TypeNamespaceItem(TypeNamespaceItemKind::ExternCrate(
                         package_id,
                     )) => import_scope_path == &ScopePath::new_package_root(package_id.clone()),
                     _ => false,

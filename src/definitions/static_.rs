@@ -1,0 +1,35 @@
+use {crate::ScopePath, std::sync::Arc};
+
+#[derive(Debug)]
+struct StaticItemInner {
+    parent_scope_path: ScopePath,
+    item: syn::ItemStatic,
+    // definition and value - coming soon
+}
+
+#[derive(Debug, Clone)]
+pub struct StaticItem(Arc<StaticItemInner>);
+
+impl PartialEq for StaticItem {
+    fn eq(&self, other: &Self) -> bool {
+        Arc::ptr_eq(&self.0, &other.0)
+    }
+}
+
+impl StaticItem {
+    pub fn new(parent_scope_path: ScopePath, item: syn::ItemStatic) -> Self {
+        Self(Arc::new(StaticItemInner {
+            parent_scope_path,
+            item,
+        }))
+    }
+
+    #[expect(dead_code)]
+    pub fn parent_scope_path(&self) -> &ScopePath {
+        &self.0.parent_scope_path
+    }
+
+    pub fn item(&self) -> &syn::ItemStatic {
+        &self.0.item
+    }
+}

@@ -2,9 +2,12 @@ use {
     crate::{
         context::InterpreterContext,
         executor::{syn_return_type_to_type, syn_type_to_type},
+        parser::ItemFnNoBody,
         value::FnValue,
     },
-    anyhow::bail,
+    anyhow::{Context, bail},
+    derive_more::From,
+    parking_lot::Mutex,
     std::sync::Arc,
     syn::Ident,
 };
@@ -12,6 +15,72 @@ use {
 use proc_macro2::Span;
 
 use crate::{scope_path::ScopePath, type_::FnType, value::ValueBox};
+
+#[derive(Debug, Clone, PartialEq, From)]
+pub enum FunctionItemKind {
+    Regular(syn::ItemFn),
+    NoBody(ItemFnNoBody),
+}
+
+#[derive(Debug)]
+struct FunctionItemInner {
+    scope_path: ScopePath,
+    item: FunctionItemKind,
+    definition: Arc<Mutex<Option<FunctionDefinition>>>,
+}
+
+#[derive(Debug, Clone)]
+pub struct FunctionItem(Arc<FunctionItemInner>);
+
+impl PartialEq for FunctionItem {
+    fn eq(&self, other: &Self) -> bool {
+        Arc::ptr_eq(&self.0, &other.0)
+    }
+}
+
+impl FunctionItem {
+    pub fn new(scope_path: ScopePath, item: impl Into<FunctionItemKind>) -> Self {
+        Self(Arc::new(FunctionItemInner {
+            scope_path,
+            item: item.into(),
+            definition: Arc::new(Mutex::new(None)),
+        }))
+    }
+
+    pub fn ident(&self) -> &Ident {
+        match &self.0.item {
+            FunctionItemKind::Regular(item) => &item.sig.ident,
+            FunctionItemKind::NoBody(item) => &item.sig.ident,
+        }
+    }
+
+    pub fn scope_path(&self) -> &ScopePath {
+        &self.0.scope_path
+    }
+
+    pub fn definition(&self, context: &InterpreterContext) -> anyhow::Result<FunctionDefinition> {
+        let mut lock = self.0.definition.lock();
+        if let Some(value) = &*lock {
+            return Ok(value.clone());
+        }
+        let definition = match &self.0.item {
+            FunctionItemKind::Regular(item) => FunctionDefinition::parse(
+                context,
+                &self
+                    .scope_path()
+                    .parent()
+                    .context("invalid function path")?,
+                item,
+            )?,
+            FunctionItemKind::NoBody(item) => {
+                bail!("cannot call function without body: {}", item.sig.ident)
+            }
+        };
+
+        *lock = Some(definition.clone());
+        Ok(definition)
+    }
+}
 
 #[derive(Debug)]
 struct FunctionDefinitionInner {
@@ -22,8 +91,6 @@ struct FunctionDefinitionInner {
     /// Definition scope. Used as a parent scope for the block when executing the function.
     scope_path: ScopePath,
 }
-
-impl FunctionDefinitionInner {}
 
 #[derive(Debug, Clone)]
 pub struct FunctionDefinition(Arc<FunctionDefinitionInner>);
