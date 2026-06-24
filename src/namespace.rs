@@ -1,6 +1,7 @@
 use {
     crate::{
         PackageId,
+        context::InterpreterContext,
         definitions::{
             ConstDefinition, EnumDefinition, EnumVariantDefinition, FunctionDefinition,
             StructDefinition,
@@ -12,7 +13,7 @@ use {
         trait_::TraitDefinition,
         type_::Type,
     },
-    anyhow::ensure,
+    anyhow::{Context, ensure},
     derive_more::From,
     parking_lot::Mutex,
     std::{
@@ -43,7 +44,11 @@ impl TypeNamespaceItem {
             TypeNamespaceItem::EnumVariant(variant) => {
                 format!(
                     "enum variant `{}::{}`",
-                    variant.enum_().ident(),
+                    variant
+                        .parent_scope()
+                        .last()
+                        .map(|i| i.to_string())
+                        .unwrap_or_default(),
                     variant.ident()
                 )
             }
@@ -136,6 +141,20 @@ impl StructItem {
             definition,
         }
     }
+
+    pub fn definition(&self, context: &InterpreterContext) -> anyhow::Result<StructDefinition> {
+        let mut lock = self.definition.lock();
+        if let Some(value) = &*lock {
+            return Ok(value.clone());
+        }
+        let definition = StructDefinition::parse(
+            context,
+            &self.scope_path.parent().context("invalid struct path")?,
+            &self.item,
+        )?;
+        *lock = Some(definition.clone());
+        Ok(definition)
+    }
 }
 
 #[derive(Debug, Clone)]
@@ -189,6 +208,19 @@ impl EnumVariantItem {
             item,
             definition,
         }
+    }
+
+    pub fn definition(
+        &self,
+        context: &InterpreterContext,
+    ) -> anyhow::Result<EnumVariantDefinition> {
+        let mut lock = self.definition.lock();
+        if let Some(value) = &*lock {
+            return Ok(value.clone());
+        }
+        let definition = EnumVariantDefinition::parse(context, &self.path.enum_scope, &self.item)?;
+        *lock = Some(definition.clone());
+        Ok(definition)
     }
 }
 
@@ -267,6 +299,30 @@ impl TypeNamespaceStage1ItemKind {
             }
         }
     }
+
+    pub fn as_trait(&self) -> Option<&TraitItem> {
+        if let Self::Trait(v) = self {
+            Some(v)
+        } else {
+            None
+        }
+    }
+
+    pub fn as_struct(&self) -> Option<&StructItem> {
+        if let Self::Struct(v) = self {
+            Some(v)
+        } else {
+            None
+        }
+    }
+
+    pub fn as_enum_variant(&self) -> Option<&EnumVariantItem> {
+        if let Self::EnumVariant(v) = self {
+            Some(v)
+        } else {
+            None
+        }
+    }
 }
 
 #[derive(Debug, Clone, From)]
@@ -303,7 +359,11 @@ impl ValueNamespaceItem {
             ValueNamespaceItem::UnitVariant(variant) => {
                 format!(
                     "enum variant `{}::{}`",
-                    variant.enum_().ident(),
+                    variant
+                        .parent_scope()
+                        .last()
+                        .map(|v| v.to_string())
+                        .unwrap_or_default(),
                     variant.ident()
                 )
             }

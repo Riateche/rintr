@@ -60,24 +60,26 @@ pub fn execute_struct_expression(
                 context
                     .scopes
                     .get(&parent_scope_path)?
-                    .type_namespace
+                    .type_namespace_stage1
                     .get(&ident)
-                    .context("missing struct definition")?
+                    .context("missing struct item")?
+                    .kind
                     .as_struct()
-                    .context("expected struct definition")?
-                    .clone(),
+                    .context("expected struct item")?
+                    .definition(context)?,
             )
         }
         StructVariantOrUnion::EnumVariant(variant) => StructVariantOrUnionDefinition::EnumVariant(
             context
                 .scopes
                 .get(&variant.enum_scope)?
-                .type_namespace
+                .type_namespace_stage1
                 .get(&variant.variant)
                 .context("missing enum variant definition")?
+                .kind
                 .as_enum_variant()
                 .context("expected enum variant definition")?
-                .clone(),
+                .definition(context)?,
         ),
     };
 
@@ -91,7 +93,11 @@ pub fn execute_struct_expression(
         }
         StructVariantOrUnionDefinition::EnumVariant(definition) => format!(
             "enum variant `{}::{}`",
-            definition.enum_().ident(),
+            definition
+                .parent_scope()
+                .last()
+                .map(|i| i.to_string())
+                .unwrap_or_default(),
             definition.ident()
         ),
     };

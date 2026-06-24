@@ -2,8 +2,8 @@ use {
     crate::{
         import::{Imports, ResolvedGlobImport},
         namespace::{
-            MacroNamespaceStage1Item, Namespace, TypeNamespaceItem, TypeNamespaceStage1Item,
-            ValueNamespaceItem, ValueNamespaceStage1Item,
+            MacroNamespaceStage1Item, Namespace, TypeNamespaceStage1Item, ValueNamespaceItem,
+            ValueNamespaceStage1Item,
         },
         scope_path::{ScopePath, ScopePathComponent},
         source::SourceId,
@@ -90,7 +90,6 @@ impl From<&'_ ScopePathComponent> for ScopeKind {
 pub struct Scope {
     pub ident: Option<Ident>,
     pub path: ScopePath,
-    pub type_namespace: Namespace<TypeNamespaceItem>,
     pub value_namespace: Namespace<ValueNamespaceItem>,
     pub imports: Imports,
     /// TODO: impls, extern crates, ...
@@ -110,7 +109,6 @@ impl Scope {
             ident,
             path,
             kind,
-            type_namespace: Namespace::new(),
             value_namespace: Namespace::new(),
             imports: Imports::new(),
             child_scopes: BTreeMap::new(),

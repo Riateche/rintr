@@ -53,7 +53,7 @@ impl std::hash::Hash for StructDefinition {
 
 impl StructDefinition {
     pub fn parse(
-        context: &mut InterpreterContext,
+        context: &InterpreterContext,
         scope_path: &ScopePath,
         item: &syn::ItemStruct,
     ) -> anyhow::Result<Self> {

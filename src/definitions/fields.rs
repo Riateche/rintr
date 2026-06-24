@@ -20,7 +20,7 @@ pub enum FieldsDefinitionKind {
 
 impl FieldsDefinitionKind {
     pub fn parse(
-        context: &mut InterpreterContext,
+        context: &InterpreterContext,
         scope_path: &ScopePath,
         item: &syn::Fields,
     ) -> anyhow::Result<Self> {
@@ -65,7 +65,7 @@ pub struct FieldDefinition {
 
 impl FieldDefinition {
     pub fn parse(
-        context: &mut InterpreterContext,
+        context: &InterpreterContext,
         scope_path: &ScopePath,
         item: &syn::Field,
     ) -> anyhow::Result<Self> {
