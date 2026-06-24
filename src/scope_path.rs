@@ -272,6 +272,18 @@ impl ScopePath {
     }
 }
 
+#[derive(Debug, Clone, PartialEq)]
+pub struct EnumVariantPath {
+    pub enum_scope: ScopePath,
+    pub variant: Ident,
+}
+
+impl Display for EnumVariantPath {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(f, "{}::{}", self.enum_scope, self.variant)
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use {super::*, proc_macro2::Span};
