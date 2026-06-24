@@ -27,8 +27,8 @@ use {
         binding::{Binding, BindingFrameKind},
         context::InterpreterContext,
         definitions::{
-            ConstDefinition, EnumDefinition, EnumVariantDefinition, FunctionDefinition,
-            FunctionImplementation, StructDefinition,
+            ConstDefinition, EnumVariantDefinition, FunctionDefinition, FunctionImplementation,
+            StructDefinition,
         },
         error::{Error, ErrorId, unsupported},
         executor::{
@@ -413,7 +413,7 @@ pub fn execute_expression(
 }
 
 pub fn syn_type_to_type(
-    context: &mut InterpreterContext,
+    context: &InterpreterContext,
     scope_path: &ScopePath,
     type_: &syn::Type,
 ) -> anyhow::Result<Type> {
@@ -458,21 +458,11 @@ pub fn register_items<'a>(
     for item in items {
         match item {
             syn::Item::Enum(item_enum) => {
-                let definition = EnumDefinition::parse(context, scope_path, item_enum)?;
-                context
-                    .scopes
-                    .get_mut(scope_path)?
-                    .type_namespace
-                    .add(&item_enum.ident, definition.clone())?;
-
                 let enum_scope_path =
                     scope_path.join(ScopePathComponent::Type(item_enum.ident.clone()));
-                let enum_scope = context.scopes.get_mut(&enum_scope_path)?;
-                for variant in definition.variants_by_declaration_order() {
-                    let variant = EnumVariantDefinition::new(definition.clone(), variant.clone());
-                    enum_scope
-                        .type_namespace
-                        .add(variant.ident(), variant.clone())?;
+                for variant in &item_enum.variants {
+                    let variant = EnumVariantDefinition::parse(context, &enum_scope_path, variant)?;
+                    let enum_scope = context.scopes.get_mut(&enum_scope_path)?;
                     if let Some(value_item) = variant.as_value_namespace_item() {
                         enum_scope
                             .value_namespace
@@ -489,11 +479,6 @@ pub fn register_items<'a>(
                         .value_namespace
                         .add(&item_struct.ident, value_item)?;
                 }
-                context
-                    .scopes
-                    .get_mut(scope_path)?
-                    .type_namespace
-                    .add(&item_struct.ident, struct_)?;
             }
             syn::Item::Impl(_) | syn::Item::Fn(_) | syn::Item::Const(_) => {
                 // Will be handled by `register_impls`
@@ -508,15 +493,7 @@ pub fn register_items<'a>(
                     return Err(unsupported(&item_mod, "external module file").into());
                 }
             }
-            syn::Item::Trait(item_trait) => {
-                context.scopes.get_mut(scope_path)?.type_namespace.add(
-                    &item_trait.ident,
-                    TraitDefinition {
-                        parent_scope_path: scope_path.clone(),
-                        syn_item: Arc::new(item_trait.clone()),
-                    },
-                )?;
-            }
+            syn::Item::Trait(_) => {}
             syn::Item::Use(_) => {
                 // handled in `init_scopes_for_item`.
             }
@@ -557,16 +534,26 @@ pub fn register_impls_fns_consts<'a>(
                     let resolved_trait = context
                         .scopes
                         .get(&parent_scope_path)?
-                        .type_namespace
+                        .type_namespace_stage1
                         .get(&ident)
-                        .context("missing trait definition")?
+                        .context("missing trait item")?
+                        .kind
                         .as_trait()
-                        .context("expected trait definition")?
+                        .context("expected trait item")?
                         .clone();
+
+                    let definition: TraitDefinition = {
+                        let mut lock = resolved_trait.definition.lock();
+                        lock.get_or_insert_with(|| TraitDefinition {
+                            parent_scope_path: parent_scope_path.clone(),
+                            syn_item: Arc::new(resolved_trait.item.clone()),
+                        })
+                        .clone()
+                    };
 
                     trait_impl = Some(TraitImpl {
                         type_: self_type.clone(),
-                        trait_: resolved_trait,
+                        trait_: definition,
                         methods: Vec::new(),
                     });
                 }

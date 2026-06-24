@@ -135,31 +135,44 @@ impl EnumVariantInfo {
     }
 }
 
-#[derive(Debug, Clone, PartialEq, Eq, Hash)]
-pub struct EnumVariantDefinition {
-    enum_: EnumDefinition,
-    variant: EnumVariantInfo,
+#[derive(Debug, Clone)]
+pub struct EnumVariantDefinition(Arc<EnumVariantInfoInner>);
+
+impl PartialEq for EnumVariantDefinition {
+    fn eq(&self, other: &Self) -> bool {
+        Arc::ptr_eq(&self.0, &other.0)
+    }
+}
+impl Eq for EnumVariantDefinition {}
+impl std::hash::Hash for EnumVariantDefinition {
+    fn hash<H: std::hash::Hasher>(&self, state: &mut H) {
+        Arc::as_ptr(&self.0).hash(state);
+    }
 }
 
 impl EnumVariantDefinition {
-    pub fn new(enum_: EnumDefinition, variant: EnumVariantInfo) -> Self {
-        Self { enum_, variant }
-    }
-
-    pub fn enum_(&self) -> &EnumDefinition {
-        &self.enum_
+    pub fn parse(
+        context: &InterpreterContext,
+        scope_path: &ScopePath,
+        item: &syn::Variant,
+    ) -> anyhow::Result<Self> {
+        Ok(Self(Arc::new(EnumVariantInfoInner {
+            parent_scope: scope_path.clone(),
+            ident: item.ident.clone(),
+            fields: FieldsDefinitionKind::parse(context, scope_path, &item.fields)?,
+        })))
     }
 
     pub fn fields(&self) -> &FieldsDefinitionKind {
-        self.variant.fields()
+        &self.0.fields
     }
 
     pub fn ident(&self) -> &Ident {
-        self.variant.ident()
+        &self.0.ident
     }
 
     pub fn parent_scope(&self) -> &ScopePath {
-        self.variant.parent_scope()
+        &self.0.parent_scope
     }
 
     pub fn as_value_namespace_item(&self) -> Option<ValueNamespaceItem> {
@@ -168,7 +181,7 @@ impl EnumVariantDefinition {
             FieldsDefinitionKind::Unnamed(fields) => {
                 let fn_type = FnType::new(
                     fields.iter().map(|f| f.type_().clone()).collect(),
-                    Type::Enum(self.enum_.type_scope()),
+                    Type::Enum(self.0.parent_scope.clone()),
                 );
                 let variant_definition = self.clone();
                 let function = FunctionDefinition::new(
