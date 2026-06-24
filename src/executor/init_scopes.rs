@@ -12,6 +12,7 @@ use {
         },
         scope_path::{ScopePath, ScopePathComponent},
     },
+    parking_lot::Mutex,
     proc_macro2::TokenStream,
     std::sync::Arc,
     strum::IntoEnumIterator,
@@ -139,6 +140,7 @@ fn init_scopes_for_item(
             let enum_scope = context.scopes.get_mut(&enum_scope_path)?;
             for variant in &item.variants {
                 let arc_variant = Arc::new(variant.clone());
+                let variant_definition_slot = Arc::new(Mutex::new(None));
                 enum_scope.type_namespace_stage1.add(
                     &variant.ident,
                     TypeNamespaceStage1Item {
@@ -149,6 +151,7 @@ fn init_scopes_for_item(
                                 variant: variant.ident.clone(),
                             },
                             arc_variant.clone(),
+                            variant_definition_slot.clone(),
                         )),
                     },
                 )?;
@@ -165,6 +168,7 @@ fn init_scopes_for_item(
                                         variant: variant.ident.clone(),
                                     },
                                     arc_variant,
+                                    variant_definition_slot,
                                 )),
                             },
                         )?;
@@ -356,6 +360,7 @@ fn init_scopes_for_item(
             let visibility = parse_visibility(context, scope_path, &item.vis)?;
             let scope = context.scopes.get_mut(scope_path)?;
             let arc_item = Arc::new(item.clone());
+            let definition_slot = Arc::new(Mutex::new(None));
             scope.type_namespace_stage1.add(
                 &item.ident,
                 TypeNamespaceStage1Item {
@@ -363,6 +368,7 @@ fn init_scopes_for_item(
                     kind: TypeNamespaceStage1ItemKind::Struct(StructItem::new(
                         struct_scope_path.clone(),
                         arc_item.clone(),
+                        definition_slot.clone(),
                     )),
                 },
             )?;
@@ -376,6 +382,7 @@ fn init_scopes_for_item(
                             kind: ValueNamespaceStage1ItemKind::Struct(StructValueItem::new(
                                 struct_scope_path,
                                 arc_item,
+                                definition_slot,
                             )),
                         },
                     )?;

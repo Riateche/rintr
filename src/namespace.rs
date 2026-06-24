@@ -14,6 +14,7 @@ use {
     },
     anyhow::ensure,
     derive_more::From,
+    parking_lot::Mutex,
     std::{
         collections::{BTreeMap, btree_map},
         sync::Arc,
@@ -105,11 +106,19 @@ impl TypeNamespaceItem {
     }
 }
 
-#[derive(Debug, Clone, PartialEq)]
+#[derive(Debug, Clone)]
 pub struct EnumItem {
     pub scope_path: ScopePath,
     pub item: syn::ItemEnum,
-    pub definition: Option<EnumDefinition>,
+    pub definition: Arc<Mutex<Option<EnumDefinition>>>,
+}
+
+impl PartialEq for EnumItem {
+    fn eq(&self, other: &Self) -> bool {
+        self.scope_path == other.scope_path
+            && self.item == other.item
+            && Arc::ptr_eq(&self.definition, &other.definition)
+    }
 }
 
 impl EnumItem {
@@ -117,33 +126,53 @@ impl EnumItem {
         Self {
             scope_path,
             item,
-            definition: None,
+            definition: Arc::new(Mutex::new(None)),
         }
     }
 }
 
-#[derive(Debug, Clone, PartialEq)]
+#[derive(Debug, Clone)]
 pub struct StructItem {
     pub scope_path: ScopePath,
     pub item: Arc<syn::ItemStruct>,
-    pub definition: Option<StructDefinition>,
+    pub definition: Arc<Mutex<Option<StructDefinition>>>,
+}
+
+impl PartialEq for StructItem {
+    fn eq(&self, other: &Self) -> bool {
+        self.scope_path == other.scope_path
+            && self.item == other.item
+            && Arc::ptr_eq(&self.definition, &other.definition)
+    }
 }
 
 impl StructItem {
-    pub fn new(scope_path: ScopePath, item: Arc<syn::ItemStruct>) -> Self {
+    pub fn new(
+        scope_path: ScopePath,
+        item: Arc<syn::ItemStruct>,
+        definition: Arc<Mutex<Option<StructDefinition>>>,
+    ) -> Self {
         Self {
             scope_path,
             item,
-            definition: None,
+            definition,
         }
     }
 }
 
-#[derive(Debug, Clone, PartialEq)]
+#[derive(Debug, Clone)]
 pub struct TraitItem {
     pub scope_path: ScopePath,
     pub item: syn::ItemTrait,
-    pub definition: Option<TraitDefinition>,
+    pub definition: Arc<Mutex<Option<TraitDefinition>>>,
+}
+
+impl PartialEq for TraitItem {
+    fn eq(&self, other: &Self) -> bool {
+        self.scope_path == other.scope_path
+            && self.item == other.item
+            && Arc::ptr_eq(&self.definition, &other.definition)
+    }
 }
 
 impl TraitItem {
@@ -151,24 +180,36 @@ impl TraitItem {
         Self {
             scope_path,
             item,
-            definition: None,
+            definition: Arc::new(Mutex::new(None)),
         }
     }
 }
 
-#[derive(Debug, Clone, PartialEq)]
+#[derive(Debug, Clone)]
 pub struct EnumVariantItem {
     pub path: EnumVariantPath,
     pub item: Arc<syn::Variant>,
-    pub definition: Option<EnumVariantDefinition>,
+    pub definition: Arc<Mutex<Option<EnumVariantDefinition>>>,
+}
+
+impl PartialEq for EnumVariantItem {
+    fn eq(&self, other: &Self) -> bool {
+        self.path == other.path
+            && self.item == other.item
+            && Arc::ptr_eq(&self.definition, &other.definition)
+    }
 }
 
 impl EnumVariantItem {
-    pub fn new(path: EnumVariantPath, item: Arc<syn::Variant>) -> Self {
+    pub fn new(
+        path: EnumVariantPath,
+        item: Arc<syn::Variant>,
+        definition: Arc<Mutex<Option<EnumVariantDefinition>>>,
+    ) -> Self {
         Self {
             path,
             item,
-            definition: None,
+            definition,
         }
     }
 }
@@ -313,11 +354,19 @@ pub enum FunctionItemKind {
     NoBody(ItemFnNoBody),
 }
 
-#[derive(Debug, Clone, PartialEq)]
+#[derive(Debug, Clone)]
 pub struct FunctionItem {
     pub scope_path: ScopePath,
     pub item: FunctionItemKind,
-    pub definition: Option<FunctionDefinition>,
+    pub definition: Arc<Mutex<Option<FunctionDefinition>>>,
+}
+
+impl PartialEq for FunctionItem {
+    fn eq(&self, other: &Self) -> bool {
+        self.scope_path == other.scope_path
+            && self.item == other.item
+            && Arc::ptr_eq(&self.definition, &other.definition)
+    }
 }
 
 impl FunctionItem {
@@ -325,41 +374,65 @@ impl FunctionItem {
         Self {
             scope_path,
             item: item.into(),
-            definition: None,
+            definition: Arc::new(Mutex::new(None)),
         }
     }
 }
 
-#[derive(Debug, Clone, PartialEq)]
+#[derive(Debug, Clone)]
 pub struct StructValueItem {
     pub scope_path: ScopePath,
     pub item: Arc<syn::ItemStruct>,
-    pub definition: Option<StructDefinition>,
+    pub definition: Arc<Mutex<Option<StructDefinition>>>,
+}
+
+impl PartialEq for StructValueItem {
+    fn eq(&self, other: &Self) -> bool {
+        self.scope_path == other.scope_path
+            && self.item == other.item
+            && Arc::ptr_eq(&self.definition, &other.definition)
+    }
 }
 
 impl StructValueItem {
-    pub fn new(scope_path: ScopePath, item: Arc<syn::ItemStruct>) -> Self {
+    pub fn new(
+        scope_path: ScopePath,
+        item: Arc<syn::ItemStruct>,
+        definition: Arc<Mutex<Option<StructDefinition>>>,
+    ) -> Self {
         Self {
             scope_path,
             item,
-            definition: None,
+            definition,
         }
     }
 }
 
-#[derive(Debug, Clone, PartialEq)]
+#[derive(Debug, Clone)]
 pub struct VariantValueItem {
     pub path: EnumVariantPath,
     pub item: Arc<syn::Variant>,
-    pub definition: Option<EnumVariantDefinition>,
+    pub definition: Arc<Mutex<Option<EnumVariantDefinition>>>,
+}
+
+impl PartialEq for VariantValueItem {
+    fn eq(&self, other: &Self) -> bool {
+        self.path == other.path
+            && self.item == other.item
+            && Arc::ptr_eq(&self.definition, &other.definition)
+    }
 }
 
 impl VariantValueItem {
-    pub fn new(path: EnumVariantPath, item: Arc<syn::Variant>) -> Self {
+    pub fn new(
+        path: EnumVariantPath,
+        item: Arc<syn::Variant>,
+        definition: Arc<Mutex<Option<EnumVariantDefinition>>>,
+    ) -> Self {
         Self {
             path,
             item,
-            definition: None,
+            definition,
         }
     }
 }
@@ -391,11 +464,19 @@ impl ConstItemKind {
     }
 }
 
-#[derive(Debug, Clone, PartialEq)]
+#[derive(Debug, Clone)]
 pub struct ConstItem {
     pub parent_scope_path: ScopePath,
     pub item: ConstItemKind,
-    pub definition: Option<ConstDefinition>,
+    pub definition: Arc<Mutex<Option<ConstDefinition>>>,
+}
+
+impl PartialEq for ConstItem {
+    fn eq(&self, other: &Self) -> bool {
+        self.parent_scope_path == other.parent_scope_path
+            && self.item == other.item
+            && Arc::ptr_eq(&self.definition, &other.definition)
+    }
 }
 
 impl ConstItem {
@@ -403,7 +484,7 @@ impl ConstItem {
         Self {
             parent_scope_path,
             item: item.into(),
-            definition: None,
+            definition: Arc::new(Mutex::new(None)),
         }
     }
 }
