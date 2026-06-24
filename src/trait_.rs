@@ -1,5 +1,6 @@
 use {
     crate::{method::Method, scope_path::ScopePath, type_::Type},
+    derive_more::PartialEq,
     std::sync::Arc,
     syn::Ident,
 };
@@ -10,7 +11,7 @@ pub struct TraitPath {
     pub ident: Ident,
 }
 
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, PartialEq)]
 pub struct TraitDefinition {
     pub parent_scope_path: ScopePath,
     pub syn_item: Arc<syn::ItemTrait>,

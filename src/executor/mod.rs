@@ -17,7 +17,10 @@ mod struct_;
 mod unary;
 mod while_;
 
-pub use {function_call::call_function, init_scopes::init_scopes_for_items};
+pub use {
+    function_call::call_function,
+    init_scopes::{ItemFnNoBody, init_scopes_for_items},
+};
 
 use {
     crate::{
@@ -49,7 +52,7 @@ use {
         },
         method::{Method, MethodKind},
         name_resolver::{resolve_path_as_trait, resolve_path_as_type},
-        namespace::{ValueNamespaceStage1Item, ValueNamespaceStage1ItemKind},
+        namespace::{ConstItem, ValueNamespaceStage1Item, ValueNamespaceStage1ItemKind},
         scope_path::{ScopePath, ScopePathComponent},
         trait_::{TraitDefinition, TraitImpl},
         type_::{FnType, Type},
@@ -657,10 +660,10 @@ pub fn register_impls_fns_consts<'a>(
                                 &impl_item_const.ident,
                                 ValueNamespaceStage1Item {
                                     visibility,
-                                    kind: ValueNamespaceStage1ItemKind::Const {
-                                        parent_scope: type_scope,
-                                        ident: impl_item_const.ident.clone(),
-                                    },
+                                    kind: ValueNamespaceStage1ItemKind::Const(ConstItem::new(
+                                        type_scope,
+                                        impl_item_const.clone(),
+                                    )),
                                 },
                             )?;
                             scope
