@@ -943,7 +943,7 @@ fn chain_glob_import() {
             }
             "#,
         ),
-        "S {}\n"
+        "S\n"
     );
 }
 

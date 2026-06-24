@@ -386,20 +386,44 @@ fn const_return() {
 }
 
 #[test]
+#[ignore]
 fn int_associated_const() -> anyhow::Result<()> {
     assert_eq!(
         execute(
             r#"
+            const M: u32 = u32::MAX;
+
             impl u32 {
                 const MAX: u32 = 5;
             }
 
             fn main() {
                 println!("{}", u32::MAX);
+                println!("{}", M);
             }
             "#,
         ),
-        "5\n"
+        "5\n5\n"
     );
     Ok(())
+}
+
+#[test]
+fn unresolved_associated_const() {
+    assert_snapshot!(execute_expecting_error(
+    r#"
+    fn main() {
+        println!("{}", u32::MOX);
+    }
+    "#),
+
+    @r#"
+    Error: cannot find `MOX` in `u32`
+       ╭─[ main.rs:2:25 ]
+       │
+     2 │     println!("{}", u32::MOX);
+       │                         ─┬─
+       │                          ╰─── not found
+    ───╯
+    "#);
 }

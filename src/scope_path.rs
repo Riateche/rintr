@@ -1,6 +1,9 @@
 use {
     crate::{
-        package_id::{ALLOC_PACKAGE_ID, CORE_PACKAGE_ID, PackageId, STD_PACKAGE_ID},
+        package_id::{
+            ALLOC_PACKAGE_ID, CORE_PACKAGE_ID, LANGUAGE_PRELUDE_PACKAGE_ID, PackageId,
+            STD_PACKAGE_ID,
+        },
         scope::UnnamedScopeId,
         source::{Source, SourceKind},
         span::parse_tokens,
@@ -118,8 +121,10 @@ pub struct ScopePath {
 impl Display for ScopePath {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         write!(f, "{}", self.package_id.display())?;
-        for component in &self.components {
-            write!(f, "::")?;
+        for (i, component) in self.components.iter().enumerate() {
+            if !(i == 0 && self.package_id == *LANGUAGE_PRELUDE_PACKAGE_ID) {
+                write!(f, "::")?;
+            }
             match component {
                 // TODO: prettier display for unnamed blocks
                 ScopePathComponent::Module(ident) => write!(f, "{}", ident)?,
