@@ -6,27 +6,15 @@ use {
             MacroNamespaceItem, NamespaceKind, TypeNamespaceItemKind, ValueNamespaceStage1ItemKind,
         },
         scope::Scope,
-        scope_path::ScopePath,
+        scope_path::{EnumVariantPath, ScopePath},
         type_::Type,
         value::ValueBox,
     },
     anyhow::{Context, bail, ensure},
     itertools::Itertools,
-    std::{collections::HashSet, fmt::Display},
-    syn::{Ident, spanned::Spanned},
+    std::collections::HashSet,
+    syn::spanned::Spanned,
 };
-
-#[derive(Debug, Clone, PartialEq)]
-pub struct EnumVariantPath {
-    pub enum_scope: ScopePath,
-    pub variant: Ident,
-}
-
-impl Display for EnumVariantPath {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        write!(f, "{}::{}", self.enum_scope, self.variant)
-    }
-}
 
 pub fn resolve_path_as_enum_variant(
     context: &InterpreterContext,
