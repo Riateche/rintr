@@ -234,33 +234,6 @@ fn complex_import() {
 }
 
 #[test]
-#[ignore = "we're not there yet"]
-fn name_resolution_test() {
-    // Taken from the "One Language, Two IDE Engines" talk by Lukas Wirth & Vlad Beskrovny
-    assert_eq!(
-        execute(
-            r#"
-            fn main() {
-                bar::blue();
-            }
-
-            pub mod foo {
-                pub use super::bar::*;
-                pub use red as blue;
-            }
-
-            pub mod bar {
-                pub use super::foo::*;
-
-                pub fn red() {}
-            }
-            "#,
-        ),
-        ""
-    );
-}
-
-#[test]
 fn import_type_and_value_same_name() {
     assert_eq!(
         execute(
@@ -755,5 +728,247 @@ fn glob_import() {
             "#,
         ),
         "1\n",
+    );
+}
+
+#[test]
+fn glob_import_shadowed_by_other() {
+    assert_eq!(
+        execute(
+            r#"
+            mod foo {
+                pub fn bar() {
+                    println!("{}", 1);
+                }
+            }
+
+            pub fn bar() {
+                println!("{}", 2);
+            }
+
+            pub use foo::*;
+
+            fn main() {
+                bar();
+            }
+            "#,
+        ),
+        "2\n",
+    );
+}
+
+#[test]
+fn glob_import_non_ambiguous_duplicate() {
+    assert_eq!(
+        execute(
+            r#"
+            mod a {
+                pub fn x() {
+                    println!("{}", 1);
+                }
+            }
+            mod b {
+                pub use crate::a::x;
+            }
+            use a::*;
+            use b::*;
+            fn main() {
+                x();
+            }
+            "#,
+        ),
+        "1\n",
+    );
+}
+
+#[test]
+fn ambiguous_glob_import() {
+    assert_snapshot!(execute_expecting_error(
+            r#"
+            mod a {
+                pub fn x() {
+                    println!("{}", 1);
+                }
+            }
+            mod b {
+                pub fn x() {
+                    println!("{}", 1);
+                }
+            }
+            use a::*;
+            use b::*;
+            fn main() {
+                x();
+            }
+            "#,
+        ),
+        @"
+    Error: ambiguous glob import
+        ╭─[ main.rs:14:5 ]
+        │
+     14 │     x();
+        │     ┬
+        │     ╰── ambiguous because of multiple glob imports of a name in the same module
+        │
+        ├─[ main.rs:14:5 ]
+        │
+     11 │ use a::*;
+        │        ┬
+        │        ╰── import of function `crate::a::x` here
+     12 │ use b::*;
+        │        ┬
+        │        ╰── import of function `crate::b::x` here
+    ────╯
+    "
+    );
+}
+
+#[test]
+fn glob_import_unresolved_name() {
+    assert_snapshot!(execute_expecting_error(
+            r#"
+            mod a {
+                pub fn x() {
+                    println!("{}", 1);
+                }
+            }
+            use a::*;
+            fn main() {
+                y();
+            }
+            "#,
+        ),
+        @"
+    Error: cannot find `y` in current scope
+       ╭─[ main.rs:8:5 ]
+       │
+     8 │     y();
+       │     ┬
+       │     ╰── not found
+    ───╯
+    "
+    );
+}
+
+#[test]
+fn glob_import_disallows_rename() {
+    assert_snapshot!(execute_expecting_error(
+            r#"
+            mod a {
+                pub fn x() {
+                    println!("{}", 1);
+                }
+            }
+            use a::* as y;
+            fn main() {
+                y();
+            }
+            "#,
+        ),
+        @"
+    Error: expected `;`
+       ╭─[ main.rs:6:10 ]
+       │
+     6 │ use a::* as y;
+       │          ─┬
+       │           ╰── invalid syntax
+    ───╯
+    "
+    );
+}
+
+#[test]
+fn disallows_self_glob_import() {
+    assert_snapshot!(execute_expecting_error(
+            r#"
+            mod a {
+                use self::*;
+                pub struct S {}
+            }
+            fn main() {
+                use a::a::S;
+            }
+            "#,
+        ),
+        @"
+    Error: cannot glob-import a module into itself
+       ╭─[ main.rs:2:9 ]
+       │
+     2 │     use self::*;
+       │         ──┬─
+       │           ╰─── cannot glob-import a module into itself
+    ───╯
+    "
+    );
+}
+
+#[test]
+fn disallows_self_glob_import_through_absolute_name() {
+    assert_snapshot!(execute_expecting_error(
+            r#"
+            mod a {
+                use crate::a::*;
+                pub struct S {}
+            }
+            fn main() {
+                use a::a::S;
+            }
+            "#,
+        ),
+        @"
+    Error: cannot glob-import a module into itself
+       ╭─[ main.rs:2:16 ]
+       │
+     2 │     use crate::a::*;
+       │                ┬
+       │                ╰── cannot glob-import a module into itself
+    ───╯
+    "
+    );
+}
+
+#[test]
+fn chain_glob_import() {
+    assert_eq!(
+        execute(
+            r#"
+            mod a {
+                pub struct S {}
+            }
+            mod b {
+                pub use crate::a::*;
+            }
+            fn main() {
+                println!("{}", b::S {});
+            }
+            "#,
+        ),
+        "S {}\n"
+    );
+}
+
+#[test]
+fn circular_glob_imports() {
+    // Taken from the "One Language, Two IDE Engines" talk by Lukas Wirth & Vlad Beskrovny
+    assert_eq!(
+        execute(
+            r#"
+            fn main() {
+                bar::blue();
+            }
+
+            pub mod foo {
+                pub use super::bar::*;
+                pub use red as blue;
+            }
+
+            pub mod bar {
+                pub use super::foo::*;
+
+                pub fn red() {}
+            }
+            "#,
+        ),
+        ""
     );
 }
