@@ -472,6 +472,7 @@ dependencies = [
  "panic-message",
  "parking_lot",
  "proc-macro2-send",
+ "quote-send",
  "regex",
  "scopeguard",
  "strum",

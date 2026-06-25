@@ -54,6 +54,7 @@ use {
     },
     anyhow::Context,
     proc_macro2::Span,
+    quote::ToTokens,
     syn::{Expr, Ident, spanned::Spanned},
 };
 
@@ -443,6 +444,36 @@ pub fn syn_return_type_to_type(
     }
 }
 
+#[allow(dead_code)]
+fn type_has_generics(type_: &syn::Type) -> bool {
+    match type_ {
+        syn::Type::Array(t) => type_has_generics(&t.elem),
+        syn::Type::BareFn(t) => t
+            .inputs
+            .iter()
+            .map(|arg| &arg.ty)
+            .chain(match &t.output {
+                syn::ReturnType::Default => None,
+                syn::ReturnType::Type(_, t) => Some(&**t),
+            })
+            .any(type_has_generics),
+        syn::Type::Group(t) => type_has_generics(&t.elem),
+        syn::Type::Paren(t) => type_has_generics(&t.elem),
+        syn::Type::Path(t) => t.path.segments.iter().any(|s| !s.arguments.is_empty()),
+        syn::Type::Ptr(t) => type_has_generics(&t.elem),
+        syn::Type::Reference(t) => type_has_generics(&t.elem),
+        syn::Type::Slice(t) => type_has_generics(&t.elem),
+        syn::Type::Tuple(t) => t.elems.iter().any(type_has_generics),
+        syn::Type::ImplTrait(_)
+        | syn::Type::Infer(_)
+        | syn::Type::Macro(_)
+        | syn::Type::Never(_)
+        | syn::Type::TraitObject(_)
+        | syn::Type::Verbatim(_) => false,
+        _ => false,
+    }
+}
+
 pub fn register_impls<'a>(
     context: &mut InterpreterContext,
     scope_path: &ScopePath,
@@ -454,10 +485,22 @@ pub fn register_impls<'a>(
                 if !item_impl.generics.params.is_empty() {
                     continue; // unsupported for now
                 }
-                let self_type = syn_type_to_type(context, scope_path, &item_impl.self_ty)?;
+                let self_type = match syn_type_to_type(context, scope_path, &item_impl.self_ty) {
+                    Ok(t) => t,
+                    Err(err) => {
+                        tracing::trace!(
+                            "skipping impl for unsupported type: {:?} (error: {})",
+                            &item_impl.self_ty.to_token_stream(),
+                            err
+                        );
+                        continue;
+                    }
+                };
 
-                if let Some((negative, _trait_path, _for)) = &item_impl.trait_ {
-                    if negative.is_some() {
+                if let Some((negative, trait_path, _for)) = &item_impl.trait_ {
+                    if negative.is_some()
+                        || trait_path.segments.iter().any(|s| !s.arguments.is_empty())
+                    {
                         continue; // unsupported for now
                     }
 
@@ -466,8 +509,8 @@ pub fn register_impls<'a>(
                         .scopes
                         .add_trait_impl(scope_path.package_id(), trait_impl)?;
                 } else {
-                    let impl_scope_path = scope_path.join(ScopePathComponent::impl_(item_impl));
                     // Not trait impl, just regular impl.
+                    let impl_scope_path = scope_path.join(ScopePathComponent::impl_(item_impl));
                     for impl_item in &item_impl.items {
                         match impl_item {
                             syn::ImplItem::Fn(impl_item_fn) => {
