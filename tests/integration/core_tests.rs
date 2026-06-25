@@ -1,5 +1,5 @@
 use {
-    crate::runner::{execute_file, init},
+    crate::runner::{execute_file, init, strip_code_block},
     anyhow::{Context, anyhow},
     panic_message::panic_message,
     regex::Regex,
@@ -8,6 +8,30 @@ use {
         path::{Path, PathBuf},
     },
 };
+
+#[test]
+fn load_core() -> anyhow::Result<()> {
+    let mut interpreter = init().load_core(true).build();
+    let scope = interpreter.default_scope_path().clone();
+    interpreter.load_source(
+        &scope,
+        Some("main.rs".into()),
+        &strip_code_block(
+            r#"
+            use core::num::FpCategory;
+
+            fn main() {
+                let a = FpCategory::Zero;
+                println!("{}", a);
+            }
+            "#,
+        ),
+    )?;
+    interpreter.execute_entry_point()?;
+    let stdout = str::from_utf8(interpreter.stdout())?;
+    assert_eq!(stdout, "Zero\n");
+    Ok(())
+}
 
 #[test]
 #[ignore]

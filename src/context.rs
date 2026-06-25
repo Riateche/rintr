@@ -70,10 +70,14 @@ impl InterpreterContext {
         register_language_prelude(&mut context).expect("failed to initialize context");
 
         // TODO: actually make it work
-        if env::var("RINTR_LOAD_CORE").is_ok_and(|v| v == "1") {
+        if config.load_core {
             context
                 .load_bundled_crate(&CORE_PACKAGE_ID, bundled::CORE)
                 .expect("failed to load core");
+            context
+                .scopes
+                .add_dependency(&package_id, &CORE_PACKAGE_ID, "core")
+                .expect("failed to add core dependency");
         }
 
         context

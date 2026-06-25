@@ -67,6 +67,7 @@ struct InterpreterConfig {
     capture_stdout: bool,
     run_tests: bool,
     overflow_checks: bool,
+    load_core: bool,
 }
 
 impl Default for InterpreterConfig {
@@ -75,6 +76,7 @@ impl Default for InterpreterConfig {
             capture_stdout: false,
             run_tests: false,
             overflow_checks: true,
+            load_core: false,
         }
     }
 }
@@ -94,6 +96,10 @@ impl InterpreterBuilder {
     }
     pub fn overflow_checks(mut self, value: bool) -> Self {
         self.config.overflow_checks = value;
+        self
+    }
+    pub fn load_core(mut self, value: bool) -> Self {
+        self.config.load_core = value;
         self
     }
     pub fn build(self) -> Interpreter {
