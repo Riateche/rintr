@@ -43,7 +43,36 @@ pub fn resolve_path_as_type(
     from_scope_path: &ScopePath,
     path: &syn::Path,
 ) -> anyhow::Result<Type> {
-    let resolved = resolve_path(context, from_scope_path, path, NamespaceKind::Type)?;
+    let result = resolve_path_as_type_inner(context, from_scope_path, path, ResolveStage::Normal);
+
+    if result.is_err() && use_lang_prelude_fallback(path, NamespaceKind::Type) {
+        return resolve_path_as_type_inner(
+            context,
+            from_scope_path,
+            path,
+            ResolveStage::LangPreludeFallback,
+        );
+    }
+
+    result
+}
+
+fn use_lang_prelude_fallback(path: &syn::Path, namespace: NamespaceKind) -> bool {
+    path.leading_colon.is_none()
+        && (namespace == NamespaceKind::Type || path.segments.len() > 1)
+        && path
+            .segments
+            .first()
+            .is_some_and(|segment| parse_builtin_type(&segment.ident.to_string()).is_some())
+}
+
+fn resolve_path_as_type_inner(
+    context: &InterpreterContext,
+    from_scope_path: &ScopePath,
+    path: &syn::Path,
+    stage: ResolveStage,
+) -> anyhow::Result<Type> {
+    let resolved = resolve_path_inner(context, from_scope_path, path, NamespaceKind::Type, stage)?;
     match resolved {
         ResolvedPath::TypeNamespaceItem(resolved) => match resolved {
             TypeNamespaceItemKind::Enum(item) => Ok(Type::Enum(item.scope_path)),
@@ -279,6 +308,8 @@ struct SegmentContext<'a> {
     is_last_segment: bool,
     /// Scope that contains the original path (for visibility resolution).
     original_scope_path: &'a ScopePath,
+
+    stage: ResolveStage,
 }
 
 fn parse_builtin_type(name: &str) -> Option<Type> {
@@ -306,6 +337,13 @@ fn parse_builtin_type(name: &str) -> Option<Type> {
     })
 }
 
+#[derive(Debug, Clone, Copy)]
+enum LookupType {
+    Regular,
+    GlobImports,
+    Preludes,
+}
+
 /// Try to resolve the current segment against the namespaces of `scope` (and
 /// the builtin type prelude). Returns `Ok(Some(_))` on success, `Ok(None)` if
 /// the name isn't here (caller may walk to a parent scope), or an error if
@@ -313,102 +351,144 @@ fn parse_builtin_type(name: &str) -> Option<Type> {
 fn lookup_segment_in_scope(
     scope: &Scope,
     ctx: SegmentContext<'_>,
-    from_glob_imports: bool,
-    allow_prelude: bool,
+    lookup_type: LookupType,
     visited_scopes: &mut HashSet<ScopePath>,
 ) -> anyhow::Result<Option<ResolvedPath>> {
-    if from_glob_imports {
-        let mut candidates = Vec::new();
-        for import in &scope.glob_imports {
-            if visited_scopes.insert(import.base_scope.clone()) {
-                let base_scope = ctx.interpreter.scopes.get(&import.base_scope)?;
-                if let Some(output) =
-                    lookup_segment_in_scope(base_scope, ctx, false, false, visited_scopes)?
-                {
-                    candidates.push((import, output));
-                } else if let Some(output) =
-                    lookup_segment_in_scope(base_scope, ctx, true, false, visited_scopes)?
-                {
-                    candidates.push((import, output));
+    let use_type_namespace = !ctx.is_last_segment || ctx.namespace == NamespaceKind::Type;
+    match lookup_type {
+        LookupType::Regular => {
+            // Always use type namespace for all segments except the last one.
+            if use_type_namespace {
+                if let Some(item) = scope.type_namespace.get(&ctx.segment.ident) {
+                    if item.visibility.is_visible_in(ctx.original_scope_path) {
+                        return Ok(Some(ResolvedPath::TypeNamespaceItem(item.kind.clone())));
+                    }
                 }
-            }
-        }
-        if candidates.len() > 1 {
-            if candidates.iter().map(|(_, resolved)| resolved).all_equal() {
-                return Ok(Some(candidates.pop().unwrap().1));
             } else {
-                let mut error = Error::single(
-                    ErrorId::AmbiguousGlobImport,
-                    &ctx.path,
-                    "ambiguous glob import".into(),
-                    "ambiguous because of multiple glob imports of a name in the same module"
-                        .into(),
-                );
-                for (import, resolved) in candidates {
-                    error = error.with_detail(
-                        &import.span,
-                        format!("import of {} here", resolved.description_for_error()),
-                    );
+                match ctx.namespace {
+                    NamespaceKind::Type => unreachable!("handled above"),
+                    NamespaceKind::Value => {
+                        if let Some(item) = scope.value_namespace.get(&ctx.segment.ident) {
+                            if item.visibility.is_visible_in(ctx.original_scope_path) {
+                                return Ok(Some(ResolvedPath::ValueNamespaceItem(
+                                    item.kind.clone(),
+                                )));
+                            }
+                        }
+                    }
+                    NamespaceKind::Macro => {
+                        if let Some(item) = scope.macro_namespace.get(&ctx.segment.ident) {
+                            if item.visibility.is_visible_in(ctx.original_scope_path) {
+                                return Ok(Some(ResolvedPath::MacroNamespaceItem(item.clone())));
+                            }
+                        }
+                    }
                 }
-                return Err(error.into());
             }
-        } else if let Some((_, resolved)) = candidates.pop() {
-            return Ok(Some(resolved));
-        } else {
-            return Ok(None);
+            Ok(None)
         }
-    }
-    // Always use type namespace for all segments except the last one.
-    if !ctx.is_last_segment || ctx.namespace == NamespaceKind::Type {
-        if let Some(item) = scope.type_namespace.get(&ctx.segment.ident) {
-            if item.visibility.is_visible_in(ctx.original_scope_path) {
-                return Ok(Some(ResolvedPath::TypeNamespaceItem(item.kind.clone())));
+        LookupType::GlobImports => {
+            let mut candidates = Vec::new();
+            for import in &scope.glob_imports {
+                if visited_scopes.insert(import.base_scope.clone()) {
+                    let base_scope = ctx.interpreter.scopes.get(&import.base_scope)?;
+                    if let Some(output) = lookup_segment_in_scope(
+                        base_scope,
+                        ctx,
+                        LookupType::Regular,
+                        visited_scopes,
+                    )? {
+                        candidates.push((import, output));
+                    } else if let Some(output) = lookup_segment_in_scope(
+                        base_scope,
+                        ctx,
+                        LookupType::GlobImports,
+                        visited_scopes,
+                    )? {
+                        candidates.push((import, output));
+                    }
+                }
+            }
+            if candidates.len() > 1 {
+                if candidates.iter().map(|(_, resolved)| resolved).all_equal() {
+                    return Ok(Some(candidates.pop().unwrap().1));
+                } else {
+                    let mut error = Error::single(
+                        ErrorId::AmbiguousGlobImport,
+                        &ctx.path,
+                        "ambiguous glob import".into(),
+                        "ambiguous because of multiple glob imports of a name in the same module"
+                            .into(),
+                    );
+                    for (import, resolved) in candidates {
+                        error = error.with_detail(
+                            &import.span,
+                            format!("import of {} here", resolved.description_for_error()),
+                        );
+                    }
+                    Err(error.into())
+                }
+            } else if let Some((_, resolved)) = candidates.pop() {
+                Ok(Some(resolved))
+            } else {
+                Ok(None)
             }
         }
-        if ctx.is_first_segment && allow_prelude {
-            // Search in extern prelude.
-            let package_id = scope.path.package_id();
-            if let Some(dep_package_id) = ctx
-                .interpreter
-                .scopes
-                .extern_prelude(package_id)?
-                .get(&ctx.segment.ident)
-            {
-                return Ok(Some(ResolvedPath::TypeNamespaceItem(
-                    TypeNamespaceItemKind::Module(ScopePath::new_package_root(
-                        dep_package_id.clone(),
-                    )),
-                )));
+        LookupType::Preludes => {
+            if use_type_namespace {
+                if ctx.stage == ResolveStage::Normal {
+                    // Search in extern prelude.
+                    let package_id = scope.path.package_id();
+                    if let Some(dep_package_id) = ctx
+                        .interpreter
+                        .scopes
+                        .extern_prelude(package_id)?
+                        .get(&ctx.segment.ident)
+                    {
+                        return Ok(Some(ResolvedPath::TypeNamespaceItem(
+                            TypeNamespaceItemKind::Module(ScopePath::new_package_root(
+                                dep_package_id.clone(),
+                            )),
+                        )));
+                    }
+
+                    // TODO: depends on edition and dependencies
+                    let core_prelude_path =
+                        ScopePath::parse_std_module_path("core::prelude::rust_2024")?;
+
+                    if let Ok(prelude_scope) = ctx.interpreter.scopes.get(&core_prelude_path) {
+                        if visited_scopes.insert(core_prelude_path.clone()) {
+                            if let Some(output) = lookup_segment_in_scope(
+                                prelude_scope,
+                                ctx,
+                                LookupType::Regular,
+                                visited_scopes,
+                            )? {
+                                return Ok(Some(output));
+                            } else if let Some(output) = lookup_segment_in_scope(
+                                prelude_scope,
+                                ctx,
+                                LookupType::GlobImports,
+                                visited_scopes,
+                            )? {
+                                return Ok(Some(output));
+                            }
+                        }
+                    }
+                }
+
+                // Search in language prelude.
+                if let Some(builtin_type) = parse_builtin_type(&ctx.segment.ident.to_string()) {
+                    let resolved = ResolvedPath::TypeNamespaceItem(
+                        TypeNamespaceItemKind::PrimitiveType(builtin_type),
+                    );
+                    return Ok(Some(resolved));
+                }
             }
 
-            // Search in language prelude.
-            if let Some(builtin_type) = parse_builtin_type(&ctx.segment.ident.to_string()) {
-                let resolved = ResolvedPath::TypeNamespaceItem(
-                    TypeNamespaceItemKind::PrimitiveType(builtin_type),
-                );
-                return Ok(Some(resolved));
-            }
-        }
-    } else {
-        match ctx.namespace {
-            NamespaceKind::Type => unreachable!("handled above"),
-            NamespaceKind::Value => {
-                if let Some(item) = scope.value_namespace.get(&ctx.segment.ident) {
-                    if item.visibility.is_visible_in(ctx.original_scope_path) {
-                        return Ok(Some(ResolvedPath::ValueNamespaceItem(item.kind.clone())));
-                    }
-                }
-            }
-            NamespaceKind::Macro => {
-                if let Some(item) = scope.macro_namespace.get(&ctx.segment.ident) {
-                    if item.visibility.is_visible_in(ctx.original_scope_path) {
-                        return Ok(Some(ResolvedPath::MacroNamespaceItem(item.clone())));
-                    }
-                }
-            }
+            Ok(None)
         }
     }
-    Ok(None)
 }
 
 /// Resolve a regular identifier path segment by searching `pos` and any
@@ -418,12 +498,30 @@ fn resolve_regular_segment(
     pos: &ScopePath,
     ctx: SegmentContext<'_>,
 ) -> anyhow::Result<ResolvedPath> {
-    if let Some(output) = resolve_regular_segment_stage(context, pos, ctx, false)? {
+    if ctx.is_first_segment && ctx.stage == ResolveStage::LangPreludeFallback {
+        if let Some(output) =
+            resolve_regular_segment_stage(context, pos, ctx, LookupType::Preludes)?
+        {
+            return Ok(output);
+        }
+        return Err(unresolved_name_error(pos, ctx));
+    }
+
+    if let Some(output) = resolve_regular_segment_stage(context, pos, ctx, LookupType::Regular)? {
         return Ok(output);
     }
 
-    if let Some(output) = resolve_regular_segment_stage(context, pos, ctx, true)? {
+    if let Some(output) = resolve_regular_segment_stage(context, pos, ctx, LookupType::GlobImports)?
+    {
         return Ok(output);
+    }
+
+    if ctx.is_first_segment {
+        if let Some(output) =
+            resolve_regular_segment_stage(context, pos, ctx, LookupType::Preludes)?
+        {
+            return Ok(output);
+        }
     }
 
     Err(unresolved_name_error(pos, ctx))
@@ -433,15 +531,15 @@ fn resolve_regular_segment_stage(
     context: &InterpreterContext,
     pos: &ScopePath,
     ctx: SegmentContext<'_>,
-    from_glob_imports: bool,
+    lookup_type: LookupType,
 ) -> anyhow::Result<Option<ResolvedPath>> {
-    if ctx.is_first_segment {
+    if ctx.is_first_segment && ctx.stage == ResolveStage::Normal {
         let mut walker = context.scopes.walker(pos.clone());
         loop {
             let scope = walker.current()?;
             let mut visited_scopes = HashSet::new();
             if let Some(resolved) =
-                lookup_segment_in_scope(scope, ctx, from_glob_imports, true, &mut visited_scopes)?
+                lookup_segment_in_scope(scope, ctx, lookup_type, &mut visited_scopes)?
             {
                 return Ok(Some(resolved));
             }
@@ -455,7 +553,7 @@ fn resolve_regular_segment_stage(
         let scope = context.scopes.get(pos)?;
         let mut visited_scopes = HashSet::new();
         if let Some(resolved) =
-            lookup_segment_in_scope(scope, ctx, from_glob_imports, true, &mut visited_scopes)?
+            lookup_segment_in_scope(scope, ctx, lookup_type, &mut visited_scopes)?
         {
             Ok(Some(resolved))
         } else {
@@ -517,6 +615,40 @@ pub fn resolve_path(
     path: &syn::Path,
     namespace: NamespaceKind,
 ) -> anyhow::Result<ResolvedPath> {
+    let result = resolve_path_inner(
+        context,
+        original_scope_path,
+        path,
+        namespace,
+        ResolveStage::Normal,
+    );
+
+    if result.is_err() && use_lang_prelude_fallback(path, namespace) {
+        return resolve_path_inner(
+            context,
+            original_scope_path,
+            path,
+            namespace,
+            ResolveStage::LangPreludeFallback,
+        );
+    }
+
+    result
+}
+
+#[derive(Debug, Clone, Copy, PartialEq)]
+enum ResolveStage {
+    Normal,
+    LangPreludeFallback,
+}
+
+fn resolve_path_inner(
+    context: &InterpreterContext,
+    original_scope_path: &ScopePath,
+    path: &syn::Path,
+    namespace: NamespaceKind,
+    stage: ResolveStage,
+) -> anyhow::Result<ResolvedPath> {
     let mut pos = original_scope_path.clone();
 
     // Allowed path forms with `super`:
@@ -538,6 +670,7 @@ pub fn resolve_path(
             segment,
             is_first_segment: segment_index == 0,
             is_last_segment: segment_index + 1 == segment_count,
+            stage,
         };
 
         if !segment.arguments.is_none() {
