@@ -19,6 +19,7 @@ strum = { version = "0.28", features = ["derive"] }
 syn = { package = "syn-send", git = "https://github.com/Riateche/syn.git", branch = "send", default-features = false, features = [
     "derive", "parsing", "printing", "clone-impls", "full", "extra-traits"
 ] }
+quote = { package = "quote-send", git = "https://github.com/Riateche/quote.git", branch = "send", default-features = false }
 thiserror = "2.0.18"
 tracing = "0.1.44"
 tracing-subscriber = { version = "0.3.23", features = ["env-filter"] }
