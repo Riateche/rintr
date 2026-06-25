@@ -44,17 +44,16 @@ use {
             unary::execute_unary_expression,
             while_::execute_while_expression,
         },
-        method::{Method, MethodKind},
-        name_resolver::{resolve_path_as_trait, resolve_path_as_type},
+        method::{Method, MethodItem, MethodKind},
+        name_resolver::resolve_path_as_type,
         namespace::{ValueNamespaceItem, ValueNamespaceStage1ItemKind},
         scope_path::{ScopePath, ScopePathComponent},
-        trait_::{TraitDefinition, TraitImpl},
+        trait_::TraitImpl,
         type_::Type,
         value::ValueBox,
     },
-    anyhow::{Context, bail},
+    anyhow::Context,
     proc_macro2::Span,
-    std::sync::Arc,
     syn::{Expr, Ident, spanned::Spanned},
 };
 
@@ -207,6 +206,7 @@ fn find_matching_method(
             .scopes
             .method(scope_path.package_id(), &receiver_type, method_name)?
     {
+        let method = method.resolved(context)?;
         if !method.has_receiver_argument {
             if let Some(diagnostics_methods) = &mut diagnostics_methods {
                 diagnostics_methods.push((
@@ -216,7 +216,7 @@ fn find_matching_method(
             }
         } else {
             // TODO: verify receiver type.
-            return Ok(Some(method.clone()));
+            return Ok(Some(method));
         }
     }
 
@@ -226,19 +226,23 @@ fn find_matching_method(
         .trait_impls(scope_path.package_id(), &receiver_type)?
     {
         // TODO: check that trait impl bounds are satisfied and trait is in scope.
-        for method in &trait_impl.methods {
-            if &method.name == method_name {
-                if !method.has_receiver_argument {
-                    if let Some(diagnostics_methods) = &mut diagnostics_methods {
-                        diagnostics_methods.push((
-                            method.clone(),
-                            "this is an associated function, not a method".into(),
-                        ));
-                    }
-                } else {
-                    // TODO: verify receiver type.
-                    return Ok(Some(method.clone()));
+        if trait_impl.has_method(&method_name.to_string()) {
+            let resolved = trait_impl.resolved(context)?;
+            let method = resolved
+                .methods()
+                .iter()
+                .find(|m| &m.name == method_name)
+                .context("missing method after filtering by name")?;
+            if !method.has_receiver_argument {
+                if let Some(diagnostics_methods) = &mut diagnostics_methods {
+                    diagnostics_methods.push((
+                        method.clone(),
+                        "this is an associated function, not a method".into(),
+                    ));
                 }
+            } else {
+                // TODO: verify receiver type.
+                return Ok(Some(method.clone()));
             }
         }
     }
@@ -442,138 +446,61 @@ pub fn register_impls<'a>(
         match item {
             syn::Item::Impl(item_impl) => {
                 if !item_impl.generics.params.is_empty() {
-                    return Err(unsupported(&item_impl.generics, "generics").into());
+                    continue; // unsupported for now
                 }
                 let self_type = syn_type_to_type(context, scope_path, &item_impl.self_ty)?;
 
-                let mut trait_impl = None;
-                if let Some((negative, trait_path, _for)) = &item_impl.trait_ {
+                if let Some((negative, _trait_path, _for)) = &item_impl.trait_ {
                     if negative.is_some() {
-                        return Err(unsupported(negative, "negative trait impl").into());
+                        continue; // unsupported for now
                     }
-                    let resolved_trait_path =
-                        resolve_path_as_trait(context, scope_path, trait_path)?;
 
-                    let Some((parent_scope_path, ScopePathComponent::Trait(ident))) =
-                        resolved_trait_path.split_last()
-                    else {
-                        bail!("invalid trait path: {resolved_trait_path:?}");
-                    };
-                    let resolved_trait = context
-                        .scopes
-                        .get(&parent_scope_path)?
-                        .type_namespace
-                        .get(&ident)
-                        .context("missing trait item")?
-                        .kind
-                        .as_trait()
-                        .context("expected trait item")?
-                        .clone();
-
-                    let definition: TraitDefinition = {
-                        let mut lock = resolved_trait.definition.lock();
-                        lock.get_or_insert_with(|| TraitDefinition {
-                            parent_scope_path: parent_scope_path.clone(),
-                            syn_item: Arc::new(resolved_trait.item.clone()),
-                        })
-                        .clone()
-                    };
-
-                    trait_impl = Some(TraitImpl {
-                        type_: self_type.clone(),
-                        trait_: definition,
-                        methods: Vec::new(),
-                    });
-                }
-                for impl_item in &item_impl.items {
-                    match impl_item {
-                        syn::ImplItem::Fn(impl_item_fn) => {
-                            let first_arg = impl_item_fn.sig.inputs.first();
-                            let Some(syn::FnArg::Receiver(receiver)) = first_arg else {
-                                return Err(
-                                    unsupported(impl_item_fn, "method without receiver").into()
-                                );
-                            };
-                            if receiver.reference.is_some() || receiver.colon_token.is_some() {
-                                return Err(unsupported(
-                                    receiver,
-                                    "only bare `self` receiver is supported",
-                                )
-                                .into());
-                            }
-                            let item_fn = syn::ItemFn {
-                                attrs: impl_item_fn.attrs.clone(),
-                                vis: impl_item_fn.vis.clone(),
-                                sig: impl_item_fn.sig.clone(),
-                                block: Box::new(impl_item_fn.block.clone()),
-                            };
-                            let arguments_with_receiver = impl_item_fn
-                                .sig
-                                .inputs
-                                .iter()
-                                .map(|arg| match arg {
-                                    // TODO: replace with actual receiver type
-                                    syn::FnArg::Receiver(_) => Ok(self_type.clone()),
-                                    syn::FnArg::Typed(pt) => {
-                                        syn_type_to_type(context, scope_path, &pt.ty)
-                                    }
-                                })
-                                .collect::<anyhow::Result<Vec<_>>>()?;
-                            let return_type = syn_return_type_to_type(
-                                context,
-                                scope_path,
-                                &impl_item_fn.sig.output,
-                            )?;
-                            let method = Method {
-                                self_type: self_type.clone(),
-                                trait_: None,
-                                has_receiver_argument: true,
-                                name: impl_item_fn.sig.ident.clone(),
-                                arguments: arguments_with_receiver,
-                                return_type,
-                                kind: MethodKind::Normal(Arc::new(item_fn)),
-                            };
-
-                            if let Some(trait_impl) = &mut trait_impl {
-                                trait_impl.methods.push(method);
-                            } else {
-                                context.scopes.add_method(scope_path.package_id(), method)?;
-                            }
-                        }
-                        syn::ImplItem::Const(impl_item_const) => {
-                            let Some(type_scope) = self_type.type_scope() else {
-                                return Err(unsupported(
-                                    impl_item_const,
-                                    &format!("associated const for type {self_type}"),
-                                )
-                                .into());
-                            };
-
-                            let visibility =
-                                parse_visibility(context, scope_path, &impl_item_const.vis)?;
-                            let scope = context.scopes.get_mut(&type_scope)?;
-                            scope.value_namespace.add(
-                                &impl_item_const.ident,
-                                ValueNamespaceItem {
-                                    visibility,
-                                    kind: ValueNamespaceStage1ItemKind::Const(ConstItem::new(
-                                        type_scope,
-                                        impl_item_const.clone(),
-                                    )),
-                                },
-                            )?;
-                        }
-
-                        _ => {
-                            return Err(unsupported(impl_item, "non-fn impl item").into());
-                        }
-                    };
-                }
-                if let Some(trait_impl) = trait_impl {
-                    // TODO: check conformance to trait
+                    let trait_impl = TraitImpl::parse(context, scope_path, item_impl)?;
                     context
                         .scopes
                         .add_trait_impl(scope_path.package_id(), trait_impl)?;
+                } else {
+                    let impl_scope_path = scope_path.join(ScopePathComponent::impl_(item_impl));
+                    // Not trait impl, just regular impl.
+                    for impl_item in &item_impl.items {
+                        match impl_item {
+                            syn::ImplItem::Fn(impl_item_fn) => {
+                                let method = MethodItem::new(
+                                    impl_scope_path.clone(),
+                                    self_type.clone(),
+                                    impl_item_fn.clone(),
+                                );
+                                context.scopes.add_method(scope_path.package_id(), method)?;
+                            }
+                            syn::ImplItem::Const(impl_item_const) => {
+                                let Some(type_scope) = self_type.type_scope() else {
+                                    return Err(unsupported(
+                                        impl_item_const,
+                                        &format!("associated const for type {self_type}"),
+                                    )
+                                    .into());
+                                };
+
+                                let visibility =
+                                    parse_visibility(context, scope_path, &impl_item_const.vis)?;
+                                let scope = context.scopes.get_mut(&type_scope)?;
+                                scope.value_namespace.add(
+                                    &impl_item_const.ident,
+                                    ValueNamespaceItem {
+                                        visibility,
+                                        kind: ValueNamespaceStage1ItemKind::Const(ConstItem::new(
+                                            type_scope,
+                                            impl_item_const.clone(),
+                                        )),
+                                    },
+                                )?;
+                            }
+
+                            _ => {
+                                return Err(unsupported(impl_item, "non-fn impl item").into());
+                            }
+                        };
+                    }
                 }
             }
             syn::Item::Mod(item_mod) => {

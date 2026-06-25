@@ -6,6 +6,7 @@ use {
         bundled,
         executor::{init_scopes_for_items, register_impls},
         import::resolve_imports,
+        method::MethodItem,
         operators::WellKnownTraits,
         package_id::{DEFAULT_PACKAGE_ID, PackageId},
         scope_path::ScopePath,
@@ -45,7 +46,7 @@ impl InterpreterContext {
 
         for method in builtin_methods() {
             scopes
-                .add_method(&package_id, method)
+                .add_method(&package_id, MethodItem::new_builtin(method))
                 .expect("invalid built-in method");
         }
         for trait_impl in builtin_trait_impls(config.overflow_checks) {
