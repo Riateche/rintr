@@ -273,6 +273,7 @@ impl Imports {
     }
 }
 
+#[derive(Debug)]
 struct ImportResolveResult {
     import_index: usize,
     namespace: NamespaceKind,
@@ -418,7 +419,9 @@ pub fn resolve_imports(
                         ResolvedPath::TypeNamespaceItem(kind) => {
                             ensure!(
                                 resolved_import.namespace == NamespaceKind::Type,
-                                "namespace kind mismatch"
+                                "namespace kind mismatch: {:?}, {:?}",
+                                resolved_import,
+                                import
                             );
                             tracing::trace!(
                                 "resolved Type import {}\n  -> {:?}\n",
