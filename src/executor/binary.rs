@@ -135,13 +135,15 @@ pub fn execute_binary_expression(
             // TODO: also check that the trait's generic parameter in the impl
             // matches `right.type_()`. For now, as a substitute for generic paramter check,
             // we check the method's argument type.
-            impl_.trait_.parent_scope_path == trait_path.parent_scope_path
-                && impl_.trait_.syn_item.ident == trait_path.ident
-                && impl_.methods.iter().any(|m| {
-                    m.name == method_name
-                        && m.arguments
-                            .get(1)
-                            .is_some_and(|arg| arg == right_arg_value.type_())
+            impl_.trait_path() == &trait_path
+                && impl_.has_method(method_name)
+                && impl_.resolved(context).is_ok_and(|impl_| {
+                    impl_.methods().iter().any(|m| {
+                        m.name == method_name
+                            && m.arguments
+                                .get(1)
+                                .is_some_and(|arg| arg == right_arg_value.type_())
+                    })
                 })
         });
     let Some(trait_impl) = trait_impl else {
@@ -159,7 +161,8 @@ pub fn execute_binary_expression(
     // Missing method here is an internal error because normally we'll validate the impl
     // before adding it to `package.trait_impls`. It's not implemented right now though.
     let method = trait_impl
-        .methods
+        .resolved(context)?
+        .methods()
         .iter()
         .find(|m| m.name == method_name)
         .with_context(|| {

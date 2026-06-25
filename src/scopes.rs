@@ -1,7 +1,7 @@
 use {
     crate::{
         error::{Error, ErrorId},
-        method::Method,
+        method::MethodItem,
         package::PackageScopes,
         package_id::PackageId,
         scope::Scope,
@@ -195,37 +195,34 @@ impl Scopes {
         Ok(())
     }
 
-    pub fn add_method(&mut self, package_id: &PackageId, method: Method) -> anyhow::Result<()> {
+    pub fn add_method(&mut self, package_id: &PackageId, method: MethodItem) -> anyhow::Result<()> {
         let package = self
             .0
             .get_mut(package_id)
             .with_context(|| format!("unknown package id: {package_id:?}"))?;
-        if let Some(receiver_type) = method.receiver_type() {
-            let key = (receiver_type.clone(), method.name.to_string());
-            match package.methods_mut().entry(key) {
-                btree_map::Entry::Vacant(entry) => {
-                    entry.insert(method);
-                }
-                btree_map::Entry::Occupied(entry) => {
-                    return Err(Error::new(
-                        ErrorId::DuplicateName,
-                        &method.name,
-                        format!("duplicate definitions with name `{}`", method.name),
-                    )
-                    .with_detail(
-                        &entry.get().name,
-                        format!("other definition for `{}`", method.name),
-                    )
-                    .with_detail(
-                        &method.name,
-                        format!("duplicate definitions for `{}`", method.name),
-                    )
-                    .into());
-                }
-            };
-        } else {
-            // TODO: handle methods without receiver arg
-        }
+        let key = (method.self_type().clone(), method.name().to_string());
+        match package.methods_mut().entry(key) {
+            btree_map::Entry::Vacant(entry) => {
+                entry.insert(method);
+            }
+            btree_map::Entry::Occupied(entry) => {
+                return Err(Error::new(
+                    ErrorId::DuplicateName,
+                    method.name(),
+                    format!("duplicate definitions with name `{}`", method.name()),
+                )
+                .with_detail(
+                    entry.get().name(),
+                    format!("other definition for `{}`", method.name()),
+                )
+                .with_detail(
+                    method.name(),
+                    format!("duplicate definitions for `{}`", method.name()),
+                )
+                .into());
+            }
+        };
+
         Ok(())
     }
 
@@ -241,7 +238,7 @@ impl Scopes {
         // TODO: check impl conflicts
         package
             .trait_impls_mut()
-            .entry(trait_impl.type_.clone())
+            .entry(trait_impl.self_type().clone())
             .or_default()
             .push(trait_impl);
         Ok(())
@@ -250,16 +247,16 @@ impl Scopes {
     pub fn method<'a>(
         &'a self,
         package_id: &PackageId,
-        receiver_type_: &Type,
+        self_type: &Type,
         method_name: &Ident,
-    ) -> anyhow::Result<Option<&'a Method>> {
+    ) -> anyhow::Result<Option<&'a MethodItem>> {
         let package = self
             .0
             .get(package_id)
             .with_context(|| format!("unknown package id: {package_id:?}"))?;
         Ok(package
             .methods()
-            .get(&(receiver_type_.clone(), method_name.to_string())))
+            .get(&(self_type.clone(), method_name.to_string())))
     }
 
     pub fn trait_impls<'a>(

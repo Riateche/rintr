@@ -1,5 +1,13 @@
 use {
-    crate::{method::Method, scope_path::ScopePath, type_::Type},
+    crate::{
+        context::InterpreterContext,
+        executor::syn_type_to_type,
+        method::Method,
+        name_resolver::resolve_path_as_trait,
+        scope_path::{ScopePath, ScopePathComponent},
+        type_::Type,
+    },
+    anyhow::{Context, bail},
     derive_more::PartialEq,
     parking_lot::Mutex,
     std::sync::Arc,
@@ -31,10 +39,18 @@ impl TraitItem {
     }
 }
 
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, PartialEq, Eq, Hash)]
 pub struct TraitPath {
     pub parent_scope_path: ScopePath,
     pub ident: Ident,
+}
+
+impl From<TraitPath> for ScopePath {
+    fn from(value: TraitPath) -> Self {
+        value
+            .parent_scope_path
+            .join(ScopePathComponent::Trait(value.ident.clone()))
+    }
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -43,10 +59,218 @@ pub struct TraitDefinition {
     pub syn_item: Arc<syn::ItemTrait>,
 }
 
+impl TraitDefinition {
+    pub fn trait_path(&self) -> TraitPath {
+        TraitPath {
+            parent_scope_path: self.parent_scope_path.clone(),
+            ident: self.syn_item.ident.clone(),
+        }
+    }
+}
+
+#[derive(Debug)]
+struct TraitImplInner {
+    impl_scope_path: Option<ScopePath>,
+    self_type: Type,
+    // TODO: preserve generic parameters
+    trait_path: TraitPath,
+    method_names: Vec<Ident>,
+    item: Option<syn::ItemImpl>,
+    resolved: Arc<Mutex<Option<ResolvedTraitImpl>>>,
+}
+
+#[derive(Debug)]
+struct ResolvedTraitImplInner {
+    type_: Type,
+    trait_: TraitDefinition,
+    methods: Vec<Method>,
+}
+
 #[derive(Debug, Clone)]
-pub struct TraitImpl {
-    /// Type that implements the trait.
-    pub type_: Type,
-    pub trait_: TraitDefinition,
-    pub methods: Vec<Method>,
+pub struct ResolvedTraitImpl(Arc<ResolvedTraitImplInner>);
+
+impl PartialEq for ResolvedTraitImpl {
+    fn eq(&self, other: &Self) -> bool {
+        Arc::ptr_eq(&self.0, &other.0)
+    }
+}
+impl Eq for ResolvedTraitImpl {}
+impl std::hash::Hash for ResolvedTraitImpl {
+    fn hash<H: std::hash::Hasher>(&self, state: &mut H) {
+        Arc::as_ptr(&self.0).hash(state);
+    }
+}
+
+impl ResolvedTraitImpl {
+    pub fn parse(
+        context: &InterpreterContext,
+        scope_path: &ScopePath,
+        trait_path: &TraitPath,
+        self_type: &Type,
+        item: &syn::ItemImpl,
+    ) -> anyhow::Result<Self> {
+        let resolved_trait = context
+            .scopes
+            .get(&trait_path.parent_scope_path)?
+            .type_namespace
+            .get(&trait_path.ident)
+            .context("missing trait item")?
+            .kind
+            .as_trait()
+            .context("expected trait item")?
+            .clone();
+
+        let trait_definition: TraitDefinition = {
+            let mut lock = resolved_trait.definition.lock();
+            lock.get_or_insert_with(|| TraitDefinition {
+                parent_scope_path: trait_path.parent_scope_path.clone(),
+                syn_item: Arc::new(resolved_trait.item.clone()),
+            })
+            .clone()
+        };
+
+        let mut inner = ResolvedTraitImplInner {
+            type_: self_type.clone(),
+            trait_: trait_definition,
+            methods: Vec::new(),
+        };
+
+        for item in &item.items {
+            #[expect(clippy::single_match)]
+            match item {
+                syn::ImplItem::Fn(item) => {
+                    let method = Method::parse(context, scope_path, self_type, item)?;
+                    inner.methods.push(method);
+                }
+                // Other items are not supported for traits yet
+                _ => {}
+            }
+        }
+        // TODO: check conformance to trait
+        Ok(Self(Arc::new(inner)))
+    }
+
+    #[expect(dead_code)]
+    pub fn type_(&self) -> &Type {
+        &self.0.type_
+    }
+
+    #[expect(dead_code)]
+    pub fn trait_(&self) -> &TraitDefinition {
+        &self.0.trait_
+    }
+
+    pub fn methods(&self) -> &[Method] {
+        &self.0.methods
+    }
+}
+
+#[derive(Debug, Clone)]
+pub struct TraitImpl(Arc<TraitImplInner>);
+
+impl TraitImpl {
+    pub fn new_builtin(self_type: Type, trait_: TraitDefinition, methods: Vec<Method>) -> Self {
+        let method_names = methods.iter().map(|m| m.name.clone()).collect();
+        let resolved = ResolvedTraitImplInner {
+            type_: self_type.clone(),
+            trait_: trait_.clone(),
+            methods,
+        };
+        Self(Arc::new(TraitImplInner {
+            impl_scope_path: None,
+            self_type,
+            trait_path: trait_.trait_path(),
+            method_names,
+            item: None,
+            resolved: Arc::new(Mutex::new(Some(ResolvedTraitImpl(Arc::new(resolved))))),
+        }))
+    }
+
+    pub fn parse(
+        context: &InterpreterContext,
+        parent_scope_path: &ScopePath,
+        item: &syn::ItemImpl,
+    ) -> anyhow::Result<Self> {
+        let self_type = syn_type_to_type(context, parent_scope_path, &item.self_ty)?;
+        let (negative, trait_path, _for) = item.trait_.as_ref().context("expected trait impl")?;
+        if negative.is_some() {
+            bail!("unsupported negative trait impl");
+        }
+        let trait_path = resolve_path_as_trait(context, parent_scope_path, trait_path)?;
+        let Some((trait_parent_scope_path, ScopePathComponent::Trait(ident))) =
+            trait_path.split_last()
+        else {
+            bail!("invalid trait path: {trait_path:?}");
+        };
+        let trait_path = TraitPath {
+            parent_scope_path: trait_parent_scope_path,
+            ident,
+        };
+        Ok(Self(Arc::new(TraitImplInner {
+            impl_scope_path: Some(parent_scope_path.join(ScopePathComponent::impl_(item))),
+            self_type,
+            trait_path,
+            item: Some(item.clone()),
+            method_names: item
+                .items
+                .iter()
+                .filter_map(|item| match item {
+                    syn::ImplItem::Fn(item) => Some(item.sig.ident.clone()),
+                    _ => None,
+                })
+                .collect(),
+            resolved: Arc::new(Mutex::new(None)),
+        })))
+    }
+
+    pub fn resolved(&self, context: &InterpreterContext) -> anyhow::Result<ResolvedTraitImpl> {
+        let mut lock = self.0.resolved.lock();
+        if let Some(value) = &*lock {
+            return Ok(value.clone());
+        }
+        let resolved = ResolvedTraitImpl::parse(
+            context,
+            self.0
+                .impl_scope_path
+                .as_ref()
+                .context("cannot resolve built-in trait impl")?,
+            &self.0.trait_path,
+            &self.0.self_type,
+            self.0
+                .item
+                .as_ref()
+                .context("cannot resolve built-in trait impl")?,
+        )?;
+
+        *lock = Some(resolved.clone());
+        Ok(resolved)
+    }
+
+    pub fn self_type(&self) -> &Type {
+        &self.0.self_type
+    }
+
+    pub fn trait_path(&self) -> &TraitPath {
+        &self.0.trait_path
+    }
+
+    pub fn method_names(&self) -> &[Ident] {
+        &self.0.method_names
+    }
+
+    pub fn has_method(&self, name: &str) -> bool {
+        self.method_names().iter().any(|m| m == name)
+    }
+}
+
+impl PartialEq for TraitImpl {
+    fn eq(&self, other: &Self) -> bool {
+        Arc::ptr_eq(&self.0, &other.0)
+    }
+}
+impl Eq for TraitImpl {}
+impl std::hash::Hash for TraitImpl {
+    fn hash<H: std::hash::Hasher>(&self, state: &mut H) {
+        Arc::as_ptr(&self.0).hash(state);
+    }
 }

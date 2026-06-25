@@ -300,6 +300,7 @@ fn parse_builtin_type(name: &str) -> Option<Type> {
         "f32" => Type::F32,
         "f64" => Type::F64,
         "f128" => Type::UnstableF128,
+        "f16" => Type::UnstableF16,
         "str" => Type::Str,
         _ => return None,
     })

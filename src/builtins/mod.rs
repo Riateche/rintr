@@ -116,11 +116,7 @@ where
     F: Fn(&T1, &T2) -> Out + Send + Sync + 'static,
 {
     let method = trait_impl_binary_method(method_name, f);
-    TraitImpl {
-        type_: T1::RINTR_TYPE,
-        trait_: trait_.clone(),
-        methods: vec![method],
-    }
+    TraitImpl::new_builtin(T1::RINTR_TYPE, trait_.clone(), vec![method])
 }
 
 fn unary_trait_impl<T, Out, F>(trait_: &TraitDefinition, method_name: &str, f: F) -> TraitImpl
@@ -130,11 +126,7 @@ where
     F: Fn(&T) -> Out + Send + Sync + 'static,
 {
     let method = trait_impl_unary_method(method_name, f);
-    TraitImpl {
-        type_: T::RINTR_TYPE,
-        trait_: trait_.clone(),
-        methods: vec![method],
-    }
+    TraitImpl::new_builtin(T::RINTR_TYPE, trait_.clone(), vec![method])
 }
 
 fn clone_impl<T>(traits: &TraitDefinitions) -> TraitImpl
@@ -162,22 +154,14 @@ where
             Ok(ValueBox::new(T::clone(arg_target)))
         })),
     };
-    TraitImpl {
-        type_: T::RINTR_TYPE,
-        trait_: traits.clone.clone(),
-        methods: vec![method],
-    }
+    TraitImpl::new_builtin(T::RINTR_TYPE, traits.clone.clone(), vec![method])
 }
 
 fn copy_impl<T>(traits: &TraitDefinitions) -> TraitImpl
 where
     T: Value + TypeToConstRintrType + Copy + 'static,
 {
-    TraitImpl {
-        type_: T::RINTR_TYPE,
-        trait_: traits.copy.clone(),
-        methods: Vec::new(),
-    }
+    TraitImpl::new_builtin(T::RINTR_TYPE, traits.copy.clone(), vec![])
 }
 
 pub fn builtin_trait_impls(overflow_checks: bool) -> Vec<TraitImpl> {
@@ -210,29 +194,29 @@ pub fn builtin_trait_impls(overflow_checks: bool) -> Vec<TraitImpl> {
 
     macro_rules! add_partial_eq {
         ($type: ty) => {
-            trait_impls.push(TraitImpl {
-                type_: <$type>::RINTR_TYPE,
-                trait_: traits.partial_eq.clone(),
-                methods: vec![
+            trait_impls.push(TraitImpl::new_builtin(
+                <$type>::RINTR_TYPE,
+                traits.partial_eq.clone(),
+                vec![
                     trait_impl_binary_ref_method("eq", |a: &$type, b: &$type| *a == *b),
                     trait_impl_binary_ref_method("ne", |a: &$type, b: &$type| *a != *b),
                 ],
-            });
+            ));
         };
     }
 
     macro_rules! add_partial_ord {
         ($type: ty) => {
-            trait_impls.push(TraitImpl {
-                type_: <$type>::RINTR_TYPE,
-                trait_: traits.partial_ord.clone(),
-                methods: vec![
+            trait_impls.push(TraitImpl::new_builtin(
+                <$type>::RINTR_TYPE,
+                traits.partial_ord.clone(),
+                vec![
                     trait_impl_binary_ref_method("lt", |a: &$type, b: &$type| *a < *b),
                     trait_impl_binary_ref_method("le", |a: &$type, b: &$type| *a <= *b),
                     trait_impl_binary_ref_method("gt", |a: &$type, b: &$type| *a > *b),
                     trait_impl_binary_ref_method("ge", |a: &$type, b: &$type| *a >= *b),
                 ],
-            });
+            ));
         };
     }
 
@@ -402,7 +386,7 @@ pub fn register_language_prelude(context: &mut InterpreterContext) -> anyhow::Re
     let span = Span::call_site();
     for name in [
         "bool", "char", "i8", "i16", "i32", "i64", "i128", "u8", "u16", "u32", "u64", "u128",
-        "isize", "usize", "f32", "f64", "f128",
+        "isize", "usize", "f32", "f64", "f128", "f16",
     ] {
         context.scopes.add(
             &scope_path,

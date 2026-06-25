@@ -37,10 +37,7 @@ pub fn execute_unary_expression(
     let trait_impl = context
         .scopes
         .trait_impls(scope_path.package_id(), source_expr.type_())?
-        .find(|impl_| {
-            impl_.trait_.parent_scope_path == trait_path.parent_scope_path
-                && impl_.trait_.syn_item.ident == trait_path.ident
-        });
+        .find(|impl_| impl_.trait_path() == &trait_path);
     let Some(trait_impl) = trait_impl else {
         return Err(Error::single(
             ErrorId::MissingOperatorTraitImplementation,
@@ -54,10 +51,11 @@ pub fn execute_unary_expression(
         )
         .into());
     };
+    let trait_impl = trait_impl.resolved(context)?;
     // Missing method here is an internal error because normally we'll validate the impl
     // before adding it to `package.trait_impls`. It's not implemented right now though.
     let method = trait_impl
-        .methods
+        .methods()
         .iter()
         .find(|m| m.name == method_name)
         .with_context(|| {

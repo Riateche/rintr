@@ -1,6 +1,6 @@
 use {
     crate::{
-        method::Method,
+        method::MethodItem,
         package_id::PackageId,
         scope::{Scope, ScopeKind},
         scope_path::ScopePath,
@@ -26,7 +26,7 @@ pub struct PackageScopes {
     /// The key is `(receiver_type, ident)`.
     /// Methods can only be declared for a receiver type
     /// that belongs to the current package.
-    methods: BTreeMap<(Type, String), Method>,
+    methods: BTreeMap<(Type, String), MethodItem>,
     /// Trait implementations contained within this package.
     /// The key is the type that implements the trait.
     /// Trait implementations follow the orphan rule:
@@ -66,11 +66,11 @@ impl PackageScopes {
         &mut self.extern_prelude
     }
 
-    pub fn methods(&self) -> &BTreeMap<(Type, String), Method> {
+    pub fn methods(&self) -> &BTreeMap<(Type, String), MethodItem> {
         &self.methods
     }
 
-    pub fn methods_mut(&mut self) -> &mut BTreeMap<(Type, String), Method> {
+    pub fn methods_mut(&mut self) -> &mut BTreeMap<(Type, String), MethodItem> {
         &mut self.methods
     }
 
