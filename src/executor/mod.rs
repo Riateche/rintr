@@ -421,6 +421,12 @@ pub fn syn_type_to_type(
             }
             resolve_path_as_type(context, scope_path, &path.path)
         }
+        syn::Type::Slice(slice) => {
+            let item = syn_type_to_type(context, scope_path, &slice.elem)?;
+            Ok(Type::Slice {
+                item: Box::new(item),
+            })
+        }
         syn::Type::Tuple(tuple) if tuple.elems.is_empty() => Ok(Type::Unit),
         _ => Err(unsupported(type_, "type").into()),
     }
