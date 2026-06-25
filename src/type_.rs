@@ -31,6 +31,7 @@ pub enum Type {
     UnstableF128,
     UnstableF16,
     Str,
+    Slice { item: Box<Type> },
     Unit,
     Enum(ScopePath),
     Struct(ScopePath),
@@ -71,6 +72,7 @@ impl Type {
             Type::UnstableF16 => lang_type_scope("f16"),
             Type::Str => lang_type_scope("str"),
             Type::Unit
+            | Type::Slice { .. }
             | Type::Fn(_)
             | Type::Ref { .. }
             | Type::RefMut { .. }
@@ -112,6 +114,7 @@ impl fmt::Display for Type {
             Type::UnstableF128 => write!(f, "f128"),
             Type::UnstableF16 => write!(f, "f16"),
             Type::Str => write!(f, "str"),
+            Type::Slice { item } => write!(f, "[{item}]"),
             Type::Ref { target } => write!(f, "&{target}"),
             Type::RefMut { target } => write!(f, "&mut {target}"),
             // TODO: calculate actual type after dereferencing instead
