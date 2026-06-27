@@ -10,11 +10,12 @@ use {
     anyhow::{Context, bail},
     derive_more::PartialEq,
     parking_lot::Mutex,
+    serde::{Deserialize, Serialize},
     std::sync::Arc,
     syn::Ident,
 };
 
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct TraitItem {
     pub scope_path: ScopePath,
     pub item: syn::ItemTrait,
@@ -39,7 +40,7 @@ impl TraitItem {
     }
 }
 
-#[derive(Debug, Clone, PartialEq, Eq, Hash)]
+#[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize)]
 pub struct TraitPath {
     pub parent_scope_path: ScopePath,
     pub ident: Ident,
@@ -53,7 +54,7 @@ impl From<TraitPath> for ScopePath {
     }
 }
 
-#[derive(Debug, Clone, PartialEq)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct TraitDefinition {
     pub parent_scope_path: ScopePath,
     pub syn_item: Arc<syn::ItemTrait>,
@@ -68,7 +69,7 @@ impl TraitDefinition {
     }
 }
 
-#[derive(Debug)]
+#[derive(Debug, Serialize, Deserialize)]
 struct TraitImplInner {
     impl_scope_path: Option<ScopePath>,
     self_type: Type,
@@ -79,14 +80,14 @@ struct TraitImplInner {
     resolved: Arc<Mutex<Option<ResolvedTraitImpl>>>,
 }
 
-#[derive(Debug)]
+#[derive(Debug, Serialize, Deserialize)]
 struct ResolvedTraitImplInner {
     type_: Type,
     trait_: TraitDefinition,
     methods: Vec<Method>,
 }
 
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct ResolvedTraitImpl(Arc<ResolvedTraitImplInner>);
 
 impl PartialEq for ResolvedTraitImpl {
@@ -165,7 +166,7 @@ impl ResolvedTraitImpl {
     }
 }
 
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct TraitImpl(Arc<TraitImplInner>);
 
 impl TraitImpl {

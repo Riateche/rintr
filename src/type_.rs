@@ -4,13 +4,14 @@ use {
         scope_path::{ScopePath, ScopePathComponent},
     },
     proc_macro2::Span,
+    serde::{Deserialize, Serialize},
     std::fmt,
     syn::Ident,
 };
 
 use itertools::Itertools;
 
-#[derive(Debug, Clone, PartialEq, Eq, Hash, PartialOrd, Ord)]
+#[derive(Debug, Clone, PartialEq, Eq, Hash, PartialOrd, Ord, Serialize, Deserialize)]
 pub enum Type {
     Bool,
     Char,
@@ -123,7 +124,7 @@ impl fmt::Display for Type {
     }
 }
 
-#[derive(Debug, Clone, PartialEq, Eq, Hash, PartialOrd, Ord)]
+#[derive(Debug, Clone, PartialEq, Eq, Hash, PartialOrd, Ord, Serialize, Deserialize)]
 pub struct FnType {
     arguments: Vec<Type>,
     return_type: Type,

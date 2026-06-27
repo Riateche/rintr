@@ -11,12 +11,13 @@ use {
         type_::Type,
     },
     anyhow::ensure,
+    serde::{Deserialize, Serialize},
     std::collections::{BTreeMap, btree_map},
     strum::EnumIter,
     syn::Ident,
 };
 
-#[derive(Debug, Clone, PartialEq)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub enum TypeNamespaceItemKind {
     ExternCrate(PackageId),
     Module(ScopePath),
@@ -30,13 +31,13 @@ pub enum TypeNamespaceItemKind {
     EnumVariant(EnumVariantItem),
 }
 
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct TypeNamespaceItem {
     pub kind: TypeNamespaceItemKind,
     pub visibility: Visibility,
 }
 
-#[derive(Debug, Clone, PartialEq)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub enum Visibility {
     Public,
     Restricted(ScopePath),
@@ -117,13 +118,13 @@ impl TypeNamespaceItemKind {
     }
 }
 
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct ValueNamespaceItem {
     pub kind: ValueNamespaceStage1ItemKind,
     pub visibility: Visibility,
 }
 
-#[derive(Debug, Clone, PartialEq)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub enum ValueNamespaceStage1ItemKind {
     Function(FunctionItem),
     /// Unit or function-like struct (`struct A`).
@@ -180,7 +181,7 @@ impl ValueNamespaceStage1ItemKind {
     }
 }
 
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct Namespace<ItemType> {
     items: BTreeMap<Ident, ItemType>,
 }
@@ -228,7 +229,9 @@ impl<ItemType> Namespace<ItemType> {
 }
 
 /// See also: [Namespaces reference](https://doc.rust-lang.org/reference/names/namespaces.html)
-#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, EnumIter, Hash)]
+#[derive(
+    Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, EnumIter, Hash, Serialize, Deserialize,
+)]
 pub enum NamespaceKind {
     Type,
     Value,
@@ -246,7 +249,7 @@ impl NamespaceKind {
     }
 }
 
-#[derive(Debug, Clone, PartialEq)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct MacroNamespaceItem {
     pub visibility: Visibility,
     pub parent_scope: ScopePath,

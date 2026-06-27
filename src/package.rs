@@ -7,12 +7,13 @@ use {
         trait_::TraitImpl,
         type_::Type,
     },
+    serde::{Deserialize, Serialize},
     std::collections::BTreeMap,
     syn::Ident,
 };
 
-#[derive(Debug)]
-pub struct PackageScopes {
+#[derive(Debug, Serialize, Deserialize)]
+pub struct Package {
     /// Scope of `lib.rs` or `main.rs` (available as `crate` within the crate itself).
     /// It contains all child scopes within.
     root_scope: Scope,
@@ -37,7 +38,7 @@ pub struct PackageScopes {
     trait_impls: BTreeMap<Type, Vec<TraitImpl>>,
 }
 
-impl PackageScopes {
+impl Package {
     pub fn new(package_id: PackageId) -> Self {
         let root_path = ScopePath::new_package_root(package_id.clone());
         let root_scope = Scope::new(None, root_path.clone(), ScopeKind::PackageRoot);

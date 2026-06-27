@@ -8,7 +8,7 @@ use {
         executor::{block::execute_block_inner, check_type, execute_expression},
         pass_control_flow,
         scope_path::{ScopePath, ScopePathComponent},
-        value::{FnValue, ValueBox},
+        value::{EnumValue, FieldsValueKind, FnValue, StructValue, ValueBox},
     },
     proc_macro2::Span,
     syn::{ExprCall, spanned::Spanned},
@@ -95,7 +95,22 @@ pub fn call_function(
                 ),
             }
         }
-        FunctionImplementation::Constructor(constructor) => Ok((constructor.function)(arguments)),
+        FunctionImplementation::VariantConstructor(variant_definition) => {
+            let fields = arguments.into_iter().map(|(_span, value)| value).collect();
+            let value = EnumValue::new_validated(
+                variant_definition.clone(),
+                FieldsValueKind::Unnamed(fields),
+            );
+            Ok(ValueBox::new(value))
+        }
+        FunctionImplementation::StructConstructor(struct_definition) => {
+            let fields = arguments.into_iter().map(|(_span, value)| value).collect();
+            let value = StructValue::new_validated(
+                struct_definition.clone(),
+                FieldsValueKind::Unnamed(fields),
+            );
+            Ok(ValueBox::new(value))
+        }
     }
 }
 

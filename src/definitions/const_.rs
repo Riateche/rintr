@@ -8,11 +8,12 @@ use {
     },
     derive_more::From,
     parking_lot::Mutex,
+    serde::{Deserialize, Serialize},
     std::sync::Arc,
     syn::Ident,
 };
 
-#[derive(Debug, Clone, PartialEq, From)]
+#[derive(Debug, Clone, PartialEq, From, Serialize, Deserialize)]
 pub enum ConstItemKind {
     Regular(Box<syn::ItemConst>),
     Impl(Box<syn::ImplItemConst>),
@@ -39,14 +40,14 @@ impl ConstItemKind {
     }
 }
 
-#[derive(Debug)]
+#[derive(Debug, Serialize, Deserialize)]
 struct ConstItemInner {
     parent_scope_path: ScopePath,
     item: ConstItemKind,
     definition: Arc<Mutex<Option<ConstDefinition>>>,
 }
 
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct ConstItem(Arc<ConstItemInner>);
 
 impl PartialEq for ConstItem {
@@ -91,7 +92,7 @@ impl ConstItem {
     }
 }
 
-#[derive(Debug)]
+#[derive(Debug, Serialize, Deserialize)]
 struct ConstDefinitionInner {
     parent_scope: ScopePath,
     ident: Ident,
@@ -99,7 +100,7 @@ struct ConstDefinitionInner {
     expr: syn::Expr,
 }
 
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct ConstDefinition(Arc<ConstDefinitionInner>);
 
 impl PartialEq for ConstDefinition {

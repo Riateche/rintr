@@ -1,4 +1,7 @@
-use std::sync::LazyLock;
+use {
+    serde::{Deserialize, Serialize},
+    std::sync::LazyLock,
+};
 
 /// Unique identifier of a package (current crate or dependency crate),
 /// as provided by cargo.
@@ -6,7 +9,7 @@ use std::sync::LazyLock;
 /// Examples:
 /// * `"https://github.com/rust-lang/crates.io-index#bitflags@1.0.4"`
 /// * `"file:///path/to/my-package#0.1.0"`
-#[derive(Debug, Clone, PartialEq, Eq, Hash, PartialOrd, Ord)]
+#[derive(Debug, Clone, PartialEq, Eq, Hash, PartialOrd, Ord, Serialize, Deserialize)]
 pub struct PackageId {
     id: String,
     display: String,

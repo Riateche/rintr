@@ -1,13 +1,17 @@
-use {crate::ScopePath, std::sync::Arc};
+use {
+    crate::ScopePath,
+    serde::{Deserialize, Serialize},
+    std::sync::Arc,
+};
 
-#[derive(Debug)]
+#[derive(Debug, Serialize, Deserialize)]
 struct StaticItemInner {
     parent_scope_path: ScopePath,
     item: syn::ItemStatic,
     // definition and value - coming soon
 }
 
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct StaticItem(Arc<StaticItemInner>);
 
 impl PartialEq for StaticItem {

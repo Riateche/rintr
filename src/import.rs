@@ -14,6 +14,7 @@ use {
     anyhow::{Context, bail, ensure},
     itertools::Itertools,
     proc_macro2::Span,
+    serde::{Deserialize, Serialize},
     std::{collections::BTreeMap, fmt::Display},
     syn::{Ident, spanned::Spanned},
 };
@@ -196,14 +197,14 @@ pub fn flatten_imports(
     }
 }
 
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, Serialize, Deserialize)]
 #[allow(clippy::large_enum_variant)]
 pub enum ResolveState {
     Unknown,
     Resolved(ResolvedPath),
 }
 
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct ImportTargetPath {
     /// Import starts with `::`
     pub starts_with_colon: bool,
@@ -246,7 +247,7 @@ impl ImportTargetPath {
     }
 }
 
-#[derive(Debug)]
+#[derive(Debug, Serialize, Deserialize)]
 pub struct Import {
     /// Path of the items to import.
     pub target: ImportTargetPath,
@@ -260,7 +261,7 @@ pub struct Import {
     pub resolve_state: BTreeMap<NamespaceKind, ResolveState>,
 }
 
-#[derive(Debug)]
+#[derive(Debug, Serialize, Deserialize)]
 pub struct Imports {
     pub imports: Vec<Import>,
 }
@@ -280,7 +281,7 @@ struct ImportResolveResult {
     resolved_path: ResolvedPath,
 }
 
-#[derive(Debug)]
+#[derive(Debug, Serialize, Deserialize)]
 pub struct ResolvedGlobImport {
     pub span: Span,
     pub base_scope: ScopePath,

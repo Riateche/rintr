@@ -1,5 +1,6 @@
 use {
     proc_macro2::TokenStream,
+    serde::{Deserialize, Serialize},
     syn::{
         Attribute, Ident, Token, braced,
         parse::{Parse, ParseStream},
@@ -40,7 +41,7 @@ impl Parse for NightlyMacroItem {
     }
 }
 
-#[derive(Debug, Clone, PartialEq)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct ItemFnNoBody {
     pub attrs: Vec<Attribute>,
     pub vis: syn::Visibility,

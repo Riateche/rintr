@@ -1,11 +1,15 @@
-use std::sync::{Arc, Weak};
 use std::{collections::HashMap, path::PathBuf};
 use {
     derive_more::PartialEq,
     std::sync::atomic::{AtomicU64, Ordering},
 };
+use {
+    serde::{Deserialize, Serialize},
+    std::sync::{Arc, Weak},
+};
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
+// TODO: enforce uniqueness with deserializing?
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
 pub struct SourceId(u64);
 
 impl SourceId {

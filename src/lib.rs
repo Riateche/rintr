@@ -27,11 +27,12 @@ mod type_;
 mod value;
 
 mod bundled {
-    pub const CORE: &str = include_str!(concat!(env!("OUT_DIR"), "/core_expanded.rs"));
+    pub const SOURCE_MAP: &[u8] = include_bytes!(concat!(env!("OUT_DIR"), "/source_map.postcard"));
+    pub const CORE: &[u8] = include_bytes!(concat!(env!("OUT_DIR"), "/core_parsed.postcard"));
     #[expect(dead_code)]
-    pub const ALLOC: &str = include_str!(concat!(env!("OUT_DIR"), "/alloc_expanded.rs"));
+    pub const ALLOC: &[u8] = include_bytes!(concat!(env!("OUT_DIR"), "/alloc_parsed.postcard"));
     #[expect(dead_code)]
-    pub const STD: &str = include_str!(concat!(env!("OUT_DIR"), "/std_expanded.rs"));
+    pub const STD: &[u8] = include_bytes!(concat!(env!("OUT_DIR"), "/std_parsed.postcard"));
 }
 
 #[doc(hidden)]
@@ -51,6 +52,7 @@ use {
         namespace::ValueNamespaceStage1ItemKind, type_::Type,
     },
     proc_macro2::Span,
+    std::path::PathBuf,
     syn::{Ident, spanned::Spanned},
 };
 
@@ -68,6 +70,7 @@ struct InterpreterConfig {
     run_tests: bool,
     overflow_checks: bool,
     load_core: bool,
+    cache_dir: Option<PathBuf>,
 }
 
 impl Default for InterpreterConfig {
@@ -77,6 +80,7 @@ impl Default for InterpreterConfig {
             run_tests: false,
             overflow_checks: true,
             load_core: false,
+            cache_dir: None,
         }
     }
 }
@@ -100,6 +104,10 @@ impl InterpreterBuilder {
     }
     pub fn load_core(mut self, value: bool) -> Self {
         self.config.load_core = value;
+        self
+    }
+    pub fn cache_dir(mut self, value: Option<PathBuf>) -> Self {
+        self.config.cache_dir = value;
         self
     }
     pub fn build(self) -> Interpreter {
@@ -211,7 +219,12 @@ impl Interpreter {
                 ErrorId::InvalidMain,
                 &match main_function.implementation() {
                     FunctionImplementation::Normal(item_fn) => item_fn.sig.inputs.span(),
-                    FunctionImplementation::Constructor(_) => main_function.ident().span(),
+                    FunctionImplementation::VariantConstructor(definition) => {
+                        definition.ident().span()
+                    }
+                    FunctionImplementation::StructConstructor(definition) => {
+                        definition.ident().span()
+                    }
                 },
                 "`main` function cannot have arguments".into(),
                 "not allowed".into(),
@@ -224,7 +237,8 @@ impl Interpreter {
                     syn::ReturnType::Default => main_function.ident().span(),
                     syn::ReturnType::Type(_, type_) => type_.span(),
                 },
-                FunctionImplementation::Constructor(_) => main_function.ident().span(),
+                FunctionImplementation::VariantConstructor(definition) => definition.ident().span(),
+                FunctionImplementation::StructConstructor(definition) => definition.ident().span(),
             };
             // TODO: allow and handle types that implement `std::process::Termination`.
             return Err(unsupported(&span, "non-unit return type").into());
@@ -261,7 +275,12 @@ impl Interpreter {
                     ErrorId::InvalidMain,
                     &match test_fn.implementation() {
                         FunctionImplementation::Normal(item_fn) => item_fn.sig.inputs.span(),
-                        FunctionImplementation::Constructor(_) => test_fn.ident().span(),
+                        FunctionImplementation::VariantConstructor(definition) => {
+                            definition.ident().span()
+                        }
+                        FunctionImplementation::StructConstructor(definition) => {
+                            definition.ident().span()
+                        }
                     },
                     "test function cannot have arguments".into(),
                     "not allowed".into(),
@@ -274,7 +293,12 @@ impl Interpreter {
                         syn::ReturnType::Default => test_fn.ident().span(),
                         syn::ReturnType::Type(_, type_) => type_.span(),
                     },
-                    FunctionImplementation::Constructor(_) => test_fn.ident().span(),
+                    FunctionImplementation::VariantConstructor(definition) => {
+                        definition.ident().span()
+                    }
+                    FunctionImplementation::StructConstructor(definition) => {
+                        definition.ident().span()
+                    }
                 };
                 // TODO: allow and handle types that implement `std::process::Termination`.
                 return Err(unsupported(&span, "non-unit return type").into());
@@ -322,6 +346,24 @@ impl Interpreter {
         }
 
         Ok(())
+    }
+
+    pub fn save_cache(&self, package_id: &PackageId) -> anyhow::Result<()> {
+        let cache_dir = self
+            .context
+            .cache_dir
+            .clone()
+            .context("no cache dir configured")?;
+        self.context.scopes.save_cache(package_id, &cache_dir)
+    }
+
+    pub fn load_cache(&mut self, package_id: &PackageId) -> anyhow::Result<()> {
+        let cache_dir = self
+            .context
+            .cache_dir
+            .clone()
+            .context("no cache dir configured")?;
+        self.context.scopes.load_cache(package_id, &cache_dir)
     }
 }
 

@@ -4,11 +4,12 @@ use {
     },
     itertools::Itertools,
     proc_macro2::Span,
+    serde::{Deserialize, Serialize},
     std::{collections::BTreeMap, fmt::Debug},
     syn::{Ident, spanned::Spanned},
 };
 
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, Serialize, Deserialize)]
 pub enum FieldsDefinitionKind {
     Named {
         by_declaration_order: Vec<FieldDefinition>,
@@ -55,11 +56,10 @@ impl FieldsDefinitionKind {
     }
 }
 
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct FieldDefinition {
     ident: Option<Ident>,
     type_: Type,
-    #[expect(dead_code)]
     span: Span,
 }
 
