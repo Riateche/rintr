@@ -7,11 +7,12 @@ use {
         span::SpanExt,
     },
     proc_macro2::Span,
+    serde::{Deserialize, Serialize},
     std::{cmp::Ordering, collections::BTreeMap, ops::Range},
     syn::{Ident, spanned::Spanned},
 };
 
-#[derive(Debug, Clone, PartialEq, Eq, Hash)]
+#[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize)]
 pub struct UnnamedScopeId {
     byte_range: Range<usize>,
     source: Option<SourceId>,
@@ -49,7 +50,7 @@ impl Ord for UnnamedScopeId {
     }
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
 pub enum ScopeKind {
     PackageRoot,
     Module,
@@ -83,12 +84,11 @@ impl From<&'_ ScopePathComponent> for ScopeKind {
     }
 }
 
-#[derive(Debug)]
+#[derive(Debug, Serialize, Deserialize)]
 pub struct Scope {
     pub ident: Option<Ident>,
     pub path: ScopePath,
     pub imports: Imports,
-    #[expect(dead_code)]
     pub kind: ScopeKind,
     pub child_scopes: BTreeMap<ScopePathComponent, Scope>,
 

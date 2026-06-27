@@ -2,7 +2,7 @@ use {
     crate::{
         error::{Error, ErrorId},
         method::MethodItem,
-        package::PackageScopes,
+        package::Package,
         package_id::PackageId,
         scope::Scope,
         scope_path::{ScopePath, ScopePathComponent},
@@ -13,17 +13,21 @@ use {
     anyhow::{Context, bail, ensure},
     itertools::Itertools,
     proc_macro2::Span,
-    std::collections::{BTreeMap, btree_map},
+    std::{
+        collections::{BTreeMap, btree_map},
+        io::{BufReader, BufWriter},
+        path::Path,
+    },
     syn::{Ident, spanned::Spanned},
     tracing::error,
 };
 
 #[derive(Debug)]
-pub struct Scopes(BTreeMap<PackageId, PackageScopes>);
+pub struct Scopes(BTreeMap<PackageId, Package>);
 
 impl Scopes {
     pub fn new(package_id: PackageId) -> Self {
-        let package = PackageScopes::new(package_id.clone());
+        let package = Package::new(package_id.clone());
         Self([(package_id, package)].into_iter().collect())
     }
 
@@ -66,7 +70,7 @@ impl Scopes {
         let btree_map::Entry::Vacant(entry) = entry else {
             bail!("package {package_id:?} already exists");
         };
-        entry.insert(PackageScopes::new(package_id));
+        entry.insert(Package::new(package_id));
         Ok(())
     }
 
@@ -274,5 +278,36 @@ impl Scopes {
             .map(|v| &v[..])
             .unwrap_or(&[])
             .iter())
+    }
+
+    pub fn save_cache(&self, package_id: &PackageId, cache_dir: &Path) -> anyhow::Result<()> {
+        let package = self
+            .0
+            .get(package_id)
+            .with_context(|| format!("unknown package id: {package_id:?}"))?;
+        let file_path = cache_dir.join(format!(
+            "{}.postcard",
+            package_id.id().replace(['/', ' ', ':', '\\'], "_")
+        ));
+        let mut writer = BufWriter::new(fs_err::File::create(&file_path)?);
+        postcard::to_io(package, &mut writer)?;
+        Ok(())
+    }
+
+    pub fn load_cache(&mut self, package_id: &PackageId, cache_dir: &Path) -> anyhow::Result<()> {
+        let file_path = cache_dir.join(format!(
+            "{}.postcard",
+            package_id.id().replace(['/', ' ', ':', '\\'], "_")
+        ));
+        let mut reader = BufReader::new(fs_err::File::open(&file_path)?);
+        let mut buf = [0; 1024];
+        let (package, _) = postcard::from_io::<Package, _>((&mut reader, &mut buf))?;
+
+        let entry = self.0.entry(package_id.clone());
+        let btree_map::Entry::Vacant(entry) = entry else {
+            bail!("package {package_id:?} already exists");
+        };
+        entry.insert(package);
+        Ok(())
     }
 }

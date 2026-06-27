@@ -12,7 +12,7 @@ pub use {
         EnumDefinition, EnumItem, EnumVariantDefinition, EnumVariantItem, EnumVariantValueItem,
     },
     fields::{FieldDefinition, FieldsDefinitionKind},
-    function::{Constructor, FunctionDefinition, FunctionImplementation, FunctionItem},
+    function::{FunctionDefinition, FunctionImplementation, FunctionItem},
     static_::StaticItem,
     struct_::{StructDefinition, StructItem, StructValueItem},
 };

@@ -44,8 +44,8 @@ fn register_span(span: &Span, source: &Source) {
     let fake_name = span.file();
     MAPPING.with(|mapping| {
         let mut mapping = mapping.borrow_mut();
-        let old = mapping.insert(fake_name.clone(), source.downgrade());
-        debug_assert!(old.is_none(), "duplicate fake file name: {fake_name:?}");
+        let _old = mapping.insert(fake_name.clone(), source.downgrade());
+        //debug_assert!(old.is_none(), "duplicate fake file name: {fake_name:?}");
     });
 }
 

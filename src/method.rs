@@ -11,11 +11,12 @@ use {
     anyhow::Context,
     parking_lot::Mutex,
     proc_macro2::Span,
+    serde::{Deserialize, Serialize, ser::Error},
     std::sync::Arc,
     syn::Ident,
 };
 
-#[derive(Debug)]
+#[derive(Debug, Serialize, Deserialize)]
 struct MethodItemInner {
     impl_scope_path: Option<ScopePath>,
     self_type: Type,
@@ -24,7 +25,7 @@ struct MethodItemInner {
     resolved: Arc<Mutex<Option<Method>>>,
 }
 
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct MethodItem(Arc<MethodItemInner>);
 
 impl MethodItem {
@@ -90,12 +91,11 @@ impl std::hash::Hash for MethodItem {
     }
 }
 
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct Method {
     /// Type this method belongs to (type of `Self`).
     pub self_type: Type,
     /// Trait, if this is a trait impl method.
-    #[expect(dead_code)]
     pub trait_: Option<TraitDefinition>,
 
     /// Whether this method has a `self` argument.
@@ -173,6 +173,37 @@ pub enum MethodKind {
     Normal(Arc<syn::ItemFn>),
     // TODO: check return type
     Builtin(BuiltinFn),
+}
+
+impl<'de> Deserialize<'de> for MethodKind {
+    fn deserialize<D>(deserializer: D) -> Result<Self, D::Error>
+    where
+        D: serde::Deserializer<'de>,
+    {
+        let value = MethodKindRepr::deserialize(deserializer)?;
+        match value {
+            MethodKindRepr::Normal(item_fn) => Ok(MethodKind::Normal(item_fn)),
+        }
+    }
+}
+
+#[derive(Clone, Serialize, Deserialize)]
+enum MethodKindRepr {
+    Normal(Arc<syn::ItemFn>),
+}
+
+impl Serialize for MethodKind {
+    fn serialize<S>(&self, serializer: S) -> Result<S::Ok, S::Error>
+    where
+        S: serde::Serializer,
+    {
+        match self {
+            MethodKind::Normal(item_fn) => {
+                MethodKindRepr::Normal(item_fn.clone()).serialize(serializer)
+            }
+            MethodKind::Builtin(_) => Err(S::Error::custom("cannot serialize MethodKind::Builtin")),
+        }
+    }
 }
 
 impl std::fmt::Debug for MethodKind {

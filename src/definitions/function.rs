@@ -1,6 +1,7 @@
 use {
     crate::{
         context::InterpreterContext,
+        definitions::{EnumVariantDefinition, StructDefinition},
         executor::{syn_return_type_to_type, syn_type_to_type},
         parser::ItemFnNoBody,
         value::FnValue,
@@ -8,28 +9,27 @@ use {
     anyhow::{Context, bail},
     derive_more::From,
     parking_lot::Mutex,
+    serde::{Deserialize, Serialize},
     std::sync::Arc,
     syn::Ident,
 };
 
-use proc_macro2::Span;
-
 use crate::{scope_path::ScopePath, type_::FnType, value::ValueBox};
 
-#[derive(Debug, Clone, PartialEq, From)]
+#[derive(Debug, Clone, PartialEq, From, Serialize, Deserialize)]
 pub enum FunctionItemKind {
     Regular(syn::ItemFn),
     NoBody(ItemFnNoBody),
 }
 
-#[derive(Debug)]
+#[derive(Debug, Serialize, Deserialize)]
 struct FunctionItemInner {
     scope_path: ScopePath,
     item: FunctionItemKind,
     definition: Arc<Mutex<Option<FunctionDefinition>>>,
 }
 
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct FunctionItem(Arc<FunctionItemInner>);
 
 impl PartialEq for FunctionItem {
@@ -82,7 +82,7 @@ impl FunctionItem {
     }
 }
 
-#[derive(Debug)]
+#[derive(Debug, Serialize, Deserialize)]
 struct FunctionDefinitionInner {
     ident: Ident,
     is_test: bool,
@@ -92,7 +92,7 @@ struct FunctionDefinitionInner {
     scope_path: ScopePath,
 }
 
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct FunctionDefinition(Arc<FunctionDefinitionInner>);
 
 impl PartialEq for FunctionDefinition {
@@ -176,24 +176,9 @@ impl FunctionDefinition {
     }
 }
 
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, Serialize, Deserialize)]
 pub enum FunctionImplementation {
     Normal(Box<syn::ItemFn>),
-    Constructor(Constructor),
+    VariantConstructor(EnumVariantDefinition),
+    StructConstructor(StructDefinition),
 }
-
-#[derive(Clone)]
-pub struct Constructor {
-    pub ident: Ident,
-    pub function: ConstructorFn,
-}
-
-impl std::fmt::Debug for Constructor {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        f.debug_struct("Constructor")
-            .field("ident", &self.ident)
-            .finish()
-    }
-}
-
-type ConstructorFn = Arc<dyn Fn(Vec<(Span, ValueBox)>) -> ValueBox + Send + Sync>;

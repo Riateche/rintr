@@ -12,6 +12,7 @@ use {
     },
     anyhow::{Context, bail, ensure},
     itertools::Itertools,
+    serde::{Deserialize, Serialize},
     std::collections::HashSet,
     syn::spanned::Spanned,
 };
@@ -219,7 +220,7 @@ fn expected_x_got_y_error(
     .into()
 }
 
-#[derive(Debug, Clone, PartialEq)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[allow(clippy::large_enum_variant)]
 #[allow(
     clippy::enum_variant_names,

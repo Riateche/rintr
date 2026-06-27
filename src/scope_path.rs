@@ -9,13 +9,14 @@ use {
         span::parse_tokens,
     },
     anyhow::{Context, bail, ensure},
+    serde::{Deserialize, Serialize},
     std::fmt::Display,
     syn::{Ident, spanned::Spanned},
 };
 
 /// Note: some items (e.g. `let` bindings) have limited scope within the scope.
 /// Currently we're not creating an explicit `Scope` for each of them.
-#[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord, Hash)]
+#[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
 pub enum ScopePathComponent {
     /// Scope introduced by a module (`mod name { ... }` or `mod name;`).
     Module(Ident),
@@ -112,7 +113,7 @@ impl ScopePathComponent {
 /// For now, we consider each package to only have one target.
 /// For the current crate, it's the target currently being executed.
 /// For a dependency crate, it's the lib target.
-#[derive(Debug, Clone, PartialEq, Eq, Hash, PartialOrd, Ord)]
+#[derive(Debug, Clone, PartialEq, Eq, Hash, PartialOrd, Ord, Serialize, Deserialize)]
 pub struct ScopePath {
     package_id: PackageId,
     components: Vec<ScopePathComponent>,
@@ -272,7 +273,7 @@ impl ScopePath {
     }
 }
 
-#[derive(Debug, Clone, PartialEq)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct EnumVariantPath {
     pub enum_scope: ScopePath,
     pub variant: Ident,

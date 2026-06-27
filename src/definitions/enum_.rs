@@ -1,21 +1,19 @@
 use {
     crate::{
         context::InterpreterContext,
-        definitions::{
-            FieldsDefinitionKind, FunctionDefinition,
-            function::{Constructor, FunctionImplementation},
-        },
+        definitions::{FieldsDefinitionKind, FunctionDefinition, function::FunctionImplementation},
         scope_path::{EnumVariantPath, ScopePath, ScopePathComponent},
         type_::{FnType, Type},
         value::{EnumValue, FieldsValueKind, FnValue, ValueBox},
     },
     itertools::Itertools,
     parking_lot::Mutex,
+    serde::{Deserialize, Serialize},
     std::{collections::HashMap, fmt::Display, sync::Arc},
     syn::Ident,
 };
 
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct EnumItem {
     pub scope_path: ScopePath,
     pub item: syn::ItemEnum,
@@ -40,7 +38,7 @@ impl EnumItem {
     }
 }
 
-#[derive(Debug)]
+#[derive(Debug, Serialize, Deserialize)]
 struct EnumDefinitionInner {
     parent_scope: ScopePath,
     ident: Ident,
@@ -48,7 +46,7 @@ struct EnumDefinitionInner {
     variants_by_name: HashMap<String, Ident>,
 }
 
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct EnumDefinition(Arc<EnumDefinitionInner>);
 
 impl PartialEq for EnumDefinition {
@@ -109,7 +107,7 @@ impl Display for EnumDefinition {
     }
 }
 
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct EnumVariantItem {
     pub path: EnumVariantPath,
     pub item: Arc<syn::Variant>,
@@ -151,14 +149,14 @@ impl EnumVariantItem {
     }
 }
 
-#[derive(Debug)]
+#[derive(Debug, Serialize, Deserialize)]
 pub struct EnumVariantDefinitionInner {
     parent_scope: ScopePath,
     ident: Ident,
     fields: FieldsDefinitionKind,
 }
 
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct EnumVariantDefinition(Arc<EnumVariantDefinitionInner>);
 
 impl PartialEq for EnumVariantDefinition {
@@ -210,17 +208,7 @@ impl EnumVariantDefinition {
                 let func = FunctionDefinition::new(
                     self.ident().clone(),
                     false,
-                    FunctionImplementation::Constructor(Constructor {
-                        ident: self.ident().clone(),
-                        function: Arc::new(move |args| {
-                            let fields = args.into_iter().map(|(_span, value)| value).collect();
-                            let value = EnumValue::new_validated(
-                                variant_definition.clone(),
-                                FieldsValueKind::Unnamed(fields),
-                            );
-                            ValueBox::new(value)
-                        }),
-                    }),
+                    FunctionImplementation::VariantConstructor(variant_definition.clone()),
                     fn_type,
                     self.parent_scope().clone(),
                 );
@@ -234,14 +222,14 @@ impl EnumVariantDefinition {
     }
 }
 
-#[derive(Debug)]
+#[derive(Debug, Serialize, Deserialize)]
 struct VariantValueItemInner {
     path: EnumVariantPath,
     item: Arc<syn::Variant>,
     definition: Arc<Mutex<Option<EnumVariantDefinition>>>,
 }
 
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct EnumVariantValueItem(Arc<VariantValueItemInner>);
 
 impl PartialEq for EnumVariantValueItem {

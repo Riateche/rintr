@@ -17,6 +17,7 @@ use {
     std::{
         env,
         io::{Write, stdout},
+        path::PathBuf,
     },
 };
 
@@ -35,6 +36,8 @@ pub struct InterpreterContext {
     pub run_tests: bool,
     #[expect(dead_code)]
     pub overflow_checks: bool,
+    pub cache_dir: Option<PathBuf>,
+
     pub stdout: Vec<u8>,
 }
 
@@ -64,6 +67,7 @@ impl InterpreterContext {
             capture_stdout: config.capture_stdout,
             overflow_checks: config.overflow_checks,
             run_tests: config.run_tests,
+            cache_dir: config.cache_dir.clone(),
             stdout: Vec::new(),
         };
 
@@ -72,8 +76,16 @@ impl InterpreterContext {
         // TODO: actually make it work
         if config.load_core {
             context
-                .load_bundled_crate(&CORE_PACKAGE_ID, bundled::CORE)
-                .expect("failed to load core");
+                .scopes
+                .load_cache(&CORE_PACKAGE_ID, &config.cache_dir.clone().unwrap())
+                .unwrap();
+            // let mut source_map = postcard::from_bytes(crate::bundled::SOURCE_MAP)
+            //     .expect("invalid bundled source map data");
+            // proc_macro2::fallback::SourceMap::swap(&mut source_map);
+            // context
+            //     .load_bundled_crate(&CORE_PACKAGE_ID, bundled::CORE)
+            //     .expect("failed to load core");
+            // proc_macro2::fallback::SourceMap::swap(&mut source_map);
             context
                 .scopes
                 .add_dependency(&package_id, &CORE_PACKAGE_ID, "core")
@@ -83,14 +95,15 @@ impl InterpreterContext {
         context
     }
 
-    fn load_bundled_crate(&mut self, package_id: &PackageId, content: &str) -> anyhow::Result<()> {
+    fn load_bundled_crate(&mut self, package_id: &PackageId, content: &[u8]) -> anyhow::Result<()> {
         tracing::trace!("OUT_DIR={:?}", env!("OUT_DIR"));
         self.scopes.add_crate(package_id.clone())?;
-        let source = self.source_storage.add(
-            crate::source::SourceKind::NamedFragment(format!("{}.rs", package_id.display())),
-            content.into(),
-        )?;
-        self.load_str_from_source(&ScopePath::new_package_root(package_id.clone()), &source)
+        // let source = self.source_storage.add(
+        //     crate::source::SourceKind::NamedFragment(format!("{}.rs", package_id.display())),
+        //     content.into(),
+        // )?;
+        let ast = postcard::from_bytes::<syn::File>(content)?;
+        self.load_parsed_file(&ScopePath::new_package_root(package_id.clone()), &ast)
     }
 
     pub fn load_str_from_source(
@@ -107,7 +120,10 @@ impl InterpreterContext {
                 "invalid syntax".into(),
             )
         })?;
+        self.load_parsed_file(scope_path, &ast)
+    }
 
+    fn load_parsed_file(&mut self, scope_path: &ScopePath, ast: &syn::File) -> anyhow::Result<()> {
         init_scopes_for_items(self, scope_path, &ast.items)?;
         resolve_imports(self, scope_path.package_id())?;
         // TODO: handle impls inside fns, etc.

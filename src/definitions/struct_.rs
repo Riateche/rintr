@@ -1,16 +1,14 @@
 use {
     crate::{
         context::InterpreterContext,
-        definitions::{
-            FieldsDefinitionKind, FunctionDefinition,
-            function::{Constructor, FunctionImplementation},
-        },
+        definitions::{FieldsDefinitionKind, FunctionDefinition, function::FunctionImplementation},
         scope_path::{ScopePath, ScopePathComponent},
         type_::{FnType, Type},
         value::{FieldsValueKind, FnValue, StructValue, ValueBox},
     },
     anyhow::Context,
     parking_lot::Mutex,
+    serde::{Deserialize, Serialize},
     std::{
         fmt::{Debug, Display},
         sync::Arc,
@@ -18,7 +16,7 @@ use {
     syn::Ident,
 };
 
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct StructItem {
     pub scope_path: ScopePath,
     pub item: Arc<syn::ItemStruct>,
@@ -61,7 +59,7 @@ impl StructItem {
     }
 }
 
-#[derive(Debug)]
+#[derive(Debug, Serialize, Deserialize)]
 struct StructDefinitionInner {
     parent_scope: ScopePath,
     ident: Ident,
@@ -74,7 +72,7 @@ const _: () = const {
     assert_send::<StructDefinition>();
 };
 
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct StructDefinition(Arc<StructDefinitionInner>);
 
 impl Display for StructDefinition {
@@ -129,17 +127,7 @@ impl StructDefinition {
                 let func = FunctionDefinition::new(
                     self.ident().clone(),
                     false,
-                    FunctionImplementation::Constructor(Constructor {
-                        ident: self.ident().clone(),
-                        function: Arc::new(move |args| {
-                            let fields = args.into_iter().map(|(_span, value)| value).collect();
-                            let value = StructValue::new_validated(
-                                definition.clone(),
-                                FieldsValueKind::Unnamed(fields),
-                            );
-                            ValueBox::new(value)
-                        }),
-                    }),
+                    FunctionImplementation::StructConstructor(definition.clone()),
                     fn_type,
                     self.0.parent_scope.clone(),
                 );
@@ -159,14 +147,14 @@ impl StructDefinition {
     }
 }
 
-#[derive(Debug)]
+#[derive(Debug, Serialize, Deserialize)]
 struct StructValueItemInner {
     scope_path: ScopePath,
     item: Arc<syn::ItemStruct>,
     definition: Arc<Mutex<Option<StructDefinition>>>,
 }
 
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct StructValueItem(Arc<StructValueItemInner>);
 
 impl PartialEq for StructValueItem {
