@@ -24,9 +24,9 @@ pub fn execute_break_expression(
     };
     Ok(ExpressionOutput::Break(BreakRequest {
         span: if let Some(value_expr) = &expr_break.expr {
-            value_expr.span()
+            value_expr.span().into_owned()
         } else {
-            expr_break.span()
+            expr_break.span().into_owned()
         },
         label: expr_break.label.clone().map(Into::into),
         value,

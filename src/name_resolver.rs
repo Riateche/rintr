@@ -250,7 +250,7 @@ fn ensure_no_leading_colon(
         let span = leading_colon
             .span()
             .join(first_segment.ident.span())
-            .unwrap_or(first_segment.ident.span());
+            .unwrap_or_else(|| first_segment.ident.span().clone());
         return Err(Error::single(
             ErrorId::KeywordInGlobalPath,
             &span,

@@ -55,6 +55,7 @@ use {
     anyhow::Context,
     proc_macro2::Span,
     quote::ToTokens,
+    std::borrow::Cow,
     syn::{Expr, Ident, spanned::Spanned},
 };
 
@@ -254,7 +255,7 @@ fn call_method(
     context: &mut InterpreterContext,
     span: &impl Spanned,
     method: &Method,
-    mut args: Vec<(Span, ValueBox)>,
+    mut args: Vec<(Cow<'_, Span>, ValueBox)>,
 ) -> anyhow::Result<ValueBox> {
     if method.arguments.len() != args.len() {
         return Err(Error::single(
@@ -274,7 +275,7 @@ fn call_method(
         if provided_arg.type_() != expected_arg_type {
             return Err(Error::single(
                 ErrorId::TypeMismatch,
-                provided_arg_span,
+                &**provided_arg_span,
                 format!(
                     "type mismatch: expected {}, provided {}",
                     expected_arg_type,
@@ -290,7 +291,7 @@ fn call_method(
             let Some(syn::FnArg::Receiver(receiver)) = item_fn.sig.inputs.first() else {
                 return Err(unsupported(span, "method without receiver").into());
             };
-            let self_ident = proc_macro2::Ident::new("self", receiver.self_token.span);
+            let self_ident = proc_macro2::Ident::new("self", receiver.self_token.span.clone());
             // TODO: fetch real scope path
             let new_scope_path = context.default_scope_path.clone();
             let bindings = context
@@ -571,10 +572,7 @@ pub fn register_impls<'a>(
 #[cfg(test)]
 mod tests {
     use {
-        crate::{
-            Interpreter, executor::block::execute_block, source::SourceKind, span::parse_tokens,
-            type_::Type,
-        },
+        crate::{Interpreter, executor::block::execute_block, span::parse_tokens, type_::Type},
         anyhow::Context,
     };
 
@@ -589,12 +587,8 @@ fn main() {
     let b = 2_u32;
     println!("{}", a + b);
 }"#;
-        let source = interpreter
-            .context
-            .source_storage
-            .add(SourceKind::UnnamedFragment, source_code.into())?;
 
-        let tokens = parse_tokens(&source)?;
+        let tokens = parse_tokens("<unnamed>", source_code)?;
         let ast: syn::File =
             syn::parse2(tokens).map_err(|e| anyhow::anyhow!("parse error: {e}"))?;
 

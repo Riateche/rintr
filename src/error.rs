@@ -1,13 +1,13 @@
 use {
-    crate::{source::Source, span::SpanExt},
     anyhow::Context as _,
     ariadne::{Config, FnCache, Label, ReportKind},
     core::fmt,
+    proc_macro2::Span,
     std::{
         cell::Cell,
         collections::HashMap,
         fmt::{Debug, Display},
-        ops::Range,
+        sync::Arc,
     },
     syn::spanned::Spanned,
     tracing::error,
@@ -80,16 +80,14 @@ pub enum ErrorId {
 
 #[derive(Debug)]
 struct ErrorDetail {
-    source: Option<Source>,
-    range: Range<usize>,
+    span: Span,
     message: String,
 }
 
 pub struct Error {
     id: ErrorId,
     message: String,
-    source: Option<Source>,
-    range: Range<usize>,
+    span: Span,
     details: Vec<ErrorDetail>,
     notes: Vec<String>,
 }
@@ -118,12 +116,11 @@ impl Error {
         reason = "we need to enforce that at least one detail is added"
     )]
     pub fn new(id: ErrorId, span: &impl Spanned, message: String) -> ErrorBuilder {
-        let span = span.span();
+        let span = span.span().into_owned();
         ErrorBuilder(Self {
             id,
             message,
-            source: span.source(),
-            range: span.byte_range(),
+            span,
             details: Vec::new(),
             notes: Vec::new(),
         })
@@ -143,12 +140,8 @@ impl Error {
     /// Detail is a message attached to a code span. Every error must have at least one detail.
     #[must_use]
     pub fn with_detail(mut self, span: &impl Spanned, message: String) -> Self {
-        let span = span.span();
-        self.details.push(ErrorDetail {
-            source: span.source(),
-            range: span.byte_range(),
-            message,
-        });
+        let span = span.span().into_owned();
+        self.details.push(ErrorDetail { span, message });
         self
     }
 
@@ -170,11 +163,9 @@ impl Display for Error {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         let mut msg = Vec::new();
 
-        let (id, content, range) = if let Some(source) = &self.source {
-            (source.display_file(), source.content(), self.range.clone())
-        } else {
-            ("<missing span source info>".into(), "", 0..0)
-        };
+        let id = self.span.file().clone();
+        let content = self.span.file_content().clone();
+        let range = self.span.byte_range();
 
         let mut sources = HashMap::new();
         sources.insert(id.clone(), content);
@@ -188,15 +179,10 @@ impl Display for Error {
             )
             .with_message(&self.message)
             .with_labels(self.details.iter().map(|detail| {
-                let (id, content, range) = if let Some(source) = &detail.source {
-                    (
-                        source.display_file(),
-                        source.content(),
-                        detail.range.clone(),
-                    )
-                } else {
-                    ("<missing span source info>".into(), "", 0..0)
-                };
+                let id = detail.span.file().clone();
+                let content = detail.span.file_content().clone();
+                let range = detail.span.byte_range();
+
                 // This can overwrite a previous entry, but that's okay because
                 // they all have the same value.
                 sources.insert(id.clone(), content);
@@ -206,7 +192,7 @@ impl Display for Error {
             report.add_note(note);
         }
         let report = report.finish();
-        let cache = FnCache::new(|id: &String| {
+        let cache = FnCache::new(|id: &Arc<str>| {
             sources
                 .get(id)
                 .context("missing source when formatting error")

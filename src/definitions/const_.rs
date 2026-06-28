@@ -44,11 +44,12 @@ impl ConstItemKind {
 struct ConstItemInner {
     parent_scope_path: ScopePath,
     item: ConstItemKind,
+    #[serde(with = "serde_rc")]
     definition: Arc<Mutex<Option<ConstDefinition>>>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
-pub struct ConstItem(Arc<ConstItemInner>);
+pub struct ConstItem(#[serde(with = "serde_rc")] Arc<ConstItemInner>);
 
 impl PartialEq for ConstItem {
     fn eq(&self, other: &Self) -> bool {
@@ -101,7 +102,7 @@ struct ConstDefinitionInner {
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
-pub struct ConstDefinition(Arc<ConstDefinitionInner>);
+pub struct ConstDefinition(#[serde(with = "serde_rc")] Arc<ConstDefinitionInner>);
 
 impl PartialEq for ConstDefinition {
     fn eq(&self, other: &Self) -> bool {

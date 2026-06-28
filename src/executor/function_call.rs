@@ -11,13 +11,14 @@ use {
         value::{EnumValue, FieldsValueKind, FnValue, StructValue, ValueBox},
     },
     proc_macro2::Span,
+    std::borrow::Cow,
     syn::{ExprCall, spanned::Spanned},
 };
 
 pub fn call_function(
     context: &mut InterpreterContext,
     function: &FunctionDefinition,
-    arguments: Vec<(Span, ValueBox)>,
+    arguments: Vec<(Cow<'_, Span>, ValueBox)>,
 ) -> anyhow::Result<ValueBox> {
     // Check the number of arguments.
     if arguments.len() != function.fn_type().arguments().len() {

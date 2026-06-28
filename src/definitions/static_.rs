@@ -12,7 +12,7 @@ struct StaticItemInner {
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
-pub struct StaticItem(Arc<StaticItemInner>);
+pub struct StaticItem(#[serde(with = "serde_rc")] Arc<StaticItemInner>);
 
 impl PartialEq for StaticItem {
     fn eq(&self, other: &Self) -> bool {

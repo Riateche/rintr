@@ -124,7 +124,7 @@ pub fn execute_while_iteration(
     let condition_value = bool_value(&condition_value, &expr_while.cond)?;
     if !condition_value {
         return Ok(ExpressionOutput::Break(BreakRequest {
-            span: expr_while.cond.span(),
+            span: expr_while.cond.span().into_owned(),
             label: None,
             value: None,
         }));
