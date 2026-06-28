@@ -15,7 +15,7 @@ fn load_core() -> anyhow::Result<()> {
     let scope = interpreter.default_scope_path().clone();
     interpreter.load_source(
         &scope,
-        Some("main.rs".into()),
+        Some("main.rs"),
         &strip_code_block(
             r#"
             use core::num::FpCategory;

@@ -124,10 +124,10 @@ fn main() -> anyhow::Result<()> {
     process_lib(&src_dir, "alloc", &output_dir)?;
     process_lib(&src_dir, "std", &output_dir)?;
 
-    let serialized_source_map = postcard::to_stdvec(&proc_macro2::fallback::SourceMap::get())?;
-    fs_err::write(
-        output_dir.join("source_map.postcard"),
-        &serialized_source_map,
-    )?;
+    // let serialized_source_map = postcard::to_stdvec(&proc_macro2::fallback::SourceMap::get())?;
+    // fs_err::write(
+    //     output_dir.join("source_map.postcard"),
+    //     &serialized_source_map,
+    // )?;
     Ok(())
 }

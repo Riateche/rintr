@@ -473,6 +473,7 @@ name = "proc-macro2-send"
 version = "1.0.106"
 dependencies = [
  "serde",
+ "serde_rc 0.1.0 (registry+https://github.com/rust-lang/crates.io-index)",
  "unicode-ident",
 ]
 
@@ -488,7 +489,6 @@ dependencies = [
 [[package]]
 name = "quote-send"
 version = "1.0.45"
-source = "git+https://github.com/Riateche/quote.git?branch=send#01ed91a796e0c1135ff55fae1dbde1d56ae584c8"
 dependencies = [
  "proc-macro2-send",
 ]
@@ -556,6 +556,7 @@ dependencies = [
  "regex",
  "scopeguard",
  "serde",
+ "serde_rc 0.1.0",
  "strum",
  "syn-send",
  "thiserror",
@@ -638,6 +639,22 @@ dependencies = [
  "serde",
  "serde_core",
  "zmij",
+]
+
+[[package]]
+name = "serde_rc"
+version = "0.1.0"
+dependencies = [
+ "serde",
+]
+
+[[package]]
+name = "serde_rc"
+version = "0.1.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "97c0eb1f4dd9882cb2aba6ceb31a1c3eb3b887e0fe28c48f16764b44be387d5f"
+dependencies = [
+ "serde",
 ]
 
 [[package]]

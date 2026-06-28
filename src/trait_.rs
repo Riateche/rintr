@@ -11,7 +11,10 @@ use {
     derive_more::PartialEq,
     parking_lot::Mutex,
     serde::{Deserialize, Serialize},
-    std::sync::Arc,
+    std::{
+        hash::{Hash, Hasher},
+        sync::Arc,
+    },
     syn::Ident,
 };
 
@@ -19,6 +22,7 @@ use {
 pub struct TraitItem {
     pub scope_path: ScopePath,
     pub item: syn::ItemTrait,
+    #[serde(with = "serde_rc")]
     pub definition: Arc<Mutex<Option<TraitDefinition>>>,
 }
 
@@ -57,6 +61,7 @@ impl From<TraitPath> for ScopePath {
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct TraitDefinition {
     pub parent_scope_path: ScopePath,
+    #[serde(with = "serde_rc")]
     pub syn_item: Arc<syn::ItemTrait>,
 }
 
@@ -77,6 +82,7 @@ struct TraitImplInner {
     trait_path: TraitPath,
     method_names: Vec<Ident>,
     item: Option<syn::ItemImpl>,
+    #[serde(with = "serde_rc")]
     resolved: Arc<Mutex<Option<ResolvedTraitImpl>>>,
 }
 
@@ -88,7 +94,7 @@ struct ResolvedTraitImplInner {
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
-pub struct ResolvedTraitImpl(Arc<ResolvedTraitImplInner>);
+pub struct ResolvedTraitImpl(#[serde(with = "serde_rc")] Arc<ResolvedTraitImplInner>);
 
 impl PartialEq for ResolvedTraitImpl {
     fn eq(&self, other: &Self) -> bool {
@@ -96,8 +102,8 @@ impl PartialEq for ResolvedTraitImpl {
     }
 }
 impl Eq for ResolvedTraitImpl {}
-impl std::hash::Hash for ResolvedTraitImpl {
-    fn hash<H: std::hash::Hasher>(&self, state: &mut H) {
+impl Hash for ResolvedTraitImpl {
+    fn hash<H: Hasher>(&self, state: &mut H) {
         Arc::as_ptr(&self.0).hash(state);
     }
 }
@@ -167,7 +173,7 @@ impl ResolvedTraitImpl {
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
-pub struct TraitImpl(Arc<TraitImplInner>);
+pub struct TraitImpl(#[serde(with = "serde_rc")] Arc<TraitImplInner>);
 
 impl TraitImpl {
     pub fn new_builtin(self_type: Type, trait_: TraitDefinition, methods: Vec<Method>) -> Self {
@@ -270,8 +276,8 @@ impl PartialEq for TraitImpl {
     }
 }
 impl Eq for TraitImpl {}
-impl std::hash::Hash for TraitImpl {
-    fn hash<H: std::hash::Hasher>(&self, state: &mut H) {
+impl Hash for TraitImpl {
+    fn hash<H: Hasher>(&self, state: &mut H) {
         Arc::as_ptr(&self.0).hash(state);
     }
 }

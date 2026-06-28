@@ -17,7 +17,6 @@ mod scope;
 mod scope_path;
 mod scope_walker;
 mod scopes;
-mod source;
 mod span;
 #[doc(hidden)]
 pub mod tracing;
@@ -27,7 +26,7 @@ mod type_;
 mod value;
 
 mod bundled {
-    pub const SOURCE_MAP: &[u8] = include_bytes!(concat!(env!("OUT_DIR"), "/source_map.postcard"));
+    // pub const SOURCE_MAP: &[u8] = include_bytes!(concat!(env!("OUT_DIR"), "/source_map.postcard"));
     pub const CORE: &[u8] = include_bytes!(concat!(env!("OUT_DIR"), "/core_parsed.postcard"));
     #[expect(dead_code)]
     pub const ALLOC: &[u8] = include_bytes!(concat!(env!("OUT_DIR"), "/alloc_parsed.postcard"));
@@ -57,7 +56,7 @@ use {
 };
 
 use {
-    crate::{context::InterpreterContext, source::SourceKind},
+    crate::context::InterpreterContext,
     anyhow::Context,
     std::{
         io::{Write, stdout},
@@ -145,28 +144,19 @@ impl Interpreter {
         scope: &ScopePath,
         file_path: impl AsRef<Path>,
     ) -> anyhow::Result<()> {
-        let file_path = file_path.as_ref().to_owned();
-        let content = fs_err::read_to_string(&file_path)?;
-        let source = self
-            .context
-            .source_storage
-            .add(SourceKind::File(file_path.clone()), content)?;
-        self.context.load_str_from_source(scope, &source)
+        let name = file_path.as_ref().display().to_string();
+        let content = fs_err::read_to_string(file_path.as_ref())?;
+        self.context.load_str_from_source(scope, &name, &content)
     }
 
     pub fn load_source(
         &mut self,
         scope: &ScopePath,
-        name: Option<String>,
+        name: Option<&str>,
         content: &str,
     ) -> anyhow::Result<()> {
-        let kind = if let Some(name) = name {
-            SourceKind::NamedFragment(name)
-        } else {
-            SourceKind::UnnamedFragment
-        };
-        let source = self.context.source_storage.add(kind, content.into())?;
-        self.context.load_str_from_source(scope, &source)
+        let name = name.unwrap_or("<unnamed>");
+        self.context.load_str_from_source(scope, name, content)
     }
 
     pub fn add_crate(&mut self, package_id: PackageId) -> anyhow::Result<()> {
@@ -217,15 +207,7 @@ impl Interpreter {
         if !main_function.fn_type().arguments().is_empty() {
             return Err(Error::single(
                 ErrorId::InvalidMain,
-                &match main_function.implementation() {
-                    FunctionImplementation::Normal(item_fn) => item_fn.sig.inputs.span(),
-                    FunctionImplementation::VariantConstructor(definition) => {
-                        definition.ident().span()
-                    }
-                    FunctionImplementation::StructConstructor(definition) => {
-                        definition.ident().span()
-                    }
-                },
+                &main_function.implementation().ident_span(),
                 "`main` function cannot have arguments".into(),
                 "not allowed".into(),
             )
@@ -235,13 +217,13 @@ impl Interpreter {
             let span = match main_function.implementation() {
                 FunctionImplementation::Normal(item_fn) => match &item_fn.sig.output {
                     syn::ReturnType::Default => main_function.ident().span(),
-                    syn::ReturnType::Type(_, type_) => type_.span(),
+                    syn::ReturnType::Type(_, type_) => &*type_.span(),
                 },
                 FunctionImplementation::VariantConstructor(definition) => definition.ident().span(),
                 FunctionImplementation::StructConstructor(definition) => definition.ident().span(),
             };
             // TODO: allow and handle types that implement `std::process::Termination`.
-            return Err(unsupported(&span, "non-unit return type").into());
+            return Err(unsupported(span, "non-unit return type").into());
         }
         call_function(&mut self.context, &main_function, Vec::new())?;
         Ok(())
@@ -273,33 +255,14 @@ impl Interpreter {
             if !test_fn.fn_type().arguments().is_empty() {
                 return Err(Error::single(
                     ErrorId::InvalidMain,
-                    &match test_fn.implementation() {
-                        FunctionImplementation::Normal(item_fn) => item_fn.sig.inputs.span(),
-                        FunctionImplementation::VariantConstructor(definition) => {
-                            definition.ident().span()
-                        }
-                        FunctionImplementation::StructConstructor(definition) => {
-                            definition.ident().span()
-                        }
-                    },
+                    &test_fn.implementation().ident_span(),
                     "test function cannot have arguments".into(),
                     "not allowed".into(),
                 )
                 .into());
             }
             if test_fn.fn_type().return_type() != &Type::Unit {
-                let span = match &test_fn.implementation() {
-                    FunctionImplementation::Normal(item_fn) => match &item_fn.sig.output {
-                        syn::ReturnType::Default => test_fn.ident().span(),
-                        syn::ReturnType::Type(_, type_) => type_.span(),
-                    },
-                    FunctionImplementation::VariantConstructor(definition) => {
-                        definition.ident().span()
-                    }
-                    FunctionImplementation::StructConstructor(definition) => {
-                        definition.ident().span()
-                    }
-                };
+                let span = test_fn.implementation().ident_span();
                 // TODO: allow and handle types that implement `std::process::Termination`.
                 return Err(unsupported(&span, "non-unit return type").into());
             }

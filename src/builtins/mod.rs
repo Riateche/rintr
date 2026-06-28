@@ -390,7 +390,7 @@ pub fn register_language_prelude(context: &mut InterpreterContext) -> anyhow::Re
     ] {
         context.scopes.add(
             &scope_path,
-            ScopePathComponent::Type(Ident::new(name, span)),
+            ScopePathComponent::Type(Ident::new(name, span.clone())),
             &span,
         )?;
     }

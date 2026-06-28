@@ -70,7 +70,7 @@ impl FieldDefinition {
         item: &syn::Field,
     ) -> anyhow::Result<Self> {
         Ok(Self {
-            span: item.span(),
+            span: item.span().into_owned(),
             ident: item.ident.clone(),
             type_: syn_type_to_type(context, scope_path, &item.ty)?,
         })

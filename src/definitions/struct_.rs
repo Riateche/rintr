@@ -19,7 +19,9 @@ use {
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct StructItem {
     pub scope_path: ScopePath,
+    #[serde(with = "serde_rc")]
     pub item: Arc<syn::ItemStruct>,
+    #[serde(with = "serde_rc")]
     pub definition: Arc<Mutex<Option<StructDefinition>>>,
 }
 
@@ -73,7 +75,7 @@ const _: () = const {
 };
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
-pub struct StructDefinition(Arc<StructDefinitionInner>);
+pub struct StructDefinition(#[serde(with = "serde_rc")] Arc<StructDefinitionInner>);
 
 impl Display for StructDefinition {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
@@ -150,12 +152,14 @@ impl StructDefinition {
 #[derive(Debug, Serialize, Deserialize)]
 struct StructValueItemInner {
     scope_path: ScopePath,
+    #[serde(with = "serde_rc")]
     item: Arc<syn::ItemStruct>,
+    #[serde(with = "serde_rc")]
     definition: Arc<Mutex<Option<StructDefinition>>>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
-pub struct StructValueItem(Arc<StructValueItemInner>);
+pub struct StructValueItem(#[serde(with = "serde_rc")] Arc<StructValueItemInner>);
 
 impl PartialEq for StructValueItem {
     fn eq(&self, other: &Self) -> bool {

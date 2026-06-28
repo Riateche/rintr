@@ -9,9 +9,10 @@ use {
     anyhow::{Context, bail},
     derive_more::From,
     parking_lot::Mutex,
+    proc_macro2::Span,
     serde::{Deserialize, Serialize},
-    std::sync::Arc,
-    syn::Ident,
+    std::{borrow::Cow, sync::Arc},
+    syn::{Ident, spanned::Spanned},
 };
 
 use crate::{scope_path::ScopePath, type_::FnType, value::ValueBox};
@@ -26,11 +27,12 @@ pub enum FunctionItemKind {
 struct FunctionItemInner {
     scope_path: ScopePath,
     item: FunctionItemKind,
+    #[serde(with = "serde_rc")]
     definition: Arc<Mutex<Option<FunctionDefinition>>>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
-pub struct FunctionItem(Arc<FunctionItemInner>);
+pub struct FunctionItem(#[serde(with = "serde_rc")] Arc<FunctionItemInner>);
 
 impl PartialEq for FunctionItem {
     fn eq(&self, other: &Self) -> bool {
@@ -93,7 +95,7 @@ struct FunctionDefinitionInner {
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
-pub struct FunctionDefinition(Arc<FunctionDefinitionInner>);
+pub struct FunctionDefinition(#[serde(with = "serde_rc")] Arc<FunctionDefinitionInner>);
 
 impl PartialEq for FunctionDefinition {
     fn eq(&self, other: &Self) -> bool {
@@ -181,4 +183,18 @@ pub enum FunctionImplementation {
     Normal(Box<syn::ItemFn>),
     VariantConstructor(EnumVariantDefinition),
     StructConstructor(StructDefinition),
+}
+
+impl FunctionImplementation {
+    pub fn ident_span(&self) -> Cow<'_, Span> {
+        match self {
+            FunctionImplementation::Normal(item_fn) => item_fn.sig.inputs.span(),
+            FunctionImplementation::VariantConstructor(definition) => {
+                Cow::Borrowed(definition.ident().span())
+            }
+            FunctionImplementation::StructConstructor(definition) => {
+                Cow::Borrowed(definition.ident().span())
+            }
+        }
+    }
 }

@@ -1,31 +1,44 @@
 use {
     crate::{
+        CORE_PACKAGE_ID,
         import::{Imports, ResolvedGlobImport},
         namespace::{MacroNamespaceItem, Namespace, TypeNamespaceItem, ValueNamespaceItem},
         scope_path::{ScopePath, ScopePathComponent},
-        source::SourceId,
-        span::SpanExt,
     },
     proc_macro2::Span,
     serde::{Deserialize, Serialize},
-    std::{cmp::Ordering, collections::BTreeMap, ops::Range},
+    std::{cmp::Ordering, collections::BTreeMap, ops::Range, sync::Arc},
     syn::{Ident, spanned::Spanned},
 };
 
-#[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[derive(Debug, Clone, Eq, Serialize, Deserialize)]
 pub struct UnnamedScopeId {
     byte_range: Range<usize>,
-    source: Option<SourceId>,
+    #[serde(with = "serde_rc")]
+    file_content: Arc<str>,
+}
+
+impl std::hash::Hash for UnnamedScopeId {
+    fn hash<H: std::hash::Hasher>(&self, state: &mut H) {
+        self.byte_range.hash(state);
+        Arc::as_ptr(&self.file_content).hash(state);
+    }
+}
+
+impl PartialEq for UnnamedScopeId {
+    fn eq(&self, other: &Self) -> bool {
+        self.byte_range == other.byte_range && Arc::ptr_eq(&self.file_content, &other.file_content)
+    }
 }
 
 impl UnnamedScopeId {
     pub fn from_spanned<T: Spanned>(spanned: &T) -> Self {
-        Self::from_span(spanned.span())
+        Self::from_span(&spanned.span())
     }
-    pub fn from_span(span: Span) -> Self {
+    pub fn from_span(span: &Span) -> Self {
         Self {
             byte_range: span.byte_range(),
-            source: span.source().map(|s| s.id()),
+            file_content: span.file_content().clone(),
         }
     }
 }
@@ -46,7 +59,9 @@ impl Ord for UnnamedScopeId {
             Ordering::Equal => {}
             ord => return ord,
         }
-        self.source.cmp(&other.source)
+        Arc::as_ptr(&self.file_content)
+            .addr()
+            .cmp(&Arc::as_ptr(&other.file_content).addr())
     }
 }
 
@@ -96,6 +111,24 @@ pub struct Scope {
     pub value_namespace: Namespace<ValueNamespaceItem>,
     pub macro_namespace: Namespace<MacroNamespaceItem>,
     pub glob_imports: Vec<ResolvedGlobImport>,
+}
+
+impl Default for Scope {
+    fn default() -> Self {
+        Self {
+            ident: Default::default(),
+            path: ScopePath::new_package_root(CORE_PACKAGE_ID.clone()),
+            imports: Imports {
+                imports: Vec::new(),
+            },
+            kind: ScopeKind::PackageRoot,
+            child_scopes: Default::default(),
+            type_namespace: Default::default(),
+            value_namespace: Default::default(),
+            macro_namespace: Default::default(),
+            glob_imports: Default::default(),
+        }
+    } //TMP!
 }
 
 impl Scope {

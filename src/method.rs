@@ -12,7 +12,7 @@ use {
     parking_lot::Mutex,
     proc_macro2::Span,
     serde::{Deserialize, Serialize, ser::Error},
-    std::sync::Arc,
+    std::{borrow::Cow, sync::Arc},
     syn::Ident,
 };
 
@@ -22,11 +22,12 @@ struct MethodItemInner {
     self_type: Type,
     item: Option<syn::ImplItemFn>,
     name: Ident,
+    #[serde(with = "serde_rc")]
     resolved: Arc<Mutex<Option<Method>>>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
-pub struct MethodItem(Arc<MethodItemInner>);
+pub struct MethodItem(#[serde(with = "serde_rc")] Arc<MethodItemInner>);
 
 impl MethodItem {
     pub fn new_builtin(method: Method) -> Self {
@@ -166,7 +167,8 @@ impl Method {
     }
 }
 
-type BuiltinFn = Arc<dyn Fn(&[(Span, ValueBox)]) -> anyhow::Result<ValueBox> + Send + Sync>;
+type BuiltinFn =
+    Arc<dyn Fn(&[(Cow<'_, Span>, ValueBox)]) -> anyhow::Result<ValueBox> + Send + Sync>;
 
 #[derive(Clone)]
 pub enum MethodKind {
@@ -189,7 +191,7 @@ impl<'de> Deserialize<'de> for MethodKind {
 
 #[derive(Clone, Serialize, Deserialize)]
 enum MethodKindRepr {
-    Normal(Arc<syn::ItemFn>),
+    Normal(#[serde(with = "serde_rc")] Arc<syn::ItemFn>),
 }
 
 impl Serialize for MethodKind {

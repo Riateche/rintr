@@ -186,6 +186,14 @@ pub struct Namespace<ItemType> {
     items: BTreeMap<Ident, ItemType>,
 }
 
+impl<ItemType> Default for Namespace<ItemType> {
+    fn default() -> Self {
+        Self {
+            items: Default::default(),
+        }
+    }
+}
+
 impl<ItemType> Namespace<ItemType> {
     pub fn new() -> Self {
         Self {
@@ -201,7 +209,7 @@ impl<ItemType> Namespace<ItemType> {
                 format!("the name `{}` is defined multiple times", ident),
             )
             .with_detail(
-                &entry.key().span(),
+                entry.key().span(),
                 format!("previous definition of `{}` here", entry.key()),
             )
             .with_detail(ident, format!("`{}` redefined here", ident))

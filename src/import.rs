@@ -118,7 +118,7 @@ impl NaiveImport {
 fn flatten_single_import(
     ident: &Ident,
     import_as: Option<&Ident>,
-    span: Span,
+    span: &Span,
     in_group: bool,
     visibility: &Visibility,
     prefix: &ImportTargetPath,
@@ -131,7 +131,7 @@ fn flatten_single_import(
             visibility.clone(),
             import_as.cloned(),
             true,
-            span,
+            span.clone(),
         )?])
     } else {
         // Regular imports use all namespaces.
@@ -141,7 +141,7 @@ fn flatten_single_import(
             visibility.clone(),
             import_as.cloned(),
             false,
-            span,
+            span.clone(),
         )?])
     }
 }
@@ -161,7 +161,7 @@ pub fn flatten_imports(
         syn::UseTree::Name(name) => flatten_single_import(
             &name.ident,
             None,
-            use_tree.span(),
+            &use_tree.span(),
             in_group,
             visibility,
             prefix,
@@ -169,7 +169,7 @@ pub fn flatten_imports(
         syn::UseTree::Rename(rename) => flatten_single_import(
             &rename.ident,
             Some(&rename.rename),
-            use_tree.span(),
+            &use_tree.span(),
             in_group,
             visibility,
             prefix,
@@ -183,7 +183,7 @@ pub fn flatten_imports(
                 visibility.clone(),
                 None,
                 true,
-                use_tree.span(),
+                use_tree.span().into_owned(),
             )?])
         }
         syn::UseTree::Group(group) => {
@@ -412,7 +412,7 @@ pub fn resolve_imports(
                         }
                     };
                     scope.glob_imports.push(ResolvedGlobImport {
-                        span: glob.span(),
+                        span: glob.span().into_owned(),
                         base_scope,
                     });
                 } else if let Some(ident) = import.ident.clone() {

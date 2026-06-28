@@ -53,7 +53,7 @@ pub fn try_execute(code: &str) -> anyhow::Result<String> {
     let code = strip_code_block(code);
     let mut interpreter = init().build();
     let scope = interpreter.default_scope_path().clone();
-    interpreter.load_source(&scope, Some("main.rs".into()), &code)?;
+    interpreter.load_source(&scope, Some("main.rs"), &code)?;
     interpreter.execute_entry_point()?;
     Ok(str::from_utf8(interpreter.stdout())?.into())
 }
@@ -97,7 +97,7 @@ pub fn try_execute_tests(code: &str) -> anyhow::Result<String> {
     let code = strip_code_block(code);
     let mut interpreter = init().run_tests(true).build();
     let scope = interpreter.default_scope_path().clone();
-    interpreter.load_source(&scope, Some("main.rs".into()), &code)?;
+    interpreter.load_source(&scope, Some("main.rs"), &code)?;
     interpreter.execute_entry_point()?;
     Ok(str::from_utf8(interpreter.stdout())?.into())
 }

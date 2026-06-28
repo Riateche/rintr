@@ -24,9 +24,9 @@ pub fn execute_return_expression(
     };
     Ok(ExpressionOutput::Return(ReturnRequest {
         span: if let Some(value_expr) = &expr_return.expr {
-            value_expr.span()
+            value_expr.span().into_owned()
         } else {
-            expr_return.span()
+            expr_return.span().into_owned()
         },
         value,
     }))

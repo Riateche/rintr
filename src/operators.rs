@@ -1,16 +1,7 @@
-use crate::{
-    scope_path::ScopePath,
-    source::{Source, SourceKind},
-    span::parse_tokens,
-    trait_::TraitPath,
-};
+use crate::{scope_path::ScopePath, span::parse_tokens, trait_::TraitPath};
 
 fn trait_(path: &str) -> TraitPath {
-    let tokens = parse_tokens(&Source::new(
-        SourceKind::NamedFragment("<built-in>".into()),
-        path.into(),
-    ))
-    .expect("invalid path");
+    let tokens = parse_tokens("<built-in>", path).expect("invalid path");
     let mut path: syn::Path = syn::parse2(tokens).expect("invalid path");
     let last = path.segments.pop().expect("empty path").into_value();
 

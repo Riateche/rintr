@@ -13,7 +13,7 @@ fn execute_with_dependency(dep_source: &str, main_source: &str) -> anyhow::Resul
 
     interpreter.load_source(
         &ScopePath::new_package_root(dep1.clone()),
-        Some("dep1/src/lib.rs".into()),
+        Some("dep1/src/lib.rs"),
         &strip_code_block(dep_source),
     )?;
 
@@ -22,7 +22,7 @@ fn execute_with_dependency(dep_source: &str, main_source: &str) -> anyhow::Resul
     let default_scope = interpreter.default_scope_path().clone();
     interpreter.load_source(
         &default_scope,
-        Some("main.rs".into()),
+        Some("main.rs"),
         &strip_code_block(main_source),
     )?;
     interpreter.execute_entry_point()?;

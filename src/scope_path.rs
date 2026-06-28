@@ -5,7 +5,6 @@ use {
             STD_PACKAGE_ID,
         },
         scope::UnnamedScopeId,
-        source::{Source, SourceKind},
         span::parse_tokens,
     },
     anyhow::{Context, bail, ensure},
@@ -87,7 +86,10 @@ impl ScopePathComponent {
     pub fn if_then(if_: &syn::ExprIf) -> Self {
         let cond_span = if_.cond.span();
         ScopePathComponent::IfThen(UnnamedScopeId::from_span(
-            cond_span.join(if_.then_branch.span()).unwrap_or(cond_span),
+            cond_span
+                .join(&if_.then_branch.span())
+                .as_ref()
+                .unwrap_or(&cond_span),
         ))
     }
     pub fn while_(while_: &syn::ExprWhile) -> Self {
@@ -233,11 +235,7 @@ impl ScopePath {
     }
 
     pub fn parse_std_module_path(path: &str) -> anyhow::Result<Self> {
-        let tokens = parse_tokens(&Source::new(
-            SourceKind::NamedFragment("<built-in>".into()),
-            path.into(),
-        ))
-        .context("invalid path")?;
+        let tokens = parse_tokens("<built-in>", path).context("invalid path")?;
         let path: syn::Path = syn::parse2(tokens).context("invalid path")?;
         Self::parse_std_module_path_from_syn(&path)
     }

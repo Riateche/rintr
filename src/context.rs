@@ -11,7 +11,6 @@ use {
         package_id::{DEFAULT_PACKAGE_ID, PackageId},
         scope_path::ScopePath,
         scopes::Scopes,
-        source::Source,
         span::parse_tokens,
     },
     std::{
@@ -21,11 +20,8 @@ use {
     },
 };
 
-use crate::source::SourceStorage;
-
 pub struct InterpreterContext {
     pub well_known_traits: WellKnownTraits,
-    pub source_storage: SourceStorage,
     pub scopes: Scopes,
     pub binding_frames: BindingFrames,
     #[expect(dead_code, reason = "may be useful later")]
@@ -59,7 +55,6 @@ impl InterpreterContext {
         }
         let mut context = InterpreterContext {
             well_known_traits: WellKnownTraits::new(),
-            source_storage: SourceStorage::new(),
             binding_frames: BindingFrames::new(),
             scopes,
             package_id: package_id.clone(),
@@ -75,17 +70,16 @@ impl InterpreterContext {
 
         // TODO: actually make it work
         if config.load_core {
-            context
-                .scopes
-                .load_cache(&CORE_PACKAGE_ID, &config.cache_dir.clone().unwrap())
-                .unwrap();
-            // let mut source_map = postcard::from_bytes(crate::bundled::SOURCE_MAP)
-            //     .expect("invalid bundled source map data");
-            // proc_macro2::fallback::SourceMap::swap(&mut source_map);
-            // context
-            //     .load_bundled_crate(&CORE_PACKAGE_ID, bundled::CORE)
-            //     .expect("failed to load core");
-            // proc_macro2::fallback::SourceMap::swap(&mut source_map);
+            if std::env::args().any(|arg| arg == "--load") {
+                context
+                    .scopes
+                    .load_cache(&CORE_PACKAGE_ID, &config.cache_dir.clone().unwrap())
+                    .unwrap();
+            } else {
+                context
+                    .load_bundled_crate(&CORE_PACKAGE_ID, bundled::CORE)
+                    .expect("failed to load core");
+            }
             context
                 .scopes
                 .add_dependency(&package_id, &CORE_PACKAGE_ID, "core")
@@ -98,10 +92,6 @@ impl InterpreterContext {
     fn load_bundled_crate(&mut self, package_id: &PackageId, content: &[u8]) -> anyhow::Result<()> {
         tracing::trace!("OUT_DIR={:?}", env!("OUT_DIR"));
         self.scopes.add_crate(package_id.clone())?;
-        // let source = self.source_storage.add(
-        //     crate::source::SourceKind::NamedFragment(format!("{}.rs", package_id.display())),
-        //     content.into(),
-        // )?;
         let ast = postcard::from_bytes::<syn::File>(content)?;
         self.load_parsed_file(&ScopePath::new_package_root(package_id.clone()), &ast)
     }
@@ -109,9 +99,10 @@ impl InterpreterContext {
     pub fn load_str_from_source(
         &mut self,
         scope_path: &ScopePath,
-        source: &Source,
+        name: &str,
+        content: &str,
     ) -> anyhow::Result<()> {
-        let tokens = parse_tokens(source)?;
+        let tokens = parse_tokens(name, content)?;
         let ast: syn::File = syn::parse2(tokens).map_err(|e| {
             Error::single(
                 ErrorId::SyntaxError,

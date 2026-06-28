@@ -15,7 +15,7 @@ use {
     proc_macro2::Span,
     std::{
         collections::{BTreeMap, btree_map},
-        io::{BufReader, BufWriter},
+        io::{BufWriter, Write},
         path::Path,
     },
     syn::{Ident, spanned::Spanned},
@@ -291,6 +291,8 @@ impl Scopes {
         ));
         let mut writer = BufWriter::new(fs_err::File::create(&file_path)?);
         postcard::to_io(package, &mut writer)?;
+        writer.flush()?;
+        writer.get_mut().sync_all()?;
         Ok(())
     }
 
@@ -299,9 +301,10 @@ impl Scopes {
             "{}.postcard",
             package_id.id().replace(['/', ' ', ':', '\\'], "_")
         ));
-        let mut reader = BufReader::new(fs_err::File::open(&file_path)?);
-        let mut buf = [0; 1024];
-        let (package, _) = postcard::from_io::<Package, _>((&mut reader, &mut buf))?;
+
+        // TODO: use mmap
+        let content = fs_err::read(&file_path)?;
+        let package = postcard::from_bytes::<Package>(&content)?;
 
         let entry = self.0.entry(package_id.clone());
         let btree_map::Entry::Vacant(entry) = entry else {

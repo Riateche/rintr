@@ -17,6 +17,7 @@ use {
 pub struct EnumItem {
     pub scope_path: ScopePath,
     pub item: syn::ItemEnum,
+    #[serde(with = "serde_rc")]
     pub definition: Arc<Mutex<Option<EnumDefinition>>>,
 }
 
@@ -47,7 +48,7 @@ struct EnumDefinitionInner {
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
-pub struct EnumDefinition(Arc<EnumDefinitionInner>);
+pub struct EnumDefinition(#[serde(with = "serde_rc")] Arc<EnumDefinitionInner>);
 
 impl PartialEq for EnumDefinition {
     fn eq(&self, other: &Self) -> bool {
@@ -110,7 +111,9 @@ impl Display for EnumDefinition {
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct EnumVariantItem {
     pub path: EnumVariantPath,
+    #[serde(with = "serde_rc")]
     pub item: Arc<syn::Variant>,
+    #[serde(with = "serde_rc")]
     pub definition: Arc<Mutex<Option<EnumVariantDefinition>>>,
 }
 
@@ -157,7 +160,7 @@ pub struct EnumVariantDefinitionInner {
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
-pub struct EnumVariantDefinition(Arc<EnumVariantDefinitionInner>);
+pub struct EnumVariantDefinition(#[serde(with = "serde_rc")] Arc<EnumVariantDefinitionInner>);
 
 impl PartialEq for EnumVariantDefinition {
     fn eq(&self, other: &Self) -> bool {
@@ -225,12 +228,14 @@ impl EnumVariantDefinition {
 #[derive(Debug, Serialize, Deserialize)]
 struct VariantValueItemInner {
     path: EnumVariantPath,
+    #[serde(with = "serde_rc")]
     item: Arc<syn::Variant>,
+    #[serde(with = "serde_rc")]
     definition: Arc<Mutex<Option<EnumVariantDefinition>>>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
-pub struct EnumVariantValueItem(Arc<VariantValueItemInner>);
+pub struct EnumVariantValueItem(#[serde(with = "serde_rc")] Arc<VariantValueItemInner>);
 
 impl PartialEq for EnumVariantValueItem {
     fn eq(&self, other: &Self) -> bool {

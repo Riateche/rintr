@@ -22,7 +22,7 @@ fn main() -> anyhow::Result<()> {
     let scope = interpreter.default_scope_path().clone();
     interpreter.load_source(
         &scope,
-        Some("main.rs".into()),
+        Some("main.rs"),
         r#"
             use core::num::FpCategory;
 
@@ -33,6 +33,8 @@ fn main() -> anyhow::Result<()> {
             "#,
     )?;
     interpreter.execute_entry_point()?;
-    //interpreter.save_cache(&CORE_PACKAGE_ID)?;
+    if std::env::args().any(|arg| arg == "--save") {
+        interpreter.save_cache(&CORE_PACKAGE_ID)?;
+    }
     Ok(())
 }
