@@ -1,7 +1,8 @@
 use {
     crate::{
-        CORE_PACKAGE_ID, Error, ErrorId, InterpreterConfig,
+        CORE_PACKAGE_ID, Error, ErrorId,
         binding::BindingFrames,
+        builder::InterpreterConfig,
         builtins::{builtin_methods, builtin_trait_impls, register_language_prelude},
         bundled,
         executor::{init_scopes_for_items, register_impls},

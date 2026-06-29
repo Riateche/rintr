@@ -1,4 +1,5 @@
 mod binding;
+mod builder;
 mod builtins;
 mod context;
 mod definitions;
@@ -38,6 +39,7 @@ mod bundled {
 pub use crate::error::suppress_color;
 
 pub use crate::{
+    builder::InterpreterBuilder,
     error::{Error, ErrorBuilder, ErrorId},
     package_id::{
         ALLOC_PACKAGE_ID, CORE_PACKAGE_ID, DEFAULT_PACKAGE_ID, PackageId, STD_PACKAGE_ID,
@@ -51,7 +53,6 @@ use {
         namespace::ValueNamespaceStage1ItemKind, type_::Type,
     },
     proc_macro2::Span,
-    std::path::PathBuf,
     syn::{Ident, spanned::Spanned},
 };
 
@@ -64,67 +65,13 @@ use {
     },
 };
 
-struct InterpreterConfig {
-    capture_stdout: bool,
-    run_tests: bool,
-    overflow_checks: bool,
-    load_core: bool,
-    cache_dir: Option<PathBuf>,
-}
-
-impl Default for InterpreterConfig {
-    fn default() -> Self {
-        Self {
-            capture_stdout: false,
-            run_tests: false,
-            overflow_checks: true,
-            load_core: false,
-            cache_dir: None,
-        }
-    }
-}
-
-pub struct InterpreterBuilder {
-    config: InterpreterConfig,
-}
-
-impl InterpreterBuilder {
-    pub fn capture_stdout(mut self, value: bool) -> Self {
-        self.config.capture_stdout = value;
-        self
-    }
-    pub fn run_tests(mut self, value: bool) -> Self {
-        self.config.run_tests = value;
-        self
-    }
-    pub fn overflow_checks(mut self, value: bool) -> Self {
-        self.config.overflow_checks = value;
-        self
-    }
-    pub fn load_core(mut self, value: bool) -> Self {
-        self.config.load_core = value;
-        self
-    }
-    pub fn cache_dir(mut self, value: Option<PathBuf>) -> Self {
-        self.config.cache_dir = value;
-        self
-    }
-    pub fn build(self) -> Interpreter {
-        Interpreter {
-            context: InterpreterContext::new(self.config),
-        }
-    }
-}
-
 pub struct Interpreter {
     context: InterpreterContext,
 }
 
 impl Interpreter {
     pub fn builder() -> InterpreterBuilder {
-        InterpreterBuilder {
-            config: Default::default(),
-        }
+        InterpreterBuilder::new()
     }
 
     pub fn new() -> Self {
