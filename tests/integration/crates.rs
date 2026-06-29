@@ -9,7 +9,7 @@ fn execute_with_dependency(dep_source: &str, main_source: &str) -> anyhow::Resul
     let mut interpreter = init().build();
 
     let dep1 = PackageId::new_ephemeral("dep1");
-    interpreter.add_crate(dep1.clone())?;
+    interpreter.add_empty_crate(dep1.clone())?;
 
     interpreter.load_source(
         &ScopePath::new_package_root(dep1.clone()),

@@ -5,6 +5,8 @@ use {
         builtins::trait_definitions::TraitDefinitions,
         context::InterpreterContext,
         method::{Method, MethodKind::Builtin},
+        package::Package,
+        package_config::PackageConfig,
         package_id::LANGUAGE_PRELUDE_PACKAGE_ID,
         scope_path::{ScopePath, ScopePathComponent},
         trait_::{TraitDefinition, TraitImpl},
@@ -379,9 +381,16 @@ pub fn builtin_methods() -> Vec<Method> {
 }
 
 pub fn register_language_prelude(context: &mut InterpreterContext) -> anyhow::Result<()> {
-    context
-        .scopes
-        .add_crate(LANGUAGE_PRELUDE_PACKAGE_ID.clone())?;
+    let package = Package::new(
+        PackageConfig {
+            package_id: LANGUAGE_PRELUDE_PACKAGE_ID.clone(),
+            crate_name: Ident::new("_", Span::call_site()),
+            overflow_checks: context.overflow_checks,
+            dependencies: Default::default(),
+        },
+        None,
+    )?;
+    context.scopes.add_crate(package)?;
     let scope_path = ScopePath::new_package_root(LANGUAGE_PRELUDE_PACKAGE_ID.clone());
     let span = Span::call_site();
     for name in [

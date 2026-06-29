@@ -11,6 +11,7 @@ mod name_resolver;
 mod namespace;
 mod operators;
 mod package;
+mod package_config;
 mod package_id;
 mod parser;
 mod perwlock;
@@ -50,7 +51,8 @@ pub use crate::{
 use {
     crate::{
         definitions::FunctionImplementation, error::unsupported, executor::call_function,
-        namespace::ValueNamespaceStage1ItemKind, type_::Type,
+        namespace::ValueNamespaceStage1ItemKind, package::Package, package_config::PackageConfig,
+        type_::Type,
     },
     proc_macro2::Span,
     syn::{Ident, spanned::Spanned},
@@ -106,8 +108,16 @@ impl Interpreter {
         self.context.load_str_from_source(scope, name, content)
     }
 
-    pub fn add_crate(&mut self, package_id: PackageId) -> anyhow::Result<()> {
-        self.context.scopes.add_crate(package_id)
+    pub fn add_empty_crate(&mut self, package_id: PackageId) -> anyhow::Result<()> {
+        self.context.scopes.add_crate(Package::new(
+            PackageConfig {
+                package_id: package_id.clone(),
+                crate_name: Ident::new(package_id.display(), Span::call_site()),
+                overflow_checks: self.context.overflow_checks,
+                dependencies: Default::default(),
+            },
+            None,
+        )?)
     }
 
     pub fn add_dependency(
@@ -258,22 +268,8 @@ impl Interpreter {
         Ok(())
     }
 
-    pub fn save_cache(&self, package_id: &PackageId) -> anyhow::Result<()> {
-        let cache_dir = self
-            .context
-            .cache_dir
-            .clone()
-            .context("no cache dir configured")?;
-        self.context.scopes.save_cache(package_id, &cache_dir)
-    }
-
-    pub fn load_cache(&mut self, package_id: &PackageId) -> anyhow::Result<()> {
-        let cache_dir = self
-            .context
-            .cache_dir
-            .clone()
-            .context("no cache dir configured")?;
-        self.context.scopes.load_cache(package_id, &cache_dir)
+    pub fn remove_crate(&mut self, package_id: PackageId) -> anyhow::Result<()> {
+        self.context.scopes.remove_crate(package_id)
     }
 }
 

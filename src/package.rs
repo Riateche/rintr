@@ -1,24 +1,30 @@
 use {
     crate::{
+        context::Digest,
         method::MethodItem,
+        package_config::{PackageConfig, PackageDependencyConfig},
         package_id::PackageId,
         scope::{Scope, ScopeKind},
         scope_path::ScopePath,
         trait_::TraitImpl,
         type_::Type,
     },
+    anyhow::bail,
+    proc_macro2::Span,
     serde::{Deserialize, Serialize},
-    std::collections::BTreeMap,
+    std::collections::{BTreeMap, btree_map},
     syn::Ident,
+    tracing::error,
 };
 
 #[derive(Debug, Serialize, Deserialize)]
 pub struct Package {
+    config: PackageConfig,
+    input_digest: Option<Digest>,
+
     /// Scope of `lib.rs` or `main.rs` (available as `crate` within the crate itself).
     /// It contains all child scopes within.
     root_scope: Scope,
-    /// List of dependencies available to this package.
-    dependencies: BTreeMap<String, PackageId>,
     /// Names available as `::crate_name` within this crate.
     /// In Rust 2018 or later, it's automatically populated from the list of
     /// dependencies. However, `extern crate` items can still modify it.
@@ -39,16 +45,36 @@ pub struct Package {
 }
 
 impl Package {
-    pub fn new(package_id: PackageId) -> Self {
-        let root_path = ScopePath::new_package_root(package_id.clone());
+    pub fn new(config: PackageConfig, input_digest: Option<Digest>) -> anyhow::Result<Self> {
+        let root_path = ScopePath::new_package_root(config.package_id.clone());
         let root_scope = Scope::new(None, root_path.clone(), ScopeKind::PackageRoot);
-        Self {
+        let mut extern_prelude = BTreeMap::new();
+
+        for (name, dependency) in &config.dependencies {
+            let ident = Ident::new(name, Span::call_site());
+            if let btree_map::Entry::Vacant(entry) = extern_prelude.entry(ident) {
+                entry.insert(dependency.package_id.clone());
+            } else {
+                error!(
+                    "duplicate dependency {:?} in config of package {}",
+                    name,
+                    config.package_id.display()
+                );
+            }
+        }
+
+        Ok(Self {
+            config,
+            input_digest,
             root_scope,
-            dependencies: BTreeMap::new(),
-            extern_prelude: BTreeMap::new(),
+            extern_prelude,
             methods: BTreeMap::new(),
             trait_impls: BTreeMap::new(),
-        }
+        })
+    }
+
+    pub fn id(&self) -> &PackageId {
+        &self.config.package_id
     }
 
     pub fn root_scope(&self) -> &Scope {
@@ -83,11 +109,48 @@ impl Package {
         &mut self.trait_impls
     }
 
-    pub fn dependencies(&self) -> &BTreeMap<String, PackageId> {
-        &self.dependencies
+    pub fn dependencies(&self) -> &BTreeMap<String, PackageDependencyConfig> {
+        &self.config.dependencies
     }
 
-    pub fn dependencies_mut(&mut self) -> &mut BTreeMap<String, PackageId> {
-        &mut self.dependencies
+    pub fn depends_on(&self, other: &PackageId) -> bool {
+        self.config
+            .dependencies
+            .values()
+            .any(|p| &p.package_id == other)
+    }
+
+    pub fn add_dependency(
+        &mut self,
+        name: &str,
+        dependency: PackageDependencyConfig,
+    ) -> anyhow::Result<()> {
+        let entry = self.config.dependencies.entry(name.into());
+        let btree_map::Entry::Vacant(entry) = entry else {
+            bail!(
+                "package {:?} already has a dependency named {:?}",
+                self.config.package_id.display(),
+                name
+            );
+        };
+        entry.insert(dependency.clone());
+        self.input_digest = None;
+
+        let ident = Ident::new(name, Span::call_site());
+        if let btree_map::Entry::Vacant(entry) = self.extern_prelude.entry(ident) {
+            entry.insert(dependency.package_id.clone());
+        } else {
+            error!(
+                "package {:?} already has an extern prelude item {:?}",
+                self.config.package_id.display(),
+                name
+            );
+        }
+
+        Ok(())
+    }
+
+    pub fn input_digest(&self) -> Option<Digest> {
+        self.input_digest
     }
 }

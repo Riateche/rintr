@@ -196,7 +196,7 @@ fn init_scopes_for_item(
                 .dependencies(&package_id)?
                 .get(&item.ident.to_string())
             {
-                target.clone()
+                target.package_id.clone()
             } else {
                 return Err(Error::single(
                     ErrorId::UnresolvedName,

@@ -1,8 +1,4 @@
-use {
-    rintr::{CORE_PACKAGE_ID, Interpreter},
-    tracing::level_filters::LevelFilter,
-    tracing_subscriber::EnvFilter,
-};
+use {rintr::Interpreter, tracing::level_filters::LevelFilter, tracing_subscriber::EnvFilter};
 
 fn main() -> anyhow::Result<()> {
     tracing_subscriber::fmt()
@@ -14,10 +10,7 @@ fn main() -> anyhow::Result<()> {
         )
         .init();
 
-    let mut interpreter = Interpreter::builder()
-        .load_core(true)
-        .cache_dir(Some("/tmp/a".into()))
-        .build();
+    let mut interpreter = Interpreter::new();
 
     let scope = interpreter.default_scope_path().clone();
     interpreter.load_source(
@@ -33,8 +26,6 @@ fn main() -> anyhow::Result<()> {
             "#,
     )?;
     interpreter.execute_entry_point()?;
-    if std::env::args().any(|arg| arg == "--save") {
-        interpreter.save_cache(&CORE_PACKAGE_ID)?;
-    }
+    // TODO: load file
     Ok(())
 }
