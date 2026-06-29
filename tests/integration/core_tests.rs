@@ -11,7 +11,7 @@ use {
 
 #[test]
 fn load_core() -> anyhow::Result<()> {
-    let mut interpreter = init().load_core(true).build();
+    let mut interpreter = init().build();
     let scope = interpreter.default_scope_path().clone();
     interpreter.load_source(
         &scope,

@@ -1,4 +1,5 @@
 use {
+    crate::ScopePath,
     serde::{Deserialize, Serialize},
     std::sync::LazyLock,
 };
@@ -21,7 +22,7 @@ pub static DEFAULT_PACKAGE_ID: LazyLock<PackageId> = LazyLock::new(|| PackageId 
 });
 pub static LANGUAGE_PRELUDE_PACKAGE_ID: LazyLock<PackageId> = LazyLock::new(|| PackageId {
     id: "rintr://lang".into(),
-    display: String::new(),
+    display: "<lang>".into(),
 });
 pub static CORE_PACKAGE_ID: LazyLock<PackageId> = LazyLock::new(|| PackageId {
     id: "rintr://core".into(),
@@ -52,5 +53,9 @@ impl PackageId {
 
     pub fn new_ephemeral(crate_name: &str) -> Self {
         Self::new(format!("rintr://ephemeral/{crate_name}"), crate_name.into())
+    }
+
+    pub fn root_scope_path(&self) -> ScopePath {
+        ScopePath::new_package_root(self.clone())
     }
 }

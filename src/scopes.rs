@@ -3,6 +3,7 @@ use {
         error::{Error, ErrorId},
         method::MethodItem,
         package::Package,
+        package_config::PackageDependencyConfig,
         package_id::PackageId,
         scope::Scope,
         scope_path::{ScopePath, ScopePathComponent},
@@ -10,25 +11,17 @@ use {
         trait_::TraitImpl,
         type_::Type,
     },
-    anyhow::{Context, bail, ensure},
-    itertools::Itertools,
-    proc_macro2::Span,
-    std::{
-        collections::{BTreeMap, btree_map},
-        io::{BufWriter, Write},
-        path::Path,
-    },
+    anyhow::{Context, bail},
+    std::collections::{BTreeMap, btree_map},
     syn::{Ident, spanned::Spanned},
-    tracing::error,
 };
 
-#[derive(Debug)]
+#[derive(Debug, Default)]
 pub struct Scopes(BTreeMap<PackageId, Package>);
 
 impl Scopes {
-    pub fn new(package_id: PackageId) -> Self {
-        let package = Package::new(package_id.clone());
-        Self([(package_id, package)].into_iter().collect())
+    pub fn new() -> Self {
+        Self::default()
     }
 
     pub fn get(&self, path: &ScopePath) -> anyhow::Result<&Scope> {
@@ -65,12 +58,51 @@ impl Scopes {
         ScopeWalker::new(self, start_path)
     }
 
-    pub fn add_crate(&mut self, package_id: PackageId) -> anyhow::Result<()> {
-        let entry = self.0.entry(package_id.clone());
+    pub fn package_as_dependency_config(
+        &self,
+        package_id: &PackageId,
+    ) -> anyhow::Result<PackageDependencyConfig> {
+        let digest = self
+            .0
+            .get(package_id)
+            .with_context(|| format!("unknown package id: {package_id:?}"))?
+            .input_digest();
+        Ok(PackageDependencyConfig {
+            package_id: package_id.clone(),
+            digest,
+        })
+    }
+
+    pub fn add_crate(&mut self, package: Package) -> anyhow::Result<()> {
+        let entry = self.0.entry(package.id().clone());
         let btree_map::Entry::Vacant(entry) = entry else {
-            bail!("package {package_id:?} already exists");
+            bail!("package {:?} already exists", package.id());
         };
-        entry.insert(Package::new(package_id));
+        entry.insert(package);
+        Ok(())
+    }
+
+    pub fn has_crate(&self, package_id: &PackageId) -> bool {
+        self.0.contains_key(package_id)
+    }
+
+    pub fn package(&self, package_id: &PackageId) -> anyhow::Result<&Package> {
+        self.0
+            .get(package_id)
+            .with_context(|| format!("unknown package id: {package_id:?}"))
+    }
+
+    pub fn remove_crate(&mut self, package_id: PackageId) -> anyhow::Result<()> {
+        if !self.has_crate(&package_id) {
+            bail!("package not found: {}", package_id.display());
+        }
+        if self.0.values().any(|p| p.depends_on(&package_id)) {
+            bail!(
+                "cannot remove package {} because other packages depend on it",
+                package_id.display()
+            );
+        }
+        self.0.remove(&package_id);
         Ok(())
     }
 
@@ -80,36 +112,19 @@ impl Scopes {
         dependency: &PackageId,
         dependency_crate_name: &str,
     ) -> anyhow::Result<()> {
-        ensure!(
-            self.0.contains_key(dependency),
-            "unknown package id: {dependency:?}"
-        );
-        let scope = self
+        let dependency_config = self.package_as_dependency_config(dependency)?;
+        let package = self
             .0
             .get_mut(dependant)
             .with_context(|| format!("unknown package id: {dependant:?}"))?;
-        let entry = scope
-            .dependencies_mut()
-            .entry(dependency_crate_name.to_owned());
-        let btree_map::Entry::Vacant(entry) = entry else {
-            bail!("package {dependant:?} already has a dependency named {dependency_crate_name:?}");
-        };
-        entry.insert(dependency.clone());
-        let ident = Ident::new(dependency_crate_name, Span::call_site());
-        if let btree_map::Entry::Vacant(entry) = scope.extern_prelude_mut().entry(ident) {
-            entry.insert(dependency.clone());
-        } else {
-            error!(
-                "package {dependant:?} already has an extern prelude item {dependency_crate_name:?}"
-            );
-        }
+        package.add_dependency(dependency_crate_name, dependency_config)?;
         Ok(())
     }
 
     pub fn dependencies(
         &self,
         package_id: &PackageId,
-    ) -> anyhow::Result<&BTreeMap<String, PackageId>> {
+    ) -> anyhow::Result<&BTreeMap<String, PackageDependencyConfig>> {
         self.0
             .get(package_id)
             .with_context(|| format!("unknown package id: {package_id:?}"))
@@ -188,7 +203,10 @@ impl Scopes {
             .get_mut(package_id)
             .with_context(|| format!("unknown package id: {package_id:?}"))?;
         if package_id != &target_package_id
-            && !package.dependencies().values().contains(&target_package_id)
+            && !package
+                .dependencies()
+                .values()
+                .any(|d| d.package_id == target_package_id)
         {
             bail!("cannot add extern prelude item referencing unreachable package");
         }
@@ -278,39 +296,5 @@ impl Scopes {
             .map(|v| &v[..])
             .unwrap_or(&[])
             .iter())
-    }
-
-    pub fn save_cache(&self, package_id: &PackageId, cache_dir: &Path) -> anyhow::Result<()> {
-        let package = self
-            .0
-            .get(package_id)
-            .with_context(|| format!("unknown package id: {package_id:?}"))?;
-        let file_path = cache_dir.join(format!(
-            "{}.postcard",
-            package_id.id().replace(['/', ' ', ':', '\\'], "_")
-        ));
-        let mut writer = BufWriter::new(fs_err::File::create(&file_path)?);
-        postcard::to_io(package, &mut writer)?;
-        writer.flush()?;
-        writer.get_mut().sync_all()?;
-        Ok(())
-    }
-
-    pub fn load_cache(&mut self, package_id: &PackageId, cache_dir: &Path) -> anyhow::Result<()> {
-        let file_path = cache_dir.join(format!(
-            "{}.postcard",
-            package_id.id().replace(['/', ' ', ':', '\\'], "_")
-        ));
-
-        // TODO: use mmap
-        let content = fs_err::read(&file_path)?;
-        let package = postcard::from_bytes::<Package>(&content)?;
-
-        let entry = self.0.entry(package_id.clone());
-        let btree_map::Entry::Vacant(entry) = entry else {
-            bail!("package {package_id:?} already exists");
-        };
-        entry.insert(package);
-        Ok(())
     }
 }
