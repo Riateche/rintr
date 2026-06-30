@@ -6,7 +6,6 @@ use {
 #[derive(Debug)]
 pub(crate) struct InterpreterConfig {
     pub(crate) capture_stdout: bool,
-    pub(crate) run_tests: bool,
     pub(crate) overflow_checks: bool,
     pub(crate) cache_dir: Option<PathBuf>,
     pub(crate) enable_cache: bool,
@@ -16,7 +15,6 @@ impl Default for InterpreterConfig {
     fn default() -> Self {
         Self {
             capture_stdout: false,
-            run_tests: false,
             overflow_checks: true,
             cache_dir: None,
             enable_cache: true,
@@ -35,10 +33,6 @@ impl InterpreterBuilder {
     }
     pub fn capture_stdout(mut self, value: bool) -> Self {
         self.config.capture_stdout = value;
-        self
-    }
-    pub fn run_tests(mut self, value: bool) -> Self {
-        self.config.run_tests = value;
         self
     }
     pub fn overflow_checks(mut self, value: bool) -> Self {

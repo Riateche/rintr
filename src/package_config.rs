@@ -10,6 +10,7 @@ pub struct PackageConfig {
     pub package_id: PackageId,
     pub crate_name: Ident,
     pub overflow_checks: bool,
+    pub test: bool,
     pub dependencies: BTreeMap<String, PackageDependencyConfig>,
     // TODO: edition, features, env, ...
 }

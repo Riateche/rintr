@@ -4,7 +4,6 @@ use {
         binding::BindingFrames,
         builder::InterpreterConfig,
         builtins::{builtin_methods, builtin_trait_impls, register_language_prelude},
-        bundled,
         executor::{init_scopes_for_items, register_impls},
         import::resolve_imports,
         method::MethodItem,
@@ -37,10 +36,8 @@ pub struct InterpreterContext {
     pub binding_frames: BindingFrames,
     #[expect(dead_code, reason = "may be useful later")]
     pub package_id: PackageId,
-    pub default_scope_path: ScopePath,
 
     pub capture_stdout: bool,
-    pub run_tests: bool,
     pub overflow_checks: bool,
 
     pub cache_dir: Option<PathBuf>,
@@ -70,18 +67,13 @@ impl InterpreterContext {
             None
         };
 
-        let package_id = DEFAULT_PACKAGE_ID.clone();
-        let default_scope_path = ScopePath::new_package_root(package_id.clone());
-
         let mut context = InterpreterContext {
             well_known_traits: WellKnownTraits::new(),
             binding_frames: BindingFrames::new(),
             scopes: Scopes::new(),
-            package_id: package_id.clone(),
-            default_scope_path,
+            package_id: DEFAULT_PACKAGE_ID.clone(),
             capture_stdout: config.capture_stdout,
             overflow_checks: config.overflow_checks,
-            run_tests: config.run_tests,
             cache_dir: cache_dir.clone(),
             stdout: Vec::new(),
         };
@@ -90,55 +82,42 @@ impl InterpreterContext {
 
         context
             .load_crate(
-                &CORE_PACKAGE_ID,
                 PackageConfig {
                     package_id: CORE_PACKAGE_ID.clone(),
                     crate_name: Ident::new("core", Span::call_site()),
                     overflow_checks: config.overflow_checks,
+                    test: false,
                     dependencies: Default::default(),
                 },
-                &CrateSource::Bundled(bundled::CORE),
+                &CrateSource::Bundled(rintr_bundle::CORE),
                 config.enable_cache,
             )
             .expect("failed to load core library");
 
-        let core_dependency_config = context
-            .scopes
-            .package_as_dependency_config(&CORE_PACKAGE_ID)?;
-        context.scopes.add_crate(Package::new(
-            PackageConfig {
-                package_id: DEFAULT_PACKAGE_ID.clone(),
-                crate_name: Ident::new("crate", Span::call_site()),
-                overflow_checks: config.overflow_checks,
-                dependencies: [("core".to_owned(), core_dependency_config)]
-                    .into_iter()
-                    .collect(),
-            },
-            None,
-        )?)?;
-
-        // TODO: move to lang or core scope
-        for method in builtin_methods() {
-            context
-                .scopes
-                .add_method(&package_id, MethodItem::new_builtin(method))?;
-        }
-        for trait_impl in builtin_trait_impls(config.overflow_checks) {
-            context.scopes.add_trait_impl(&package_id, trait_impl)?;
-        }
-
         Ok(context)
     }
 
-    fn load_crate(
+    fn add_builtins(&mut self, overflow_checks: bool) -> anyhow::Result<()> {
+        // TODO: move to lang or core scope
+        for method in builtin_methods() {
+            self.scopes
+                .add_method(&DEFAULT_PACKAGE_ID, MethodItem::new_builtin(method))?;
+        }
+        for trait_impl in builtin_trait_impls(overflow_checks) {
+            self.scopes
+                .add_trait_impl(&DEFAULT_PACKAGE_ID, trait_impl)?;
+        }
+        Ok(())
+    }
+
+    pub fn load_crate(
         &mut self,
-        package_id: &PackageId,
         config: PackageConfig,
         source: &CrateSource,
         use_cache: bool,
     ) -> anyhow::Result<()> {
-        if self.scopes.has_crate(package_id) {
-            bail!("package {} already exists", package_id.display());
+        if self.scopes.has_package(&config.package_id) {
+            bail!("package {} already exists", config.package_id.display());
         }
 
         let digest = Digest::of((&config, source));
@@ -147,13 +126,13 @@ impl InterpreterContext {
         {
             let file_name = format!(
                 "{}_{}_v1.package.postcard",
-                slugify(package_id.id()),
+                slugify(config.package_id.id()),
                 digest
             );
             let path = cache_dir.join(file_name);
             match load_package_from_cache(&path) {
                 Ok(Some(package)) => {
-                    self.scopes.add_crate(package)?;
+                    self.scopes.add_package(package)?;
                     return Ok(());
                 }
                 Ok(None) => {}
@@ -161,7 +140,7 @@ impl InterpreterContext {
                     warn!(
                         ?error,
                         "failed to load package {} from cache file {}",
-                        package_id.display(),
+                        config.package_id.display(),
                         path.display()
                     );
                 }
@@ -178,19 +157,22 @@ impl InterpreterContext {
             CrateSource::Bundled(data) => postcard::from_bytes::<syn::File>(data)?,
         };
 
-        let package = Package::new(config, Some(digest))?;
-        self.scopes.add_crate(package)?;
-        self.load_parsed_file(&package_id.root_scope_path(), &ast)?;
+        let package = Package::new(config.clone(), Some(digest))?;
+        self.scopes.add_package(package)?;
+        self.load_parsed_file(&config.package_id.root_scope_path(), &ast)?;
         if let Some(cache_file_path) = cache_file_path {
-            let package = self.scopes.package(package_id)?;
+            let package = self.scopes.package(&config.package_id)?;
             if let Err(error) = save_package_to_cache(package, &cache_file_path) {
                 warn!(
                     ?error,
                     "failed to save package {} to cache file {}",
-                    package_id.display(),
+                    config.package_id.display(),
                     cache_file_path.display()
                 );
             }
+        }
+        if config.package_id == *DEFAULT_PACKAGE_ID {
+            self.add_builtins(config.overflow_checks)?;
         }
         Ok(())
     }
@@ -233,11 +215,10 @@ impl InterpreterContext {
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
-pub enum CrateSource {
-    #[expect(dead_code)]
+pub enum CrateSource<'a> {
     SourceCode {
-        file_name: String,
-        content: String,
+        file_name: &'a str,
+        content: &'a str,
     },
     Bundled(&'static [u8]),
 }

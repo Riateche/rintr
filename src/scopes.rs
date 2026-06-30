@@ -73,7 +73,7 @@ impl Scopes {
         })
     }
 
-    pub fn add_crate(&mut self, package: Package) -> anyhow::Result<()> {
+    pub fn add_package(&mut self, package: Package) -> anyhow::Result<()> {
         let entry = self.0.entry(package.id().clone());
         let btree_map::Entry::Vacant(entry) = entry else {
             bail!("package {:?} already exists", package.id());
@@ -82,7 +82,7 @@ impl Scopes {
         Ok(())
     }
 
-    pub fn has_crate(&self, package_id: &PackageId) -> bool {
+    pub fn has_package(&self, package_id: &PackageId) -> bool {
         self.0.contains_key(package_id)
     }
 
@@ -92,17 +92,17 @@ impl Scopes {
             .with_context(|| format!("unknown package id: {package_id:?}"))
     }
 
-    pub fn remove_crate(&mut self, package_id: PackageId) -> anyhow::Result<()> {
-        if !self.has_crate(&package_id) {
+    pub fn remove_package(&mut self, package_id: &PackageId) -> anyhow::Result<()> {
+        if !self.has_package(package_id) {
             bail!("package not found: {}", package_id.display());
         }
-        if self.0.values().any(|p| p.depends_on(&package_id)) {
+        if self.0.values().any(|p| p.depends_on(package_id)) {
             bail!(
                 "cannot remove package {} because other packages depend on it",
                 package_id.display()
             );
         }
-        self.0.remove(&package_id);
+        self.0.remove(package_id);
         Ok(())
     }
 
@@ -131,7 +131,7 @@ impl Scopes {
             .map(|v| v.dependencies())
     }
 
-    pub fn add(
+    pub fn add_scope(
         &mut self,
         parent_scope_path: &ScopePath,
         path_component: ScopePathComponent,

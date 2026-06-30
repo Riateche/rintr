@@ -22,7 +22,7 @@ pub static DEFAULT_PACKAGE_ID: LazyLock<PackageId> = LazyLock::new(|| PackageId 
 });
 pub static LANGUAGE_PRELUDE_PACKAGE_ID: LazyLock<PackageId> = LazyLock::new(|| PackageId {
     id: "rintr://lang".into(),
-    display: "<lang>".into(),
+    display: "".into(),
 });
 pub static CORE_PACKAGE_ID: LazyLock<PackageId> = LazyLock::new(|| PackageId {
     id: "rintr://core".into(),

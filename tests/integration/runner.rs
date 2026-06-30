@@ -1,12 +1,25 @@
 use {
     itertools::Itertools,
-    rintr::{Interpreter, InterpreterBuilder, suppress_color},
-    std::path::Path,
+    parking_lot::{Mutex, MutexGuard},
+    proc_macro2::Span,
+    rintr::{CORE_PACKAGE_ID, DEFAULT_PACKAGE_ID, Interpreter, PackageConfig, suppress_color},
+    std::{path::Path, sync::OnceLock},
+    syn::Ident,
 };
 
-pub fn init() -> InterpreterBuilder {
+static GLOBAL: OnceLock<Mutex<Interpreter>> = OnceLock::new();
+
+pub fn init() -> MutexGuard<'static, Interpreter> {
     rintr::tracing::init_for_test();
-    Interpreter::builder().capture_stdout(true)
+    let mut interpreter = GLOBAL
+        .get_or_init(|| Mutex::new(Interpreter::builder().capture_stdout(true).build()))
+        .lock();
+
+    if interpreter.has_package(&DEFAULT_PACKAGE_ID) {
+        interpreter.remove_package(&DEFAULT_PACKAGE_ID).unwrap();
+    }
+    interpreter.clear_stdout_buffer();
+    interpreter
 }
 
 /// Execute the code and return stdout.
@@ -50,12 +63,7 @@ pub fn strip_code_block(code: &str) -> String {
 
 #[track_caller]
 pub fn try_execute(code: &str) -> anyhow::Result<String> {
-    let code = strip_code_block(code);
-    let mut interpreter = init().build();
-    let scope = interpreter.default_scope_path().clone();
-    interpreter.load_source(&scope, Some("main.rs"), &code)?;
-    interpreter.execute_entry_point()?;
-    Ok(str::from_utf8(interpreter.stdout())?.into())
+    try_execute_common("main.rs", code, false, false, true)
 }
 
 #[track_caller]
@@ -85,26 +93,49 @@ pub fn execute_expecting_error(code: &str) -> String {
 }
 
 pub fn execute_file(path: impl AsRef<Path>) -> anyhow::Result<String> {
-    let mut interpreter = init().build();
-    let scope = interpreter.default_scope_path().clone();
-    interpreter.load_source_file(&scope, path)?;
-    interpreter.execute_entry_point()?;
-    Ok(str::from_utf8(interpreter.stdout())?.into())
+    let content = fs_err::read_to_string(path.as_ref())?;
+    try_execute_common(
+        &path.as_ref().display().to_string(),
+        &content,
+        false,
+        false,
+        true,
+    )
 }
 
 #[track_caller]
-pub fn try_execute_tests(code: &str) -> anyhow::Result<String> {
+pub fn try_execute_common(
+    file_name: &str,
+    code: &str,
+    overflow_checks: bool,
+    test: bool,
+    capture_stdout: bool,
+) -> anyhow::Result<String> {
     let code = strip_code_block(code);
-    let mut interpreter = init().run_tests(true).build();
-    let scope = interpreter.default_scope_path().clone();
-    interpreter.load_source(&scope, Some("main.rs"), &code)?;
+    let mut interpreter = init();
+    interpreter.set_capture_stdout(capture_stdout);
+    let core_dependency_config = interpreter.package_as_dependency_config(&CORE_PACKAGE_ID)?;
+    interpreter.load_package(
+        PackageConfig {
+            package_id: DEFAULT_PACKAGE_ID.clone(),
+            crate_name: Ident::new(DEFAULT_PACKAGE_ID.display(), Span::call_site()),
+            overflow_checks,
+            test,
+            dependencies: [("core".to_owned(), core_dependency_config)]
+                .into_iter()
+                .collect(),
+        },
+        file_name,
+        &code,
+        false,
+    )?;
     interpreter.execute_entry_point()?;
     Ok(str::from_utf8(interpreter.stdout())?.into())
 }
 
 #[track_caller]
 pub fn execute_tests_expecting_error(code: &str) -> String {
-    match try_execute_tests(code) {
+    match try_execute_common("main.rs", code, false, true, true) {
         Ok(stdout) => panic!(
             "expected failure, but execute was successful\n\
             ----------\n\
@@ -119,13 +150,10 @@ pub fn execute_tests_expecting_error(code: &str) -> String {
     }
 }
 
-pub fn execute_tests_from_file(path: &str) -> anyhow::Result<String> {
-    let mut interpreter = init().run_tests(true).build();
+pub fn execute_tests_from_file(path: &str, capture_stdout: bool) -> anyhow::Result<String> {
     let absolute_path = Path::new(env!("CARGO_MANIFEST_DIR"))
         .join("tests/integration")
         .join(path);
-    let scope = interpreter.default_scope_path().clone();
-    interpreter.load_source_file(&scope, absolute_path)?;
-    interpreter.execute_entry_point()?;
-    Ok(str::from_utf8(interpreter.stdout())?.into())
+    let content = fs_err::read_to_string(absolute_path)?;
+    try_execute_common(path, &content, false, true, capture_stdout)
 }

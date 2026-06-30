@@ -21,6 +21,7 @@ pub use {function_call::call_function, init_scopes::init_scopes_for_items};
 
 use {
     crate::{
+        DEFAULT_PACKAGE_ID,
         binding::{Binding, BindingFrameKind},
         context::InterpreterContext,
         definitions::ConstItem,
@@ -293,7 +294,7 @@ fn call_method(
             };
             let self_ident = proc_macro2::Ident::new("self", receiver.self_token.span.clone());
             // TODO: fetch real scope path
-            let new_scope_path = context.default_scope_path.clone();
+            let new_scope_path = DEFAULT_PACKAGE_ID.root_scope_path();
             let bindings = context
                 .binding_frames
                 .push_frame(BindingFrameKind::Function, new_scope_path.clone());
@@ -572,7 +573,10 @@ pub fn register_impls<'a>(
 #[cfg(test)]
 mod tests {
     use {
-        crate::{Interpreter, executor::block::execute_block, span::parse_tokens, type_::Type},
+        crate::{
+            DEFAULT_PACKAGE_ID, Interpreter, executor::block::execute_block, span::parse_tokens,
+            type_::Type,
+        },
         anyhow::Context,
     };
 
@@ -601,7 +605,7 @@ fn main() {
             })
             .context("no `main` function found")?;
 
-        let path = interpreter.context.default_scope_path.clone();
+        let path = DEFAULT_PACKAGE_ID.root_scope_path();
         execute_block(
             &mut interpreter.context,
             &path,

@@ -113,7 +113,7 @@ fn init_scopes_for_item(
             init_scopes_for_expr(context, scope_path, &item.expr)?;
         }
         syn::Item::Enum(item) => {
-            let enum_scope_path = context.scopes.add(
+            let enum_scope_path = context.scopes.add_scope(
                 scope_path,
                 ScopePathComponent::Type(item.ident.clone()),
                 &item.ident,
@@ -226,7 +226,7 @@ fn init_scopes_for_item(
             }
         }
         syn::Item::Fn(item) => {
-            let fn_scope_path = context.scopes.add(
+            let fn_scope_path = context.scopes.add_scope(
                 scope_path,
                 ScopePathComponent::Function(item.sig.ident.clone()),
                 item,
@@ -253,7 +253,7 @@ fn init_scopes_for_item(
             let impl_scope_path =
                 context
                     .scopes
-                    .add(scope_path, ScopePathComponent::impl_(item), item)?;
+                    .add_scope(scope_path, ScopePathComponent::impl_(item), item)?;
             for item in &item.items {
                 init_scopes_for_impl_item(context, &impl_scope_path, item)?;
             }
@@ -300,7 +300,7 @@ fn init_scopes_for_item(
             }
         }
         syn::Item::Mod(item) => {
-            let mod_scope_path = context.scopes.add(
+            let mod_scope_path = context.scopes.add_scope(
                 scope_path,
                 ScopePathComponent::Module(item.ident.clone()),
                 &item.ident,
@@ -332,7 +332,7 @@ fn init_scopes_for_item(
             init_scopes_for_expr(context, scope_path, &item.expr)?;
         }
         syn::Item::Struct(item) => {
-            let struct_scope_path = context.scopes.add(
+            let struct_scope_path = context.scopes.add_scope(
                 scope_path,
                 ScopePathComponent::Type(item.ident.clone()),
                 &item.ident,
@@ -406,7 +406,7 @@ fn init_scopes_for_item(
             )?;
         }
         syn::Item::Union(item) => {
-            let union_scope_path = context.scopes.add(
+            let union_scope_path = context.scopes.add_scope(
                 scope_path,
                 ScopePathComponent::Type(item.ident.clone()),
                 &item.ident,
@@ -466,7 +466,7 @@ fn init_scopes_for_item(
                     },
                 )?;
             } else if let Ok(fn_no_body) = syn::parse2::<ItemFnNoBody>(tokens.clone()) {
-                let fn_scope_path = context.scopes.add(
+                let fn_scope_path = context.scopes.add_scope(
                     scope_path,
                     ScopePathComponent::Function(fn_no_body.sig.ident.clone()),
                     item,
@@ -537,7 +537,7 @@ fn init_scopes_for_expr(
             let closure_scope_path =
                 context
                     .scopes
-                    .add(scope_path, ScopePathComponent::closure(expr), expr)?;
+                    .add_scope(scope_path, ScopePathComponent::closure(expr), expr)?;
             init_scopes_for_expr(context, &closure_scope_path, &expr.body)?;
         }
         syn::Expr::Const(expr) => {
@@ -551,7 +551,7 @@ fn init_scopes_for_expr(
             let loop_scope_path =
                 context
                     .scopes
-                    .add(scope_path, ScopePathComponent::for_loop(expr), expr)?;
+                    .add_scope(scope_path, ScopePathComponent::for_loop(expr), expr)?;
             init_scopes_for_expr(context, &loop_scope_path, &expr.expr)?;
             for statement in &expr.body.stmts {
                 init_scopes_for_statement(context, &loop_scope_path, statement)?;
@@ -564,7 +564,7 @@ fn init_scopes_for_expr(
             let if_then_scope_path =
                 context
                     .scopes
-                    .add(scope_path, ScopePathComponent::if_then(expr), expr)?;
+                    .add_scope(scope_path, ScopePathComponent::if_then(expr), expr)?;
             init_scopes_for_expr(context, &if_then_scope_path, &expr.cond)?;
             for statement in &expr.then_branch.stmts {
                 init_scopes_for_statement(context, &if_then_scope_path, statement)?;
@@ -587,10 +587,11 @@ fn init_scopes_for_expr(
         syn::Expr::Match(expr) => {
             init_scopes_for_expr(context, scope_path, &expr.expr)?;
             for arm in &expr.arms {
-                let arm_scope_path =
-                    context
-                        .scopes
-                        .add(scope_path, ScopePathComponent::match_arm(arm), expr)?;
+                let arm_scope_path = context.scopes.add_scope(
+                    scope_path,
+                    ScopePathComponent::match_arm(arm),
+                    expr,
+                )?;
                 init_scopes_for_expr(context, &arm_scope_path, &arm.body)?;
             }
         }
@@ -643,7 +644,7 @@ fn init_scopes_for_expr(
             let loop_scope_path =
                 context
                     .scopes
-                    .add(scope_path, ScopePathComponent::while_(expr), expr)?;
+                    .add_scope(scope_path, ScopePathComponent::while_(expr), expr)?;
             init_scopes_for_expr(context, &loop_scope_path, &expr.cond)?;
             for statement in &expr.body.stmts {
                 init_scopes_for_statement(context, &loop_scope_path, statement)?;
@@ -667,7 +668,7 @@ fn init_scopes_for_block(
     let impl_scope_path =
         context
             .scopes
-            .add(scope_path, ScopePathComponent::block(block), block)?;
+            .add_scope(scope_path, ScopePathComponent::block(block), block)?;
     for statement in &block.stmts {
         init_scopes_for_statement(context, &impl_scope_path, statement)?;
     }
@@ -719,7 +720,7 @@ fn init_scopes_for_impl_item(
             init_scopes_for_expr(context, scope_path, &item.expr)?;
         }
         syn::ImplItem::Fn(item) => {
-            let fn_scope_path = context.scopes.add(
+            let fn_scope_path = context.scopes.add_scope(
                 scope_path,
                 ScopePathComponent::Function(item.sig.ident.clone()),
                 item,

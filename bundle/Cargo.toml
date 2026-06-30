@@ -1,0 +1,14 @@
+[package]
+name = "rintr-bundle"
+version = "0.1.0"
+edition = "2024"
+
+[build-dependencies]
+anyhow = "1.0.102"
+fs-err = "3.3.0"
+proc-macro2 = { package = "proc-macro2-send", git = "https://github.com/Riateche/proc-macro2.git", branch = "send", features = ["span-locations"] }
+syn = { package = "syn-send", git = "https://github.com/Riateche/syn.git", branch = "send", default-features = false, features = [
+    "derive", "parsing", "printing", "clone-impls", "full", "extra-traits", "serde"
+] }
+regex = "1.12.4"
+postcard = { version = "1.1.3", features = ["use-std"] }
