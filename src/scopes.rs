@@ -297,4 +297,15 @@ impl Scopes {
             .unwrap_or(&[])
             .iter())
     }
+
+    pub fn all_trait_impls<'a>(&'a self, type_: &Type) -> impl Iterator<Item = &'a TraitImpl> {
+        self.0.values().flat_map(|package| {
+            package
+                .trait_impls()
+                .get(type_)
+                .map(|v| &v[..])
+                .unwrap_or(&[])
+                .iter()
+        })
+    }
 }

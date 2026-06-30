@@ -19,10 +19,12 @@ fn load_core() {
             fn main() {
                 let a = FpCategory::Zero;
                 println!("{}", a);
+                let b = 1.0;
+                println!("{}", f32::INFINITY);
             }
             "#,
         )),
-        "Zero\n"
+        "Zero\ninf\n"
     );
 }
 

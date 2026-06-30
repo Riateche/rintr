@@ -3,7 +3,9 @@ use {
         CORE_PACKAGE_ID, Error, ErrorId,
         binding::BindingFrames,
         builder::InterpreterConfig,
-        builtins::{builtin_methods, builtin_trait_impls, register_language_prelude},
+        builtins::{
+            builtin_methods, builtin_trait_impls, insert_builtins, register_language_prelude,
+        },
         executor::{init_scopes_for_items, register_impls},
         import::resolve_imports,
         method::MethodItem,
@@ -93,6 +95,8 @@ impl InterpreterContext {
                 config.enable_cache,
             )
             .expect("failed to load core library");
+
+        insert_builtins(&mut context)?;
 
         Ok(context)
     }

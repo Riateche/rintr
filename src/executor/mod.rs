@@ -21,7 +21,7 @@ pub use {function_call::call_function, init_scopes::init_scopes_for_items};
 
 use {
     crate::{
-        DEFAULT_PACKAGE_ID,
+        CORE_PACKAGE_ID, DEFAULT_PACKAGE_ID,
         binding::{Binding, BindingFrameKind},
         context::InterpreterContext,
         definitions::ConstItem,
@@ -48,6 +48,7 @@ use {
         method::{Method, MethodItem, MethodKind},
         name_resolver::resolve_path_as_type,
         namespace::{ValueNamespaceItem, ValueNamespaceStage1ItemKind},
+        package_id::LANGUAGE_PRELUDE_PACKAGE_ID,
         scope_path::{ScopePath, ScopePathComponent},
         trait_::TraitImpl,
         type_::Type,
@@ -198,36 +199,40 @@ fn check_type(
 
 fn find_matching_method(
     context: &mut InterpreterContext,
-    scope_path: &ScopePath,
+    _scope_path: &ScopePath,
     receiver_type: Type,
     method_name: &Ident,
     mut diagnostics_methods: Option<&mut Vec<(Method, String)>>,
 ) -> anyhow::Result<Option<Method>> {
-    // TODO: select package that own the receiver type instead.
-    if let Some(method) =
-        context
+    let receiver_owner_package = receiver_type.owner_package();
+    let mut possible_packages = vec![receiver_owner_package];
+    if receiver_owner_package == &*LANGUAGE_PRELUDE_PACKAGE_ID {
+        possible_packages.push(&*CORE_PACKAGE_ID);
+    }
+
+    for package in possible_packages {
+        // TODO: select package that own the receiver type instead.
+        if let Some(method) = context
             .scopes
-            .method(scope_path.package_id(), &receiver_type, method_name)?
-    {
-        let method = method.resolved(context)?;
-        if !method.has_receiver_argument {
-            if let Some(diagnostics_methods) = &mut diagnostics_methods {
-                diagnostics_methods.push((
-                    method.clone(),
-                    "this is an associated function, not a method".into(),
-                ));
+            .method(package, &receiver_type, method_name)?
+        {
+            let method = method.resolved(context)?;
+            if !method.has_receiver_argument {
+                if let Some(diagnostics_methods) = &mut diagnostics_methods {
+                    diagnostics_methods.push((
+                        method.clone(),
+                        "this is an associated function, not a method".into(),
+                    ));
+                }
+            } else {
+                // TODO: verify receiver type.
+                return Ok(Some(method));
             }
-        } else {
-            // TODO: verify receiver type.
-            return Ok(Some(method));
         }
     }
 
-    // TODO: check trait impls in all packages (or in packages that own all traits that are currently in scope).
-    for trait_impl in context
-        .scopes
-        .trait_impls(scope_path.package_id(), &receiver_type)?
-    {
+    // TODO: check trait impls in packages that own all traits that are currently in scope.
+    for trait_impl in context.scopes.all_trait_impls(&receiver_type) {
         // TODO: check that trait impl bounds are satisfied and trait is in scope.
         if trait_impl.has_method(&method_name.to_string()) {
             let resolved = trait_impl.resolved(context)?;

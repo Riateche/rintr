@@ -128,24 +128,21 @@ pub fn execute_binary_expression(
         right
     };
 
-    let trait_impl = context
-        .scopes
-        .trait_impls(scope_path.package_id(), &self_type)?
-        .find(|impl_| {
-            // TODO: also check that the trait's generic parameter in the impl
-            // matches `right.type_()`. For now, as a substitute for generic paramter check,
-            // we check the method's argument type.
-            impl_.trait_path() == &trait_path
-                && impl_.has_method(method_name)
-                && impl_.resolved(context).is_ok_and(|impl_| {
-                    impl_.methods().iter().any(|m| {
-                        m.name == method_name
-                            && m.arguments
-                                .get(1)
-                                .is_some_and(|arg| arg == right_arg_value.type_())
-                    })
+    let trait_impl = context.scopes.all_trait_impls(&self_type).find(|impl_| {
+        // TODO: also check that the trait's generic parameter in the impl
+        // matches `right.type_()`. For now, as a substitute for generic paramter check,
+        // we check the method's argument type.
+        impl_.trait_path() == &trait_path
+            && impl_.has_method(method_name)
+            && impl_.resolved(context).is_ok_and(|impl_| {
+                impl_.methods().iter().any(|m| {
+                    m.name == method_name
+                        && m.arguments
+                            .get(1)
+                            .is_some_and(|arg| arg == right_arg_value.type_())
                 })
-        });
+            })
+    });
     let Some(trait_impl) = trait_impl else {
         return Err(Error::single(
             ErrorId::MissingOperatorTraitImplementation,
