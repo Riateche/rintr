@@ -4,7 +4,11 @@ use {
     crate::{
         builtins::trait_definitions::TraitDefinitions,
         context::InterpreterContext,
-        method::{Method, MethodKind::Builtin},
+        method::{
+            Method,
+            MethodKind::{self, Builtin},
+        },
+        operators::WellKnownTraits,
         package::Package,
         package_config::PackageConfig,
         package_id::LANGUAGE_PRELUDE_PACKAGE_ID,
@@ -17,6 +21,25 @@ use {
     std::sync::Arc,
     syn::Ident,
 };
+
+fn builtin_binary_fn<T1, T2, T3, F>(f: F) -> MethodKind
+where
+    T1: Value,
+    T2: Value,
+    T3: Value,
+    F: Fn(&T1, &T2) -> T3 + Send + Sync + 'static,
+{
+    MethodKind::Builtin(Arc::new(move |args| {
+        assert_eq!(args.len(), 2);
+        let (span1, arg1) = &args[0];
+        let (span2, arg2) = &args[1];
+        let arg1 = arg1.try_read(span1)?;
+        let arg1 = arg1.downcast_ref::<T1>().expect("value type mismatch");
+        let arg2 = arg2.try_read(span2)?;
+        let arg2 = arg2.downcast_ref::<T2>().expect("value type mismatch");
+        Ok(ValueBox::new(f(arg1, arg2)))
+    }))
+}
 
 fn trait_impl_unary_method<T, Out, F>(method_name: &str, f: F) -> Method
 where
@@ -164,6 +187,19 @@ where
     T: Value + TypeToConstRintrType + Copy + 'static,
 {
     TraitImpl::new_builtin(T::RINTR_TYPE, traits.copy.clone(), vec![])
+}
+
+pub fn insert_builtins(context: &mut InterpreterContext) -> anyhow::Result<()> {
+    let impls = context.scopes.all_trait_impls(&Type::F32);
+    let well_known_traits = WellKnownTraits::new();
+    for impl_ in impls {
+        if impl_.trait_path() == &well_known_traits.div {
+            let mut impl_ = impl_.resolved_mut(context)?;
+            impl_.method_mut("div")?.kind = builtin_binary_fn(|a: &f32, b: &f32| *a / *b);
+        }
+    }
+
+    Ok(())
 }
 
 pub fn builtin_trait_impls(overflow_checks: bool) -> Vec<TraitImpl> {

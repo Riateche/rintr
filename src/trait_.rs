@@ -9,7 +9,7 @@ use {
     },
     anyhow::{Context, bail},
     derive_more::PartialEq,
-    parking_lot::Mutex,
+    parking_lot::{MappedMutexGuard, Mutex, MutexGuard},
     serde::{Deserialize, Serialize},
     std::{
         hash::{Hash, Hasher},
@@ -86,7 +86,7 @@ struct TraitImplInner {
     resolved: Arc<Mutex<Option<ResolvedTraitImpl>>>,
 }
 
-#[derive(Debug, Serialize, Deserialize)]
+#[derive(Debug, Clone, Serialize, Deserialize)]
 struct ResolvedTraitImplInner {
     type_: Type,
     trait_: TraitDefinition,
@@ -170,6 +170,19 @@ impl ResolvedTraitImpl {
     pub fn methods(&self) -> &[Method] {
         &self.0.methods
     }
+
+    pub fn method_mut(&mut self, name: &str) -> anyhow::Result<&mut Method> {
+        let this = Arc::make_mut(&mut self.0);
+        this.methods
+            .iter_mut()
+            .find(|m| m.name == name)
+            .with_context(|| {
+                format!(
+                    "no method {:?} in impl {} for {}",
+                    name, this.type_, this.trait_.syn_item.ident
+                )
+            })
+    }
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -231,9 +244,17 @@ impl TraitImpl {
     }
 
     pub fn resolved(&self, context: &InterpreterContext) -> anyhow::Result<ResolvedTraitImpl> {
+        let lock = self.resolved_mut(context)?;
+        Ok(lock.clone())
+    }
+
+    pub fn resolved_mut(
+        &self,
+        context: &InterpreterContext,
+    ) -> anyhow::Result<MappedMutexGuard<'_, ResolvedTraitImpl>> {
         let mut lock = self.0.resolved.lock();
-        if let Some(value) = &*lock {
-            return Ok(value.clone());
+        if lock.is_some() {
+            return Ok(MutexGuard::map(lock, as_mut_unwrap));
         }
         let resolved = ResolvedTraitImpl::parse(
             context,
@@ -250,7 +271,7 @@ impl TraitImpl {
         )?;
 
         *lock = Some(resolved.clone());
-        Ok(resolved)
+        Ok(MutexGuard::map(lock, as_mut_unwrap))
     }
 
     pub fn self_type(&self) -> &Type {
@@ -280,4 +301,8 @@ impl Hash for TraitImpl {
     fn hash<H: Hasher>(&self, state: &mut H) {
         Arc::as_ptr(&self.0).hash(state);
     }
+}
+
+fn as_mut_unwrap<T>(value: &mut Option<T>) -> &mut T {
+    value.as_mut().unwrap()
 }

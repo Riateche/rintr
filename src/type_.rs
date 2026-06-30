@@ -1,5 +1,6 @@
 use {
     crate::{
+        PackageId,
         package_id::LANGUAGE_PRELUDE_PACKAGE_ID,
         scope_path::{ScopePath, ScopePathComponent},
     },
@@ -80,6 +81,37 @@ impl Type {
             | Type::DeferredDeref { .. } => return None,
         };
         Some(scope)
+    }
+
+    pub fn owner_package(&self) -> &PackageId {
+        match self {
+            Type::Bool
+            | Type::Char
+            | Type::I8
+            | Type::I16
+            | Type::I32
+            | Type::I64
+            | Type::I128
+            | Type::U8
+            | Type::U16
+            | Type::U32
+            | Type::U64
+            | Type::U128
+            | Type::ISize
+            | Type::USize
+            | Type::F32
+            | Type::F64
+            | Type::UnstableF128
+            | Type::UnstableF16
+            | Type::Str
+            | Type::Slice { .. }
+            | Type::Fn(_)
+            | Type::Unit => &LANGUAGE_PRELUDE_PACKAGE_ID,
+            Type::Enum(scope_path) | Type::Struct(scope_path) => scope_path.package_id(),
+            Type::Ref { target } | Type::RefMut { target } | Type::DeferredDeref { target } => {
+                target.owner_package()
+            }
+        }
     }
 }
 
