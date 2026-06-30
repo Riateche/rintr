@@ -27,21 +27,13 @@ mod trait_impl;
 mod type_;
 mod value;
 
-mod bundled {
-    // pub const SOURCE_MAP: &[u8] = include_bytes!(concat!(env!("OUT_DIR"), "/source_map.postcard"));
-    pub const CORE: &[u8] = include_bytes!(concat!(env!("OUT_DIR"), "/core_parsed.postcard"));
-    #[expect(dead_code)]
-    pub const ALLOC: &[u8] = include_bytes!(concat!(env!("OUT_DIR"), "/alloc_parsed.postcard"));
-    #[expect(dead_code)]
-    pub const STD: &[u8] = include_bytes!(concat!(env!("OUT_DIR"), "/std_parsed.postcard"));
-}
-
 #[doc(hidden)]
 pub use crate::error::suppress_color;
 
 pub use crate::{
     builder::InterpreterBuilder,
     error::{Error, ErrorBuilder, ErrorId},
+    package_config::{PackageConfig, PackageDependencyConfig},
     package_id::{
         ALLOC_PACKAGE_ID, CORE_PACKAGE_ID, DEFAULT_PACKAGE_ID, PackageId, STD_PACKAGE_ID,
     },
@@ -50,8 +42,8 @@ pub use crate::{
 
 use {
     crate::{
-        definitions::FunctionImplementation, error::unsupported, executor::call_function,
-        namespace::ValueNamespaceStage1ItemKind, package::Package, package_config::PackageConfig,
+        context::CrateSource, definitions::FunctionImplementation, error::unsupported,
+        executor::call_function, namespace::ValueNamespaceStage1ItemKind, package::Package,
         type_::Type,
     },
     proc_macro2::Span,
@@ -80,12 +72,45 @@ impl Interpreter {
         Self::builder().build()
     }
 
+    pub fn set_capture_stdout(&mut self, value: bool) {
+        self.context.capture_stdout = value;
+    }
+
     pub fn stdout(&self) -> &[u8] {
         &self.context.stdout
     }
 
-    pub fn default_scope_path(&self) -> &ScopePath {
-        &self.context.default_scope_path
+    pub fn clear_stdout_buffer(&mut self) {
+        self.context.stdout.clear();
+    }
+
+    pub fn has_package(&self, id: &PackageId) -> bool {
+        self.context.scopes.has_package(id)
+    }
+
+    pub fn remove_package(&mut self, id: &PackageId) -> anyhow::Result<()> {
+        self.context.scopes.remove_package(id)
+    }
+
+    pub fn load_package(
+        &mut self,
+        config: PackageConfig,
+        file_name: &str,
+        content: &str,
+        use_cache: bool,
+    ) -> anyhow::Result<()> {
+        self.context.load_crate(
+            config,
+            &CrateSource::SourceCode { file_name, content },
+            use_cache,
+        )
+    }
+
+    pub fn package_as_dependency_config(
+        &self,
+        package_id: &PackageId,
+    ) -> anyhow::Result<PackageDependencyConfig> {
+        self.context.scopes.package_as_dependency_config(package_id)
     }
 
     pub fn load_source_file(
@@ -109,11 +134,12 @@ impl Interpreter {
     }
 
     pub fn add_empty_crate(&mut self, package_id: PackageId) -> anyhow::Result<()> {
-        self.context.scopes.add_crate(Package::new(
+        self.context.scopes.add_package(Package::new(
             PackageConfig {
                 package_id: package_id.clone(),
                 crate_name: Ident::new(package_id.display(), Span::call_site()),
                 overflow_checks: self.context.overflow_checks,
+                test: false,
                 dependencies: Default::default(),
             },
             None,
@@ -132,7 +158,13 @@ impl Interpreter {
     }
 
     pub fn execute_entry_point(&mut self) -> anyhow::Result<()> {
-        if self.context.run_tests {
+        if self
+            .context
+            .scopes
+            .package(&DEFAULT_PACKAGE_ID)?
+            .config()
+            .test
+        {
             self.run_tests()
         } else {
             self.run_main()
@@ -140,7 +172,7 @@ impl Interpreter {
     }
 
     fn run_main(&mut self) -> anyhow::Result<()> {
-        let scope_path = self.context.default_scope_path.clone();
+        let scope_path = DEFAULT_PACKAGE_ID.root_scope_path();
         let scope = self.context.scopes.get(&scope_path)?;
         let main = scope
             .value_namespace
@@ -187,7 +219,7 @@ impl Interpreter {
     }
 
     fn run_tests(&mut self) -> anyhow::Result<()> {
-        let scope_path = self.context.default_scope_path.clone();
+        let scope_path = DEFAULT_PACKAGE_ID.root_scope_path();
         let scope = self.context.scopes.get(&scope_path)?;
 
         // TODO: find in all namespaces
@@ -268,8 +300,8 @@ impl Interpreter {
         Ok(())
     }
 
-    pub fn remove_crate(&mut self, package_id: PackageId) -> anyhow::Result<()> {
-        self.context.scopes.remove_crate(package_id)
+    pub fn remove_crate(&mut self, package_id: &PackageId) -> anyhow::Result<()> {
+        self.context.scopes.remove_package(package_id)
     }
 }
 

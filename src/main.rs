@@ -1,6 +1,21 @@
-use {rintr::Interpreter, tracing::level_filters::LevelFilter, tracing_subscriber::EnvFilter};
+use {
+    clap::Parser,
+    proc_macro2::Span,
+    rintr::{CORE_PACKAGE_ID, DEFAULT_PACKAGE_ID, Interpreter, PackageConfig},
+    std::path::PathBuf,
+    syn::Ident,
+    tracing::level_filters::LevelFilter,
+    tracing_subscriber::EnvFilter,
+};
+
+#[derive(Debug, Parser)]
+struct Cli {
+    file: PathBuf,
+}
 
 fn main() -> anyhow::Result<()> {
+    let cli = Cli::parse();
+
     tracing_subscriber::fmt()
         .with_env_filter(
             EnvFilter::builder()
@@ -12,20 +27,22 @@ fn main() -> anyhow::Result<()> {
 
     let mut interpreter = Interpreter::new();
 
-    let scope = interpreter.default_scope_path().clone();
-    interpreter.load_source(
-        &scope,
-        Some("main.rs"),
-        r#"
-            use core::num::FpCategory;
-
-            fn main() {
-                let a = FpCategory::Zero;
-                println!("{}", a);
-            }
-            "#,
+    let code = fs_err::read_to_string(&cli.file)?;
+    let core_dependency_config = interpreter.package_as_dependency_config(&CORE_PACKAGE_ID)?;
+    interpreter.load_package(
+        PackageConfig {
+            package_id: DEFAULT_PACKAGE_ID.clone(),
+            crate_name: Ident::new(DEFAULT_PACKAGE_ID.display(), Span::call_site()),
+            overflow_checks: false,
+            test: false,
+            dependencies: [("core".to_owned(), core_dependency_config)]
+                .into_iter()
+                .collect(),
+        },
+        &cli.file.display().to_string(),
+        &code,
+        false,
     )?;
     interpreter.execute_entry_point()?;
-    // TODO: load file
     Ok(())
 }

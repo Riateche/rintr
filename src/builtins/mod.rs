@@ -386,18 +386,19 @@ pub fn register_language_prelude(context: &mut InterpreterContext) -> anyhow::Re
             package_id: LANGUAGE_PRELUDE_PACKAGE_ID.clone(),
             crate_name: Ident::new("_", Span::call_site()),
             overflow_checks: context.overflow_checks,
+            test: false,
             dependencies: Default::default(),
         },
         None,
     )?;
-    context.scopes.add_crate(package)?;
+    context.scopes.add_package(package)?;
     let scope_path = ScopePath::new_package_root(LANGUAGE_PRELUDE_PACKAGE_ID.clone());
     let span = Span::call_site();
     for name in [
         "bool", "char", "i8", "i16", "i32", "i64", "i128", "u8", "u16", "u32", "u64", "u128",
         "isize", "usize", "f32", "f64", "f128", "f16",
     ] {
-        context.scopes.add(
+        context.scopes.add_scope(
             &scope_path,
             ScopePathComponent::Type(Ident::new(name, span.clone())),
             &span,

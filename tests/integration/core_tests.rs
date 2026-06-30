@@ -1,5 +1,5 @@
 use {
-    crate::runner::{execute_file, init, strip_code_block},
+    crate::runner::{execute, execute_file, execute_tests_from_file, strip_code_block},
     anyhow::{Context, anyhow},
     panic_message::panic_message,
     regex::Regex,
@@ -10,13 +10,9 @@ use {
 };
 
 #[test]
-fn load_core() -> anyhow::Result<()> {
-    let mut interpreter = init().build();
-    let scope = interpreter.default_scope_path().clone();
-    interpreter.load_source(
-        &scope,
-        Some("main.rs"),
-        &strip_code_block(
+fn load_core() {
+    assert_eq!(
+        execute(&strip_code_block(
             r#"
             use core::num::FpCategory;
 
@@ -25,21 +21,16 @@ fn load_core() -> anyhow::Result<()> {
                 println!("{}", a);
             }
             "#,
-        ),
-    )?;
-    interpreter.execute_entry_point()?;
-    let stdout = str::from_utf8(interpreter.stdout())?;
-    assert_eq!(stdout, "Zero\n");
-    Ok(())
+        )),
+        "Zero\n"
+    );
 }
 
 #[test]
 #[ignore]
 fn core_tests() -> anyhow::Result<()> {
-    let mut interpreter = init().run_tests(true).capture_stdout(false).build();
-    let scope = interpreter.default_scope_path().clone();
-    interpreter.load_source_file(&scope, "./tests/rust_repo/library/coretests/tests/bool.rs")?;
-    interpreter.execute_entry_point()
+    execute_tests_from_file("./tests/rust_repo/library/coretests/tests/bool.rs", false)?;
+    Ok(())
 }
 
 struct Test {

@@ -1,30 +1,59 @@
 use {
     crate::runner::{init, strip_code_block},
     insta::assert_snapshot,
-    rintr::{DEFAULT_PACKAGE_ID, PackageId, ScopePath, suppress_color},
+    proc_macro2::Span,
+    rintr::{CORE_PACKAGE_ID, DEFAULT_PACKAGE_ID, PackageConfig, PackageId, suppress_color},
+    syn::Ident,
 };
 
 #[track_caller]
 fn execute_with_dependency(dep_source: &str, main_source: &str) -> anyhow::Result<String> {
-    let mut interpreter = init().build();
+    let mut interpreter = init();
 
     let dep1 = PackageId::new_ephemeral("dep1");
-    interpreter.add_empty_crate(dep1.clone())?;
+    if interpreter.has_package(&DEFAULT_PACKAGE_ID) {
+        interpreter.remove_package(&DEFAULT_PACKAGE_ID).unwrap();
+    }
+    if interpreter.has_package(&dep1) {
+        interpreter.remove_package(&dep1).unwrap();
+    }
 
-    interpreter.load_source(
-        &ScopePath::new_package_root(dep1.clone()),
-        Some("dep1/src/lib.rs"),
+    let core_dependency_config = interpreter.package_as_dependency_config(&CORE_PACKAGE_ID)?;
+    interpreter.load_package(
+        PackageConfig {
+            package_id: dep1.clone(),
+            crate_name: Ident::new(dep1.display(), Span::call_site()),
+            overflow_checks: false,
+            test: false,
+            dependencies: [("core".to_owned(), core_dependency_config.clone())]
+                .into_iter()
+                .collect(),
+        },
+        "dep1/src/lib.rs",
         &strip_code_block(dep_source),
+        false,
     )?;
 
-    interpreter.add_dependency(&DEFAULT_PACKAGE_ID, &dep1, "dep1")?;
+    let dep1_config = interpreter.package_as_dependency_config(&dep1)?;
 
-    let default_scope = interpreter.default_scope_path().clone();
-    interpreter.load_source(
-        &default_scope,
-        Some("main.rs"),
+    interpreter.load_package(
+        PackageConfig {
+            package_id: DEFAULT_PACKAGE_ID.clone(),
+            crate_name: Ident::new(DEFAULT_PACKAGE_ID.display(), Span::call_site()),
+            overflow_checks: false,
+            test: false,
+            dependencies: [
+                ("core".to_owned(), core_dependency_config),
+                ("dep1".to_owned(), dep1_config),
+            ]
+            .into_iter()
+            .collect(),
+        },
+        "main.rs",
         &strip_code_block(main_source),
+        false,
     )?;
+
     interpreter.execute_entry_point()?;
     Ok(str::from_utf8(interpreter.stdout())?.to_owned())
 }

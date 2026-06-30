@@ -77,6 +77,10 @@ impl Package {
         &self.config.package_id
     }
 
+    pub fn config(&self) -> &PackageConfig {
+        &self.config
+    }
+
     pub fn root_scope(&self) -> &Scope {
         &self.root_scope
     }

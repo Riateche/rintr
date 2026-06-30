@@ -6,7 +6,7 @@ use {
 
 #[test]
 fn basic_test_success() {
-    let stdout = execute_tests_from_file("../inputs/test_success.rs").unwrap();
+    let stdout = execute_tests_from_file("../inputs/test_success.rs", true).unwrap();
     assert_snapshot!(stdout, @"
     running 1 test
     test test_success ... ok
@@ -17,14 +17,14 @@ fn basic_test_success() {
 
 #[test]
 fn basic_test_failure() {
-    let error = execute_tests_from_file("../inputs/test_failure.rs").unwrap_err();
+    let error = execute_tests_from_file("../inputs/test_failure.rs", true).unwrap_err();
     let error = suppress_color(|| error.to_string());
     assert_snapshot!(error, @"1 test(s) failed");
 }
 
 #[test]
 fn basic_test_multi() {
-    let stdout = execute_tests_from_file("../inputs/test_multi.rs").unwrap();
+    let stdout = execute_tests_from_file("../inputs/test_multi.rs", true).unwrap();
     assert_snapshot!(stdout, @"
     running 3 tests
     test test_1 ... ok
@@ -37,7 +37,7 @@ fn basic_test_multi() {
 
 #[test]
 fn skips_not_test_fn() {
-    let stdout = execute_tests_from_file("../inputs/test_with_not_test_fn.rs").unwrap();
+    let stdout = execute_tests_from_file("../inputs/test_with_not_test_fn.rs", true).unwrap();
     assert_snapshot!(stdout, @"
     running 2 tests
     test test_1 ... ok

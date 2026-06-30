@@ -1,5 +1,5 @@
 use {
-    crate::runner::{execute, execute_expecting_error, init},
+    crate::runner::{execute, execute_expecting_error, try_execute_common},
     insta::assert_snapshot,
 };
 
@@ -126,11 +126,7 @@ const OVERFLOW_SUB: &str = r#"
     "#;
 
 fn run_with_overflow_checks(code: &str, enabled: bool) -> anyhow::Result<String> {
-    let mut interpreter = init().overflow_checks(enabled).build();
-    let scope = interpreter.default_scope_path().clone();
-    interpreter.load_source(&scope, Some("main.rs"), code)?;
-    interpreter.execute_entry_point()?;
-    Ok(str::from_utf8(interpreter.stdout())?.into())
+    try_execute_common("main.rs", code, enabled, false, true)
 }
 
 #[test]
