@@ -2,11 +2,10 @@ use {
     crate::{
         context::InterpreterContext,
         definitions::{FieldsDefinitionKind, FunctionDefinition, function::FunctionImplementation},
-        scope_path::{ScopePath, ScopePathComponent},
+        scope_path::ScopePath,
         type_::{FnType, Type},
         value::{FieldsValueKind, FnValue, StructValue, ValueBox},
     },
-    anyhow::Context,
     parking_lot::Mutex,
     serde::{Deserialize, Serialize},
     std::{
@@ -18,7 +17,7 @@ use {
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct StructItem {
-    pub scope_path: ScopePath,
+    pub struct_scope_path: ScopePath,
     #[serde(with = "serde_rc")]
     pub item: Arc<syn::ItemStruct>,
     #[serde(with = "serde_rc")]
@@ -27,7 +26,7 @@ pub struct StructItem {
 
 impl PartialEq for StructItem {
     fn eq(&self, other: &Self) -> bool {
-        self.scope_path == other.scope_path
+        self.struct_scope_path == other.struct_scope_path
             && self.item == other.item
             && Arc::ptr_eq(&self.definition, &other.definition)
     }
@@ -35,12 +34,12 @@ impl PartialEq for StructItem {
 
 impl StructItem {
     pub fn new(
-        scope_path: ScopePath,
+        struct_scope_path: ScopePath,
         item: Arc<syn::ItemStruct>,
         definition: Arc<Mutex<Option<StructDefinition>>>,
     ) -> Self {
         Self {
-            scope_path,
+            struct_scope_path,
             item,
             definition,
         }
@@ -51,11 +50,7 @@ impl StructItem {
         if let Some(value) = &*lock {
             return Ok(value.clone());
         }
-        let definition = StructDefinition::parse(
-            context,
-            &self.scope_path.parent().context("invalid struct path")?,
-            &self.item,
-        )?;
+        let definition = StructDefinition::parse(context, &self.struct_scope_path, &self.item)?;
         *lock = Some(definition.clone());
         Ok(definition)
     }
@@ -63,7 +58,7 @@ impl StructItem {
 
 #[derive(Debug, Serialize, Deserialize)]
 struct StructDefinitionInner {
-    parent_scope: ScopePath,
+    struct_scope_path: ScopePath,
     ident: Ident,
     fields: FieldsDefinitionKind,
 }
@@ -98,14 +93,13 @@ impl std::hash::Hash for StructDefinition {
 impl StructDefinition {
     pub fn parse(
         context: &InterpreterContext,
-        scope_path: &ScopePath,
+        struct_scope_path: &ScopePath,
         item: &syn::ItemStruct,
     ) -> anyhow::Result<Self> {
         Ok(Self(Arc::new(StructDefinitionInner {
-            parent_scope: scope_path.clone(),
+            struct_scope_path: struct_scope_path.clone(),
             ident: item.ident.clone(),
-            // TODO: it's more correct to use the struct's scope, but it doesn't exist during parsing.
-            fields: FieldsDefinitionKind::parse(context, scope_path, &item.fields)?,
+            fields: FieldsDefinitionKind::parse(context, struct_scope_path, &item.fields)?,
         })))
     }
 
@@ -123,7 +117,7 @@ impl StructDefinition {
             FieldsDefinitionKind::Unnamed(fields) => {
                 let fn_type = FnType::new(
                     fields.iter().map(|f| f.type_().clone()).collect(),
-                    Type::Struct(self.type_scope()),
+                    Type::Struct(self.type_scope().clone()),
                 );
                 let definition = self.clone();
                 let func = FunctionDefinition::new(
@@ -131,7 +125,7 @@ impl StructDefinition {
                     false,
                     FunctionImplementation::StructConstructor(definition.clone()),
                     fn_type,
-                    self.0.parent_scope.clone(),
+                    self.0.struct_scope_path.clone(),
                 );
                 Some(ValueBox::new(FnValue(func)))
             }
@@ -142,16 +136,14 @@ impl StructDefinition {
         }
     }
 
-    pub fn type_scope(&self) -> ScopePath {
-        self.0
-            .parent_scope
-            .join(ScopePathComponent::Type(self.0.ident.clone()))
+    pub fn type_scope(&self) -> &ScopePath {
+        &self.0.struct_scope_path
     }
 }
 
 #[derive(Debug, Serialize, Deserialize)]
 struct StructValueItemInner {
-    scope_path: ScopePath,
+    struct_scope_path: ScopePath,
     #[serde(with = "serde_rc")]
     item: Arc<syn::ItemStruct>,
     #[serde(with = "serde_rc")]
@@ -169,12 +161,12 @@ impl PartialEq for StructValueItem {
 
 impl StructValueItem {
     pub fn new(
-        scope_path: ScopePath,
+        struct_scope_path: ScopePath,
         item: Arc<syn::ItemStruct>,
         definition: Arc<Mutex<Option<StructDefinition>>>,
     ) -> Self {
         Self(Arc::new(StructValueItemInner {
-            scope_path,
+            struct_scope_path,
             item,
             definition,
         }))
@@ -184,8 +176,8 @@ impl StructValueItem {
         &self.0.item
     }
 
-    pub fn scope_path(&self) -> &ScopePath {
-        &self.0.scope_path
+    pub fn struct_scope_path(&self) -> &ScopePath {
+        &self.0.struct_scope_path
     }
 
     pub fn definition(&self, context: &InterpreterContext) -> anyhow::Result<StructDefinition> {
@@ -193,7 +185,7 @@ impl StructValueItem {
         if let Some(value) = &*lock {
             return Ok(value.clone());
         }
-        let definition = StructDefinition::parse(context, &self.0.scope_path, &self.0.item)?;
+        let definition = StructDefinition::parse(context, &self.0.struct_scope_path, &self.0.item)?;
         *lock = Some(definition.clone());
         Ok(definition)
     }

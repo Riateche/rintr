@@ -209,9 +209,7 @@ fn find_matching_method(
     if receiver_owner_package == &*LANGUAGE_PRELUDE_PACKAGE_ID {
         possible_packages.push(&*CORE_PACKAGE_ID);
     }
-
     for package in possible_packages {
-        // TODO: select package that own the receiver type instead.
         if let Some(method) = context
             .scopes
             .method(package, &receiver_type, method_name)?
@@ -276,7 +274,10 @@ fn call_method(
         )
         .into());
     }
-    for ((provided_arg_span, provided_arg), expected_arg_type) in args.iter().zip(&method.arguments)
+    for (((provided_arg_span, provided_arg), expected_arg_type), item_arg) in args
+        .iter()
+        .zip(&method.arguments)
+        .zip(&method.item.sig.inputs)
     {
         if provided_arg.type_() != expected_arg_type {
             return Err(Error::single(
@@ -289,23 +290,24 @@ fn call_method(
                 ),
                 "type mismatch".into(),
             )
+            .with_detail(item_arg, "function argument declared here".into())
             .into());
         }
     }
     if let Some(builtin) = &method.builtin {
         builtin(&args)
     } else {
-        let Some(syn::FnArg::Receiver(receiver)) = method.item.sig.inputs.first() else {
-            return Err(unsupported(span, "method without receiver").into());
-        };
-        let self_ident = proc_macro2::Ident::new("self", receiver.self_token.span.clone());
         // TODO: fetch real scope path
         let new_scope_path = DEFAULT_PACKAGE_ID.root_scope_path();
         let bindings = context
             .binding_frames
             .push_frame(BindingFrameKind::Function, new_scope_path.clone());
 
-        bindings.add_binding(Binding::new(self_ident, args.remove(0).1));
+        if let Some(syn::FnArg::Receiver(receiver)) = method.item.sig.inputs.first() {
+            let self_ident = proc_macro2::Ident::new("self", receiver.self_token.span.clone());
+            bindings.add_binding(Binding::new(self_ident, args.remove(0).1));
+        }
+
         for (fn_arg, value) in method
             .item
             .sig

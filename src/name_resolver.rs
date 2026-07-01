@@ -125,7 +125,7 @@ fn resolve_path_as_type_inner(
     match resolved {
         ResolvedPath::TypeNamespaceItem(resolved) => match resolved {
             TypeNamespaceItemKind::Enum(item) => Ok(Type::Enum(item.scope_path)),
-            TypeNamespaceItemKind::Struct(item) => Ok(Type::Struct(item.scope_path)),
+            TypeNamespaceItemKind::Struct(item) => Ok(Type::Struct(item.struct_scope_path)),
             TypeNamespaceItemKind::Union(_scope_path) => Err(unsupported(path, "union").into()),
             TypeNamespaceItemKind::PrimitiveType(type_) => Ok(type_),
             TypeNamespaceItemKind::TypeAlias(_) => Err(unsupported(path, "type alias").into()),
@@ -183,7 +183,7 @@ pub fn resolve_path_as_struct_variant_or_union(
     match resolved {
         ResolvedPath::TypeNamespaceItem(resolved) => match resolved {
             TypeNamespaceItemKind::Struct(item) => {
-                Ok(StructVariantOrUnion::Struct(item.scope_path))
+                Ok(StructVariantOrUnion::Struct(item.struct_scope_path))
             }
             TypeNamespaceItemKind::EnumVariant(item) => {
                 Ok(StructVariantOrUnion::EnumVariant(item.path))
@@ -234,10 +234,13 @@ pub fn resolve_path_as_value(
             ValueNamespaceStage1ItemKind::Function(item) => {
                 Ok(item.definition(context)?.as_value())
             }
-            ValueNamespaceStage1ItemKind::Struct(item) => item
-                .definition(context)?
-                .as_value()
-                .context("invalid value namespace item for struct"),
+            ValueNamespaceStage1ItemKind::Struct(item) => {
+                let value = item
+                    .definition(context)?
+                    .as_value()
+                    .context("invalid value namespace item for struct")?;
+                Ok(value)
+            }
             ValueNamespaceStage1ItemKind::Variant(item) => item
                 .definition(context)?
                 .as_value()
@@ -803,7 +806,7 @@ fn resolve_path_inner(
                     }
                     TypeNamespaceItemKind::Module(scope_path) => scope_path,
                     TypeNamespaceItemKind::Enum(item) => item.scope_path,
-                    TypeNamespaceItemKind::Struct(item) => item.scope_path,
+                    TypeNamespaceItemKind::Struct(item) => item.struct_scope_path,
                     TypeNamespaceItemKind::Union(scope_path) => scope_path,
                     TypeNamespaceItemKind::Trait(item) => item.scope_path,
                     TypeNamespaceItemKind::TraitAlias(scope_path) => scope_path,
