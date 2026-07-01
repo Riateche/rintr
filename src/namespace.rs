@@ -66,7 +66,7 @@ impl TypeNamespaceItemKind {
                     format!("module `{scope_path}`")
                 }
             }
-            TypeNamespaceItemKind::Struct(item) => format!("struct `{}`", item.scope_path),
+            TypeNamespaceItemKind::Struct(item) => format!("struct `{}`", item.struct_scope_path),
             TypeNamespaceItemKind::Union(scope_path) => format!("union `{scope_path}`"),
             TypeNamespaceItemKind::Enum(item) => format!("enum `{}`", item.scope_path),
             TypeNamespaceItemKind::PrimitiveType(type_) => {
@@ -144,7 +144,7 @@ impl ValueNamespaceStage1ItemKind {
                 format!("function `{}`", item.scope_path())
             }
             ValueNamespaceStage1ItemKind::Struct(item) => {
-                format!("struct `{}`", item.scope_path())
+                format!("struct `{}`", item.struct_scope_path())
             }
             ValueNamespaceStage1ItemKind::Const(item) => {
                 format!("const `{}`", item.item().ident())

@@ -1,3 +1,5 @@
+#![allow(clippy::print_stdout)]
+
 use {crate::runner::execute_expecting_error, insta::assert_snapshot};
 
 mod assert;

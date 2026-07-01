@@ -8,18 +8,19 @@ fn normal_method_call() -> anyhow::Result<()> {
     assert_eq!(
         execute(
             r#"
-            impl u32 {
+            struct S;
+            impl S {
                 fn foo(self, a: u32) -> u32 {
-                    self + 3_u32 + a
+                    a + 3_u32
                 }
             }
 
             fn main() {
-                println!("{}", 1_u32.foo(2_u32));
+                println!("{}", S.foo(2_u32));
             }
             "#,
         ),
-        "6\n"
+        "5\n"
     );
     Ok(())
 }
@@ -28,52 +29,58 @@ fn normal_method_call() -> anyhow::Result<()> {
 fn method_call_without_receiver() {
     assert_snapshot!(execute_expecting_error(
     r#"
-    impl u32 {
+    struct S(u32);
+    impl S {
         fn foo(a: u32) -> u32 {
-            self + 3_u32 + a
+            3_u32 + a
         }
     }
 
     fn main() {
-        println!("{}", 1_u32.foo(2_u32));
+        println!("{}", S(1_u32).foo(2_u32));
     }
     "#),
 
-    @"
-    Error: unsupported method without receiver
-       ╭─[ main.rs:2:5 ]
+    @r#"
+    Error: no method `foo` found for struct `crate::S` in the current scope
+       ╭─[ main.rs:9:29 ]
        │
-     2 │ ╭─▶     fn foo(a: u32) -> u32 {
-       ┆ ┆
-     4 │ ├─▶     }
-       │ │
-       │ ╰─────────── unsupported
+     9 │     println!("{}", S(1_u32).foo(2_u32));
+       │                             ─┬─
+       │                              ╰─── unresolved name
+       │
+       ├─[ main.rs:9:29 ]
+       │
+     3 │     fn foo(a: u32) -> u32 {
+       │        ─┬─
+       │         ╰─── this is an associated function, not a method
     ───╯
-    ");
+    "#);
 }
 
 #[test]
 fn not_enough_arguments() {
     assert_snapshot!(execute_expecting_error(
     r#"
-    impl u32 {
+    enum A { B }
+    impl A {
         fn foo(self, a: u32) -> u32 {
             self + 3_u32 + a
         }
     }
 
     fn main() {
-        println!("{}", 1_u32.foo());
+        println!("{}", A::B.foo());
     }
     "#),
 
     @r#"
     Error: invalid number of arguments: expected 1, provided 0
-       ╭─[ main.rs:8:20 ]
+       ╭─[ main.rs:9:20 ]
        │
-     8 │     println!("{}", 1_u32.foo());
-       │                    ─────┬─────
-       │                         ╰─────── invalid number of arguments
+     9 │     println!("{}", A::B.foo());
+       │                    ─────┬────
+       │                         ╰────── invalid number of arguments
     ───╯
     "#);
 }
@@ -192,13 +199,19 @@ fn method_without_self() {
     "#),
 
     @"
-    Error: unsupported method without receiver
-       ╭─[ main.rs:6:5 ]
-       │
-     6 │     fn func() {}
-       │     ──────┬─────
-       │           ╰─────── unsupported
-    ───╯
+    Error: no method `func` found for enum `crate::X` in the current scope
+        ╭─[ main.rs:11:7 ]
+        │
+     11 │     x.func();
+        │       ──┬─
+        │         ╰─── unresolved name
+        │
+        ├─[ main.rs:11:7 ]
+        │
+      6 │     fn func() {}
+        │        ──┬─
+        │          ╰─── this is an associated function, not a method
+    ────╯
     ");
 }
 

@@ -2,7 +2,6 @@ use {
     crate::{
         ScopePath,
         context::InterpreterContext,
-        error::unsupported,
         executor::{syn_return_type_to_type, syn_type_to_type},
         trait_::TraitDefinition,
         type_::Type,
@@ -114,14 +113,6 @@ impl Method {
         self_type: &Type,
         item: &syn::ImplItemFn,
     ) -> anyhow::Result<Self> {
-        let first_arg = item.sig.inputs.first();
-        let Some(syn::FnArg::Receiver(receiver)) = first_arg else {
-            return Err(unsupported(item, "method without receiver").into());
-        };
-
-        if receiver.colon_token.is_some() {
-            return Err(unsupported(receiver, "only bare `self` receiver is supported").into());
-        }
         let item_fn = syn::ItemFn {
             attrs: item.attrs.clone(),
             vis: item.vis.clone(),
@@ -134,15 +125,17 @@ impl Method {
             .iter()
             .map(|arg| match arg {
                 // TODO: replace with actual receiver type
-                syn::FnArg::Receiver(_) => Ok(self_type.clone()),
-                syn::FnArg::Typed(pt) => syn_type_to_type(context, scope_path, &pt.ty),
+                syn::FnArg::Receiver(receiver) => {
+                    syn_type_to_type(context, scope_path, &receiver.ty)
+                }
+                syn::FnArg::Typed(pat_type) => syn_type_to_type(context, scope_path, &pat_type.ty),
             })
             .collect::<anyhow::Result<Vec<_>>>()?;
         let return_type = syn_return_type_to_type(context, scope_path, &item.sig.output)?;
         Ok(Method {
             self_type: self_type.clone(),
             trait_: None,
-            has_receiver_argument: true,
+            has_receiver_argument: matches!(item.sig.inputs.first(), Some(syn::FnArg::Receiver(_))),
             name: item.sig.ident.clone(),
             arguments: arguments_with_receiver,
             return_type,

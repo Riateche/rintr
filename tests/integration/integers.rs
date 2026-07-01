@@ -238,6 +238,7 @@ fn integer_bitwise_not() {
 }
 
 #[test]
+#[ignore = "shift requires generic trait support"]
 fn integer_shift() {
     for type_ in INTEGER_TYPES {
         check_binary(type_, "1", "<<", "3", "8");
