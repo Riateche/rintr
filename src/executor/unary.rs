@@ -1,8 +1,10 @@
 use {
     crate::{
+        CORE_PACKAGE_ID,
         context::InterpreterContext,
         error::{Error, ErrorId, unsupported},
         executor::{ExpressionOutput, call_method, execute_expression},
+        package_id::LANGUAGE_PRELUDE_PACKAGE_ID,
         pass_control_flow,
         scope_path::ScopePath,
         value::{DeferredDeref, ValueBox},
@@ -34,12 +36,25 @@ pub fn execute_unary_expression(
     };
     let trait_path = trait_path.clone();
 
-    let trait_impl = context
-        .scopes
-        .trait_impls(scope_path.package_id(), source_expr.type_())?
-        .find(|impl_| impl_.trait_path() == &trait_path);
-    let Some(trait_impl) = trait_impl else {
-        return Err(Error::single(
+    // TODO: unite with trait method call code
+    let receiver_owner_package = source_expr.type_().owner_package();
+    let mut possible_packages = vec![receiver_owner_package];
+    if receiver_owner_package == &*LANGUAGE_PRELUDE_PACKAGE_ID {
+        possible_packages.push(&*CORE_PACKAGE_ID);
+    }
+    let mut trait_impl = None;
+    for package in possible_packages {
+        if let Some(v) = context
+            .scopes
+            .trait_impls(package, source_expr.type_())?
+            .find(|impl_| impl_.trait_path() == &trait_path)
+        {
+            trait_impl = Some(v);
+            break;
+        }
+    }
+    let trait_impl = trait_impl.ok_or_else(|| {
+        Error::single(
             ErrorId::MissingOperatorTraitImplementation,
             &expr.op,
             format!(
@@ -49,8 +64,7 @@ pub fn execute_unary_expression(
             ),
             "unsupported operator".into(),
         )
-        .into());
-    };
+    })?;
     let trait_impl = trait_impl.resolved(context)?;
     // Missing method here is an internal error because normally we'll validate the impl
     // before adding it to `package.trait_impls`. It's not implemented right now though.
