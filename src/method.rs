@@ -97,7 +97,8 @@ pub struct Method {
     /// Including receiver argument.
     pub arguments: Vec<Type>,
     pub return_type: Type,
-    pub kind: MethodKind,
+    #[serde(with = "serde_rc")]
+    pub item: Arc<syn::ItemFn>,
     /// Native implementation of the method.
     /// `builtin` takes precedence over `kind`.
     #[serde(skip)]
@@ -145,7 +146,7 @@ impl Method {
             name: item.sig.ident.clone(),
             arguments: arguments_with_receiver,
             return_type,
-            kind: MethodKind::Normal(Arc::new(item_fn)),
+            item: Arc::new(item_fn),
             builtin: None,
         })
     }
@@ -169,8 +170,3 @@ impl Method {
 
 pub type BuiltinFn =
     Arc<dyn Fn(&[(Cow<'_, Span>, ValueBox)]) -> anyhow::Result<ValueBox> + Send + Sync>;
-
-#[derive(Debug, Clone, Serialize, Deserialize)]
-pub enum MethodKind {
-    Normal(#[serde(with = "serde_rc")] Arc<syn::ItemFn>),
-}
