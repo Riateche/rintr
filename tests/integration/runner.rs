@@ -12,7 +12,14 @@ static GLOBAL: OnceLock<Mutex<Interpreter>> = OnceLock::new();
 pub fn init() -> MutexGuard<'static, Interpreter> {
     rintr::tracing::init_for_test();
     let mut interpreter = GLOBAL
-        .get_or_init(|| Mutex::new(Interpreter::builder().capture_stdout(true).build()))
+        .get_or_init(|| {
+            Mutex::new(
+                Interpreter::builder()
+                    .capture_stdout(true)
+                    .set_cache_enabled(false)
+                    .build(),
+            )
+        })
         .lock();
 
     if interpreter.has_package(&DEFAULT_PACKAGE_ID) {
@@ -114,6 +121,7 @@ pub fn try_execute_common(
     let code = strip_code_block(code);
     let mut interpreter = init();
     interpreter.set_capture_stdout(capture_stdout);
+    interpreter.set_overflow_checks_enabled(overflow_checks);
     let core_dependency_config = interpreter.package_as_dependency_config(&CORE_PACKAGE_ID)?;
     interpreter.load_package(
         PackageConfig {

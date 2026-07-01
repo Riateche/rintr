@@ -147,8 +147,10 @@ impl ResolvedTraitImpl {
             #[expect(clippy::single_match)]
             match item {
                 syn::ImplItem::Fn(item) => {
-                    let method = Method::parse(context, scope_path, self_type, item)?;
-                    inner.methods.push(method);
+                    match Method::parse(context, scope_path, self_type, item) {
+                        Ok(method) => inner.methods.push(method),
+                        Err(error) => tracing::trace!(?error, "failed to parse trait impl method"),
+                    }
                 }
                 // Other items are not supported for traits yet
                 _ => {}
@@ -190,23 +192,6 @@ impl ResolvedTraitImpl {
 pub struct TraitImpl(#[serde(with = "serde_rc")] Arc<TraitImplInner>);
 
 impl TraitImpl {
-    pub fn new_builtin(self_type: Type, trait_: TraitDefinition, methods: Vec<Method>) -> Self {
-        let method_names = methods.iter().map(|m| m.name.clone()).collect();
-        let resolved = ResolvedTraitImplInner {
-            type_: self_type.clone(),
-            trait_: trait_.clone(),
-            methods,
-        };
-        Self(Arc::new(TraitImplInner {
-            impl_scope_path: None,
-            self_type,
-            trait_path: trait_.trait_path(),
-            method_names,
-            item: None,
-            resolved: Arc::new(Mutex::new(Some(ResolvedTraitImpl(Arc::new(resolved))))),
-        }))
-    }
-
     pub fn parse(
         context: &InterpreterContext,
         parent_scope_path: &ScopePath,

@@ -5,7 +5,7 @@ use {
         namespace::{
             MacroNamespaceItem, NamespaceKind, TypeNamespaceItemKind, ValueNamespaceStage1ItemKind,
         },
-        scope::Scope,
+        scope::{Scope, ScopeKind},
         scope_path::{EnumVariantPath, ScopePath},
         type_::Type,
         value::ValueBox,
@@ -39,11 +39,59 @@ pub fn resolve_path_as_enum_variant(
     }
 }
 
+fn self_type(
+    context: &InterpreterContext,
+    from_scope_path: &ScopePath,
+) -> anyhow::Result<Option<Type>> {
+    let walker = context.scopes.walker(from_scope_path.clone());
+    loop {
+        let scope = walker.current()?;
+        if let Some(self_type) = &scope.self_type {
+            return Ok(Some(self_type.clone()));
+        }
+        match scope.kind {
+            ScopeKind::PackageRoot
+            | ScopeKind::Module
+            | ScopeKind::Impl
+            | ScopeKind::Trait
+            | ScopeKind::Type => {
+                return Ok(None);
+            }
+            ScopeKind::Function
+            | ScopeKind::Closure
+            | ScopeKind::Block
+            | ScopeKind::MatchArm
+            | ScopeKind::ForLoop
+            | ScopeKind::IfThen
+            | ScopeKind::WhileLoop => {}
+        }
+    }
+}
+
 pub fn resolve_path_as_type(
     context: &InterpreterContext,
     from_scope_path: &ScopePath,
     path: &syn::Path,
 ) -> anyhow::Result<Type> {
+    // TODO: support paths nested in Self
+    if path.leading_colon.is_none()
+        && path.segments.len() == 1
+        && path
+            .segments
+            .first()
+            .is_some_and(|segment| segment.arguments.is_none() && segment.ident == "Self")
+    {
+        return self_type(context, from_scope_path)?.ok_or_else(|| {
+            Error::single(
+                ErrorId::UnresolvedName,
+                path,
+                "cannot find type `Self` in this scope".into(),
+                "`Self` is only available in impls, traits, and type definitions".into(),
+            )
+            .into()
+        });
+    }
+
     let result = resolve_path_as_type_inner(context, from_scope_path, path, ResolveStage::Normal);
 
     if result.is_err() && use_lang_prelude_fallback(path, NamespaceKind::Type) {

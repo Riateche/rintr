@@ -42,9 +42,9 @@ pub use crate::{
 
 use {
     crate::{
-        context::CrateSource, definitions::FunctionImplementation, error::unsupported,
-        executor::call_function, namespace::ValueNamespaceStage1ItemKind, package::Package,
-        type_::Type,
+        builtins::override_builtins, context::CrateSource, definitions::FunctionImplementation,
+        error::unsupported, executor::call_function, namespace::ValueNamespaceStage1ItemKind,
+        package::Package, type_::Type,
     },
     proc_macro2::Span,
     syn::{Ident, spanned::Spanned},
@@ -302,6 +302,13 @@ impl Interpreter {
 
     pub fn remove_crate(&mut self, package_id: &PackageId) -> anyhow::Result<()> {
         self.context.scopes.remove_package(package_id)
+    }
+
+    pub fn set_overflow_checks_enabled(&mut self, value: bool) {
+        if self.context.overflow_checks != value {
+            self.context.overflow_checks = value;
+            override_builtins(&mut self.context, value).expect("failed to override builtins");
+        }
     }
 }
 

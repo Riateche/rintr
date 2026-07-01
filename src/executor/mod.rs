@@ -441,6 +441,18 @@ pub fn syn_type_to_type(
             })
         }
         syn::Type::Tuple(tuple) if tuple.elems.is_empty() => Ok(Type::Unit),
+        syn::Type::Reference(reference) => {
+            let target = syn_type_to_type(context, scope_path, &reference.elem)?;
+            if reference.mutability.is_some() {
+                Ok(Type::RefMut {
+                    target: Box::new(target),
+                })
+            } else {
+                Ok(Type::Ref {
+                    target: Box::new(target),
+                })
+            }
+        }
         _ => Err(unsupported(type_, "type").into()),
     }
 }
@@ -494,6 +506,7 @@ pub fn register_impls<'a>(
     for item in items {
         match item {
             syn::Item::Impl(item_impl) => {
+                let impl_scope_path = scope_path.join(ScopePathComponent::impl_(item_impl));
                 if !item_impl.generics.params.is_empty() {
                     continue; // unsupported for now
                 }
@@ -508,6 +521,7 @@ pub fn register_impls<'a>(
                         continue;
                     }
                 };
+                context.scopes.get_mut(&impl_scope_path)?.self_type = Some(self_type.clone());
 
                 if let Some((negative, trait_path, _for)) = &item_impl.trait_ {
                     if negative.is_some()
@@ -522,7 +536,6 @@ pub fn register_impls<'a>(
                         .add_trait_impl(scope_path.package_id(), trait_impl)?;
                 } else {
                     // Not trait impl, just regular impl.
-                    let impl_scope_path = scope_path.join(ScopePathComponent::impl_(item_impl));
                     for impl_item in &item_impl.items {
                         match impl_item {
                             syn::ImplItem::Fn(impl_item_fn) => {
@@ -593,7 +606,10 @@ mod tests {
     #[test]
     fn check_scope_balance() -> anyhow::Result<()> {
         crate::tracing::init_for_test();
-        let mut interpreter = Interpreter::new();
+        let mut interpreter = Interpreter::builder()
+            .set_cache_enabled(false)
+            .capture_stdout(true)
+            .build();
 
         let source_code = r#"
 fn main() {
