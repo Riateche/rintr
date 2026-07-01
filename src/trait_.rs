@@ -66,6 +66,7 @@ pub struct TraitDefinition {
 }
 
 impl TraitDefinition {
+    #[expect(dead_code)]
     pub fn trait_path(&self) -> TraitPath {
         TraitPath {
             parent_scope_path: self.parent_scope_path.clone(),

@@ -2,34 +2,49 @@ mod trait_definitions;
 
 use {
     crate::{
-        builtins::trait_definitions::TraitDefinitions,
+        CORE_PACKAGE_ID,
         context::InterpreterContext,
-        method::{
-            Method,
-            MethodKind::{self, Builtin},
-        },
-        operators::WellKnownTraits,
+        method::BuiltinFn,
+        operators::WELL_KNOWN_TRAITS,
         package::Package,
         package_config::PackageConfig,
         package_id::LANGUAGE_PRELUDE_PACKAGE_ID,
         scope_path::{ScopePath, ScopePathComponent},
-        trait_::{TraitDefinition, TraitImpl},
+        trait_::{TraitImpl, TraitPath},
         type_::Type,
         value::{RefValue, TypeToConstRintrType, Value, ValueBox},
     },
     proc_macro2::Span,
-    std::sync::Arc,
+    std::{
+        ops::{BitAnd, BitOr, BitXor, Not},
+        sync::Arc,
+    },
     syn::Ident,
 };
 
-fn builtin_binary_fn<T1, T2, T3, F>(f: F) -> MethodKind
+fn builtin_unary_fn<T1, T2, F>(f: F) -> BuiltinFn
+where
+    T1: Value,
+    T2: Value,
+    F: Fn(&T1) -> T2 + Send + Sync + 'static,
+{
+    Arc::new(move |args| {
+        assert_eq!(args.len(), 2);
+        let (span1, arg1) = &args[0];
+        let arg1 = arg1.try_read(span1)?;
+        let arg1 = arg1.downcast_ref::<T1>().expect("value type mismatch");
+        Ok(ValueBox::new(f(arg1)))
+    })
+}
+
+fn builtin_binary_fn<T1, T2, T3, F>(f: F) -> BuiltinFn
 where
     T1: Value,
     T2: Value,
     T3: Value,
     F: Fn(&T1, &T2) -> T3 + Send + Sync + 'static,
 {
-    MethodKind::Builtin(Arc::new(move |args| {
+    Arc::new(move |args| {
         assert_eq!(args.len(), 2);
         let (span1, arg1) = &args[0];
         let (span2, arg2) = &args[1];
@@ -38,382 +53,439 @@ where
         let arg2 = arg2.try_read(span2)?;
         let arg2 = arg2.downcast_ref::<T2>().expect("value type mismatch");
         Ok(ValueBox::new(f(arg1, arg2)))
-    }))
+    })
 }
 
-fn trait_impl_unary_method<T, Out, F>(method_name: &str, f: F) -> Method
+fn builtin_binary_ref_fn<T1, T2, T3, F>(f: F) -> BuiltinFn
 where
-    T: Value + TypeToConstRintrType + 'static,
-    Out: Value + TypeToConstRintrType + 'static,
-    F: Fn(&T) -> Out + Send + Sync + 'static,
+    T1: Value,
+    T2: Value,
+    T3: Value,
+    F: Fn(&T1, &T2) -> T3 + Send + Sync + 'static,
 {
-    Method {
-        self_type: T::RINTR_TYPE.clone(),
-        trait_: None,
-        has_receiver_argument: true,
-        name: Ident::new(method_name, Span::call_site()),
-        arguments: vec![T::RINTR_TYPE.clone()],
-        return_type: Out::RINTR_TYPE,
-        kind: Builtin(Arc::new(move |args| {
-            assert_eq!(args.len(), 1);
-            let (span, arg) = &args[0];
-            Ok(arg.with(span, |arg| {
-                let arg = arg.downcast_ref::<T>().expect("value type mismatch");
-                ValueBox::new(f(arg))
-            })?)
-        })),
+    Arc::new(move |args| {
+        assert_eq!(args.len(), 2);
+        let (span1, arg1) = &args[0];
+        let (span2, arg2) = &args[1];
+        let arg1 = arg1.try_read(span1)?;
+        let arg1 = arg1
+            .downcast_ref::<RefValue>()
+            .expect("value type mismatch");
+        let arg1_target = arg1.target(span1)?;
+        let arg1_target = arg1_target
+            .downcast_ref::<T1>()
+            .expect("value type mismatch");
+        let arg2 = arg2.try_read(span1)?;
+        let arg2 = arg2
+            .downcast_ref::<RefValue>()
+            .expect("value type mismatch");
+        let arg2_target = arg2.target(span2)?;
+        let arg2_target = arg2_target
+            .downcast_ref::<T2>()
+            .expect("value type mismatch");
+        Ok(ValueBox::new(f(arg1_target, arg2_target)))
+    })
+}
+
+fn override_unary_fn<T1, T2, F>(
+    context: &InterpreterContext,
+    impl_: &TraitImpl,
+    method_name: &str,
+    f: F,
+) -> anyhow::Result<()>
+where
+    T1: Value,
+    T2: Value,
+    F: Fn(&T1) -> T2 + Send + Sync + 'static,
+{
+    let mut impl_ = impl_.resolved_mut(context)?;
+    impl_.method_mut(method_name)?.builtin = Some(builtin_unary_fn(f));
+    Ok(())
+}
+
+fn override_clone_impl<T1>(context: &InterpreterContext, impl_: &TraitImpl) -> anyhow::Result<bool>
+where
+    T1: Value + Clone,
+{
+    if impl_.trait_path() == &WELL_KNOWN_TRAITS.clone {
+        override_unary_fn(context, impl_, "clone", |value: &T1| value.clone())?;
+        Ok(true)
+    } else {
+        Ok(false)
     }
 }
 
-/// Create a method that accepts arguments by value (like `Add`).
-fn trait_impl_binary_method<T1, T2, Out, F>(method_name: &str, f: F) -> Method
+fn override_partialeq_impl<T1>(
+    context: &InterpreterContext,
+    impl_: &TraitImpl,
+) -> anyhow::Result<bool>
 where
-    T1: Value + TypeToConstRintrType + 'static,
-    T2: Value + TypeToConstRintrType + 'static,
-    Out: Value + TypeToConstRintrType + 'static,
-    F: Fn(&T1, &T2) -> Out + Send + Sync + 'static,
+    T1: Value + PartialEq,
 {
-    Method {
-        self_type: T1::RINTR_TYPE.clone(),
-        trait_: None,
-        has_receiver_argument: true,
-        name: Ident::new(method_name, Span::call_site()),
-        arguments: vec![T1::RINTR_TYPE.clone(), T2::RINTR_TYPE],
-        return_type: Out::RINTR_TYPE,
-        kind: Builtin(Arc::new(move |args| {
-            assert_eq!(args.len(), 2);
-            let (span1, arg1) = &args[0];
-            let (span2, arg2) = &args[1];
-            let arg1 = arg1.try_read(span1)?;
-            let arg1 = arg1.downcast_ref::<T1>().expect("value type mismatch");
-            let arg2 = arg2.try_read(span2)?;
-            let arg2 = arg2.downcast_ref::<T2>().expect("value type mismatch");
-            Ok(ValueBox::new(f(arg1, arg2)))
-        })),
+    if impl_.trait_path() == &WELL_KNOWN_TRAITS.partial_eq {
+        override_binary_ref_fn(context, impl_, "eq", |a: &T1, b: &T1| a.eq(b))?;
+        override_binary_ref_fn(context, impl_, "ne", |a: &T1, b: &T1| a.ne(b))?;
+        Ok(true)
+    } else {
+        Ok(false)
     }
 }
 
-/// Create a method that accepts arguments by reference (like `PartialEq`).
-fn trait_impl_binary_ref_method<T1, T2, Out, F>(method_name: &str, f: F) -> Method
+fn override_partialord_impl<T1>(
+    context: &InterpreterContext,
+    impl_: &TraitImpl,
+) -> anyhow::Result<bool>
 where
-    T1: Value + TypeToConstRintrType + 'static,
-    T2: Value + TypeToConstRintrType + 'static,
-    Out: Value + TypeToConstRintrType + 'static,
-    F: Fn(&T1, &T2) -> Out + Send + Sync + 'static,
+    T1: Value + PartialOrd,
 {
-    Method {
-        self_type: T1::RINTR_TYPE.clone(),
-        trait_: None,
-        has_receiver_argument: true,
-        name: Ident::new(method_name, Span::call_site()),
-        arguments: vec![Type::new_ref(T1::RINTR_TYPE), Type::new_ref(T2::RINTR_TYPE)],
-        return_type: Out::RINTR_TYPE,
-        kind: Builtin(Arc::new(move |args| {
-            assert_eq!(args.len(), 2);
-            let (span1, arg1) = &args[0];
-            let (span2, arg2) = &args[1];
-            let arg1 = arg1.try_read(span1)?;
-            let arg1 = arg1
-                .downcast_ref::<RefValue>()
-                .expect("value type mismatch");
-            let arg1_target = arg1.target(span1)?;
-            let arg1_target = arg1_target
-                .downcast_ref::<T1>()
-                .expect("value type mismatch");
-            let arg2 = arg2.try_read(span1)?;
-            let arg2 = arg2
-                .downcast_ref::<RefValue>()
-                .expect("value type mismatch");
-            let arg2_target = arg2.target(span2)?;
-            let arg2_target = arg2_target
-                .downcast_ref::<T2>()
-                .expect("value type mismatch");
-            Ok(ValueBox::new(f(arg1_target, arg2_target)))
-        })),
+    if impl_.trait_path() == &WELL_KNOWN_TRAITS.partial_ord {
+        override_binary_ref_fn(context, impl_, "lt", |a: &T1, b: &T1| a.lt(b))?;
+        override_binary_ref_fn(context, impl_, "le", |a: &T1, b: &T1| a.le(b))?;
+        override_binary_ref_fn(context, impl_, "gt", |a: &T1, b: &T1| a.gt(b))?;
+        override_binary_ref_fn(context, impl_, "ge", |a: &T1, b: &T1| a.ge(b))?;
+        Ok(true)
+    } else {
+        Ok(false)
     }
 }
 
-fn binary_trait_impl<T1, T2, Out, F>(trait_: &TraitDefinition, method_name: &str, f: F) -> TraitImpl
+fn override_bitand_impl<T1>(context: &InterpreterContext, impl_: &TraitImpl) -> anyhow::Result<bool>
 where
-    T1: Value + TypeToConstRintrType + 'static,
-    T2: Value + TypeToConstRintrType + 'static,
-    Out: Value + TypeToConstRintrType + 'static,
-    F: Fn(&T1, &T2) -> Out + Send + Sync + 'static,
+    T1: Value + BitAnd + Copy,
+    <T1 as BitAnd>::Output: Value,
 {
-    let method = trait_impl_binary_method(method_name, f);
-    TraitImpl::new_builtin(T1::RINTR_TYPE, trait_.clone(), vec![method])
+    override_binary_impl(
+        context,
+        impl_,
+        &WELL_KNOWN_TRAITS.bit_and,
+        "bitand",
+        |a: &T1, b: &T1| a.bitand(*b),
+    )
 }
 
-fn unary_trait_impl<T, Out, F>(trait_: &TraitDefinition, method_name: &str, f: F) -> TraitImpl
+fn override_bitor_impl<T1>(context: &InterpreterContext, impl_: &TraitImpl) -> anyhow::Result<bool>
 where
-    T: Value + TypeToConstRintrType + 'static,
-    Out: Value + TypeToConstRintrType + 'static,
-    F: Fn(&T) -> Out + Send + Sync + 'static,
+    T1: Value + BitOr + Copy,
+    <T1 as BitOr>::Output: Value,
 {
-    let method = trait_impl_unary_method(method_name, f);
-    TraitImpl::new_builtin(T::RINTR_TYPE, trait_.clone(), vec![method])
+    override_binary_impl(
+        context,
+        impl_,
+        &WELL_KNOWN_TRAITS.bit_or,
+        "bitor",
+        |a: &T1, b: &T1| a.bitor(*b),
+    )
 }
 
-fn clone_impl<T>(traits: &TraitDefinitions) -> TraitImpl
+fn override_bitxor_impl<T1>(context: &InterpreterContext, impl_: &TraitImpl) -> anyhow::Result<bool>
 where
-    T: Value + TypeToConstRintrType + Clone + 'static,
+    T1: Value + BitXor + Copy,
+    <T1 as BitXor>::Output: Value,
 {
-    let ref_type = Type::Ref {
-        target: Box::new(T::RINTR_TYPE),
-    };
-    let method = Method {
-        self_type: ref_type.clone(),
-        trait_: Some(traits.clone.clone()),
-        has_receiver_argument: true,
-        name: Ident::new("clone", Span::call_site()),
-        arguments: vec![ref_type.clone()],
-        return_type: T::RINTR_TYPE,
-        kind: Builtin(Arc::new(move |args| {
-            assert_eq!(args.len(), 1);
-            let (span, arg) = &args[0];
-
-            let arg = arg.try_read(span)?;
-            let arg = arg.downcast_ref::<RefValue>().expect("value type mismatch");
-            let arg_target = arg.target(span)?;
-            let arg_target = arg_target.downcast_ref::<T>().expect("value type mismatch");
-            Ok(ValueBox::new(T::clone(arg_target)))
-        })),
-    };
-    TraitImpl::new_builtin(T::RINTR_TYPE, traits.clone.clone(), vec![method])
+    override_binary_impl(
+        context,
+        impl_,
+        &WELL_KNOWN_TRAITS.bit_xor,
+        "bitxor",
+        |a: &T1, b: &T1| a.bitxor(*b),
+    )
 }
 
-fn copy_impl<T>(traits: &TraitDefinitions) -> TraitImpl
+fn override_not_impl<T1>(context: &InterpreterContext, impl_: &TraitImpl) -> anyhow::Result<bool>
 where
-    T: Value + TypeToConstRintrType + Copy + 'static,
+    T1: Value + Not + Copy,
+    <T1 as Not>::Output: Value,
 {
-    TraitImpl::new_builtin(T::RINTR_TYPE, traits.copy.clone(), vec![])
+    if impl_.trait_path() == &WELL_KNOWN_TRAITS.not {
+        override_unary_fn(context, impl_, "not", |a: &T1| a.not())?;
+        Ok(true)
+    } else {
+        Ok(false)
+    }
 }
 
-pub fn insert_builtins(context: &mut InterpreterContext) -> anyhow::Result<()> {
-    let impls = context.scopes.all_trait_impls(&Type::F32);
-    let well_known_traits = WellKnownTraits::new();
-    for impl_ in impls {
-        if impl_.trait_path() == &well_known_traits.div {
+fn override_binary_fn<T1, T2, T3, F>(
+    context: &InterpreterContext,
+    impl_: &TraitImpl,
+    method_name: &str,
+    f: F,
+) -> anyhow::Result<()>
+where
+    T1: Value,
+    T2: Value,
+    T3: Value,
+    F: Fn(&T1, &T2) -> T3 + Send + Sync + 'static,
+{
+    let mut impl_ = impl_.resolved_mut(context)?;
+    impl_.method_mut(method_name)?.builtin = Some(builtin_binary_fn(f));
+    Ok(())
+}
+
+fn override_unary_impl<T1, T2, F>(
+    context: &InterpreterContext,
+    impl_: &TraitImpl,
+    trait_path: &TraitPath,
+    method_name: &str,
+    f: F,
+) -> anyhow::Result<bool>
+where
+    T1: Value,
+    T2: Value,
+    F: Fn(&T1) -> T2 + Send + Sync + 'static,
+{
+    if impl_.trait_path() == trait_path {
+        override_unary_fn(context, impl_, method_name, f)?;
+        Ok(true)
+    } else {
+        Ok(false)
+    }
+}
+
+fn override_binary_impl<T1, T2, T3, F>(
+    context: &InterpreterContext,
+    impl_: &TraitImpl,
+    trait_path: &TraitPath,
+    method_name: &str,
+    f: F,
+) -> anyhow::Result<bool>
+where
+    T1: Value,
+    T2: Value,
+    T3: Value,
+    F: Fn(&T1, &T2) -> T3 + Send + Sync + 'static,
+{
+    if impl_.trait_path() == trait_path {
+        override_binary_fn(context, impl_, method_name, f)?;
+        Ok(true)
+    } else {
+        Ok(false)
+    }
+}
+
+fn override_binary_ref_fn<T1, T2, T3, F>(
+    context: &InterpreterContext,
+    impl_: &TraitImpl,
+    method_name: &str,
+    f: F,
+) -> anyhow::Result<()>
+where
+    T1: Value,
+    T2: Value,
+    T3: Value,
+    F: Fn(&T1, &T2) -> T3 + Send + Sync + 'static,
+{
+    let mut impl_ = impl_.resolved_mut(context)?;
+    impl_.method_mut(method_name)?.builtin = Some(builtin_binary_ref_fn(f));
+    Ok(())
+}
+
+pub fn override_integer_builtins<T>(
+    context: &InterpreterContext,
+    overflow_checks: bool,
+    checked_add: impl Fn(T, T) -> Option<T> + Copy + Send + Sync + 'static,
+    wrapping_add: impl Fn(T, T) -> T + Copy + Send + Sync + 'static,
+    checked_sub: impl Fn(T, T) -> Option<T> + Copy + Send + Sync + 'static,
+    wrapping_sub: impl Fn(T, T) -> T + Copy + Send + Sync + 'static,
+    checked_mul: impl Fn(T, T) -> Option<T> + Copy + Send + Sync + 'static,
+    wrapping_mul: impl Fn(T, T) -> T + Copy + Send + Sync + 'static,
+    checked_div: impl Fn(T, T) -> Option<T> + Copy + Send + Sync + 'static,
+    wrapping_div: impl Fn(T, T) -> T + Copy + Send + Sync + 'static,
+    checked_rem: impl Fn(T, T) -> Option<T> + Copy + Send + Sync + 'static,
+    wrapping_rem: impl Fn(T, T) -> T + Copy + Send + Sync + 'static,
+    checked_shl: impl Fn(T, u32) -> Option<T> + Copy + Send + Sync + 'static,
+    wrapping_shl: impl Fn(T, u32) -> T + Copy + Send + Sync + 'static,
+    checked_shr: impl Fn(T, u32) -> Option<T> + Copy + Send + Sync + 'static,
+    wrapping_shr: impl Fn(T, u32) -> T + Copy + Send + Sync + 'static,
+    extra: impl Fn(&InterpreterContext, bool, &TraitImpl) -> anyhow::Result<bool>,
+) -> anyhow::Result<()>
+where
+    T: TypeToConstRintrType + Value + Copy + PartialEq + PartialOrd + BitAnd + BitOr + BitXor + Not,
+    <T as BitAnd>::Output: Value,
+    <T as BitOr>::Output: Value,
+    <T as BitXor>::Output: Value,
+    <T as Not>::Output: Value,
+{
+    let type_ = T::RINTR_TYPE;
+    let traits = &WELL_KNOWN_TRAITS;
+    let int_impls = context.scopes.trait_impls(&CORE_PACKAGE_ID, &type_)?;
+    for impl_ in int_impls {
+        let handled = override_clone_impl::<T>(context, impl_)?
+            || override_partialeq_impl::<T>(context, impl_)?
+            || override_partialord_impl::<T>(context, impl_)?
+            || override_bitand_impl::<T>(context, impl_)?
+            || override_bitor_impl::<T>(context, impl_)?
+            || override_bitxor_impl::<T>(context, impl_)?
+            || override_not_impl::<T>(context, impl_)?;
+        if handled {
+            continue;
+        }
+        let handled = if overflow_checks {
+            override_binary_impl(context, impl_, &traits.add, "add", move |a: &T, b: &T| {
+                checked_add(*a, *b).expect("attempt to add with overflow")
+            })? || override_binary_impl(context, impl_, &traits.sub, "sub", move |a: &T, b: &T| {
+                checked_sub(*a, *b).expect("attempt to subtract with overflow")
+            })? || override_binary_impl(context, impl_, &traits.mul, "mul", move |a: &T, b: &T| {
+                checked_mul(*a, *b).expect("attempt to multiply with overflow")
+            })? || override_binary_impl(context, impl_, &traits.div, "div", move |a: &T, b: &T| {
+                checked_div(*a, *b).expect("attempt to divide by zero or with overflow")
+            })? || override_binary_impl(context, impl_, &traits.rem, "rem", move |a: &T, b: &T| {
+                checked_rem(*a, *b)
+                    .expect("attempt to calculate the remainder with a divisor of zero")
+            })? || override_binary_impl(
+                context,
+                impl_,
+                &traits.shl,
+                "shl",
+                move |a: &T, b: &u32| {
+                    checked_shl(*a, *b).expect("attempt to shift left with overflow")
+                },
+            )? || override_binary_impl(
+                context,
+                impl_,
+                &traits.shr,
+                "shr",
+                move |a: &T, b: &u32| {
+                    checked_shr(*a, *b).expect("attempt to shift right with overflow")
+                },
+            )?
+        } else {
+            override_binary_impl(context, impl_, &traits.add, "add", move |a: &T, b: &T| {
+                wrapping_add(*a, *b)
+            })? || override_binary_impl(context, impl_, &traits.sub, "sub", move |a: &T, b: &T| {
+                wrapping_sub(*a, *b)
+            })? || override_binary_impl(context, impl_, &traits.mul, "mul", move |a: &T, b: &T| {
+                wrapping_mul(*a, *b)
+            })? || override_binary_impl(context, impl_, &traits.div, "div", move |a: &T, b: &T| {
+                wrapping_div(*a, *b)
+            })? || override_binary_impl(context, impl_, &traits.rem, "rem", move |a: &T, b: &T| {
+                wrapping_rem(*a, *b)
+            })? || override_binary_impl(
+                context,
+                impl_,
+                &traits.shl,
+                "shl",
+                move |a: &T, b: &u32| wrapping_shl(*a, *b),
+            )? || override_binary_impl(
+                context,
+                impl_,
+                &traits.shr,
+                "shr",
+                move |a: &T, b: &u32| wrapping_shr(*a, *b),
+            )?
+        };
+        if handled {
+            continue;
+        }
+        extra(context, overflow_checks, impl_)?;
+    }
+    Ok(())
+}
+
+pub fn override_signed_integer_builtins<T>(
+    context: &InterpreterContext,
+    overflow_checks: bool,
+    impl_: &TraitImpl,
+    checked_neg: impl Fn(T) -> Option<T> + Copy + Send + Sync + 'static,
+    wrapping_neg: impl Fn(T) -> T + Copy + Send + Sync + 'static,
+) -> anyhow::Result<bool>
+where
+    T: TypeToConstRintrType + Value + Copy,
+{
+    let traits = &WELL_KNOWN_TRAITS;
+    if overflow_checks {
+        override_unary_impl(context, impl_, &traits.neg, "neg", move |a: &T| {
+            checked_neg(*a).expect("attempt to negate with overflow")
+        })
+    } else {
+        override_unary_impl(context, impl_, &traits.neg, "neg", move |a: &T| {
+            wrapping_neg(*a)
+        })
+    }
+}
+
+pub fn override_builtins(
+    context: &mut InterpreterContext,
+    overflow_checks: bool,
+) -> anyhow::Result<()> {
+    let traits = &WELL_KNOWN_TRAITS;
+
+    let bool_impls = context.scopes.trait_impls(&CORE_PACKAGE_ID, &Type::Bool)?;
+    for impl_ in bool_impls {
+        override_clone_impl::<bool>(context, impl_)?
+            || override_partialeq_impl::<bool>(context, impl_)?
+            || override_partialord_impl::<bool>(context, impl_)?
+            || override_bitand_impl::<bool>(context, impl_)?
+            || override_bitor_impl::<bool>(context, impl_)?
+            || override_bitxor_impl::<bool>(context, impl_)?
+            || override_not_impl::<bool>(context, impl_)?;
+    }
+
+    macro_rules! override_integer_builtins {
+        ($ty:ty, $extra: expr) => {
+            override_integer_builtins::<$ty>(
+                context,
+                overflow_checks,
+                <$ty>::checked_add,
+                <$ty>::wrapping_add,
+                <$ty>::checked_sub,
+                <$ty>::wrapping_sub,
+                <$ty>::checked_mul,
+                <$ty>::wrapping_mul,
+                <$ty>::checked_div,
+                <$ty>::wrapping_div,
+                <$ty>::checked_rem,
+                <$ty>::wrapping_rem,
+                <$ty>::checked_shl,
+                <$ty>::wrapping_shl,
+                <$ty>::checked_shr,
+                <$ty>::wrapping_shr,
+                $extra,
+            )
+        };
+    }
+
+    macro_rules! override_signed_integer_builtins {
+        ($ty:ty) => {
+            override_integer_builtins!($ty, |context, overflow_checks, impl_| {
+                override_signed_integer_builtins::<$ty>(
+                    context,
+                    overflow_checks,
+                    impl_,
+                    <$ty>::checked_neg,
+                    <$ty>::wrapping_neg,
+                )
+            })?;
+        };
+    }
+
+    macro_rules! override_unsigned_integer_builtins {
+        ($ty:ty) => {
+            override_integer_builtins!($ty, |_context, _overflow_checks, _impl_| Ok(false))?;
+        };
+    }
+
+    override_signed_integer_builtins!(i8);
+    override_signed_integer_builtins!(i16);
+    override_signed_integer_builtins!(i32);
+    override_signed_integer_builtins!(i64);
+    override_signed_integer_builtins!(i128);
+    override_signed_integer_builtins!(isize);
+    override_unsigned_integer_builtins!(u8);
+    override_unsigned_integer_builtins!(u16);
+    override_unsigned_integer_builtins!(u32);
+    override_unsigned_integer_builtins!(u64);
+    override_unsigned_integer_builtins!(u128);
+    override_unsigned_integer_builtins!(usize);
+
+    let f32_impls = context.scopes.all_trait_impls(&Type::F32);
+    for impl_ in f32_impls {
+        if impl_.trait_path() == &traits.div {
             let mut impl_ = impl_.resolved_mut(context)?;
-            impl_.method_mut("div")?.kind = builtin_binary_fn(|a: &f32, b: &f32| *a / *b);
+            impl_.method_mut("div")?.builtin = Some(builtin_binary_fn(|a: &f32, b: &f32| *a / *b));
         }
     }
 
     Ok(())
-}
-
-pub fn builtin_trait_impls(overflow_checks: bool) -> Vec<TraitImpl> {
-    let mut trait_impls = Vec::new();
-
-    let traits = TraitDefinitions::new();
-
-    trait_impls.push(binary_trait_impl(
-        &traits.bit_and,
-        "bitand",
-        |a: &bool, b: &bool| *a & *b,
-    ));
-
-    trait_impls.push(binary_trait_impl(
-        &traits.bit_or,
-        "bitor",
-        |a: &bool, b: &bool| *a | *b,
-    ));
-
-    trait_impls.push(binary_trait_impl(
-        &traits.bit_xor,
-        "bitxor",
-        |a: &bool, b: &bool| *a ^ *b,
-    ));
-
-    trait_impls.push(unary_trait_impl(&traits.not, "not", |a: &bool| !*a));
-
-    trait_impls.push(clone_impl::<bool>(&traits));
-    trait_impls.push(copy_impl::<bool>(&traits));
-
-    macro_rules! add_partial_eq {
-        ($type: ty) => {
-            trait_impls.push(TraitImpl::new_builtin(
-                <$type>::RINTR_TYPE,
-                traits.partial_eq.clone(),
-                vec![
-                    trait_impl_binary_ref_method("eq", |a: &$type, b: &$type| *a == *b),
-                    trait_impl_binary_ref_method("ne", |a: &$type, b: &$type| *a != *b),
-                ],
-            ));
-        };
-    }
-
-    macro_rules! add_partial_ord {
-        ($type: ty) => {
-            trait_impls.push(TraitImpl::new_builtin(
-                <$type>::RINTR_TYPE,
-                traits.partial_ord.clone(),
-                vec![
-                    trait_impl_binary_ref_method("lt", |a: &$type, b: &$type| *a < *b),
-                    trait_impl_binary_ref_method("le", |a: &$type, b: &$type| *a <= *b),
-                    trait_impl_binary_ref_method("gt", |a: &$type, b: &$type| *a > *b),
-                    trait_impl_binary_ref_method("ge", |a: &$type, b: &$type| *a >= *b),
-                ],
-            ));
-        };
-    }
-
-    add_partial_eq!(bool);
-    add_partial_ord!(bool);
-
-    macro_rules! add_integer_builtins {
-        ($type:ty) => {
-            add_partial_eq!($type);
-            add_partial_ord!($type);
-
-            trait_impls.push(binary_trait_impl(
-                &traits.bit_and,
-                "bitand",
-                |a: &$type, b: &$type| *a & *b,
-            ));
-            trait_impls.push(binary_trait_impl(
-                &traits.bit_or,
-                "bitor",
-                |a: &$type, b: &$type| *a | *b,
-            ));
-            trait_impls.push(binary_trait_impl(
-                &traits.bit_xor,
-                "bitxor",
-                |a: &$type, b: &$type| *a ^ *b,
-            ));
-            trait_impls.push(unary_trait_impl(&traits.not, "not", |a: &$type| !*a));
-
-            trait_impls.push(clone_impl::<$type>(&traits));
-            trait_impls.push(copy_impl::<$type>(&traits));
-
-            if overflow_checks {
-                trait_impls.push(binary_trait_impl(
-                    &traits.add,
-                    "add",
-                    |a: &$type, b: &$type| a.checked_add(*b).expect("attempt to add with overflow"),
-                ));
-                trait_impls.push(binary_trait_impl(
-                    &traits.sub,
-                    "sub",
-                    |a: &$type, b: &$type| {
-                        a.checked_sub(*b)
-                            .expect("attempt to subtract with overflow")
-                    },
-                ));
-                trait_impls.push(binary_trait_impl(
-                    &traits.mul,
-                    "mul",
-                    |a: &$type, b: &$type| {
-                        a.checked_mul(*b)
-                            .expect("attempt to multiply with overflow")
-                    },
-                ));
-                trait_impls.push(binary_trait_impl(
-                    &traits.div,
-                    "div",
-                    |a: &$type, b: &$type| {
-                        a.checked_div(*b)
-                            .expect("attempt to divide by zero or with overflow")
-                    },
-                ));
-                trait_impls.push(binary_trait_impl(
-                    &traits.rem,
-                    "rem",
-                    |a: &$type, b: &$type| {
-                        a.checked_rem(*b)
-                            .expect("attempt to calculate the remainder with a divisor of zero")
-                    },
-                ));
-                trait_impls.push(binary_trait_impl(
-                    &traits.shl,
-                    "shl",
-                    |a: &$type, b: &$type| {
-                        a.checked_shl(*b as u32)
-                            .expect("attempt to shift left with overflow")
-                    },
-                ));
-                trait_impls.push(binary_trait_impl(
-                    &traits.shr,
-                    "shr",
-                    |a: &$type, b: &$type| {
-                        a.checked_shr(*b as u32)
-                            .expect("attempt to shift right with overflow")
-                    },
-                ));
-            } else {
-                trait_impls.push(binary_trait_impl(
-                    &traits.add,
-                    "add",
-                    |a: &$type, b: &$type| a.wrapping_add(*b),
-                ));
-                trait_impls.push(binary_trait_impl(
-                    &traits.sub,
-                    "sub",
-                    |a: &$type, b: &$type| a.wrapping_sub(*b),
-                ));
-                trait_impls.push(binary_trait_impl(
-                    &traits.mul,
-                    "mul",
-                    |a: &$type, b: &$type| a.wrapping_mul(*b),
-                ));
-                trait_impls.push(binary_trait_impl(
-                    &traits.div,
-                    "div",
-                    |a: &$type, b: &$type| a.wrapping_div(*b),
-                ));
-                trait_impls.push(binary_trait_impl(
-                    &traits.rem,
-                    "rem",
-                    |a: &$type, b: &$type| a.wrapping_rem(*b),
-                ));
-                trait_impls.push(binary_trait_impl(
-                    &traits.shl,
-                    "shl",
-                    |a: &$type, b: &$type| a.wrapping_shl(*b as u32),
-                ));
-                trait_impls.push(binary_trait_impl(
-                    &traits.shr,
-                    "shr",
-                    |a: &$type, b: &$type| a.wrapping_shr(*b as u32),
-                ));
-            }
-        };
-    }
-
-    macro_rules! add_signed_integer_builtins {
-        ($type:ty) => {
-            add_integer_builtins!($type);
-
-            if overflow_checks {
-                trait_impls.push(unary_trait_impl(&traits.neg, "neg", |a: &$type| {
-                    a.checked_neg().expect("attempt to negate with overflow")
-                }));
-            } else {
-                trait_impls.push(unary_trait_impl(&traits.neg, "neg", |a: &$type| {
-                    a.wrapping_neg()
-                }));
-            }
-        };
-    }
-
-    add_signed_integer_builtins!(i8);
-    add_signed_integer_builtins!(i16);
-    add_signed_integer_builtins!(i32);
-    add_signed_integer_builtins!(i64);
-    add_signed_integer_builtins!(i128);
-    add_signed_integer_builtins!(isize);
-    add_integer_builtins!(u8);
-    add_integer_builtins!(u16);
-    add_integer_builtins!(u32);
-    add_integer_builtins!(u64);
-    add_integer_builtins!(u128);
-    add_integer_builtins!(usize);
-
-    trait_impls
-}
-
-pub fn builtin_methods() -> Vec<Method> {
-    vec![]
 }
 
 pub fn register_language_prelude(context: &mut InterpreterContext) -> anyhow::Result<()> {

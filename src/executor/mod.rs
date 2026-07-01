@@ -292,57 +292,62 @@ fn call_method(
             .into());
         }
     }
-    match &method.kind {
-        MethodKind::Normal(item_fn) => {
-            let Some(syn::FnArg::Receiver(receiver)) = item_fn.sig.inputs.first() else {
-                return Err(unsupported(span, "method without receiver").into());
-            };
-            let self_ident = proc_macro2::Ident::new("self", receiver.self_token.span.clone());
-            // TODO: fetch real scope path
-            let new_scope_path = DEFAULT_PACKAGE_ID.root_scope_path();
-            let bindings = context
-                .binding_frames
-                .push_frame(BindingFrameKind::Function, new_scope_path.clone());
+    if let Some(builtin) = &method.builtin {
+        builtin(&args)
+    } else {
+        match &method.kind {
+            MethodKind::Normal(item_fn) => {
+                let Some(syn::FnArg::Receiver(receiver)) = item_fn.sig.inputs.first() else {
+                    return Err(unsupported(span, "method without receiver").into());
+                };
+                let self_ident = proc_macro2::Ident::new("self", receiver.self_token.span.clone());
+                // TODO: fetch real scope path
+                let new_scope_path = DEFAULT_PACKAGE_ID.root_scope_path();
+                let bindings = context
+                    .binding_frames
+                    .push_frame(BindingFrameKind::Function, new_scope_path.clone());
 
-            bindings.add_binding(Binding::new(self_ident, args.remove(0).1));
-            for (fn_arg, value) in item_fn
-                .sig
-                .inputs
-                .iter()
-                .filter(|a| matches!(a, syn::FnArg::Typed(_)))
-                .zip(args)
-            {
-                if let syn::FnArg::Typed(pt) = fn_arg
-                    && let syn::Pat::Ident(pi) = &*pt.pat
+                bindings.add_binding(Binding::new(self_ident, args.remove(0).1));
+                for (fn_arg, value) in item_fn
+                    .sig
+                    .inputs
+                    .iter()
+                    .filter(|a| matches!(a, syn::FnArg::Typed(_)))
+                    .zip(args)
                 {
-                    bindings.add_binding(Binding::new(pi.ident.clone(), value.1));
-                } else {
-                    return Err(unsupported(fn_arg, "argument pattern type").into());
+                    if let syn::FnArg::Typed(pt) = fn_arg
+                        && let syn::Pat::Ident(pi) = &*pt.pat
+                    {
+                        bindings.add_binding(Binding::new(pi.ident.clone(), value.1));
+                    } else {
+                        return Err(unsupported(fn_arg, "argument pattern type").into());
+                    }
                 }
-            }
 
-            // TODO: catch unwind?
-            let result = execute_block_inner(
-                context,
-                &new_scope_path,
-                &item_fn.block,
-                Some(&method.return_type),
-            );
-            context.binding_frames.pop_frame()?;
-            match result? {
-                ExpressionOutput::Value(value) => Ok(value),
-                ExpressionOutput::Break(request) => Err(request.break_outside_loop_error().into()),
-                ExpressionOutput::Continue(request) => {
-                    Err(request.continue_outside_loop_error().into())
-                }
-                ExpressionOutput::Return(request) => check_type(
-                    request.value.unwrap_or_else(|| ValueBox::new(())),
+                // TODO: catch unwind?
+                let result = execute_block_inner(
+                    context,
+                    &new_scope_path,
+                    &item_fn.block,
                     Some(&method.return_type),
-                    &request.span,
-                ),
+                );
+                context.binding_frames.pop_frame()?;
+                match result? {
+                    ExpressionOutput::Value(value) => Ok(value),
+                    ExpressionOutput::Break(request) => {
+                        Err(request.break_outside_loop_error().into())
+                    }
+                    ExpressionOutput::Continue(request) => {
+                        Err(request.continue_outside_loop_error().into())
+                    }
+                    ExpressionOutput::Return(request) => check_type(
+                        request.value.unwrap_or_else(|| ValueBox::new(())),
+                        Some(&method.return_type),
+                        &request.span,
+                    ),
+                }
             }
         }
-        MethodKind::Builtin(f) => f(&args),
     }
 }
 

@@ -44,6 +44,7 @@ pub enum Type {
 }
 
 impl Type {
+    #[expect(dead_code)]
     pub fn new_ref(target: Type) -> Type {
         Type::Ref {
             target: Box::new(target),

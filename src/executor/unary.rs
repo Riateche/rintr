@@ -2,7 +2,7 @@ use {
     crate::{
         context::InterpreterContext,
         error::{Error, ErrorId, unsupported},
-        executor::{ExpressionOutput, execute_expression},
+        executor::{ExpressionOutput, call_method, execute_expression},
         pass_control_flow,
         scope_path::ScopePath,
         value::{DeferredDeref, ValueBox},
@@ -66,10 +66,5 @@ pub fn execute_unary_expression(
         })?;
 
     let args = vec![(expr.expr.span(), source_expr)];
-    match &method.kind {
-        crate::method::MethodKind::Normal(_item_fn) => {
-            Err(unsupported(expr, "non-builtin operator").into())
-        }
-        crate::method::MethodKind::Builtin(f) => f(&args).map(ExpressionOutput::Value),
-    }
+    call_method(context, expr, method, args).map(ExpressionOutput::Value)
 }
