@@ -3,12 +3,9 @@ use {
         CORE_PACKAGE_ID, Error, ErrorId,
         binding::BindingFrames,
         builder::InterpreterConfig,
-        builtins::{
-            builtin_methods, builtin_trait_impls, insert_builtins, register_language_prelude,
-        },
+        builtins::{override_builtins, register_language_prelude},
         executor::{init_scopes_for_items, register_impls},
         import::resolve_imports,
-        method::MethodItem,
         operators::WellKnownTraits,
         package::Package,
         package_config::PackageConfig,
@@ -96,22 +93,9 @@ impl InterpreterContext {
             )
             .expect("failed to load core library");
 
-        insert_builtins(&mut context)?;
+        override_builtins(&mut context, config.overflow_checks)?;
 
         Ok(context)
-    }
-
-    fn add_builtins(&mut self, overflow_checks: bool) -> anyhow::Result<()> {
-        // TODO: move to lang or core scope
-        for method in builtin_methods() {
-            self.scopes
-                .add_method(&DEFAULT_PACKAGE_ID, MethodItem::new_builtin(method))?;
-        }
-        for trait_impl in builtin_trait_impls(overflow_checks) {
-            self.scopes
-                .add_trait_impl(&DEFAULT_PACKAGE_ID, trait_impl)?;
-        }
-        Ok(())
     }
 
     pub fn load_crate(
@@ -174,9 +158,6 @@ impl InterpreterContext {
                     cache_file_path.display()
                 );
             }
-        }
-        if config.package_id == *DEFAULT_PACKAGE_ID {
-            self.add_builtins(config.overflow_checks)?;
         }
         Ok(())
     }

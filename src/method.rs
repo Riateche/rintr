@@ -9,9 +9,10 @@ use {
         value::ValueBox,
     },
     anyhow::Context,
+    derivative::Derivative,
     parking_lot::Mutex,
     proc_macro2::Span,
-    serde::{Deserialize, Serialize, ser::Error},
+    serde::{Deserialize, Serialize},
     std::{borrow::Cow, sync::Arc},
     syn::Ident,
 };
@@ -30,16 +31,6 @@ struct MethodItemInner {
 pub struct MethodItem(#[serde(with = "serde_rc")] Arc<MethodItemInner>);
 
 impl MethodItem {
-    pub fn new_builtin(method: Method) -> Self {
-        Self(Arc::new(MethodItemInner {
-            impl_scope_path: None,
-            self_type: method.self_type.clone(),
-            item: None,
-            name: method.name.clone(),
-            resolved: Arc::new(Mutex::new(Some(method))),
-        }))
-    }
-
     pub fn new(impl_scope_path: ScopePath, self_type: Type, item: syn::ImplItemFn) -> Self {
         Self(Arc::new(MethodItemInner {
             impl_scope_path: Some(impl_scope_path),
@@ -92,7 +83,8 @@ impl std::hash::Hash for MethodItem {
     }
 }
 
-#[derive(Debug, Clone, Serialize, Deserialize)]
+#[derive(Derivative, Clone, Serialize, Deserialize)]
+#[derivative(Debug)]
 pub struct Method {
     /// Type this method belongs to (type of `Self`).
     pub self_type: Type,
@@ -106,6 +98,12 @@ pub struct Method {
     pub arguments: Vec<Type>,
     pub return_type: Type,
     pub kind: MethodKind,
+    /// Native implementation of the method.
+    /// `builtin` takes precedence over `kind`.
+    #[serde(skip)]
+    #[derivative(Debug = "ignore")]
+    pub builtin: Option<BuiltinFn>,
+    // TODO: check return type
 }
 
 impl Method {
@@ -119,7 +117,8 @@ impl Method {
         let Some(syn::FnArg::Receiver(receiver)) = first_arg else {
             return Err(unsupported(item, "method without receiver").into());
         };
-        if receiver.reference.is_some() || receiver.colon_token.is_some() {
+
+        if receiver.colon_token.is_some() {
             return Err(unsupported(receiver, "only bare `self` receiver is supported").into());
         }
         let item_fn = syn::ItemFn {
@@ -147,6 +146,7 @@ impl Method {
             arguments: arguments_with_receiver,
             return_type,
             kind: MethodKind::Normal(Arc::new(item_fn)),
+            builtin: None,
         })
     }
 
@@ -167,52 +167,10 @@ impl Method {
     }
 }
 
-type BuiltinFn =
+pub type BuiltinFn =
     Arc<dyn Fn(&[(Cow<'_, Span>, ValueBox)]) -> anyhow::Result<ValueBox> + Send + Sync>;
 
-#[derive(Clone)]
+#[derive(Debug, Clone, Serialize, Deserialize)]
 pub enum MethodKind {
-    Normal(Arc<syn::ItemFn>),
-    // TODO: check return type
-    Builtin(BuiltinFn),
-}
-
-impl<'de> Deserialize<'de> for MethodKind {
-    fn deserialize<D>(deserializer: D) -> Result<Self, D::Error>
-    where
-        D: serde::Deserializer<'de>,
-    {
-        let value = MethodKindRepr::deserialize(deserializer)?;
-        match value {
-            MethodKindRepr::Normal(item_fn) => Ok(MethodKind::Normal(item_fn)),
-        }
-    }
-}
-
-#[derive(Clone, Serialize, Deserialize)]
-enum MethodKindRepr {
     Normal(#[serde(with = "serde_rc")] Arc<syn::ItemFn>),
-}
-
-impl Serialize for MethodKind {
-    fn serialize<S>(&self, serializer: S) -> Result<S::Ok, S::Error>
-    where
-        S: serde::Serializer,
-    {
-        match self {
-            MethodKind::Normal(item_fn) => {
-                MethodKindRepr::Normal(item_fn.clone()).serialize(serializer)
-            }
-            MethodKind::Builtin(_) => Err(S::Error::custom("cannot serialize MethodKind::Builtin")),
-        }
-    }
-}
-
-impl std::fmt::Debug for MethodKind {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        match self {
-            Self::Normal(_) => write!(f, "Normal(..)"),
-            Self::Builtin(_) => write!(f, "BuiltIn(..)"),
-        }
-    }
 }

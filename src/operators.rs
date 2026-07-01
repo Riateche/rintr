@@ -1,4 +1,7 @@
-use crate::{scope_path::ScopePath, span::parse_tokens, trait_::TraitPath};
+use {
+    crate::{scope_path::ScopePath, span::parse_tokens, trait_::TraitPath},
+    std::sync::LazyLock,
+};
 
 fn trait_(path: &str) -> TraitPath {
     let tokens = parse_tokens("<built-in>", path).expect("invalid path");
@@ -12,6 +15,8 @@ fn trait_(path: &str) -> TraitPath {
         ident: last.ident.clone(),
     }
 }
+
+pub static WELL_KNOWN_TRAITS: LazyLock<WellKnownTraits> = LazyLock::new(WellKnownTraits::new);
 
 #[expect(dead_code)]
 pub struct WellKnownTraits {
