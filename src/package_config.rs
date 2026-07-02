@@ -11,6 +11,7 @@ pub struct PackageConfig {
     pub crate_name: Ident,
     pub overflow_checks: bool,
     pub test: bool,
+    // We need BTreeMap for stable hash.
     pub dependencies: BTreeMap<String, PackageDependencyConfig>,
     // TODO: edition, features, env, ...
 }

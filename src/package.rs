@@ -10,6 +10,7 @@ use {
         type_::Type,
     },
     anyhow::bail,
+    indexmap::IndexMap,
     proc_macro2::Span,
     serde::{Deserialize, Serialize},
     std::collections::{BTreeMap, btree_map},
@@ -28,12 +29,12 @@ pub struct Package {
     /// Names available as `::crate_name` within this crate.
     /// In Rust 2018 or later, it's automatically populated from the list of
     /// dependencies. However, `extern crate` items can still modify it.
-    extern_prelude: BTreeMap<Ident, PackageId>,
+    extern_prelude: IndexMap<Ident, PackageId>,
     /// Methods declared within this package.
     /// The key is `(receiver_type, ident)`.
     /// Methods can only be declared for a receiver type
     /// that belongs to the current package.
-    methods: BTreeMap<(Type, String), MethodItem>,
+    methods: IndexMap<(Type, String), MethodItem>,
     /// Trait implementations contained within this package.
     /// The key is the type that implements the trait.
     /// Trait implementations follow the orphan rule:
@@ -41,18 +42,18 @@ pub struct Package {
     /// in the implementation is defined in the current crate.
     /// See [docs](https://doc.rust-lang.org/reference/items/implementations.html)
     /// for more specific rules.
-    trait_impls: BTreeMap<Type, Vec<TraitImpl>>,
+    trait_impls: IndexMap<Type, Vec<TraitImpl>>,
 }
 
 impl Package {
     pub fn new(config: PackageConfig, input_digest: Option<Digest>) -> anyhow::Result<Self> {
         let root_path = ScopePath::new_package_root(config.package_id.clone());
         let root_scope = Scope::new(None, root_path.clone(), ScopeKind::PackageRoot);
-        let mut extern_prelude = BTreeMap::new();
+        let mut extern_prelude = IndexMap::new();
 
         for (name, dependency) in &config.dependencies {
             let ident = Ident::new(name, Span::call_site());
-            if let btree_map::Entry::Vacant(entry) = extern_prelude.entry(ident) {
+            if let indexmap::map::Entry::Vacant(entry) = extern_prelude.entry(ident) {
                 entry.insert(dependency.package_id.clone());
             } else {
                 error!(
@@ -68,8 +69,8 @@ impl Package {
             input_digest,
             root_scope,
             extern_prelude,
-            methods: BTreeMap::new(),
-            trait_impls: BTreeMap::new(),
+            methods: IndexMap::new(),
+            trait_impls: IndexMap::new(),
         })
     }
 
@@ -89,27 +90,27 @@ impl Package {
         &mut self.root_scope
     }
 
-    pub fn extern_prelude(&self) -> &BTreeMap<Ident, PackageId> {
+    pub fn extern_prelude(&self) -> &IndexMap<Ident, PackageId> {
         &self.extern_prelude
     }
 
-    pub fn extern_prelude_mut(&mut self) -> &mut BTreeMap<Ident, PackageId> {
+    pub fn extern_prelude_mut(&mut self) -> &mut IndexMap<Ident, PackageId> {
         &mut self.extern_prelude
     }
 
-    pub fn methods(&self) -> &BTreeMap<(Type, String), MethodItem> {
+    pub fn methods(&self) -> &IndexMap<(Type, String), MethodItem> {
         &self.methods
     }
 
-    pub fn methods_mut(&mut self) -> &mut BTreeMap<(Type, String), MethodItem> {
+    pub fn methods_mut(&mut self) -> &mut IndexMap<(Type, String), MethodItem> {
         &mut self.methods
     }
 
-    pub fn trait_impls(&self) -> &BTreeMap<Type, Vec<TraitImpl>> {
+    pub fn trait_impls(&self) -> &IndexMap<Type, Vec<TraitImpl>> {
         &self.trait_impls
     }
 
-    pub fn trait_impls_mut(&mut self) -> &mut BTreeMap<Type, Vec<TraitImpl>> {
+    pub fn trait_impls_mut(&mut self) -> &mut IndexMap<Type, Vec<TraitImpl>> {
         &mut self.trait_impls
     }
 
@@ -141,7 +142,7 @@ impl Package {
         self.input_digest = None;
 
         let ident = Ident::new(name, Span::call_site());
-        if let btree_map::Entry::Vacant(entry) = self.extern_prelude.entry(ident) {
+        if let indexmap::map::Entry::Vacant(entry) = self.extern_prelude.entry(ident) {
             entry.insert(dependency.package_id.clone());
         } else {
             error!(

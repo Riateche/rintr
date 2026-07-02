@@ -747,6 +747,7 @@ dependencies = [
  "dirs",
  "foldhash 0.2.0",
  "fs-err",
+ "indexmap",
  "insta",
  "itertools",
  "panic-message",

@@ -42,9 +42,9 @@ pub use crate::{
 
 use {
     crate::{
-        builtins::override_builtins, context::CrateSource, definitions::FunctionImplementation,
-        error::unsupported, executor::call_function, namespace::ValueNamespaceStage1ItemKind,
-        package::Package, type_::Type,
+        builtins::override_builtins, definitions::FunctionImplementation, error::unsupported,
+        executor::call_function, namespace::ValueNamespaceStage1ItemKind, package::Package,
+        type_::Type,
     },
     proc_macro2::Span,
     syn::{Ident, spanned::Spanned},
@@ -99,11 +99,8 @@ impl Interpreter {
         content: &str,
         use_cache: bool,
     ) -> anyhow::Result<()> {
-        self.context.load_crate(
-            config,
-            &CrateSource::SourceCode { file_name, content },
-            use_cache,
-        )
+        self.context
+            .load_crate(config, file_name, content, use_cache)
     }
 
     pub fn package_as_dependency_config(

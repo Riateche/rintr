@@ -11,11 +11,9 @@ use {
     },
     anyhow::{Context, bail},
     cadd::convert::IntoType,
+    indexmap::IndexMap,
     itertools::Itertools,
-    std::{
-        collections::{BTreeMap, HashMap},
-        fmt::Display,
-    },
+    std::{collections::HashMap, fmt::Display},
     syn::ExprStruct,
 };
 
@@ -188,7 +186,7 @@ pub fn execute_struct_expression(
         }
         FieldsDefinitionKind::Unnamed(field_definitions) => {
             // Use `BTreeMap` for ordering by index.
-            let mut values = BTreeMap::new();
+            let mut values = IndexMap::new();
             for field in &expr.fields {
                 match &field.member {
                     syn::Member::Named(ident) => {

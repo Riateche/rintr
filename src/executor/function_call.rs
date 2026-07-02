@@ -12,11 +12,9 @@ use {
         value::{EnumValue, FieldsValueKind, FnValue, StructValue, ValueBox},
     },
     anyhow::{bail, ensure},
+    indexmap::IndexMap,
     proc_macro2::Span,
-    std::{
-        borrow::Cow,
-        collections::{BTreeMap, btree_map},
-    },
+    std::borrow::Cow,
     syn::{ExprCall, spanned::Spanned},
 };
 
@@ -201,7 +199,7 @@ fn infer_generic_params(
     expr_call: &ExprCall,
     expected_type: Option<&Type>,
 ) -> anyhow::Result<Vec<Type>> {
-    let mut inferred = BTreeMap::<GenericTypeParameter, Type>::new();
+    let mut inferred = IndexMap::<GenericTypeParameter, Type>::new();
     for ((provided_span, provided), expected) in
         arguments.iter().zip(definition.fn_type().arguments())
     {
@@ -217,7 +215,7 @@ fn infer_generic_params(
     }
     let mut output = Vec::new();
     for param in definition.generics() {
-        let Some(type_) = inferred.remove(param) else {
+        let Some(type_) = inferred.swap_remove(param) else {
             return Err(Error::single(
                 ErrorId::CannotInferType,
                 &expr_call.func,
@@ -241,7 +239,7 @@ fn infer_generic_params_from_item(
     expected: &Type,
     provided_span: &Span,
     provided: &Type,
-    out: &mut BTreeMap<GenericTypeParameter, Type>,
+    out: &mut IndexMap<GenericTypeParameter, Type>,
 ) -> anyhow::Result<()> {
     if expected == provided {
         return Ok(());
@@ -254,10 +252,10 @@ fn infer_generic_params_from_item(
         return Ok(());
     };
     match out.entry(param.clone()) {
-        btree_map::Entry::Vacant(entry) => {
+        indexmap::map::Entry::Vacant(entry) => {
             entry.insert(other.clone());
         }
-        btree_map::Entry::Occupied(entry) => {
+        indexmap::map::Entry::Occupied(entry) => {
             if entry.get() != other {
                 return Err(Error::single(
                     ErrorId::TypeMismatch,

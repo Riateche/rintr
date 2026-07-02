@@ -88,7 +88,9 @@ impl InterpreterContext {
                     test: false,
                     dependencies: Default::default(),
                 },
-                &CrateSource::Bundled(rintr_bundle::CORE),
+                "core.rs",
+                rintr_bundle::CORE_SRC,
+                //&CrateSource::Bundled(rintr_bundle::CORE),
                 config.enable_cache,
             )
             .expect("failed to load core library");
@@ -101,14 +103,15 @@ impl InterpreterContext {
     pub fn load_crate(
         &mut self,
         config: PackageConfig,
-        source: &CrateSource,
+        file_name: &str,
+        content: &str,
         use_cache: bool,
     ) -> anyhow::Result<()> {
         if self.scopes.has_package(&config.package_id) {
             bail!("package {} already exists", config.package_id.display());
         }
 
-        let digest = Digest::of((&config, source));
+        let digest = Digest::of((&config, file_name, content));
         let cache_file_path = if let Some(cache_dir) = &self.cache_dir
             && use_cache
         {
@@ -138,12 +141,7 @@ impl InterpreterContext {
             None
         };
 
-        let ast = match source {
-            CrateSource::SourceCode { file_name, content } => {
-                parse_source_code(file_name, content)?
-            }
-            CrateSource::Bundled(data) => postcard::from_bytes::<syn::File>(data)?,
-        };
+        let ast = parse_source_code(file_name, content)?;
 
         let package = Package::new(config.clone(), Some(digest))?;
         self.scopes.add_package(package)?;
@@ -197,15 +195,6 @@ impl InterpreterContext {
         }
         Ok(())
     }
-}
-
-#[derive(Debug, Clone, PartialEq, Eq, Hash)]
-pub enum CrateSource<'a> {
-    SourceCode {
-        file_name: &'a str,
-        content: &'a str,
-    },
-    Bundled(&'static [u8]),
 }
 
 const fn assert_send<T: Send>() {}

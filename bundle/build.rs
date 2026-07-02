@@ -1,13 +1,11 @@
 use {
     anyhow::bail,
     fs_err::PathExt,
-    proc_macro2::TokenStream,
     regex::Regex,
     std::{
         env,
         path::{Path, PathBuf},
         process::Command,
-        str::FromStr,
     },
 };
 
@@ -94,12 +92,9 @@ fn process_lib(src_dir: &Path, lib_name: &str, output_dir: &Path) -> anyhow::Res
     )?;
 
     let expanded_source = unnightly(&expanded_source);
-    let token_stream = TokenStream::from_str(&expanded_source)?;
-    let ast: syn::File = syn::parse2(token_stream)?;
-    let serialized = postcard::to_stdvec(&ast)?;
     fs_err::write(
-        output_dir.join(format!("{lib_name}_parsed.postcard")),
-        &serialized,
+        output_dir.join(format!("{lib_name}_expanded.rs")),
+        &expanded_source,
     )?;
 
     Ok(())
