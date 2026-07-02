@@ -6,7 +6,7 @@ use {
         parser::ItemFnNoBody,
         value::FnValue,
     },
-    anyhow::{Context, bail},
+    anyhow::bail,
     derive_more::From,
     parking_lot::Mutex,
     proc_macro2::Span,
@@ -56,7 +56,7 @@ impl FunctionItem {
         }
     }
 
-    pub fn scope_path(&self) -> &ScopePath {
+    pub fn fn_scope_path(&self) -> &ScopePath {
         &self.0.fn_scope_path
     }
 
@@ -66,14 +66,9 @@ impl FunctionItem {
             return Ok(value.clone());
         }
         let definition = match &self.0.item {
-            FunctionItemKind::Regular(item) => FunctionDefinition::parse(
-                context,
-                &self
-                    .scope_path()
-                    .parent()
-                    .context("invalid function path")?,
-                item,
-            )?,
+            FunctionItemKind::Regular(item) => {
+                FunctionDefinition::parse(context, &self.0.fn_scope_path, item)?
+            }
             FunctionItemKind::NoBody(item) => {
                 bail!("cannot call function without body: {}", item.sig.ident)
             }
@@ -91,7 +86,7 @@ struct FunctionDefinitionInner {
     implementation: FunctionImplementation,
     fn_type: FnType,
     /// Definition scope. Used as a parent scope for the block when executing the function.
-    scope_path: ScopePath,
+    fn_scope_path: ScopePath,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -112,28 +107,25 @@ impl std::hash::Hash for FunctionDefinition {
 impl FunctionDefinition {
     pub fn parse(
         context: &InterpreterContext,
-        scope_path: &ScopePath,
+        fn_scope_path: &ScopePath,
         item: &syn::ItemFn,
     ) -> anyhow::Result<Self> {
-        // if !item.sig.generics.params.is_empty() {
-        //     bail!("skipping generic function");
-        // }
         let arguments = item
             .sig
             .inputs
             .iter()
             .filter_map(|arg| match arg {
-                syn::FnArg::Typed(pt) => Some(syn_type_to_type(context, scope_path, &pt.ty)),
+                syn::FnArg::Typed(pt) => Some(syn_type_to_type(context, fn_scope_path, &pt.ty)),
                 _ => None,
             })
             .collect::<anyhow::Result<Vec<_>>>()?;
-        let return_type = syn_return_type_to_type(context, scope_path, &item.sig.output)?;
+        let return_type = syn_return_type_to_type(context, fn_scope_path, &item.sig.output)?;
         Ok(FunctionDefinition::new(
             item.sig.ident.clone(),
             item.attrs.iter().any(|a| a.path().is_ident("test")),
             FunctionImplementation::Normal(Box::new(item.clone())),
             FnType::new(arguments, return_type),
-            scope_path.clone(),
+            fn_scope_path.clone(),
         ))
     }
 
@@ -142,14 +134,14 @@ impl FunctionDefinition {
         is_test: bool,
         implementation: FunctionImplementation,
         fn_type: FnType,
-        scope_path: ScopePath,
+        fn_scope_path: ScopePath,
     ) -> Self {
         Self(Arc::new(FunctionDefinitionInner {
             ident,
             is_test,
             implementation,
             fn_type,
-            scope_path,
+            fn_scope_path,
         }))
     }
 
@@ -169,8 +161,8 @@ impl FunctionDefinition {
         &self.0.fn_type
     }
 
-    pub fn scope_path(&self) -> &ScopePath {
-        &self.0.scope_path
+    pub fn fn_scope_path(&self) -> &ScopePath {
+        &self.0.fn_scope_path
     }
 
     pub fn as_value(&self) -> ValueBox {

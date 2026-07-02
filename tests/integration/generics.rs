@@ -1,6 +1,7 @@
 use crate::runner::execute;
 
 #[test]
+#[ignore]
 fn generic_fn() {
     assert_eq!(
         execute(

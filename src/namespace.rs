@@ -145,7 +145,7 @@ impl ValueNamespaceStage1ItemKind {
     pub fn description_for_error(&self) -> String {
         match self {
             ValueNamespaceStage1ItemKind::Function(item) => {
-                format!("function `{}`", item.scope_path())
+                format!("function `{}`", item.fn_scope_path())
             }
             ValueNamespaceStage1ItemKind::Struct(item) => {
                 format!("struct `{}`", item.struct_scope_path())
