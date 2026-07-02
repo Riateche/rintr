@@ -3,15 +3,20 @@ use {
     crate::{
         binding::{Binding, BindingFrameKind},
         context::InterpreterContext,
-        definitions::{FunctionDefinition, FunctionImplementation},
+        definitions::{FunctionDefinition, FunctionImplementation, GenericTypeParameter},
         error::{Error, ErrorId, unsupported},
         executor::{block::execute_block_inner, check_type, execute_expression},
         pass_control_flow,
         scope_path::ScopePath,
+        type_::Type,
         value::{EnumValue, FieldsValueKind, FnValue, StructValue, ValueBox},
     },
+    anyhow::{bail, ensure},
     proc_macro2::Span,
-    std::borrow::Cow,
+    std::{
+        borrow::Cow,
+        collections::{BTreeMap, btree_map},
+    },
     syn::{ExprCall, spanned::Spanned},
 };
 
@@ -20,6 +25,9 @@ pub fn call_function(
     function: &FunctionDefinition,
     arguments: Vec<(Cow<'_, Span>, ValueBox)>,
 ) -> anyhow::Result<ValueBox> {
+    if !function.generics().is_empty() {
+        bail!("attempted to call generic function without instantiating");
+    }
     // Check the number of arguments.
     if arguments.len() != function.fn_type().arguments().len() {
         return Err(Error::single(
@@ -116,6 +124,7 @@ pub fn execute_function_call(
     context: &mut InterpreterContext,
     scope_path: &ScopePath,
     expr_call: &ExprCall,
+    expected_type: Option<&Type>,
 ) -> anyhow::Result<ExpressionOutput> {
     let callable = pass_control_flow!(execute_expression(
         context,
@@ -159,9 +168,9 @@ pub fn execute_function_call(
             context,
             scope_path,
             provided_arg,
-            Some(expected_arg_type)
+            Some(expected_arg_type).filter(|_| definition.generics().is_empty())
         )?);
-        if value.type_() != expected_arg_type {
+        if definition.generics().is_empty() && value.type_() != expected_arg_type {
             return Err(Error::single(
                 ErrorId::TypeMismatch,
                 provided_arg,
@@ -176,5 +185,94 @@ pub fn execute_function_call(
         }
         arguments.push((provided_arg.span(), value));
     }
-    call_function(context, &definition, arguments).map(ExpressionOutput::Value)
+    let value = if !definition.generics().is_empty() {
+        let params = infer_generic_params(&definition, &arguments, expr_call, expected_type)?;
+        let new_definition = definition.instantiate(params)?;
+        call_function(context, &new_definition, arguments)?
+    } else {
+        call_function(context, &definition, arguments)?
+    };
+    Ok(ExpressionOutput::Value(value))
+}
+
+fn infer_generic_params(
+    definition: &FunctionDefinition,
+    arguments: &[(Cow<'_, Span>, ValueBox)],
+    expr_call: &ExprCall,
+    expected_type: Option<&Type>,
+) -> anyhow::Result<Vec<Type>> {
+    let mut inferred = BTreeMap::<GenericTypeParameter, Type>::new();
+    for ((provided_span, provided), expected) in
+        arguments.iter().zip(definition.fn_type().arguments())
+    {
+        infer_generic_params_from_item(expected, provided_span, provided.type_(), &mut inferred)?;
+    }
+    if let Some(expected_type) = expected_type {
+        infer_generic_params_from_item(
+            expected_type,
+            &expr_call.span(),
+            definition.fn_type().return_type(),
+            &mut inferred,
+        )?;
+    }
+    let mut output = Vec::new();
+    for param in definition.generics() {
+        let Some(type_) = inferred.remove(param) else {
+            return Err(Error::single(
+                ErrorId::CannotInferType,
+                &expr_call.func,
+                "type annotation needed".into(),
+                format!(
+                    "cannot infer type of the type parameter `{}` declared on the function `{}`",
+                    param.ident(),
+                    definition.ident(),
+                ),
+            )
+            .into());
+        };
+        output.push(type_);
+    }
+    ensure!(inferred.is_empty(), "leftover generics: {inferred:?}");
+
+    Ok(output)
+}
+
+fn infer_generic_params_from_item(
+    expected: &Type,
+    provided_span: &Span,
+    provided: &Type,
+    out: &mut BTreeMap<GenericTypeParameter, Type>,
+) -> anyhow::Result<()> {
+    if expected == provided {
+        return Ok(());
+    }
+    let (param, other) = if let Type::GenericParameter(expected_param) = expected {
+        (expected_param, provided)
+    } else if let Type::GenericParameter(provided_param) = provided {
+        (provided_param, expected)
+    } else {
+        return Ok(());
+    };
+    match out.entry(param.clone()) {
+        btree_map::Entry::Vacant(entry) => {
+            entry.insert(other.clone());
+        }
+        btree_map::Entry::Occupied(entry) => {
+            if entry.get() != other {
+                return Err(Error::single(
+                    ErrorId::TypeMismatch,
+                    provided_span,
+                    format!(
+                        "type mismatch: expected {}, provided {}",
+                        entry.get(),
+                        other
+                    ),
+                    "type mismatch".into(),
+                )
+                .into());
+            }
+        }
+    }
+
+    Ok(())
 }

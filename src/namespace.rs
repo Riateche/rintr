@@ -120,6 +120,14 @@ impl TypeNamespaceItemKind {
             None
         }
     }
+
+    pub fn as_type_parameter(&self) -> Option<&GenericTypeParameter> {
+        if let Self::TypeParameter(v) = self {
+            Some(v)
+        } else {
+            None
+        }
+    }
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]

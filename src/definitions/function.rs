@@ -1,17 +1,18 @@
 use {
     crate::{
         context::InterpreterContext,
-        definitions::{EnumVariantDefinition, StructDefinition},
+        definitions::{EnumVariantDefinition, GenericTypeParameter, StructDefinition},
         executor::{syn_return_type_to_type, syn_type_to_type},
         parser::ItemFnNoBody,
+        type_::Type,
         value::FnValue,
     },
-    anyhow::bail,
+    anyhow::{Context, bail, ensure},
     derive_more::From,
     parking_lot::Mutex,
     proc_macro2::Span,
     serde::{Deserialize, Serialize},
-    std::{borrow::Cow, sync::Arc},
+    std::{borrow::Cow, collections::BTreeMap, sync::Arc},
     syn::{Ident, spanned::Spanned},
 };
 
@@ -82,6 +83,7 @@ impl FunctionItem {
 #[derive(Debug, Serialize, Deserialize)]
 struct FunctionDefinitionInner {
     ident: Ident,
+    generics: Vec<GenericTypeParameter>,
     is_test: bool,
     implementation: FunctionImplementation,
     fn_type: FnType,
@@ -120,10 +122,24 @@ impl FunctionDefinition {
             })
             .collect::<anyhow::Result<Vec<_>>>()?;
         let return_type = syn_return_type_to_type(context, fn_scope_path, &item.sig.output)?;
+        let scope = context.scopes.get(fn_scope_path)?;
+        let mut generics = Vec::new();
+        for param in item.sig.generics.type_params() {
+            let item = scope
+                .type_namespace
+                .get(&param.ident)
+                .context("missing fn generic param in type namespace")?
+                .kind
+                .as_type_parameter()
+                .context("expected type parameter")?
+                .clone();
+            generics.push(item);
+        }
         Ok(FunctionDefinition::new(
             item.sig.ident.clone(),
+            generics,
             item.attrs.iter().any(|a| a.path().is_ident("test")),
-            FunctionImplementation::Normal(Box::new(item.clone())),
+            FunctionImplementation::Normal(Arc::new(item.clone())),
             FnType::new(arguments, return_type),
             fn_scope_path.clone(),
         ))
@@ -131,6 +147,7 @@ impl FunctionDefinition {
 
     pub fn new(
         ident: Ident,
+        generics: Vec<GenericTypeParameter>,
         is_test: bool,
         implementation: FunctionImplementation,
         fn_type: FnType,
@@ -138,6 +155,7 @@ impl FunctionDefinition {
     ) -> Self {
         Self(Arc::new(FunctionDefinitionInner {
             ident,
+            generics,
             is_test,
             implementation,
             fn_type,
@@ -168,11 +186,34 @@ impl FunctionDefinition {
     pub fn as_value(&self) -> ValueBox {
         ValueBox::new(FnValue(self.clone()))
     }
+
+    pub fn generics(&self) -> &[GenericTypeParameter] {
+        &self.0.generics
+    }
+
+    pub fn instantiate(&self, generics: Vec<Type>) -> anyhow::Result<FunctionDefinition> {
+        ensure!(
+            generics.len() == self.0.generics.len(),
+            "invalid number of generic parameters"
+        );
+        let mapping: BTreeMap<GenericTypeParameter, Type> =
+            self.0.generics.iter().cloned().zip(generics).collect();
+        let inner = FunctionDefinitionInner {
+            ident: self.0.ident.clone(),
+            generics: Vec::new(),
+            is_test: self.is_test(),
+            implementation: self.0.implementation.clone(),
+            fn_type: self.0.fn_type.substitute_params(&mapping),
+            fn_scope_path: self.0.fn_scope_path.clone(),
+        };
+
+        Ok(Self(Arc::new(inner)))
+    }
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub enum FunctionImplementation {
-    Normal(Box<syn::ItemFn>),
+    Normal(#[serde(with = "serde_rc")] Arc<syn::ItemFn>),
     VariantConstructor(EnumVariantDefinition),
     StructConstructor(StructDefinition),
 }

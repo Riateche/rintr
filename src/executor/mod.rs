@@ -366,7 +366,9 @@ pub fn execute_expression(
         }
         Expr::Break(expr_break) => execute_break_expression(context, scope_path, expr_break),
         Expr::MethodCall(expr_call) => execute_method_call(context, scope_path, expr_call),
-        Expr::Call(expr_call) => execute_function_call(context, scope_path, expr_call),
+        Expr::Call(expr_call) => {
+            execute_function_call(context, scope_path, expr_call, expected_type)
+        }
         Expr::Cast(expr_cast) => Err(unsupported(expr_cast, "cast expression").into()),
         Expr::Closure(expr_closure) => Err(unsupported(expr_closure, "closure expression").into()),
         Expr::Const(expr_const) => Err(unsupported(expr_const, "const block").into()),
@@ -405,7 +407,13 @@ pub fn execute_expression(
         Expr::Struct(expr_struct) => execute_struct_expression(context, scope_path, expr_struct),
         Expr::Try(expr_try) => Err(unsupported(expr_try, "try `?` expression").into()),
         Expr::TryBlock(expr_try_block) => Err(unsupported(expr_try_block, "try block").into()),
-        Expr::Tuple(expr_tuple) => Err(unsupported(expr_tuple, "tuple expression").into()),
+        Expr::Tuple(expr_tuple) => {
+            if expr_tuple.elems.is_empty() {
+                Ok(ExpressionOutput::Value(ValueBox::new(())))
+            } else {
+                Err(unsupported(expr_tuple, "tuple expression").into())
+            }
+        }
         Expr::Unsafe(expr_unsafe) => Err(unsupported(expr_unsafe, "unsafe block").into()),
         Expr::Verbatim(token_stream) => {
             Err(unsupported(token_stream, "verbatim expression").into())
