@@ -2,10 +2,11 @@ use {
     crate::{
         context::InterpreterContext, executor::syn_type_to_type, scope_path::ScopePath, type_::Type,
     },
+    indexmap::IndexMap,
     itertools::Itertools,
     proc_macro2::Span,
     serde::{Deserialize, Serialize},
-    std::{collections::BTreeMap, fmt::Debug},
+    std::fmt::Debug,
     syn::{Ident, spanned::Spanned},
 };
 
@@ -13,7 +14,7 @@ use {
 pub enum FieldsDefinitionKind {
     Named {
         by_declaration_order: Vec<FieldDefinition>,
-        by_name: BTreeMap<String, FieldDefinition>,
+        by_name: IndexMap<String, FieldDefinition>,
     },
     Unnamed(Vec<FieldDefinition>),
     Unit,

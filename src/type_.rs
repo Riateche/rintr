@@ -5,9 +5,10 @@ use {
         package_id::LANGUAGE_PRELUDE_PACKAGE_ID,
         scope_path::{ScopePath, ScopePathComponent},
     },
+    indexmap::IndexMap,
     proc_macro2::Span,
     serde::{Deserialize, Serialize},
-    std::{collections::BTreeMap, fmt},
+    std::fmt,
     syn::Ident,
 };
 
@@ -120,7 +121,7 @@ impl Type {
         }
     }
 
-    pub fn substitute_params(&self, mapping: &BTreeMap<GenericTypeParameter, Type>) -> Type {
+    pub fn substitute_params(&self, mapping: &IndexMap<GenericTypeParameter, Type>) -> Type {
         match self {
             Type::Bool
             | Type::Char
@@ -226,7 +227,7 @@ impl FnType {
         &self.return_type
     }
 
-    pub fn substitute_params(&self, mapping: &BTreeMap<GenericTypeParameter, Type>) -> Self {
+    pub fn substitute_params(&self, mapping: &IndexMap<GenericTypeParameter, Type>) -> Self {
         Self {
             arguments: self
                 .arguments

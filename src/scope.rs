@@ -6,9 +6,10 @@ use {
         scope_path::{ScopePath, ScopePathComponent},
         type_::Type,
     },
+    indexmap::IndexMap,
     proc_macro2::Span,
     serde::{Deserialize, Serialize},
-    std::{cmp::Ordering, collections::BTreeMap, ops::Range, sync::Arc},
+    std::{cmp::Ordering, ops::Range, sync::Arc},
     syn::{Ident, spanned::Spanned},
 };
 
@@ -106,7 +107,7 @@ pub struct Scope {
     pub path: ScopePath,
     pub imports: Imports,
     pub kind: ScopeKind,
-    pub child_scopes: BTreeMap<ScopePathComponent, Scope>,
+    pub child_scopes: IndexMap<ScopePathComponent, Scope>,
 
     pub self_type: Option<Type>,
     pub type_namespace: Namespace<TypeNamespaceItem>,
@@ -143,7 +144,7 @@ impl Scope {
             path,
             kind,
             imports: Imports::new(),
-            child_scopes: BTreeMap::new(),
+            child_scopes: IndexMap::new(),
             self_type: None,
             generics: None,
             type_namespace: Namespace::new(),

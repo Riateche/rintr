@@ -25,7 +25,7 @@ fn main() -> anyhow::Result<()> {
         )
         .init();
 
-    let mut interpreter = Interpreter::new();
+    let mut interpreter = Interpreter::builder().set_cache_enabled(false).build();
 
     let code = fs_err::read_to_string(&cli.file)?;
     let core_dependency_config = interpreter.package_as_dependency_config(&CORE_PACKAGE_ID)?;

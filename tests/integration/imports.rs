@@ -102,18 +102,18 @@ fn invalid_recursive_import() {
             "#,
         ),
         @"
-    Error: cannot find `something` in `crate::foo`
-       ╭─[ main.rs:5:25 ]
-       │
-     5 │     pub use super::foo::something;
-       │                         ────┬────
-       │                             ╰────── not found
-    ───╯
-
     Error: cannot find `something` in `crate::bar`
        ╭─[ main.rs:2:25 ]
        │
      2 │     pub use super::bar::something;
+       │                         ────┬────
+       │                             ╰────── not found
+    ───╯
+
+    Error: cannot find `something` in `crate::foo`
+       ╭─[ main.rs:5:25 ]
+       │
+     5 │     pub use super::foo::something;
        │                         ────┬────
        │                             ╰────── not found
     ───╯

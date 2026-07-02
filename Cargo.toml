@@ -33,6 +33,7 @@ foldhash = "0.2.0"
 slug = "0.1.6"
 clap = { version = "4.6.1", features = ["derive"] }
 derivative = "2.2.0"
+indexmap = { version = "2.14.0", features = ["serde"] }
 
 [dev-dependencies]
 insta = { version = "1.47.2" }
@@ -53,3 +54,59 @@ print_stdout = "warn"
 resolver = "2"
 members = [".", "bundle"]
 
+
+# Enable optimizations in dev mode for CPU-heavy dependencies.
+[profile.dev.package.serde]
+opt-level = 3
+debug = false
+debug-assertions = false
+overflow-checks = false
+codegen-units = 16
+[profile.dev.package.serde_core]
+opt-level = 3
+debug = false
+debug-assertions = false
+overflow-checks = false
+codegen-units = 16
+[profile.dev.package.postcard]
+opt-level = 3
+debug = false
+debug-assertions = false
+overflow-checks = false
+codegen-units = 16
+[profile.dev.package.proc-macro2-send]
+opt-level = 3
+debug = false
+debug-assertions = false
+overflow-checks = false
+codegen-units = 16
+[profile.dev.package.syn-send]
+opt-level = 3
+debug = false
+debug-assertions = false
+overflow-checks = false
+codegen-units = 16
+[profile.dev.package.quote-send]
+opt-level = 3
+debug = false
+debug-assertions = false
+overflow-checks = false
+codegen-units = 16
+[profile.dev.package.serde_rc]
+opt-level = 3
+debug = false
+debug-assertions = false
+overflow-checks = false
+codegen-units = 16
+[profile.dev.package.indexmap]
+opt-level = 3
+debug = false
+debug-assertions = false
+overflow-checks = false
+codegen-units = 16
+[profile.dev.package.hashbrown]
+opt-level = 3
+debug = false
+debug-assertions = false
+overflow-checks = false
+codegen-units = 16

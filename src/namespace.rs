@@ -11,8 +11,8 @@ use {
         type_::Type,
     },
     anyhow::ensure,
+    indexmap::IndexMap,
     serde::{Deserialize, Serialize},
-    std::collections::{BTreeMap, btree_map},
     strum::EnumIter,
     syn::Ident,
 };
@@ -195,7 +195,7 @@ impl ValueNamespaceStage1ItemKind {
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct Namespace<ItemType> {
-    items: BTreeMap<Ident, ItemType>,
+    items: IndexMap<Ident, ItemType>,
 }
 
 impl<ItemType> Default for Namespace<ItemType> {
@@ -209,13 +209,13 @@ impl<ItemType> Default for Namespace<ItemType> {
 impl<ItemType> Namespace<ItemType> {
     pub fn new() -> Self {
         Self {
-            items: BTreeMap::new(),
+            items: IndexMap::new(),
         }
     }
 
     pub fn add(&mut self, ident: &Ident, item: impl Into<ItemType>) -> anyhow::Result<()> {
         match self.items.entry(ident.clone()) {
-            btree_map::Entry::Occupied(entry) => Err(Error::new(
+            indexmap::map::Entry::Occupied(entry) => Err(Error::new(
                 ErrorId::DuplicateName,
                 ident,
                 format!("the name `{}` is defined multiple times", ident),
@@ -226,7 +226,7 @@ impl<ItemType> Namespace<ItemType> {
             )
             .with_detail(ident, format!("`{}` redefined here", ident))
             .into()),
-            btree_map::Entry::Vacant(entry) => {
+            indexmap::map::Entry::Vacant(entry) => {
                 entry.insert(item.into());
                 Ok(())
             }
@@ -238,7 +238,7 @@ impl<ItemType> Namespace<ItemType> {
     }
 
     pub fn remove(&mut self, ident: &Ident) -> anyhow::Result<()> {
-        let old = self.items.remove(ident);
+        let old = self.items.swap_remove(ident);
         ensure!(old.is_some(), "namespace item not found: {ident}");
         Ok(())
     }

@@ -12,10 +12,11 @@ use {
         scope_path::ScopePath,
     },
     anyhow::{Context, bail, ensure},
+    indexmap::IndexMap,
     itertools::Itertools,
     proc_macro2::Span,
     serde::{Deserialize, Serialize},
-    std::{collections::BTreeMap, fmt::Display},
+    std::fmt::Display,
     syn::{Ident, spanned::Spanned},
 };
 
@@ -258,7 +259,7 @@ pub struct Import {
     /// `use <path> as <ident>` construction is used.
     pub ident: Option<Ident>,
     /// State of the name resolution across all the namespaces.
-    pub resolve_state: BTreeMap<NamespaceKind, ResolveState>,
+    pub resolve_state: IndexMap<NamespaceKind, ResolveState>,
 }
 
 #[derive(Debug, Serialize, Deserialize)]

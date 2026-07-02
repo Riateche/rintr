@@ -12,12 +12,13 @@ use {
         type_::Type,
     },
     anyhow::{Context, bail},
-    std::collections::{BTreeMap, btree_map},
+    indexmap::IndexMap,
+    std::collections::BTreeMap,
     syn::{Ident, spanned::Spanned},
 };
 
 #[derive(Debug, Default)]
-pub struct Scopes(BTreeMap<PackageId, Package>);
+pub struct Scopes(IndexMap<PackageId, Package>);
 
 impl Scopes {
     pub fn new() -> Self {
@@ -75,7 +76,7 @@ impl Scopes {
 
     pub fn add_package(&mut self, package: Package) -> anyhow::Result<()> {
         let entry = self.0.entry(package.id().clone());
-        let btree_map::Entry::Vacant(entry) = entry else {
+        let indexmap::map::Entry::Vacant(entry) = entry else {
             bail!("package {:?} already exists", package.id());
         };
         entry.insert(package);
@@ -102,7 +103,7 @@ impl Scopes {
                 package_id.display()
             );
         }
-        self.0.remove(package_id);
+        self.0.swap_remove(package_id);
         Ok(())
     }
 
@@ -156,8 +157,8 @@ impl Scopes {
             .child_scopes
             .entry(path_component.clone());
         let entry = match entry {
-            btree_map::Entry::Vacant(entry) => entry,
-            btree_map::Entry::Occupied(entry) => {
+            indexmap::map::Entry::Vacant(entry) => entry,
+            indexmap::map::Entry::Occupied(entry) => {
                 let ident = ident.context("attempted to create duplicate unnamed scope")?;
                 let error = Error::new(
                     ErrorId::DuplicateName,
@@ -185,7 +186,7 @@ impl Scopes {
     pub fn extern_prelude(
         &self,
         package_id: &PackageId,
-    ) -> anyhow::Result<&BTreeMap<Ident, PackageId>> {
+    ) -> anyhow::Result<&IndexMap<Ident, PackageId>> {
         self.0
             .get(package_id)
             .with_context(|| format!("unknown package id: {package_id:?}"))
@@ -224,10 +225,10 @@ impl Scopes {
             .with_context(|| format!("unknown package id: {package_id:?}"))?;
         let key = (method.self_type().clone(), method.name().to_string());
         match package.methods_mut().entry(key) {
-            btree_map::Entry::Vacant(entry) => {
+            indexmap::map::Entry::Vacant(entry) => {
                 entry.insert(method);
             }
-            btree_map::Entry::Occupied(entry) => {
+            indexmap::map::Entry::Occupied(entry) => {
                 return Err(Error::new(
                     ErrorId::DuplicateName,
                     method.name(),

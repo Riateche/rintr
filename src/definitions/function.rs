@@ -9,10 +9,11 @@ use {
     },
     anyhow::{Context, bail, ensure},
     derive_more::From,
+    indexmap::IndexMap,
     parking_lot::Mutex,
     proc_macro2::Span,
     serde::{Deserialize, Serialize},
-    std::{borrow::Cow, collections::BTreeMap, sync::Arc},
+    std::{borrow::Cow, sync::Arc},
     syn::{Ident, spanned::Spanned},
 };
 
@@ -196,7 +197,7 @@ impl FunctionDefinition {
             generics.len() == self.0.generics.len(),
             "invalid number of generic parameters"
         );
-        let mapping: BTreeMap<GenericTypeParameter, Type> =
+        let mapping: IndexMap<GenericTypeParameter, Type> =
             self.0.generics.iter().cloned().zip(generics).collect();
         let inner = FunctionDefinitionInner {
             ident: self.0.ident.clone(),
