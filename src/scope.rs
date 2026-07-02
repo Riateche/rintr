@@ -110,6 +110,7 @@ pub struct Scope {
 
     pub self_type: Option<Type>,
     pub type_namespace: Namespace<TypeNamespaceItem>,
+    pub generics: Option<syn::Generics>,
     pub value_namespace: Namespace<ValueNamespaceItem>,
     pub macro_namespace: Namespace<MacroNamespaceItem>,
     pub glob_imports: Vec<ResolvedGlobImport>,
@@ -125,13 +126,14 @@ impl Default for Scope {
             },
             kind: ScopeKind::PackageRoot,
             self_type: None,
+            generics: None,
             child_scopes: Default::default(),
             type_namespace: Default::default(),
             value_namespace: Default::default(),
             macro_namespace: Default::default(),
             glob_imports: Default::default(),
         }
-    } //TMP!
+    }
 }
 
 impl Scope {
@@ -143,6 +145,7 @@ impl Scope {
             imports: Imports::new(),
             child_scopes: BTreeMap::new(),
             self_type: None,
+            generics: None,
             type_namespace: Namespace::new(),
             value_namespace: Namespace::new(),
             macro_namespace: Namespace::new(),

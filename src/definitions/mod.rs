@@ -2,6 +2,7 @@ mod const_;
 mod enum_;
 mod fields;
 mod function;
+mod generic_param;
 mod static_;
 mod struct_;
 
@@ -13,6 +14,7 @@ pub use {
     },
     fields::{FieldDefinition, FieldsDefinitionKind},
     function::{FunctionDefinition, FunctionImplementation, FunctionItem},
+    generic_param::GenericTypeParameter,
     static_::StaticItem,
     struct_::{StructDefinition, StructItem, StructValueItem},
 };

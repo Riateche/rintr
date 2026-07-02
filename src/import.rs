@@ -401,7 +401,8 @@ pub fn resolve_imports(
                         | TypeNamespaceItemKind::TraitAlias(_)
                         | TypeNamespaceItemKind::TypeAlias(_)
                         | TypeNamespaceItemKind::PrimitiveType(_)
-                        | TypeNamespaceItemKind::EnumVariant(_) => {
+                        | TypeNamespaceItemKind::EnumVariant(_)
+                        | TypeNamespaceItemKind::TypeParameter(_) => {
                             return Err(Error::single(
                                 ErrorId::InvalidGlobImportBase,
                                 &import.target.segments.last().context("empty path")?,

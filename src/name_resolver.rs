@@ -129,6 +129,9 @@ fn resolve_path_as_type_inner(
             TypeNamespaceItemKind::Union(_scope_path) => Err(unsupported(path, "union").into()),
             TypeNamespaceItemKind::PrimitiveType(type_) => Ok(type_),
             TypeNamespaceItemKind::TypeAlias(_) => Err(unsupported(path, "type alias").into()),
+            TypeNamespaceItemKind::TypeParameter(_) => {
+                Err(unsupported(path, "type parameter").into())
+            }
             TypeNamespaceItemKind::ExternCrate(_)
             | TypeNamespaceItemKind::Module(_)
             | TypeNamespaceItemKind::Trait(_)
@@ -811,6 +814,9 @@ fn resolve_path_inner(
                     TypeNamespaceItemKind::Trait(item) => item.scope_path,
                     TypeNamespaceItemKind::TraitAlias(scope_path) => scope_path,
                     TypeNamespaceItemKind::TypeAlias(scope_path) => scope_path,
+                    TypeNamespaceItemKind::TypeParameter(_) => {
+                        return Err(unsupported(path, "descend into type parameter").into());
+                    }
                     TypeNamespaceItemKind::PrimitiveType(type_) => {
                         if let Some(scope) = type_.type_scope() {
                             scope

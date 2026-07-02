@@ -2,8 +2,8 @@ use {
     crate::{
         PackageId,
         definitions::{
-            ConstItem, EnumItem, EnumVariantItem, EnumVariantValueItem, FunctionItem, StaticItem,
-            StructItem, StructValueItem,
+            ConstItem, EnumItem, EnumVariantItem, EnumVariantValueItem, FunctionItem,
+            GenericTypeParameter, StaticItem, StructItem, StructValueItem,
         },
         error::{Error, ErrorId},
         scope_path::ScopePath,
@@ -29,6 +29,7 @@ pub enum TypeNamespaceItemKind {
     TraitAlias(ScopePath),
     TypeAlias(ScopePath),
     EnumVariant(EnumVariantItem),
+    TypeParameter(GenericTypeParameter),
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -89,6 +90,9 @@ impl TypeNamespaceItemKind {
             }
             TypeNamespaceItemKind::TypeAlias(scope_path) => {
                 format!("type alias {scope_path}")
+            }
+            TypeNamespaceItemKind::TypeParameter(item) => {
+                format!("type parameter `{}`", item.ident())
             }
         }
     }

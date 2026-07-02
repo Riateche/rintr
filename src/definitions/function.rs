@@ -25,7 +25,7 @@ pub enum FunctionItemKind {
 
 #[derive(Debug, Serialize, Deserialize)]
 struct FunctionItemInner {
-    scope_path: ScopePath,
+    fn_scope_path: ScopePath,
     item: FunctionItemKind,
     #[serde(with = "serde_rc")]
     definition: Arc<Mutex<Option<FunctionDefinition>>>,
@@ -41,9 +41,9 @@ impl PartialEq for FunctionItem {
 }
 
 impl FunctionItem {
-    pub fn new(scope_path: ScopePath, item: impl Into<FunctionItemKind>) -> Self {
+    pub fn new(fn_scope_path: ScopePath, item: impl Into<FunctionItemKind>) -> Self {
         Self(Arc::new(FunctionItemInner {
-            scope_path,
+            fn_scope_path,
             item: item.into(),
             definition: Arc::new(Mutex::new(None)),
         }))
@@ -57,7 +57,7 @@ impl FunctionItem {
     }
 
     pub fn scope_path(&self) -> &ScopePath {
-        &self.0.scope_path
+        &self.0.fn_scope_path
     }
 
     pub fn definition(&self, context: &InterpreterContext) -> anyhow::Result<FunctionDefinition> {
@@ -115,9 +115,9 @@ impl FunctionDefinition {
         scope_path: &ScopePath,
         item: &syn::ItemFn,
     ) -> anyhow::Result<Self> {
-        if !item.sig.generics.params.is_empty() {
-            bail!("skipping generic function");
-        }
+        // if !item.sig.generics.params.is_empty() {
+        //     bail!("skipping generic function");
+        // }
         let arguments = item
             .sig
             .inputs
