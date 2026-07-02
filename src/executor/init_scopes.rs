@@ -3,8 +3,8 @@ use {
         Error, ErrorId,
         context::InterpreterContext,
         definitions::{
-            ConstItem, EnumItem, EnumVariantItem, EnumVariantValueItem, FunctionItem, StaticItem,
-            StructItem, StructValueItem,
+            ConstItem, EnumItem, EnumVariantItem, EnumVariantValueItem, FunctionItem,
+            GenericTypeParameter, StaticItem, StructItem, StructValueItem,
         },
         import::{Import, ImportTargetPath, ResolveState, flatten_imports},
         name_resolver::resolve_path_as_module,
@@ -13,9 +13,11 @@ use {
             ValueNamespaceItem, ValueNamespaceStage1ItemKind, Visibility,
         },
         parser::{ItemFnNoBody, NightlyMacroItem},
+        scope::Scope,
         scope_path::{EnumVariantPath, ScopePath, ScopePathComponent},
         trait_::TraitItem,
     },
+    anyhow::ensure,
     parking_lot::Mutex,
     std::sync::Arc,
     strum::IntoEnumIterator,
@@ -242,6 +244,9 @@ fn init_scopes_for_item(
                     )),
                 },
             )?;
+            let fn_scope = context.scopes.get_mut(&fn_scope_path)?;
+            register_generic_params(fn_scope, &item.sig.generics)?;
+
             for statement in &item.block.stmts {
                 init_scopes_for_statement(context, &fn_scope_path, statement)?;
             }
@@ -731,6 +736,32 @@ fn init_scopes_for_impl_item(
         }
         syn::ImplItem::Type(_) | syn::ImplItem::Macro(_) | syn::ImplItem::Verbatim(_) => {}
         other => warn!(?other, "unknown item"),
+    }
+    Ok(())
+}
+
+fn register_generic_params(scope: &mut Scope, generics: &syn::Generics) -> anyhow::Result<()> {
+    ensure!(scope.generics.is_none(), "scope already has generics");
+    scope.generics = Some(generics.clone());
+    for param in &generics.params {
+        match param {
+            syn::GenericParam::Lifetime(_) => {
+                // TODO: support lifetime params
+            }
+            syn::GenericParam::Type(type_param) => {
+                let param = GenericTypeParameter::new(scope.path.clone(), type_param.ident.clone());
+                scope.type_namespace.add(
+                    &type_param.ident,
+                    TypeNamespaceItem {
+                        kind: TypeNamespaceItemKind::TypeParameter(param),
+                        visibility: Visibility::Restricted(scope.path.clone()),
+                    },
+                )?;
+            }
+            syn::GenericParam::Const(_) => {
+                // TODO: support const parameters
+            }
+        }
     }
     Ok(())
 }

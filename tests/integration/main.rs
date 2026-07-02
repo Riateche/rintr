@@ -11,6 +11,7 @@ mod enum_;
 mod error;
 mod expressions;
 mod functions;
+mod generics;
 mod imports;
 mod integers;
 mod loops;
