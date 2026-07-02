@@ -26,13 +26,14 @@ pub fn execute_reference_expression(
         &expr.expr,
         expected_target_type
     )?);
-    if expr.mutability.is_some() {
-        Ok(ExpressionOutput::Value(ValueBox::new(RefMutValue::new(
-            &expr.expr, &target,
-        )?)))
+    let value = if expr.mutability.is_some() {
+        ValueBox::new(RefMutValue::new(&expr.expr, &target)?)
     } else {
-        Ok(ExpressionOutput::Value(ValueBox::new(RefValue::new(
-            &expr.expr, &target,
-        )?)))
-    }
+        ValueBox::new(RefValue::new(&expr.expr, &target)?)
+    };
+    context
+        .binding_frames
+        .last_mut()?
+        .extend_lifetime_until_end_of_statement(target);
+    Ok(ExpressionOutput::Value(value))
 }

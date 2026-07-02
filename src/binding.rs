@@ -36,6 +36,7 @@ pub struct BindingFrame {
     kind: BindingFrameKind,
     scope_path: ScopePath,
     bindings: Vec<Binding>,
+    lifetime_extended_until_end_of_statement: Vec<ValueBox>,
 }
 
 impl BindingFrame {
@@ -44,6 +45,7 @@ impl BindingFrame {
             kind,
             scope_path,
             bindings: Vec::new(),
+            lifetime_extended_until_end_of_statement: Vec::new(),
         }
     }
 
@@ -62,6 +64,14 @@ impl BindingFrame {
 
     pub fn kind(&self) -> BindingFrameKind {
         self.kind
+    }
+
+    pub fn extend_lifetime_until_end_of_statement(&mut self, value: ValueBox) {
+        self.lifetime_extended_until_end_of_statement.push(value);
+    }
+
+    pub fn on_end_of_statement(&mut self) {
+        self.lifetime_extended_until_end_of_statement.clear();
     }
 }
 
