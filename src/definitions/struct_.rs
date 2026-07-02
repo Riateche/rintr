@@ -122,6 +122,7 @@ impl StructDefinition {
                 let definition = self.clone();
                 let func = FunctionDefinition::new(
                     self.ident().clone(),
+                    Vec::new(),
                     false,
                     FunctionImplementation::StructConstructor(definition.clone()),
                     fn_type,

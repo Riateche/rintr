@@ -76,6 +76,7 @@ pub enum ErrorId {
     ExternPreludeGlobImport,
     InvalidGlobImportBase,
     AmbiguousGlobImport,
+    CannotInferType,
 }
 
 #[derive(Debug)]

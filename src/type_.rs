@@ -7,7 +7,7 @@ use {
     },
     proc_macro2::Span,
     serde::{Deserialize, Serialize},
-    std::fmt,
+    std::{collections::BTreeMap, fmt},
     syn::Ident,
 };
 
@@ -119,6 +119,47 @@ impl Type {
             Type::GenericParameter(param) => param.parent_scope_path().package_id(),
         }
     }
+
+    pub fn substitute_params(&self, mapping: &BTreeMap<GenericTypeParameter, Type>) -> Type {
+        match self {
+            Type::Bool
+            | Type::Char
+            | Type::I8
+            | Type::I16
+            | Type::I32
+            | Type::I64
+            | Type::I128
+            | Type::U8
+            | Type::U16
+            | Type::U32
+            | Type::U64
+            | Type::U128
+            | Type::ISize
+            | Type::USize
+            | Type::F32
+            | Type::F64
+            | Type::UnstableF128
+            | Type::UnstableF16
+            | Type::Str
+            | Type::Unit => self.clone(),
+            Type::Slice { item } => Type::Slice {
+                item: Box::new(item.substitute_params(mapping)),
+            },
+            // TODO: substitute generic params in enums/structs
+            Type::Enum(_) | Type::Struct(_) => self.clone(),
+            Type::Fn(fn_type) => Type::Fn(Box::new(fn_type.substitute_params(mapping))),
+            Type::Ref { target } => Type::Ref {
+                target: Box::new(target.substitute_params(mapping)),
+            },
+            Type::RefMut { target } => Type::RefMut {
+                target: Box::new(target.substitute_params(mapping)),
+            },
+            Type::DeferredDeref { target } => Type::DeferredDeref {
+                target: Box::new(target.substitute_params(mapping)),
+            },
+            Type::GenericParameter(param) => mapping.get(param).unwrap_or(self).clone(),
+        }
+    }
 }
 
 fn lang_type_scope(name: &str) -> ScopePath {
@@ -183,6 +224,17 @@ impl FnType {
 
     pub fn return_type(&self) -> &Type {
         &self.return_type
+    }
+
+    pub fn substitute_params(&self, mapping: &BTreeMap<GenericTypeParameter, Type>) -> Self {
+        Self {
+            arguments: self
+                .arguments
+                .iter()
+                .map(|arg| arg.substitute_params(mapping))
+                .collect(),
+            return_type: self.return_type.substitute_params(mapping),
+        }
     }
 }
 

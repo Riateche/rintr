@@ -210,6 +210,7 @@ impl EnumVariantDefinition {
                 let variant_definition = self.clone();
                 let func = FunctionDefinition::new(
                     self.ident().clone(),
+                    Vec::new(),
                     false,
                     FunctionImplementation::VariantConstructor(variant_definition.clone()),
                     fn_type,
