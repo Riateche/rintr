@@ -5,13 +5,13 @@ use {
     syn::Ident,
 };
 
-#[derive(Debug, Serialize, Deserialize)]
+#[derive(Debug, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
 struct GenericParamInner {
     parent_scope_path: ScopePath,
     ident: Ident,
 }
 
-#[derive(Debug, Clone, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialOrd, Ord, Serialize, Deserialize)]
 pub struct GenericTypeParameter(#[serde(with = "serde_rc")] Arc<GenericParamInner>);
 
 impl GenericTypeParameter {

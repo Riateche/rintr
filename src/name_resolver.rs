@@ -129,9 +129,7 @@ fn resolve_path_as_type_inner(
             TypeNamespaceItemKind::Union(_scope_path) => Err(unsupported(path, "union").into()),
             TypeNamespaceItemKind::PrimitiveType(type_) => Ok(type_),
             TypeNamespaceItemKind::TypeAlias(_) => Err(unsupported(path, "type alias").into()),
-            TypeNamespaceItemKind::TypeParameter(_) => {
-                Err(unsupported(path, "type parameter").into())
-            }
+            TypeNamespaceItemKind::TypeParameter(param) => Ok(Type::GenericParameter(param)),
             TypeNamespaceItemKind::ExternCrate(_)
             | TypeNamespaceItemKind::Module(_)
             | TypeNamespaceItemKind::Trait(_)

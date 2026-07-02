@@ -7,7 +7,7 @@ use {
         error::{Error, ErrorId, unsupported},
         executor::{block::execute_block_inner, check_type, execute_expression},
         pass_control_flow,
-        scope_path::{ScopePath, ScopePathComponent},
+        scope_path::ScopePath,
         value::{EnumValue, FieldsValueKind, FnValue, StructValue, ValueBox},
     },
     proc_macro2::Span,
@@ -55,12 +55,9 @@ pub fn call_function(
     match function.implementation() {
         FunctionImplementation::Normal(item_fn) => {
             // Create scope and bindings.
-            let new_scope_path = function
-                .scope_path()
-                .join(ScopePathComponent::Function(function.ident().clone()));
             let bindings = context
                 .binding_frames
-                .push_frame(BindingFrameKind::Function, new_scope_path.clone());
+                .push_frame(BindingFrameKind::Function, function.fn_scope_path().clone());
 
             let typed_args = item_fn.sig.inputs.iter().filter_map(|a| match a {
                 syn::FnArg::Receiver(_) => None,
@@ -77,7 +74,7 @@ pub fn call_function(
 
             let result = execute_block_inner(
                 context,
-                &new_scope_path,
+                function.fn_scope_path(),
                 &item_fn.block,
                 Some(function.fn_type().return_type()),
             );
