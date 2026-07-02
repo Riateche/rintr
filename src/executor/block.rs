@@ -75,6 +75,9 @@ pub fn execute_block_inner(
             // Handled in `register_items`.
             syn::Stmt::Item(_) => ValueBox::new(()),
         };
+        // We could exit early and skip this, but in that case
+        // the binding frame should be immediately destroyed by the caller.
+        context.binding_frames.last_mut()?.on_end_of_statement();
         if is_last {
             return check_type(value, expected_type, block).map(ExpressionOutput::Value);
         }
