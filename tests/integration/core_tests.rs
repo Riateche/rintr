@@ -31,7 +31,7 @@ fn load_core() {
 #[test]
 #[ignore]
 fn core_tests() -> anyhow::Result<()> {
-    execute_tests_from_file("../rust_repo/library/coretests/tests/cmp.rs", false)?;
+    execute_tests_from_file("../rust_repo/library/coretests/tests/bool.rs", false)?;
     Ok(())
 }
 

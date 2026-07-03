@@ -1,7 +1,7 @@
 use {
     crate::{
         definitions::{EnumVariantDefinition, FieldsDefinitionKind},
-        type_::Type,
+        type_::{EnumType, Type},
         value::{FieldsValueKind, Value, fields_value::DebugFieldFormatter},
     },
     std::fmt::{Debug, Display, Formatter},
@@ -37,7 +37,10 @@ impl EnumValue {
 
 impl Value for EnumValue {
     fn type_(&self) -> Type {
-        Type::Enum(self.variant_definition.parent_scope().clone())
+        Type::Enum(EnumType::new(
+            self.variant_definition.parent_scope().clone(),
+            Vec::new(),
+        ))
     }
 
     fn display(&self) -> String {

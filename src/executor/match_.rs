@@ -39,7 +39,7 @@ pub fn execute_match_expression(
                 let Type::Enum(value_type) = value_type else {
                     return Err(unsupported(&arm.pat, "matching on non-enum").into());
                 };
-                if value_type != &enum_variant.enum_scope {
+                if value_type.scope_path() != &enum_variant.enum_scope {
                     return Err(Error::single(
                         ErrorId::TypeMismatch,
                         &expr_match.expr,

@@ -1,7 +1,7 @@
 use {
     crate::{
         definitions::{FieldsDefinitionKind, StructDefinition},
-        type_::Type,
+        type_::{StructType, Type},
         value::{FieldsValueKind, Value, fields_value::DebugFieldFormatter},
     },
     std::fmt::{Debug, Display, Formatter},
@@ -23,7 +23,7 @@ impl StructValue {
 
 impl Value for StructValue {
     fn type_(&self) -> Type {
-        Type::Struct(self.type_.type_scope().clone())
+        Type::Struct(StructType::new(self.type_.type_scope().clone(), Vec::new()))
     }
 
     fn display(&self) -> String {

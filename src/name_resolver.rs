@@ -7,7 +7,7 @@ use {
         },
         scope::{Scope, ScopeKind},
         scope_path::{EnumVariantPath, ScopePath},
-        type_::Type,
+        type_::{EnumType, StructType, Type},
         value::ValueBox,
     },
     anyhow::{Context, bail, ensure},
@@ -127,8 +127,13 @@ fn resolve_path_as_type_inner(
     let resolved = resolve_path_inner(context, from_scope_path, path, NamespaceKind::Type, stage)?;
     match resolved {
         ResolvedPath::TypeNamespaceItem(resolved) => match resolved {
-            TypeNamespaceItemKind::Enum(item) => Ok(Type::Enum(item.scope_path)),
-            TypeNamespaceItemKind::Struct(item) => Ok(Type::Struct(item.struct_scope_path)),
+            TypeNamespaceItemKind::Enum(item) => {
+                Ok(Type::Enum(EnumType::new(item.scope_path, Vec::new())))
+            }
+            TypeNamespaceItemKind::Struct(item) => Ok(Type::Struct(StructType::new(
+                item.struct_scope_path,
+                Vec::new(),
+            ))),
             TypeNamespaceItemKind::Union(_scope_path) => Err(unsupported(path, "union").into()),
             TypeNamespaceItemKind::PrimitiveType(type_) => Ok(type_),
             TypeNamespaceItemKind::TypeAlias(_) => Err(unsupported(path, "type alias").into()),

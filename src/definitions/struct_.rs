@@ -3,7 +3,7 @@ use {
         context::InterpreterContext,
         definitions::{FieldsDefinitionKind, FunctionDefinition, function::FunctionImplementation},
         scope_path::ScopePath,
-        type_::{FnType, Type},
+        type_::{FnType, StructType, Type},
         value::{FieldsValueKind, FnValue, StructValue, ValueBox},
     },
     parking_lot::Mutex,
@@ -117,7 +117,7 @@ impl StructDefinition {
             FieldsDefinitionKind::Unnamed(fields) => {
                 let fn_type = FnType::new(
                     fields.iter().map(|f| f.type_().clone()).collect(),
-                    Type::Struct(self.type_scope().clone()),
+                    Type::Struct(StructType::new(self.type_scope().clone(), Vec::new())),
                 );
                 let definition = self.clone();
                 let func = FunctionDefinition::new(

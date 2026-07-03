@@ -3,7 +3,7 @@ use {
         context::InterpreterContext,
         definitions::{FieldsDefinitionKind, FunctionDefinition, function::FunctionImplementation},
         scope_path::{EnumVariantPath, ScopePath, ScopePathComponent},
-        type_::{FnType, Type},
+        type_::{EnumType, FnType, Type},
         value::{EnumValue, FieldsValueKind, FnValue, ValueBox},
     },
     itertools::Itertools,
@@ -205,7 +205,7 @@ impl EnumVariantDefinition {
             FieldsDefinitionKind::Unnamed(fields) => {
                 let fn_type = FnType::new(
                     fields.iter().map(|f| f.type_().clone()).collect(),
-                    Type::Enum(self.0.parent_scope.clone()),
+                    Type::Enum(EnumType::new(self.0.parent_scope.clone(), Vec::new())),
                 );
                 let variant_definition = self.clone();
                 let func = FunctionDefinition::new(

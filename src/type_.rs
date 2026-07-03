@@ -37,13 +37,82 @@ pub enum Type {
     Str,
     Slice { item: Box<Type> },
     Unit,
-    Enum(ScopePath),
-    Struct(ScopePath),
+    Enum(EnumType),
+    Struct(StructType),
     Fn(Box<FnType>),
     Ref { target: Box<Type> },
     RefMut { target: Box<Type> },
     DeferredDeref { target: Box<Type> },
     GenericParameter(GenericTypeParameter),
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Hash, PartialOrd, Ord, Serialize, Deserialize)]
+pub struct EnumType {
+    scope_path: ScopePath,
+    generics: Vec<Type>,
+}
+
+impl EnumType {
+    pub fn new(scope_path: ScopePath, generics: Vec<Type>) -> Self {
+        Self {
+            scope_path,
+            generics,
+        }
+    }
+
+    pub fn scope_path(&self) -> &ScopePath {
+        &self.scope_path
+    }
+
+    #[expect(dead_code)]
+    pub fn generics(&self) -> &[Type] {
+        &self.generics
+    }
+}
+
+impl fmt::Display for EnumType {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        write!(f, "{}", self.scope_path)?;
+        if !self.generics.is_empty() {
+            write!(f, "<{}>", self.generics.iter().format(", "))?;
+        }
+        Ok(())
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Hash, PartialOrd, Ord, Serialize, Deserialize)]
+pub struct StructType {
+    scope_path: ScopePath,
+    generics: Vec<Type>,
+}
+
+impl StructType {
+    pub fn new(scope_path: ScopePath, generics: Vec<Type>) -> Self {
+        Self {
+            scope_path,
+            generics,
+        }
+    }
+
+    #[expect(dead_code)]
+    pub fn scope_path(&self) -> &ScopePath {
+        &self.scope_path
+    }
+
+    #[expect(dead_code)]
+    pub fn generics(&self) -> &[Type] {
+        &self.generics
+    }
+}
+
+impl fmt::Display for StructType {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        write!(f, "{}", self.scope_path)?;
+        if !self.generics.is_empty() {
+            write!(f, "<{}>", self.generics.iter().format(", "))?;
+        }
+        Ok(())
+    }
 }
 
 impl Type {
@@ -56,8 +125,8 @@ impl Type {
 
     pub fn type_scope(&self) -> Option<ScopePath> {
         let scope = match self {
-            Type::Enum(scope) => scope.clone(),
-            Type::Struct(scope) => scope.clone(),
+            Type::Enum(t) => t.scope_path.clone(),
+            Type::Struct(t) => t.scope_path.clone(),
             Type::Bool => lang_type_scope("bool"),
             Type::Char => lang_type_scope("char"),
             Type::I8 => lang_type_scope("i8"),
@@ -113,7 +182,8 @@ impl Type {
             | Type::Slice { .. }
             | Type::Fn(_)
             | Type::Unit => &LANGUAGE_PRELUDE_PACKAGE_ID,
-            Type::Enum(scope_path) | Type::Struct(scope_path) => scope_path.package_id(),
+            Type::Enum(t) => t.scope_path.package_id(),
+            Type::Struct(t) => t.scope_path.package_id(),
             Type::Ref { target } | Type::RefMut { target } | Type::DeferredDeref { target } => {
                 target.owner_package()
             }
@@ -146,8 +216,22 @@ impl Type {
             Type::Slice { item } => Type::Slice {
                 item: Box::new(item.substitute_params(mapping)),
             },
-            // TODO: substitute generic params in enums/structs
-            Type::Enum(_) | Type::Struct(_) => self.clone(),
+            Type::Enum(t) => Type::Enum(EnumType {
+                scope_path: t.scope_path.clone(),
+                generics: t
+                    .generics
+                    .iter()
+                    .map(|g| g.substitute_params(mapping))
+                    .collect(),
+            }),
+            Type::Struct(t) => Type::Struct(StructType {
+                scope_path: t.scope_path.clone(),
+                generics: t
+                    .generics
+                    .iter()
+                    .map(|g| g.substitute_params(mapping))
+                    .collect(),
+            }),
             Type::Fn(fn_type) => Type::Fn(Box::new(fn_type.substitute_params(mapping))),
             Type::Ref { target } => Type::Ref {
                 target: Box::new(target.substitute_params(mapping)),
@@ -174,8 +258,8 @@ impl fmt::Display for Type {
         match self {
             Type::Unit => write!(f, "()"),
             Type::Bool => write!(f, "bool"),
-            Type::Enum(scope_path) => write!(f, "enum `{scope_path}`"),
-            Type::Struct(scope_path) => write!(f, "struct `{scope_path}`"),
+            Type::Enum(t) => write!(f, "enum `{t}`"),
+            Type::Struct(t) => write!(f, "struct `{t}`"),
             Type::Fn(fn_type) => write!(f, "{fn_type}"),
             Type::Char => write!(f, "char"),
             Type::I8 => write!(f, "i8"),
