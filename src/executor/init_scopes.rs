@@ -120,10 +120,13 @@ fn init_scopes_for_item(
                 ScopePathComponent::Type(item.ident.clone()),
                 &item.ident,
             )?;
+            let enum_scope = context.scopes.get_mut(&enum_scope_path)?;
+            let generics = register_generic_params(enum_scope, &item.generics)?;
             let namespace_item = TypeNamespaceItem {
                 visibility: parse_visibility(context, scope_path, &item.vis)?,
                 kind: TypeNamespaceItemKind::Enum(EnumItem::new(
                     enum_scope_path.clone(),
+                    generics,
                     item.clone(),
                 )),
             };
@@ -233,6 +236,8 @@ fn init_scopes_for_item(
                 ScopePathComponent::Function(item.sig.ident.clone()),
                 item,
             )?;
+            let fn_scope = context.scopes.get_mut(&fn_scope_path)?;
+            let generics = register_generic_params(fn_scope, &item.sig.generics)?;
             let visibility = parse_visibility(context, scope_path, &item.vis)?;
             context.scopes.get_mut(scope_path)?.value_namespace.add(
                 &item.sig.ident,
@@ -240,12 +245,11 @@ fn init_scopes_for_item(
                     visibility,
                     kind: ValueNamespaceStage1ItemKind::Function(FunctionItem::new(
                         fn_scope_path.clone(),
+                        generics,
                         item.clone(),
                     )),
                 },
             )?;
-            let fn_scope = context.scopes.get_mut(&fn_scope_path)?;
-            register_generic_params(fn_scope, &item.sig.generics)?;
 
             for statement in &item.block.stmts {
                 init_scopes_for_statement(context, &fn_scope_path, statement)?;
@@ -343,6 +347,10 @@ fn init_scopes_for_item(
                 ScopePathComponent::Type(item.ident.clone()),
                 &item.ident,
             )?;
+            let generics = register_generic_params(
+                context.scopes.get_mut(&struct_scope_path)?,
+                &item.generics,
+            )?;
             let visibility = parse_visibility(context, scope_path, &item.vis)?;
             let scope = context.scopes.get_mut(scope_path)?;
             let arc_item = Arc::new(item.clone());
@@ -353,6 +361,7 @@ fn init_scopes_for_item(
                     visibility: visibility.clone(),
                     kind: TypeNamespaceItemKind::Struct(StructItem::new(
                         struct_scope_path.clone(),
+                        generics,
                         arc_item.clone(),
                         definition_slot.clone(),
                     )),
@@ -477,6 +486,10 @@ fn init_scopes_for_item(
                     ScopePathComponent::Function(fn_no_body.sig.ident.clone()),
                     item,
                 )?;
+                let generics = register_generic_params(
+                    context.scopes.get_mut(&fn_scope_path)?,
+                    &fn_no_body.sig.generics,
+                )?;
                 let visibility = parse_visibility(context, scope_path, &fn_no_body.vis)?;
                 context.scopes.get_mut(scope_path)?.value_namespace.add(
                     &fn_no_body.sig.ident,
@@ -484,6 +497,7 @@ fn init_scopes_for_item(
                         visibility,
                         kind: ValueNamespaceStage1ItemKind::Function(FunctionItem::new(
                             fn_scope_path,
+                            generics,
                             fn_no_body.clone(),
                         )),
                     },
@@ -743,9 +757,13 @@ fn init_scopes_for_impl_item(
     Ok(())
 }
 
-fn register_generic_params(scope: &mut Scope, generics: &syn::Generics) -> anyhow::Result<()> {
+fn register_generic_params(
+    scope: &mut Scope,
+    generics: &syn::Generics,
+) -> anyhow::Result<Vec<GenericTypeParameter>> {
     ensure!(scope.generics.is_none(), "scope already has generics");
     scope.generics = Some(generics.clone());
+    let mut output = Vec::new();
     for param in &generics.params {
         match param {
             syn::GenericParam::Lifetime(_) => {
@@ -753,6 +771,7 @@ fn register_generic_params(scope: &mut Scope, generics: &syn::Generics) -> anyho
             }
             syn::GenericParam::Type(type_param) => {
                 let param = GenericTypeParameter::new(scope.path.clone(), type_param.ident.clone());
+                output.push(param.clone());
                 scope.type_namespace.add(
                     &type_param.ident,
                     TypeNamespaceItem {
@@ -766,5 +785,5 @@ fn register_generic_params(scope: &mut Scope, generics: &syn::Generics) -> anyho
             }
         }
     }
-    Ok(())
+    Ok(output)
 }

@@ -1,7 +1,10 @@
 use {
     crate::{
         context::InterpreterContext,
-        definitions::{FieldsDefinitionKind, FunctionDefinition, function::FunctionImplementation},
+        definitions::{
+            FieldsDefinitionKind, FunctionDefinition, GenericTypeParameter,
+            function::FunctionImplementation,
+        },
         scope_path::{EnumVariantPath, ScopePath, ScopePathComponent},
         type_::{EnumType, FnType, Type},
         value::{EnumValue, FieldsValueKind, FnValue, ValueBox},
@@ -17,6 +20,7 @@ use {
 pub struct EnumItem {
     pub scope_path: ScopePath,
     pub item: syn::ItemEnum,
+    pub generics: Vec<GenericTypeParameter>,
     #[serde(with = "serde_rc")]
     pub definition: Arc<Mutex<Option<EnumDefinition>>>,
 }
@@ -30,10 +34,15 @@ impl PartialEq for EnumItem {
 }
 
 impl EnumItem {
-    pub fn new(scope_path: ScopePath, item: syn::ItemEnum) -> Self {
+    pub fn new(
+        scope_path: ScopePath,
+        generics: Vec<GenericTypeParameter>,
+        item: syn::ItemEnum,
+    ) -> Self {
         Self {
             scope_path,
             item,
+            generics,
             definition: Arc::new(Mutex::new(None)),
         }
     }

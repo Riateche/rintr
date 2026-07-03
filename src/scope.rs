@@ -119,6 +119,7 @@ pub struct Scope {
 
     pub self_type: Option<Type>,
     pub type_namespace: Namespace<TypeNamespaceItem>,
+    // TODO: remove?
     pub generics: Option<syn::Generics>,
     pub value_namespace: Namespace<ValueNamespaceItem>,
     pub macro_namespace: Namespace<MacroNamespaceItem>,

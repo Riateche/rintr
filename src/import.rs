@@ -3,10 +3,9 @@ use {
         Error, ErrorId,
         context::InterpreterContext,
         error::Errors,
-        name_resolver::{ResolvedPath, resolve_path},
+        name_resolver::{ResolvedPath, ResolvedTypeNamespaceItem, resolve_path},
         namespace::{
-            MacroNamespaceItem, NamespaceKind, TypeNamespaceItem, TypeNamespaceItemKind,
-            ValueNamespaceItem, Visibility,
+            MacroNamespaceItem, NamespaceKind, TypeNamespaceItem, ValueNamespaceItem, Visibility,
         },
         package_id::PackageId,
         scope_path::ScopePath,
@@ -391,19 +390,25 @@ pub fn resolve_imports(
                     };
 
                     let base_scope = match kind {
-                        TypeNamespaceItemKind::ExternCrate(package_id) => {
+                        ResolvedTypeNamespaceItem::ExternCrate(package_id) => {
                             ScopePath::new_package_root(package_id.clone())
                         }
-                        TypeNamespaceItemKind::Module(scope_path) => scope_path.clone(),
-                        TypeNamespaceItemKind::Enum(item) => item.scope_path.clone(),
-                        TypeNamespaceItemKind::Struct(_)
-                        | TypeNamespaceItemKind::Union(_)
-                        | TypeNamespaceItemKind::Trait(_)
-                        | TypeNamespaceItemKind::TraitAlias(_)
-                        | TypeNamespaceItemKind::TypeAlias(_)
-                        | TypeNamespaceItemKind::PrimitiveType(_)
-                        | TypeNamespaceItemKind::EnumVariant(_)
-                        | TypeNamespaceItemKind::TypeParameter(_) => {
+                        ResolvedTypeNamespaceItem::Module(scope_path) => scope_path.clone(),
+                        ResolvedTypeNamespaceItem::Enum(item) => {
+                            ensure!(
+                                item.arguments.is_empty(),
+                                "cannot have generic arguments in import"
+                            );
+                            item.item.scope_path.clone()
+                        }
+                        ResolvedTypeNamespaceItem::Struct(_)
+                        | ResolvedTypeNamespaceItem::Union(_)
+                        | ResolvedTypeNamespaceItem::Trait(_)
+                        | ResolvedTypeNamespaceItem::TraitAlias(_)
+                        | ResolvedTypeNamespaceItem::TypeAlias(_)
+                        | ResolvedTypeNamespaceItem::PrimitiveType(_)
+                        | ResolvedTypeNamespaceItem::EnumVariant(_)
+                        | ResolvedTypeNamespaceItem::TypeParameter(_) => {
                             return Err(Error::single(
                                 ErrorId::InvalidGlobImportBase,
                                 &import.target.segments.last().context("empty path")?,
@@ -419,13 +424,14 @@ pub fn resolve_imports(
                     });
                 } else if let Some(ident) = import.ident.clone() {
                     match resolved_import.resolved_path.clone() {
-                        ResolvedPath::TypeNamespaceItem(kind) => {
+                        ResolvedPath::TypeNamespaceItem(item) => {
                             ensure!(
                                 resolved_import.namespace == NamespaceKind::Type,
                                 "namespace kind mismatch: {:?}, {:?}",
                                 resolved_import,
                                 import
                             );
+                            let kind = item.into_item();
                             tracing::trace!(
                                 "resolved Type import {}\n  -> {:?}\n",
                                 import.target,
@@ -500,10 +506,10 @@ fn resolve_import(
         Ok(output) => {
             if target.is_glob() {
                 let is_same = match &output {
-                    ResolvedPath::TypeNamespaceItem(TypeNamespaceItemKind::Module(scope_path)) => {
-                        import_scope_path == scope_path
-                    }
-                    ResolvedPath::TypeNamespaceItem(TypeNamespaceItemKind::ExternCrate(
+                    ResolvedPath::TypeNamespaceItem(ResolvedTypeNamespaceItem::Module(
+                        scope_path,
+                    )) => import_scope_path == scope_path,
+                    ResolvedPath::TypeNamespaceItem(ResolvedTypeNamespaceItem::ExternCrate(
                         package_id,
                     )) => import_scope_path == &ScopePath::new_package_root(package_id.clone()),
                     _ => false,

@@ -1,7 +1,10 @@
 use {
     crate::{
         context::InterpreterContext,
-        definitions::{FieldsDefinitionKind, FunctionDefinition, function::FunctionImplementation},
+        definitions::{
+            FieldsDefinitionKind, FunctionDefinition, GenericTypeParameter,
+            function::FunctionImplementation,
+        },
         scope_path::ScopePath,
         type_::{FnType, StructType, Type},
         value::{FieldsValueKind, FnValue, StructValue, ValueBox},
@@ -18,6 +21,7 @@ use {
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct StructItem {
     pub struct_scope_path: ScopePath,
+    pub generics: Vec<GenericTypeParameter>,
     #[serde(with = "serde_rc")]
     pub item: Arc<syn::ItemStruct>,
     #[serde(with = "serde_rc")]
@@ -35,11 +39,13 @@ impl PartialEq for StructItem {
 impl StructItem {
     pub fn new(
         struct_scope_path: ScopePath,
+        generics: Vec<GenericTypeParameter>,
         item: Arc<syn::ItemStruct>,
         definition: Arc<Mutex<Option<StructDefinition>>>,
     ) -> Self {
         Self {
             struct_scope_path,
+            generics,
             item,
             definition,
         }

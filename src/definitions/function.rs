@@ -3,12 +3,12 @@ use {
         Error, ErrorId,
         context::InterpreterContext,
         definitions::{EnumVariantDefinition, GenericTypeParameter, StructDefinition},
-        executor::{syn_return_type_to_type, syn_type_to_type},
+        executor::{parse_generics, syn_return_type_to_type, syn_type_to_type},
         parser::ItemFnNoBody,
         type_::Type,
         value::FnValue,
     },
-    anyhow::{Context, ensure},
+    anyhow::ensure,
     derive_more::From,
     indexmap::IndexMap,
     parking_lot::Mutex,
@@ -30,6 +30,7 @@ pub enum FunctionItemKind {
 struct FunctionItemInner {
     fn_scope_path: ScopePath,
     item: FunctionItemKind,
+    generics: Vec<GenericTypeParameter>,
     #[serde(with = "serde_rc")]
     definition: Arc<Mutex<Option<FunctionDefinition>>>,
 }
@@ -44,9 +45,14 @@ impl PartialEq for FunctionItem {
 }
 
 impl FunctionItem {
-    pub fn new(fn_scope_path: ScopePath, item: impl Into<FunctionItemKind>) -> Self {
+    pub fn new(
+        fn_scope_path: ScopePath,
+        generics: Vec<GenericTypeParameter>,
+        item: impl Into<FunctionItemKind>,
+    ) -> Self {
         Self(Arc::new(FunctionItemInner {
             fn_scope_path,
+            generics,
             item: item.into(),
             definition: Arc::new(Mutex::new(None)),
         }))
@@ -130,19 +136,7 @@ impl FunctionDefinition {
             })
             .collect::<anyhow::Result<Vec<_>>>()?;
         let return_type = syn_return_type_to_type(context, fn_scope_path, &item.sig.output)?;
-        let scope = context.scopes.get(fn_scope_path)?;
-        let mut generics = Vec::new();
-        for param in item.sig.generics.type_params() {
-            let item = scope
-                .type_namespace
-                .get(&param.ident)
-                .context("missing fn generic param in type namespace")?
-                .kind
-                .as_type_parameter()
-                .context("expected type parameter")?
-                .clone();
-            generics.push(item);
-        }
+        let generics = parse_generics(context, fn_scope_path, &item.sig.generics)?;
         Ok(FunctionDefinition::new(
             item.sig.ident.clone(),
             generics,

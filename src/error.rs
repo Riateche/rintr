@@ -77,6 +77,8 @@ pub enum ErrorId {
     InvalidGlobImportBase,
     AmbiguousGlobImport,
     CannotInferType,
+    GenericArgumentsNotAllowed,
+    InvalidNumberOfGenericArguments,
 }
 
 #[derive(Debug)]
