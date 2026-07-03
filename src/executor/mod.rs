@@ -21,7 +21,7 @@ pub use {function_call::call_function, init_scopes::init_scopes_for_items};
 
 use {
     crate::{
-        CORE_PACKAGE_ID, DEFAULT_PACKAGE_ID,
+        CORE_PACKAGE_ID,
         binding::{Binding, BindingFrameKind},
         context::InterpreterContext,
         definitions::ConstItem,
@@ -297,11 +297,9 @@ fn call_method(
     if let Some(builtin) = &method.builtin {
         builtin(&args)
     } else {
-        // TODO: fetch real scope path
-        let new_scope_path = DEFAULT_PACKAGE_ID.root_scope_path();
         let bindings = context
             .binding_frames
-            .push_frame(BindingFrameKind::Function, new_scope_path.clone());
+            .push_frame(BindingFrameKind::Function, method.method_scope_path.clone());
 
         if let Some(syn::FnArg::Receiver(receiver)) = method.item.sig.inputs.first() {
             let self_ident = proc_macro2::Ident::new("self", receiver.self_token.span.clone());
@@ -328,7 +326,7 @@ fn call_method(
         // TODO: catch unwind?
         let result = execute_block_inner(
             context,
-            &new_scope_path,
+            &method.method_scope_path,
             &method.item.block,
             Some(&method.return_type),
         );

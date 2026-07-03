@@ -3,6 +3,7 @@ use {
         ScopePath,
         context::InterpreterContext,
         executor::{syn_return_type_to_type, syn_type_to_type},
+        scope_path::ScopePathComponent,
         trait_::TraitDefinition,
         type_::Type,
         value::ValueBox,
@@ -85,6 +86,7 @@ impl std::hash::Hash for MethodItem {
 #[derive(Derivative, Clone, Serialize, Deserialize)]
 #[derivative(Debug)]
 pub struct Method {
+    pub method_scope_path: ScopePath,
     /// Type this method belongs to (type of `Self`).
     pub self_type: Type,
     /// Trait, if this is a trait impl method.
@@ -109,7 +111,7 @@ pub struct Method {
 impl Method {
     pub fn parse(
         context: &InterpreterContext,
-        scope_path: &ScopePath,
+        impl_scope_path: &ScopePath,
         self_type: &Type,
         item: &syn::ImplItemFn,
     ) -> anyhow::Result<Self> {
@@ -119,20 +121,24 @@ impl Method {
             sig: item.sig.clone(),
             block: Box::new(item.block.clone()),
         };
+        let method_scope_path =
+            impl_scope_path.join(ScopePathComponent::Function(item.sig.ident.clone()));
         let arguments_with_receiver = item
             .sig
             .inputs
             .iter()
             .map(|arg| match arg {
-                // TODO: replace with actual receiver type
                 syn::FnArg::Receiver(receiver) => {
-                    syn_type_to_type(context, scope_path, &receiver.ty)
+                    syn_type_to_type(context, &method_scope_path, &receiver.ty)
                 }
-                syn::FnArg::Typed(pat_type) => syn_type_to_type(context, scope_path, &pat_type.ty),
+                syn::FnArg::Typed(pat_type) => {
+                    syn_type_to_type(context, &method_scope_path, &pat_type.ty)
+                }
             })
             .collect::<anyhow::Result<Vec<_>>>()?;
-        let return_type = syn_return_type_to_type(context, scope_path, &item.sig.output)?;
+        let return_type = syn_return_type_to_type(context, &method_scope_path, &item.sig.output)?;
         Ok(Method {
+            method_scope_path,
             self_type: self_type.clone(),
             trait_: None,
             has_receiver_argument: matches!(item.sig.inputs.first(), Some(syn::FnArg::Receiver(_))),

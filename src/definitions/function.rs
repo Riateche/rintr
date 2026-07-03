@@ -1,5 +1,6 @@
 use {
     crate::{
+        Error, ErrorId,
         context::InterpreterContext,
         definitions::{EnumVariantDefinition, GenericTypeParameter, StructDefinition},
         executor::{syn_return_type_to_type, syn_type_to_type},
@@ -7,7 +8,7 @@ use {
         type_::Type,
         value::FnValue,
     },
-    anyhow::{Context, bail, ensure},
+    anyhow::{Context, ensure},
     derive_more::From,
     indexmap::IndexMap,
     parking_lot::Mutex,
@@ -72,7 +73,13 @@ impl FunctionItem {
                 FunctionDefinition::parse(context, &self.0.fn_scope_path, item)?
             }
             FunctionItemKind::NoBody(item) => {
-                bail!("cannot call function without body: {}", item.sig.ident)
+                return Err(Error::single(
+                    ErrorId::Unsupported,
+                    &item.sig,
+                    format!("unsupported function: {}", self.fn_scope_path()),
+                    "cannot call function without body".into(),
+                )
+                .into());
             }
         };
 
