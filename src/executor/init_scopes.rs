@@ -731,6 +731,8 @@ fn init_scopes_for_impl_item(
                 ScopePathComponent::Function(item.sig.ident.clone()),
                 item,
             )?;
+            register_generic_params(context.scopes.get_mut(&fn_scope_path)?, &item.sig.generics)?;
+
             for statement in &item.block.stmts {
                 init_scopes_for_statement(context, &fn_scope_path, statement)?;
             }
