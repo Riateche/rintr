@@ -54,6 +54,7 @@ impl Visibility {
 }
 
 impl TypeNamespaceItemKind {
+    #[expect(dead_code)]
     pub fn description_for_error(&self) -> String {
         match self {
             TypeNamespaceItemKind::Module(scope_path) => {

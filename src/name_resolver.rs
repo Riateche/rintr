@@ -1,16 +1,20 @@
 use {
     crate::{
+        PackageId,
         context::InterpreterContext,
+        definitions::{EnumItem, EnumVariantItem, GenericTypeParameter, StructItem},
         error::{Error, ErrorId, unsupported},
+        executor::syn_type_to_type,
         namespace::{
             MacroNamespaceItem, NamespaceKind, TypeNamespaceItemKind, ValueNamespaceStage1ItemKind,
         },
         scope::{Scope, ScopeKind},
         scope_path::{EnumVariantPath, ScopePath},
+        trait_::TraitItem,
         type_::{EnumType, StructType, Type},
         value::ValueBox,
     },
-    anyhow::{Context, bail, ensure},
+    anyhow::{Context, bail, ensure, format_err},
     itertools::Itertools,
     serde::{Deserialize, Serialize},
     std::collections::HashSet,
@@ -25,7 +29,7 @@ pub fn resolve_path_as_enum_variant(
     let resolved = resolve_path(context, from_scope_path, path, NamespaceKind::Type)?;
     match resolved {
         ResolvedPath::TypeNamespaceItem(resolved) => match resolved {
-            TypeNamespaceItemKind::EnumVariant(item) => Ok(item.path),
+            ResolvedTypeNamespaceItem::EnumVariant(item) => Ok(item.item.path),
             _ => Err(expected_x_got_y_error(
                 ErrorId::ExpectedEnumVariant,
                 "enum variant",
@@ -127,22 +131,23 @@ fn resolve_path_as_type_inner(
     let resolved = resolve_path_inner(context, from_scope_path, path, NamespaceKind::Type, stage)?;
     match resolved {
         ResolvedPath::TypeNamespaceItem(resolved) => match resolved {
-            TypeNamespaceItemKind::Enum(item) => {
-                Ok(Type::Enum(EnumType::new(item.scope_path, Vec::new())))
-            }
-            TypeNamespaceItemKind::Struct(item) => Ok(Type::Struct(StructType::new(
-                item.struct_scope_path,
-                Vec::new(),
+            ResolvedTypeNamespaceItem::Enum(item) => Ok(Type::Enum(EnumType::new(
+                item.item.scope_path,
+                item.arguments,
             ))),
-            TypeNamespaceItemKind::Union(_scope_path) => Err(unsupported(path, "union").into()),
-            TypeNamespaceItemKind::PrimitiveType(type_) => Ok(type_),
-            TypeNamespaceItemKind::TypeAlias(_) => Err(unsupported(path, "type alias").into()),
-            TypeNamespaceItemKind::TypeParameter(param) => Ok(Type::GenericParameter(param)),
-            TypeNamespaceItemKind::ExternCrate(_)
-            | TypeNamespaceItemKind::Module(_)
-            | TypeNamespaceItemKind::Trait(_)
-            | TypeNamespaceItemKind::TraitAlias(_)
-            | TypeNamespaceItemKind::EnumVariant { .. } => Err(expected_x_got_y_error(
+            ResolvedTypeNamespaceItem::Struct(item) => Ok(Type::Struct(StructType::new(
+                item.item.struct_scope_path,
+                item.arguments,
+            ))),
+            ResolvedTypeNamespaceItem::Union(_scope_path) => Err(unsupported(path, "union").into()),
+            ResolvedTypeNamespaceItem::PrimitiveType(type_) => Ok(type_),
+            ResolvedTypeNamespaceItem::TypeAlias(_) => Err(unsupported(path, "type alias").into()),
+            ResolvedTypeNamespaceItem::TypeParameter(param) => Ok(Type::GenericParameter(param)),
+            ResolvedTypeNamespaceItem::ExternCrate(_)
+            | ResolvedTypeNamespaceItem::Module(_)
+            | ResolvedTypeNamespaceItem::Trait(_)
+            | ResolvedTypeNamespaceItem::TraitAlias(_)
+            | ResolvedTypeNamespaceItem::EnumVariant { .. } => Err(expected_x_got_y_error(
                 ErrorId::ExpectedType,
                 "type",
                 &resolved.description_for_error(),
@@ -163,7 +168,7 @@ pub fn resolve_path_as_module(
     let resolved = resolve_path(context, from_scope_path, path, NamespaceKind::Type)?;
     match resolved {
         ResolvedPath::TypeNamespaceItem(resolved) => match resolved {
-            TypeNamespaceItemKind::Module(path) => Ok(path),
+            ResolvedTypeNamespaceItem::Module(path) => Ok(path),
             _ => Err(expected_x_got_y_error(
                 ErrorId::ExpectedModule,
                 "module",
@@ -191,11 +196,11 @@ pub fn resolve_path_as_struct_variant_or_union(
     let resolved = resolve_path(context, from_scope_path, path, NamespaceKind::Type)?;
     match resolved {
         ResolvedPath::TypeNamespaceItem(resolved) => match resolved {
-            TypeNamespaceItemKind::Struct(item) => {
-                Ok(StructVariantOrUnion::Struct(item.struct_scope_path))
+            ResolvedTypeNamespaceItem::Struct(item) => {
+                Ok(StructVariantOrUnion::Struct(item.item.struct_scope_path))
             }
-            TypeNamespaceItemKind::EnumVariant(item) => {
-                Ok(StructVariantOrUnion::EnumVariant(item.path))
+            ResolvedTypeNamespaceItem::EnumVariant(item) => {
+                Ok(StructVariantOrUnion::EnumVariant(item.item.path))
             }
             _ => Err(expected_x_got_y_error(
                 ErrorId::ExpectedStructVariantOrUnion,
@@ -218,7 +223,7 @@ pub fn resolve_path_as_trait(
     let resolved = resolve_path(context, from_scope_path, path, NamespaceKind::Type)?;
     match resolved {
         ResolvedPath::TypeNamespaceItem(resolved) => match resolved {
-            TypeNamespaceItemKind::Trait(item) => Ok(item.scope_path),
+            ResolvedTypeNamespaceItem::Trait(item) => Ok(item.scope_path),
             _ => Err(expected_x_got_y_error(
                 ErrorId::ExpectedTrait,
                 "trait",
@@ -287,9 +292,152 @@ fn expected_x_got_y_error(
     reason = "just Type as variant name would be confusing because it's not just types"
 )]
 pub enum ResolvedPath {
-    TypeNamespaceItem(TypeNamespaceItemKind),
+    TypeNamespaceItem(ResolvedTypeNamespaceItem),
     ValueNamespaceItem(ValueNamespaceStage1ItemKind),
     MacroNamespaceItem(MacroNamespaceItem),
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub enum ResolvedTypeNamespaceItem {
+    ExternCrate(PackageId),
+    Module(ScopePath),
+    Enum(ResolvedEnumItem),
+    Struct(ResolvedStructItem),
+    Union(ScopePath),
+    PrimitiveType(Type),
+    Trait(TraitItem),
+    TraitAlias(ScopePath),
+    TypeAlias(ScopePath),
+    EnumVariant(ResolvedEnumVariantItem),
+    TypeParameter(GenericTypeParameter),
+}
+
+impl ResolvedTypeNamespaceItem {
+    pub fn from_item_with_no_generics(item: TypeNamespaceItemKind) -> Self {
+        match item {
+            TypeNamespaceItemKind::ExternCrate(package_id) => Self::ExternCrate(package_id),
+            TypeNamespaceItemKind::Module(scope_path) => Self::Module(scope_path),
+            TypeNamespaceItemKind::Enum(enum_item) => Self::Enum(ResolvedEnumItem {
+                item: enum_item,
+                arguments: Vec::new(),
+            }),
+            TypeNamespaceItemKind::Struct(struct_item) => Self::Struct(ResolvedStructItem {
+                item: struct_item,
+                arguments: Vec::new(),
+            }),
+            TypeNamespaceItemKind::Union(scope_path) => Self::Union(scope_path),
+            TypeNamespaceItemKind::PrimitiveType(type_) => Self::PrimitiveType(type_),
+            TypeNamespaceItemKind::Trait(trait_item) => Self::Trait(trait_item),
+            TypeNamespaceItemKind::TraitAlias(scope_path) => Self::TraitAlias(scope_path),
+            TypeNamespaceItemKind::TypeAlias(scope_path) => Self::TypeAlias(scope_path),
+            TypeNamespaceItemKind::EnumVariant(enum_variant_item) => {
+                Self::EnumVariant(ResolvedEnumVariantItem {
+                    item: enum_variant_item,
+                    arguments: Vec::new(),
+                })
+            }
+            TypeNamespaceItemKind::TypeParameter(generic_type_parameter) => {
+                Self::TypeParameter(generic_type_parameter)
+            }
+        }
+    }
+
+    pub fn into_item(self) -> TypeNamespaceItemKind {
+        match self {
+            ResolvedTypeNamespaceItem::ExternCrate(package_id) => {
+                TypeNamespaceItemKind::ExternCrate(package_id)
+            }
+            ResolvedTypeNamespaceItem::Module(scope_path) => {
+                TypeNamespaceItemKind::Module(scope_path)
+            }
+            ResolvedTypeNamespaceItem::Enum(item) => TypeNamespaceItemKind::Enum(item.item),
+            ResolvedTypeNamespaceItem::Struct(item) => TypeNamespaceItemKind::Struct(item.item),
+            ResolvedTypeNamespaceItem::Union(scope_path) => {
+                TypeNamespaceItemKind::Union(scope_path)
+            }
+            ResolvedTypeNamespaceItem::PrimitiveType(type_) => {
+                TypeNamespaceItemKind::PrimitiveType(type_)
+            }
+            ResolvedTypeNamespaceItem::Trait(item) => TypeNamespaceItemKind::Trait(item),
+            ResolvedTypeNamespaceItem::TraitAlias(scope_path) => {
+                TypeNamespaceItemKind::TraitAlias(scope_path)
+            }
+            ResolvedTypeNamespaceItem::TypeAlias(scope_path) => {
+                TypeNamespaceItemKind::TypeAlias(scope_path)
+            }
+            ResolvedTypeNamespaceItem::EnumVariant(item) => {
+                TypeNamespaceItemKind::EnumVariant(item.item)
+            }
+            ResolvedTypeNamespaceItem::TypeParameter(param) => {
+                TypeNamespaceItemKind::TypeParameter(param)
+            }
+        }
+    }
+
+    pub fn description_for_error(&self) -> String {
+        match self {
+            ResolvedTypeNamespaceItem::Module(scope_path) => {
+                if scope_path.is_package_root() {
+                    if scope_path.package_id().display() == "crate" {
+                        "crate root module".to_owned()
+                    } else {
+                        format!("crate `{}`", scope_path.package_id().display())
+                    }
+                } else {
+                    format!("module `{scope_path}`")
+                }
+            }
+            ResolvedTypeNamespaceItem::Struct(item) => {
+                format!("struct `{}`", item.item.struct_scope_path)
+            }
+            ResolvedTypeNamespaceItem::Union(scope_path) => format!("union `{scope_path}`"),
+            ResolvedTypeNamespaceItem::Enum(item) => {
+                format!("enum `{}`", item.item.scope_path)
+            }
+            ResolvedTypeNamespaceItem::PrimitiveType(type_) => {
+                format!("primitive type `{type_}`")
+            }
+            ResolvedTypeNamespaceItem::Trait(item) => {
+                format!("trait `{}`", item.scope_path)
+            }
+            ResolvedTypeNamespaceItem::TraitAlias(scope_path) => {
+                format!("trait alias `{}`", scope_path)
+            }
+            ResolvedTypeNamespaceItem::EnumVariant(item) => {
+                format!(
+                    "enum variant `{}::{}`",
+                    item.item.path.enum_scope, item.item.path.variant
+                )
+            }
+            ResolvedTypeNamespaceItem::ExternCrate(target) => {
+                format!("extern crate `{}`", target.display())
+            }
+            ResolvedTypeNamespaceItem::TypeAlias(scope_path) => {
+                format!("type alias {scope_path}")
+            }
+            ResolvedTypeNamespaceItem::TypeParameter(item) => {
+                format!("type parameter `{}`", item.ident())
+            }
+        }
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct ResolvedEnumItem {
+    pub item: EnumItem,
+    pub arguments: Vec<Type>,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct ResolvedEnumVariantItem {
+    pub item: EnumVariantItem,
+    pub arguments: Vec<Type>,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct ResolvedStructItem {
+    pub item: StructItem,
+    pub arguments: Vec<Type>,
 }
 
 impl ResolvedPath {
@@ -320,6 +468,36 @@ fn ensure_no_leading_colon(
         .into());
     }
     Ok(())
+}
+
+fn generics_not_allowed_err(segment: &syn::PathSegment, what: &str) -> anyhow::Error {
+    let args_text = match &segment.arguments {
+        syn::PathArguments::None => return format_err!("unexpected empty path arguments"),
+        syn::PathArguments::AngleBracketed(args) => {
+            let Some(arg) = args.args.first() else {
+                return format_err!("unexpected empty path arguments");
+            };
+            match arg {
+                syn::GenericArgument::Lifetime(_) => "lifetime arguments",
+                syn::GenericArgument::Type(_) | syn::GenericArgument::Constraint(_) => {
+                    "type arguments"
+                }
+                syn::GenericArgument::Const(_) => "const arguments",
+                syn::GenericArgument::AssocType(_) | syn::GenericArgument::AssocConst(_) => {
+                    "associated item constraints"
+                }
+                _ => "generic arguments",
+            }
+        }
+        syn::PathArguments::Parenthesized(_) => "type arguments",
+    };
+    Error::single(
+        ErrorId::GenericArgumentsNotAllowed,
+        &segment.arguments,
+        format!("{args_text} are not allowed on {what}"),
+        "not allowed".into(),
+    )
+    .into()
 }
 
 fn ensure_keyword_is_first_segment(
@@ -422,7 +600,11 @@ fn lookup_segment_in_scope(
             if use_type_namespace {
                 if let Some(item) = scope.type_namespace.get(&ctx.segment.ident) {
                     if item.visibility.is_visible_in(ctx.original_scope_path) {
-                        return Ok(Some(ResolvedPath::TypeNamespaceItem(item.kind.clone())));
+                        return Ok(Some(ResolvedPath::TypeNamespaceItem(
+                            ResolvedTypeNamespaceItem::from_item_with_no_generics(
+                                item.kind.clone(),
+                            ),
+                        )));
                     }
                 }
             } else {
@@ -507,7 +689,7 @@ fn lookup_segment_in_scope(
                         .get(&ctx.segment.ident)
                     {
                         return Ok(Some(ResolvedPath::TypeNamespaceItem(
-                            TypeNamespaceItemKind::Module(ScopePath::new_package_root(
+                            ResolvedTypeNamespaceItem::Module(ScopePath::new_package_root(
                                 dep_package_id.clone(),
                             )),
                         )));
@@ -541,7 +723,7 @@ fn lookup_segment_in_scope(
                 // Search in language prelude.
                 if let Some(builtin_type) = parse_builtin_type(&ctx.segment.ident.to_string()) {
                     let resolved = ResolvedPath::TypeNamespaceItem(
-                        TypeNamespaceItemKind::PrimitiveType(builtin_type),
+                        ResolvedTypeNamespaceItem::PrimitiveType(builtin_type),
                     );
                     return Ok(Some(resolved));
                 }
@@ -666,7 +848,7 @@ fn resolve_super_segment(
     // Previous module could be nested in another non-module scope, so we
     // need to descend to the module scope again.
     Ok(ResolvedPath::TypeNamespaceItem(
-        TypeNamespaceItemKind::Module(parent.current_module_or_root()),
+        ResolvedTypeNamespaceItem::Module(parent.current_module_or_root()),
     ))
 }
 
@@ -734,11 +916,7 @@ fn resolve_path_inner(
             stage,
         };
 
-        if !segment.arguments.is_none() {
-            return Err(unsupported(&segment.arguments, "path arguments").into());
-        }
-
-        let resolved = match segment.ident.to_string().as_str() {
+        let mut resolved = match segment.ident.to_string().as_str() {
             "crate" => {
                 // `crate` is not allowed in the middle of path.
                 ensure_keyword_is_first_segment(ctx.is_first_segment, segment)?;
@@ -746,7 +924,7 @@ fn resolve_path_inner(
                 ensure_no_leading_colon(path, segment)?;
                 // `super` is not allowed after `crate`.
                 super_allowed = false;
-                ResolvedPath::TypeNamespaceItem(TypeNamespaceItemKind::Module(
+                ResolvedPath::TypeNamespaceItem(ResolvedTypeNamespaceItem::Module(
                     original_scope_path.package_root(),
                 ))
             }
@@ -756,7 +934,7 @@ fn resolve_path_inner(
                 // `::self` is not allowed.
                 ensure_no_leading_colon(path, segment)?;
                 // `super` is allowed after `self` (super_allowed stays at true).
-                ResolvedPath::TypeNamespaceItem(TypeNamespaceItemKind::Module(
+                ResolvedPath::TypeNamespaceItem(ResolvedTypeNamespaceItem::Module(
                     original_scope_path.current_module_or_root(),
                 ))
             }
@@ -784,7 +962,7 @@ fn resolve_path_inner(
                         .extern_prelude(package_id)?
                         .get(&ctx.segment.ident)
                     {
-                        ResolvedPath::TypeNamespaceItem(TypeNamespaceItemKind::Module(
+                        ResolvedPath::TypeNamespaceItem(ResolvedTypeNamespaceItem::Module(
                             ScopePath::new_package_root(dep_package_id.clone()),
                         ))
                     } else {
@@ -805,39 +983,119 @@ fn resolve_path_inner(
             }
         };
 
+        #[allow(unreachable_code)]
+        if !ctx.segment.arguments.is_empty() {
+            resolved = match &resolved {
+                ResolvedPath::TypeNamespaceItem(item) => match item {
+                    ResolvedTypeNamespaceItem::Enum(item) => match &ctx.segment.arguments {
+                        syn::PathArguments::None => bail!("unexpected empty generics"),
+                        syn::PathArguments::AngleBracketed(arguments) => {
+                            if arguments.args.len() != item.item.generics.len() {
+                                return Err(Error::single(
+                                    ErrorId::InvalidNumberOfGenericArguments,
+                                    arguments,
+                                    format!(
+                                        "expected {} type arguments, provided {}",
+                                        item.item.generics.len(),
+                                        arguments.args.len()
+                                    ),
+                                    "invalid number of generic arguments".into(),
+                                )
+                                .into());
+                            }
+                            let mut new_resolved = Vec::new();
+                            for arg in &arguments.args {
+                                let syn::GenericArgument::Type(type_) = arg else {
+                                    return Err(unsupported(arg, "generic argument").into());
+                                };
+                                new_resolved.push(syn_type_to_type(
+                                    context,
+                                    original_scope_path,
+                                    type_,
+                                )?);
+                            }
+                            ResolvedPath::TypeNamespaceItem(ResolvedTypeNamespaceItem::Enum(
+                                ResolvedEnumItem {
+                                    item: item.item.clone(),
+                                    arguments: new_resolved,
+                                },
+                            ))
+                        }
+                        syn::PathArguments::Parenthesized(_arguments) => {
+                            bail!("unexpected parenthesized arguments");
+                        }
+                    },
+                    ResolvedTypeNamespaceItem::EnumVariant(_enum_variant_item) => {
+                        return Err(unsupported(&ctx.segment.arguments, "generic arguments").into());
+                    }
+                    ResolvedTypeNamespaceItem::Struct(_struct_item) => {
+                        return Err(unsupported(&ctx.segment.arguments, "generic arguments").into());
+                    }
+                    ResolvedTypeNamespaceItem::Union(_) => {
+                        return Err(unsupported(segment, "union generic arguments").into());
+                    }
+                    ResolvedTypeNamespaceItem::ExternCrate(_)
+                    | ResolvedTypeNamespaceItem::Module(_)
+                    | ResolvedTypeNamespaceItem::PrimitiveType(_)
+                    | ResolvedTypeNamespaceItem::TypeParameter(_) => {
+                        return Err(generics_not_allowed_err(
+                            ctx.segment,
+                            &resolved.description_for_error(),
+                        ));
+                    }
+                    ResolvedTypeNamespaceItem::Trait(_trait_item) => {
+                        return Err(unsupported(&ctx.segment.arguments, "generic arguments").into());
+                    }
+                    ResolvedTypeNamespaceItem::TraitAlias(_) => {
+                        return Err(unsupported(segment, "trait alias generic arguments").into());
+                    }
+                    ResolvedTypeNamespaceItem::TypeAlias(_scope_path) => {
+                        return Err(unsupported(segment, "type alias generic arguments").into());
+                    }
+                },
+                ResolvedPath::ValueNamespaceItem(_item) => {
+                    return Err(unsupported(&ctx.segment.arguments, "generic arguments").into());
+                }
+                ResolvedPath::MacroNamespaceItem(_) => {
+                    return Err(unsupported(segment, "macro generic arguments").into());
+                }
+            };
+        }
+
         if ctx.is_last_segment {
             return Ok(resolved);
         } else {
             pos = match resolved {
                 ResolvedPath::TypeNamespaceItem(item) => match item {
-                    TypeNamespaceItemKind::ExternCrate(package_id) => {
+                    ResolvedTypeNamespaceItem::ExternCrate(package_id) => {
                         ScopePath::new_package_root(package_id)
                     }
-                    TypeNamespaceItemKind::Module(scope_path) => scope_path,
-                    TypeNamespaceItemKind::Enum(item) => item.scope_path,
-                    TypeNamespaceItemKind::Struct(item) => item.struct_scope_path,
-                    TypeNamespaceItemKind::Union(scope_path) => scope_path,
-                    TypeNamespaceItemKind::Trait(item) => item.scope_path,
-                    TypeNamespaceItemKind::TraitAlias(scope_path) => scope_path,
-                    TypeNamespaceItemKind::TypeAlias(scope_path) => scope_path,
-                    TypeNamespaceItemKind::TypeParameter(_) => {
+                    ResolvedTypeNamespaceItem::Module(scope_path) => scope_path,
+                    // TODO: preserve generics
+                    ResolvedTypeNamespaceItem::Enum(item) => item.item.scope_path,
+                    ResolvedTypeNamespaceItem::Struct(item) => item.item.struct_scope_path,
+                    ResolvedTypeNamespaceItem::Union(scope_path) => scope_path,
+                    ResolvedTypeNamespaceItem::Trait(item) => item.scope_path,
+                    ResolvedTypeNamespaceItem::TraitAlias(scope_path) => scope_path,
+                    ResolvedTypeNamespaceItem::TypeAlias(scope_path) => scope_path,
+                    ResolvedTypeNamespaceItem::TypeParameter(_) => {
                         return Err(unsupported(path, "descend into type parameter").into());
                     }
-                    TypeNamespaceItemKind::PrimitiveType(type_) => {
+                    ResolvedTypeNamespaceItem::PrimitiveType(type_) => {
                         if let Some(scope) = type_.type_scope() {
                             scope
                         } else {
                             bail!("cannot descend into primitive type `{}`", type_);
                         }
                     }
-                    TypeNamespaceItemKind::EnumVariant(variant) => {
+                    ResolvedTypeNamespaceItem::EnumVariant(variant) => {
                         let next_segment = &path.segments[segment_index + 1];
                         return Err(Error::single(
                             ErrorId::UnresolvedNameInPath,
                             &next_segment.ident,
                             format!(
                                 "cannot find `{}` in enum variant `{}`",
-                                next_segment.ident, variant.path
+                                next_segment.ident, variant.item.path
                             ),
                             "cannot descend into enum variant".into(),
                         )
