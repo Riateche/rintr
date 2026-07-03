@@ -318,6 +318,7 @@ fn init_scopes_for_item(
                     kind: TypeNamespaceItemKind::Module(mod_scope_path.clone()),
                 },
             )?;
+            tracing::trace!("registered mod {} in {:?}", &item.ident, scope_path);
             if let Some((_, content)) = &item.content {
                 init_scopes_for_items(context, &mod_scope_path, content)?;
             }

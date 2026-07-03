@@ -1,5 +1,6 @@
 use {
     proc_macro2::TokenStream,
+    quote::ToTokens,
     serde::{Deserialize, Serialize},
     syn::{
         Attribute, Ident, Token, braced,
@@ -47,6 +48,17 @@ pub struct ItemFnNoBody {
     pub vis: syn::Visibility,
     pub sig: syn::Signature,
     pub semi: Token![;],
+}
+
+impl ToTokens for ItemFnNoBody {
+    fn to_tokens(&self, tokens: &mut TokenStream) {
+        for attr in &self.attrs {
+            attr.to_tokens(tokens);
+        }
+        self.vis.to_tokens(tokens);
+        self.sig.to_tokens(tokens);
+        self.semi.to_tokens(tokens);
+    }
 }
 
 impl Parse for ItemFnNoBody {

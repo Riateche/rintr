@@ -764,3 +764,50 @@ fn dependency_cannot_access_main_crate() {
     "
     );
 }
+
+#[test]
+fn crate_path_in_dependency_fn() {
+    expect_output_with_dependency(
+        r#"
+        pub fn fn1() -> u32 {
+            crate::m::fn2()
+        }
+        mod m {
+            pub fn fn2() -> u32 {
+                1
+            }
+        }
+        "#,
+        r#"
+        fn main() {
+            println!("{}", dep1::fn1());
+        }
+        "#,
+        "1\n",
+    );
+}
+
+#[test]
+fn crate_path_in_dependency_method() {
+    expect_output_with_dependency(
+        r#"
+        pub struct S;
+        impl S {
+            pub fn fn1(&self) -> u32 {
+                crate::m::fn2()
+            }
+        }
+        mod m {
+            pub fn fn2() -> u32 {
+                1
+            }
+        }
+        "#,
+        r#"
+        fn main() {
+            println!("{}", dep1::S.fn1());
+        }
+        "#,
+        "1\n",
+    );
+}

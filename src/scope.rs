@@ -13,11 +13,19 @@ use {
     syn::{Ident, spanned::Spanned},
 };
 
-#[derive(Debug, Clone, Eq, Serialize, Deserialize)]
+#[derive(Clone, Eq, Serialize, Deserialize)]
 pub struct UnnamedScopeId {
     byte_range: Range<usize>,
     #[serde(with = "serde_rc")]
     file_content: Arc<str>,
+}
+
+impl std::fmt::Debug for UnnamedScopeId {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("UnnamedScopeId")
+            .field("byte_range", &self.byte_range)
+            .finish()
+    }
 }
 
 impl std::hash::Hash for UnnamedScopeId {

@@ -43,7 +43,7 @@ fn self_type(
     context: &InterpreterContext,
     from_scope_path: &ScopePath,
 ) -> anyhow::Result<Option<Type>> {
-    let walker = context.scopes.walker(from_scope_path.clone());
+    let mut walker = context.scopes.walker(from_scope_path.clone());
     loop {
         let scope = walker.current()?;
         if let Some(self_type) = &scope.self_type {
@@ -64,6 +64,9 @@ fn self_type(
             | ScopeKind::ForLoop
             | ScopeKind::IfThen
             | ScopeKind::WhileLoop => {}
+        }
+        if !walker.go_to_parent() {
+            return Ok(None);
         }
     }
 }

@@ -112,7 +112,7 @@ impl Hash for ResolvedTraitImpl {
 impl ResolvedTraitImpl {
     pub fn parse(
         context: &InterpreterContext,
-        scope_path: &ScopePath,
+        impl_scope_path: &ScopePath,
         trait_path: &TraitPath,
         self_type: &Type,
         item: &syn::ItemImpl,
@@ -147,7 +147,7 @@ impl ResolvedTraitImpl {
             #[expect(clippy::single_match)]
             match item {
                 syn::ImplItem::Fn(item) => {
-                    match Method::parse(context, scope_path, self_type, item) {
+                    match Method::parse(context, impl_scope_path, self_type, item) {
                         Ok(method) => inner.methods.push(method),
                         Err(error) => tracing::trace!(?error, "failed to parse trait impl method"),
                     }
