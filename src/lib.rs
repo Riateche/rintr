@@ -6,7 +6,6 @@ mod definitions;
 mod error;
 mod executor;
 mod import;
-mod method;
 mod name_resolver;
 mod namespace;
 mod operators;

@@ -1,3 +1,5 @@
+//! Functions.
+
 use {
     crate::{
         Error, ErrorId,
@@ -35,6 +37,10 @@ struct FunctionItemInner {
     definition: Arc<Mutex<Option<FunctionDefinition>>>,
 }
 
+/// Type namespace item corresponding to a function (that is not a part of an `impl`).
+///
+/// `FunctionItem` is created and registered during name resolution phase.
+/// It can be used later to obtain a `FunctionDefinition`.
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct FunctionItem(#[serde(with = "serde_rc")] Arc<FunctionItemInner>);
 
@@ -105,6 +111,7 @@ struct FunctionDefinitionInner {
     fn_scope_path: ScopePath,
 }
 
+/// Function (not inside an `impl`) with resolved types.
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct FunctionDefinition(#[serde(with = "serde_rc")] Arc<FunctionDefinitionInner>);
 

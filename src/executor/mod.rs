@@ -24,7 +24,7 @@ use {
         CORE_PACKAGE_ID,
         binding::{Binding, BindingFrameKind},
         context::InterpreterContext,
-        definitions::{ConstItem, FunctionDefinition, GenericTypeParameter},
+        definitions::{ConstItem, FunctionDefinition, GenericTypeParameter, Method, MethodItem},
         error::{Error, ErrorId, unsupported},
         executor::{
             assign::execute_assign_expression,
@@ -45,7 +45,6 @@ use {
             unary::execute_unary_expression,
             while_::execute_while_expression,
         },
-        method::{Method, MethodItem},
         name_resolver::resolve_path_as_type,
         namespace::{ValueNamespaceItem, ValueNamespaceStage1ItemKind},
         package_id::LANGUAGE_PRELUDE_PACKAGE_ID,

@@ -1,7 +1,7 @@
 use {
     crate::{
         context::Digest,
-        method::MethodItem,
+        definitions::MethodItem,
         package_config::{PackageConfig, PackageDependencyConfig},
         package_id::PackageId,
         scope::{Scope, ScopeKind},

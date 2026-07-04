@@ -1,21 +1,20 @@
 use {
     crate::{
         ScopePath,
+        builtins::BuiltinFn,
         context::InterpreterContext,
         definitions::GenericTypeParameter,
         executor::{parse_generics, syn_return_type_to_type, syn_type_to_type},
         scope_path::ScopePathComponent,
         trait_::TraitDefinition,
         type_::Type,
-        value::ValueBox,
     },
     anyhow::{Context, ensure},
     derivative::Derivative,
     indexmap::IndexMap,
     parking_lot::Mutex,
-    proc_macro2::Span,
     serde::{Deserialize, Serialize},
-    std::{borrow::Cow, sync::Arc},
+    std::sync::Arc,
     syn::Ident,
 };
 
@@ -197,6 +196,3 @@ impl Method {
         })
     }
 }
-
-pub type BuiltinFn =
-    Arc<dyn Fn(&[(Cow<'_, Span>, ValueBox)]) -> anyhow::Result<ValueBox> + Send + Sync>;

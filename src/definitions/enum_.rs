@@ -1,3 +1,4 @@
+//! `enum` types.
 use {
     crate::{
         context::InterpreterContext,
@@ -16,6 +17,10 @@ use {
     syn::Ident,
 };
 
+/// Type namespace item corresponding to an `enum`.
+///
+/// `EnumItem` is created and registered during name resolution phase.
+/// It can be used later to obtain an `EnumDefinition`.
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct EnumItem {
     pub scope_path: ScopePath,
@@ -56,6 +61,7 @@ struct EnumDefinitionInner {
     variants_by_name: HashMap<String, Ident>,
 }
 
+/// `enum` item with resolved types.
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct EnumDefinition(#[serde(with = "serde_rc")] Arc<EnumDefinitionInner>);
 

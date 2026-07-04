@@ -1,3 +1,5 @@
+//! `struct` types.
+
 use {
     crate::{
         context::InterpreterContext,
@@ -18,6 +20,10 @@ use {
     syn::Ident,
 };
 
+/// Type namespace item corresponding to a `struct`.
+///
+/// `StructItem` is created and registered during name resolution phase.
+/// It can be used later to obtain a `StructDefinition`.
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct StructItem {
     pub struct_scope_path: ScopePath,
@@ -75,6 +81,7 @@ const _: () = const {
     assert_send::<StructDefinition>();
 };
 
+/// `struct` item with resolved types.
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct StructDefinition(#[serde(with = "serde_rc")] Arc<StructDefinitionInner>);
 
