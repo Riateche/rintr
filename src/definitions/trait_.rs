@@ -18,33 +18,59 @@ use {
     syn::Ident,
 };
 
+#[derive(Debug, Serialize, Deserialize)]
+struct TraitItemInner {
+    scope_path: ScopePath,
+    item: syn::ItemTrait,
+    #[serde(with = "serde_rc")]
+    definition: Arc<Mutex<Option<TraitDefinition>>>,
+}
+
 /// Type namespace item corresponding to a trait.
 ///
 /// `TraitItem` is created and registered during scope initialization phase.
 /// It can be used later at execution stage to obtain a `TraitDefinition`.
 #[derive(Debug, Clone, Serialize, Deserialize)]
-pub struct TraitItem {
-    pub scope_path: ScopePath,
-    pub item: syn::ItemTrait,
-    #[serde(with = "serde_rc")]
-    pub definition: Arc<Mutex<Option<TraitDefinition>>>,
-}
+pub struct TraitItem(#[serde(with = "serde_rc")] Arc<TraitItemInner>);
 
 impl PartialEq for TraitItem {
     fn eq(&self, other: &Self) -> bool {
-        self.scope_path == other.scope_path
-            && self.item == other.item
-            && Arc::ptr_eq(&self.definition, &other.definition)
+        Arc::ptr_eq(&self.0, &other.0)
+    }
+}
+impl Eq for TraitItem {}
+impl Hash for TraitItem {
+    fn hash<H: Hasher>(&self, state: &mut H) {
+        Arc::as_ptr(&self.0).hash(state);
     }
 }
 
 impl TraitItem {
     pub fn new(scope_path: ScopePath, item: syn::ItemTrait) -> Self {
-        Self {
+        Self(Arc::new(TraitItemInner {
             scope_path,
             item,
             definition: Arc::new(Mutex::new(None)),
+        }))
+    }
+
+    pub fn scope_path(&self) -> &ScopePath {
+        &self.0.scope_path
+    }
+
+    #[expect(dead_code)]
+    pub fn item(&self) -> &syn::ItemTrait {
+        &self.0.item
+    }
+
+    pub fn definition(&self, parent_scope_path: ScopePath) -> TraitDefinition {
+        let mut lock = self.0.definition.lock();
+        if let Some(value) = &*lock {
+            return value.clone();
         }
+        let definition = TraitDefinition::new(parent_scope_path, Arc::new(self.0.item.clone()));
+        *lock = Some(definition.clone());
+        definition
     }
 }
 
@@ -63,20 +89,51 @@ impl From<TraitPath> for ScopePath {
     }
 }
 
-/// `trait` item with resolved types (not yet though).
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-pub struct TraitDefinition {
-    pub parent_scope_path: ScopePath,
+#[derive(Debug, Serialize, Deserialize)]
+struct TraitDefinitionInner {
+    parent_scope_path: ScopePath,
     #[serde(with = "serde_rc")]
-    pub syn_item: Arc<syn::ItemTrait>,
+    syn_item: Arc<syn::ItemTrait>,
+}
+
+/// `trait` item with resolved types (not yet though).
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct TraitDefinition(#[serde(with = "serde_rc")] Arc<TraitDefinitionInner>);
+
+impl PartialEq for TraitDefinition {
+    fn eq(&self, other: &Self) -> bool {
+        Arc::ptr_eq(&self.0, &other.0)
+    }
+}
+impl Eq for TraitDefinition {}
+impl Hash for TraitDefinition {
+    fn hash<H: Hasher>(&self, state: &mut H) {
+        Arc::as_ptr(&self.0).hash(state);
+    }
 }
 
 impl TraitDefinition {
+    pub fn new(parent_scope_path: ScopePath, syn_item: Arc<syn::ItemTrait>) -> Self {
+        Self(Arc::new(TraitDefinitionInner {
+            parent_scope_path,
+            syn_item,
+        }))
+    }
+
+    #[expect(dead_code)]
+    pub fn parent_scope_path(&self) -> &ScopePath {
+        &self.0.parent_scope_path
+    }
+
+    pub fn syn_item(&self) -> &Arc<syn::ItemTrait> {
+        &self.0.syn_item
+    }
+
     #[expect(dead_code)]
     pub fn trait_path(&self) -> TraitPath {
         TraitPath {
-            parent_scope_path: self.parent_scope_path.clone(),
-            ident: self.syn_item.ident.clone(),
+            parent_scope_path: self.0.parent_scope_path.clone(),
+            ident: self.0.syn_item.ident.clone(),
         }
     }
 }
@@ -135,14 +192,7 @@ impl ResolvedTraitImpl {
             .context("expected trait item")?
             .clone();
 
-        let trait_definition: TraitDefinition = {
-            let mut lock = resolved_trait.definition.lock();
-            lock.get_or_insert_with(|| TraitDefinition {
-                parent_scope_path: trait_path.parent_scope_path.clone(),
-                syn_item: Arc::new(resolved_trait.item.clone()),
-            })
-            .clone()
-        };
+        let trait_definition = resolved_trait.definition(trait_path.parent_scope_path.clone());
 
         let mut inner = ResolvedTraitImplInner {
             type_: self_type.clone(),
@@ -185,11 +235,13 @@ impl ResolvedTraitImpl {
         let this = Arc::make_mut(&mut self.0);
         this.methods
             .iter_mut()
-            .find(|m| m.name == name)
+            .find(|m| m.name() == name)
             .with_context(|| {
                 format!(
                     "no method {:?} in impl {} for {}",
-                    name, this.type_, this.trait_.syn_item.ident
+                    name,
+                    this.type_,
+                    this.trait_.syn_item().ident
                 )
             })
     }

@@ -59,7 +59,7 @@ pub fn execute_method_call(
             "unresolved name".into(),
         );
         for (method, text) in diagnostics_methods {
-            error = error.with_detail(&method.name, text);
+            error = error.with_detail(method.name(), text);
         }
         return Err(error.into());
     };
@@ -101,9 +101,9 @@ pub fn execute_method_call(
             context,
             scope_path,
             provided_arg,
-            Some(expected_arg_type).filter(|_| method.generics.is_empty())
+            Some(expected_arg_type).filter(|_| method.generics().is_empty())
         )?);
-        if method.generics.is_empty() && value.type_() != expected_arg_type {
+        if method.generics().is_empty() && value.type_() != expected_arg_type {
             return Err(Error::single(
                 ErrorId::TypeMismatch,
                 provided_arg,
@@ -119,7 +119,7 @@ pub fn execute_method_call(
         args.push((provided_arg.span(), value));
     }
 
-    let value = if !method.generics.is_empty() {
+    let value = if !method.generics().is_empty() {
         let params = infer_generic_params(
             FunctionOrMethod::Method(&method),
             &args,

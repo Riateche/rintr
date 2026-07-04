@@ -71,7 +71,7 @@ pub fn execute_unary_expression(
     let method = trait_impl
         .methods()
         .iter()
-        .find(|m| m.name == method_name)
+        .find(|m| m.name() == method_name)
         .with_context(|| {
             format!(
                 "missing method {:?} in well known trait {:?}",

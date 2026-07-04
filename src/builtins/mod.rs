@@ -585,7 +585,7 @@ pub fn override_builtins(
             if let Some(override_) = overrides.remove(impl_.trait_path()) {
                 let mut resolved = impl_.resolved_mut(context)?;
                 for (name, f) in override_.methods {
-                    resolved.method_mut(name)?.builtin = Some(f);
+                    resolved.method_mut(name)?.set_builtin(Some(f));
                 }
             }
         }

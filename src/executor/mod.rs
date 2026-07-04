@@ -237,7 +237,7 @@ fn find_matching_method(
             .method(package, &receiver_type, method_name)?
         {
             let method = method.resolved(context)?;
-            if !method.has_receiver_argument {
+            if !method.has_receiver_argument() {
                 if let Some(diagnostics_methods) = &mut diagnostics_methods {
                     diagnostics_methods.push((
                         method.clone(),
@@ -259,9 +259,9 @@ fn find_matching_method(
             let method = resolved
                 .methods()
                 .iter()
-                .find(|m| &m.name == method_name)
+                .find(|m| m.name() == method_name)
                 .context("missing method after filtering by name")?;
-            if !method.has_receiver_argument {
+            if !method.has_receiver_argument() {
                 if let Some(diagnostics_methods) = &mut diagnostics_methods {
                     diagnostics_methods.push((
                         method.clone(),
@@ -283,16 +283,16 @@ fn call_method(
     method: &MethodDefinition,
     mut args: Vec<(Cow<'_, Span>, ValueBox)>,
 ) -> anyhow::Result<ValueBox> {
-    if !method.generics.is_empty() {
+    if !method.generics().is_empty() {
         bail!("attempted to call generic method without instantiating");
     }
-    if method.arguments.len() != args.len() {
+    if method.arguments().len() != args.len() {
         return Err(Error::single(
             ErrorId::InvalidNumberOfArguments,
             span,
             format!(
                 "invalid number of arguments: expected {}, provided {}",
-                method.arguments.len(),
+                method.arguments().len(),
                 args.len(),
             ),
             "invalid number of arguments".into(),
@@ -301,8 +301,8 @@ fn call_method(
     }
     for (((provided_arg_span, provided_arg), expected_arg_type), item_arg) in args
         .iter()
-        .zip(&method.arguments)
-        .zip(&method.item.sig.inputs)
+        .zip(method.arguments())
+        .zip(&method.item().sig.inputs)
     {
         if provided_arg.type_() != expected_arg_type {
             return Err(Error::single(
@@ -319,20 +319,21 @@ fn call_method(
             .into());
         }
     }
-    if let Some(builtin) = &method.builtin {
+    if let Some(builtin) = method.builtin() {
         builtin(&args)
     } else {
-        let bindings = context
-            .binding_frames
-            .push_frame(BindingFrameKind::Function, method.method_scope_path.clone());
+        let bindings = context.binding_frames.push_frame(
+            BindingFrameKind::Function,
+            method.method_scope_path().clone(),
+        );
 
-        if let Some(syn::FnArg::Receiver(receiver)) = method.item.sig.inputs.first() {
+        if let Some(syn::FnArg::Receiver(receiver)) = method.item().sig.inputs.first() {
             let self_ident = proc_macro2::Ident::new("self", receiver.self_token.span.clone());
             bindings.add_binding(Binding::new(self_ident, args.remove(0).1));
         }
 
         for (fn_arg, value) in method
-            .item
+            .item()
             .sig
             .inputs
             .iter()
@@ -351,9 +352,9 @@ fn call_method(
         // TODO: catch unwind?
         let result = execute_block_inner(
             context,
-            &method.method_scope_path,
-            &method.item.block,
-            Some(&method.return_type),
+            method.method_scope_path(),
+            &method.item().block,
+            Some(method.return_type()),
         );
         context.binding_frames.pop_frame()?;
         match result? {
@@ -364,7 +365,7 @@ fn call_method(
             }
             ExpressionOutput::Return(request) => check_type(
                 request.value.unwrap_or_else(|| ValueBox::new(())),
-                Some(&method.return_type),
+                Some(method.return_type()),
                 &request.span,
             ),
         }
@@ -653,28 +654,28 @@ impl<'a> FunctionOrMethod<'a> {
     fn argument_types(&self) -> &[Type] {
         match self {
             FunctionOrMethod::Function(function) => function.fn_type().arguments(),
-            FunctionOrMethod::Method(method) => &method.arguments,
+            FunctionOrMethod::Method(method) => method.arguments(),
         }
     }
 
     fn return_type(&self) -> &Type {
         match self {
             FunctionOrMethod::Function(function) => function.fn_type().return_type(),
-            FunctionOrMethod::Method(method) => &method.return_type,
+            FunctionOrMethod::Method(method) => method.return_type(),
         }
     }
 
     fn generics(&self) -> &[GenericTypeParameter] {
         match self {
             FunctionOrMethod::Function(function) => function.generics(),
-            FunctionOrMethod::Method(method) => &method.generics,
+            FunctionOrMethod::Method(method) => method.generics(),
         }
     }
 
     fn description_for_error(&self) -> String {
         match self {
             FunctionOrMethod::Function(function) => format!("function `{}`", function.ident()),
-            FunctionOrMethod::Method(method) => format!("method `{}`", method.name),
+            FunctionOrMethod::Method(method) => format!("method `{}`", method.name()),
         }
     }
 }

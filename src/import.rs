@@ -399,7 +399,7 @@ pub fn resolve_imports(
                                 item.arguments.is_empty(),
                                 "cannot have generic arguments in import"
                             );
-                            item.item.scope_path.clone()
+                            item.item.scope_path().clone()
                         }
                         ResolvedTypeNamespaceItem::Struct(_)
                         | ResolvedTypeNamespaceItem::Union(_)

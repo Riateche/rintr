@@ -67,14 +67,16 @@ impl TypeNamespaceItemKind {
                     format!("module `{scope_path}`")
                 }
             }
-            TypeNamespaceItemKind::Struct(item) => format!("struct `{}`", item.struct_scope_path),
+            TypeNamespaceItemKind::Struct(item) => {
+                format!("struct `{}`", item.struct_scope_path())
+            }
             TypeNamespaceItemKind::Union(scope_path) => format!("union `{scope_path}`"),
-            TypeNamespaceItemKind::Enum(item) => format!("enum `{}`", item.scope_path),
+            TypeNamespaceItemKind::Enum(item) => format!("enum `{}`", item.scope_path()),
             TypeNamespaceItemKind::PrimitiveType(type_) => {
                 format!("primitive type `{type_}`")
             }
             TypeNamespaceItemKind::Trait(item) => {
-                format!("trait `{}`", item.scope_path)
+                format!("trait `{}`", item.scope_path())
             }
             TypeNamespaceItemKind::TraitAlias(scope_path) => {
                 format!("trait alias `{}`", scope_path)

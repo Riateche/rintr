@@ -136,8 +136,8 @@ pub fn execute_binary_expression(
             && impl_.has_method(method_name)
             && impl_.resolved(context).is_ok_and(|impl_| {
                 impl_.methods().iter().any(|m| {
-                    m.name == method_name
-                        && m.arguments
+                    m.name() == method_name
+                        && m.arguments()
                             .get(1)
                             .is_some_and(|arg| arg == right_arg_value.type_())
                 })
@@ -161,7 +161,7 @@ pub fn execute_binary_expression(
         .resolved(context)?
         .methods()
         .iter()
-        .find(|m| m.name == method_name)
+        .find(|m| m.name() == method_name)
         .with_context(|| {
             format!(
                 "missing method {:?} in well known trait {:?}",
