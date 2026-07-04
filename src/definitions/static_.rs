@@ -15,8 +15,8 @@ struct StaticItemInner {
 
 /// Type namespace item corresponding to a `static`.
 ///
-/// `StaticItem` is created and registered during name resolution phase.
-/// It can be used later to obtain a `StaticDefinition` (coming soon).
+/// `StaticItem` is created and registered during scope initialization phase.
+/// It can be used later at execution stage to obtain a `StaticDefinition` (coming soon).
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct StaticItem(#[serde(with = "serde_rc")] Arc<StaticItemInner>);
 

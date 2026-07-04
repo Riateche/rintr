@@ -1,6 +1,6 @@
 use {
     crate::{
-        definitions::MethodItem,
+        definitions::{MethodItem, TraitImpl},
         error::{Error, ErrorId},
         package::Package,
         package_config::PackageDependencyConfig,
@@ -8,7 +8,6 @@ use {
         scope::Scope,
         scope_path::{ScopePath, ScopePathComponent},
         scope_walker::ScopeWalker,
-        trait_::TraitImpl,
         type_::Type,
     },
     anyhow::{Context, bail},

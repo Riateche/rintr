@@ -1,5 +1,5 @@
 use {
-    crate::{scope_path::ScopePath, span::parse_tokens, trait_::TraitPath},
+    crate::{definitions::TraitPath, parser::parse_tokens, scope_path::ScopePath},
     std::sync::LazyLock,
 };
 

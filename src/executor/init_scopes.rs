@@ -4,7 +4,7 @@ use {
         context::InterpreterContext,
         definitions::{
             ConstItem, EnumItem, EnumVariantItem, EnumVariantValueItem, FunctionItem,
-            GenericTypeParameter, StaticItem, StructItem, StructValueItem,
+            GenericTypeParameter, StaticItem, StructItem, StructValueItem, TraitItem,
         },
         import::{Import, ImportTargetPath, ResolveState, flatten_imports},
         name_resolver::resolve_path_as_module,
@@ -15,7 +15,6 @@ use {
         parser::{ItemFnNoBody, NightlyMacroItem},
         scope::Scope,
         scope_path::{EnumVariantPath, ScopePath, ScopePathComponent},
-        trait_::TraitItem,
     },
     anyhow::ensure,
     parking_lot::Mutex,

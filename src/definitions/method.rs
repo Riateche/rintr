@@ -3,10 +3,9 @@ use {
         ScopePath,
         builtins::BuiltinFn,
         context::InterpreterContext,
-        definitions::GenericTypeParameter,
+        definitions::{GenericTypeParameter, TraitDefinition},
         executor::{parse_generics, syn_return_type_to_type, syn_type_to_type},
         scope_path::ScopePathComponent,
-        trait_::TraitDefinition,
         type_::Type,
     },
     anyhow::{Context, ensure},
@@ -25,9 +24,14 @@ struct MethodItemInner {
     item: Option<syn::ImplItemFn>,
     name: Ident,
     #[serde(with = "serde_rc")]
-    resolved: Arc<Mutex<Option<Method>>>,
+    resolved: Arc<Mutex<Option<MethodDefinition>>>,
 }
 
+/// Method item (a `fn` inside an `impl`).
+///
+/// `MethodItem` is created and registered during impl registration phase
+/// to facilitate method resolution.
+/// It can be used later at execution stage to obtain an `MethodDefinition`.
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct MethodItem(#[serde(with = "serde_rc")] Arc<MethodItemInner>);
 
@@ -42,12 +46,12 @@ impl MethodItem {
         }))
     }
 
-    pub fn resolved(&self, context: &InterpreterContext) -> anyhow::Result<Method> {
+    pub fn resolved(&self, context: &InterpreterContext) -> anyhow::Result<MethodDefinition> {
         let mut lock = self.0.resolved.lock();
         if let Some(value) = &*lock {
             return Ok(value.clone());
         }
-        let resolved = Method::parse(
+        let resolved = MethodDefinition::parse(
             context,
             self.0
                 .impl_scope_path
@@ -86,7 +90,7 @@ impl std::hash::Hash for MethodItem {
 
 #[derive(Derivative, Clone, Serialize, Deserialize)]
 #[derivative(Debug)]
-pub struct Method {
+pub struct MethodDefinition {
     pub method_scope_path: ScopePath,
     pub generics: Vec<GenericTypeParameter>,
     /// Type this method belongs to (type of `Self`).
@@ -110,7 +114,7 @@ pub struct Method {
     // TODO: check return type
 }
 
-impl Method {
+impl MethodDefinition {
     pub fn parse(
         context: &InterpreterContext,
         impl_scope_path: &ScopePath,
@@ -139,7 +143,7 @@ impl Method {
             })
             .collect::<anyhow::Result<Vec<_>>>()?;
         let return_type = syn_return_type_to_type(context, &method_scope_path, &item.sig.output)?;
-        Ok(Method {
+        Ok(MethodDefinition {
             generics: parse_generics(context, &method_scope_path, &item.sig.generics)?,
             method_scope_path,
             self_type: self_type.clone(),
@@ -169,7 +173,7 @@ impl Method {
         }
     }
 
-    pub fn instantiate(&self, generics: Vec<Type>) -> anyhow::Result<Method> {
+    pub fn instantiate(&self, generics: Vec<Type>) -> anyhow::Result<MethodDefinition> {
         ensure!(
             generics.len() == self.generics.len(),
             "invalid number of generic parameters"
@@ -177,7 +181,7 @@ impl Method {
         let mapping: IndexMap<GenericTypeParameter, Type> =
             self.generics.iter().cloned().zip(generics).collect();
 
-        Ok(Method {
+        Ok(MethodDefinition {
             method_scope_path: self.method_scope_path.clone(),
             generics: Vec::new(),
             self_type: self.self_type.substitute_params(&mapping),

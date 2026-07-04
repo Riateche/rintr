@@ -19,8 +19,8 @@ use {
 
 /// Type namespace item corresponding to an `enum`.
 ///
-/// `EnumItem` is created and registered during name resolution phase.
-/// It can be used later to obtain an `EnumDefinition`.
+/// `EnumItem` is created and registered during scope initialization phase.
+/// It can be used later at execution stage to obtain an `EnumDefinition`.
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct EnumItem {
     pub scope_path: ScopePath,

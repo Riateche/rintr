@@ -1,12 +1,11 @@
 use {
     crate::{
         context::Digest,
-        definitions::MethodItem,
+        definitions::{MethodItem, TraitImpl},
         package_config::{PackageConfig, PackageDependencyConfig},
         package_id::PackageId,
         scope::{Scope, ScopeKind},
         scope_path::ScopePath,
-        trait_::TraitImpl,
         type_::Type,
     },
     anyhow::bail,

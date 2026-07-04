@@ -1,7 +1,7 @@
 use {
     crate::{
         context::InterpreterContext,
-        definitions::Method,
+        definitions::MethodDefinition,
         executor::syn_type_to_type,
         name_resolver::resolve_path_as_trait,
         scope_path::{ScopePath, ScopePathComponent},
@@ -18,6 +18,10 @@ use {
     syn::Ident,
 };
 
+/// Type namespace item corresponding to a trait.
+///
+/// `TraitItem` is created and registered during scope initialization phase.
+/// It can be used later at execution stage to obtain a `TraitDefinition`.
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct TraitItem {
     pub scope_path: ScopePath,
@@ -44,6 +48,7 @@ impl TraitItem {
     }
 }
 
+/// Path to a trait - like `ScopePath`, but guaranteed to end with a trait ident.
 #[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize)]
 pub struct TraitPath {
     pub parent_scope_path: ScopePath,
@@ -58,6 +63,7 @@ impl From<TraitPath> for ScopePath {
     }
 }
 
+/// `trait` item with resolved types (not yet though).
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct TraitDefinition {
     pub parent_scope_path: ScopePath,
@@ -91,9 +97,10 @@ struct TraitImplInner {
 struct ResolvedTraitImplInner {
     type_: Type,
     trait_: TraitDefinition,
-    methods: Vec<Method>,
+    methods: Vec<MethodDefinition>,
 }
 
+/// A trait implementation with resolved types.
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct ResolvedTraitImpl(#[serde(with = "serde_rc")] Arc<ResolvedTraitImplInner>);
 
@@ -147,7 +154,7 @@ impl ResolvedTraitImpl {
             #[expect(clippy::single_match)]
             match item {
                 syn::ImplItem::Fn(item) => {
-                    match Method::parse(context, impl_scope_path, self_type, item) {
+                    match MethodDefinition::parse(context, impl_scope_path, self_type, item) {
                         Ok(method) => inner.methods.push(method),
                         Err(error) => tracing::trace!(?error, "failed to parse trait impl method"),
                     }
@@ -170,11 +177,11 @@ impl ResolvedTraitImpl {
         &self.0.trait_
     }
 
-    pub fn methods(&self) -> &[Method] {
+    pub fn methods(&self) -> &[MethodDefinition] {
         &self.0.methods
     }
 
-    pub fn method_mut(&mut self, name: &str) -> anyhow::Result<&mut Method> {
+    pub fn method_mut(&mut self, name: &str) -> anyhow::Result<&mut MethodDefinition> {
         let this = Arc::make_mut(&mut self.0);
         this.methods
             .iter_mut()
@@ -188,6 +195,10 @@ impl ResolvedTraitImpl {
     }
 }
 
+/// A trait implementation.
+///
+/// A `TraitImpl` is created and registered during impl registration phase.
+/// It can be used later at execution stage to obtain a `ResolvedTraitImpl`.
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct TraitImpl(#[serde(with = "serde_rc")] Arc<TraitImplInner>);
 
