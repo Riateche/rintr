@@ -592,10 +592,10 @@ fn lookup_segment_in_scope(
     lookup_type: LookupType,
     visited_scopes: &mut HashSet<ScopePath>,
 ) -> anyhow::Result<Option<ResolvedPath>> {
+    // Always use type namespace for all segments except the last one.
     let use_type_namespace = !ctx.is_last_segment || ctx.namespace == NamespaceKind::Type;
     match lookup_type {
         LookupType::Regular => {
-            // Always use type namespace for all segments except the last one.
             if use_type_namespace {
                 if let Some(item) = scope.type_namespace.get(&ctx.segment.ident) {
                     if item.visibility.is_visible_in(ctx.original_scope_path) {
@@ -677,8 +677,8 @@ fn lookup_segment_in_scope(
             }
         }
         LookupType::Preludes => {
-            if use_type_namespace {
-                if ctx.stage == ResolveStage::Normal {
+            if ctx.stage == ResolveStage::Normal {
+                if use_type_namespace {
                     // Search in extern prelude.
                     let package_id = scope.path.package_id();
                     if let Some(dep_package_id) = ctx
@@ -693,32 +693,34 @@ fn lookup_segment_in_scope(
                             )),
                         )));
                     }
+                }
 
-                    // TODO: depends on edition and dependencies
-                    let core_prelude_path =
-                        ScopePath::parse_std_module_path("core::prelude::rust_2024")?;
+                // TODO: depends on edition and dependencies
+                let core_prelude_path =
+                    ScopePath::parse_std_module_path("core::prelude::rust_2024")?;
 
-                    if let Ok(prelude_scope) = ctx.interpreter.scopes.get(&core_prelude_path) {
-                        if visited_scopes.insert(core_prelude_path.clone()) {
-                            if let Some(output) = lookup_segment_in_scope(
-                                prelude_scope,
-                                ctx,
-                                LookupType::Regular,
-                                visited_scopes,
-                            )? {
-                                return Ok(Some(output));
-                            } else if let Some(output) = lookup_segment_in_scope(
-                                prelude_scope,
-                                ctx,
-                                LookupType::GlobImports,
-                                visited_scopes,
-                            )? {
-                                return Ok(Some(output));
-                            }
+                if let Ok(prelude_scope) = ctx.interpreter.scopes.get(&core_prelude_path) {
+                    if visited_scopes.insert(core_prelude_path.clone()) {
+                        if let Some(output) = lookup_segment_in_scope(
+                            prelude_scope,
+                            ctx,
+                            LookupType::Regular,
+                            visited_scopes,
+                        )? {
+                            return Ok(Some(output));
+                        } else if let Some(output) = lookup_segment_in_scope(
+                            prelude_scope,
+                            ctx,
+                            LookupType::GlobImports,
+                            visited_scopes,
+                        )? {
+                            return Ok(Some(output));
                         }
                     }
                 }
+            }
 
+            if use_type_namespace {
                 // Search in language prelude.
                 if let Some(builtin_type) = parse_builtin_type(&ctx.segment.ident.to_string()) {
                     let resolved = ResolvedPath::TypeNamespaceItem(

@@ -6,7 +6,7 @@ fn option_some() {
         execute(
             r#"
             fn main() {
-                let a = ::core::option::Option::Some(1);
+                let a = Some(1);
                 println!("{}", a);
             }
             "#,
