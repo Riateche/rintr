@@ -2,14 +2,16 @@ use {
     crate::{
         ScopePath,
         context::InterpreterContext,
-        executor::{syn_return_type_to_type, syn_type_to_type},
+        definitions::GenericTypeParameter,
+        executor::{parse_generics, syn_return_type_to_type, syn_type_to_type},
         scope_path::ScopePathComponent,
         trait_::TraitDefinition,
         type_::Type,
         value::ValueBox,
     },
-    anyhow::Context,
+    anyhow::{Context, ensure},
     derivative::Derivative,
+    indexmap::IndexMap,
     parking_lot::Mutex,
     proc_macro2::Span,
     serde::{Deserialize, Serialize},
@@ -87,6 +89,7 @@ impl std::hash::Hash for MethodItem {
 #[derivative(Debug)]
 pub struct Method {
     pub method_scope_path: ScopePath,
+    pub generics: Vec<GenericTypeParameter>,
     /// Type this method belongs to (type of `Self`).
     pub self_type: Type,
     /// Trait, if this is a trait impl method.
@@ -138,6 +141,7 @@ impl Method {
             .collect::<anyhow::Result<Vec<_>>>()?;
         let return_type = syn_return_type_to_type(context, &method_scope_path, &item.sig.output)?;
         Ok(Method {
+            generics: parse_generics(context, &method_scope_path, &item.sig.generics)?,
             method_scope_path,
             self_type: self_type.clone(),
             trait_: None,
@@ -164,6 +168,33 @@ impl Method {
         } else {
             &self.arguments
         }
+    }
+
+    pub fn instantiate(&self, generics: Vec<Type>) -> anyhow::Result<Method> {
+        ensure!(
+            generics.len() == self.generics.len(),
+            "invalid number of generic parameters"
+        );
+        let mapping: IndexMap<GenericTypeParameter, Type> =
+            self.generics.iter().cloned().zip(generics).collect();
+
+        Ok(Method {
+            method_scope_path: self.method_scope_path.clone(),
+            generics: Vec::new(),
+            self_type: self.self_type.substitute_params(&mapping),
+            // TODO: substitute?
+            trait_: self.trait_.clone(),
+            has_receiver_argument: self.has_receiver_argument,
+            name: self.name.clone(),
+            arguments: self
+                .arguments
+                .iter()
+                .map(|t| t.substitute_params(&mapping))
+                .collect(),
+            return_type: self.return_type.substitute_params(&mapping),
+            item: self.item.clone(),
+            builtin: self.builtin.clone(),
+        })
     }
 }
 
