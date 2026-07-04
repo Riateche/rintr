@@ -11,7 +11,10 @@ use {
     derive_more::From,
     parking_lot::Mutex,
     serde::{Deserialize, Serialize},
-    std::sync::Arc,
+    std::{
+        hash::{Hash, Hasher},
+        sync::Arc,
+    },
     syn::Ident,
 };
 
@@ -119,8 +122,8 @@ impl PartialEq for ConstDefinition {
     }
 }
 impl Eq for ConstDefinition {}
-impl std::hash::Hash for ConstDefinition {
-    fn hash<H: std::hash::Hasher>(&self, state: &mut H) {
+impl Hash for ConstDefinition {
+    fn hash<H: Hasher>(&self, state: &mut H) {
         Arc::as_ptr(&self.0).hash(state);
     }
 }

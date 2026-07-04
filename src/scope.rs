@@ -9,7 +9,12 @@ use {
     indexmap::IndexMap,
     proc_macro2::Span,
     serde::{Deserialize, Serialize},
-    std::{cmp::Ordering, ops::Range, sync::Arc},
+    std::{
+        cmp::Ordering,
+        hash::{Hash, Hasher},
+        ops::Range,
+        sync::Arc,
+    },
     syn::{Ident, spanned::Spanned},
 };
 
@@ -28,8 +33,8 @@ impl std::fmt::Debug for UnnamedScopeId {
     }
 }
 
-impl std::hash::Hash for UnnamedScopeId {
-    fn hash<H: std::hash::Hasher>(&self, state: &mut H) {
+impl Hash for UnnamedScopeId {
+    fn hash<H: Hasher>(&self, state: &mut H) {
         self.byte_range.hash(state);
         Arc::as_ptr(&self.file_content).hash(state);
     }

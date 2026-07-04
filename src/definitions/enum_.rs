@@ -13,7 +13,12 @@ use {
     itertools::Itertools,
     parking_lot::Mutex,
     serde::{Deserialize, Serialize},
-    std::{collections::HashMap, fmt::Display, sync::Arc},
+    std::{
+        collections::HashMap,
+        fmt::Display,
+        hash::{Hash, Hasher},
+        sync::Arc,
+    },
     syn::Ident,
 };
 
@@ -39,8 +44,8 @@ impl PartialEq for EnumItem {
     }
 }
 impl Eq for EnumItem {}
-impl std::hash::Hash for EnumItem {
-    fn hash<H: std::hash::Hasher>(&self, state: &mut H) {
+impl Hash for EnumItem {
+    fn hash<H: Hasher>(&self, state: &mut H) {
         Arc::as_ptr(&self.0).hash(state);
     }
 }
@@ -91,8 +96,8 @@ impl PartialEq for EnumDefinition {
     }
 }
 impl Eq for EnumDefinition {}
-impl std::hash::Hash for EnumDefinition {
-    fn hash<H: std::hash::Hasher>(&self, state: &mut H) {
+impl Hash for EnumDefinition {
+    fn hash<H: Hasher>(&self, state: &mut H) {
         Arc::as_ptr(&self.0).hash(state);
     }
 }
@@ -203,8 +208,8 @@ impl PartialEq for EnumVariantDefinition {
     }
 }
 impl Eq for EnumVariantDefinition {}
-impl std::hash::Hash for EnumVariantDefinition {
-    fn hash<H: std::hash::Hasher>(&self, state: &mut H) {
+impl Hash for EnumVariantDefinition {
+    fn hash<H: Hasher>(&self, state: &mut H) {
         Arc::as_ptr(&self.0).hash(state);
     }
 }

@@ -3,7 +3,10 @@
 use {
     crate::ScopePath,
     serde::{Deserialize, Serialize},
-    std::sync::Arc,
+    std::{
+        hash::{Hash, Hasher},
+        sync::Arc,
+    },
     syn::Ident,
 };
 
@@ -44,8 +47,8 @@ impl PartialEq for GenericTypeParameter {
     }
 }
 impl Eq for GenericTypeParameter {}
-impl std::hash::Hash for GenericTypeParameter {
-    fn hash<H: std::hash::Hasher>(&self, state: &mut H) {
+impl Hash for GenericTypeParameter {
+    fn hash<H: Hasher>(&self, state: &mut H) {
         Arc::as_ptr(&self.0).hash(state);
     }
 }

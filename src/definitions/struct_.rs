@@ -15,6 +15,7 @@ use {
     serde::{Deserialize, Serialize},
     std::{
         fmt::{Debug, Display},
+        hash::{Hash, Hasher},
         sync::Arc,
     },
     syn::Ident,
@@ -43,8 +44,8 @@ impl PartialEq for StructItem {
     }
 }
 impl Eq for StructItem {}
-impl std::hash::Hash for StructItem {
-    fn hash<H: std::hash::Hasher>(&self, state: &mut H) {
+impl Hash for StructItem {
+    fn hash<H: Hasher>(&self, state: &mut H) {
         Arc::as_ptr(&self.0).hash(state);
     }
 }
@@ -118,8 +119,8 @@ impl PartialEq for StructDefinition {
     }
 }
 impl Eq for StructDefinition {}
-impl std::hash::Hash for StructDefinition {
-    fn hash<H: std::hash::Hasher>(&self, state: &mut H) {
+impl Hash for StructDefinition {
+    fn hash<H: Hasher>(&self, state: &mut H) {
         Arc::as_ptr(&self.0).hash(state);
     }
 }
