@@ -153,6 +153,7 @@ pub struct EnumVariantItem {
     pub path: EnumVariantPath,
     #[serde(with = "serde_rc")]
     pub item: Arc<syn::Variant>,
+    pub enum_generics: Vec<GenericTypeParameter>,
     #[serde(with = "serde_rc")]
     pub definition: Arc<Mutex<Option<EnumVariantDefinition>>>,
 }
@@ -170,11 +171,13 @@ impl EnumVariantItem {
         path: EnumVariantPath,
         item: Arc<syn::Variant>,
         definition: Arc<Mutex<Option<EnumVariantDefinition>>>,
+        enum_generics: Vec<GenericTypeParameter>,
     ) -> Self {
         Self {
             path,
             item,
             definition,
+            enum_generics,
         }
     }
 
@@ -186,7 +189,12 @@ impl EnumVariantItem {
         if let Some(value) = &*lock {
             return Ok(value.clone());
         }
-        let definition = EnumVariantDefinition::parse(context, &self.path.enum_scope, &self.item)?;
+        let definition = EnumVariantDefinition::parse(
+            context,
+            &self.path.enum_scope,
+            &self.item,
+            self.enum_generics.clone(),
+        )?;
         *lock = Some(definition.clone());
         Ok(definition)
     }
@@ -196,6 +204,7 @@ impl EnumVariantItem {
 pub struct EnumVariantDefinitionInner {
     parent_scope: ScopePath,
     ident: Ident,
+    enum_generics: Vec<GenericTypeParameter>,
     fields: FieldsDefinitionKind,
 }
 
@@ -219,10 +228,12 @@ impl EnumVariantDefinition {
         context: &InterpreterContext,
         scope_path: &ScopePath,
         item: &syn::Variant,
+        enum_generics: Vec<GenericTypeParameter>,
     ) -> anyhow::Result<Self> {
         Ok(Self(Arc::new(EnumVariantDefinitionInner {
             parent_scope: scope_path.clone(),
             ident: item.ident.clone(),
+            enum_generics,
             fields: FieldsDefinitionKind::parse(context, scope_path, &item.fields)?,
         })))
     }
@@ -250,7 +261,7 @@ impl EnumVariantDefinition {
                 let variant_definition = self.clone();
                 let func = FunctionDefinition::new(
                     self.ident().clone(),
-                    Vec::new(),
+                    self.0.enum_generics.clone(),
                     false,
                     FunctionImplementation::VariantConstructor(variant_definition.clone()),
                     fn_type,
@@ -271,6 +282,7 @@ struct VariantValueItemInner {
     path: EnumVariantPath,
     #[serde(with = "serde_rc")]
     item: Arc<syn::Variant>,
+    enum_generics: Vec<GenericTypeParameter>,
     #[serde(with = "serde_rc")]
     definition: Arc<Mutex<Option<EnumVariantDefinition>>>,
 }
@@ -289,11 +301,13 @@ impl EnumVariantValueItem {
         path: EnumVariantPath,
         item: Arc<syn::Variant>,
         definition: Arc<Mutex<Option<EnumVariantDefinition>>>,
+        enum_generics: Vec<GenericTypeParameter>,
     ) -> Self {
         Self(Arc::new(VariantValueItemInner {
             path,
             item,
             definition,
+            enum_generics,
         }))
     }
 
@@ -309,8 +323,12 @@ impl EnumVariantValueItem {
         if let Some(value) = &*lock {
             return Ok(value.clone());
         }
-        let definition =
-            EnumVariantDefinition::parse(context, &self.0.path.enum_scope, &self.0.item)?;
+        let definition = EnumVariantDefinition::parse(
+            context,
+            &self.0.path.enum_scope,
+            &self.0.item,
+            self.0.enum_generics.clone(),
+        )?;
         *lock = Some(definition.clone());
         Ok(definition)
     }

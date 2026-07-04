@@ -16,6 +16,7 @@ mod imports;
 mod integers;
 mod loops;
 mod macros;
+mod option;
 mod paths;
 mod plus;
 mod references;
