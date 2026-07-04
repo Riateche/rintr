@@ -16,7 +16,11 @@ use {
     parking_lot::Mutex,
     proc_macro2::Span,
     serde::{Deserialize, Serialize},
-    std::{borrow::Cow, sync::Arc},
+    std::{
+        borrow::Cow,
+        hash::{Hash, Hasher},
+        sync::Arc,
+    },
     syn::{Ident, spanned::Spanned},
 };
 
@@ -121,8 +125,8 @@ impl PartialEq for FunctionDefinition {
     }
 }
 impl Eq for FunctionDefinition {}
-impl std::hash::Hash for FunctionDefinition {
-    fn hash<H: std::hash::Hasher>(&self, state: &mut H) {
+impl Hash for FunctionDefinition {
+    fn hash<H: Hasher>(&self, state: &mut H) {
         Arc::as_ptr(&self.0).hash(state);
     }
 }

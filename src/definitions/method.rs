@@ -13,7 +13,10 @@ use {
     indexmap::IndexMap,
     parking_lot::Mutex,
     serde::{Deserialize, Serialize},
-    std::sync::Arc,
+    std::{
+        hash::{Hash, Hasher},
+        sync::Arc,
+    },
     syn::Ident,
 };
 
@@ -82,8 +85,8 @@ impl PartialEq for MethodItem {
     }
 }
 impl Eq for MethodItem {}
-impl std::hash::Hash for MethodItem {
-    fn hash<H: std::hash::Hasher>(&self, state: &mut H) {
+impl Hash for MethodItem {
+    fn hash<H: Hasher>(&self, state: &mut H) {
         Arc::as_ptr(&self.0).hash(state);
     }
 }
@@ -123,8 +126,8 @@ impl PartialEq for MethodDefinition {
     }
 }
 impl Eq for MethodDefinition {}
-impl std::hash::Hash for MethodDefinition {
-    fn hash<H: std::hash::Hasher>(&self, state: &mut H) {
+impl Hash for MethodDefinition {
+    fn hash<H: Hasher>(&self, state: &mut H) {
         Arc::as_ptr(&self.0).hash(state);
     }
 }
