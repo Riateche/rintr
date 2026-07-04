@@ -1,8 +1,9 @@
+//! Native functions and built-in types necessary for the most fundamental operations.
+
 use {
     crate::{
         CORE_PACKAGE_ID,
         context::InterpreterContext,
-        method::BuiltinFn,
         operators::WELL_KNOWN_TRAITS,
         package::Package,
         package_config::PackageConfig,
@@ -16,6 +17,7 @@ use {
     itertools::Itertools,
     proc_macro2::Span,
     std::{
+        borrow::Cow,
         collections::HashMap,
         ops::{BitAnd, BitOr, BitXor, Div, Not},
         sync::Arc,
@@ -23,6 +25,10 @@ use {
     syn::Ident,
 };
 
+pub type BuiltinFn =
+    Arc<dyn Fn(&[(Cow<'_, Span>, ValueBox)]) -> anyhow::Result<ValueBox> + Send + Sync>;
+
+/// Create a built-in function with signature `fn(T1) -> T2`.
 fn builtin_unary_fn<T1, T2, F>(f: F) -> BuiltinFn
 where
     T1: Value,
@@ -38,6 +44,7 @@ where
     })
 }
 
+/// Create a built-in function with signature `fn(&T1) -> T2`.
 fn builtin_unary_ref_fn<T1, T2, F>(f: F) -> BuiltinFn
 where
     T1: Value,
@@ -59,6 +66,7 @@ where
     })
 }
 
+/// Create a built-in function with signature `fn(T1, T2) -> T3`.
 fn builtin_binary_fn<T1, T2, T3, F>(f: F) -> BuiltinFn
 where
     T1: Value,
@@ -78,6 +86,7 @@ where
     })
 }
 
+/// Create a built-in function with signature `fn(&T1, &T2) -> T3`.
 fn builtin_binary_ref_fn<T1, T2, T3, F>(f: F) -> BuiltinFn
 where
     T1: Value,
@@ -109,6 +118,7 @@ where
     })
 }
 
+/// A record of a trait implementation that should be overrided.
 struct TraitImplOverride {
     trait_path: TraitPath,
     self_type: Type,
@@ -116,6 +126,7 @@ struct TraitImplOverride {
 }
 
 impl TraitImplOverride {
+    /// Override a single method in a trait implementation.
     fn new(
         trait_path: &TraitPath,
         self_type: Type,
@@ -129,6 +140,7 @@ impl TraitImplOverride {
         }
     }
 
+    /// Override multiple methods in a trait implementation.
     fn multi_method(
         trait_path: &TraitPath,
         self_type: Type,
@@ -141,6 +153,7 @@ impl TraitImplOverride {
         }
     }
 
+    /// Override a single method with signature `fn(T1) -> T2` in a trait implementation.
     fn unary<T1, T2, F>(trait_path: &TraitPath, method_name: &'static str, f: F) -> Self
     where
         T1: Value + TypeToConstRintrType,
@@ -150,6 +163,7 @@ impl TraitImplOverride {
         Self::new(trait_path, T1::RINTR_TYPE, method_name, builtin_unary_fn(f))
     }
 
+    /// Override a single method with signature `fn(&T1) -> T2` in a trait implementation.
     fn unary_ref<T1, T2, F>(trait_path: &TraitPath, method_name: &'static str, f: F) -> Self
     where
         T1: Value + TypeToConstRintrType,
@@ -164,6 +178,7 @@ impl TraitImplOverride {
         )
     }
 
+    /// Override a single method with signature `fn(T1, T2) -> T3` in a trait implementation.
     fn binary<T1, T2, T3, F>(trait_path: &TraitPath, method_name: &'static str, f: F) -> Self
     where
         T1: Value + TypeToConstRintrType,
@@ -179,6 +194,7 @@ impl TraitImplOverride {
         )
     }
 
+    /// Override a single method with signature `fn(&T1, &T2) -> T3` in a trait implementation.
     #[expect(dead_code)]
     fn binary_ref<T1, T2, T3, F>(trait_path: &TraitPath, method_name: &'static str, f: F) -> Self
     where
@@ -195,10 +211,12 @@ impl TraitImplOverride {
         )
     }
 
+    /// Override the type's `Clone` implementation.
     fn clone<T: Value + TypeToConstRintrType + Clone>() -> Self {
         Self::unary_ref(&WELL_KNOWN_TRAITS.clone, "clone", |v: &T| v.clone())
     }
 
+    /// Override the type's `PartialEq` implementation.
     fn partial_eq<T: Value + TypeToConstRintrType + PartialEq>() -> Self {
         Self::multi_method(
             &WELL_KNOWN_TRAITS.partial_eq,
@@ -210,6 +228,7 @@ impl TraitImplOverride {
         )
     }
 
+    /// Override the type's `PartialOrd` implementation.
     fn partial_ord<T: Value + TypeToConstRintrType + PartialOrd>() -> Self {
         Self::multi_method(
             &WELL_KNOWN_TRAITS.partial_ord,
@@ -223,6 +242,7 @@ impl TraitImplOverride {
         )
     }
 
+    /// Override the type's `BitAnd` implementation.
     fn bit_and<T>() -> Self
     where
         T: Value + TypeToConstRintrType + BitAnd + Copy,
@@ -233,6 +253,7 @@ impl TraitImplOverride {
         })
     }
 
+    /// Override the type's `BitOr` implementation.
     fn bit_or<T>() -> Self
     where
         T: Value + TypeToConstRintrType + BitOr + Copy,
@@ -243,6 +264,7 @@ impl TraitImplOverride {
         })
     }
 
+    /// Override the type's `BitXor` implementation.
     fn bit_xor<T>() -> Self
     where
         T: Value + TypeToConstRintrType + BitXor + Copy,
@@ -253,6 +275,7 @@ impl TraitImplOverride {
         })
     }
 
+    /// Override the type's `Not` implementation.
     fn not<T>() -> Self
     where
         T: Value + TypeToConstRintrType + Not + Copy,
@@ -261,6 +284,7 @@ impl TraitImplOverride {
         Self::unary(&WELL_KNOWN_TRAITS.not, "not", |a: &T| a.not())
     }
 
+    /// Override the type's `Div<Self>` implementation.
     fn div<T>() -> Self
     where
         T: Value + TypeToConstRintrType + Div + Copy,
@@ -269,6 +293,8 @@ impl TraitImplOverride {
         Self::binary(&WELL_KNOWN_TRAITS.div, "div", |a: &T, b: &T| a.div(*b))
     }
 
+    /// Override the type's `Add<Self>` implementation, using either `checked` or
+    /// `warpping` variant, determined by `overflow_checks` value.
     fn add_alt<T>(
         overflow_checks: bool,
         checked: impl Fn(T, T) -> Option<T> + Copy + Send + Sync + 'static,
@@ -288,6 +314,8 @@ impl TraitImplOverride {
         }
     }
 
+    /// Override the type's `Sub<Self>` implementation, using either `checked` or
+    /// `warpping` variant, determined by `overflow_checks` value.
     fn sub_alt<T>(
         overflow_checks: bool,
         checked: impl Fn(T, T) -> Option<T> + Copy + Send + Sync + 'static,
@@ -307,6 +335,8 @@ impl TraitImplOverride {
         }
     }
 
+    /// Override the type's `Mul<Self>` implementation, using either `checked` or
+    /// `warpping` variant, determined by `overflow_checks` value.
     fn mul_alt<T>(
         overflow_checks: bool,
         checked: impl Fn(T, T) -> Option<T> + Copy + Send + Sync + 'static,
@@ -326,6 +356,8 @@ impl TraitImplOverride {
         }
     }
 
+    /// Override the type's `Div<Self>` implementation, using either `checked` or
+    /// `warpping` variant, determined by `overflow_checks` value.
     fn div_alt<T>(
         overflow_checks: bool,
         checked: impl Fn(T, T) -> Option<T> + Copy + Send + Sync + 'static,
@@ -345,6 +377,8 @@ impl TraitImplOverride {
         }
     }
 
+    /// Override the type's `Rem<Self>` implementation, using either `checked` or
+    /// `warpping` variant, determined by `overflow_checks` value.
     fn rem_alt<T>(
         overflow_checks: bool,
         checked: impl Fn(T, T) -> Option<T> + Copy + Send + Sync + 'static,
@@ -364,6 +398,8 @@ impl TraitImplOverride {
         }
     }
 
+    /// Override the type's `Shl<Self>` implementation, using either `checked` or
+    /// `warpping` variant, determined by `overflow_checks` value.
     #[expect(dead_code)]
     fn shl_alt<T>(
         overflow_checks: bool,
@@ -384,6 +420,8 @@ impl TraitImplOverride {
         }
     }
 
+    /// Override the type's `Shr<Self>` implementation, using either `checked` or
+    /// `warpping` variant, determined by `overflow_checks` value.
     #[expect(dead_code)]
     fn shr_alt<T>(
         overflow_checks: bool,
@@ -404,6 +442,8 @@ impl TraitImplOverride {
         }
     }
 
+    /// Override the type's `Neg` implementation, using either `checked` or
+    /// `warpping` variant, determined by `overflow_checks` value.
     fn neg_alt<T>(
         overflow_checks: bool,
         checked: impl Fn(T) -> Option<T> + Copy + Send + Sync + 'static,
@@ -424,6 +464,16 @@ impl TraitImplOverride {
     }
 }
 
+/// Insert overrides into existing function items in the context.
+///
+/// This causes the interpreter to call native functions internally,
+/// rather than attempting to execute the source code of those functions.
+///
+/// This can be called multiple times to change the value of `overflow_checks`.
+/// Each call will overwrite previous overrides with new ones.
+///
+/// As built-ins are not serializable, this function should also be called after
+/// deserializing packages.
 pub fn override_builtins(
     context: &mut InterpreterContext,
     overflow_checks: bool,
@@ -548,6 +598,9 @@ pub fn override_builtins(
     Ok(())
 }
 
+/// Create a package and scopes for [language prelude](https://doc.rust-lang.org/reference/names/preludes.html#language-prelude).
+///
+/// See also: [`LANGUAGE_PRELUDE_PACKAGE_ID`] docs.
 pub fn register_language_prelude(context: &mut InterpreterContext) -> anyhow::Result<()> {
     let package = Package::new(
         PackageConfig {

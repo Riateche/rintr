@@ -1,3 +1,5 @@
+//! Generic type parameters.
+
 use {
     crate::ScopePath,
     serde::{Deserialize, Serialize},
@@ -11,6 +13,11 @@ struct GenericParamInner {
     ident: Ident,
 }
 
+/// Type namespace item corresponding to a generic type parameter.
+///
+/// `GenericTypeParameter` represents any type parameter introduced in scope, such as
+/// `fn x<T>()`, `enum<T> {}`, `impl<T>`, etc. Type parameters cannot be used in
+/// imports.
 #[derive(Debug, Clone, PartialOrd, Ord, Serialize, Deserialize)]
 pub struct GenericTypeParameter(#[serde(with = "serde_rc")] Arc<GenericParamInner>);
 

@@ -1,7 +1,7 @@
 use {
     crate::{
+        definitions::MethodItem,
         error::{Error, ErrorId},
-        method::MethodItem,
         package::Package,
         package_config::PackageDependencyConfig,
         package_id::PackageId,

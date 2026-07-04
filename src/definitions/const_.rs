@@ -1,3 +1,5 @@
+//! `const` items.
+
 use {
     crate::{
         ScopePath,
@@ -15,19 +17,21 @@ use {
 
 #[derive(Debug, Clone, PartialEq, From, Serialize, Deserialize)]
 pub enum ConstItemKind {
-    Regular(Box<syn::ItemConst>),
-    Impl(Box<syn::ImplItemConst>),
+    /// `const` item outside of an `impl`.
+    Regular(#[serde(with = "serde_rc")] Arc<syn::ItemConst>),
+    /// `const` item inside an `impl`.
+    Impl(#[serde(with = "serde_rc")] Arc<syn::ImplItemConst>),
 }
 
 impl From<syn::ItemConst> for ConstItemKind {
     fn from(value: syn::ItemConst) -> Self {
-        Self::Regular(Box::new(value))
+        Self::Regular(Arc::new(value))
     }
 }
 
 impl From<syn::ImplItemConst> for ConstItemKind {
     fn from(value: syn::ImplItemConst) -> Self {
-        Self::Impl(Box::new(value))
+        Self::Impl(Arc::new(value))
     }
 }
 
@@ -48,6 +52,10 @@ struct ConstItemInner {
     definition: Arc<Mutex<Option<ConstDefinition>>>,
 }
 
+/// Type namespace item corresponding to a `const`.
+///
+/// `ConstItem` is created and registered during name resolution phase.
+/// It can be used later to obtain a `ConstDefinition`.
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct ConstItem(#[serde(with = "serde_rc")] Arc<ConstItemInner>);
 
@@ -82,7 +90,7 @@ impl ConstItem {
         }
         let definition = match &self.0.item {
             ConstItemKind::Regular(item) => {
-                ConstDefinition::parse(context, &self.0.parent_scope_path, item)?
+                ConstDefinition::parse_non_impl(context, &self.0.parent_scope_path, item)?
             }
             ConstItemKind::Impl(item) => {
                 ConstDefinition::parse_impl(context, &self.0.parent_scope_path, item)?
@@ -95,12 +103,13 @@ impl ConstItem {
 
 #[derive(Debug, Serialize, Deserialize)]
 struct ConstDefinitionInner {
-    parent_scope: ScopePath,
+    parent_scope_path: ScopePath,
     ident: Ident,
     type_: Type,
     expr: syn::Expr,
 }
 
+/// `const` item with resolved types.
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct ConstDefinition(#[serde(with = "serde_rc")] Arc<ConstDefinitionInner>);
 
@@ -117,30 +126,32 @@ impl std::hash::Hash for ConstDefinition {
 }
 
 impl ConstDefinition {
-    pub fn parse(
+    /// Parse a `const` item outside of an `impl`.
+    pub fn parse_non_impl(
         context: &InterpreterContext,
-        scope_path: &ScopePath,
+        parent_scope_path: &ScopePath,
         item: &syn::ItemConst,
     ) -> anyhow::Result<Self> {
         let data = ConstDefinitionInner {
-            parent_scope: scope_path.clone(),
+            parent_scope_path: parent_scope_path.clone(),
             ident: item.ident.clone(),
-            type_: syn_type_to_type(context, scope_path, &item.ty)?,
+            type_: syn_type_to_type(context, parent_scope_path, &item.ty)?,
             expr: (*item.expr).clone(),
         };
 
         Ok(Self(Arc::new(data)))
     }
 
+    /// Parse a `const` item inside an `impl`.
     pub fn parse_impl(
         context: &InterpreterContext,
-        scope_path: &ScopePath,
+        parent_scope_path: &ScopePath,
         item: &syn::ImplItemConst,
     ) -> anyhow::Result<Self> {
         let data = ConstDefinitionInner {
-            parent_scope: scope_path.clone(),
+            parent_scope_path: parent_scope_path.clone(),
             ident: item.ident.clone(),
-            type_: syn_type_to_type(context, scope_path, &item.ty)?,
+            type_: syn_type_to_type(context, parent_scope_path, &item.ty)?,
             expr: item.expr.clone(),
         };
 
@@ -148,8 +159,8 @@ impl ConstDefinition {
     }
 
     #[expect(dead_code)]
-    pub fn parent_scope(&self) -> &ScopePath {
-        &self.0.parent_scope
+    pub fn parent_scope_path(&self) -> &ScopePath {
+        &self.0.parent_scope_path
     }
 
     #[expect(dead_code)]
@@ -170,7 +181,7 @@ impl ConstDefinition {
     pub fn evaluate(&self, context: &mut InterpreterContext) -> anyhow::Result<ValueBox> {
         let value = execute_expression(
             context,
-            &self.0.parent_scope,
+            &self.0.parent_scope_path,
             &self.0.expr,
             Some(&self.0.type_),
         )?;

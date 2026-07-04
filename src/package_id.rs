@@ -20,6 +20,11 @@ pub static DEFAULT_PACKAGE_ID: LazyLock<PackageId> = LazyLock::new(|| PackageId 
     id: "rintr://default".into(),
     display: "crate".into(),
 });
+
+/// Language prelude items do not belong to any crate's namespace (not even the `core` crate).
+/// It's not possible to refer to them directly using an absolute path like `::u32`.
+/// (Core provides `::core::primitive::u32`, but it's just a reexport). Thus, we consider them
+/// to reside in a virtual package of their own.
 pub static LANGUAGE_PRELUDE_PACKAGE_ID: LazyLock<PackageId> = LazyLock::new(|| PackageId {
     id: "rintr://lang".into(),
     display: "".into(),

@@ -1,8 +1,8 @@
 use {
     crate::{
         context::InterpreterContext,
+        definitions::Method,
         executor::syn_type_to_type,
-        method::Method,
         name_resolver::resolve_path_as_trait,
         scope_path::{ScopePath, ScopePathComponent},
         type_::Type,

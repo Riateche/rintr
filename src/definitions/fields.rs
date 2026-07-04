@@ -1,3 +1,5 @@
+//! Fields of structs and enum variants
+
 use {
     crate::{
         context::InterpreterContext, executor::syn_type_to_type, scope_path::ScopePath, type_::Type,
@@ -10,6 +12,7 @@ use {
     syn::{Ident, spanned::Spanned},
 };
 
+/// Contents of a struct or enum variant, with resolved types.
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub enum FieldsDefinitionKind {
     Named {
@@ -57,6 +60,7 @@ impl FieldsDefinitionKind {
     }
 }
 
+/// Fields of a struct or enum variant, with resolved types.
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct FieldDefinition {
     ident: Option<Ident>,
