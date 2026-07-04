@@ -3,16 +3,18 @@ use {
     crate::{
         binding::{Binding, BindingFrameKind},
         context::InterpreterContext,
-        definitions::{FunctionDefinition, FunctionImplementation, GenericTypeParameter},
+        definitions::{FunctionDefinition, FunctionImplementation},
         error::{Error, ErrorId, unsupported},
-        executor::{block::execute_block_inner, check_type, execute_expression},
+        executor::{
+            FunctionOrMethod, block::execute_block_inner, check_type, execute_expression,
+            infer_generic_params,
+        },
         pass_control_flow,
         scope_path::ScopePath,
         type_::Type,
         value::{EnumValue, FieldsValueKind, FnValue, StructValue, ValueBox},
     },
-    anyhow::{bail, ensure},
-    indexmap::IndexMap,
+    anyhow::bail,
     proc_macro2::Span,
     std::borrow::Cow,
     syn::{ExprCall, spanned::Spanned},
@@ -184,93 +186,17 @@ pub fn execute_function_call(
         arguments.push((provided_arg.span(), value));
     }
     let value = if !definition.generics().is_empty() {
-        let params = infer_generic_params(&definition, &arguments, expr_call, expected_type)?;
+        let params = infer_generic_params(
+            FunctionOrMethod::Function(&definition),
+            &arguments,
+            &expr_call.span(),
+            &expr_call.func.span(),
+            expected_type,
+        )?;
         let new_definition = definition.instantiate(params)?;
         call_function(context, &new_definition, arguments)?
     } else {
         call_function(context, &definition, arguments)?
     };
     Ok(ExpressionOutput::Value(value))
-}
-
-fn infer_generic_params(
-    definition: &FunctionDefinition,
-    arguments: &[(Cow<'_, Span>, ValueBox)],
-    expr_call: &ExprCall,
-    expected_type: Option<&Type>,
-) -> anyhow::Result<Vec<Type>> {
-    let mut inferred = IndexMap::<GenericTypeParameter, Type>::new();
-    for ((provided_span, provided), expected) in
-        arguments.iter().zip(definition.fn_type().arguments())
-    {
-        infer_generic_params_from_item(expected, provided_span, provided.type_(), &mut inferred)?;
-    }
-    if let Some(expected_type) = expected_type {
-        infer_generic_params_from_item(
-            expected_type,
-            &expr_call.span(),
-            definition.fn_type().return_type(),
-            &mut inferred,
-        )?;
-    }
-    let mut output = Vec::new();
-    for param in definition.generics() {
-        let Some(type_) = inferred.swap_remove(param) else {
-            return Err(Error::single(
-                ErrorId::CannotInferType,
-                &expr_call.func,
-                "type annotation needed".into(),
-                format!(
-                    "cannot infer type of the type parameter `{}` declared on the function `{}`",
-                    param.ident(),
-                    definition.ident(),
-                ),
-            )
-            .into());
-        };
-        output.push(type_);
-    }
-    ensure!(inferred.is_empty(), "leftover generics: {inferred:?}");
-
-    Ok(output)
-}
-
-fn infer_generic_params_from_item(
-    expected: &Type,
-    provided_span: &Span,
-    provided: &Type,
-    out: &mut IndexMap<GenericTypeParameter, Type>,
-) -> anyhow::Result<()> {
-    if expected == provided {
-        return Ok(());
-    }
-    let (param, other) = if let Type::GenericParameter(expected_param) = expected {
-        (expected_param, provided)
-    } else if let Type::GenericParameter(provided_param) = provided {
-        (provided_param, expected)
-    } else {
-        return Ok(());
-    };
-    match out.entry(param.clone()) {
-        indexmap::map::Entry::Vacant(entry) => {
-            entry.insert(other.clone());
-        }
-        indexmap::map::Entry::Occupied(entry) => {
-            if entry.get() != other {
-                return Err(Error::single(
-                    ErrorId::TypeMismatch,
-                    provided_span,
-                    format!(
-                        "type mismatch: expected {}, provided {}",
-                        entry.get(),
-                        other
-                    ),
-                    "type mismatch".into(),
-                )
-                .into());
-            }
-        }
-    }
-
-    Ok(())
 }

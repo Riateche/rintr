@@ -24,7 +24,7 @@ use {
         CORE_PACKAGE_ID,
         binding::{Binding, BindingFrameKind},
         context::InterpreterContext,
-        definitions::{ConstItem, GenericTypeParameter},
+        definitions::{ConstItem, FunctionDefinition, GenericTypeParameter},
         error::{Error, ErrorId, unsupported},
         executor::{
             assign::execute_assign_expression,
@@ -54,7 +54,8 @@ use {
         type_::Type,
         value::ValueBox,
     },
-    anyhow::Context,
+    anyhow::{Context, bail, ensure},
+    indexmap::IndexMap,
     proc_macro2::Span,
     quote::ToTokens,
     std::borrow::Cow,
@@ -261,6 +262,9 @@ fn call_method(
     method: &Method,
     mut args: Vec<(Cow<'_, Span>, ValueBox)>,
 ) -> anyhow::Result<ValueBox> {
+    if !method.generics.is_empty() {
+        bail!("attempted to call generic method without instantiating");
+    }
     if method.arguments.len() != args.len() {
         return Err(Error::single(
             ErrorId::InvalidNumberOfArguments,
@@ -363,7 +367,9 @@ pub fn execute_expression(
             execute_block_expression(context, scope_path, expr_block, expected_type)
         }
         Expr::Break(expr_break) => execute_break_expression(context, scope_path, expr_break),
-        Expr::MethodCall(expr_call) => execute_method_call(context, scope_path, expr_call),
+        Expr::MethodCall(expr_call) => {
+            execute_method_call(context, scope_path, expr_call, expected_type)
+        }
         Expr::Call(expr_call) => {
             execute_function_call(context, scope_path, expr_call, expected_type)
         }
@@ -615,6 +621,122 @@ pub fn parse_generics(
         generics.push(item);
     }
     Ok(generics)
+}
+
+enum FunctionOrMethod<'a> {
+    Function(&'a FunctionDefinition),
+    Method(&'a Method),
+}
+
+impl<'a> FunctionOrMethod<'a> {
+    fn argument_types(&self) -> &[Type] {
+        match self {
+            FunctionOrMethod::Function(function) => function.fn_type().arguments(),
+            FunctionOrMethod::Method(method) => &method.arguments,
+        }
+    }
+
+    fn return_type(&self) -> &Type {
+        match self {
+            FunctionOrMethod::Function(function) => function.fn_type().return_type(),
+            FunctionOrMethod::Method(method) => &method.return_type,
+        }
+    }
+
+    fn generics(&self) -> &[GenericTypeParameter] {
+        match self {
+            FunctionOrMethod::Function(function) => function.generics(),
+            FunctionOrMethod::Method(method) => &method.generics,
+        }
+    }
+
+    fn description_for_error(&self) -> String {
+        match self {
+            FunctionOrMethod::Function(function) => format!("function `{}`", function.ident()),
+            FunctionOrMethod::Method(method) => format!("method `{}`", method.name),
+        }
+    }
+}
+
+fn infer_generic_params(
+    item: FunctionOrMethod<'_>,
+    arguments: &[(Cow<'_, Span>, ValueBox)],
+    call_span: &Span,
+    call_func_span: &Span,
+    expected_type: Option<&Type>,
+) -> anyhow::Result<Vec<Type>> {
+    let mut inferred = IndexMap::<GenericTypeParameter, Type>::new();
+    for ((provided_span, provided), expected) in arguments.iter().zip(item.argument_types()) {
+        infer_generic_params_from_item(expected, provided_span, provided.type_(), &mut inferred)?;
+    }
+    if let Some(expected_type) = expected_type {
+        infer_generic_params_from_item(
+            expected_type,
+            call_span,
+            item.return_type(),
+            &mut inferred,
+        )?;
+    }
+    let mut output = Vec::new();
+    for param in item.generics() {
+        let Some(type_) = inferred.swap_remove(param) else {
+            return Err(Error::single(
+                ErrorId::CannotInferType,
+                call_func_span,
+                "type annotation needed".into(),
+                format!(
+                    "cannot infer type of the type parameter `{}` declared on the {}",
+                    param.ident(),
+                    item.description_for_error(),
+                ),
+            )
+            .into());
+        };
+        output.push(type_);
+    }
+    ensure!(inferred.is_empty(), "leftover generics: {inferred:?}");
+
+    Ok(output)
+}
+
+fn infer_generic_params_from_item(
+    expected: &Type,
+    provided_span: &Span,
+    provided: &Type,
+    out: &mut IndexMap<GenericTypeParameter, Type>,
+) -> anyhow::Result<()> {
+    if expected == provided {
+        return Ok(());
+    }
+    let (param, other) = if let Type::GenericParameter(expected_param) = expected {
+        (expected_param, provided)
+    } else if let Type::GenericParameter(provided_param) = provided {
+        (provided_param, expected)
+    } else {
+        return Ok(());
+    };
+    match out.entry(param.clone()) {
+        indexmap::map::Entry::Vacant(entry) => {
+            entry.insert(other.clone());
+        }
+        indexmap::map::Entry::Occupied(entry) => {
+            if entry.get() != other {
+                return Err(Error::single(
+                    ErrorId::TypeMismatch,
+                    provided_span,
+                    format!(
+                        "type mismatch: expected {}, provided {}",
+                        entry.get(),
+                        other
+                    ),
+                    "type mismatch".into(),
+                )
+                .into());
+            }
+        }
+    }
+
+    Ok(())
 }
 
 #[cfg(test)]

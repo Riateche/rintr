@@ -2,7 +2,10 @@ use {
     crate::{
         context::InterpreterContext,
         error::{Error, ErrorId, unsupported},
-        executor::{ExpressionOutput, call_method, execute_expression, find_matching_method},
+        executor::{
+            ExpressionOutput, FunctionOrMethod, call_method, execute_expression,
+            find_matching_method, infer_generic_params,
+        },
         pass_control_flow,
         scope_path::ScopePath,
         type_::Type,
@@ -16,6 +19,7 @@ pub fn execute_method_call(
     context: &mut InterpreterContext,
     scope_path: &ScopePath,
     expr_call: &ExprMethodCall,
+    expected_type: Option<&Type>,
 ) -> anyhow::Result<ExpressionOutput> {
     let receiver = pass_control_flow!(execute_expression(
         context,
@@ -97,9 +101,9 @@ pub fn execute_method_call(
             context,
             scope_path,
             provided_arg,
-            Some(expected_arg_type)
+            Some(expected_arg_type).filter(|_| method.generics.is_empty())
         )?);
-        if value.type_() != expected_arg_type {
+        if method.generics.is_empty() && value.type_() != expected_arg_type {
             return Err(Error::single(
                 ErrorId::TypeMismatch,
                 provided_arg,
@@ -115,5 +119,18 @@ pub fn execute_method_call(
         args.push((provided_arg.span(), value));
     }
 
-    call_method(context, expr_call, &method, args).map(ExpressionOutput::Value)
+    let value = if !method.generics.is_empty() {
+        let params = infer_generic_params(
+            FunctionOrMethod::Method(&method),
+            &args,
+            &expr_call.span(),
+            expr_call.method.span(),
+            expected_type,
+        )?;
+        let new_method = method.instantiate(params)?;
+        call_method(context, expr_call, &new_method, args)?
+    } else {
+        call_method(context, expr_call, &method, args)?
+    };
+    Ok(ExpressionOutput::Value(value))
 }

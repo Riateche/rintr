@@ -142,3 +142,48 @@ fn generic_fn_infer_from_return_type() {
         "4\n"
     );
 }
+
+#[test]
+fn generic_method() {
+    assert_eq!(
+        execute(
+            r#"
+            trait IsOdd {
+                fn is_odd(self) -> bool;
+            }
+
+            impl IsOdd for u32 {
+                fn is_odd(self) -> bool {
+                    self % 2_u32 == 1_u32
+                }
+            }
+
+            impl IsOdd for () {
+                fn is_odd(self) -> bool {
+                    false
+                }
+            }
+
+            struct S;
+
+            impl S {
+                fn oddness<T: IsOdd>(&self, value: T) -> u32 {
+                    if value.is_odd() {
+                        5
+                    } else {
+                        0
+                    }
+                }
+            }
+
+            fn main() {
+                let s = S;
+                println!("{}", s.oddness(1_u32));
+                println!("{}", s.oddness(2_u32));
+                println!("{}", s.oddness(()));
+            }
+            "#,
+        ),
+        "5\n0\n0\n"
+    );
+}
