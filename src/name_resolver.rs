@@ -131,11 +131,11 @@ fn resolve_path_as_type_inner(
     match resolved {
         ResolvedPath::TypeNamespaceItem(resolved) => match resolved {
             ResolvedTypeNamespaceItem::Enum(item) => Ok(Type::Enum(EnumType::new(
-                item.item.scope_path,
+                item.item.scope_path().clone(),
                 item.arguments,
             ))),
             ResolvedTypeNamespaceItem::Struct(item) => Ok(Type::Struct(StructType::new(
-                item.item.struct_scope_path,
+                item.item.struct_scope_path().clone(),
                 item.arguments,
             ))),
             ResolvedTypeNamespaceItem::Union(_scope_path) => Err(unsupported(path, "union").into()),
@@ -195,9 +195,9 @@ pub fn resolve_path_as_struct_variant_or_union(
     let resolved = resolve_path(context, from_scope_path, path, NamespaceKind::Type)?;
     match resolved {
         ResolvedPath::TypeNamespaceItem(resolved) => match resolved {
-            ResolvedTypeNamespaceItem::Struct(item) => {
-                Ok(StructVariantOrUnion::Struct(item.item.struct_scope_path))
-            }
+            ResolvedTypeNamespaceItem::Struct(item) => Ok(StructVariantOrUnion::Struct(
+                item.item.struct_scope_path().clone(),
+            )),
             ResolvedTypeNamespaceItem::EnumVariant(item) => {
                 Ok(StructVariantOrUnion::EnumVariant(item.item.path))
             }
@@ -222,7 +222,7 @@ pub fn resolve_path_as_trait(
     let resolved = resolve_path(context, from_scope_path, path, NamespaceKind::Type)?;
     match resolved {
         ResolvedPath::TypeNamespaceItem(resolved) => match resolved {
-            ResolvedTypeNamespaceItem::Trait(item) => Ok(item.scope_path),
+            ResolvedTypeNamespaceItem::Trait(item) => Ok(item.scope_path().clone()),
             _ => Err(expected_x_got_y_error(
                 ErrorId::ExpectedTrait,
                 "trait",
@@ -387,17 +387,17 @@ impl ResolvedTypeNamespaceItem {
                 }
             }
             ResolvedTypeNamespaceItem::Struct(item) => {
-                format!("struct `{}`", item.item.struct_scope_path)
+                format!("struct `{}`", item.item.struct_scope_path())
             }
             ResolvedTypeNamespaceItem::Union(scope_path) => format!("union `{scope_path}`"),
             ResolvedTypeNamespaceItem::Enum(item) => {
-                format!("enum `{}`", item.item.scope_path)
+                format!("enum `{}`", item.item.scope_path())
             }
             ResolvedTypeNamespaceItem::PrimitiveType(type_) => {
                 format!("primitive type `{type_}`")
             }
             ResolvedTypeNamespaceItem::Trait(item) => {
-                format!("trait `{}`", item.scope_path)
+                format!("trait `{}`", item.scope_path())
             }
             ResolvedTypeNamespaceItem::TraitAlias(scope_path) => {
                 format!("trait alias `{}`", scope_path)
@@ -989,13 +989,13 @@ fn resolve_path_inner(
                     ResolvedTypeNamespaceItem::Enum(item) => match &ctx.segment.arguments {
                         syn::PathArguments::None => bail!("unexpected empty generics"),
                         syn::PathArguments::AngleBracketed(arguments) => {
-                            if arguments.args.len() != item.item.generics.len() {
+                            if arguments.args.len() != item.item.generics().len() {
                                 return Err(Error::single(
                                     ErrorId::InvalidNumberOfGenericArguments,
                                     arguments,
                                     format!(
                                         "expected {} type arguments, provided {}",
-                                        item.item.generics.len(),
+                                        item.item.generics().len(),
                                         arguments.args.len()
                                     ),
                                     "invalid number of generic arguments".into(),
@@ -1071,10 +1071,12 @@ fn resolve_path_inner(
                     }
                     ResolvedTypeNamespaceItem::Module(scope_path) => scope_path,
                     // TODO: preserve generics
-                    ResolvedTypeNamespaceItem::Enum(item) => item.item.scope_path,
-                    ResolvedTypeNamespaceItem::Struct(item) => item.item.struct_scope_path,
+                    ResolvedTypeNamespaceItem::Enum(item) => item.item.scope_path().clone(),
+                    ResolvedTypeNamespaceItem::Struct(item) => {
+                        item.item.struct_scope_path().clone()
+                    }
                     ResolvedTypeNamespaceItem::Union(scope_path) => scope_path,
-                    ResolvedTypeNamespaceItem::Trait(item) => item.scope_path,
+                    ResolvedTypeNamespaceItem::Trait(item) => item.scope_path().clone(),
                     ResolvedTypeNamespaceItem::TraitAlias(scope_path) => scope_path,
                     ResolvedTypeNamespaceItem::TypeAlias(scope_path) => scope_path,
                     ResolvedTypeNamespaceItem::TypeParameter(_) => {

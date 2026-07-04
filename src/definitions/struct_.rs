@@ -20,25 +20,32 @@ use {
     syn::Ident,
 };
 
+#[derive(Debug, Serialize, Deserialize)]
+struct StructItemInner {
+    struct_scope_path: ScopePath,
+    generics: Vec<GenericTypeParameter>,
+    #[serde(with = "serde_rc")]
+    item: Arc<syn::ItemStruct>,
+    #[serde(with = "serde_rc")]
+    definition: Arc<Mutex<Option<StructDefinition>>>,
+}
+
 /// Type namespace item corresponding to a `struct`.
 ///
 /// `StructItem` is created and registered during scope initialization phase.
 /// It can be used later at execution stage to obtain a `StructDefinition`.
 #[derive(Debug, Clone, Serialize, Deserialize)]
-pub struct StructItem {
-    pub struct_scope_path: ScopePath,
-    pub generics: Vec<GenericTypeParameter>,
-    #[serde(with = "serde_rc")]
-    pub item: Arc<syn::ItemStruct>,
-    #[serde(with = "serde_rc")]
-    pub definition: Arc<Mutex<Option<StructDefinition>>>,
-}
+pub struct StructItem(#[serde(with = "serde_rc")] Arc<StructItemInner>);
 
 impl PartialEq for StructItem {
     fn eq(&self, other: &Self) -> bool {
-        self.struct_scope_path == other.struct_scope_path
-            && self.item == other.item
-            && Arc::ptr_eq(&self.definition, &other.definition)
+        Arc::ptr_eq(&self.0, &other.0)
+    }
+}
+impl Eq for StructItem {}
+impl std::hash::Hash for StructItem {
+    fn hash<H: std::hash::Hasher>(&self, state: &mut H) {
+        Arc::as_ptr(&self.0).hash(state);
     }
 }
 
@@ -49,20 +56,34 @@ impl StructItem {
         item: Arc<syn::ItemStruct>,
         definition: Arc<Mutex<Option<StructDefinition>>>,
     ) -> Self {
-        Self {
+        Self(Arc::new(StructItemInner {
             struct_scope_path,
             generics,
             item,
             definition,
-        }
+        }))
+    }
+
+    pub fn struct_scope_path(&self) -> &ScopePath {
+        &self.0.struct_scope_path
+    }
+
+    #[expect(dead_code)]
+    pub fn generics(&self) -> &[GenericTypeParameter] {
+        &self.0.generics
+    }
+
+    #[expect(dead_code)]
+    pub fn item(&self) -> &Arc<syn::ItemStruct> {
+        &self.0.item
     }
 
     pub fn definition(&self, context: &InterpreterContext) -> anyhow::Result<StructDefinition> {
-        let mut lock = self.definition.lock();
+        let mut lock = self.0.definition.lock();
         if let Some(value) = &*lock {
             return Ok(value.clone());
         }
-        let definition = StructDefinition::parse(context, &self.struct_scope_path, &self.item)?;
+        let definition = StructDefinition::parse(context, &self.0.struct_scope_path, &self.0.item)?;
         *lock = Some(definition.clone());
         Ok(definition)
     }

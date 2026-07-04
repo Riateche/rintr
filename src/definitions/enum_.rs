@@ -17,24 +17,31 @@ use {
     syn::Ident,
 };
 
+#[derive(Debug, Serialize, Deserialize)]
+struct EnumItemInner {
+    scope_path: ScopePath,
+    item: syn::ItemEnum,
+    generics: Vec<GenericTypeParameter>,
+    #[serde(with = "serde_rc")]
+    definition: Arc<Mutex<Option<EnumDefinition>>>,
+}
+
 /// Type namespace item corresponding to an `enum`.
 ///
 /// `EnumItem` is created and registered during scope initialization phase.
 /// It can be used later at execution stage to obtain an `EnumDefinition`.
 #[derive(Debug, Clone, Serialize, Deserialize)]
-pub struct EnumItem {
-    pub scope_path: ScopePath,
-    pub item: syn::ItemEnum,
-    pub generics: Vec<GenericTypeParameter>,
-    #[serde(with = "serde_rc")]
-    pub definition: Arc<Mutex<Option<EnumDefinition>>>,
-}
+pub struct EnumItem(#[serde(with = "serde_rc")] Arc<EnumItemInner>);
 
 impl PartialEq for EnumItem {
     fn eq(&self, other: &Self) -> bool {
-        self.scope_path == other.scope_path
-            && self.item == other.item
-            && Arc::ptr_eq(&self.definition, &other.definition)
+        Arc::ptr_eq(&self.0, &other.0)
+    }
+}
+impl Eq for EnumItem {}
+impl std::hash::Hash for EnumItem {
+    fn hash<H: std::hash::Hasher>(&self, state: &mut H) {
+        Arc::as_ptr(&self.0).hash(state);
     }
 }
 
@@ -44,12 +51,25 @@ impl EnumItem {
         generics: Vec<GenericTypeParameter>,
         item: syn::ItemEnum,
     ) -> Self {
-        Self {
+        Self(Arc::new(EnumItemInner {
             scope_path,
             item,
             generics,
             definition: Arc::new(Mutex::new(None)),
-        }
+        }))
+    }
+
+    pub fn scope_path(&self) -> &ScopePath {
+        &self.0.scope_path
+    }
+
+    #[expect(dead_code)]
+    pub fn item(&self) -> &syn::ItemEnum {
+        &self.0.item
+    }
+
+    pub fn generics(&self) -> &[GenericTypeParameter] {
+        &self.0.generics
     }
 }
 

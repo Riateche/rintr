@@ -90,28 +90,43 @@ impl std::hash::Hash for MethodItem {
 
 #[derive(Derivative, Clone, Serialize, Deserialize)]
 #[derivative(Debug)]
-pub struct MethodDefinition {
-    pub method_scope_path: ScopePath,
-    pub generics: Vec<GenericTypeParameter>,
+struct MethodDefinitionInner {
+    method_scope_path: ScopePath,
+    generics: Vec<GenericTypeParameter>,
     /// Type this method belongs to (type of `Self`).
-    pub self_type: Type,
+    self_type: Type,
     /// Trait, if this is a trait impl method.
-    pub trait_: Option<TraitDefinition>,
+    trait_: Option<TraitDefinition>,
 
     /// Whether this method has a `self` argument.
-    pub has_receiver_argument: bool,
-    pub name: Ident,
+    has_receiver_argument: bool,
+    name: Ident,
     /// Including receiver argument.
-    pub arguments: Vec<Type>,
-    pub return_type: Type,
+    arguments: Vec<Type>,
+    return_type: Type,
     #[serde(with = "serde_rc")]
-    pub item: Arc<syn::ItemFn>,
+    item: Arc<syn::ItemFn>,
     /// Native implementation of the method.
     /// `builtin` takes precedence over `kind`.
     #[serde(skip)]
     #[derivative(Debug = "ignore")]
-    pub builtin: Option<BuiltinFn>,
+    builtin: Option<BuiltinFn>,
     // TODO: check return type
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct MethodDefinition(#[serde(with = "serde_rc")] Arc<MethodDefinitionInner>);
+
+impl PartialEq for MethodDefinition {
+    fn eq(&self, other: &Self) -> bool {
+        Arc::ptr_eq(&self.0, &other.0)
+    }
+}
+impl Eq for MethodDefinition {}
+impl std::hash::Hash for MethodDefinition {
+    fn hash<H: std::hash::Hasher>(&self, state: &mut H) {
+        Arc::as_ptr(&self.0).hash(state);
+    }
 }
 
 impl MethodDefinition {
@@ -143,7 +158,7 @@ impl MethodDefinition {
             })
             .collect::<anyhow::Result<Vec<_>>>()?;
         let return_type = syn_return_type_to_type(context, &method_scope_path, &item.sig.output)?;
-        Ok(MethodDefinition {
+        Ok(Self(Arc::new(MethodDefinitionInner {
             generics: parse_generics(context, &method_scope_path, &item.sig.generics)?,
             method_scope_path,
             self_type: self_type.clone(),
@@ -154,49 +169,96 @@ impl MethodDefinition {
             return_type,
             item: Arc::new(item_fn),
             builtin: None,
-        })
+        })))
+    }
+
+    pub fn method_scope_path(&self) -> &ScopePath {
+        &self.0.method_scope_path
+    }
+
+    pub fn generics(&self) -> &[GenericTypeParameter] {
+        &self.0.generics
+    }
+
+    #[expect(dead_code)]
+    pub fn self_type(&self) -> &Type {
+        &self.0.self_type
+    }
+
+    #[expect(dead_code)]
+    pub fn trait_(&self) -> Option<&TraitDefinition> {
+        self.0.trait_.as_ref()
+    }
+
+    pub fn has_receiver_argument(&self) -> bool {
+        self.0.has_receiver_argument
+    }
+
+    pub fn name(&self) -> &Ident {
+        &self.0.name
+    }
+
+    pub fn arguments(&self) -> &[Type] {
+        &self.0.arguments
+    }
+
+    pub fn return_type(&self) -> &Type {
+        &self.0.return_type
+    }
+
+    pub fn item(&self) -> &Arc<syn::ItemFn> {
+        &self.0.item
+    }
+
+    pub fn builtin(&self) -> Option<&BuiltinFn> {
+        self.0.builtin.as_ref()
+    }
+
+    pub fn set_builtin(&mut self, builtin: Option<BuiltinFn>) {
+        Arc::make_mut(&mut self.0).builtin = builtin;
     }
 
     pub fn receiver_type(&self) -> Option<&Type> {
-        if self.has_receiver_argument {
-            Some(&self.arguments[0])
+        if self.0.has_receiver_argument {
+            Some(&self.0.arguments[0])
         } else {
             None
         }
     }
 
     pub fn arguments_excluding_receiver(&self) -> &[Type] {
-        if self.has_receiver_argument {
-            &self.arguments[1..]
+        if self.0.has_receiver_argument {
+            &self.0.arguments[1..]
         } else {
-            &self.arguments
+            &self.0.arguments
         }
     }
 
     pub fn instantiate(&self, generics: Vec<Type>) -> anyhow::Result<MethodDefinition> {
         ensure!(
-            generics.len() == self.generics.len(),
+            generics.len() == self.0.generics.len(),
             "invalid number of generic parameters"
         );
         let mapping: IndexMap<GenericTypeParameter, Type> =
-            self.generics.iter().cloned().zip(generics).collect();
+            self.0.generics.iter().cloned().zip(generics).collect();
 
-        Ok(MethodDefinition {
-            method_scope_path: self.method_scope_path.clone(),
+        Ok(Self(Arc::new(MethodDefinitionInner {
+            method_scope_path: self.0.method_scope_path.clone(),
             generics: Vec::new(),
-            self_type: self.self_type.substitute_params(&mapping),
+            self_type: self.0.self_type.substitute_params(&mapping),
             // TODO: substitute?
-            trait_: self.trait_.clone(),
-            has_receiver_argument: self.has_receiver_argument,
-            name: self.name.clone(),
+            trait_: self.0.trait_.clone(),
+            has_receiver_argument: self.0.has_receiver_argument,
+            name: self.0.name.clone(),
             arguments: self
+                .0
                 .arguments
                 .iter()
                 .map(|t| t.substitute_params(&mapping))
                 .collect(),
-            return_type: self.return_type.substitute_params(&mapping),
-            item: self.item.clone(),
-            builtin: self.builtin.clone(),
-        })
+            return_type: self.0.return_type.substitute_params(&mapping),
+            item: self.0.item.clone(),
+            builtin: self.0.builtin.clone(),
+        })))
     }
 }
