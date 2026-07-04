@@ -125,7 +125,7 @@ fn init_scopes_for_item(
                 visibility: parse_visibility(context, scope_path, &item.vis)?,
                 kind: TypeNamespaceItemKind::Enum(EnumItem::new(
                     enum_scope_path.clone(),
-                    generics,
+                    generics.clone(),
                     item.clone(),
                 )),
             };
@@ -150,6 +150,7 @@ fn init_scopes_for_item(
                             },
                             arc_variant.clone(),
                             variant_definition_slot.clone(),
+                            generics.clone(),
                         )),
                     },
                 )?;
@@ -168,6 +169,7 @@ fn init_scopes_for_item(
                                         },
                                         arc_variant,
                                         variant_definition_slot,
+                                        generics.clone(),
                                     ),
                                 ),
                             },
@@ -360,7 +362,7 @@ fn init_scopes_for_item(
                     visibility: visibility.clone(),
                     kind: TypeNamespaceItemKind::Struct(StructItem::new(
                         struct_scope_path.clone(),
-                        generics,
+                        generics.clone(),
                         arc_item.clone(),
                         definition_slot.clone(),
                     )),
@@ -377,6 +379,7 @@ fn init_scopes_for_item(
                                 struct_scope_path,
                                 arc_item,
                                 definition_slot,
+                                generics.clone(),
                             )),
                         },
                     )?;

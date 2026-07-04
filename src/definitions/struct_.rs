@@ -84,7 +84,12 @@ impl StructItem {
         if let Some(value) = &*lock {
             return Ok(value.clone());
         }
-        let definition = StructDefinition::parse(context, &self.0.struct_scope_path, &self.0.item)?;
+        let definition = StructDefinition::parse(
+            context,
+            &self.0.struct_scope_path,
+            &self.0.item,
+            self.0.generics.clone(),
+        )?;
         *lock = Some(definition.clone());
         Ok(definition)
     }
@@ -95,6 +100,7 @@ struct StructDefinitionInner {
     struct_scope_path: ScopePath,
     ident: Ident,
     fields: FieldsDefinitionKind,
+    generics: Vec<GenericTypeParameter>,
 }
 
 const _: () = const {
@@ -130,11 +136,13 @@ impl StructDefinition {
         context: &InterpreterContext,
         struct_scope_path: &ScopePath,
         item: &syn::ItemStruct,
+        generics: Vec<GenericTypeParameter>,
     ) -> anyhow::Result<Self> {
         Ok(Self(Arc::new(StructDefinitionInner {
             struct_scope_path: struct_scope_path.clone(),
             ident: item.ident.clone(),
             fields: FieldsDefinitionKind::parse(context, struct_scope_path, &item.fields)?,
+            generics,
         })))
     }
 
@@ -157,7 +165,7 @@ impl StructDefinition {
                 let definition = self.clone();
                 let func = FunctionDefinition::new(
                     self.ident().clone(),
-                    Vec::new(),
+                    self.0.generics.clone(),
                     false,
                     FunctionImplementation::StructConstructor(definition.clone()),
                     fn_type,
@@ -184,6 +192,7 @@ struct StructValueItemInner {
     item: Arc<syn::ItemStruct>,
     #[serde(with = "serde_rc")]
     definition: Arc<Mutex<Option<StructDefinition>>>,
+    generics: Vec<GenericTypeParameter>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -200,11 +209,13 @@ impl StructValueItem {
         struct_scope_path: ScopePath,
         item: Arc<syn::ItemStruct>,
         definition: Arc<Mutex<Option<StructDefinition>>>,
+        generics: Vec<GenericTypeParameter>,
     ) -> Self {
         Self(Arc::new(StructValueItemInner {
             struct_scope_path,
             item,
             definition,
+            generics,
         }))
     }
 
@@ -221,7 +232,12 @@ impl StructValueItem {
         if let Some(value) = &*lock {
             return Ok(value.clone());
         }
-        let definition = StructDefinition::parse(context, &self.0.struct_scope_path, &self.0.item)?;
+        let definition = StructDefinition::parse(
+            context,
+            &self.0.struct_scope_path,
+            &self.0.item,
+            self.0.generics.clone(),
+        )?;
         *lock = Some(definition.clone());
         Ok(definition)
     }
