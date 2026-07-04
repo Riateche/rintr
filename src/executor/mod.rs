@@ -1,3 +1,23 @@
+//! Executing Rust code.
+//!
+//! Main stages of loading and preprocessing the code:
+//!
+//! 1. **Tokenization**: using `proc-macro2-send`.
+//! 2. **Syntax tree parsing**: using `syn-send`.
+//! 3. **Scope initialization**: we determine `ScopePath` and create a `Scope` for every
+//!    syntactic structure that has significance in name resolution: module, type, trait,
+//!    impl block, function, closure, block, etc. During that phase, we also
+//!    create namespace items for all encountered declarations (except imports).
+//! 4. **Import resolution**: we process `use` statements and insert new namespace items
+//!    created by them. (Note: for glob imports, we only resolve the base path, but we don't insert
+//!    namespace items.)
+//! 5. **Impl registration**: now that we can parse type and trait references in the code,
+//!    we enumerate items in `impl` blocks and place them in namespaces
+//!    or in the method registry or trait impl registry, depending on the item types.
+//! 6. **Execution**: with namespaces and method/impl registries fully initialized, we're
+//!    prepared to execute any function. Full item definitions will be lazily initialized when
+//!    encountered.
+
 mod assign;
 mod binary;
 mod block;
@@ -24,7 +44,10 @@ use {
         CORE_PACKAGE_ID,
         binding::{Binding, BindingFrameKind},
         context::InterpreterContext,
-        definitions::{ConstItem, FunctionDefinition, GenericTypeParameter, Method, MethodItem},
+        definitions::{
+            ConstItem, FunctionDefinition, GenericTypeParameter, MethodDefinition, MethodItem,
+            TraitImpl,
+        },
         error::{Error, ErrorId, unsupported},
         executor::{
             assign::execute_assign_expression,
@@ -49,7 +72,6 @@ use {
         namespace::{ValueNamespaceItem, ValueNamespaceStage1ItemKind},
         package_id::LANGUAGE_PRELUDE_PACKAGE_ID,
         scope_path::{ScopePath, ScopePathComponent},
-        trait_::TraitImpl,
         type_::Type,
         value::ValueBox,
     },
@@ -202,8 +224,8 @@ fn find_matching_method(
     _scope_path: &ScopePath,
     receiver_type: Type,
     method_name: &Ident,
-    mut diagnostics_methods: Option<&mut Vec<(Method, String)>>,
-) -> anyhow::Result<Option<Method>> {
+    mut diagnostics_methods: Option<&mut Vec<(MethodDefinition, String)>>,
+) -> anyhow::Result<Option<MethodDefinition>> {
     let receiver_owner_package = receiver_type.owner_package();
     let mut possible_packages = vec![receiver_owner_package];
     if receiver_owner_package == &*LANGUAGE_PRELUDE_PACKAGE_ID {
@@ -258,7 +280,7 @@ fn find_matching_method(
 fn call_method(
     context: &mut InterpreterContext,
     span: &impl Spanned,
-    method: &Method,
+    method: &MethodDefinition,
     mut args: Vec<(Cow<'_, Span>, ValueBox)>,
 ) -> anyhow::Result<ValueBox> {
     if !method.generics.is_empty() {
@@ -624,7 +646,7 @@ pub fn parse_generics(
 
 enum FunctionOrMethod<'a> {
     Function(&'a FunctionDefinition),
-    Method(&'a Method),
+    Method(&'a MethodDefinition),
 }
 
 impl<'a> FunctionOrMethod<'a> {
@@ -742,7 +764,7 @@ fn infer_generic_params_from_item(
 mod tests {
     use {
         crate::{
-            DEFAULT_PACKAGE_ID, Interpreter, executor::block::execute_block, span::parse_tokens,
+            DEFAULT_PACKAGE_ID, Interpreter, executor::block::execute_block, parser::parse_tokens,
             type_::Type,
         },
         anyhow::Context,

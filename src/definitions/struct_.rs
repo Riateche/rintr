@@ -22,8 +22,8 @@ use {
 
 /// Type namespace item corresponding to a `struct`.
 ///
-/// `StructItem` is created and registered during name resolution phase.
-/// It can be used later to obtain a `StructDefinition`.
+/// `StructItem` is created and registered during scope initialization phase.
+/// It can be used later at execution stage to obtain a `StructDefinition`.
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct StructItem {
     pub struct_scope_path: ScopePath,

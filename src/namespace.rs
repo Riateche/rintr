@@ -3,11 +3,10 @@ use {
         PackageId,
         definitions::{
             ConstItem, EnumItem, EnumVariantItem, EnumVariantValueItem, FunctionItem,
-            GenericTypeParameter, StaticItem, StructItem, StructValueItem,
+            GenericTypeParameter, StaticItem, StructItem, StructValueItem, TraitItem,
         },
         error::{Error, ErrorId},
         scope_path::ScopePath,
-        trait_::TraitItem,
         type_::Type,
     },
     anyhow::ensure,

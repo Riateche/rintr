@@ -4,12 +4,12 @@ use {
     crate::{
         CORE_PACKAGE_ID,
         context::InterpreterContext,
+        definitions::TraitPath,
         operators::WELL_KNOWN_TRAITS,
         package::Package,
         package_config::PackageConfig,
         package_id::LANGUAGE_PRELUDE_PACKAGE_ID,
         scope_path::{ScopePath, ScopePathComponent},
-        trait_::TraitPath,
         type_::Type,
         value::{RefValue, TypeToConstRintrType, Value, ValueBox},
     },

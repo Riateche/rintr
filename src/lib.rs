@@ -18,11 +18,8 @@ mod scope;
 mod scope_path;
 mod scope_walker;
 mod scopes;
-mod span;
 #[doc(hidden)]
 pub mod tracing;
-mod trait_;
-mod trait_impl;
 mod type_;
 mod value;
 

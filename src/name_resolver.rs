@@ -2,7 +2,7 @@ use {
     crate::{
         PackageId,
         context::InterpreterContext,
-        definitions::{EnumItem, EnumVariantItem, GenericTypeParameter, StructItem},
+        definitions::{EnumItem, EnumVariantItem, GenericTypeParameter, StructItem, TraitItem},
         error::{Error, ErrorId, unsupported},
         executor::syn_type_to_type,
         namespace::{
@@ -10,7 +10,6 @@ use {
         },
         scope::{Scope, ScopeKind},
         scope_path::{EnumVariantPath, ScopePath},
-        trait_::TraitItem,
         type_::{EnumType, StructType, Type},
         value::ValueBox,
     },

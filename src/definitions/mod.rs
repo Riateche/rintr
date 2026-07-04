@@ -8,6 +8,7 @@ mod generic_param;
 mod method;
 mod static_;
 mod struct_;
+mod trait_;
 
 #[expect(unused_imports)]
 pub use {
@@ -18,7 +19,8 @@ pub use {
     fields::{FieldDefinition, FieldsDefinitionKind},
     function::{FunctionDefinition, FunctionImplementation, FunctionItem},
     generic_param::GenericTypeParameter,
-    method::{Method, MethodItem},
+    method::{MethodDefinition, MethodItem},
     static_::StaticItem,
     struct_::{StructDefinition, StructItem, StructValueItem},
+    trait_::{ResolvedTraitImpl, TraitDefinition, TraitImpl, TraitItem, TraitPath},
 };

@@ -39,8 +39,8 @@ struct FunctionItemInner {
 
 /// Type namespace item corresponding to a function (that is not a part of an `impl`).
 ///
-/// `FunctionItem` is created and registered during name resolution phase.
-/// It can be used later to obtain a `FunctionDefinition`.
+/// `FunctionItem` is created and registered during scope initialization phase.
+/// It can be used later at execution stage to obtain a `FunctionDefinition`.
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct FunctionItem(#[serde(with = "serde_rc")] Arc<FunctionItemInner>);
 
