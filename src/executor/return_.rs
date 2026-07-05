@@ -1,9 +1,8 @@
 use {
-    super::ReturnRequest,
     crate::{
         ScopePath,
         context::InterpreterContext,
-        executor::{ExpressionOutput, execute_expression},
+        executor::{ExpressionOutput, control_flow::ReturnRequest, execute_expression},
         pass_control_flow,
         type_::TypeHint,
     },

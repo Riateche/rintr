@@ -1,9 +1,8 @@
 use {
-    super::BreakRequest,
     crate::{
         ScopePath,
         context::InterpreterContext,
-        executor::{ExpressionOutput, execute_expression},
+        executor::{ExpressionOutput, control_flow::BreakRequest, execute_expression},
         pass_control_flow,
         type_::TypeHint,
     },

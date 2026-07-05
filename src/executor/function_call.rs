@@ -7,7 +7,7 @@ use {
         error::{Error, ErrorId, unsupported},
         executor::{
             FunctionOrMethod, block::execute_block_inner, check_type, execute_expression,
-            infer_generic_params,
+            type_inference::infer_generic_params,
         },
         pass_control_flow,
         scope_path::ScopePath,

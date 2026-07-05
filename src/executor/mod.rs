@@ -23,6 +23,7 @@ mod binary;
 mod block;
 mod break_;
 mod continue_;
+mod control_flow;
 mod function_call;
 mod if_;
 mod init_scopes;
@@ -32,42 +33,41 @@ mod match_;
 mod method_call;
 mod path;
 mod reference;
+mod register_impls;
 mod return_;
 mod struct_;
+mod type_inference;
 mod unary;
 mod while_;
 
-pub use {function_call::call_function, init_scopes::init_scopes_for_items};
+pub use {
+    control_flow::ExpressionOutput,
+    function_call::call_function,
+    init_scopes::init_scopes_for_items,
+    register_impls::register_impls,
+    type_inference::{syn_return_type_to_type, syn_type_to_type},
+};
 
 use {
     crate::{
         context::InterpreterContext,
-        definitions::{
-            ConstItem, ConstItemKind, FunctionDefinition, GenericTypeParameter, ImplItem,
-            ImplItemKind, MethodDefinition, MethodItem, TraitImpl,
-        },
+        definitions::{FunctionDefinition, GenericTypeParameter, MethodDefinition},
         error::{Error, ErrorId, unsupported},
         executor::{
             assign::execute_assign_expression, binary::execute_binary_expression,
             block::execute_block_expression, break_::execute_break_expression,
             continue_::execute_continue_expression, function_call::execute_function_call,
-            if_::execute_if_expression, init_scopes::parse_visibility, macro_::execute_macro,
-            match_::execute_match_expression, method_call::execute_method_call,
-            path::execute_path_expression, reference::execute_reference_expression,
-            return_::execute_return_expression, struct_::execute_struct_expression,
+            if_::execute_if_expression, macro_::execute_macro, match_::execute_match_expression,
+            method_call::execute_method_call, path::execute_path_expression,
+            reference::execute_reference_expression, return_::execute_return_expression,
+            struct_::execute_struct_expression, type_inference::check_type,
             unary::execute_unary_expression, while_::execute_while_expression,
         },
-        name_resolver::resolve_path_as_type,
-        scope_path::{ScopePath, ScopePathComponent},
+        scope_path::ScopePath,
         type_::{Type, TypeHint},
         value::ValueBox,
     },
-    anyhow::{Context, ensure},
-    indexmap::IndexMap,
-    proc_macro2::Span,
-    quote::ToTokens,
-    std::{borrow::Cow, sync::Arc},
-    syn::{Expr, Ident, spanned::Spanned},
+    syn::{Expr, spanned::Spanned},
 };
 
 fn bool_value(value: &ValueBox, span: &impl Spanned) -> anyhow::Result<bool> {
@@ -86,170 +86,6 @@ fn bool_value(value: &ValueBox, span: &impl Spanned) -> anyhow::Result<bool> {
             )
             .into()
         })
-}
-
-#[derive(Debug, Clone, PartialEq)]
-pub struct Label(Ident);
-
-impl From<syn::Label> for Label {
-    fn from(value: syn::Label) -> Self {
-        Self(value.name.ident.clone())
-    }
-}
-
-impl From<syn::Lifetime> for Label {
-    fn from(value: syn::Lifetime) -> Self {
-        Self(value.ident.clone())
-    }
-}
-
-pub struct BreakRequest {
-    pub span: Span,
-    pub label: Option<Label>,
-    pub value: Option<ValueBox>,
-}
-
-impl BreakRequest {
-    pub fn break_outside_loop_error(&self) -> Error {
-        Error::single(
-            ErrorId::BreakOutsideLoop,
-            &self.span,
-            "`break` outside of a loop or labeled block".into(),
-            "cannot `break` outside of a loop or labeled block".into(),
-        )
-    }
-}
-
-pub struct ContinueRequest {
-    pub span: Span,
-    pub label: Option<Label>,
-}
-
-impl ContinueRequest {
-    pub fn continue_outside_loop_error(&self) -> Error {
-        Error::single(
-            ErrorId::ContinueOutsideLoop,
-            &self.span,
-            "`continue` outside of a loop or labeled block".into(),
-            "cannot `continue` outside of a loop or labeled block".into(),
-        )
-    }
-}
-
-pub struct ReturnRequest {
-    pub span: Span,
-    pub value: Option<ValueBox>,
-}
-
-impl ReturnRequest {
-    pub fn return_outside_fn_error(&self) -> Error {
-        Error::single(
-            ErrorId::ReturnOutsideFn,
-            &self.span,
-            "`return` statement outside of function body".into(),
-            "cannot `return` outside of a function".into(),
-        )
-    }
-}
-
-pub enum ExpressionOutput {
-    Value(ValueBox),
-    Break(BreakRequest),
-    Continue(ContinueRequest),
-    Return(ReturnRequest),
-}
-
-#[macro_export]
-macro_rules! pass_control_flow {
-    ($value:expr) => {
-        match $value {
-            $crate::executor::ExpressionOutput::Value(value) => value,
-            other => return Ok(other),
-        }
-    };
-}
-
-impl ExpressionOutput {
-    fn check_type(self, type_hint: &TypeHint, expr: &impl Spanned) -> anyhow::Result<Self> {
-        match self {
-            ExpressionOutput::Value(value) => {
-                Ok(ExpressionOutput::Value(check_type(value, type_hint, expr)?))
-            }
-            _ => Ok(self),
-        }
-    }
-}
-
-fn check_type(
-    value: ValueBox,
-    type_hint: &TypeHint,
-    expr: &impl Spanned,
-) -> anyhow::Result<ValueBox> {
-    if let TypeHint::Exact(expected_type) = type_hint {
-        let value_type = value.type_();
-        if value_type != expected_type {
-            return Err(Error::single(
-                ErrorId::TypeMismatch,
-                expr,
-                format!(
-                    "type mismatch: expected {}, provided {}",
-                    expected_type.clone(),
-                    value_type
-                ),
-                "type mismatch".into(),
-            )
-            .into());
-        }
-    }
-    Ok(value)
-}
-
-fn find_matching_method(
-    context: &mut InterpreterContext,
-    _scope_path: &ScopePath,
-    receiver_type: Type,
-    method_name: &Ident,
-    mut diagnostics_methods: Option<&mut Vec<(MethodDefinition, String)>>,
-) -> anyhow::Result<Option<MethodDefinition>> {
-    if let Some(method) = context.scopes.method(&receiver_type, method_name)? {
-        let method = method.resolved(context)?;
-        if !method.has_receiver_argument() {
-            if let Some(diagnostics_methods) = &mut diagnostics_methods {
-                diagnostics_methods.push((
-                    method.clone(),
-                    "this is an associated function, not a method".into(),
-                ));
-            }
-        } else {
-            // TODO: verify receiver type.
-            return Ok(Some(method));
-        }
-    }
-
-    // TODO: check trait impls in packages that own all traits that are currently in scope.
-    for trait_impl in context.scopes.all_trait_impls(&receiver_type) {
-        // TODO: check that trait impl bounds are satisfied and trait is in scope.
-        if trait_impl.has_method(&method_name.to_string()) {
-            let resolved = trait_impl.resolved(context)?;
-            let method = resolved
-                .methods()
-                .iter()
-                .find(|m| m.ident() == method_name)
-                .context("missing method after filtering by name")?;
-            if !method.has_receiver_argument() {
-                if let Some(diagnostics_methods) = &mut diagnostics_methods {
-                    diagnostics_methods.push((
-                        method.clone(),
-                        "this is an associated function, not a method".into(),
-                    ));
-                }
-            } else {
-                // TODO: verify receiver type.
-                return Ok(Some(method.clone()));
-            }
-        }
-    }
-    Ok(None)
 }
 
 pub fn execute_expression(
@@ -285,8 +121,7 @@ pub fn execute_expression(
         Expr::Infer(expr_infer) => Err(unsupported(expr_infer, "`_` placeholder").into()),
         Expr::Let(expr_let) => Err(unsupported(expr_let, "`let` expression").into()),
         Expr::Lit(expr_lit) => {
-            let value = literal::handle_literal_expression(expr_lit, type_hint)?;
-            check_type(value, type_hint, expr_lit).map(ExpressionOutput::Value)
+            literal::handle_literal_expression(expr_lit, type_hint).map(ExpressionOutput::Value)
         }
         Expr::Loop(expr_loop) => Err(unsupported(expr_loop, "loop expression").into()),
         Expr::Macro(expr_macro) => execute_macro(context, scope_path, &expr_macro.mac, type_hint),
@@ -328,193 +163,6 @@ pub fn execute_expression(
     result?.check_type(type_hint, expr)
 }
 
-pub fn syn_type_to_type(
-    context: &InterpreterContext,
-    scope_path: &ScopePath,
-    type_: &syn::Type,
-) -> anyhow::Result<Type> {
-    match type_ {
-        syn::Type::Path(path) => {
-            if let Some(qself) = &path.qself {
-                return Err(unsupported(qself, "qualified type path").into());
-            }
-            resolve_path_as_type(context, scope_path, &path.path)
-        }
-        syn::Type::Slice(slice) => {
-            let item = syn_type_to_type(context, scope_path, &slice.elem)?;
-            Ok(Type::Slice {
-                item: Box::new(item),
-            })
-        }
-        syn::Type::Tuple(tuple) if tuple.elems.is_empty() => Ok(Type::Unit),
-        syn::Type::Reference(reference) => {
-            let target = syn_type_to_type(context, scope_path, &reference.elem)?;
-            if reference.mutability.is_some() {
-                Ok(Type::RefMut {
-                    target: Box::new(target),
-                })
-            } else {
-                Ok(Type::Ref {
-                    target: Box::new(target),
-                })
-            }
-        }
-        _ => Err(unsupported(type_, "type").into()),
-    }
-}
-
-pub fn syn_return_type_to_type(
-    context: &InterpreterContext,
-    scope_path: &ScopePath,
-    output: &syn::ReturnType,
-) -> anyhow::Result<Type> {
-    match output {
-        syn::ReturnType::Default => Ok(Type::Unit),
-        syn::ReturnType::Type(_, ty) => syn_type_to_type(context, scope_path, ty),
-    }
-}
-
-#[allow(dead_code)]
-fn type_has_generics(type_: &syn::Type) -> bool {
-    match type_ {
-        syn::Type::Array(t) => type_has_generics(&t.elem),
-        syn::Type::BareFn(t) => t
-            .inputs
-            .iter()
-            .map(|arg| &arg.ty)
-            .chain(match &t.output {
-                syn::ReturnType::Default => None,
-                syn::ReturnType::Type(_, t) => Some(&**t),
-            })
-            .any(type_has_generics),
-        syn::Type::Group(t) => type_has_generics(&t.elem),
-        syn::Type::Paren(t) => type_has_generics(&t.elem),
-        syn::Type::Path(t) => t.path.segments.iter().any(|s| !s.arguments.is_empty()),
-        syn::Type::Ptr(t) => type_has_generics(&t.elem),
-        syn::Type::Reference(t) => type_has_generics(&t.elem),
-        syn::Type::Slice(t) => type_has_generics(&t.elem),
-        syn::Type::Tuple(t) => t.elems.iter().any(type_has_generics),
-        syn::Type::ImplTrait(_)
-        | syn::Type::Infer(_)
-        | syn::Type::Macro(_)
-        | syn::Type::Never(_)
-        | syn::Type::TraitObject(_)
-        | syn::Type::Verbatim(_) => false,
-        _ => false,
-    }
-}
-
-pub fn register_impls<'a>(
-    context: &mut InterpreterContext,
-    scope_path: &ScopePath,
-    items: impl Iterator<Item = &'a syn::Item>,
-) -> anyhow::Result<()> {
-    for item in items {
-        match item {
-            syn::Item::Impl(item_impl) => {
-                let impl_scope_path = scope_path.join(ScopePathComponent::impl_(item_impl));
-                if !item_impl.generics.params.is_empty() {
-                    continue; // unsupported for now
-                }
-                let self_type = match syn_type_to_type(context, scope_path, &item_impl.self_ty) {
-                    Ok(t) => t,
-                    Err(err) => {
-                        tracing::trace!(
-                            "skipping impl for unsupported type: {:?} (error: {})",
-                            &item_impl.self_ty.to_token_stream(),
-                            err
-                        );
-                        continue;
-                    }
-                };
-                context.scopes.get_mut(&impl_scope_path)?.self_type = Some(self_type.clone());
-
-                if let Some((negative, trait_path, _for)) = &item_impl.trait_ {
-                    if negative.is_some()
-                        || trait_path.segments.iter().any(|s| !s.arguments.is_empty())
-                    {
-                        continue; // unsupported for now
-                    }
-
-                    let trait_impl = TraitImpl::parse(context, scope_path, item_impl)?;
-                    context
-                        .scopes
-                        .add_trait_impl(scope_path.package_id(), trait_impl)?;
-                } else {
-                    // Not trait impl, just regular impl.
-                    for impl_item in &item_impl.items {
-                        match impl_item {
-                            syn::ImplItem::Fn(impl_item_fn) => {
-                                // let impl_fn_scope = impl_scope_path.join(
-                                //     ScopePathComponent::Function(impl_item_fn.sig.ident.clone()),
-                                // );
-                                //let generics = context.scopes.get(&impl_fn_scope)?.generics.clone();
-                                let visibility =
-                                    parse_visibility(context, scope_path, &impl_item_fn.vis)?;
-                                let method = MethodItem::new(
-                                    impl_scope_path.clone(),
-                                    self_type.clone(),
-                                    impl_item_fn.clone(),
-                                );
-                                context.scopes.add_impl_item(
-                                    scope_path.package_id(),
-                                    ImplItem {
-                                        visibility,
-                                        self_type: self_type.clone(),
-                                        kind: ImplItemKind::Method(method),
-                                    },
-                                )?;
-                            }
-                            syn::ImplItem::Const(impl_item_const) => {
-                                let Some(type_scope) = self_type.type_scope() else {
-                                    return Err(unsupported(
-                                        impl_item_const,
-                                        &format!("associated const for type {self_type}"),
-                                    )
-                                    .into());
-                                };
-
-                                let visibility =
-                                    parse_visibility(context, scope_path, &impl_item_const.vis)?;
-                                let item = ConstItem::new(
-                                    type_scope,
-                                    ConstItemKind::Impl {
-                                        item: Arc::new(impl_item_const.clone()),
-                                    },
-                                );
-                                context.scopes.add_impl_item(
-                                    impl_scope_path.package_id(),
-                                    ImplItem {
-                                        visibility,
-                                        self_type: self_type.clone(),
-                                        kind: ImplItemKind::Const(item),
-                                    },
-                                )?;
-                            }
-
-                            _ => {
-                                return Err(unsupported(impl_item, "non-fn impl item").into());
-                            }
-                        };
-                    }
-                }
-            }
-            syn::Item::Mod(item_mod) => {
-                let new_scope_path =
-                    scope_path.join(ScopePathComponent::Module(item_mod.ident.clone()));
-
-                if let Some((_brace, content)) = &item_mod.content {
-                    register_impls(context, &new_scope_path, content.iter())?;
-                } else {
-                    return Err(unsupported(&item_mod, "external module file").into());
-                }
-            }
-            _ => {}
-        }
-    }
-    Ok(())
-}
-
 #[derive(Debug)]
 enum FunctionOrMethod<'a> {
     Function(&'a FunctionDefinition),
@@ -549,122 +197,6 @@ impl<'a> FunctionOrMethod<'a> {
             FunctionOrMethod::Method(method) => format!("method `{}`", method.ident()),
         }
     }
-}
-
-fn infer_generic_params(
-    item: FunctionOrMethod<'_>,
-    arguments: &[(Cow<'_, Span>, ValueBox)],
-    call_span: &Span,
-    call_func_span: &Span,
-    type_hint: &TypeHint,
-) -> anyhow::Result<Vec<Type>> {
-    let mut inferred = IndexMap::<GenericTypeParameter, Type>::new();
-    for ((provided_span, provided), expected) in arguments.iter().zip(item.argument_types()) {
-        infer_generic_params_from_item(expected, provided_span, provided.type_(), &mut inferred)?;
-    }
-    match type_hint {
-        TypeHint::Exact(type_) | TypeHint::Likely(type_) => {
-            infer_generic_params_from_item(type_, call_span, item.return_type(), &mut inferred)?;
-        }
-        TypeHint::Infer => {}
-    }
-    let mut output = Vec::new();
-    for param in item.generics() {
-        let Some(type_) = inferred.swap_remove(param) else {
-            dbg!(&item);
-            dbg!(&arguments);
-            dbg!(&call_span);
-            dbg!(&call_func_span);
-            dbg!(&type_hint);
-
-            return Err(Error::single(
-                ErrorId::CannotInferType,
-                call_func_span,
-                "type annotation needed".into(),
-                format!(
-                    "cannot infer type of the type parameter `{}` declared on the {}",
-                    param.ident(),
-                    item.description_for_error(),
-                ),
-            )
-            .into());
-        };
-        output.push(type_);
-    }
-    ensure!(inferred.is_empty(), "leftover generics: {inferred:?}");
-
-    Ok(output)
-}
-
-fn infer_generic_params_from_item(
-    expected: &Type,
-    provided_span: &Span,
-    provided: &Type,
-    out: &mut IndexMap<GenericTypeParameter, Type>,
-) -> anyhow::Result<()> {
-    if expected == provided {
-        return Ok(());
-    }
-
-    match (expected, provided) {
-        (Type::GenericParameter(expected_param), provided) => {
-            infer_generic_params_from_param_and_other(
-                provided_span,
-                expected_param,
-                provided,
-                out,
-            )?;
-        }
-        (expected, Type::GenericParameter(provided_param)) => {
-            infer_generic_params_from_param_and_other(
-                provided_span,
-                provided_param,
-                expected,
-                out,
-            )?;
-        }
-        (Type::Enum(expected), Type::Enum(provided)) => {
-            if expected.scope_path() == provided.scope_path()
-                && expected.generics().len() == provided.generics().len()
-            {
-                for (expected, provided) in expected.generics().iter().zip(provided.generics()) {
-                    infer_generic_params_from_item(expected, provided_span, provided, out)?;
-                }
-            }
-        }
-        _ => {}
-    }
-    Ok(())
-}
-
-fn infer_generic_params_from_param_and_other(
-    provided_span: &Span,
-    param: &GenericTypeParameter,
-    other: &Type,
-    out: &mut IndexMap<GenericTypeParameter, Type>,
-) -> anyhow::Result<()> {
-    match out.entry(param.clone()) {
-        indexmap::map::Entry::Vacant(entry) => {
-            entry.insert(other.clone());
-        }
-        indexmap::map::Entry::Occupied(entry) => {
-            if entry.get() != other {
-                return Err(Error::single(
-                    ErrorId::TypeMismatch,
-                    provided_span,
-                    format!(
-                        "type mismatch: expected {}, provided {}",
-                        entry.get(),
-                        other
-                    ),
-                    "type mismatch".into(),
-                )
-                .into());
-            }
-        }
-    }
-
-    Ok(())
 }
 
 #[cfg(test)]
