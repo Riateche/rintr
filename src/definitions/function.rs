@@ -5,7 +5,7 @@ use {
         Error, ErrorId,
         context::InterpreterContext,
         definitions::{EnumVariantDefinition, GenericTypeParameter, StructDefinition},
-        executor::{parse_generics, syn_return_type_to_type, syn_type_to_type},
+        executor::{syn_return_type_to_type, syn_type_to_type},
         parser::ItemFnNoBody,
         type_::Type,
         value::FnValue,
@@ -147,7 +147,7 @@ impl FunctionDefinition {
             })
             .collect::<anyhow::Result<Vec<_>>>()?;
         let return_type = syn_return_type_to_type(context, fn_scope_path, &item.sig.output)?;
-        let generics = parse_generics(context, fn_scope_path, &item.sig.generics)?;
+        let generics = context.scopes.get(fn_scope_path)?.generics.clone();
         Ok(FunctionDefinition::new(
             item.sig.ident.clone(),
             generics,

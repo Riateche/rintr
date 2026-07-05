@@ -761,8 +761,7 @@ fn register_generic_params(
     scope: &mut Scope,
     generics: &syn::Generics,
 ) -> anyhow::Result<Vec<GenericTypeParameter>> {
-    ensure!(scope.generics.is_none(), "scope already has generics");
-    scope.generics = Some(generics.clone());
+    ensure!(scope.generics.is_empty(), "scope already has generics");
     let mut output = Vec::new();
     for param in &generics.params {
         match param {
@@ -772,18 +771,12 @@ fn register_generic_params(
             syn::GenericParam::Type(type_param) => {
                 let param = GenericTypeParameter::new(scope.path.clone(), type_param.ident.clone());
                 output.push(param.clone());
-                scope.type_namespace.add(
-                    &type_param.ident,
-                    TypeNamespaceItem {
-                        kind: TypeNamespaceItemKind::TypeParameter(param),
-                        visibility: Visibility::Restricted(scope.path.clone()),
-                    },
-                )?;
             }
             syn::GenericParam::Const(_) => {
                 // TODO: support const parameters
             }
         }
     }
+    scope.generics = output.clone();
     Ok(output)
 }

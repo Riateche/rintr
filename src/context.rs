@@ -1,6 +1,6 @@
 use {
     crate::{
-        CORE_PACKAGE_ID, Error, ErrorId,
+        ALLOC_PACKAGE_ID, CORE_PACKAGE_ID, Error, ErrorId,
         binding::BindingFrames,
         builder::InterpreterConfig,
         builtins::{override_builtins, register_language_prelude},
@@ -76,21 +76,33 @@ impl InterpreterContext {
 
         register_language_prelude(&mut context)?;
 
-        context
-            .load_crate(
-                PackageConfig {
-                    package_id: CORE_PACKAGE_ID.clone(),
-                    crate_name: Ident::new("core", Span::call_site()),
-                    overflow_checks: config.overflow_checks,
-                    test: false,
-                    dependencies: Default::default(),
-                },
-                "core.rs",
-                rintr_bundle::CORE_SRC,
-                //&CrateSource::Bundled(rintr_bundle::CORE),
-                config.enable_cache,
-            )
-            .expect("failed to load core library");
+        context.load_crate(
+            PackageConfig {
+                package_id: CORE_PACKAGE_ID.clone(),
+                crate_name: Ident::new("core", Span::call_site()),
+                overflow_checks: config.overflow_checks,
+                test: false,
+                dependencies: Default::default(),
+            },
+            "core.rs",
+            rintr_bundle::CORE_SRC,
+            config.enable_cache,
+        )?;
+        let core_dep = context
+            .scopes
+            .package_as_dependency_config(&CORE_PACKAGE_ID)?;
+        context.load_crate(
+            PackageConfig {
+                package_id: ALLOC_PACKAGE_ID.clone(),
+                crate_name: Ident::new("alloc", Span::call_site()),
+                overflow_checks: config.overflow_checks,
+                test: false,
+                dependencies: [("core".into(), core_dep)].into_iter().collect(),
+            },
+            "alloc.rs",
+            rintr_bundle::ALLOC_SRC,
+            config.enable_cache,
+        )?;
 
         override_builtins(&mut context, config.overflow_checks)?;
 

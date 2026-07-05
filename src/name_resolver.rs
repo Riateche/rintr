@@ -602,6 +602,12 @@ fn lookup_segment_in_scope(
                             ),
                         )));
                     }
+                } else if ctx.is_first_segment
+                    && let Some(param) = scope.find_generic_param(&ctx.segment.ident)
+                {
+                    return Ok(Some(ResolvedPath::TypeNamespaceItem(
+                        ResolvedTypeNamespaceItem::TypeParameter(param.clone()),
+                    )));
                 }
             } else {
                 match ctx.namespace {

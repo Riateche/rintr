@@ -1,6 +1,7 @@
 use {
     crate::{
         CORE_PACKAGE_ID,
+        definitions::GenericTypeParameter,
         import::{Imports, ResolvedGlobImport},
         namespace::{MacroNamespaceItem, Namespace, TypeNamespaceItem, ValueNamespaceItem},
         scope_path::{ScopePath, ScopePathComponent},
@@ -117,8 +118,11 @@ pub struct Scope {
 
     pub self_type: Option<Type>,
     pub type_namespace: Namespace<TypeNamespaceItem>,
-    // TODO: remove?
-    pub generics: Option<syn::Generics>,
+    /// Generic parameters introduced in this scope (e.g. `T` for scope `impl<T> {}`).
+    /// Generic parameters do not participate in type namespace
+    /// (they cannot be imported or referred to by path, and they do not conflict with
+    /// other type items with the same name), but they participate in name resolution.
+    pub generics: Vec<GenericTypeParameter>,
     pub value_namespace: Namespace<ValueNamespaceItem>,
     pub macro_namespace: Namespace<MacroNamespaceItem>,
     pub glob_imports: Vec<ResolvedGlobImport>,
@@ -134,7 +138,7 @@ impl Default for Scope {
             },
             kind: ScopeKind::PackageRoot,
             self_type: None,
-            generics: None,
+            generics: Vec::new(),
             child_scopes: Default::default(),
             type_namespace: Default::default(),
             value_namespace: Default::default(),
@@ -153,11 +157,15 @@ impl Scope {
             imports: Imports::new(),
             child_scopes: IndexMap::new(),
             self_type: None,
-            generics: None,
+            generics: Vec::new(),
             type_namespace: Namespace::new(),
             value_namespace: Namespace::new(),
             macro_namespace: Namespace::new(),
             glob_imports: Vec::new(),
         }
+    }
+
+    pub fn find_generic_param(&self, name: &Ident) -> Option<&GenericTypeParameter> {
+        self.generics.iter().find(|t| t.ident() == name)
     }
 }
