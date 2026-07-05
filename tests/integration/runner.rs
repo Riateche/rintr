@@ -2,7 +2,10 @@ use {
     itertools::Itertools,
     parking_lot::{Mutex, MutexGuard},
     proc_macro2::Span,
-    rintr::{CORE_PACKAGE_ID, DEFAULT_PACKAGE_ID, Interpreter, PackageConfig, suppress_color},
+    rintr::{
+        ALLOC_PACKAGE_ID, CORE_PACKAGE_ID, DEFAULT_PACKAGE_ID, Interpreter, PackageConfig,
+        suppress_color,
+    },
     std::{path::Path, sync::OnceLock},
     syn::Ident,
 };
@@ -123,15 +126,19 @@ pub fn try_execute_common(
     interpreter.set_capture_stdout(capture_stdout);
     interpreter.set_overflow_checks_enabled(overflow_checks);
     let core_dependency_config = interpreter.package_as_dependency_config(&CORE_PACKAGE_ID)?;
+    let alloc_dependency_config = interpreter.package_as_dependency_config(&ALLOC_PACKAGE_ID)?;
     interpreter.load_package(
         PackageConfig {
             package_id: DEFAULT_PACKAGE_ID.clone(),
             crate_name: Ident::new(DEFAULT_PACKAGE_ID.display(), Span::call_site()),
             overflow_checks,
             test,
-            dependencies: [("core".to_owned(), core_dependency_config)]
-                .into_iter()
-                .collect(),
+            dependencies: [
+                ("core".to_owned(), core_dependency_config),
+                ("alloc".to_owned(), alloc_dependency_config),
+            ]
+            .into_iter()
+            .collect(),
         },
         file_name,
         &code,

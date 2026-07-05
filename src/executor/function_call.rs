@@ -61,13 +61,18 @@ pub fn call_function(
     }
 
     match function.implementation() {
-        FunctionImplementation::Normal(item_fn) => {
+        FunctionImplementation::Regular(_) | FunctionImplementation::Associated(_) => {
+            let (sig, block) = match function.implementation() {
+                FunctionImplementation::Regular(item) => (&item.sig, &*item.block),
+                FunctionImplementation::Associated(item) => (&item.sig, &item.block),
+                _ => unreachable!(),
+            };
             // Create scope and bindings.
             let bindings = context
                 .binding_frames
                 .push_frame(BindingFrameKind::Function, function.fn_scope_path().clone());
 
-            let typed_args = item_fn.sig.inputs.iter().filter_map(|a| match a {
+            let typed_args = sig.inputs.iter().filter_map(|a| match a {
                 syn::FnArg::Receiver(_) => None,
                 syn::FnArg::Typed(ta) => Some(ta),
             });
@@ -83,7 +88,7 @@ pub fn call_function(
             let result = execute_block_inner(
                 context,
                 function.fn_scope_path(),
-                &item_fn.block,
+                block,
                 &TypeHint::Exact(function.fn_type().return_type().clone()),
             );
 

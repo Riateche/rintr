@@ -29,7 +29,26 @@ use crate::{scope_path::ScopePath, type_::FnType, value::ValueBox};
 #[derive(Debug, Clone, PartialEq, From, Serialize, Deserialize)]
 pub enum FunctionItemKind {
     Regular(syn::ItemFn),
+    Associated(syn::ImplItemFn),
     NoBody(ItemFnNoBody),
+}
+
+impl FunctionItemKind {
+    pub fn sig(&self) -> &syn::Signature {
+        match self {
+            FunctionItemKind::Regular(item) => &item.sig,
+            FunctionItemKind::Associated(item) => &item.sig,
+            FunctionItemKind::NoBody(item) => &item.sig,
+        }
+    }
+
+    pub fn attrs(&self) -> &[syn::Attribute] {
+        match self {
+            FunctionItemKind::Regular(item) => &item.attrs,
+            FunctionItemKind::Associated(item) => &item.attrs,
+            FunctionItemKind::NoBody(item) => &item.attrs,
+        }
+    }
 }
 
 #[derive(Debug, Serialize, Deserialize)]
@@ -71,6 +90,7 @@ impl FunctionItem {
     pub fn ident(&self) -> &Ident {
         match &self.0.item {
             FunctionItemKind::Regular(item) => &item.sig.ident,
+            FunctionItemKind::Associated(item) => &item.sig.ident,
             FunctionItemKind::NoBody(item) => &item.sig.ident,
         }
     }
@@ -84,21 +104,7 @@ impl FunctionItem {
         if let Some(value) = &*lock {
             return Ok(value.clone());
         }
-        let definition = match &self.0.item {
-            FunctionItemKind::Regular(item) => {
-                FunctionDefinition::parse(context, &self.0.fn_scope_path, item)?
-            }
-            FunctionItemKind::NoBody(item) => {
-                return Err(Error::single(
-                    ErrorId::Unsupported,
-                    &item.sig,
-                    format!("unsupported function: {}", self.fn_scope_path()),
-                    "cannot call function without body".into(),
-                )
-                .into());
-            }
-        };
-
+        let definition = FunctionDefinition::parse(context, &self.0.fn_scope_path, &self.0.item)?;
         *lock = Some(definition.clone());
         Ok(definition)
     }
@@ -135,10 +141,10 @@ impl FunctionDefinition {
     pub fn parse(
         context: &InterpreterContext,
         fn_scope_path: &ScopePath,
-        item: &syn::ItemFn,
+        item: &FunctionItemKind,
     ) -> anyhow::Result<Self> {
         let arguments = item
-            .sig
+            .sig()
             .inputs
             .iter()
             .filter_map(|arg| match arg {
@@ -146,13 +152,29 @@ impl FunctionDefinition {
                 _ => None,
             })
             .collect::<anyhow::Result<Vec<_>>>()?;
-        let return_type = syn_return_type_to_type(context, fn_scope_path, &item.sig.output)?;
+        let return_type = syn_return_type_to_type(context, fn_scope_path, &item.sig().output)?;
         let generics = context.scopes.get(fn_scope_path)?.generics.clone();
         Ok(FunctionDefinition::new(
-            item.sig.ident.clone(),
+            item.sig().ident.clone(),
             generics,
-            item.attrs.iter().any(|a| a.path().is_ident("test")),
-            FunctionImplementation::Normal(Arc::new(item.clone())),
+            item.attrs().iter().any(|a| a.path().is_ident("test")),
+            match item {
+                FunctionItemKind::Regular(item) => {
+                    FunctionImplementation::Regular(Arc::new(item.clone()))
+                }
+                FunctionItemKind::Associated(item) => {
+                    FunctionImplementation::Associated(Arc::new(item.clone()))
+                }
+                FunctionItemKind::NoBody(item) => {
+                    return Err(Error::single(
+                        ErrorId::Unsupported,
+                        &item.sig,
+                        format!("unsupported function: {}", fn_scope_path),
+                        "cannot call function without body".into(),
+                    )
+                    .into());
+                }
+            },
             FnType::new(arguments, return_type),
             fn_scope_path.clone(),
         ))
@@ -221,8 +243,11 @@ impl FunctionDefinition {
             generics: Vec::new(),
             is_test: self.is_test(),
             implementation: match &self.0.implementation {
-                FunctionImplementation::Normal(item_fn) => {
-                    FunctionImplementation::Normal(item_fn.clone())
+                FunctionImplementation::Regular(item_fn) => {
+                    FunctionImplementation::Regular(item_fn.clone())
+                }
+                FunctionImplementation::Associated(item_fn) => {
+                    FunctionImplementation::Associated(item_fn.clone())
                 }
                 FunctionImplementation::VariantConstructor { variant, .. } => {
                     FunctionImplementation::VariantConstructor {
@@ -247,7 +272,8 @@ impl FunctionDefinition {
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub enum FunctionImplementation {
-    Normal(#[serde(with = "serde_rc")] Arc<syn::ItemFn>),
+    Regular(#[serde(with = "serde_rc")] Arc<syn::ItemFn>),
+    Associated(#[serde(with = "serde_rc")] Arc<syn::ImplItemFn>),
     VariantConstructor {
         variant: EnumVariantDefinition,
         generics: Vec<Type>,
@@ -261,7 +287,8 @@ pub enum FunctionImplementation {
 impl FunctionImplementation {
     pub fn ident_span(&self) -> Cow<'_, Span> {
         match self {
-            FunctionImplementation::Normal(item_fn) => item_fn.sig.inputs.span(),
+            FunctionImplementation::Regular(item_fn) => item_fn.sig.inputs.span(),
+            FunctionImplementation::Associated(item_fn) => item_fn.sig.inputs.span(),
             FunctionImplementation::VariantConstructor { variant, .. } => {
                 Cow::Borrowed(variant.ident().span())
             }

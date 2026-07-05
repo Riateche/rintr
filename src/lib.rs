@@ -196,7 +196,11 @@ impl Interpreter {
         }
         if main_function.fn_type().return_type() != &Type::Unit {
             let span = match main_function.implementation() {
-                FunctionImplementation::Normal(item_fn) => match &item_fn.sig.output {
+                FunctionImplementation::Regular(item_fn) => match &item_fn.sig.output {
+                    syn::ReturnType::Default => main_function.ident().span(),
+                    syn::ReturnType::Type(_, type_) => &*type_.span(),
+                },
+                FunctionImplementation::Associated(item_fn) => match &item_fn.sig.output {
                     syn::ReturnType::Default => main_function.ident().span(),
                     syn::ReturnType::Type(_, type_) => &*type_.span(),
                 },

@@ -48,12 +48,6 @@ fn method_call_without_receiver() {
      9 │     println!("{}", S(1_u32).foo(2_u32));
        │                             ─┬─
        │                              ╰─── unresolved name
-       │
-       ├─[ main.rs:9:29 ]
-       │
-     3 │     fn foo(a: u32) -> u32 {
-       │        ─┬─
-       │         ╰─── this is an associated function, not a method
     ───╯
     "#);
 }
@@ -205,12 +199,6 @@ fn method_without_self() {
      11 │     x.func();
         │       ──┬─
         │         ╰─── unresolved name
-        │
-        ├─[ main.rs:11:7 ]
-        │
-      6 │     fn func() {}
-        │        ──┬─
-        │          ╰─── this is an associated function, not a method
     ────╯
     ");
 }
@@ -336,4 +324,29 @@ fn incorrect_early_return_type_from_a_function() {
     ───╯
     ",
     );
+}
+
+#[test]
+fn associated_function() -> anyhow::Result<()> {
+    assert_eq!(
+        execute(
+            r#"
+            struct S {
+                value: u32,
+            }
+            impl S {
+                fn new(value: u32) -> S {
+                    S { value }
+                }
+            }
+
+            fn main() {
+                let s = S::new(1);
+                println!("{}", s);
+            }
+            "#,
+        ),
+        "S { value: 1 }\n"
+    );
+    Ok(())
 }

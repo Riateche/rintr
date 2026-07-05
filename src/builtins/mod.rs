@@ -617,7 +617,7 @@ pub fn register_language_prelude(context: &mut InterpreterContext) -> anyhow::Re
     let span = Span::call_site();
     for name in [
         "bool", "char", "i8", "i16", "i32", "i64", "i128", "u8", "u16", "u32", "u64", "u128",
-        "isize", "usize", "f32", "f64", "f128", "f16",
+        "isize", "usize", "f32", "f64", "f128", "f16", "str",
     ] {
         context.scopes.add_scope(
             &scope_path,
