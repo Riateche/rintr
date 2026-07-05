@@ -3,7 +3,7 @@ use {
         CORE_PACKAGE_ID,
         context::InterpreterContext,
         error::{Error, ErrorId, unsupported},
-        executor::{ExpressionOutput, call_method, execute_expression},
+        executor::{ExpressionOutput, call_function, execute_expression},
         operators::WELL_KNOWN_TRAITS,
         package_id::LANGUAGE_PRELUDE_PACKAGE_ID,
         pass_control_flow,
@@ -86,5 +86,5 @@ pub fn execute_unary_expression(
         })?;
 
     let args = vec![(expr.expr.span(), source_expr)];
-    call_method(context, expr, method, args).map(ExpressionOutput::Value)
+    call_function(context, method.as_function(), args).map(ExpressionOutput::Value)
 }

@@ -3,14 +3,18 @@
 use {
     crate::{
         Error, ErrorId,
+        builtins::BuiltinFn,
         context::InterpreterContext,
-        definitions::{EnumVariantDefinition, GenericTypeParameter, StructDefinition},
+        definitions::{
+            EnumVariantDefinition, FieldsDefinitionKind, GenericTypeParameter, StructDefinition,
+        },
         executor::{syn_return_type_to_type, syn_type_to_type},
         parser::ItemFnNoBody,
         type_::Type,
         value::FnValue,
     },
-    anyhow::ensure,
+    anyhow::{Context, bail, ensure},
+    derivative::Derivative,
     derive_more::From,
     indexmap::IndexMap,
     parking_lot::Mutex,
@@ -110,7 +114,8 @@ impl FunctionItem {
     }
 }
 
-#[derive(Debug, Serialize, Deserialize)]
+#[derive(Derivative, Clone, Serialize, Deserialize)]
+#[derivative(Debug)]
 struct FunctionDefinitionInner {
     ident: Ident,
     generics: Vec<GenericTypeParameter>,
@@ -119,6 +124,11 @@ struct FunctionDefinitionInner {
     fn_type: FnType,
     /// Definition scope. Used as a parent scope for the block when executing the function.
     fn_scope_path: ScopePath,
+    /// Native implementation of the method.
+    /// `builtin` takes precedence over `implementation`.
+    #[serde(skip)]
+    #[derivative(Debug = "ignore")]
+    builtin: Option<BuiltinFn>,
 }
 
 /// Function (not inside an `impl`) with resolved types.
@@ -147,9 +157,13 @@ impl FunctionDefinition {
             .sig()
             .inputs
             .iter()
-            .filter_map(|arg| match arg {
-                syn::FnArg::Typed(pt) => Some(syn_type_to_type(context, fn_scope_path, &pt.ty)),
-                _ => None,
+            .map(|arg| match arg {
+                syn::FnArg::Typed(pat_type) => {
+                    syn_type_to_type(context, fn_scope_path, &pat_type.ty)
+                }
+                syn::FnArg::Receiver(receiver) => {
+                    syn_type_to_type(context, fn_scope_path, &receiver.ty)
+                }
             })
             .collect::<anyhow::Result<Vec<_>>>()?;
         let return_type = syn_return_type_to_type(context, fn_scope_path, &item.sig().output)?;
@@ -195,6 +209,7 @@ impl FunctionDefinition {
             implementation,
             fn_type,
             fn_scope_path,
+            builtin: None,
         }))
     }
 
@@ -224,6 +239,14 @@ impl FunctionDefinition {
 
     pub fn generics(&self) -> &[GenericTypeParameter] {
         &self.0.generics
+    }
+
+    pub fn builtin(&self) -> Option<&BuiltinFn> {
+        self.0.builtin.as_ref()
+    }
+
+    pub fn set_builtin(&mut self, builtin: Option<BuiltinFn>) {
+        Arc::make_mut(&mut self.0).builtin = builtin;
     }
 
     pub fn instantiate(&self, generics: Vec<Type>) -> anyhow::Result<FunctionDefinition> {
@@ -264,6 +287,7 @@ impl FunctionDefinition {
             },
             fn_type: self.0.fn_type.substitute_params(&mapping),
             fn_scope_path: self.0.fn_scope_path.clone(),
+            builtin: self.0.builtin.clone(),
         };
 
         Ok(Self(Arc::new(inner)))
@@ -285,6 +309,46 @@ pub enum FunctionImplementation {
 }
 
 impl FunctionImplementation {
+    #[expect(dead_code)]
+    pub fn signature(&self) -> Option<&syn::Signature> {
+        match self {
+            FunctionImplementation::Regular(item) => Some(&item.sig),
+            FunctionImplementation::Associated(item) => Some(&item.sig),
+            FunctionImplementation::VariantConstructor { .. }
+            | FunctionImplementation::StructConstructor { .. } => None,
+        }
+    }
+
+    pub fn arg_span(&self, index: usize) -> anyhow::Result<Cow<'_, Span>> {
+        let span = match self {
+            FunctionImplementation::Regular(item) => item
+                .sig
+                .inputs
+                .get(index)
+                .context("invalid argument index")?
+                .span(),
+            FunctionImplementation::Associated(item) => item
+                .sig
+                .inputs
+                .get(index)
+                .context("invalid argument index")?
+                .span(),
+            FunctionImplementation::VariantConstructor { variant, .. } => {
+                let FieldsDefinitionKind::Unnamed(args) = variant.fields() else {
+                    bail!("expected unnamed args");
+                };
+                Cow::Borrowed(args.get(index).context("invalid argument index")?.span())
+            }
+            FunctionImplementation::StructConstructor { struct_, .. } => {
+                let FieldsDefinitionKind::Unnamed(args) = struct_.fields() else {
+                    bail!("expected unnamed args");
+                };
+                Cow::Borrowed(args.get(index).context("invalid argument index")?.span())
+            }
+        };
+        Ok(span)
+    }
+
     pub fn ident_span(&self) -> Cow<'_, Span> {
         match self {
             FunctionImplementation::Regular(item_fn) => item_fn.sig.inputs.span(),

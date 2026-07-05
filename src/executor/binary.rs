@@ -2,7 +2,7 @@ use {
     crate::{
         context::InterpreterContext,
         error::{Error, ErrorId, unsupported},
-        executor::{ExpressionOutput, bool_value, call_method, execute_expression},
+        executor::{ExpressionOutput, bool_value, call_function, execute_expression},
         operators::WELL_KNOWN_TRAITS,
         pass_control_flow,
         scope_path::ScopePath,
@@ -174,5 +174,5 @@ pub fn execute_binary_expression(
         (expr.left.span(), left_arg_value),
         (expr.right.span(), right_arg_value),
     ];
-    call_method(context, expr, &method, args).map(ExpressionOutput::Value)
+    call_function(context, method.as_function(), args).map(ExpressionOutput::Value)
 }

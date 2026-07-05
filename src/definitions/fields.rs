@@ -88,4 +88,8 @@ impl FieldDefinition {
     pub fn ident(&self) -> Option<&Ident> {
         self.ident.as_ref()
     }
+
+    pub fn span(&self) -> &Span {
+        &self.span
+    }
 }
