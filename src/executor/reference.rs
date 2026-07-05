@@ -4,7 +4,7 @@ use {
         executor::{ExpressionOutput, execute_expression},
         pass_control_flow,
         scope_path::ScopePath,
-        type_::Type,
+        type_::{Type, TypeHint},
         value::{RefMutValue, RefValue, ValueBox},
     },
     syn::ExprReference,
@@ -14,10 +14,10 @@ pub fn execute_reference_expression(
     context: &mut InterpreterContext,
     scope_path: &ScopePath,
     expr: &ExprReference,
-    expected_type: Option<&Type>,
+    type_hint: &TypeHint,
 ) -> anyhow::Result<ExpressionOutput> {
-    let expected_target_type = expected_type.and_then(|expected_type| match expected_type {
-        Type::Ref { target } | Type::RefMut { target } => Some(&**target),
+    let expected_target_type = &type_hint.map_type(|expected_type| match expected_type {
+        Type::Ref { target } | Type::RefMut { target } => Some((**target).clone()),
         _ => None,
     });
     let target = pass_control_flow!(execute_expression(

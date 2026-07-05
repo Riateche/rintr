@@ -5,6 +5,7 @@ use {
         context::InterpreterContext,
         executor::{ExpressionOutput, execute_expression},
         pass_control_flow,
+        type_::TypeHint,
     },
     syn::spanned::Spanned,
 };
@@ -17,7 +18,10 @@ pub fn execute_break_expression(
     let value = if let Some(value_expr) = &expr_break.expr {
         // TODO: pass expected return types of loops
         Some(pass_control_flow!(execute_expression(
-            context, scope_path, value_expr, None
+            context,
+            scope_path,
+            value_expr,
+            &TypeHint::Infer
         )?))
     } else {
         None

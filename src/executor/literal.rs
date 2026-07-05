@@ -1,7 +1,7 @@
 use {
     crate::{
         error::{Error, ErrorId, unsupported},
-        type_::Type,
+        type_::{Type, TypeHint},
         value::{Value, ValueBox},
     },
     std::{fmt::Display, str::FromStr},
@@ -40,10 +40,7 @@ where
     Ok(ValueBox::new(v))
 }
 
-pub fn handle_literal_expression(
-    expr: &ExprLit,
-    expected_type: Option<&Type>,
-) -> anyhow::Result<ValueBox> {
+pub fn handle_literal_expression(expr: &ExprLit, type_hint: &TypeHint) -> anyhow::Result<ValueBox> {
     match &expr.lit {
         syn::Lit::Str(lit_str) => Err(unsupported(lit_str, "string literal").into()),
         syn::Lit::ByteStr(lit_byte_str) => {
@@ -65,20 +62,23 @@ pub fn handle_literal_expression(
             "u64" => handle_int_literal::<u64>(lit_int),
             "u128" => handle_int_literal::<u128>(lit_int),
             "usize" => handle_int_literal::<usize>(lit_int),
-            "" => match expected_type {
-                Some(Type::I8) => handle_int_literal::<i8>(lit_int),
-                Some(Type::I16) => handle_int_literal::<i16>(lit_int),
-                Some(Type::I32) => handle_int_literal::<i32>(lit_int),
-                Some(Type::I64) => handle_int_literal::<i64>(lit_int),
-                Some(Type::I128) => handle_int_literal::<i128>(lit_int),
-                Some(Type::U8) => handle_int_literal::<u8>(lit_int),
-                Some(Type::U16) => handle_int_literal::<u16>(lit_int),
-                Some(Type::U32) => handle_int_literal::<u32>(lit_int),
-                Some(Type::U64) => handle_int_literal::<u64>(lit_int),
-                Some(Type::U128) => handle_int_literal::<u128>(lit_int),
-                Some(Type::ISize) => handle_int_literal::<isize>(lit_int),
-                Some(Type::USize) => handle_int_literal::<usize>(lit_int),
-                _ => handle_int_literal::<i32>(lit_int),
+            "" => match type_hint {
+                TypeHint::Exact(type_) | TypeHint::Likely(type_) => match type_ {
+                    Type::I8 => handle_int_literal::<i8>(lit_int),
+                    Type::I16 => handle_int_literal::<i16>(lit_int),
+                    Type::I32 => handle_int_literal::<i32>(lit_int),
+                    Type::I64 => handle_int_literal::<i64>(lit_int),
+                    Type::I128 => handle_int_literal::<i128>(lit_int),
+                    Type::U8 => handle_int_literal::<u8>(lit_int),
+                    Type::U16 => handle_int_literal::<u16>(lit_int),
+                    Type::U32 => handle_int_literal::<u32>(lit_int),
+                    Type::U64 => handle_int_literal::<u64>(lit_int),
+                    Type::U128 => handle_int_literal::<u128>(lit_int),
+                    Type::ISize => handle_int_literal::<isize>(lit_int),
+                    Type::USize => handle_int_literal::<usize>(lit_int),
+                    _ => handle_int_literal::<i32>(lit_int),
+                },
+                TypeHint::Infer => handle_int_literal::<i32>(lit_int),
             },
             unknown => Err(Error::single(
                 ErrorId::InvalidLiteralSuffix,
@@ -91,10 +91,13 @@ pub fn handle_literal_expression(
         syn::Lit::Float(lit_float) => match lit_float.suffix() {
             "f32" => handle_float_literal::<f32>(lit_float),
             "f64" => handle_float_literal::<f64>(lit_float),
-            "" => match expected_type {
-                Some(Type::F32) => handle_float_literal::<f32>(lit_float),
-                Some(Type::F64) => handle_float_literal::<f64>(lit_float),
-                _ => handle_float_literal::<f64>(lit_float),
+            "" => match type_hint {
+                TypeHint::Exact(type_) | TypeHint::Likely(type_) => match type_ {
+                    Type::F32 => handle_float_literal::<f32>(lit_float),
+                    Type::F64 => handle_float_literal::<f64>(lit_float),
+                    _ => handle_float_literal::<f64>(lit_float),
+                },
+                TypeHint::Infer => handle_float_literal::<f64>(lit_float),
             },
             unknown => Err(Error::single(
                 ErrorId::InvalidLiteralSuffix,

@@ -9,7 +9,7 @@ use {
             execute_expression,
         },
         scope_path::ScopePathComponent,
-        type_::Type,
+        type_::{Type, TypeHint},
         value::ValueBox,
     },
     syn::spanned::Spanned,
@@ -19,7 +19,7 @@ pub fn execute_while_expression(
     context: &mut InterpreterContext,
     scope_path: &ScopePath,
     expr_while: &syn::ExprWhile,
-    expected_type: Option<&Type>,
+    type_hint: &TypeHint,
 ) -> anyhow::Result<ExpressionOutput> {
     // Scope for both the condition (and any binding it might introduce)
     // and the loop body.
@@ -31,12 +31,12 @@ pub fn execute_while_expression(
             .binding_frames
             .push_frame(BindingFrameKind::Block, new_scope_path.clone());
 
-        let result = execute_while_iteration(context, &new_scope_path, expr_while, expected_type);
+        let result = execute_while_iteration(context, &new_scope_path, expr_while, type_hint);
         context.binding_frames.pop_frame()?;
         match result? {
             ExpressionOutput::Value(value) => {
                 // TODO: annotate last statement if possible
-                check_type(value, Some(&Type::Unit), &expr_while.body)?;
+                check_type(value, &TypeHint::Exact(Type::Unit), &expr_while.body)?;
             }
             ExpressionOutput::Break(break_request) => {
                 // A label was specified and it doesn't match the current loop.
@@ -49,7 +49,7 @@ pub fn execute_while_expression(
                 } else {
                     let value = check_type(
                         break_request.value.unwrap_or_else(|| ValueBox::new(())),
-                        expected_type,
+                        type_hint,
                         expr_while,
                     )?;
                     return Ok(ExpressionOutput::Value(value));
@@ -82,10 +82,14 @@ pub fn execute_while_iteration(
     context: &mut InterpreterContext,
     new_scope_path: &ScopePath,
     expr_while: &syn::ExprWhile,
-    expected_type: Option<&Type>,
+    type_hint: &TypeHint,
 ) -> anyhow::Result<ExpressionOutput> {
-    let condition_value =
-        execute_expression(context, new_scope_path, &expr_while.cond, Some(&Type::Bool))?;
+    let condition_value = execute_expression(
+        context,
+        new_scope_path,
+        &expr_while.cond,
+        &TypeHint::Exact(Type::Bool),
+    )?;
 
     let condition_value = match condition_value {
         ExpressionOutput::Value(value) => value,
@@ -130,5 +134,5 @@ pub fn execute_while_iteration(
         }));
     }
 
-    execute_block_inner(context, new_scope_path, &expr_while.body, expected_type)
+    execute_block_inner(context, new_scope_path, &expr_while.body, type_hint)
 }

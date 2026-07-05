@@ -72,7 +72,7 @@ use {
         namespace::{ValueNamespaceItem, ValueNamespaceStage1ItemKind},
         package_id::LANGUAGE_PRELUDE_PACKAGE_ID,
         scope_path::{ScopePath, ScopePathComponent},
-        type_::Type,
+        type_::{Type, TypeHint},
         value::ValueBox,
     },
     anyhow::{Context, bail, ensure},
@@ -183,13 +183,11 @@ macro_rules! pass_control_flow {
 }
 
 impl ExpressionOutput {
-    fn check_type(self, expected_type: Option<&Type>, expr: &impl Spanned) -> anyhow::Result<Self> {
+    fn check_type(self, type_hint: &TypeHint, expr: &impl Spanned) -> anyhow::Result<Self> {
         match self {
-            ExpressionOutput::Value(value) => Ok(ExpressionOutput::Value(check_type(
-                value,
-                expected_type,
-                expr,
-            )?)),
+            ExpressionOutput::Value(value) => {
+                Ok(ExpressionOutput::Value(check_type(value, type_hint, expr)?))
+            }
             _ => Ok(self),
         }
     }
@@ -197,18 +195,18 @@ impl ExpressionOutput {
 
 fn check_type(
     value: ValueBox,
-    expected_type: Option<&Type>,
+    type_hint: &TypeHint,
     expr: &impl Spanned,
 ) -> anyhow::Result<ValueBox> {
-    if let Some(expected_return_type) = expected_type {
+    if let TypeHint::Exact(expected_type) = type_hint {
         let value_type = value.type_();
-        if value_type != expected_return_type {
+        if value_type != expected_type {
             return Err(Error::single(
                 ErrorId::TypeMismatch,
                 expr,
                 format!(
                     "type mismatch: expected {}, provided {}",
-                    expected_return_type.clone(),
+                    expected_type.clone(),
                     value_type
                 ),
                 "type mismatch".into(),
@@ -354,7 +352,7 @@ fn call_method(
             context,
             method.method_scope_path(),
             &method.item().block,
-            Some(method.return_type()),
+            &TypeHint::Exact(method.return_type().clone()),
         );
         context.binding_frames.pop_frame()?;
         match result? {
@@ -365,7 +363,7 @@ fn call_method(
             }
             ExpressionOutput::Return(request) => check_type(
                 request.value.unwrap_or_else(|| ValueBox::new(())),
-                Some(method.return_type()),
+                &TypeHint::Exact(method.return_type().clone()),
                 &request.span,
             ),
         }
@@ -376,7 +374,7 @@ pub fn execute_expression(
     context: &mut InterpreterContext,
     scope_path: &ScopePath,
     expr: &Expr,
-    expected_type: Option<&Type>,
+    type_hint: &TypeHint,
 ) -> anyhow::Result<ExpressionOutput> {
     let result = match expr {
         Expr::Array(expr_array) => Err(unsupported(expr_array, "array expression").into()),
@@ -386,15 +384,13 @@ pub fn execute_expression(
         Expr::Binary(expr_binary) => execute_binary_expression(context, scope_path, expr_binary),
         Expr::Unary(expr_unary) => execute_unary_expression(context, scope_path, expr_unary),
         Expr::Block(expr_block) => {
-            execute_block_expression(context, scope_path, expr_block, expected_type)
+            execute_block_expression(context, scope_path, expr_block, type_hint)
         }
         Expr::Break(expr_break) => execute_break_expression(context, scope_path, expr_break),
         Expr::MethodCall(expr_call) => {
-            execute_method_call(context, scope_path, expr_call, expected_type)
+            execute_method_call(context, scope_path, expr_call, type_hint)
         }
-        Expr::Call(expr_call) => {
-            execute_function_call(context, scope_path, expr_call, expected_type)
-        }
+        Expr::Call(expr_call) => execute_function_call(context, scope_path, expr_call, type_hint),
         Expr::Cast(expr_cast) => Err(unsupported(expr_cast, "cast expression").into()),
         Expr::Closure(expr_closure) => Err(unsupported(expr_closure, "closure expression").into()),
         Expr::Const(expr_const) => Err(unsupported(expr_const, "const block").into()),
@@ -402,23 +398,21 @@ pub fn execute_expression(
         Expr::Field(expr_field) => Err(unsupported(expr_field, "field access").into()),
         Expr::ForLoop(expr_for_loop) => Err(unsupported(expr_for_loop, "for loop").into()),
         Expr::Group(expr_group) => Err(unsupported(expr_group, "group expression").into()),
-        Expr::If(expr_if) => execute_if_expression(context, scope_path, expr_if, expected_type),
+        Expr::If(expr_if) => execute_if_expression(context, scope_path, expr_if, type_hint),
         Expr::Index(expr_index) => Err(unsupported(expr_index, "index expression").into()),
         Expr::Infer(expr_infer) => Err(unsupported(expr_infer, "`_` placeholder").into()),
         Expr::Let(expr_let) => Err(unsupported(expr_let, "`let` expression").into()),
         Expr::Lit(expr_lit) => {
-            let value = literal::handle_literal_expression(expr_lit, expected_type)?;
-            check_type(value, expected_type, expr_lit).map(ExpressionOutput::Value)
+            let value = literal::handle_literal_expression(expr_lit, type_hint)?;
+            check_type(value, type_hint, expr_lit).map(ExpressionOutput::Value)
         }
         Expr::Loop(expr_loop) => Err(unsupported(expr_loop, "loop expression").into()),
-        Expr::Macro(expr_macro) => {
-            execute_macro(context, scope_path, &expr_macro.mac, expected_type)
-        }
+        Expr::Macro(expr_macro) => execute_macro(context, scope_path, &expr_macro.mac, type_hint),
         Expr::Match(expr_match) => {
-            execute_match_expression(context, scope_path, expr_match, expected_type)
+            execute_match_expression(context, scope_path, expr_match, type_hint)
         }
         Expr::Paren(expr_paren) => {
-            execute_expression(context, scope_path, &expr_paren.expr, expected_type)
+            execute_expression(context, scope_path, &expr_paren.expr, type_hint)
         }
         Expr::Path(expr_path) => {
             execute_path_expression(context, scope_path, expr_path).map(ExpressionOutput::Value)
@@ -426,7 +420,7 @@ pub fn execute_expression(
         Expr::Range(expr_range) => Err(unsupported(expr_range, "range expression").into()),
         Expr::RawAddr(expr_raw_addr) => Err(unsupported(expr_raw_addr, "raw address-of").into()),
         Expr::Reference(expr_reference) => {
-            execute_reference_expression(context, scope_path, expr_reference, expected_type)
+            execute_reference_expression(context, scope_path, expr_reference, type_hint)
         }
         Expr::Repeat(expr_repeat) => Err(unsupported(expr_repeat, "repeat expression").into()),
         Expr::Return(expr_return) => execute_return_expression(context, scope_path, expr_return),
@@ -445,12 +439,12 @@ pub fn execute_expression(
             Err(unsupported(token_stream, "verbatim expression").into())
         }
         Expr::While(expr_while) => {
-            execute_while_expression(context, scope_path, expr_while, expected_type)
+            execute_while_expression(context, scope_path, expr_while, type_hint)
         }
         Expr::Yield(expr_yield) => Err(unsupported(expr_yield, "yield expression").into()),
         other => Err(unsupported(other, "unknown expression kind").into()),
     };
-    result?.check_type(expected_type, expr)
+    result?.check_type(type_hint, expr)
 }
 
 pub fn syn_type_to_type(
@@ -685,19 +679,17 @@ fn infer_generic_params(
     arguments: &[(Cow<'_, Span>, ValueBox)],
     call_span: &Span,
     call_func_span: &Span,
-    expected_type: Option<&Type>,
+    type_hint: &TypeHint,
 ) -> anyhow::Result<Vec<Type>> {
     let mut inferred = IndexMap::<GenericTypeParameter, Type>::new();
     for ((provided_span, provided), expected) in arguments.iter().zip(item.argument_types()) {
         infer_generic_params_from_item(expected, provided_span, provided.type_(), &mut inferred)?;
     }
-    if let Some(expected_type) = expected_type {
-        infer_generic_params_from_item(
-            expected_type,
-            call_span,
-            item.return_type(),
-            &mut inferred,
-        )?;
+    match type_hint {
+        TypeHint::Exact(type_) | TypeHint::Likely(type_) => {
+            infer_generic_params_from_item(type_, call_span, item.return_type(), &mut inferred)?;
+        }
+        TypeHint::Infer => {}
     }
     let mut output = Vec::new();
     for param in item.generics() {
@@ -765,8 +757,10 @@ fn infer_generic_params_from_item(
 mod tests {
     use {
         crate::{
-            DEFAULT_PACKAGE_ID, Interpreter, executor::block::execute_block, parser::parse_tokens,
-            type_::Type,
+            DEFAULT_PACKAGE_ID, Interpreter,
+            executor::block::execute_block,
+            parser::parse_tokens,
+            type_::{Type, TypeHint},
         },
         anyhow::Context,
     };
@@ -804,7 +798,7 @@ fn main() {
             &mut interpreter.context,
             &path,
             &main_fn.block,
-            Some(&Type::Unit),
+            &TypeHint::Exact(Type::Unit),
         )?;
         Ok(())
     }

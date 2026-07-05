@@ -6,7 +6,7 @@ use {
         executor::{ExpressionOutput, check_type, execute_expression, macro_::execute_macro},
         pass_control_flow,
         scope_path::{ScopePath, ScopePathComponent},
-        type_::Type,
+        type_::TypeHint,
         value::ValueBox,
     },
     syn::{Block, ExprBlock},
@@ -19,7 +19,7 @@ pub fn execute_block_inner(
     context: &mut InterpreterContext,
     scope_path: &ScopePath,
     block: &Block,
-    expected_type: Option<&Type>,
+    type_hint: &TypeHint,
 ) -> anyhow::Result<ExpressionOutput> {
     let mut iter = block.stmts.iter().peekable();
     while let Some(stmt) = iter.next() {
@@ -33,7 +33,10 @@ pub fn execute_block_inner(
                             .as_ref()
                             .ok_or_else(|| unsupported(local, "non-initialized binding"))?;
                         let value = pass_control_flow!(execute_expression(
-                            context, scope_path, &init.expr, None
+                            context,
+                            scope_path,
+                            &init.expr,
+                            &TypeHint::Infer
                         )?);
                         context
                             .binding_frames
@@ -51,7 +54,11 @@ pub fn execute_block_inner(
                     context,
                     scope_path,
                     expr,
-                    expected_type.filter(|_| is_last && semi.is_none()),
+                    if is_last && semi.is_none() {
+                        type_hint
+                    } else {
+                        &TypeHint::Infer
+                    },
                 )?);
                 if semi.is_none() {
                     value
@@ -64,7 +71,11 @@ pub fn execute_block_inner(
                     context,
                     scope_path,
                     &stmt_macro.mac,
-                    expected_type.filter(|_| is_last && stmt_macro.semi_token.is_none()),
+                    if is_last && stmt_macro.semi_token.is_none() {
+                        type_hint
+                    } else {
+                        &TypeHint::Infer
+                    },
                 )?);
                 if stmt_macro.semi_token.is_none() {
                     value
@@ -79,25 +90,25 @@ pub fn execute_block_inner(
         // the binding frame should be immediately destroyed by the caller.
         context.binding_frames.last_mut()?.on_end_of_statement();
         if is_last {
-            return check_type(value, expected_type, block).map(ExpressionOutput::Value);
+            return check_type(value, type_hint, block).map(ExpressionOutput::Value);
         }
     }
     // Only reachable if the block is empty.
-    check_type(ValueBox::new(()), expected_type, block).map(ExpressionOutput::Value)
+    check_type(ValueBox::new(()), type_hint, block).map(ExpressionOutput::Value)
 }
 
 pub fn execute_block(
     context: &mut InterpreterContext,
     scope_path: &ScopePath,
     block: &Block,
-    expected_type: Option<&Type>,
+    type_hint: &TypeHint,
 ) -> anyhow::Result<ExpressionOutput> {
     let new_scope_path = scope_path.join(ScopePathComponent::block(block));
 
     context
         .binding_frames
         .push_frame(BindingFrameKind::Block, new_scope_path.clone());
-    let result = execute_block_inner(context, &new_scope_path, block, expected_type);
+    let result = execute_block_inner(context, &new_scope_path, block, type_hint);
     context.binding_frames.pop_frame()?;
     result
 }
@@ -106,7 +117,7 @@ pub fn execute_block_expression(
     context: &mut InterpreterContext,
     scope_path: &ScopePath,
     expr_block: &ExprBlock,
-    expected_type: Option<&Type>,
+    type_hint: &TypeHint,
 ) -> anyhow::Result<ExpressionOutput> {
     if let Some(label) = &expr_block.label {
         return Err(unsupported(&label, "labeled blocks").into());
@@ -114,5 +125,5 @@ pub fn execute_block_expression(
     if let Some(attr) = expr_block.attrs.first() {
         return Err(unsupported(attr, "attributes on blocks").into());
     }
-    execute_block(context, scope_path, &expr_block.block, expected_type)
+    execute_block(context, scope_path, &expr_block.block, type_hint)
 }

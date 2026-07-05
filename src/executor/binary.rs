@@ -5,7 +5,7 @@ use {
         executor::{ExpressionOutput, bool_value, call_method, execute_expression},
         pass_control_flow,
         scope_path::ScopePath,
-        type_::Type,
+        type_::{Type, TypeHint},
         value::{RefValue, ValueBox},
     },
     anyhow::Context,
@@ -27,7 +27,7 @@ pub fn execute_binary_expression(
                 context,
                 scope_path,
                 &expr.left,
-                Some(&Type::Bool)
+                &TypeHint::Exact(Type::Bool)
             )?);
             let left = bool_value(&left, &expr.left)?;
             if !left {
@@ -37,7 +37,7 @@ pub fn execute_binary_expression(
                 context,
                 scope_path,
                 &expr.right,
-                Some(&Type::Bool)
+                &TypeHint::Exact(Type::Bool)
             )?);
             let right = bool_value(&right, &expr.right)?;
             return Ok(ExpressionOutput::Value(ValueBox::new(right)));
@@ -47,7 +47,7 @@ pub fn execute_binary_expression(
                 context,
                 scope_path,
                 &expr.left,
-                Some(&Type::Bool)
+                &TypeHint::Exact(Type::Bool)
             )?);
             let left = bool_value(&left, &expr.left)?;
             if left {
@@ -57,7 +57,7 @@ pub fn execute_binary_expression(
                 context,
                 scope_path,
                 &expr.right,
-                Some(&Type::Bool)
+                &TypeHint::Exact(Type::Bool)
             )?);
             let right = bool_value(&right, &expr.right)?;
             return Ok(ExpressionOutput::Value(ValueBox::new(right)));
@@ -65,8 +65,18 @@ pub fn execute_binary_expression(
         _ => {}
     }
 
-    let left = pass_control_flow!(execute_expression(context, scope_path, &expr.left, None)?);
-    let right = pass_control_flow!(execute_expression(context, scope_path, &expr.right, None)?);
+    let left = pass_control_flow!(execute_expression(
+        context,
+        scope_path,
+        &expr.left,
+        &TypeHint::Infer
+    )?);
+    let right = pass_control_flow!(execute_expression(
+        context,
+        scope_path,
+        &expr.right,
+        &TypeHint::Infer
+    )?);
     let (trait_path, method_name, take_ref) = match expr.op {
         BinOp::Add(_) => (&context.well_known_traits.add, "add", false),
         BinOp::Sub(_) => (&context.well_known_traits.sub, "sub", false),

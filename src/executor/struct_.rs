@@ -7,6 +7,7 @@ use {
         name_resolver::{StructVariantOrUnion, resolve_path_as_struct_variant_or_union},
         pass_control_flow,
         scope_path::{ScopePath, ScopePathComponent},
+        type_::TypeHint,
         value::{EnumValue, FieldsValueKind, StructValue, ValueBox},
     },
     anyhow::{Context, bail},
@@ -123,7 +124,7 @@ pub fn execute_struct_expression(
                             context,
                             scope_path,
                             &field.expr,
-                            Some(field_definition.type_()),
+                            &TypeHint::Exact(field_definition.type_().clone()),
                         )?);
                         if value.type_() != field_definition.type_() {
                             return Err(Error::single(
@@ -217,7 +218,7 @@ pub fn execute_struct_expression(
                             context,
                             scope_path,
                             &field.expr,
-                            Some(field_definition.type_()),
+                            &TypeHint::Exact(field_definition.type_().clone()),
                         )?);
                         if value.type_() != field_definition.type_() {
                             return Err(Error::single(

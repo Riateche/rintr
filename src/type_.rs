@@ -338,6 +338,29 @@ impl fmt::Display for FnType {
     }
 }
 
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum TypeHint {
+    Exact(Type),
+    Likely(Type),
+    Infer,
+}
+
+impl TypeHint {
+    pub fn map_type(&self, f: impl FnOnce(&Type) -> Option<Type>) -> TypeHint {
+        match self {
+            TypeHint::Exact(t) => match f(t) {
+                Some(t) => TypeHint::Exact(t),
+                None => TypeHint::Infer,
+            },
+            TypeHint::Likely(t) => match f(t) {
+                Some(t) => TypeHint::Exact(t),
+                None => TypeHint::Infer,
+            },
+            TypeHint::Infer => TypeHint::Infer,
+        }
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

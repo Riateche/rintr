@@ -8,7 +8,7 @@ use {
         },
         pass_control_flow,
         scope_path::ScopePath,
-        type_::Type,
+        type_::{Type, TypeHint},
         value::{RefMutValue, RefValue, ValueBox},
     },
     anyhow::{Context, ensure},
@@ -19,13 +19,13 @@ pub fn execute_method_call(
     context: &mut InterpreterContext,
     scope_path: &ScopePath,
     expr_call: &ExprMethodCall,
-    expected_type: Option<&Type>,
+    type_hint: &TypeHint,
 ) -> anyhow::Result<ExpressionOutput> {
     let receiver = pass_control_flow!(execute_expression(
         context,
         scope_path,
         &expr_call.receiver,
-        None
+        &TypeHint::Infer
     )?);
 
     let Some(method) = find_matching_method(
@@ -101,7 +101,11 @@ pub fn execute_method_call(
             context,
             scope_path,
             provided_arg,
-            Some(expected_arg_type).filter(|_| method.generics().is_empty())
+            &if method.generics().is_empty() {
+                TypeHint::Exact(expected_arg_type.clone())
+            } else {
+                TypeHint::Likely(expected_arg_type.clone())
+            },
         )?);
         if method.generics().is_empty() && value.type_() != expected_arg_type {
             return Err(Error::single(
@@ -125,7 +129,7 @@ pub fn execute_method_call(
             &args,
             &expr_call.span(),
             expr_call.method.span(),
-            expected_type,
+            type_hint,
         )?;
         let new_method = method.instantiate(params)?;
         call_method(context, expr_call, &new_method, args)?

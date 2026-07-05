@@ -5,7 +5,7 @@ use {
         ScopePath,
         context::InterpreterContext,
         executor::{ExpressionOutput, execute_expression, syn_type_to_type},
-        type_::Type,
+        type_::{Type, TypeHint},
         value::ValueBox,
     },
     derive_more::From,
@@ -186,7 +186,7 @@ impl ConstDefinition {
             context,
             &self.0.parent_scope_path,
             &self.0.expr,
-            Some(&self.0.type_),
+            &TypeHint::Exact(self.0.type_.clone()),
         )?;
         match value {
             ExpressionOutput::Value(value) => Ok(value),
