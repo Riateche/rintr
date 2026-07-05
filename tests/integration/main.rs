@@ -2,6 +2,7 @@
 
 use {crate::runner::execute_expecting_error, insta::assert_snapshot};
 
+mod alloc;
 mod assert;
 mod assignments;
 mod bool;

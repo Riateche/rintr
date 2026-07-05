@@ -45,8 +45,8 @@ use {
         binding::{Binding, BindingFrameKind},
         context::InterpreterContext,
         definitions::{
-            ConstItem, FunctionDefinition, GenericTypeParameter, MethodDefinition, MethodItem,
-            TraitImpl,
+            ConstItem, FunctionDefinition, FunctionItem, GenericTypeParameter, MethodDefinition,
+            MethodItem, TraitImpl,
         },
         error::{Error, ErrorId, unsupported},
         executor::{
@@ -563,12 +563,47 @@ pub fn register_impls<'a>(
                     for impl_item in &item_impl.items {
                         match impl_item {
                             syn::ImplItem::Fn(impl_item_fn) => {
-                                let method = MethodItem::new(
-                                    impl_scope_path.clone(),
-                                    self_type.clone(),
-                                    impl_item_fn.clone(),
+                                let impl_fn_scope = impl_scope_path.join(
+                                    ScopePathComponent::Function(impl_item_fn.sig.ident.clone()),
                                 );
-                                context.scopes.add_method(scope_path.package_id(), method)?;
+                                let generics = context.scopes.get(&impl_fn_scope)?.generics.clone();
+                                if impl_item_fn
+                                    .sig
+                                    .inputs
+                                    .iter()
+                                    .any(|input| matches!(input, syn::FnArg::Receiver(_)))
+                                {
+                                    let method = MethodItem::new(
+                                        impl_scope_path.clone(),
+                                        self_type.clone(),
+                                        impl_item_fn.clone(),
+                                    );
+                                    context.scopes.add_method(scope_path.package_id(), method)?;
+                                } else {
+                                    let Some(type_scope) = self_type.type_scope() else {
+                                        return Err(unsupported(
+                                            impl_item_fn,
+                                            &format!("associated function for type {self_type}"),
+                                        )
+                                        .into());
+                                    };
+                                    let visibility =
+                                        parse_visibility(context, scope_path, &impl_item_fn.vis)?;
+                                    let scope = context.scopes.get_mut(&type_scope)?;
+                                    scope.value_namespace.add(
+                                        &impl_item_fn.sig.ident,
+                                        ValueNamespaceItem {
+                                            visibility,
+                                            kind: ValueNamespaceItemKind::Function(
+                                                FunctionItem::new(
+                                                    impl_fn_scope,
+                                                    generics,
+                                                    impl_item_fn.clone(),
+                                                ),
+                                            ),
+                                        },
+                                    )?;
+                                }
                             }
                             syn::ImplItem::Const(impl_item_const) => {
                                 let Some(type_scope) = self_type.type_scope() else {

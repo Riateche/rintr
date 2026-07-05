@@ -2,7 +2,10 @@ use {
     crate::runner::{init, strip_code_block},
     insta::assert_snapshot,
     proc_macro2::Span,
-    rintr::{CORE_PACKAGE_ID, DEFAULT_PACKAGE_ID, PackageConfig, PackageId, suppress_color},
+    rintr::{
+        ALLOC_PACKAGE_ID, CORE_PACKAGE_ID, DEFAULT_PACKAGE_ID, PackageConfig, PackageId,
+        suppress_color,
+    },
     syn::Ident,
 };
 
@@ -19,15 +22,19 @@ fn execute_with_dependency(dep_source: &str, main_source: &str) -> anyhow::Resul
     }
 
     let core_dependency_config = interpreter.package_as_dependency_config(&CORE_PACKAGE_ID)?;
+    let alloc_dependency_config = interpreter.package_as_dependency_config(&ALLOC_PACKAGE_ID)?;
     interpreter.load_package(
         PackageConfig {
             package_id: dep1.clone(),
             crate_name: Ident::new(dep1.display(), Span::call_site()),
             overflow_checks: false,
             test: false,
-            dependencies: [("core".to_owned(), core_dependency_config.clone())]
-                .into_iter()
-                .collect(),
+            dependencies: [
+                ("core".to_owned(), core_dependency_config.clone()),
+                ("alloc".to_owned(), alloc_dependency_config.clone()),
+            ]
+            .into_iter()
+            .collect(),
         },
         "dep1/src/lib.rs",
         &strip_code_block(dep_source),
@@ -44,6 +51,7 @@ fn execute_with_dependency(dep_source: &str, main_source: &str) -> anyhow::Resul
             test: false,
             dependencies: [
                 ("core".to_owned(), core_dependency_config),
+                ("alloc".to_owned(), alloc_dependency_config),
                 ("dep1".to_owned(), dep1_config),
             ]
             .into_iter()

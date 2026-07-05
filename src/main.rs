@@ -1,7 +1,7 @@
 use {
     clap::Parser,
     proc_macro2::Span,
-    rintr::{CORE_PACKAGE_ID, DEFAULT_PACKAGE_ID, Interpreter, PackageConfig},
+    rintr::{ALLOC_PACKAGE_ID, CORE_PACKAGE_ID, DEFAULT_PACKAGE_ID, Interpreter, PackageConfig},
     std::path::PathBuf,
     syn::Ident,
     tracing::level_filters::LevelFilter,
@@ -29,15 +29,19 @@ fn main() -> anyhow::Result<()> {
 
     let code = fs_err::read_to_string(&cli.file)?;
     let core_dependency_config = interpreter.package_as_dependency_config(&CORE_PACKAGE_ID)?;
+    let alloc_dependency_config = interpreter.package_as_dependency_config(&ALLOC_PACKAGE_ID)?;
     interpreter.load_package(
         PackageConfig {
             package_id: DEFAULT_PACKAGE_ID.clone(),
             crate_name: Ident::new(DEFAULT_PACKAGE_ID.display(), Span::call_site()),
             overflow_checks: false,
             test: false,
-            dependencies: [("core".to_owned(), core_dependency_config)]
-                .into_iter()
-                .collect(),
+            dependencies: [
+                ("core".to_owned(), core_dependency_config),
+                ("alloc".to_owned(), alloc_dependency_config),
+            ]
+            .into_iter()
+            .collect(),
         },
         &cli.file.display().to_string(),
         &code,
