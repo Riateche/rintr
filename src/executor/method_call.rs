@@ -59,7 +59,7 @@ pub fn execute_method_call(
             "unresolved name".into(),
         );
         for (method, text) in diagnostics_methods {
-            error = error.with_detail(method.name(), text);
+            error = error.with_detail(method.ident(), text);
         }
         return Err(error.into());
     };

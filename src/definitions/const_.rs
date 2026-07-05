@@ -23,7 +23,10 @@ pub enum ConstItemKind {
     /// `const` item outside of an `impl`.
     Regular(#[serde(with = "serde_rc")] Arc<syn::ItemConst>),
     /// `const` item inside an `impl`.
-    Impl(#[serde(with = "serde_rc")] Arc<syn::ImplItemConst>),
+    Impl {
+        #[serde(with = "serde_rc")]
+        item: Arc<syn::ImplItemConst>,
+    },
 }
 
 impl From<syn::ItemConst> for ConstItemKind {
@@ -32,17 +35,11 @@ impl From<syn::ItemConst> for ConstItemKind {
     }
 }
 
-impl From<syn::ImplItemConst> for ConstItemKind {
-    fn from(value: syn::ImplItemConst) -> Self {
-        Self::Impl(Arc::new(value))
-    }
-}
-
 impl ConstItemKind {
     pub fn ident(&self) -> &Ident {
         match self {
             ConstItemKind::Regular(item) => &item.ident,
-            ConstItemKind::Impl(item) => &item.ident,
+            ConstItemKind::Impl { item, .. } => &item.ident,
         }
     }
 }
@@ -86,6 +83,10 @@ impl ConstItem {
         &self.0.item
     }
 
+    pub fn ident(&self) -> &syn::Ident {
+        self.0.item.ident()
+    }
+
     pub fn definition(&self, context: &InterpreterContext) -> anyhow::Result<ConstDefinition> {
         let mut lock = self.0.definition.lock();
         if let Some(value) = &*lock {
@@ -95,7 +96,7 @@ impl ConstItem {
             ConstItemKind::Regular(item) => {
                 ConstDefinition::parse_non_impl(context, &self.0.parent_scope_path, item)?
             }
-            ConstItemKind::Impl(item) => {
+            ConstItemKind::Impl { item, .. } => {
                 ConstDefinition::parse_impl(context, &self.0.parent_scope_path, item)?
             }
         };

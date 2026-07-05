@@ -48,6 +48,12 @@ fn method_call_without_receiver() {
      9 │     println!("{}", S(1_u32).foo(2_u32));
        │                             ─┬─
        │                              ╰─── unresolved name
+       │
+       ├─[ main.rs:9:29 ]
+       │
+     3 │     fn foo(a: u32) -> u32 {
+       │        ─┬─
+       │         ╰─── this is an associated function, not a method
     ───╯
     "#);
 }
@@ -199,6 +205,12 @@ fn method_without_self() {
      11 │     x.func();
         │       ──┬─
         │         ╰─── unresolved name
+        │
+        ├─[ main.rs:11:7 ]
+        │
+      6 │     fn func() {}
+        │        ──┬─
+        │          ╰─── this is an associated function, not a method
     ────╯
     ");
 }

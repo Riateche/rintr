@@ -41,12 +41,11 @@ pub use {function_call::call_function, init_scopes::init_scopes_for_items};
 
 use {
     crate::{
-        CORE_PACKAGE_ID,
         binding::{Binding, BindingFrameKind},
         context::InterpreterContext,
         definitions::{
-            ConstItem, FunctionDefinition, FunctionItem, GenericTypeParameter, MethodDefinition,
-            MethodItem, TraitImpl,
+            ConstItem, ConstItemKind, FunctionDefinition, GenericTypeParameter, ImplItem,
+            ImplItemKind, MethodDefinition, MethodItem, TraitImpl,
         },
         error::{Error, ErrorId, unsupported},
         executor::{
@@ -69,8 +68,6 @@ use {
             while_::execute_while_expression,
         },
         name_resolver::resolve_path_as_type,
-        namespace::{ValueNamespaceItem, ValueNamespaceItemKind},
-        package_id::LANGUAGE_PRELUDE_PACKAGE_ID,
         scope_path::{ScopePath, ScopePathComponent},
         type_::{Type, TypeHint},
         value::ValueBox,
@@ -79,7 +76,7 @@ use {
     indexmap::IndexMap,
     proc_macro2::Span,
     quote::ToTokens,
-    std::borrow::Cow,
+    std::{borrow::Cow, sync::Arc},
     syn::{Expr, Ident, spanned::Spanned},
 };
 
@@ -224,28 +221,18 @@ fn find_matching_method(
     method_name: &Ident,
     mut diagnostics_methods: Option<&mut Vec<(MethodDefinition, String)>>,
 ) -> anyhow::Result<Option<MethodDefinition>> {
-    let receiver_owner_package = receiver_type.owner_package();
-    let mut possible_packages = vec![receiver_owner_package];
-    if receiver_owner_package == &*LANGUAGE_PRELUDE_PACKAGE_ID {
-        possible_packages.push(&*CORE_PACKAGE_ID);
-    }
-    for package in possible_packages {
-        if let Some(method) = context
-            .scopes
-            .method(package, &receiver_type, method_name)?
-        {
-            let method = method.resolved(context)?;
-            if !method.has_receiver_argument() {
-                if let Some(diagnostics_methods) = &mut diagnostics_methods {
-                    diagnostics_methods.push((
-                        method.clone(),
-                        "this is an associated function, not a method".into(),
-                    ));
-                }
-            } else {
-                // TODO: verify receiver type.
-                return Ok(Some(method));
+    if let Some(method) = context.scopes.method(&receiver_type, method_name)? {
+        let method = method.resolved(context)?;
+        if !method.has_receiver_argument() {
+            if let Some(diagnostics_methods) = &mut diagnostics_methods {
+                diagnostics_methods.push((
+                    method.clone(),
+                    "this is an associated function, not a method".into(),
+                ));
             }
+        } else {
+            // TODO: verify receiver type.
+            return Ok(Some(method));
         }
     }
 
@@ -257,7 +244,7 @@ fn find_matching_method(
             let method = resolved
                 .methods()
                 .iter()
-                .find(|m| m.name() == method_name)
+                .find(|m| m.ident() == method_name)
                 .context("missing method after filtering by name")?;
             if !method.has_receiver_argument() {
                 if let Some(diagnostics_methods) = &mut diagnostics_methods {
@@ -563,47 +550,25 @@ pub fn register_impls<'a>(
                     for impl_item in &item_impl.items {
                         match impl_item {
                             syn::ImplItem::Fn(impl_item_fn) => {
-                                let impl_fn_scope = impl_scope_path.join(
-                                    ScopePathComponent::Function(impl_item_fn.sig.ident.clone()),
+                                // let impl_fn_scope = impl_scope_path.join(
+                                //     ScopePathComponent::Function(impl_item_fn.sig.ident.clone()),
+                                // );
+                                //let generics = context.scopes.get(&impl_fn_scope)?.generics.clone();
+                                let visibility =
+                                    parse_visibility(context, scope_path, &impl_item_fn.vis)?;
+                                let method = MethodItem::new(
+                                    impl_scope_path.clone(),
+                                    self_type.clone(),
+                                    impl_item_fn.clone(),
                                 );
-                                let generics = context.scopes.get(&impl_fn_scope)?.generics.clone();
-                                if impl_item_fn
-                                    .sig
-                                    .inputs
-                                    .iter()
-                                    .any(|input| matches!(input, syn::FnArg::Receiver(_)))
-                                {
-                                    let method = MethodItem::new(
-                                        impl_scope_path.clone(),
-                                        self_type.clone(),
-                                        impl_item_fn.clone(),
-                                    );
-                                    context.scopes.add_method(scope_path.package_id(), method)?;
-                                } else {
-                                    let Some(type_scope) = self_type.type_scope() else {
-                                        return Err(unsupported(
-                                            impl_item_fn,
-                                            &format!("associated function for type {self_type}"),
-                                        )
-                                        .into());
-                                    };
-                                    let visibility =
-                                        parse_visibility(context, scope_path, &impl_item_fn.vis)?;
-                                    let scope = context.scopes.get_mut(&type_scope)?;
-                                    scope.value_namespace.add(
-                                        &impl_item_fn.sig.ident,
-                                        ValueNamespaceItem {
-                                            visibility,
-                                            kind: ValueNamespaceItemKind::Function(
-                                                FunctionItem::new(
-                                                    impl_fn_scope,
-                                                    generics,
-                                                    impl_item_fn.clone(),
-                                                ),
-                                            ),
-                                        },
-                                    )?;
-                                }
+                                context.scopes.add_impl_item(
+                                    scope_path.package_id(),
+                                    ImplItem {
+                                        visibility,
+                                        self_type: self_type.clone(),
+                                        kind: ImplItemKind::Method(method),
+                                    },
+                                )?;
                             }
                             syn::ImplItem::Const(impl_item_const) => {
                                 let Some(type_scope) = self_type.type_scope() else {
@@ -616,15 +581,18 @@ pub fn register_impls<'a>(
 
                                 let visibility =
                                     parse_visibility(context, scope_path, &impl_item_const.vis)?;
-                                let scope = context.scopes.get_mut(&type_scope)?;
-                                scope.value_namespace.add(
-                                    &impl_item_const.ident,
-                                    ValueNamespaceItem {
+                                let item = ConstItem::new(
+                                    type_scope,
+                                    ConstItemKind::Impl {
+                                        item: Arc::new(impl_item_const.clone()),
+                                    },
+                                );
+                                context.scopes.add_impl_item(
+                                    impl_scope_path.package_id(),
+                                    ImplItem {
                                         visibility,
-                                        kind: ValueNamespaceItemKind::Const(ConstItem::new(
-                                            type_scope,
-                                            impl_item_const.clone(),
-                                        )),
+                                        self_type: self_type.clone(),
+                                        kind: ImplItemKind::Const(item),
                                     },
                                 )?;
                             }
@@ -683,7 +651,7 @@ impl<'a> FunctionOrMethod<'a> {
     fn description_for_error(&self) -> String {
         match self {
             FunctionOrMethod::Function(function) => format!("function `{}`", function.ident()),
-            FunctionOrMethod::Method(method) => format!("method `{}`", method.name()),
+            FunctionOrMethod::Method(method) => format!("method `{}`", method.ident()),
         }
     }
 }

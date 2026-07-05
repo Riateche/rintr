@@ -69,7 +69,6 @@ impl StructItem {
         &self.0.struct_scope_path
     }
 
-    #[expect(dead_code)]
     pub fn generics(&self) -> &[GenericTypeParameter] {
         &self.0.generics
     }

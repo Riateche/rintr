@@ -235,7 +235,7 @@ impl ResolvedTraitImpl {
         let this = Arc::make_mut(&mut self.0);
         this.methods
             .iter_mut()
-            .find(|m| m.name() == name)
+            .find(|m| m.ident() == name)
             .with_context(|| {
                 format!(
                     "no method {:?} in impl {} for {}",
