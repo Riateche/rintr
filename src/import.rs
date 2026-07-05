@@ -61,32 +61,29 @@ impl NaiveImport {
         };
 
         if import_as.as_ref().is_some_and(|i| i == "self") {
-            return Err(Error::single(
+            bail!(Error::single(
                 ErrorId::UnnamedImport,
                 &import_as,
                 "imports need to be explicitly named".into(),
                 "unnamed import".into(),
-            )
-            .into());
+            ));
         }
 
         if path.starts_with_colon && path.segments.is_empty() {
             if path.is_glob() {
-                return Err(Error::single(
+                bail!(Error::single(
                     ErrorId::ExternPreludeGlobImport,
                     &span,
                     "cannot glob-import all possible crates".into(),
                     "glob import from extern prelude".into(),
-                )
-                .into());
+                ));
             } else {
-                return Err(Error::single(
+                bail!(Error::single(
                     ErrorId::ExternPreludeImport,
                     &span,
                     "extern prelude cannot be imported".into(),
                     "extern prelude import".into(),
-                )
-                .into());
+                ));
             }
         }
 
@@ -364,7 +361,7 @@ fn resolve_imports_once_in_scope(
         }
     }
     if !errors.is_empty() {
-        return Err(errors.into());
+        bail!(errors);
     }
     Ok(resolved)
 }
@@ -409,13 +406,12 @@ pub fn resolve_imports(
                         | ResolvedTypeNamespaceItem::PrimitiveType(_)
                         | ResolvedTypeNamespaceItem::EnumVariant(_)
                         | ResolvedTypeNamespaceItem::TypeParameter(_) => {
-                            return Err(Error::single(
+                            bail!(Error::single(
                                 ErrorId::InvalidGlobImportBase,
                                 &import.target.segments.last().context("empty path")?,
                                 format!("cannot glob-import from {}", kind.description_for_error()),
                                 "expected module or enum".into(),
-                            )
-                            .into());
+                            ));
                         }
                     };
                     scope.glob_imports.push(ResolvedGlobImport {
@@ -516,13 +512,12 @@ fn resolve_import(
                 };
 
                 if is_same {
-                    return Err(Error::single(
+                    bail!(Error::single(
                         ErrorId::InvalidGlobImportBase,
                         target.segments.last().context("empty path")?,
                         "cannot glob-import a module into itself".into(),
                         "cannot glob-import a module into itself".into(),
-                    )
-                    .into());
+                    ));
                 }
             }
             tracing::trace!(

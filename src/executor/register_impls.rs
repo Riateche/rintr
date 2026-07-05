@@ -7,6 +7,7 @@ use {
         executor::{init_scopes::parse_visibility, syn_type_to_type},
         scope_path::ScopePathComponent,
     },
+    anyhow::bail,
     quote::ToTokens,
     std::sync::Arc,
 };
@@ -74,11 +75,10 @@ pub fn register_impls<'a>(
                             }
                             syn::ImplItem::Const(impl_item_const) => {
                                 let Some(type_scope) = self_type.type_scope() else {
-                                    return Err(unsupported(
+                                    bail!(unsupported(
                                         impl_item_const,
                                         &format!("associated const for type {self_type}"),
-                                    )
-                                    .into());
+                                    ));
                                 };
 
                                 let visibility =
@@ -100,7 +100,7 @@ pub fn register_impls<'a>(
                             }
 
                             _ => {
-                                return Err(unsupported(impl_item, "non-fn impl item").into());
+                                bail!(unsupported(impl_item, "non-fn impl item"));
                             }
                         };
                     }
@@ -113,7 +113,7 @@ pub fn register_impls<'a>(
                 if let Some((_brace, content)) = &item_mod.content {
                     register_impls(context, &new_scope_path, content.iter())?;
                 } else {
-                    return Err(unsupported(&item_mod, "external module file").into());
+                    bail!(unsupported(&item_mod, "external module file"));
                 }
             }
             _ => {}

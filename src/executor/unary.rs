@@ -11,7 +11,7 @@ use {
         type_::TypeHint,
         value::{DeferredDeref, ValueBox},
     },
-    anyhow::Context,
+    anyhow::{Context, bail},
     syn::{ExprUnary, spanned::Spanned},
 };
 
@@ -37,7 +37,7 @@ pub fn execute_unary_expression(
         syn::UnOp::Not(_) => (&WELL_KNOWN_TRAITS.not, "not"),
         syn::UnOp::Neg(_) => (&WELL_KNOWN_TRAITS.neg, "neg"),
         _ => {
-            return Err(unsupported(&expr.op, "binary operation").into());
+            bail!(unsupported(&expr.op, "binary operation"));
         }
     };
     let trait_path = trait_path.clone();

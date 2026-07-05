@@ -473,13 +473,12 @@ fn ensure_no_leading_colon(
             .span()
             .join(first_segment.ident.span())
             .unwrap_or_else(|| first_segment.ident.span().clone());
-        return Err(Error::single(
+        bail!(Error::single(
             ErrorId::KeywordInGlobalPath,
             &span,
             format!("global paths cannot start with `{}`", first_segment.ident),
             "invalid path".into(),
-        )
-        .into());
+        ));
     }
     Ok(())
 }
@@ -519,7 +518,7 @@ fn ensure_keyword_is_first_segment(
     segment: &syn::PathSegment,
 ) -> anyhow::Result<()> {
     if !is_first_segment {
-        return Err(Error::single(
+        bail!(Error::single(
             ErrorId::KeywordNotAtStartOfPath,
             &segment.ident,
             format!(
@@ -527,8 +526,7 @@ fn ensure_keyword_is_first_segment(
                 segment.ident
             ),
             "invalid path".into(),
-        )
-        .into());
+        ));
     }
     Ok(())
 }
@@ -869,7 +867,7 @@ fn resolve_super_segment(
     // `super` is only allowed at the start of a path or following `self` or
     // another `super`.
     if !super_allowed {
-        return Err(Error::single(
+        bail!(Error::single(
             ErrorId::KeywordNotAtStartOfPath,
             &ctx.segment.ident,
             format!(
@@ -877,8 +875,7 @@ fn resolve_super_segment(
                 ctx.segment.ident
             ),
             "invalid path".into(),
-        )
-        .into());
+        ));
     }
     let current_module = if ctx.is_first_segment {
         // Initial scope can be (for example) inside an impl or a function,
@@ -1001,7 +998,7 @@ fn resolve_path_inner(
                 ensure_keyword_is_first_segment(ctx.is_first_segment, segment)?;
                 // `::Self` is not allowed.
                 ensure_no_leading_colon(path, segment)?;
-                return Err(unsupported(segment, "path starting with Self").into());
+                bail!(unsupported(segment, "path starting with Self"));
             }
             "super" => {
                 // `::super` is not allowed.
@@ -1024,7 +1021,7 @@ fn resolve_path_inner(
                             ScopePath::new_package_root(dep_package_id.clone()),
                         ))
                     } else {
-                        return Err(Error::single(
+                        bail!(Error::single(
                             ErrorId::UnresolvedName,
                             &ctx.segment,
                             format!(
@@ -1032,8 +1029,7 @@ fn resolve_path_inner(
                                 ctx.segment.ident
                             ),
                             "not found".into(),
-                        )
-                        .into());
+                        ));
                     }
                 } else {
                     resolve_regular_segment(context, &pos, ctx)?
@@ -1059,7 +1055,7 @@ fn resolve_path_inner(
                         ))
                     }
                     ResolvedTypeNamespaceItem::EnumVariant(_enum_variant_item) => {
-                        return Err(unsupported(&ctx.segment.arguments, "generic arguments").into());
+                        bail!(unsupported(&ctx.segment.arguments, "generic arguments"));
                     }
                     ResolvedTypeNamespaceItem::Struct(item) => {
                         let new_args = parse_generic_args(
@@ -1076,7 +1072,7 @@ fn resolve_path_inner(
                         ))
                     }
                     ResolvedTypeNamespaceItem::Union(_) => {
-                        return Err(unsupported(segment, "union generic arguments").into());
+                        bail!(unsupported(segment, "union generic arguments"));
                     }
                     ResolvedTypeNamespaceItem::ExternCrate(_)
                     | ResolvedTypeNamespaceItem::Module(_)
@@ -1088,20 +1084,20 @@ fn resolve_path_inner(
                         ));
                     }
                     ResolvedTypeNamespaceItem::Trait(_trait_item) => {
-                        return Err(unsupported(&ctx.segment.arguments, "generic arguments").into());
+                        bail!(unsupported(&ctx.segment.arguments, "generic arguments"));
                     }
                     ResolvedTypeNamespaceItem::TraitAlias(_) => {
-                        return Err(unsupported(segment, "trait alias generic arguments").into());
+                        bail!(unsupported(segment, "trait alias generic arguments"));
                     }
                     ResolvedTypeNamespaceItem::TypeAlias(_scope_path) => {
-                        return Err(unsupported(segment, "type alias generic arguments").into());
+                        bail!(unsupported(segment, "type alias generic arguments"));
                     }
                 },
                 ResolvedPath::ValueNamespaceItem(_item) => {
-                    return Err(unsupported(&ctx.segment.arguments, "generic arguments").into());
+                    bail!(unsupported(&ctx.segment.arguments, "generic arguments"));
                 }
                 ResolvedPath::MacroNamespaceItem(_) => {
-                    return Err(unsupported(segment, "macro generic arguments").into());
+                    bail!(unsupported(segment, "macro generic arguments"));
                 }
             };
         }
@@ -1126,7 +1122,7 @@ fn resolve_path_inner(
                     ResolvedTypeNamespaceItem::TraitAlias(scope_path) => scope_path,
                     ResolvedTypeNamespaceItem::TypeAlias(scope_path) => scope_path,
                     ResolvedTypeNamespaceItem::TypeParameter(_) => {
-                        return Err(unsupported(path, "descend into type parameter").into());
+                        bail!(unsupported(path, "descend into type parameter"));
                     }
                     ResolvedTypeNamespaceItem::PrimitiveType(type_) => {
                         if let Some(scope) = type_.type_scope() {
@@ -1137,7 +1133,7 @@ fn resolve_path_inner(
                     }
                     ResolvedTypeNamespaceItem::EnumVariant(variant) => {
                         let next_segment = &path.segments[segment_index + 1];
-                        return Err(Error::single(
+                        bail!(Error::single(
                             ErrorId::UnresolvedNameInPath,
                             &next_segment.ident,
                             format!(
@@ -1145,8 +1141,7 @@ fn resolve_path_inner(
                                 next_segment.ident, variant.item.path
                             ),
                             "cannot descend into enum variant".into(),
-                        )
-                        .into());
+                        ));
                     }
                 },
                 ResolvedPath::ValueNamespaceItem(_) | ResolvedPath::MacroNamespaceItem(_) => bail!(
@@ -1170,7 +1165,7 @@ fn parse_generic_args(
         syn::PathArguments::Parenthesized(_) => bail!("unexpected parenthesized generics"),
     };
     if arguments.args.len() != item_generics.len() {
-        return Err(Error::single(
+        bail!(Error::single(
             ErrorId::InvalidNumberOfGenericArguments,
             arguments,
             format!(
@@ -1179,13 +1174,12 @@ fn parse_generic_args(
                 arguments.args.len()
             ),
             "invalid number of generic arguments".into(),
-        )
-        .into());
+        ));
     }
     let mut new_types = Vec::new();
     for arg in &arguments.args {
         let syn::GenericArgument::Type(type_) = arg else {
-            return Err(unsupported(arg, "generic argument").into());
+            bail!(unsupported(arg, "generic argument"));
         };
         new_types.push(syn_type_to_type(context, original_scope_path, type_)?);
     }

@@ -9,7 +9,7 @@ use {
         type_::{Type, TypeHint},
         value::{RefValue, ValueBox},
     },
-    anyhow::Context,
+    anyhow::{Context, bail},
     syn::{BinOp, ExprBinary, spanned::Spanned},
 };
 
@@ -110,7 +110,7 @@ pub fn execute_binary_expression(
             unreachable!("handled above")
         }
         _ => {
-            return Err(unsupported(&expr.op, "binary operation").into());
+            bail!(unsupported(&expr.op, "binary operation"));
         }
     };
     let trait_path = trait_path.clone();
@@ -144,7 +144,7 @@ pub fn execute_binary_expression(
             })
     });
     let Some(trait_impl) = trait_impl else {
-        return Err(Error::single(
+        bail!(Error::single(
             ErrorId::MissingOperatorTraitImplementation,
             &expr.op,
             format!(
@@ -152,8 +152,7 @@ pub fn execute_binary_expression(
                 trait_path.ident, self_type
             ),
             "unsupported operator".into(),
-        )
-        .into());
+        ));
     };
     // Missing method here is an internal error because normally we'll validate the impl
     // before adding it to `package.trait_impls`. It's not implemented right now though.

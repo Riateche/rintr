@@ -9,6 +9,7 @@ use {
         type_::TypeHint,
         value::ValueBox,
     },
+    anyhow::bail,
     syn::{Block, ExprBlock},
 };
 
@@ -44,7 +45,7 @@ pub fn execute_block_inner(
                             .add_binding(Binding::new(pat_ident.ident.clone(), value));
                     }
                     pat => {
-                        return Err(unsupported(pat, "non-ident binding pattern").into());
+                        bail!(unsupported(pat, "non-ident binding pattern"));
                     }
                 }
                 ValueBox::new(())
@@ -120,10 +121,10 @@ pub fn execute_block_expression(
     type_hint: &TypeHint,
 ) -> anyhow::Result<ExpressionOutput> {
     if let Some(label) = &expr_block.label {
-        return Err(unsupported(&label, "labeled blocks").into());
+        bail!(unsupported(&label, "labeled blocks"));
     }
     if let Some(attr) = expr_block.attrs.first() {
-        return Err(unsupported(attr, "attributes on blocks").into());
+        bail!(unsupported(attr, "attributes on blocks"));
     }
     execute_block(context, scope_path, &expr_block.block, type_hint)
 }

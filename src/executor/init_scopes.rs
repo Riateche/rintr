@@ -16,7 +16,7 @@ use {
         scope::Scope,
         scope_path::{EnumVariantPath, ScopePath, ScopePathComponent},
     },
-    anyhow::ensure,
+    anyhow::{bail, ensure},
     parking_lot::Mutex,
     std::sync::Arc,
     strum::IntoEnumIterator,
@@ -55,30 +55,30 @@ pub fn parse_visibility(
                         )
                     })?
                 } else {
-                    return Err(Error::single(
-                        ErrorId::IncorrectVisibility,
-                        &visibility.path,
-                        "incorrect visibility restriction".into(),
-                        "not allowed".into(),
-                    )
-                    .with_note(
-                        "some possible visibility restrictions are:\n\
+                    bail!(
+                        Error::single(
+                            ErrorId::IncorrectVisibility,
+                            &visibility.path,
+                            "incorrect visibility restriction".into(),
+                            "not allowed".into(),
+                        )
+                        .with_note(
+                            "some possible visibility restrictions are:\n\
                         `pub(crate)`: visible only on the current crate\n\
                         `pub(super)`: visible only in the current module's parent\n\
                         `pub(in path::to::module)`: visible only on the specified path",
-                    )
-                    .into());
+                        )
+                    );
                 }
             } else {
                 let path = resolve_path_as_module(context, scope_path, &visibility.path)?;
                 if !path.is_ancestor_of(scope_path) {
-                    return Err(Error::single(
+                    bail!(Error::single(
                         ErrorId::VisibilityNotAncestorModule,
                         &visibility.path,
                         "visibilities can only be restricted to ancestor modules".into(),
                         "not an ancestor module".into(),
-                    )
-                    .into());
+                    ));
                 }
 
                 path
@@ -181,13 +181,12 @@ fn init_scopes_for_item(
                 rename.clone()
             } else {
                 if item.ident == "self" {
-                    return Err(Error::single(
+                    bail!(Error::single(
                         ErrorId::UnnamedImport,
                         &item,
                         "`extern crate self;` requires renaming".into(),
                         "missing `as name`".into(),
-                    )
-                    .into());
+                    ));
                 }
                 item.ident.clone()
             };
@@ -202,7 +201,7 @@ fn init_scopes_for_item(
             {
                 target.package_id.clone()
             } else {
-                return Err(Error::single(
+                bail!(Error::single(
                     ErrorId::UnresolvedName,
                     &item.ident,
                     format!(
@@ -210,8 +209,7 @@ fn init_scopes_for_item(
                         item.ident
                     ),
                     "not found".into(),
-                )
-                .into());
+                ));
             };
 
             let visibility = parse_visibility(context, scope_path, &item.vis)?;
@@ -728,13 +726,12 @@ fn init_scopes_for_impl_item(
     match item {
         syn::ImplItem::Const(item) => {
             if item.ident == "_" {
-                return Err(Error::single(
+                bail!(Error::single(
                     ErrorId::UnnamedConst,
                     &item.ident,
                     "`const` items in this context need a name".into(),
                     "`_` is not a valid name for this `const` item".into(),
-                )
-                .into());
+                ));
             }
 
             init_scopes_for_expr(context, scope_path, &item.expr)?;

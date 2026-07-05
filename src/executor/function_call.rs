@@ -30,7 +30,7 @@ pub fn call_function(
     }
     // Check the number of arguments.
     if arguments.len() != function.fn_type().arguments().len() {
-        return Err(Error::single(
+        bail!(Error::single(
             ErrorId::InvalidNumberOfArguments,
             &Span::call_site(),
             format!(
@@ -39,8 +39,7 @@ pub fn call_function(
                 arguments.len()
             ),
             "wrong number of arguments".into(),
-        )
-        .into());
+        ));
     }
 
     for (arg_index, ((provided_arg_span, provided_arg), expected_arg_type)) in arguments
@@ -50,25 +49,26 @@ pub fn call_function(
     {
         if provided_arg.type_() != expected_arg_type {
             let arg_span = function.implementation().arg_span(arg_index)?;
-            return Err(Error::single(
-                ErrorId::TypeMismatch,
-                &**provided_arg_span,
-                format!(
-                    "type mismatch: expected {}, provided {}",
-                    expected_arg_type,
-                    provided_arg.type_()
-                ),
-                "type mismatch".into(),
-            )
-            .with_detail(&arg_span, "function argument declared here".into())
-            .into());
+            bail!(
+                Error::single(
+                    ErrorId::TypeMismatch,
+                    &**provided_arg_span,
+                    format!(
+                        "type mismatch: expected {}, provided {}",
+                        expected_arg_type,
+                        provided_arg.type_()
+                    ),
+                    "type mismatch".into(),
+                )
+                .with_detail(&arg_span, "function argument declared here".into())
+            );
         }
     }
 
     for ((span, provided_arg), expected_arg) in arguments.iter().zip(function.fn_type().arguments())
     {
         if provided_arg.type_() != expected_arg {
-            return Err(Error::single(
+            bail!(Error::single(
                 ErrorId::TypeMismatch,
                 span,
                 format!(
@@ -77,8 +77,7 @@ pub fn call_function(
                     provided_arg.type_()
                 ),
                 "type mismatch".into(),
-            )
-            .into());
+            ));
         }
     }
 
@@ -105,7 +104,7 @@ pub fn call_function(
                     }
                     syn::FnArg::Typed(pat_type) => match &*pat_type.pat {
                         syn::Pat::Ident(pi) => pi.ident.clone(),
-                        _ => return Err(unsupported(&pat_type.pat, "argument pattern").into()),
+                        _ => bail!(unsupported(&pat_type.pat, "argument pattern")),
                     },
                 };
 
@@ -180,7 +179,7 @@ pub fn execute_function_call(
 
     // Check the number of arguments.
     if expr_call.args.len() != definition.fn_type().arguments().len() {
-        return Err(Error::single(
+        bail!(Error::single(
             ErrorId::InvalidNumberOfArguments,
             &expr_call,
             format!(
@@ -189,8 +188,7 @@ pub fn execute_function_call(
                 expr_call.args.len()
             ),
             "wrong number of arguments".into(),
-        )
-        .into());
+        ));
     }
 
     // Evaluate arguments and check their types.
@@ -209,7 +207,7 @@ pub fn execute_function_call(
             },
         )?);
         if definition.generics().is_empty() && value.type_() != expected_arg_type {
-            return Err(Error::single(
+            bail!(Error::single(
                 ErrorId::TypeMismatch,
                 provided_arg,
                 format!(
@@ -218,8 +216,7 @@ pub fn execute_function_call(
                     value.type_()
                 ),
                 "type mismatch".into(),
-            )
-            .into());
+            ));
         }
         arguments.push((provided_arg.span(), value));
     }

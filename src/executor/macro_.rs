@@ -8,7 +8,7 @@ use {
         type_::{Type, TypeHint},
         value::ValueBox,
     },
-    anyhow::{Context, ensure},
+    anyhow::{Context, bail, ensure},
     syn::{Expr, Macro},
 };
 
@@ -23,9 +23,10 @@ pub fn execute_macro(
             syn::punctuated::Punctuated::<Expr, syn::Token![,]>::parse_terminated,
         )?;
         if args.len() != 2 {
-            return Err(
-                unsupported(mac, "only `println!(\"{}\", x)` form is supported for now").into(),
-            );
+            bail!(unsupported(
+                mac,
+                "only `println!(\"{}\", x)` form is supported for now"
+            ));
         }
         let format_str = match &args[0] {
             Expr::Lit(syn::ExprLit {
@@ -33,17 +34,17 @@ pub fn execute_macro(
                 ..
             }) => s.value(),
             _ => {
-                return Err(unsupported(
+                bail!(unsupported(
                     &args[0],
                     "first argument to `println!` must be a string literal",
-                )
-                .into());
+                ));
             }
         };
         if format_str != "{}" {
-            return Err(
-                unsupported(&args[0], "only `\"{}\"` format string is supported for now").into(),
-            );
+            bail!(unsupported(
+                &args[0],
+                "only `\"{}\"` format string is supported for now"
+            ));
         }
         let value = pass_control_flow!(execute_expression(
             context,
@@ -97,7 +98,7 @@ pub fn execute_macro(
             .path
             .get_ident()
             .map_or_else(|| "?".to_string(), |i| i.to_string());
-        return Err(unsupported(&mac.path, &format!("macro `{name}`")).into());
+        bail!(unsupported(&mac.path, &format!("macro `{name}`")));
     }
     check_type(ValueBox::new(()), type_hint, mac).map(ExpressionOutput::Value)
 }
