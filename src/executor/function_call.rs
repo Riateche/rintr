@@ -43,6 +43,28 @@ pub fn call_function(
         .into());
     }
 
+    for (arg_index, ((provided_arg_span, provided_arg), expected_arg_type)) in arguments
+        .iter()
+        .zip(function.fn_type().arguments())
+        .enumerate()
+    {
+        if provided_arg.type_() != expected_arg_type {
+            let arg_span = function.implementation().arg_span(arg_index)?;
+            return Err(Error::single(
+                ErrorId::TypeMismatch,
+                &**provided_arg_span,
+                format!(
+                    "type mismatch: expected {}, provided {}",
+                    expected_arg_type,
+                    provided_arg.type_()
+                ),
+                "type mismatch".into(),
+            )
+            .with_detail(&arg_span, "function argument declared here".into())
+            .into());
+        }
+    }
+
     for ((span, provided_arg), expected_arg) in arguments.iter().zip(function.fn_type().arguments())
     {
         if provided_arg.type_() != expected_arg {
@@ -60,6 +82,10 @@ pub fn call_function(
         }
     }
 
+    if let Some(builtin) = function.builtin() {
+        return builtin(&arguments);
+    }
+
     match function.implementation() {
         FunctionImplementation::Regular(_) | FunctionImplementation::Associated(_) => {
             let (sig, block) = match function.implementation() {
@@ -72,17 +98,18 @@ pub fn call_function(
                 .binding_frames
                 .push_frame(BindingFrameKind::Function, function.fn_scope_path().clone());
 
-            let typed_args = sig.inputs.iter().filter_map(|a| match a {
-                syn::FnArg::Receiver(_) => None,
-                syn::FnArg::Typed(ta) => Some(ta),
-            });
+            for (fn_arg, (_span, value)) in sig.inputs.iter().zip(arguments) {
+                let ident = match fn_arg {
+                    syn::FnArg::Receiver(receiver) => {
+                        proc_macro2::Ident::new("self", receiver.self_token.span.clone())
+                    }
+                    syn::FnArg::Typed(pat_type) => match &*pat_type.pat {
+                        syn::Pat::Ident(pi) => pi.ident.clone(),
+                        _ => return Err(unsupported(&pat_type.pat, "argument pattern").into()),
+                    },
+                };
 
-            for (fn_arg, (_span, value)) in typed_args.zip(arguments) {
-                if let syn::Pat::Ident(pi) = &*fn_arg.pat {
-                    bindings.add_binding(Binding::new(pi.ident.clone(), value));
-                } else {
-                    return Err(unsupported(fn_arg, "argument pattern type").into());
-                }
+                bindings.add_binding(Binding::new(ident, value));
             }
 
             let result = execute_block_inner(

@@ -1,13 +1,13 @@
 use {
     crate::{
         ScopePath,
-        builtins::BuiltinFn,
         context::InterpreterContext,
-        definitions::{GenericTypeParameter, TraitDefinition},
-        executor::{syn_return_type_to_type, syn_type_to_type},
+        definitions::{
+            FunctionDefinition, GenericTypeParameter, TraitDefinition, function::FunctionItemKind,
+        },
         scope_path::ScopePathComponent,
         type_::{FnType, Type},
-        value::{MethodValue, ValueBox},
+        value::{FnValue, ValueBox},
     },
     anyhow::{Context, ensure},
     derivative::Derivative,
@@ -96,26 +96,14 @@ impl Hash for MethodItem {
 #[derive(Derivative, Clone, Serialize, Deserialize)]
 #[derivative(Debug)]
 struct MethodDefinitionInner {
-    method_scope_path: ScopePath,
-    generics: Vec<GenericTypeParameter>,
+    /// Function representation of this method.
+    function: FunctionDefinition,
     /// Type this method belongs to (type of `Self`).
     self_type: Type,
     /// Trait, if this is a trait impl method.
     trait_: Option<TraitDefinition>,
-
     /// Whether this method has a `self` argument.
     has_receiver_argument: bool,
-    ident: Ident,
-    /// Including receiver argument.
-    fn_type: FnType,
-    #[serde(with = "serde_rc")]
-    item: Arc<syn::ItemFn>,
-    /// Native implementation of the method.
-    /// `builtin` takes precedence over `kind`.
-    #[serde(skip)]
-    #[derivative(Debug = "ignore")]
-    builtin: Option<BuiltinFn>,
-    // TODO: check return type
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -140,48 +128,36 @@ impl MethodDefinition {
         self_type: &Type,
         item: &syn::ImplItemFn,
     ) -> anyhow::Result<Self> {
-        let item_fn = syn::ItemFn {
-            attrs: item.attrs.clone(),
-            vis: item.vis.clone(),
-            sig: item.sig.clone(),
-            block: Box::new(item.block.clone()),
-        };
-        let method_scope_path =
+        let fn_scope_path =
             impl_scope_path.join(ScopePathComponent::Function(item.sig.ident.clone()));
-        let arguments_with_receiver = item
-            .sig
-            .inputs
-            .iter()
-            .map(|arg| match arg {
-                syn::FnArg::Receiver(receiver) => {
-                    syn_type_to_type(context, &method_scope_path, &receiver.ty)
-                }
-                syn::FnArg::Typed(pat_type) => {
-                    syn_type_to_type(context, &method_scope_path, &pat_type.ty)
-                }
-            })
-            .collect::<anyhow::Result<Vec<_>>>()?;
-        let return_type = syn_return_type_to_type(context, &method_scope_path, &item.sig.output)?;
-        let generics = context.scopes.get(&method_scope_path)?.generics.clone();
+        let function = FunctionDefinition::parse(
+            context,
+            &fn_scope_path,
+            &FunctionItemKind::Associated(item.clone()),
+        )?;
         Ok(Self(Arc::new(MethodDefinitionInner {
-            generics,
-            method_scope_path,
+            function,
             self_type: self_type.clone(),
             trait_: None,
             has_receiver_argument: matches!(item.sig.inputs.first(), Some(syn::FnArg::Receiver(_))),
-            ident: item.sig.ident.clone(),
-            fn_type: FnType::new(arguments_with_receiver, return_type),
-            item: Arc::new(item_fn),
-            builtin: None,
         })))
     }
 
-    pub fn method_scope_path(&self) -> &ScopePath {
-        &self.0.method_scope_path
+    pub fn as_function(&self) -> &FunctionDefinition {
+        &self.0.function
+    }
+
+    pub fn as_function_mut(&mut self) -> &mut FunctionDefinition {
+        &mut Arc::make_mut(&mut self.0).function
+    }
+
+    #[expect(dead_code)]
+    pub fn fn_scope_path(&self) -> &ScopePath {
+        self.0.function.fn_scope_path()
     }
 
     pub fn generics(&self) -> &[GenericTypeParameter] {
-        &self.0.generics
+        self.0.function.generics()
     }
 
     #[expect(dead_code)]
@@ -199,36 +175,25 @@ impl MethodDefinition {
     }
 
     pub fn ident(&self) -> &Ident {
-        &self.0.ident
+        self.0.function.ident()
     }
 
+    #[expect(dead_code)]
     pub fn fn_type(&self) -> &FnType {
-        &self.0.fn_type
+        self.0.function.fn_type()
     }
 
     pub fn arguments(&self) -> &[Type] {
-        self.0.fn_type.arguments()
+        self.0.function.fn_type().arguments()
     }
 
     pub fn return_type(&self) -> &Type {
-        self.0.fn_type.return_type()
-    }
-
-    pub fn item(&self) -> &Arc<syn::ItemFn> {
-        &self.0.item
-    }
-
-    pub fn builtin(&self) -> Option<&BuiltinFn> {
-        self.0.builtin.as_ref()
-    }
-
-    pub fn set_builtin(&mut self, builtin: Option<BuiltinFn>) {
-        Arc::make_mut(&mut self.0).builtin = builtin;
+        self.0.function.fn_type().return_type()
     }
 
     pub fn receiver_type(&self) -> Option<&Type> {
         if self.0.has_receiver_argument {
-            Some(&self.0.fn_type.arguments()[0])
+            Some(&self.arguments()[0])
         } else {
             None
         }
@@ -236,35 +201,36 @@ impl MethodDefinition {
 
     pub fn arguments_excluding_receiver(&self) -> &[Type] {
         if self.0.has_receiver_argument {
-            &self.0.fn_type.arguments()[1..]
+            &self.arguments()[1..]
         } else {
-            self.0.fn_type.arguments()
+            self.arguments()
         }
     }
 
     pub fn instantiate(&self, generics: Vec<Type>) -> anyhow::Result<MethodDefinition> {
         ensure!(
-            generics.len() == self.0.generics.len(),
+            generics.len() == self.0.function.generics().len(),
             "invalid number of generic parameters"
         );
-        let mapping: IndexMap<GenericTypeParameter, Type> =
-            self.0.generics.iter().cloned().zip(generics).collect();
+        let mapping: IndexMap<GenericTypeParameter, Type> = self
+            .0
+            .function
+            .generics()
+            .iter()
+            .cloned()
+            .zip(generics.clone())
+            .collect();
 
         Ok(Self(Arc::new(MethodDefinitionInner {
-            method_scope_path: self.0.method_scope_path.clone(),
-            generics: Vec::new(),
+            function: self.0.function.instantiate(generics)?,
             self_type: self.0.self_type.substitute_params(&mapping),
             // TODO: substitute?
             trait_: self.0.trait_.clone(),
             has_receiver_argument: self.0.has_receiver_argument,
-            ident: self.0.ident.clone(),
-            fn_type: self.0.fn_type.substitute_params(&mapping),
-            item: self.0.item.clone(),
-            builtin: self.0.builtin.clone(),
         })))
     }
 
     pub fn as_value(&self) -> ValueBox {
-        ValueBox::new(MethodValue(self.clone()))
+        ValueBox::new(FnValue(self.as_function().clone()))
     }
 }

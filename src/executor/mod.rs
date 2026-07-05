@@ -41,7 +41,6 @@ pub use {function_call::call_function, init_scopes::init_scopes_for_items};
 
 use {
     crate::{
-        binding::{Binding, BindingFrameKind},
         context::InterpreterContext,
         definitions::{
             ConstItem, ConstItemKind, FunctionDefinition, GenericTypeParameter, ImplItem,
@@ -49,30 +48,21 @@ use {
         },
         error::{Error, ErrorId, unsupported},
         executor::{
-            assign::execute_assign_expression,
-            binary::execute_binary_expression,
-            block::{execute_block_expression, execute_block_inner},
-            break_::execute_break_expression,
-            continue_::execute_continue_expression,
-            function_call::execute_function_call,
-            if_::execute_if_expression,
-            init_scopes::parse_visibility,
-            macro_::execute_macro,
-            match_::execute_match_expression,
-            method_call::execute_method_call,
-            path::execute_path_expression,
-            reference::execute_reference_expression,
-            return_::execute_return_expression,
-            struct_::execute_struct_expression,
-            unary::execute_unary_expression,
-            while_::execute_while_expression,
+            assign::execute_assign_expression, binary::execute_binary_expression,
+            block::execute_block_expression, break_::execute_break_expression,
+            continue_::execute_continue_expression, function_call::execute_function_call,
+            if_::execute_if_expression, init_scopes::parse_visibility, macro_::execute_macro,
+            match_::execute_match_expression, method_call::execute_method_call,
+            path::execute_path_expression, reference::execute_reference_expression,
+            return_::execute_return_expression, struct_::execute_struct_expression,
+            unary::execute_unary_expression, while_::execute_while_expression,
         },
         name_resolver::resolve_path_as_type,
         scope_path::{ScopePath, ScopePathComponent},
         type_::{Type, TypeHint},
         value::ValueBox,
     },
-    anyhow::{Context, bail, ensure},
+    anyhow::{Context, ensure},
     indexmap::IndexMap,
     proc_macro2::Span,
     quote::ToTokens,
@@ -260,101 +250,6 @@ fn find_matching_method(
         }
     }
     Ok(None)
-}
-
-fn call_method(
-    context: &mut InterpreterContext,
-    span: &impl Spanned,
-    method: &MethodDefinition,
-    mut args: Vec<(Cow<'_, Span>, ValueBox)>,
-) -> anyhow::Result<ValueBox> {
-    if !method.generics().is_empty() {
-        bail!("attempted to call generic method without instantiating");
-    }
-    if method.arguments().len() != args.len() {
-        return Err(Error::single(
-            ErrorId::InvalidNumberOfArguments,
-            span,
-            format!(
-                "invalid number of arguments: expected {}, provided {}",
-                method.arguments().len(),
-                args.len(),
-            ),
-            "invalid number of arguments".into(),
-        )
-        .into());
-    }
-    for (((provided_arg_span, provided_arg), expected_arg_type), item_arg) in args
-        .iter()
-        .zip(method.arguments())
-        .zip(&method.item().sig.inputs)
-    {
-        if provided_arg.type_() != expected_arg_type {
-            return Err(Error::single(
-                ErrorId::TypeMismatch,
-                &**provided_arg_span,
-                format!(
-                    "type mismatch: expected {}, provided {}",
-                    expected_arg_type,
-                    provided_arg.type_()
-                ),
-                "type mismatch".into(),
-            )
-            .with_detail(item_arg, "function argument declared here".into())
-            .into());
-        }
-    }
-    if let Some(builtin) = method.builtin() {
-        builtin(&args)
-    } else {
-        let bindings = context.binding_frames.push_frame(
-            BindingFrameKind::Function,
-            method.method_scope_path().clone(),
-        );
-
-        if let Some(syn::FnArg::Receiver(receiver)) = method.item().sig.inputs.first() {
-            let self_ident = proc_macro2::Ident::new("self", receiver.self_token.span.clone());
-            bindings.add_binding(Binding::new(self_ident, args.remove(0).1));
-        }
-
-        for (fn_arg, value) in method
-            .item()
-            .sig
-            .inputs
-            .iter()
-            .filter(|a| matches!(a, syn::FnArg::Typed(_)))
-            .zip(args)
-        {
-            if let syn::FnArg::Typed(pt) = fn_arg
-                && let syn::Pat::Ident(pi) = &*pt.pat
-            {
-                bindings.add_binding(Binding::new(pi.ident.clone(), value.1));
-            } else {
-                return Err(unsupported(fn_arg, "argument pattern type").into());
-            }
-        }
-
-        // TODO: catch unwind?
-        let result = execute_block_inner(
-            context,
-            method.method_scope_path(),
-            &method.item().block,
-            &TypeHint::Exact(method.return_type().clone()),
-        );
-        context.binding_frames.pop_frame()?;
-        match result? {
-            ExpressionOutput::Value(value) => Ok(value),
-            ExpressionOutput::Break(request) => Err(request.break_outside_loop_error().into()),
-            ExpressionOutput::Continue(request) => {
-                Err(request.continue_outside_loop_error().into())
-            }
-            ExpressionOutput::Return(request) => check_type(
-                request.value.unwrap_or_else(|| ValueBox::new(())),
-                &TypeHint::Exact(method.return_type().clone()),
-                &request.span,
-            ),
-        }
-    }
 }
 
 pub fn execute_expression(

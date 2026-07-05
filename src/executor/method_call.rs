@@ -3,7 +3,7 @@ use {
         context::InterpreterContext,
         error::{Error, ErrorId, unsupported},
         executor::{
-            ExpressionOutput, FunctionOrMethod, call_method, execute_expression,
+            ExpressionOutput, FunctionOrMethod, call_function, execute_expression,
             find_matching_method, infer_generic_params,
         },
         pass_control_flow,
@@ -132,9 +132,9 @@ pub fn execute_method_call(
             type_hint,
         )?;
         let new_method = method.instantiate(params)?;
-        call_method(context, expr_call, &new_method, args)?
+        call_function(context, new_method.as_function(), args)?
     } else {
-        call_method(context, expr_call, &method, args)?
+        call_function(context, method.as_function(), args)?
     };
     Ok(ExpressionOutput::Value(value))
 }
