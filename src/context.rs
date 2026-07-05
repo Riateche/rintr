@@ -6,7 +6,6 @@ use {
         builtins::{override_builtins, register_language_prelude},
         executor::{init_scopes_for_items, register_impls},
         import::resolve_imports,
-        operators::WellKnownTraits,
         package::Package,
         package_config::PackageConfig,
         package_id::{DEFAULT_PACKAGE_ID, PackageId},
@@ -30,7 +29,6 @@ use {
 };
 
 pub struct InterpreterContext {
-    pub well_known_traits: WellKnownTraits,
     pub scopes: Scopes,
     pub binding_frames: BindingFrames,
     #[expect(dead_code, reason = "may be useful later")]
@@ -67,7 +65,6 @@ impl InterpreterContext {
         };
 
         let mut context = InterpreterContext {
-            well_known_traits: WellKnownTraits::new(),
             binding_frames: BindingFrames::new(),
             scopes: Scopes::new(),
             package_id: DEFAULT_PACKAGE_ID.clone(),

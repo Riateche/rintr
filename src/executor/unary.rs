@@ -4,6 +4,7 @@ use {
         context::InterpreterContext,
         error::{Error, ErrorId, unsupported},
         executor::{ExpressionOutput, call_method, execute_expression},
+        operators::WELL_KNOWN_TRAITS,
         package_id::LANGUAGE_PRELUDE_PACKAGE_ID,
         pass_control_flow,
         scope_path::ScopePath,
@@ -33,8 +34,8 @@ pub fn execute_unary_expression(
 
     let (trait_path, method_name) = match expr.op {
         syn::UnOp::Deref(_) => unreachable!(),
-        syn::UnOp::Not(_) => (&context.well_known_traits.not, "not"),
-        syn::UnOp::Neg(_) => (&context.well_known_traits.neg, "neg"),
+        syn::UnOp::Not(_) => (&WELL_KNOWN_TRAITS.not, "not"),
+        syn::UnOp::Neg(_) => (&WELL_KNOWN_TRAITS.neg, "neg"),
         _ => {
             return Err(unsupported(&expr.op, "binary operation").into());
         }
