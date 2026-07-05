@@ -134,12 +134,12 @@ impl TypeNamespaceItemKind {
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct ValueNamespaceItem {
-    pub kind: ValueNamespaceStage1ItemKind,
+    pub kind: ValueNamespaceItemKind,
     pub visibility: Visibility,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-pub enum ValueNamespaceStage1ItemKind {
+pub enum ValueNamespaceItemKind {
     Function(FunctionItem),
     /// Unit or function-like struct (`struct A`).
     Struct(StructValueItem),
@@ -151,22 +151,22 @@ pub enum ValueNamespaceStage1ItemKind {
     Static(StaticItem),
 }
 
-impl ValueNamespaceStage1ItemKind {
+impl ValueNamespaceItemKind {
     pub fn description_for_error(&self) -> String {
         match self {
-            ValueNamespaceStage1ItemKind::Function(item) => {
+            ValueNamespaceItemKind::Function(item) => {
                 format!("function `{}`", item.fn_scope_path())
             }
-            ValueNamespaceStage1ItemKind::Struct(item) => {
+            ValueNamespaceItemKind::Struct(item) => {
                 format!("struct `{}`", item.struct_scope_path())
             }
-            ValueNamespaceStage1ItemKind::Const(item) => {
+            ValueNamespaceItemKind::Const(item) => {
                 format!("const `{}`", item.item().ident())
             }
-            ValueNamespaceStage1ItemKind::Static(item) => {
+            ValueNamespaceItemKind::Static(item) => {
                 format!("static `{}`", item.item().ident)
             }
-            ValueNamespaceStage1ItemKind::Variant(variant) => {
+            ValueNamespaceItemKind::Variant(variant) => {
                 format!(
                     "enum variant `{}::{}`",
                     variant.path().enum_scope,
@@ -178,11 +178,11 @@ impl ValueNamespaceStage1ItemKind {
 
     pub fn ident(&self) -> &Ident {
         match self {
-            ValueNamespaceStage1ItemKind::Function(item) => item.ident(),
-            ValueNamespaceStage1ItemKind::Struct(item) => &item.item().ident,
-            ValueNamespaceStage1ItemKind::Variant(item) => &item.path().variant,
-            ValueNamespaceStage1ItemKind::Const(item) => item.item().ident(),
-            ValueNamespaceStage1ItemKind::Static(item) => &item.item().ident,
+            ValueNamespaceItemKind::Function(item) => item.ident(),
+            ValueNamespaceItemKind::Struct(item) => &item.item().ident,
+            ValueNamespaceItemKind::Variant(item) => &item.path().variant,
+            ValueNamespaceItemKind::Const(item) => item.item().ident(),
+            ValueNamespaceItemKind::Static(item) => &item.item().ident,
         }
     }
 

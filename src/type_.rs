@@ -64,7 +64,6 @@ impl EnumType {
         &self.scope_path
     }
 
-    #[expect(dead_code)]
     pub fn generics(&self) -> &[Type] {
         &self.generics
     }

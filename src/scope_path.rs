@@ -57,14 +57,14 @@ impl Display for ScopePathComponent {
         match self {
             Self::Module(ident) => write!(f, "Module({})", ident),
             Self::Type(ident) => write!(f, "Type({})", ident),
-            Self::Impl(unnamed_scope_id) => write!(f, "Impl({:?})", unnamed_scope_id),
+            Self::Impl(unnamed_scope_id) => write!(f, "Impl({})", unnamed_scope_id),
             Self::Function(ident) => write!(f, "Function({})", ident),
-            Self::Closure(unnamed_scope_id) => write!(f, "Closure({:?})", unnamed_scope_id),
-            Self::MatchArm(unnamed_scope_id) => write!(f, "MatchArm({:?})", unnamed_scope_id),
-            Self::ForLoop(unnamed_scope_id) => write!(f, "ForLoop({:?})", unnamed_scope_id),
-            Self::IfThen(unnamed_scope_id) => write!(f, "IfThen({:?})", unnamed_scope_id),
-            Self::WhileLoop(unnamed_scope_id) => write!(f, "WhileLoop({:?})", unnamed_scope_id),
-            Self::Block(unnamed_scope_id) => write!(f, "Block({:?})", unnamed_scope_id),
+            Self::Closure(unnamed_scope_id) => write!(f, "Closure({})", unnamed_scope_id),
+            Self::MatchArm(unnamed_scope_id) => write!(f, "MatchArm({})", unnamed_scope_id),
+            Self::ForLoop(unnamed_scope_id) => write!(f, "ForLoop({})", unnamed_scope_id),
+            Self::IfThen(unnamed_scope_id) => write!(f, "IfThen({})", unnamed_scope_id),
+            Self::WhileLoop(unnamed_scope_id) => write!(f, "WhileLoop({})", unnamed_scope_id),
+            Self::Block(unnamed_scope_id) => write!(f, "Block({})", unnamed_scope_id),
             Self::Trait(ident) => write!(f, "Trait({})", ident),
         }
     }
@@ -131,16 +131,16 @@ impl Display for ScopePath {
             match component {
                 // TODO: prettier display for unnamed blocks
                 ScopePathComponent::Module(ident) => write!(f, "{}", ident)?,
-                ScopePathComponent::Impl(id) => write!(f, "{:?}", id)?,
                 ScopePathComponent::Function(ident) => write!(f, "{}", ident)?,
-                ScopePathComponent::Closure(id) => write!(f, "{:?}", id)?,
-                ScopePathComponent::Block(id) => write!(f, "{:?}", id)?,
                 ScopePathComponent::Trait(ident) => write!(f, "{}", ident)?,
                 ScopePathComponent::Type(ident) => write!(f, "{}", ident)?,
-                ScopePathComponent::MatchArm(id) => write!(f, "{:?}", id)?,
-                ScopePathComponent::ForLoop(id) => write!(f, "{:?}", id)?,
-                ScopePathComponent::IfThen(id) => write!(f, "{:?}", id)?,
-                ScopePathComponent::WhileLoop(id) => write!(f, "{:?}", id)?,
+                ScopePathComponent::Closure(id) => write!(f, "Closure({})", id)?,
+                ScopePathComponent::Impl(id) => write!(f, "Impl({})", id)?,
+                ScopePathComponent::Block(id) => write!(f, "Block({})", id)?,
+                ScopePathComponent::MatchArm(id) => write!(f, "MatchArm({})", id)?,
+                ScopePathComponent::ForLoop(id) => write!(f, "ForLoop({})", id)?,
+                ScopePathComponent::IfThen(id) => write!(f, "IfThen({})", id)?,
+                ScopePathComponent::WhileLoop(id) => write!(f, "WhileLoop({})", id)?,
             }
         }
         Ok(())

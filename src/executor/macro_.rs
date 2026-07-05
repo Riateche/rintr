@@ -69,7 +69,7 @@ pub fn execute_macro(
             context,
             scope_path,
             &args[1],
-            &TypeHint::Infer
+            &TypeHint::Likely(left.type_().clone())
         )?);
         ensure!(
             left.display()? == right.display()?,
@@ -81,7 +81,7 @@ pub fn execute_macro(
         let args = mac.parse_body_with(
             syn::punctuated::Punctuated::<Expr, syn::Token![,]>::parse_terminated,
         )?;
-        ensure!(args.len() == 1, "assert_eq! takes 1 argument");
+        ensure!(args.len() == 1, "assert! takes 1 argument");
         let value = pass_control_flow!(execute_expression(
             context,
             scope_path,

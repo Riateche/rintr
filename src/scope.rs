@@ -7,42 +7,38 @@ use {
         type_::Type,
     },
     indexmap::IndexMap,
-    proc_macro2::Span,
+    proc_macro2::{LineColumn, Span},
     serde::{Deserialize, Serialize},
     std::{
         cmp::Ordering,
         hash::{Hash, Hasher},
-        ops::Range,
         sync::Arc,
     },
     syn::{Ident, spanned::Spanned},
 };
 
-#[derive(Clone, Eq, Serialize, Deserialize)]
-pub struct UnnamedScopeId {
-    byte_range: Range<usize>,
-    #[serde(with = "serde_rc")]
-    file_content: Arc<str>,
-}
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct UnnamedScopeId(Span);
 
-impl std::fmt::Debug for UnnamedScopeId {
+impl std::fmt::Display for UnnamedScopeId {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        f.debug_struct("UnnamedScopeId")
-            .field("byte_range", &self.byte_range)
-            .finish()
+        let file = self.0.file();
+        let LineColumn {
+            line: l1,
+            column: c1,
+        } = self.0.start();
+        let LineColumn {
+            line: l2,
+            column: c2,
+        } = self.0.end();
+        write!(f, "{file}:{l1}:{c1}..{l2}:{c2}")
     }
 }
 
 impl Hash for UnnamedScopeId {
     fn hash<H: Hasher>(&self, state: &mut H) {
-        self.byte_range.hash(state);
-        Arc::as_ptr(&self.file_content).hash(state);
-    }
-}
-
-impl PartialEq for UnnamedScopeId {
-    fn eq(&self, other: &Self) -> bool {
-        self.byte_range == other.byte_range && Arc::ptr_eq(&self.file_content, &other.file_content)
+        self.0.byte_range().hash(state);
+        Arc::as_ptr(self.0.file_content()).hash(state);
     }
 }
 
@@ -51,10 +47,7 @@ impl UnnamedScopeId {
         Self::from_span(&spanned.span())
     }
     pub fn from_span(span: &Span) -> Self {
-        Self {
-            byte_range: span.byte_range(),
-            file_content: span.file_content().clone(),
-        }
+        Self(span.clone())
     }
 }
 
@@ -66,17 +59,17 @@ impl PartialOrd for UnnamedScopeId {
 
 impl Ord for UnnamedScopeId {
     fn cmp(&self, other: &Self) -> Ordering {
-        match self.byte_range.start.cmp(&other.byte_range.start) {
+        match self.0.byte_range().start.cmp(&other.0.byte_range().start) {
             Ordering::Equal => {}
             ord => return ord,
         }
-        match self.byte_range.end.cmp(&other.byte_range.end) {
+        match self.0.byte_range().end.cmp(&other.0.byte_range().end) {
             Ordering::Equal => {}
             ord => return ord,
         }
-        Arc::as_ptr(&self.file_content)
+        Arc::as_ptr(self.0.file_content())
             .addr()
-            .cmp(&Arc::as_ptr(&other.file_content).addr())
+            .cmp(&Arc::as_ptr(other.0.file_content()).addr())
     }
 }
 

@@ -6,11 +6,11 @@ use {
         error::{Error, ErrorId, unsupported},
         executor::syn_type_to_type,
         namespace::{
-            MacroNamespaceItem, NamespaceKind, TypeNamespaceItemKind, ValueNamespaceStage1ItemKind,
+            MacroNamespaceItem, NamespaceKind, TypeNamespaceItemKind, ValueNamespaceItemKind,
         },
         scope::{Scope, ScopeKind},
         scope_path::{EnumVariantPath, ScopePath},
-        type_::{EnumType, StructType, Type},
+        type_::{EnumType, StructType, Type, TypeHint},
         value::ValueBox,
     },
     anyhow::{Context, bail, ensure, format_err},
@@ -240,28 +240,25 @@ pub fn resolve_path_as_value(
     context: &mut InterpreterContext,
     from_scope_path: &ScopePath,
     path: &syn::Path,
+    type_hint: &TypeHint,
 ) -> anyhow::Result<ValueBox> {
     let resolved = resolve_path(context, from_scope_path, path, NamespaceKind::Value)?;
     match resolved {
         ResolvedPath::ValueNamespaceItem(resolved) => match resolved {
-            ValueNamespaceStage1ItemKind::Function(item) => {
-                Ok(item.definition(context)?.as_value())
-            }
-            ValueNamespaceStage1ItemKind::Struct(item) => {
+            ValueNamespaceItemKind::Function(item) => Ok(item.definition(context)?.as_value()),
+            ValueNamespaceItemKind::Struct(item) => {
                 let value = item
                     .definition(context)?
-                    .as_value()
+                    .as_value(type_hint)
                     .context("invalid value namespace item for struct")?;
                 Ok(value)
             }
-            ValueNamespaceStage1ItemKind::Variant(item) => item
+            ValueNamespaceItemKind::Variant(item) => item
                 .definition(context)?
-                .as_value()
+                .as_value(type_hint)
                 .context("invalid value namespace item for variant"),
-            ValueNamespaceStage1ItemKind::Const(item) => {
-                item.definition(context)?.evaluate(context)
-            }
-            ValueNamespaceStage1ItemKind::Static(_) => Err(unsupported(path, "static item").into()),
+            ValueNamespaceItemKind::Const(item) => item.definition(context)?.evaluate(context),
+            ValueNamespaceItemKind::Static(_) => Err(unsupported(path, "static item").into()),
         },
         ResolvedPath::TypeNamespaceItem(_) | ResolvedPath::MacroNamespaceItem(_) => {
             bail!("requested resolve path for Value, got {resolved:?}");
@@ -292,7 +289,7 @@ fn expected_x_got_y_error(
 )]
 pub enum ResolvedPath {
     TypeNamespaceItem(ResolvedTypeNamespaceItem),
-    ValueNamespaceItem(ValueNamespaceStage1ItemKind),
+    ValueNamespaceItem(ValueNamespaceItemKind),
     MacroNamespaceItem(MacroNamespaceItem),
 }
 

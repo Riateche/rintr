@@ -39,8 +39,7 @@ pub use crate::{
 use {
     crate::{
         builtins::override_builtins, definitions::FunctionImplementation, error::unsupported,
-        executor::call_function, namespace::ValueNamespaceStage1ItemKind, package::Package,
-        type_::Type,
+        executor::call_function, namespace::ValueNamespaceItemKind, package::Package, type_::Type,
     },
     proc_macro2::Span,
     syn::{Ident, spanned::Spanned},
@@ -172,7 +171,7 @@ impl Interpreter {
             .get(&Ident::new("main", Span::call_site()))
             .context("no main function")?;
         let main_function = match &main.kind {
-            ValueNamespaceStage1ItemKind::Function(item) => item.definition(&self.context)?,
+            ValueNamespaceItemKind::Function(item) => item.definition(&self.context)?,
             _ => {
                 return Err(Error::single(
                     ErrorId::InvalidMain,
@@ -201,8 +200,10 @@ impl Interpreter {
                     syn::ReturnType::Default => main_function.ident().span(),
                     syn::ReturnType::Type(_, type_) => &*type_.span(),
                 },
-                FunctionImplementation::VariantConstructor(definition) => definition.ident().span(),
-                FunctionImplementation::StructConstructor(definition) => definition.ident().span(),
+                FunctionImplementation::VariantConstructor { variant, .. } => {
+                    variant.ident().span()
+                }
+                FunctionImplementation::StructConstructor { struct_, .. } => struct_.ident().span(),
             };
             // TODO: allow and handle types that implement `std::process::Termination`.
             return Err(unsupported(span, "non-unit return type").into());
@@ -272,7 +273,7 @@ impl Interpreter {
             for (name, err) in &failures {
                 self.context
                     .print_to_stdout(format!("---- {name} ----\n"))?;
-                self.context.print_to_stdout(format!("{err:#}\n\n"))?;
+                self.context.print_to_stdout(format!("{err:?}\n\n"))?;
             }
             self.context.print_to_stdout("failures:")?;
             for (name, _) in &failures {

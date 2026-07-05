@@ -53,7 +53,7 @@ pub fn execute_match_expression(
                 }
                 value.with(&expr_match.expr, |value| {
                     value.downcast_ref::<EnumValue>().is_some_and(|e| {
-                        e.variant_definition().parent_scope() == &enum_variant.enum_scope
+                        e.variant_definition().enum_scope_path() == &enum_variant.enum_scope
                             && e.variant_definition().ident() == &enum_variant.variant
                     })
                 })?

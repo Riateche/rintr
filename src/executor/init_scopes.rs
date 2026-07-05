@@ -10,7 +10,7 @@ use {
         name_resolver::resolve_path_as_module,
         namespace::{
             MacroNamespaceItem, NamespaceKind, TypeNamespaceItem, TypeNamespaceItemKind,
-            ValueNamespaceItem, ValueNamespaceStage1ItemKind, Visibility,
+            ValueNamespaceItem, ValueNamespaceItemKind, Visibility,
         },
         parser::{ItemFnNoBody, NightlyMacroItem},
         scope::Scope,
@@ -104,7 +104,7 @@ fn init_scopes_for_item(
                     &item.ident,
                     ValueNamespaceItem {
                         visibility,
-                        kind: ValueNamespaceStage1ItemKind::Const(ConstItem::new(
+                        kind: ValueNamespaceItemKind::Const(ConstItem::new(
                             scope_path.clone(),
                             item.clone(),
                         )),
@@ -161,17 +161,15 @@ fn init_scopes_for_item(
                             &variant.ident,
                             ValueNamespaceItem {
                                 visibility: Visibility::Public,
-                                kind: ValueNamespaceStage1ItemKind::Variant(
-                                    EnumVariantValueItem::new(
-                                        EnumVariantPath {
-                                            enum_scope: enum_scope_path.clone(),
-                                            variant: variant.ident.clone(),
-                                        },
-                                        arc_variant,
-                                        variant_definition_slot,
-                                        generics.clone(),
-                                    ),
-                                ),
+                                kind: ValueNamespaceItemKind::Variant(EnumVariantValueItem::new(
+                                    EnumVariantPath {
+                                        enum_scope: enum_scope_path.clone(),
+                                        variant: variant.ident.clone(),
+                                    },
+                                    arc_variant,
+                                    variant_definition_slot,
+                                    generics.clone(),
+                                )),
                             },
                         )?;
                     }
@@ -244,7 +242,7 @@ fn init_scopes_for_item(
                 &item.sig.ident,
                 ValueNamespaceItem {
                     visibility,
-                    kind: ValueNamespaceStage1ItemKind::Function(FunctionItem::new(
+                    kind: ValueNamespaceItemKind::Function(FunctionItem::new(
                         fn_scope_path.clone(),
                         generics,
                         item.clone(),
@@ -334,7 +332,7 @@ fn init_scopes_for_item(
                 &item.ident,
                 ValueNamespaceItem {
                     visibility,
-                    kind: ValueNamespaceStage1ItemKind::Static(StaticItem::new(
+                    kind: ValueNamespaceItemKind::Static(StaticItem::new(
                         scope_path.clone(),
                         item.clone(),
                     )),
@@ -375,7 +373,7 @@ fn init_scopes_for_item(
                         &item.ident,
                         ValueNamespaceItem {
                             visibility,
-                            kind: ValueNamespaceStage1ItemKind::Struct(StructValueItem::new(
+                            kind: ValueNamespaceItemKind::Struct(StructValueItem::new(
                                 struct_scope_path,
                                 arc_item,
                                 definition_slot,
@@ -497,7 +495,7 @@ fn init_scopes_for_item(
                     &fn_no_body.sig.ident,
                     ValueNamespaceItem {
                         visibility,
-                        kind: ValueNamespaceStage1ItemKind::Function(FunctionItem::new(
+                        kind: ValueNamespaceItemKind::Function(FunctionItem::new(
                             fn_scope_path,
                             generics,
                             fn_no_body.clone(),
