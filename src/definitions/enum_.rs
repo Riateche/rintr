@@ -7,7 +7,7 @@ use {
             function::FunctionImplementation,
         },
         scope_path::{EnumVariantPath, ScopePath, ScopePathComponent},
-        type_::{EnumType, FnType, Type},
+        type_::{EnumType, FnType, Type, TypeHint},
         value::{EnumValue, FieldsValueKind, FnValue, ValueBox},
     },
     itertools::Itertools,
@@ -202,7 +202,7 @@ impl EnumVariantItem {
 
 #[derive(Debug, Serialize, Deserialize)]
 pub struct EnumVariantDefinitionInner {
-    parent_scope: ScopePath,
+    enum_scope_path: ScopePath,
     ident: Ident,
     enum_generics: Vec<GenericTypeParameter>,
     fields: FieldsDefinitionKind,
@@ -226,15 +226,15 @@ impl Hash for EnumVariantDefinition {
 impl EnumVariantDefinition {
     pub fn parse(
         context: &InterpreterContext,
-        scope_path: &ScopePath,
+        enum_scope_path: &ScopePath,
         item: &syn::Variant,
         enum_generics: Vec<GenericTypeParameter>,
     ) -> anyhow::Result<Self> {
         Ok(Self(Arc::new(EnumVariantDefinitionInner {
-            parent_scope: scope_path.clone(),
+            enum_scope_path: enum_scope_path.clone(),
             ident: item.ident.clone(),
             enum_generics,
-            fields: FieldsDefinitionKind::parse(context, scope_path, &item.fields)?,
+            fields: FieldsDefinitionKind::parse(context, enum_scope_path, &item.fields)?,
         })))
     }
 
@@ -246,31 +246,71 @@ impl EnumVariantDefinition {
         &self.0.ident
     }
 
-    pub fn parent_scope(&self) -> &ScopePath {
-        &self.0.parent_scope
+    pub fn enum_scope_path(&self) -> &ScopePath {
+        &self.0.enum_scope_path
     }
 
-    pub fn as_value(&self) -> Option<ValueBox> {
+    pub fn as_value(&self, type_hint: &TypeHint) -> Option<ValueBox> {
         match &self.0.fields {
             FieldsDefinitionKind::Named { .. } => None,
             FieldsDefinitionKind::Unnamed(fields) => {
                 let fn_type = FnType::new(
                     fields.iter().map(|f| f.type_().clone()).collect(),
-                    Type::Enum(EnumType::new(self.0.parent_scope.clone(), Vec::new())),
+                    Type::Enum(EnumType::new(
+                        self.0.enum_scope_path.clone(),
+                        self.0
+                            .enum_generics
+                            .iter()
+                            .cloned()
+                            .map(Type::GenericParameter)
+                            .collect(),
+                    )),
                 );
                 let variant_definition = self.clone();
                 let func = FunctionDefinition::new(
                     self.ident().clone(),
                     self.0.enum_generics.clone(),
                     false,
-                    FunctionImplementation::VariantConstructor(variant_definition.clone()),
+                    FunctionImplementation::VariantConstructor {
+                        variant: variant_definition.clone(),
+                        generics: self
+                            .0
+                            .enum_generics
+                            .iter()
+                            .cloned()
+                            .map(Type::GenericParameter)
+                            .collect(),
+                    },
                     fn_type,
-                    self.parent_scope().clone(),
+                    self.enum_scope_path().clone(),
                 );
                 Some(ValueBox::new(FnValue(func)))
             }
             FieldsDefinitionKind::Unit => {
-                let value = EnumValue::new_validated(self.clone(), FieldsValueKind::Unit);
+                let mut generics = None;
+                if !self.0.enum_generics.is_empty() {
+                    match type_hint {
+                        TypeHint::Exact(expected_type) | TypeHint::Likely(expected_type) => {
+                            if let Type::Enum(expected_type) = expected_type {
+                                if expected_type.scope_path() == &self.0.enum_scope_path
+                                    && expected_type.generics().len() == self.0.enum_generics.len()
+                                {
+                                    generics = Some(expected_type.generics().to_vec());
+                                }
+                            }
+                        }
+                        TypeHint::Infer => {}
+                    }
+                }
+                let generics = generics.unwrap_or_else(|| {
+                    self.0
+                        .enum_generics
+                        .iter()
+                        .cloned()
+                        .map(Type::GenericParameter)
+                        .collect()
+                });
+                let value = EnumValue::new_validated(self.clone(), generics, FieldsValueKind::Unit);
                 Some(ValueBox::new(value))
             }
         }

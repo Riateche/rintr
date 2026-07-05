@@ -1,17 +1,53 @@
 use {
     crate::{
+        binding::BindingFrameKind,
         context::InterpreterContext,
         error::{Error, ErrorId},
         executor::{
-            ExpressionOutput, block::execute_block, bool_value, check_type, execute_expression,
+            ExpressionOutput,
+            block::{execute_block, execute_block_inner},
+            bool_value, check_type, execute_expression,
         },
         pass_control_flow,
-        scope_path::ScopePath,
+        scope_path::{ScopePath, ScopePathComponent},
         type_::{Type, TypeHint},
         value::ValueBox,
     },
     syn::{Expr, ExprIf},
 };
+
+fn execute_if_then(
+    context: &mut InterpreterContext,
+    if_then_scope_path: &ScopePath,
+    expr_if: &ExprIf,
+    type_hint: &TypeHint,
+    condition_value: &mut bool,
+) -> anyhow::Result<ExpressionOutput> {
+    let condition = pass_control_flow!(execute_expression(
+        context,
+        if_then_scope_path,
+        &expr_if.cond,
+        &TypeHint::Exact(Type::Bool)
+    )?);
+    *condition_value = bool_value(&condition, &expr_if.cond)?;
+    if !*condition_value {
+        return Ok(ExpressionOutput::Value(ValueBox::new(())));
+    }
+
+    let new_type_hint = if expr_if.else_branch.is_none() {
+        TypeHint::Exact(Type::Unit)
+    } else {
+        type_hint.clone()
+    };
+    let then_value = pass_control_flow!(execute_block_inner(
+        context,
+        if_then_scope_path,
+        &expr_if.then_branch,
+        &new_type_hint,
+    )?);
+    let then_value = check_type(then_value, &new_type_hint, &expr_if.then_branch)?;
+    Ok(ExpressionOutput::Value(then_value))
+}
 
 pub fn execute_if_expression(
     context: &mut InterpreterContext,
@@ -19,34 +55,22 @@ pub fn execute_if_expression(
     expr_if: &ExprIf,
     type_hint: &TypeHint,
 ) -> anyhow::Result<ExpressionOutput> {
-    let condition = pass_control_flow!(execute_expression(
+    let if_then_scope_path = scope_path.join(ScopePathComponent::if_then(expr_if));
+    let mut condition_value = false;
+    context
+        .binding_frames
+        .push_frame(BindingFrameKind::Block, if_then_scope_path.clone());
+    let if_then_output = execute_if_then(
         context,
-        scope_path,
-        &expr_if.cond,
-        &TypeHint::Exact(Type::Bool)
-    )?);
-    let condition_value = bool_value(&condition, &expr_if.cond)?;
+        &if_then_scope_path,
+        expr_if,
+        type_hint,
+        &mut condition_value,
+    );
+    context.binding_frames.pop_frame()?;
+    let if_then_value = pass_control_flow!(if_then_output?);
     let value = if condition_value {
-        let then_value = pass_control_flow!(execute_block(
-            context,
-            scope_path,
-            &expr_if.then_branch,
-            type_hint
-        )?);
-        if expr_if.else_branch.is_none() && then_value.type_() != &Type::Unit {
-            return Err(Error::single(
-                ErrorId::TypeMismatch,
-                &expr_if.then_branch,
-                format!(
-                    "type mismatch: expected {}, provided {}",
-                    Type::Unit,
-                    then_value.type_()
-                ),
-                "type mismatch".into(),
-            )
-            .into());
-        }
-        then_value
+        if_then_value
     } else if let Some((_, else_branch)) = &expr_if.else_branch {
         match else_branch.as_ref() {
             Expr::Block(expr_block) => {

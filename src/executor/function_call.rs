@@ -101,18 +101,20 @@ pub fn call_function(
                 ),
             }
         }
-        FunctionImplementation::VariantConstructor(variant_definition) => {
+        FunctionImplementation::VariantConstructor { variant, generics } => {
             let fields = arguments.into_iter().map(|(_span, value)| value).collect();
             let value = EnumValue::new_validated(
-                variant_definition.clone(),
+                variant.clone(),
+                generics.clone(),
                 FieldsValueKind::Unnamed(fields),
             );
             Ok(ValueBox::new(value))
         }
-        FunctionImplementation::StructConstructor(struct_definition) => {
+        FunctionImplementation::StructConstructor { struct_, generics } => {
             let fields = arguments.into_iter().map(|(_span, value)| value).collect();
             let value = StructValue::new_validated(
-                struct_definition.clone(),
+                struct_.clone(),
+                generics.clone(),
                 FieldsValueKind::Unnamed(fields),
             );
             Ok(ValueBox::new(value))

@@ -1,7 +1,8 @@
 use {
     crate::{
         binding::BindingFrameKind, context::InterpreterContext, error::unsupported,
-        name_resolver::resolve_path_as_value, scope_path::ScopePath, value::ValueBox,
+        name_resolver::resolve_path_as_value, scope_path::ScopePath, type_::TypeHint,
+        value::ValueBox,
     },
     syn::ExprPath,
 };
@@ -10,6 +11,7 @@ pub fn execute_path_expression(
     context: &mut InterpreterContext,
     scope_path: &ScopePath,
     expr_path: &ExprPath,
+    type_hint: &TypeHint,
 ) -> anyhow::Result<ValueBox> {
     if expr_path.qself.is_some() {
         return Err(unsupported(expr_path, "qualified paths").into());
@@ -43,5 +45,5 @@ pub fn execute_path_expression(
         }
     }
 
-    resolve_path_as_value(context, scope_path, &expr_path.path)
+    resolve_path_as_value(context, scope_path, &expr_path.path, type_hint)
 }

@@ -75,13 +75,11 @@ fn if_expression() -> anyhow::Result<()> {
 
     @"
     Error: type mismatch: expected (), provided u32
-       ╭─[ main.rs:3:18 ]
+       ╭─[ main.rs:4:9 ]
        │
-     3 │ ╭─▶     let r = if a {
-       ┆ ┆
-     5 │ ├─▶     };
-       │ │
-       │ ╰──────────── type mismatch
+     4 │         1_u32
+       │         ──┬──
+       │           ╰──── type mismatch
     ───╯
     ");
 

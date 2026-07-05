@@ -24,13 +24,11 @@ fn error_debug_display() {
 
     assert_snapshot!(error_text, @"
     Error: type mismatch: expected (), provided u32
-       ╭─[ main.rs:3:18 ]
+       ╭─[ main.rs:4:9 ]
        │
-     3 │ ╭─▶     let r = if a {
-       ┆ ┆
-     5 │ ├─▶     };
-       │ │
-       │ ╰──────────── type mismatch
+     4 │         1_u32
+       │         ──┬──
+       │           ╰──── type mismatch
     ───╯
     ");
     assert_eq!(suppress_color(|| format!("{:?}", error)), error_text);

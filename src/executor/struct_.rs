@@ -93,7 +93,7 @@ pub fn execute_struct_expression(
         StructVariantOrUnionDefinition::EnumVariant(definition) => format!(
             "enum variant `{}::{}`",
             definition
-                .parent_scope()
+                .enum_scope_path()
                 .last()
                 .map(|i| i.to_string())
                 .unwrap_or_default(),
@@ -289,11 +289,11 @@ pub fn execute_struct_expression(
 
     match definition {
         StructVariantOrUnionDefinition::Struct(definition) => {
-            let value = StructValue::new_validated(definition, fields);
+            let value = StructValue::new_validated(definition, Vec::new(), fields);
             Ok(ExpressionOutput::Value(ValueBox::new(value)))
         }
         StructVariantOrUnionDefinition::EnumVariant(definition) => {
-            let value = EnumValue::new_validated(definition, fields);
+            let value = EnumValue::new_validated(definition, Vec::new(), fields);
             Ok(ExpressionOutput::Value(ValueBox::new(value)))
         }
     }

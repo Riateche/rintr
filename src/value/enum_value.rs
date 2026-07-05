@@ -11,16 +11,19 @@ use {
 #[derive(Debug)]
 pub struct EnumValue {
     variant_definition: EnumVariantDefinition,
+    enum_generics: Vec<Type>,
     fields: FieldsValueKind,
 }
 
 impl EnumValue {
     pub fn new_validated(
         variant_definition: EnumVariantDefinition,
+        enum_generics: Vec<Type>,
         fields: FieldsValueKind,
     ) -> Self {
         Self {
             variant_definition,
+            enum_generics,
             fields,
         }
     }
@@ -38,8 +41,8 @@ impl EnumValue {
 impl Value for EnumValue {
     fn type_(&self) -> Type {
         Type::Enum(EnumType::new(
-            self.variant_definition.parent_scope().clone(),
-            Vec::new(),
+            self.variant_definition.enum_scope_path().clone(),
+            self.enum_generics.clone(),
         ))
     }
 

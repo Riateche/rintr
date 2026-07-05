@@ -209,13 +209,34 @@ impl FunctionDefinition {
             generics.len() == self.0.generics.len(),
             "invalid number of generic parameters"
         );
-        let mapping: IndexMap<GenericTypeParameter, Type> =
-            self.0.generics.iter().cloned().zip(generics).collect();
+        let mapping: IndexMap<GenericTypeParameter, Type> = self
+            .0
+            .generics
+            .iter()
+            .cloned()
+            .zip(generics.clone())
+            .collect();
         let inner = FunctionDefinitionInner {
             ident: self.0.ident.clone(),
             generics: Vec::new(),
             is_test: self.is_test(),
-            implementation: self.0.implementation.clone(),
+            implementation: match &self.0.implementation {
+                FunctionImplementation::Normal(item_fn) => {
+                    FunctionImplementation::Normal(item_fn.clone())
+                }
+                FunctionImplementation::VariantConstructor { variant, .. } => {
+                    FunctionImplementation::VariantConstructor {
+                        variant: variant.clone(),
+                        generics: generics.clone(),
+                    }
+                }
+                FunctionImplementation::StructConstructor { struct_, .. } => {
+                    FunctionImplementation::StructConstructor {
+                        struct_: struct_.clone(),
+                        generics: generics.clone(),
+                    }
+                }
+            },
             fn_type: self.0.fn_type.substitute_params(&mapping),
             fn_scope_path: self.0.fn_scope_path.clone(),
         };
@@ -227,19 +248,25 @@ impl FunctionDefinition {
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub enum FunctionImplementation {
     Normal(#[serde(with = "serde_rc")] Arc<syn::ItemFn>),
-    VariantConstructor(EnumVariantDefinition),
-    StructConstructor(StructDefinition),
+    VariantConstructor {
+        variant: EnumVariantDefinition,
+        generics: Vec<Type>,
+    },
+    StructConstructor {
+        struct_: StructDefinition,
+        generics: Vec<Type>,
+    },
 }
 
 impl FunctionImplementation {
     pub fn ident_span(&self) -> Cow<'_, Span> {
         match self {
             FunctionImplementation::Normal(item_fn) => item_fn.sig.inputs.span(),
-            FunctionImplementation::VariantConstructor(definition) => {
-                Cow::Borrowed(definition.ident().span())
+            FunctionImplementation::VariantConstructor { variant, .. } => {
+                Cow::Borrowed(variant.ident().span())
             }
-            FunctionImplementation::StructConstructor(definition) => {
-                Cow::Borrowed(definition.ident().span())
+            FunctionImplementation::StructConstructor { struct_, .. } => {
+                Cow::Borrowed(struct_.ident().span())
             }
         }
     }

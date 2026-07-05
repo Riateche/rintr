@@ -8,7 +8,7 @@ use {
             function::FunctionImplementation,
         },
         scope_path::ScopePath,
-        type_::{FnType, StructType, Type},
+        type_::{FnType, StructType, Type, TypeHint},
         value::{FieldsValueKind, FnValue, StructValue, ValueBox},
     },
     parking_lot::Mutex,
@@ -154,27 +154,68 @@ impl StructDefinition {
         &self.0.ident
     }
 
-    pub fn as_value(&self) -> Option<ValueBox> {
+    pub fn as_value(&self, type_hint: &TypeHint) -> Option<ValueBox> {
         match &self.0.fields {
             FieldsDefinitionKind::Named { .. } => None,
             FieldsDefinitionKind::Unnamed(fields) => {
                 let fn_type = FnType::new(
                     fields.iter().map(|f| f.type_().clone()).collect(),
-                    Type::Struct(StructType::new(self.type_scope().clone(), Vec::new())),
+                    Type::Struct(StructType::new(
+                        self.type_scope().clone(),
+                        self.0
+                            .generics
+                            .iter()
+                            .cloned()
+                            .map(Type::GenericParameter)
+                            .collect(),
+                    )),
                 );
                 let definition = self.clone();
                 let func = FunctionDefinition::new(
                     self.ident().clone(),
                     self.0.generics.clone(),
                     false,
-                    FunctionImplementation::StructConstructor(definition.clone()),
+                    FunctionImplementation::StructConstructor {
+                        struct_: definition.clone(),
+                        generics: self
+                            .0
+                            .generics
+                            .iter()
+                            .cloned()
+                            .map(Type::GenericParameter)
+                            .collect(),
+                    },
                     fn_type,
                     self.0.struct_scope_path.clone(),
                 );
                 Some(ValueBox::new(FnValue(func)))
             }
             FieldsDefinitionKind::Unit => {
-                let value = StructValue::new_validated(self.clone(), FieldsValueKind::Unit);
+                let mut generics = None;
+                if !self.0.generics.is_empty() {
+                    match type_hint {
+                        TypeHint::Exact(expected_type) | TypeHint::Likely(expected_type) => {
+                            if let Type::Enum(expected_type) = expected_type {
+                                if expected_type.scope_path() == &self.0.struct_scope_path
+                                    && expected_type.generics().len() == self.0.generics.len()
+                                {
+                                    generics = Some(expected_type.generics().to_vec());
+                                }
+                            }
+                        }
+                        TypeHint::Infer => {}
+                    }
+                }
+                let generics = generics.unwrap_or_else(|| {
+                    self.0
+                        .generics
+                        .iter()
+                        .cloned()
+                        .map(Type::GenericParameter)
+                        .collect()
+                });
+                let value =
+                    StructValue::new_validated(self.clone(), generics, FieldsValueKind::Unit);
                 Some(ValueBox::new(value))
             }
         }

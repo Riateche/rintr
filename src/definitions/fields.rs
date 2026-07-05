@@ -26,7 +26,7 @@ pub enum FieldsDefinitionKind {
 impl FieldsDefinitionKind {
     pub fn parse(
         context: &InterpreterContext,
-        scope_path: &ScopePath,
+        enum_scope_path: &ScopePath,
         item: &syn::Fields,
     ) -> anyhow::Result<Self> {
         match item {
@@ -34,7 +34,7 @@ impl FieldsDefinitionKind {
                 let by_declaration_order = fields
                     .named
                     .iter()
-                    .map(|f| FieldDefinition::parse(context, scope_path, f))
+                    .map(|f| FieldDefinition::parse(context, enum_scope_path, f))
                     .collect::<anyhow::Result<Vec<_>>>()?
                     .into_iter()
                     .collect_vec();
@@ -52,7 +52,7 @@ impl FieldsDefinitionKind {
                 fields
                     .unnamed
                     .iter()
-                    .map(|f| FieldDefinition::parse(context, scope_path, f))
+                    .map(|f| FieldDefinition::parse(context, enum_scope_path, f))
                     .collect::<anyhow::Result<Vec<_>>>()?,
             )),
             syn::Fields::Unit => Ok(Self::Unit),

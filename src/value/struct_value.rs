@@ -11,19 +11,31 @@ use {
 #[derive(Debug)]
 pub struct StructValue {
     type_: StructDefinition,
+    generics: Vec<Type>,
     fields: FieldsValueKind,
 }
 
 impl StructValue {
     // `fields` must be pre-validated.
-    pub fn new_validated(type_: StructDefinition, fields: FieldsValueKind) -> Self {
-        Self { type_, fields }
+    pub fn new_validated(
+        type_: StructDefinition,
+        generics: Vec<Type>,
+        fields: FieldsValueKind,
+    ) -> Self {
+        Self {
+            type_,
+            generics,
+            fields,
+        }
     }
 }
 
 impl Value for StructValue {
     fn type_(&self) -> Type {
-        Type::Struct(StructType::new(self.type_.type_scope().clone(), Vec::new()))
+        Type::Struct(StructType::new(
+            self.type_.type_scope().clone(),
+            self.generics.clone(),
+        ))
     }
 
     fn display(&self) -> String {

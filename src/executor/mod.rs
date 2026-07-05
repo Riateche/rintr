@@ -69,7 +69,7 @@ use {
             while_::execute_while_expression,
         },
         name_resolver::resolve_path_as_type,
-        namespace::{ValueNamespaceItem, ValueNamespaceStage1ItemKind},
+        namespace::{ValueNamespaceItem, ValueNamespaceItemKind},
         package_id::LANGUAGE_PRELUDE_PACKAGE_ID,
         scope_path::{ScopePath, ScopePathComponent},
         type_::{Type, TypeHint},
@@ -414,9 +414,8 @@ pub fn execute_expression(
         Expr::Paren(expr_paren) => {
             execute_expression(context, scope_path, &expr_paren.expr, type_hint)
         }
-        Expr::Path(expr_path) => {
-            execute_path_expression(context, scope_path, expr_path).map(ExpressionOutput::Value)
-        }
+        Expr::Path(expr_path) => execute_path_expression(context, scope_path, expr_path, type_hint)
+            .map(ExpressionOutput::Value),
         Expr::Range(expr_range) => Err(unsupported(expr_range, "range expression").into()),
         Expr::RawAddr(expr_raw_addr) => Err(unsupported(expr_raw_addr, "raw address-of").into()),
         Expr::Reference(expr_reference) => {
@@ -587,7 +586,7 @@ pub fn register_impls<'a>(
                                     &impl_item_const.ident,
                                     ValueNamespaceItem {
                                         visibility,
-                                        kind: ValueNamespaceStage1ItemKind::Const(ConstItem::new(
+                                        kind: ValueNamespaceItemKind::Const(ConstItem::new(
                                             type_scope,
                                             impl_item_const.clone(),
                                         )),
@@ -639,6 +638,7 @@ pub fn parse_generics(
     Ok(generics)
 }
 
+#[derive(Debug)]
 enum FunctionOrMethod<'a> {
     Function(&'a FunctionDefinition),
     Method(&'a MethodDefinition),
@@ -694,6 +694,12 @@ fn infer_generic_params(
     let mut output = Vec::new();
     for param in item.generics() {
         let Some(type_) = inferred.swap_remove(param) else {
+            dbg!(&item);
+            dbg!(&arguments);
+            dbg!(&call_span);
+            dbg!(&call_func_span);
+            dbg!(&type_hint);
+
             return Err(Error::single(
                 ErrorId::CannotInferType,
                 call_func_span,
@@ -722,13 +728,44 @@ fn infer_generic_params_from_item(
     if expected == provided {
         return Ok(());
     }
-    let (param, other) = if let Type::GenericParameter(expected_param) = expected {
-        (expected_param, provided)
-    } else if let Type::GenericParameter(provided_param) = provided {
-        (provided_param, expected)
-    } else {
-        return Ok(());
-    };
+
+    match (expected, provided) {
+        (Type::GenericParameter(expected_param), provided) => {
+            infer_generic_params_from_param_and_other(
+                provided_span,
+                expected_param,
+                provided,
+                out,
+            )?;
+        }
+        (expected, Type::GenericParameter(provided_param)) => {
+            infer_generic_params_from_param_and_other(
+                provided_span,
+                provided_param,
+                expected,
+                out,
+            )?;
+        }
+        (Type::Enum(expected), Type::Enum(provided)) => {
+            if expected.scope_path() == provided.scope_path()
+                && expected.generics().len() == provided.generics().len()
+            {
+                for (expected, provided) in expected.generics().iter().zip(provided.generics()) {
+                    infer_generic_params_from_item(expected, provided_span, provided, out)?;
+                }
+            }
+        }
+        _ => {}
+    }
+    Ok(())
+}
+
+fn infer_generic_params_from_param_and_other(
+    provided_span: &Span,
+    param: &GenericTypeParameter,
+    other: &Type,
+    out: &mut IndexMap<GenericTypeParameter, Type>,
+) -> anyhow::Result<()> {
     match out.entry(param.clone()) {
         indexmap::map::Entry::Vacant(entry) => {
             entry.insert(other.clone());
