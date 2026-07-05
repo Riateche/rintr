@@ -5,7 +5,7 @@ use {
         executor::{ExpressionOutput, check_type, execute_expression},
         pass_control_flow,
         scope_path::ScopePath,
-        type_::Type,
+        type_::{Type, TypeHint},
         value::ValueBox,
     },
     anyhow::{Context, ensure},
@@ -16,7 +16,7 @@ pub fn execute_macro(
     context: &mut InterpreterContext,
     scope_path: &ScopePath,
     mac: &Macro,
-    expected_type: Option<&Type>,
+    type_hint: &TypeHint,
 ) -> anyhow::Result<ExpressionOutput> {
     if mac.path.is_ident("println") {
         let args = mac.parse_body_with(
@@ -45,7 +45,12 @@ pub fn execute_macro(
                 unsupported(&args[0], "only `\"{}\"` format string is supported for now").into(),
             );
         }
-        let value = pass_control_flow!(execute_expression(context, scope_path, &args[1], None)?);
+        let value = pass_control_flow!(execute_expression(
+            context,
+            scope_path,
+            &args[1],
+            &TypeHint::Infer
+        )?);
         let mut output = value.display()?;
         output.push('\n');
         context.print_to_stdout(output)?;
@@ -54,8 +59,18 @@ pub fn execute_macro(
             syn::punctuated::Punctuated::<Expr, syn::Token![,]>::parse_terminated,
         )?;
         ensure!(args.len() == 2, "assert_eq! takes 2 arguments");
-        let left = pass_control_flow!(execute_expression(context, scope_path, &args[0], None)?);
-        let right = pass_control_flow!(execute_expression(context, scope_path, &args[1], None)?);
+        let left = pass_control_flow!(execute_expression(
+            context,
+            scope_path,
+            &args[0],
+            &TypeHint::Infer
+        )?);
+        let right = pass_control_flow!(execute_expression(
+            context,
+            scope_path,
+            &args[1],
+            &TypeHint::Infer
+        )?);
         ensure!(
             left.display()? == right.display()?,
             "assertion failed: `(left == right)`\n  left: `{}`\n right: `{}`",
@@ -71,7 +86,7 @@ pub fn execute_macro(
             context,
             scope_path,
             &args[0],
-            Some(&Type::Bool)
+            &TypeHint::Exact(Type::Bool)
         )?);
         let value = value
             .with(&args[0], |v| v.downcast_ref::<bool>().copied())?
@@ -84,5 +99,5 @@ pub fn execute_macro(
             .map_or_else(|| "?".to_string(), |i| i.to_string());
         return Err(unsupported(&mac.path, &format!("macro `{name}`")).into());
     }
-    check_type(ValueBox::new(()), expected_type, mac).map(ExpressionOutput::Value)
+    check_type(ValueBox::new(()), type_hint, mac).map(ExpressionOutput::Value)
 }

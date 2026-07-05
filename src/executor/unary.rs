@@ -7,6 +7,7 @@ use {
         package_id::LANGUAGE_PRELUDE_PACKAGE_ID,
         pass_control_flow,
         scope_path::ScopePath,
+        type_::TypeHint,
         value::{DeferredDeref, ValueBox},
     },
     anyhow::Context,
@@ -18,8 +19,12 @@ pub fn execute_unary_expression(
     scope_path: &ScopePath,
     expr: &ExprUnary,
 ) -> anyhow::Result<ExpressionOutput> {
-    let source_expr =
-        pass_control_flow!(execute_expression(context, scope_path, &expr.expr, None)?);
+    let source_expr = pass_control_flow!(execute_expression(
+        context,
+        scope_path,
+        &expr.expr,
+        &TypeHint::Infer
+    )?);
     if matches!(expr.op, syn::UnOp::Deref(_)) {
         return Ok(ExpressionOutput::Value(ValueBox::new(DeferredDeref::new(
             source_expr,

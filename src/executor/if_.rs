@@ -7,7 +7,7 @@ use {
         },
         pass_control_flow,
         scope_path::ScopePath,
-        type_::Type,
+        type_::{Type, TypeHint},
         value::ValueBox,
     },
     syn::{Expr, ExprIf},
@@ -17,13 +17,13 @@ pub fn execute_if_expression(
     context: &mut InterpreterContext,
     scope_path: &ScopePath,
     expr_if: &ExprIf,
-    expected_type: Option<&Type>,
+    type_hint: &TypeHint,
 ) -> anyhow::Result<ExpressionOutput> {
     let condition = pass_control_flow!(execute_expression(
         context,
         scope_path,
         &expr_if.cond,
-        Some(&Type::Bool)
+        &TypeHint::Exact(Type::Bool)
     )?);
     let condition_value = bool_value(&condition, &expr_if.cond)?;
     let value = if condition_value {
@@ -31,7 +31,7 @@ pub fn execute_if_expression(
             context,
             scope_path,
             &expr_if.then_branch,
-            expected_type
+            type_hint
         )?);
         if expr_if.else_branch.is_none() && then_value.type_() != &Type::Unit {
             return Err(Error::single(
@@ -54,15 +54,12 @@ pub fn execute_if_expression(
                     context,
                     scope_path,
                     &expr_block.block,
-                    expected_type
+                    type_hint
                 )?)
             }
             Expr::If(expr_if) => {
                 pass_control_flow!(execute_if_expression(
-                    context,
-                    scope_path,
-                    expr_if,
-                    expected_type
+                    context, scope_path, expr_if, type_hint
                 )?)
             }
             _ => {
@@ -78,5 +75,5 @@ pub fn execute_if_expression(
     } else {
         ValueBox::new(())
     };
-    check_type(value, expected_type, expr_if).map(ExpressionOutput::Value)
+    check_type(value, type_hint, expr_if).map(ExpressionOutput::Value)
 }

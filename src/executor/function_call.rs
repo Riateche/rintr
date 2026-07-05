@@ -11,7 +11,7 @@ use {
         },
         pass_control_flow,
         scope_path::ScopePath,
-        type_::Type,
+        type_::TypeHint,
         value::{EnumValue, FieldsValueKind, FnValue, StructValue, ValueBox},
     },
     anyhow::bail,
@@ -84,7 +84,7 @@ pub fn call_function(
                 context,
                 function.fn_scope_path(),
                 &item_fn.block,
-                Some(function.fn_type().return_type()),
+                &TypeHint::Exact(function.fn_type().return_type().clone()),
             );
 
             context.binding_frames.pop_frame()?;
@@ -96,7 +96,7 @@ pub fn call_function(
                 }
                 ExpressionOutput::Return(request) => check_type(
                     request.value.unwrap_or_else(|| ValueBox::new(())),
-                    Some(function.fn_type().return_type()),
+                    &TypeHint::Exact(function.fn_type().return_type().clone()),
                     &request.span,
                 ),
             }
@@ -124,13 +124,13 @@ pub fn execute_function_call(
     context: &mut InterpreterContext,
     scope_path: &ScopePath,
     expr_call: &ExprCall,
-    expected_type: Option<&Type>,
+    type_hint: &TypeHint,
 ) -> anyhow::Result<ExpressionOutput> {
     let callable = pass_control_flow!(execute_expression(
         context,
         scope_path,
         &expr_call.func,
-        None
+        &TypeHint::Infer
     )?);
     let definition = callable.with(&expr_call.func, |value| {
         let function = value.downcast_ref::<FnValue>().ok_or_else(|| {
@@ -168,7 +168,11 @@ pub fn execute_function_call(
             context,
             scope_path,
             provided_arg,
-            Some(expected_arg_type).filter(|_| definition.generics().is_empty())
+            &if definition.generics().is_empty() {
+                TypeHint::Exact(expected_arg_type.clone())
+            } else {
+                TypeHint::Likely(expected_arg_type.clone())
+            },
         )?);
         if definition.generics().is_empty() && value.type_() != expected_arg_type {
             return Err(Error::single(
@@ -191,7 +195,7 @@ pub fn execute_function_call(
             &arguments,
             &expr_call.span(),
             &expr_call.func.span(),
-            expected_type,
+            type_hint,
         )?;
         let new_definition = definition.instantiate(params)?;
         call_function(context, &new_definition, arguments)?

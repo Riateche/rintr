@@ -7,7 +7,7 @@ use {
         name_resolver::resolve_path_as_enum_variant,
         pass_control_flow,
         scope_path::ScopePath,
-        type_::Type,
+        type_::{Type, TypeHint},
         value::EnumValue,
     },
     syn::ExprMatch,
@@ -17,13 +17,13 @@ pub fn execute_match_expression(
     context: &mut InterpreterContext,
     scope_path: &ScopePath,
     expr_match: &ExprMatch,
-    expected_type: Option<&Type>,
+    type_hint: &TypeHint,
 ) -> anyhow::Result<ExpressionOutput> {
     let value = pass_control_flow!(execute_expression(
         context,
         scope_path,
         &expr_match.expr,
-        None
+        &TypeHint::Infer
     )?);
     let value_type = value.type_();
     for arm in &expr_match.arms {
@@ -63,7 +63,7 @@ pub fn execute_match_expression(
             }
         };
         if matched {
-            return execute_expression(context, scope_path, &arm.body, expected_type);
+            return execute_expression(context, scope_path, &arm.body, type_hint);
         }
     }
     Err(Error::single(
