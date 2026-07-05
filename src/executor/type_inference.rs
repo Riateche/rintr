@@ -9,7 +9,7 @@ use {
         type_::{Type, TypeHint},
         value::ValueBox,
     },
-    anyhow::ensure,
+    anyhow::{bail, ensure},
     indexmap::IndexMap,
     proc_macro2::Span,
     std::borrow::Cow,
@@ -24,7 +24,7 @@ pub fn check_type(
     if let TypeHint::Exact(expected_type) = type_hint {
         let value_type = value.type_();
         if value_type != expected_type {
-            return Err(Error::single(
+            bail!(Error::single(
                 ErrorId::TypeMismatch,
                 expr,
                 format!(
@@ -33,8 +33,7 @@ pub fn check_type(
                     value_type
                 ),
                 "type mismatch".into(),
-            )
-            .into());
+            ));
         }
     }
     Ok(value)
@@ -48,7 +47,7 @@ pub fn syn_type_to_type(
     match type_ {
         syn::Type::Path(path) => {
             if let Some(qself) = &path.qself {
-                return Err(unsupported(qself, "qualified type path").into());
+                bail!(unsupported(qself, "qualified type path"));
             }
             resolve_path_as_type(context, scope_path, &path.path)
         }
@@ -142,7 +141,7 @@ pub fn infer_generic_params(
             dbg!(&call_func_span);
             dbg!(&type_hint);
 
-            return Err(Error::single(
+            bail!(Error::single(
                 ErrorId::CannotInferType,
                 call_func_span,
                 "type annotation needed".into(),
@@ -151,8 +150,7 @@ pub fn infer_generic_params(
                     param.ident(),
                     item.description_for_error(),
                 ),
-            )
-            .into());
+            ));
         };
         output.push(type_);
     }
@@ -214,7 +212,7 @@ fn infer_generic_params_from_param_and_other(
         }
         indexmap::map::Entry::Occupied(entry) => {
             if entry.get() != other {
-                return Err(Error::single(
+                bail!(Error::single(
                     ErrorId::TypeMismatch,
                     provided_span,
                     format!(
@@ -223,8 +221,7 @@ fn infer_generic_params_from_param_and_other(
                         other
                     ),
                     "type mismatch".into(),
-                )
-                .into());
+                ));
             }
         }
     }

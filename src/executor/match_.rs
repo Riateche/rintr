@@ -10,6 +10,7 @@ use {
         type_::{Type, TypeHint},
         value::EnumValue,
     },
+    anyhow::bail,
     syn::ExprMatch,
 };
 
@@ -31,16 +32,16 @@ pub fn execute_match_expression(
             syn::Pat::Wild(_) => true,
             syn::Pat::Path(pat_path) => {
                 if let Some(qself) = &pat_path.qself {
-                    return Err(unsupported(qself, "qself").into());
+                    bail!(unsupported(qself, "qself"));
                 }
                 // TODO: resolve to any pattern, not just enum variants.
                 let enum_variant =
                     resolve_path_as_enum_variant(context, scope_path, &pat_path.path)?;
                 let Type::Enum(value_type) = value_type else {
-                    return Err(unsupported(&arm.pat, "matching on non-enum").into());
+                    bail!(unsupported(&arm.pat, "matching on non-enum"));
                 };
                 if value_type.scope_path() != &enum_variant.enum_scope {
-                    return Err(Error::single(
+                    bail!(Error::single(
                         ErrorId::TypeMismatch,
                         &expr_match.expr,
                         format!(
@@ -48,8 +49,7 @@ pub fn execute_match_expression(
                             enum_variant.enum_scope, value_type
                         ),
                         "type mismatch".into(),
-                    )
-                    .into());
+                    ));
                 }
                 value.with(&expr_match.expr, |value| {
                     value.downcast_ref::<EnumValue>().is_some_and(|e| {
@@ -59,7 +59,7 @@ pub fn execute_match_expression(
                 })?
             }
             _ => {
-                return Err(unsupported(&arm.pat, "match pattern").into());
+                bail!(unsupported(&arm.pat, "match pattern"));
             }
         };
         if matched {

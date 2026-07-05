@@ -4,6 +4,7 @@ use {
         name_resolver::resolve_path_as_value, scope_path::ScopePath, type_::TypeHint,
         value::ValueBox,
     },
+    anyhow::bail,
     syn::ExprPath,
 };
 
@@ -14,12 +15,12 @@ pub fn execute_path_expression(
     type_hint: &TypeHint,
 ) -> anyhow::Result<ValueBox> {
     if expr_path.qself.is_some() {
-        return Err(unsupported(expr_path, "qualified paths").into());
+        bail!(unsupported(expr_path, "qualified paths"));
     }
     if expr_path.path.segments.len() == 1 {
         let segment = &expr_path.path.segments[0];
         if !matches!(segment.arguments, syn::PathArguments::None) {
-            return Err(unsupported(&segment.arguments, "path arguments").into());
+            bail!(unsupported(&segment.arguments, "path arguments"));
         }
         let ident = &segment.ident;
 

@@ -180,13 +180,12 @@ impl FunctionDefinition {
                     FunctionImplementation::Associated(Arc::new(item.clone()))
                 }
                 FunctionItemKind::NoBody(item) => {
-                    return Err(Error::single(
+                    bail!(Error::single(
                         ErrorId::Unsupported,
                         &item.sig,
                         format!("unsupported function: {}", fn_scope_path),
                         "cannot call function without body".into(),
-                    )
-                    .into());
+                    ));
                 }
             },
             FnType::new(arguments, return_type),

@@ -12,7 +12,7 @@ use {
         type_::{Type, TypeHint},
         value::{RefMutValue, RefValue, ValueBox},
     },
-    anyhow::{Context, ensure},
+    anyhow::{Context, bail, ensure},
     syn::{ExprMethodCall, Ident, spanned::Spanned},
 };
 
@@ -62,11 +62,11 @@ pub fn execute_method_call(
         for (method, text) in diagnostics_methods {
             error = error.with_detail(method.ident(), text);
         }
-        return Err(error.into());
+        bail!(error);
     };
 
     if method.arguments_excluding_receiver().len() != expr_call.args.len() {
-        return Err(Error::single(
+        bail!(Error::single(
             ErrorId::InvalidNumberOfArguments,
             expr_call,
             format!(
@@ -75,8 +75,7 @@ pub fn execute_method_call(
                 expr_call.args.len()
             ),
             "invalid number of arguments".into(),
-        )
-        .into());
+        ));
     }
 
     // TODO: actual receiver autoref/deref rules are more complicated.
@@ -89,7 +88,7 @@ pub fn execute_method_call(
         Type::RefMut { target } if &**target == receiver.type_() => {
             ValueBox::new(RefMutValue::new(&expr_call.receiver, &receiver)?)
         }
-        _ => return Err(unsupported(&expr_call.receiver, "receiver type").into()),
+        _ => bail!(unsupported(&expr_call.receiver, "receiver type")),
     };
 
     let mut args = vec![(expr_call.receiver.span(), receiver_value)];
@@ -109,7 +108,7 @@ pub fn execute_method_call(
             },
         )?);
         if method.generics().is_empty() && value.type_() != expected_arg_type {
-            return Err(Error::single(
+            bail!(Error::single(
                 ErrorId::TypeMismatch,
                 provided_arg,
                 format!(
@@ -118,8 +117,7 @@ pub fn execute_method_call(
                     value.type_()
                 ),
                 "type mismatch".into(),
-            )
-            .into());
+            ));
         }
         args.push((provided_arg.span(), value));
     }

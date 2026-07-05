@@ -13,6 +13,7 @@ use {
         type_::{Type, TypeHint},
         value::ValueBox,
     },
+    anyhow::bail,
     syn::{Expr, ExprIf},
 };
 
@@ -87,13 +88,12 @@ pub fn execute_if_expression(
                 )?)
             }
             _ => {
-                return Err(Error::single(
+                bail!(Error::single(
                     ErrorId::Tokenizer,
                     else_branch,
                     "syntax error".into(),
                     "syntax error".into(),
-                )
-                .into());
+                ));
             }
         }
     } else {

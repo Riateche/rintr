@@ -41,6 +41,7 @@ use {
         builtins::override_builtins, definitions::FunctionImplementation, error::unsupported,
         executor::call_function, namespace::ValueNamespaceItemKind, package::Package, type_::Type,
     },
+    anyhow::bail,
     proc_macro2::Span,
     syn::{Ident, spanned::Spanned},
 };
@@ -173,7 +174,7 @@ impl Interpreter {
         let main_function = match &main.kind {
             ValueNamespaceItemKind::Function(item) => item.definition(&self.context)?,
             _ => {
-                return Err(Error::single(
+                bail!(Error::single(
                     ErrorId::InvalidMain,
                     main.kind.ident(),
                     format!(
@@ -181,18 +182,16 @@ impl Interpreter {
                         main.kind.description_for_error()
                     ),
                     "not a function".into(),
-                )
-                .into());
+                ));
             }
         };
         if !main_function.fn_type().arguments().is_empty() {
-            return Err(Error::single(
+            bail!(Error::single(
                 ErrorId::InvalidMain,
                 &main_function.implementation().ident_span(),
                 "`main` function cannot have arguments".into(),
                 "not allowed".into(),
-            )
-            .into());
+            ));
         }
         if main_function.fn_type().return_type() != &Type::Unit {
             let span = match main_function.implementation() {
@@ -210,7 +209,7 @@ impl Interpreter {
                 FunctionImplementation::StructConstructor { struct_, .. } => struct_.ident().span(),
             };
             // TODO: allow and handle types that implement `std::process::Termination`.
-            return Err(unsupported(span, "non-unit return type").into());
+            bail!(unsupported(span, "non-unit return type"));
         }
         call_function(&mut self.context, &main_function, Vec::new())?;
         Ok(())
@@ -240,18 +239,17 @@ impl Interpreter {
 
         for test_fn in &test_fns {
             if !test_fn.fn_type().arguments().is_empty() {
-                return Err(Error::single(
+                bail!(Error::single(
                     ErrorId::InvalidMain,
                     &test_fn.implementation().ident_span(),
                     "test function cannot have arguments".into(),
                     "not allowed".into(),
-                )
-                .into());
+                ));
             }
             if test_fn.fn_type().return_type() != &Type::Unit {
                 let span = test_fn.implementation().ident_span();
                 // TODO: allow and handle types that implement `std::process::Termination`.
-                return Err(unsupported(&span, "non-unit return type").into());
+                bail!(unsupported(&span, "non-unit return type"));
             }
             let name = test_fn.ident().to_string();
             self.context.print_to_stdout(format!("test {name} ... "))?;

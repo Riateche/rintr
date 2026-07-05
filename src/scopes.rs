@@ -172,7 +172,7 @@ impl Scopes {
                 } else {
                     error.with_detail(span, format!("`{}` redefined here", ident))
                 };
-                return Err(error.into());
+                bail!(error);
             }
         };
         entry.insert(Scope::new(
@@ -232,20 +232,21 @@ impl Scopes {
             .iter()
             .find(|other_item| other_item.self_type == item.self_type)
         {
-            return Err(Error::new(
-                ErrorId::DuplicateName,
-                item.kind.ident(),
-                format!("duplicate definitions with name `{}`", item.kind.ident()),
-            )
-            .with_detail(
-                old_item.kind.ident(),
-                format!("other definition for `{}`", old_item.kind.ident()),
-            )
-            .with_detail(
-                item.kind.ident(),
-                format!("duplicate definitions for `{}`", item.kind.ident()),
-            )
-            .into());
+            bail!(
+                Error::new(
+                    ErrorId::DuplicateName,
+                    item.kind.ident(),
+                    format!("duplicate definitions with name `{}`", item.kind.ident()),
+                )
+                .with_detail(
+                    old_item.kind.ident(),
+                    format!("other definition for `{}`", old_item.kind.ident()),
+                )
+                .with_detail(
+                    item.kind.ident(),
+                    format!("duplicate definitions for `{}`", item.kind.ident()),
+                )
+            );
         }
         items.push(item);
         Ok(())
@@ -295,11 +296,10 @@ impl Scopes {
 
         if candidates.len() > 1 {
             // TODO: use self type and bounds to resolve correct item.
-            return Err(unsupported(
+            bail!(unsupported(
                 candidates[0].kind.ident(),
                 "multiple impl items with the same name",
-            )
-            .into());
+            ));
         }
         Ok(candidates.into_iter().next())
     }

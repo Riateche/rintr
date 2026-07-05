@@ -14,6 +14,7 @@ use {
         type_::{Type, TypeHint},
         value::ValueBox,
     },
+    anyhow::bail,
     syn::spanned::Spanned,
 };
 
@@ -97,13 +98,12 @@ pub fn execute_while_iteration(
         ExpressionOutput::Value(value) => value,
         ExpressionOutput::Break(request) => {
             if request.label.is_none() {
-                return Err(Error::single(
+                bail!(Error::single(
                     ErrorId::BreakWithoutLabelInCondition,
                     &request.span,
                     "`break` with no label in the condition of a `while` loop".into(),
                     "unlabeled `break` in the condition of a `while` loop".into(),
-                )
-                .into());
+                ));
             } else {
                 // Return break request to the caller where it will be handled in the same
                 // way as a break in the loop body.
@@ -112,13 +112,12 @@ pub fn execute_while_iteration(
         }
         ExpressionOutput::Continue(request) => {
             if request.label.is_none() {
-                return Err(Error::single(
+                bail!(Error::single(
                     ErrorId::ContinueWithoutLabelInCondition,
                     &request.span,
                     "`continue` with no label in the condition of a `while` loop".into(),
                     "unlabeled `continue` in the condition of a `while` loop".into(),
-                )
-                .into());
+                ));
             } else {
                 // Return continue request to the caller where it will be handled in the same
                 // way as a continue in the loop body.
