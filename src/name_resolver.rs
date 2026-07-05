@@ -2,7 +2,9 @@ use {
     crate::{
         PackageId,
         context::InterpreterContext,
-        definitions::{EnumItem, EnumVariantItem, GenericTypeParameter, StructItem, TraitItem},
+        definitions::{
+            EnumItem, EnumVariantItem, GenericTypeParameter, ImplItemKind, StructItem, TraitItem,
+        },
         error::{Error, ErrorId, unsupported},
         executor::syn_type_to_type,
         namespace::{
@@ -245,6 +247,7 @@ pub fn resolve_path_as_value(
     let resolved = resolve_path(context, from_scope_path, path, NamespaceKind::Value)?;
     match resolved {
         ResolvedPath::ValueNamespaceItem(resolved) => match resolved {
+            ValueNamespaceItemKind::Method(item) => Ok(item.resolved(context)?.as_value()),
             ValueNamespaceItemKind::Function(item) => Ok(item.definition(context)?.as_value()),
             ValueNamespaceItemKind::Struct(item) => {
                 let value = item
@@ -424,6 +427,12 @@ pub struct ResolvedEnumItem {
     pub arguments: Vec<Type>,
 }
 
+impl ResolvedEnumItem {
+    pub fn to_type(&self) -> EnumType {
+        EnumType::new(self.item.scope_path().clone(), self.arguments.clone())
+    }
+}
+
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct ResolvedEnumVariantItem {
     pub item: EnumVariantItem,
@@ -434,6 +443,15 @@ pub struct ResolvedEnumVariantItem {
 pub struct ResolvedStructItem {
     pub item: StructItem,
     pub arguments: Vec<Type>,
+}
+
+impl ResolvedStructItem {
+    pub fn to_type(&self) -> StructType {
+        StructType::new(
+            self.item.struct_scope_path().clone(),
+            self.arguments.clone(),
+        )
+    }
 }
 
 impl ResolvedPath {
@@ -545,6 +563,8 @@ struct SegmentContext<'a> {
     original_scope_path: &'a ScopePath,
 
     stage: ResolveStage,
+
+    previous_resolved_item: &'a Option<ResolvedPath>,
 }
 
 fn parse_builtin_type(name: &str) -> Option<Type> {
@@ -618,6 +638,38 @@ fn lookup_segment_in_scope(
                                 return Ok(Some(ResolvedPath::ValueNamespaceItem(
                                     item.kind.clone(),
                                 )));
+                            }
+                        }
+                        if let Some(ResolvedPath::TypeNamespaceItem(item)) =
+                            ctx.previous_resolved_item
+                        {
+                            let type_ = match item {
+                                ResolvedTypeNamespaceItem::Enum(item) => {
+                                    Some(Type::Enum(item.to_type()))
+                                }
+                                ResolvedTypeNamespaceItem::Struct(item) => {
+                                    Some(Type::Struct(item.to_type()))
+                                }
+                                ResolvedTypeNamespaceItem::PrimitiveType(type_) => {
+                                    Some(type_.clone())
+                                }
+                                _ => None,
+                            };
+                            if let Some(type_) = type_
+                                && let Some(impl_item) = ctx
+                                    .interpreter
+                                    .scopes
+                                    .associated_item(&type_, &ctx.segment.ident)?
+                            {
+                                let output = match &impl_item.kind {
+                                    ImplItemKind::Method(item) => {
+                                        ValueNamespaceItemKind::Method(item.clone())
+                                    }
+                                    ImplItemKind::Const(item) => {
+                                        ValueNamespaceItemKind::Const(item.clone())
+                                    }
+                                };
+                                return Ok(Some(ResolvedPath::ValueNamespaceItem(output)));
                             }
                         }
                     }
@@ -908,6 +960,7 @@ fn resolve_path_inner(
     if path.segments.is_empty() {
         bail!("cannot resolve empty path");
     }
+    let mut previous_resolved_item = None;
     for (segment_index, segment) in path.segments.iter().enumerate() {
         let ctx = SegmentContext {
             interpreter: context,
@@ -918,6 +971,7 @@ fn resolve_path_inner(
             is_first_segment: segment_index == 0,
             is_last_segment: segment_index + 1 == segment_count,
             stage,
+            previous_resolved_item: &previous_resolved_item,
         };
 
         let mut resolved = match segment.ident.to_string().as_str() {
@@ -987,53 +1041,39 @@ fn resolve_path_inner(
             }
         };
 
-        #[allow(unreachable_code)]
         if !ctx.segment.arguments.is_empty() {
             resolved = match &resolved {
                 ResolvedPath::TypeNamespaceItem(item) => match item {
-                    ResolvedTypeNamespaceItem::Enum(item) => match &ctx.segment.arguments {
-                        syn::PathArguments::None => bail!("unexpected empty generics"),
-                        syn::PathArguments::AngleBracketed(arguments) => {
-                            if arguments.args.len() != item.item.generics().len() {
-                                return Err(Error::single(
-                                    ErrorId::InvalidNumberOfGenericArguments,
-                                    arguments,
-                                    format!(
-                                        "expected {} type arguments, provided {}",
-                                        item.item.generics().len(),
-                                        arguments.args.len()
-                                    ),
-                                    "invalid number of generic arguments".into(),
-                                )
-                                .into());
-                            }
-                            let mut new_resolved = Vec::new();
-                            for arg in &arguments.args {
-                                let syn::GenericArgument::Type(type_) = arg else {
-                                    return Err(unsupported(arg, "generic argument").into());
-                                };
-                                new_resolved.push(syn_type_to_type(
-                                    context,
-                                    original_scope_path,
-                                    type_,
-                                )?);
-                            }
-                            ResolvedPath::TypeNamespaceItem(ResolvedTypeNamespaceItem::Enum(
-                                ResolvedEnumItem {
-                                    item: item.item.clone(),
-                                    arguments: new_resolved,
-                                },
-                            ))
-                        }
-                        syn::PathArguments::Parenthesized(_arguments) => {
-                            bail!("unexpected parenthesized arguments");
-                        }
-                    },
+                    ResolvedTypeNamespaceItem::Enum(item) => {
+                        let new_args = parse_generic_args(
+                            context,
+                            original_scope_path,
+                            &ctx.segment.arguments,
+                            item.item.generics(),
+                        )?;
+                        ResolvedPath::TypeNamespaceItem(ResolvedTypeNamespaceItem::Enum(
+                            ResolvedEnumItem {
+                                item: item.item.clone(),
+                                arguments: new_args,
+                            },
+                        ))
+                    }
                     ResolvedTypeNamespaceItem::EnumVariant(_enum_variant_item) => {
                         return Err(unsupported(&ctx.segment.arguments, "generic arguments").into());
                     }
-                    ResolvedTypeNamespaceItem::Struct(_struct_item) => {
-                        return Err(unsupported(&ctx.segment.arguments, "generic arguments").into());
+                    ResolvedTypeNamespaceItem::Struct(item) => {
+                        let new_args = parse_generic_args(
+                            context,
+                            original_scope_path,
+                            &ctx.segment.arguments,
+                            item.item.generics(),
+                        )?;
+                        ResolvedPath::TypeNamespaceItem(ResolvedTypeNamespaceItem::Struct(
+                            ResolvedStructItem {
+                                item: item.item.clone(),
+                                arguments: new_args,
+                            },
+                        ))
                     }
                     ResolvedTypeNamespaceItem::Union(_) => {
                         return Err(unsupported(segment, "union generic arguments").into());
@@ -1069,6 +1109,7 @@ fn resolve_path_inner(
         if ctx.is_last_segment {
             return Ok(resolved);
         } else {
+            previous_resolved_item = Some(resolved.clone());
             pos = match resolved {
                 ResolvedPath::TypeNamespaceItem(item) => match item {
                     ResolvedTypeNamespaceItem::ExternCrate(package_id) => {
@@ -1115,4 +1156,38 @@ fn resolve_path_inner(
         }
     }
     unreachable!()
+}
+
+fn parse_generic_args(
+    context: &InterpreterContext,
+    original_scope_path: &ScopePath,
+    arguments: &syn::PathArguments,
+    item_generics: &[GenericTypeParameter],
+) -> anyhow::Result<Vec<Type>> {
+    let arguments = match arguments {
+        syn::PathArguments::None => bail!("unexpected empty generics"),
+        syn::PathArguments::AngleBracketed(arguments) => arguments,
+        syn::PathArguments::Parenthesized(_) => bail!("unexpected parenthesized generics"),
+    };
+    if arguments.args.len() != item_generics.len() {
+        return Err(Error::single(
+            ErrorId::InvalidNumberOfGenericArguments,
+            arguments,
+            format!(
+                "expected {} type arguments, provided {}",
+                item_generics.len(),
+                arguments.args.len()
+            ),
+            "invalid number of generic arguments".into(),
+        )
+        .into());
+    }
+    let mut new_types = Vec::new();
+    for arg in &arguments.args {
+        let syn::GenericArgument::Type(type_) = arg else {
+            return Err(unsupported(arg, "generic argument").into());
+        };
+        new_types.push(syn_type_to_type(context, original_scope_path, type_)?);
+    }
+    Ok(new_types)
 }

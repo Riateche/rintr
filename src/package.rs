@@ -1,7 +1,7 @@
 use {
     crate::{
         context::Digest,
-        definitions::{MethodItem, TraitImpl},
+        definitions::{ImplItem, TraitImpl},
         package_config::{PackageConfig, PackageDependencyConfig},
         package_id::PackageId,
         scope::{Scope, ScopeKind},
@@ -33,7 +33,7 @@ pub struct Package {
     /// The key is `(receiver_type, ident)`.
     /// Methods can only be declared for a receiver type
     /// that belongs to the current package.
-    methods: IndexMap<(Type, String), MethodItem>,
+    impl_items: IndexMap<(Type, String), Vec<ImplItem>>,
     /// Trait implementations contained within this package.
     /// The key is the type that implements the trait.
     /// Trait implementations follow the orphan rule:
@@ -68,7 +68,7 @@ impl Package {
             input_digest,
             root_scope,
             extern_prelude,
-            methods: IndexMap::new(),
+            impl_items: IndexMap::new(),
             trait_impls: IndexMap::new(),
         })
     }
@@ -97,12 +97,12 @@ impl Package {
         &mut self.extern_prelude
     }
 
-    pub fn methods(&self) -> &IndexMap<(Type, String), MethodItem> {
-        &self.methods
+    pub fn methods(&self) -> &IndexMap<(Type, String), Vec<ImplItem>> {
+        &self.impl_items
     }
 
-    pub fn methods_mut(&mut self) -> &mut IndexMap<(Type, String), MethodItem> {
-        &mut self.methods
+    pub fn methods_mut(&mut self) -> &mut IndexMap<(Type, String), Vec<ImplItem>> {
+        &mut self.impl_items
     }
 
     pub fn trait_impls(&self) -> &IndexMap<Type, Vec<TraitImpl>> {

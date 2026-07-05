@@ -1,10 +1,11 @@
 use {
     crate::{
-        definitions::{MethodItem, TraitImpl},
-        error::{Error, ErrorId},
+        CORE_PACKAGE_ID,
+        definitions::{ImplItem, MethodItem, TraitImpl},
+        error::{Error, ErrorId, unsupported},
         package::Package,
         package_config::PackageDependencyConfig,
-        package_id::PackageId,
+        package_id::{LANGUAGE_PRELUDE_PACKAGE_ID, PackageId},
         scope::Scope,
         scope_path::{ScopePath, ScopePathComponent},
         scope_walker::ScopeWalker,
@@ -217,34 +218,36 @@ impl Scopes {
         Ok(())
     }
 
-    pub fn add_method(&mut self, package_id: &PackageId, method: MethodItem) -> anyhow::Result<()> {
+    pub fn add_impl_item(&mut self, package_id: &PackageId, item: ImplItem) -> anyhow::Result<()> {
         let package = self
             .0
             .get_mut(package_id)
             .with_context(|| format!("unknown package id: {package_id:?}"))?;
-        let key = (method.self_type().clone(), method.name().to_string());
-        match package.methods_mut().entry(key) {
-            indexmap::map::Entry::Vacant(entry) => {
-                entry.insert(method);
-            }
-            indexmap::map::Entry::Occupied(entry) => {
-                return Err(Error::new(
-                    ErrorId::DuplicateName,
-                    method.name(),
-                    format!("duplicate definitions with name `{}`", method.name()),
-                )
-                .with_detail(
-                    entry.get().name(),
-                    format!("other definition for `{}`", method.name()),
-                )
-                .with_detail(
-                    method.name(),
-                    format!("duplicate definitions for `{}`", method.name()),
-                )
-                .into());
-            }
-        };
-
+        let key = (
+            item.self_type.to_searchable(),
+            item.kind.ident().to_string(),
+        );
+        let items = package.methods_mut().entry(key).or_default();
+        if let Some(old_item) = items
+            .iter()
+            .find(|other_item| other_item.self_type == item.self_type)
+        {
+            return Err(Error::new(
+                ErrorId::DuplicateName,
+                item.kind.ident(),
+                format!("duplicate definitions with name `{}`", item.kind.ident()),
+            )
+            .with_detail(
+                old_item.kind.ident(),
+                format!("other definition for `{}`", old_item.kind.ident()),
+            )
+            .with_detail(
+                item.kind.ident(),
+                format!("duplicate definitions for `{}`", item.kind.ident()),
+            )
+            .into());
+        }
+        items.push(item);
         Ok(())
     }
 
@@ -266,19 +269,49 @@ impl Scopes {
         Ok(())
     }
 
+    pub fn associated_item<'a>(
+        &'a self,
+        self_type: &Type,
+        ident: &Ident,
+    ) -> anyhow::Result<Option<&'a ImplItem>> {
+        let receiver_owner_package = self_type.owner_package();
+        let mut possible_packages = vec![receiver_owner_package];
+        if receiver_owner_package == &*LANGUAGE_PRELUDE_PACKAGE_ID {
+            possible_packages.push(&*CORE_PACKAGE_ID);
+        }
+        let mut candidates = Vec::new();
+        for package_id in possible_packages {
+            let package = self
+                .0
+                .get(package_id)
+                .with_context(|| format!("unknown package id: {package_id:?}"))?;
+            if let Some(items) = package
+                .methods()
+                .get(&(self_type.to_searchable(), ident.to_string()))
+            {
+                candidates.extend(items);
+            };
+        }
+
+        if candidates.len() > 1 {
+            // TODO: use self type and bounds to resolve correct item.
+            return Err(unsupported(
+                candidates[0].kind.ident(),
+                "multiple impl items with the same name",
+            )
+            .into());
+        }
+        Ok(candidates.into_iter().next())
+    }
+
     pub fn method<'a>(
         &'a self,
-        package_id: &PackageId,
         self_type: &Type,
         method_name: &Ident,
     ) -> anyhow::Result<Option<&'a MethodItem>> {
-        let package = self
-            .0
-            .get(package_id)
-            .with_context(|| format!("unknown package id: {package_id:?}"))?;
-        Ok(package
-            .methods()
-            .get(&(self_type.clone(), method_name.to_string())))
+        Ok(self
+            .associated_item(self_type, method_name)?
+            .and_then(|i| i.kind.as_method()))
     }
 
     pub fn trait_impls<'a>(

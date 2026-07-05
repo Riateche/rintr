@@ -67,6 +67,13 @@ impl EnumType {
     pub fn generics(&self) -> &[Type] {
         &self.generics
     }
+
+    pub fn to_searchable(&self) -> Self {
+        Self {
+            scope_path: self.scope_path.clone(),
+            generics: self.generics.iter().map(|_| Type::Unit).collect(),
+        }
+    }
 }
 
 impl fmt::Display for EnumType {
@@ -101,6 +108,13 @@ impl StructType {
     #[expect(dead_code)]
     pub fn generics(&self) -> &[Type] {
         &self.generics
+    }
+
+    pub fn to_searchable(&self) -> Self {
+        Self {
+            scope_path: self.scope_path.clone(),
+            generics: self.generics.iter().map(|_| Type::Unit).collect(),
+        }
     }
 }
 
@@ -244,6 +258,47 @@ impl Type {
             Type::GenericParameter(param) => mapping.get(param).unwrap_or(self).clone(),
         }
     }
+
+    pub fn to_searchable(&self) -> Type {
+        match self {
+            Type::Bool => Type::Bool,
+            Type::Char => Type::Char,
+            Type::I8 => Type::I8,
+            Type::I16 => Type::I16,
+            Type::I32 => Type::I32,
+            Type::I64 => Type::I64,
+            Type::I128 => Type::I128,
+            Type::U8 => Type::U8,
+            Type::U16 => Type::U16,
+            Type::U32 => Type::U32,
+            Type::U64 => Type::U64,
+            Type::U128 => Type::U128,
+            Type::ISize => Type::ISize,
+            Type::USize => Type::USize,
+            Type::F32 => Type::F32,
+            Type::F64 => Type::F64,
+            Type::UnstableF128 => Type::UnstableF128,
+            Type::UnstableF16 => Type::UnstableF16,
+            Type::Str => Type::Str,
+            Type::Unit => Type::Unit,
+            Type::Slice { item } => Type::Slice {
+                item: Box::new(item.to_searchable()),
+            },
+            Type::Enum(type_) => Type::Enum(type_.to_searchable()),
+            Type::Struct(type_) => Type::Struct(type_.to_searchable()),
+            Type::Fn(type_) => Type::Fn(Box::new(type_.to_searchable())),
+            Type::Ref { target } => Type::Ref {
+                target: Box::new(target.to_searchable()),
+            },
+            Type::RefMut { target } => Type::RefMut {
+                target: Box::new(target.to_searchable()),
+            },
+            Type::DeferredDeref { target } => Type::DeferredDeref {
+                target: Box::new(target.to_searchable()),
+            },
+            Type::GenericParameter(_) => Type::Unit,
+        }
+    }
 }
 
 fn lang_type_scope(name: &str) -> ScopePath {
@@ -318,6 +373,17 @@ impl FnType {
                 .map(|arg| arg.substitute_params(mapping))
                 .collect(),
             return_type: self.return_type.substitute_params(mapping),
+        }
+    }
+
+    pub fn to_searchable(&self) -> Self {
+        Self {
+            arguments: self
+                .arguments
+                .iter()
+                .map(|arg| arg.to_searchable())
+                .collect(),
+            return_type: self.return_type.to_searchable(),
         }
     }
 }

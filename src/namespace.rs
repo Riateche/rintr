@@ -3,7 +3,7 @@ use {
         PackageId,
         definitions::{
             ConstItem, EnumItem, EnumVariantItem, EnumVariantValueItem, FunctionItem,
-            GenericTypeParameter, StaticItem, StructItem, StructValueItem, TraitItem,
+            GenericTypeParameter, MethodItem, StaticItem, StructItem, StructValueItem, TraitItem,
         },
         error::{Error, ErrorId},
         scope_path::ScopePath,
@@ -141,6 +141,7 @@ pub struct ValueNamespaceItem {
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub enum ValueNamespaceItemKind {
+    Method(MethodItem),
     Function(FunctionItem),
     /// Unit or function-like struct (`struct A`).
     Struct(StructValueItem),
@@ -155,6 +156,9 @@ pub enum ValueNamespaceItemKind {
 impl ValueNamespaceItemKind {
     pub fn description_for_error(&self) -> String {
         match self {
+            ValueNamespaceItemKind::Method(item) => {
+                format!("method `{}`", item.ident())
+            }
             ValueNamespaceItemKind::Function(item) => {
                 format!("function `{}`", item.fn_scope_path())
             }
@@ -180,6 +184,7 @@ impl ValueNamespaceItemKind {
     pub fn ident(&self) -> &Ident {
         match self {
             ValueNamespaceItemKind::Function(item) => item.ident(),
+            ValueNamespaceItemKind::Method(item) => item.ident(),
             ValueNamespaceItemKind::Struct(item) => &item.item().ident,
             ValueNamespaceItemKind::Variant(item) => &item.path().variant,
             ValueNamespaceItemKind::Const(item) => item.item().ident(),

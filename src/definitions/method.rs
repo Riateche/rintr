@@ -6,7 +6,8 @@ use {
         definitions::{GenericTypeParameter, TraitDefinition},
         executor::{syn_return_type_to_type, syn_type_to_type},
         scope_path::ScopePathComponent,
-        type_::Type,
+        type_::{FnType, Type},
+        value::{MethodValue, ValueBox},
     },
     anyhow::{Context, ensure},
     derivative::Derivative,
@@ -71,11 +72,12 @@ impl MethodItem {
         Ok(resolved)
     }
 
+    #[expect(dead_code)]
     pub fn self_type(&self) -> &Type {
         &self.0.self_type
     }
 
-    pub fn name(&self) -> &Ident {
+    pub fn ident(&self) -> &Ident {
         &self.0.name
     }
 }
@@ -103,10 +105,9 @@ struct MethodDefinitionInner {
 
     /// Whether this method has a `self` argument.
     has_receiver_argument: bool,
-    name: Ident,
+    ident: Ident,
     /// Including receiver argument.
-    arguments: Vec<Type>,
-    return_type: Type,
+    fn_type: FnType,
     #[serde(with = "serde_rc")]
     item: Arc<syn::ItemFn>,
     /// Native implementation of the method.
@@ -168,9 +169,8 @@ impl MethodDefinition {
             self_type: self_type.clone(),
             trait_: None,
             has_receiver_argument: matches!(item.sig.inputs.first(), Some(syn::FnArg::Receiver(_))),
-            name: item.sig.ident.clone(),
-            arguments: arguments_with_receiver,
-            return_type,
+            ident: item.sig.ident.clone(),
+            fn_type: FnType::new(arguments_with_receiver, return_type),
             item: Arc::new(item_fn),
             builtin: None,
         })))
@@ -198,16 +198,20 @@ impl MethodDefinition {
         self.0.has_receiver_argument
     }
 
-    pub fn name(&self) -> &Ident {
-        &self.0.name
+    pub fn ident(&self) -> &Ident {
+        &self.0.ident
+    }
+
+    pub fn fn_type(&self) -> &FnType {
+        &self.0.fn_type
     }
 
     pub fn arguments(&self) -> &[Type] {
-        &self.0.arguments
+        self.0.fn_type.arguments()
     }
 
     pub fn return_type(&self) -> &Type {
-        &self.0.return_type
+        self.0.fn_type.return_type()
     }
 
     pub fn item(&self) -> &Arc<syn::ItemFn> {
@@ -224,7 +228,7 @@ impl MethodDefinition {
 
     pub fn receiver_type(&self) -> Option<&Type> {
         if self.0.has_receiver_argument {
-            Some(&self.0.arguments[0])
+            Some(&self.0.fn_type.arguments()[0])
         } else {
             None
         }
@@ -232,9 +236,9 @@ impl MethodDefinition {
 
     pub fn arguments_excluding_receiver(&self) -> &[Type] {
         if self.0.has_receiver_argument {
-            &self.0.arguments[1..]
+            &self.0.fn_type.arguments()[1..]
         } else {
-            &self.0.arguments
+            self.0.fn_type.arguments()
         }
     }
 
@@ -253,16 +257,14 @@ impl MethodDefinition {
             // TODO: substitute?
             trait_: self.0.trait_.clone(),
             has_receiver_argument: self.0.has_receiver_argument,
-            name: self.0.name.clone(),
-            arguments: self
-                .0
-                .arguments
-                .iter()
-                .map(|t| t.substitute_params(&mapping))
-                .collect(),
-            return_type: self.0.return_type.substitute_params(&mapping),
+            ident: self.0.ident.clone(),
+            fn_type: self.0.fn_type.substitute_params(&mapping),
             item: self.0.item.clone(),
             builtin: self.0.builtin.clone(),
         })))
+    }
+
+    pub fn as_value(&self) -> ValueBox {
+        ValueBox::new(MethodValue(self.clone()))
     }
 }
