@@ -1,5 +1,5 @@
 use {
-    crate::executor::{ContinueRequest, ExpressionOutput},
+    crate::executor::{ExpressionOutput, control_flow::ContinueRequest},
     syn::spanned::Spanned,
 };
 

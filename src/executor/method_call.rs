@@ -1,10 +1,11 @@
 use {
     crate::{
         context::InterpreterContext,
+        definitions::MethodDefinition,
         error::{Error, ErrorId, unsupported},
         executor::{
             ExpressionOutput, FunctionOrMethod, call_function, execute_expression,
-            find_matching_method, infer_generic_params,
+            type_inference::infer_generic_params,
         },
         pass_control_flow,
         scope_path::ScopePath,
@@ -12,7 +13,7 @@ use {
         value::{RefMutValue, RefValue, ValueBox},
     },
     anyhow::{Context, ensure},
-    syn::{ExprMethodCall, spanned::Spanned},
+    syn::{ExprMethodCall, Ident, spanned::Spanned},
 };
 
 pub fn execute_method_call(
@@ -137,4 +138,52 @@ pub fn execute_method_call(
         call_function(context, method.as_function(), args)?
     };
     Ok(ExpressionOutput::Value(value))
+}
+
+pub fn find_matching_method(
+    context: &mut InterpreterContext,
+    _scope_path: &ScopePath,
+    receiver_type: Type,
+    method_name: &Ident,
+    mut diagnostics_methods: Option<&mut Vec<(MethodDefinition, String)>>,
+) -> anyhow::Result<Option<MethodDefinition>> {
+    if let Some(method) = context.scopes.method(&receiver_type, method_name)? {
+        let method = method.resolved(context)?;
+        if !method.has_receiver_argument() {
+            if let Some(diagnostics_methods) = &mut diagnostics_methods {
+                diagnostics_methods.push((
+                    method.clone(),
+                    "this is an associated function, not a method".into(),
+                ));
+            }
+        } else {
+            // TODO: verify receiver type.
+            return Ok(Some(method));
+        }
+    }
+
+    // TODO: check trait impls in packages that own all traits that are currently in scope.
+    for trait_impl in context.scopes.all_trait_impls(&receiver_type) {
+        // TODO: check that trait impl bounds are satisfied and trait is in scope.
+        if trait_impl.has_method(&method_name.to_string()) {
+            let resolved = trait_impl.resolved(context)?;
+            let method = resolved
+                .methods()
+                .iter()
+                .find(|m| m.ident() == method_name)
+                .context("missing method after filtering by name")?;
+            if !method.has_receiver_argument() {
+                if let Some(diagnostics_methods) = &mut diagnostics_methods {
+                    diagnostics_methods.push((
+                        method.clone(),
+                        "this is an associated function, not a method".into(),
+                    ));
+                }
+            } else {
+                // TODO: verify receiver type.
+                return Ok(Some(method.clone()));
+            }
+        }
+    }
+    Ok(None)
 }

@@ -1,11 +1,13 @@
 use {
-    super::BreakRequest,
     crate::{
         Error, ErrorId, ScopePath,
         binding::BindingFrameKind,
         context::InterpreterContext,
         executor::{
-            ExpressionOutput, Label, block::execute_block_inner, bool_value, check_type,
+            ExpressionOutput,
+            block::execute_block_inner,
+            bool_value, check_type,
+            control_flow::{BreakRequest, Label},
             execute_expression,
         },
         scope_path::ScopePathComponent,
@@ -25,7 +27,7 @@ pub fn execute_while_expression(
     // and the loop body.
     let new_scope_path = scope_path.join(ScopePathComponent::while_(expr_while));
 
-    let loop_label: Option<crate::executor::Label> = expr_while.label.clone().map(Label::from);
+    let loop_label = expr_while.label.clone().map(Label::from);
     loop {
         context
             .binding_frames
