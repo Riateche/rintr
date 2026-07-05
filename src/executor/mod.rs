@@ -617,27 +617,6 @@ pub fn register_impls<'a>(
     Ok(())
 }
 
-pub fn parse_generics(
-    context: &InterpreterContext,
-    scope_path: &ScopePath,
-    item_generics: &syn::Generics,
-) -> anyhow::Result<Vec<GenericTypeParameter>> {
-    let scope = context.scopes.get(scope_path)?;
-    let mut generics = Vec::new();
-    for param in item_generics.type_params() {
-        let item = scope
-            .type_namespace
-            .get(&param.ident)
-            .context("missing fn generic param in type namespace")?
-            .kind
-            .as_type_parameter()
-            .context("expected type parameter")?
-            .clone();
-        generics.push(item);
-    }
-    Ok(generics)
-}
-
 #[derive(Debug)]
 enum FunctionOrMethod<'a> {
     Function(&'a FunctionDefinition),

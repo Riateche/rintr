@@ -4,7 +4,7 @@ use {
         builtins::BuiltinFn,
         context::InterpreterContext,
         definitions::{GenericTypeParameter, TraitDefinition},
-        executor::{parse_generics, syn_return_type_to_type, syn_type_to_type},
+        executor::{syn_return_type_to_type, syn_type_to_type},
         scope_path::ScopePathComponent,
         type_::Type,
     },
@@ -161,8 +161,9 @@ impl MethodDefinition {
             })
             .collect::<anyhow::Result<Vec<_>>>()?;
         let return_type = syn_return_type_to_type(context, &method_scope_path, &item.sig.output)?;
+        let generics = context.scopes.get(&method_scope_path)?.generics.clone();
         Ok(Self(Arc::new(MethodDefinitionInner {
-            generics: parse_generics(context, &method_scope_path, &item.sig.generics)?,
+            generics,
             method_scope_path,
             self_type: self_type.clone(),
             trait_: None,

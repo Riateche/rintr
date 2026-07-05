@@ -123,6 +123,7 @@ impl TypeNamespaceItemKind {
         }
     }
 
+    #[expect(dead_code)]
     pub fn as_type_parameter(&self) -> Option<&GenericTypeParameter> {
         if let Self::TypeParameter(v) = self {
             Some(v)
