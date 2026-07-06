@@ -14,11 +14,11 @@ where
     <T as FromStr>::Err: Display,
 {
     let v: T = lit_int.base10_parse().map_err(|error| {
-        Error::single(
+        Error::new(
             ErrorId::InvalidLiteral,
             lit_int,
             error.to_string(),
-            "parse error".into(),
+            "parse error",
         )
     })?;
     Ok(ValueBox::new(v))
@@ -30,11 +30,11 @@ where
     <T as FromStr>::Err: Display,
 {
     let v: T = lit_float.base10_parse().map_err(|error| {
-        Error::single(
+        Error::new(
             ErrorId::InvalidLiteral,
             lit_float,
             error.to_string(),
-            "parse error".into(),
+            "parse error",
         )
     })?;
     Ok(ValueBox::new(v))
@@ -80,11 +80,11 @@ pub fn handle_literal_expression(expr: &ExprLit, type_hint: &TypeHint) -> anyhow
                 },
                 TypeHint::Infer => handle_int_literal::<i32>(lit_int),
             },
-            unknown => Err(Error::single(
+            unknown => Err(Error::new(
                 ErrorId::InvalidLiteralSuffix,
                 lit_int,
                 format!("invalid suffix `{unknown}` for number literal"),
-                "invalid suffix".into(),
+                "invalid suffix",
             )
             .into()),
         },
@@ -99,11 +99,11 @@ pub fn handle_literal_expression(expr: &ExprLit, type_hint: &TypeHint) -> anyhow
                 },
                 TypeHint::Infer => handle_float_literal::<f64>(lit_float),
             },
-            unknown => Err(Error::single(
+            unknown => Err(Error::new(
                 ErrorId::InvalidLiteralSuffix,
                 lit_float,
                 format!("invalid suffix `{unknown}` for number literal"),
-                "invalid suffix".into(),
+                "invalid suffix",
             )
             .into()),
         },

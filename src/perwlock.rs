@@ -179,11 +179,11 @@ pub enum BorrowError {
 
 impl BorrowError {
     pub fn with_span(self, span: &impl Spanned) -> Error {
-        Error::single(
+        Error::new(
             ErrorId::BorrowFailed,
             span,
             self.to_string(),
-            "second borrow occurs here".into(),
+            "second borrow occurs here",
         )
     }
 }
@@ -200,11 +200,11 @@ impl PerwLockError {
     pub fn with_span(self, span: &impl Spanned) -> Error {
         match self {
             PerwLockError::Borrow(e) => e.with_span(span),
-            PerwLockError::BorrowAfterDrop => Error::single(
+            PerwLockError::BorrowAfterDrop => Error::new(
                 ErrorId::BorrowAfterDrop,
                 span,
-                "cannot borrow value because it was already dropped".into(),
-                "borrow failed".into(),
+                "cannot borrow value because it was already dropped",
+                "borrow failed",
             ),
         }
     }

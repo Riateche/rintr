@@ -30,7 +30,7 @@ pub fn call_function(
     }
     // Check the number of arguments.
     if arguments.len() != function.fn_type().arguments().len() {
-        bail!(Error::single(
+        bail!(Error::new(
             ErrorId::InvalidNumberOfArguments,
             &Span::call_site(),
             format!(
@@ -38,7 +38,7 @@ pub fn call_function(
                 function.fn_type().arguments().len(),
                 arguments.len()
             ),
-            "wrong number of arguments".into(),
+            "wrong number of arguments",
         ));
     }
 
@@ -50,7 +50,7 @@ pub fn call_function(
         if provided_arg.type_() != expected_arg_type {
             let arg_span = function.implementation().arg_span(arg_index)?;
             bail!(
-                Error::single(
+                Error::new(
                     ErrorId::TypeMismatch,
                     &**provided_arg_span,
                     format!(
@@ -58,7 +58,7 @@ pub fn call_function(
                         expected_arg_type,
                         provided_arg.type_()
                     ),
-                    "type mismatch".into(),
+                    "type mismatch",
                 )
                 .with_detail(&arg_span, "function argument declared here".into())
             );
@@ -68,7 +68,7 @@ pub fn call_function(
     for ((span, provided_arg), expected_arg) in arguments.iter().zip(function.fn_type().arguments())
     {
         if provided_arg.type_() != expected_arg {
-            bail!(Error::single(
+            bail!(Error::new(
                 ErrorId::TypeMismatch,
                 span,
                 format!(
@@ -76,7 +76,7 @@ pub fn call_function(
                     expected_arg.clone(),
                     provided_arg.type_()
                 ),
-                "type mismatch".into(),
+                "type mismatch",
             ));
         }
     }
@@ -167,11 +167,11 @@ pub fn execute_function_call(
     )?);
     let definition = callable.with(&expr_call.func, |value| {
         let function = value.downcast_ref::<FnValue>().ok_or_else(|| {
-            Error::single(
+            Error::new(
                 ErrorId::ExpectedFunction,
                 &expr_call.func,
                 format!("expected function, found {}", value.type_()),
-                "not a function".into(),
+                "not a function",
             )
         })?;
         anyhow::Ok(function.0.clone())
@@ -179,7 +179,7 @@ pub fn execute_function_call(
 
     // Check the number of arguments.
     if expr_call.args.len() != definition.fn_type().arguments().len() {
-        bail!(Error::single(
+        bail!(Error::new(
             ErrorId::InvalidNumberOfArguments,
             &expr_call,
             format!(
@@ -187,7 +187,7 @@ pub fn execute_function_call(
                 definition.fn_type().arguments().len(),
                 expr_call.args.len()
             ),
-            "wrong number of arguments".into(),
+            "wrong number of arguments",
         ));
     }
 
@@ -207,7 +207,7 @@ pub fn execute_function_call(
             },
         )?);
         if definition.generics().is_empty() && value.type_() != expected_arg_type {
-            bail!(Error::single(
+            bail!(Error::new(
                 ErrorId::TypeMismatch,
                 provided_arg,
                 format!(
@@ -215,7 +215,7 @@ pub fn execute_function_call(
                     expected_arg_type.clone(),
                     value.type_()
                 ),
-                "type mismatch".into(),
+                "type mismatch",
             ));
         }
         arguments.push((provided_arg.span(), value));

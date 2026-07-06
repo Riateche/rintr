@@ -90,11 +90,11 @@ pub fn resolve_path_as_type(
             .is_some_and(|segment| segment.arguments.is_none() && segment.ident == "Self")
     {
         return self_type(context, from_scope_path)?.ok_or_else(|| {
-            Error::single(
+            Error::new(
                 ErrorId::UnresolvedName,
                 path,
-                "cannot find type `Self` in this scope".into(),
-                "`Self` is only available in impls, traits, and type definitions".into(),
+                "cannot find type `Self` in this scope",
+                "`Self` is only available in impls, traits, and type definitions",
             )
             .into()
         });
@@ -275,7 +275,7 @@ fn expected_x_got_y_error(
     found: &str,
     path: &syn::Path,
 ) -> anyhow::Error {
-    Error::single(
+    Error::new(
         error_id,
         path,
         format!("expected {expected}, found {found}"),
@@ -473,11 +473,11 @@ fn ensure_no_leading_colon(
             .span()
             .join(first_segment.ident.span())
             .unwrap_or_else(|| first_segment.ident.span().clone());
-        bail!(Error::single(
+        bail!(Error::new(
             ErrorId::KeywordInGlobalPath,
             &span,
             format!("global paths cannot start with `{}`", first_segment.ident),
-            "invalid path".into(),
+            "invalid path",
         ));
     }
     Ok(())
@@ -504,11 +504,11 @@ fn generics_not_allowed_err(segment: &syn::PathSegment, what: &str) -> anyhow::E
         }
         syn::PathArguments::Parenthesized(_) => "type arguments",
     };
-    Error::single(
+    Error::new(
         ErrorId::GenericArgumentsNotAllowed,
         &segment.arguments,
         format!("{args_text} are not allowed on {what}"),
-        "not allowed".into(),
+        "not allowed",
     )
     .into()
 }
@@ -518,21 +518,21 @@ fn ensure_keyword_is_first_segment(
     segment: &syn::PathSegment,
 ) -> anyhow::Result<()> {
     if !is_first_segment {
-        bail!(Error::single(
+        bail!(Error::new(
             ErrorId::KeywordNotAtStartOfPath,
             &segment.ident,
             format!(
                 "`{}` in paths can only be used in start position",
                 segment.ident
             ),
-            "invalid path".into(),
+            "invalid path",
         ));
     }
     Ok(())
 }
 
 fn unresolved_name_error(scope_path: &ScopePath, ctx: SegmentContext<'_>) -> anyhow::Error {
-    Error::single(
+    Error::new(
         ErrorId::UnresolvedNameInPath,
         &ctx.segment.ident,
         if ctx.is_first_segment {
@@ -540,7 +540,7 @@ fn unresolved_name_error(scope_path: &ScopePath, ctx: SegmentContext<'_>) -> any
         } else {
             format!("cannot find `{}` in `{}`", ctx.segment.ident, scope_path)
         },
-        "not found".into(),
+        "not found",
     )
     .into()
 }
@@ -708,12 +708,11 @@ fn lookup_segment_in_scope(
                 if candidates.iter().map(|(_, resolved)| resolved).all_equal() {
                     return Ok(Some(candidates.pop().unwrap().1));
                 } else {
-                    let mut error = Error::single(
+                    let mut error = Error::new(
                         ErrorId::AmbiguousGlobImport,
                         &ctx.path,
-                        "ambiguous glob import".into(),
-                        "ambiguous because of multiple glob imports of a name in the same module"
-                            .into(),
+                        "ambiguous glob import",
+                        "ambiguous because of multiple glob imports of a name in the same module",
                     );
                     for (import, resolved) in candidates {
                         error = error.with_detail(
@@ -867,14 +866,14 @@ fn resolve_super_segment(
     // `super` is only allowed at the start of a path or following `self` or
     // another `super`.
     if !super_allowed {
-        bail!(Error::single(
+        bail!(Error::new(
             ErrorId::KeywordNotAtStartOfPath,
             &ctx.segment.ident,
             format!(
                 "`{}` in paths can only be used in start position",
                 ctx.segment.ident
             ),
-            "invalid path".into(),
+            "invalid path",
         ));
     }
     let current_module = if ctx.is_first_segment {
@@ -891,11 +890,11 @@ fn resolve_super_segment(
         pos
     };
     let parent = current_module.parent().ok_or_else(|| {
-        Error::single(
+        Error::new(
             ErrorId::TooManySuperInPath,
             &ctx.segment.ident,
-            "too many leading `super` keywords".into(),
-            "too many `super`".into(),
+            "too many leading `super` keywords",
+            "too many `super`",
         )
     })?;
     // Previous module could be nested in another non-module scope, so we
@@ -1021,14 +1020,14 @@ fn resolve_path_inner(
                             ScopePath::new_package_root(dep_package_id.clone()),
                         ))
                     } else {
-                        bail!(Error::single(
+                        bail!(Error::new(
                             ErrorId::UnresolvedName,
                             &ctx.segment,
                             format!(
                                 "could not find `{}` in the list of imported crates",
                                 ctx.segment.ident
                             ),
-                            "not found".into(),
+                            "not found",
                         ));
                     }
                 } else {
@@ -1133,14 +1132,14 @@ fn resolve_path_inner(
                     }
                     ResolvedTypeNamespaceItem::EnumVariant(variant) => {
                         let next_segment = &path.segments[segment_index + 1];
-                        bail!(Error::single(
+                        bail!(Error::new(
                             ErrorId::UnresolvedNameInPath,
                             &next_segment.ident,
                             format!(
                                 "cannot find `{}` in enum variant `{}`",
                                 next_segment.ident, variant.item.path
                             ),
-                            "cannot descend into enum variant".into(),
+                            "cannot descend into enum variant",
                         ));
                     }
                 },
@@ -1165,7 +1164,7 @@ fn parse_generic_args(
         syn::PathArguments::Parenthesized(_) => bail!("unexpected parenthesized generics"),
     };
     if arguments.args.len() != item_generics.len() {
-        bail!(Error::single(
+        bail!(Error::new(
             ErrorId::InvalidNumberOfGenericArguments,
             arguments,
             format!(
@@ -1173,7 +1172,7 @@ fn parse_generic_args(
                 item_generics.len(),
                 arguments.args.len()
             ),
-            "invalid number of generic arguments".into(),
+            "invalid number of generic arguments",
         ));
     }
     let mut new_types = Vec::new();

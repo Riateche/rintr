@@ -24,7 +24,7 @@ pub fn check_type(
     if let TypeHint::Exact(expected_type) = type_hint {
         let value_type = value.type_();
         if value_type != expected_type {
-            bail!(Error::single(
+            bail!(Error::new(
                 ErrorId::TypeMismatch,
                 expr,
                 format!(
@@ -32,7 +32,7 @@ pub fn check_type(
                     expected_type.clone(),
                     value_type
                 ),
-                "type mismatch".into(),
+                "type mismatch",
             ));
         }
     }
@@ -141,10 +141,10 @@ pub fn infer_generic_params(
             dbg!(&call_func_span);
             dbg!(&type_hint);
 
-            bail!(Error::single(
+            bail!(Error::new(
                 ErrorId::CannotInferType,
                 call_func_span,
-                "type annotation needed".into(),
+                "type annotation needed",
                 format!(
                     "cannot infer type of the type parameter `{}` declared on the {}",
                     param.ident(),
@@ -212,7 +212,7 @@ fn infer_generic_params_from_param_and_other(
         }
         indexmap::map::Entry::Occupied(entry) => {
             if entry.get() != other {
-                bail!(Error::single(
+                bail!(Error::new(
                     ErrorId::TypeMismatch,
                     provided_span,
                     format!(
@@ -220,7 +220,7 @@ fn infer_generic_params_from_param_and_other(
                         entry.get(),
                         other
                     ),
-                    "type mismatch".into(),
+                    "type mismatch",
                 ));
             }
         }

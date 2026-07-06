@@ -88,11 +88,11 @@ pub fn execute_if_expression(
                 )?)
             }
             _ => {
-                bail!(Error::single(
+                bail!(Error::new(
                     ErrorId::Tokenizer,
                     else_branch,
-                    "syntax error".into(),
-                    "syntax error".into(),
+                    "syntax error",
+                    "syntax error",
                 ));
             }
         }

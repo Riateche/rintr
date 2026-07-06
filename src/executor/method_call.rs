@@ -49,7 +49,7 @@ pub fn execute_method_call(
             second_output.is_none(),
             "same find operation should return None again"
         );
-        let mut error = Error::single(
+        let mut error = Error::new(
             ErrorId::UnresolvedName,
             &expr_call.method,
             format!(
@@ -57,7 +57,7 @@ pub fn execute_method_call(
                 expr_call.method,
                 receiver.type_()
             ),
-            "unresolved name".into(),
+            "unresolved name",
         );
         for (method, text) in diagnostics_methods {
             error = error.with_detail(method.ident(), text);
@@ -66,7 +66,7 @@ pub fn execute_method_call(
     };
 
     if method.arguments_excluding_receiver().len() != expr_call.args.len() {
-        bail!(Error::single(
+        bail!(Error::new(
             ErrorId::InvalidNumberOfArguments,
             expr_call,
             format!(
@@ -74,7 +74,7 @@ pub fn execute_method_call(
                 method.arguments_excluding_receiver().len(),
                 expr_call.args.len()
             ),
-            "invalid number of arguments".into(),
+            "invalid number of arguments",
         ));
     }
 
@@ -108,7 +108,7 @@ pub fn execute_method_call(
             },
         )?);
         if method.generics().is_empty() && value.type_() != expected_arg_type {
-            bail!(Error::single(
+            bail!(Error::new(
                 ErrorId::TypeMismatch,
                 provided_arg,
                 format!(
@@ -116,7 +116,7 @@ pub fn execute_method_call(
                     expected_arg_type,
                     value.type_()
                 ),
-                "type mismatch".into(),
+                "type mismatch",
             ));
         }
         args.push((provided_arg.span(), value));

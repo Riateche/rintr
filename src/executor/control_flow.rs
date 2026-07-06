@@ -29,11 +29,11 @@ pub struct BreakRequest {
 
 impl BreakRequest {
     pub fn break_outside_loop_error(&self) -> Error {
-        Error::single(
+        Error::new(
             ErrorId::BreakOutsideLoop,
             &self.span,
-            "`break` outside of a loop or labeled block".into(),
-            "cannot `break` outside of a loop or labeled block".into(),
+            "`break` outside of a loop or labeled block",
+            "cannot `break` outside of a loop or labeled block",
         )
     }
 }
@@ -45,11 +45,11 @@ pub struct ContinueRequest {
 
 impl ContinueRequest {
     pub fn continue_outside_loop_error(&self) -> Error {
-        Error::single(
+        Error::new(
             ErrorId::ContinueOutsideLoop,
             &self.span,
-            "`continue` outside of a loop or labeled block".into(),
-            "cannot `continue` outside of a loop or labeled block".into(),
+            "`continue` outside of a loop or labeled block",
+            "cannot `continue` outside of a loop or labeled block",
         )
     }
 }
@@ -61,11 +61,11 @@ pub struct ReturnRequest {
 
 impl ReturnRequest {
     pub fn return_outside_fn_error(&self) -> Error {
-        Error::single(
+        Error::new(
             ErrorId::ReturnOutsideFn,
             &self.span,
-            "`return` statement outside of function body".into(),
-            "cannot `return` outside of a function".into(),
+            "`return` statement outside of function body",
+            "cannot `return` outside of a function",
         )
     }
 }

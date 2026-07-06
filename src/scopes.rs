@@ -160,7 +160,7 @@ impl Scopes {
             indexmap::map::Entry::Vacant(entry) => entry,
             indexmap::map::Entry::Occupied(entry) => {
                 let ident = ident.context("attempted to create duplicate unnamed scope")?;
-                let error = Error::new(
+                let error = Error::new_empty(
                     ErrorId::DuplicateName,
                     span,
                     format!("the name `{}` is defined multiple times", ident),
@@ -233,7 +233,7 @@ impl Scopes {
             .find(|other_item| other_item.self_type == item.self_type)
         {
             bail!(
-                Error::new(
+                Error::new_empty(
                     ErrorId::DuplicateName,
                     item.kind.ident(),
                     format!("duplicate definitions with name `{}`", item.kind.ident()),
