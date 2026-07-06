@@ -41,14 +41,14 @@ pub fn execute_match_expression(
                     bail!(unsupported(&arm.pat, "matching on non-enum"));
                 };
                 if value_type.scope_path() != &enum_variant.enum_scope {
-                    bail!(Error::single(
+                    bail!(Error::new(
                         ErrorId::TypeMismatch,
                         &expr_match.expr,
                         format!(
                             "type mismatch: expected enum `{}`, provided enum `{}`",
                             enum_variant.enum_scope, value_type
                         ),
-                        "type mismatch".into(),
+                        "type mismatch",
                     ));
                 }
                 value.with(&expr_match.expr, |value| {
@@ -66,11 +66,11 @@ pub fn execute_match_expression(
             return execute_expression(context, scope_path, &arm.body, type_hint);
         }
     }
-    Err(Error::single(
+    Err(Error::new(
         ErrorId::NonExhaustivePatterns,
         expr_match,
-        "non-exhaustive patterns".into(),
-        "value did not match any match arm".into(),
+        "non-exhaustive patterns",
+        "value did not match any match arm",
     )
     .into())
 }

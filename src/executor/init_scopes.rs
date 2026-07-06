@@ -47,20 +47,20 @@ pub fn parse_visibility(
                     scope_path.package_root()
                 } else if visibility.path.is_ident("super") {
                     scope_path.parent().ok_or_else(|| {
-                        Error::single(
+                        Error::new(
                             ErrorId::TooManySuperInPath,
                             &visibility.path,
-                            "too many leading `super` keywords".into(),
-                            "too many `super`".into(),
+                            "too many leading `super` keywords",
+                            "too many `super`",
                         )
                     })?
                 } else {
                     bail!(
-                        Error::single(
+                        Error::new(
                             ErrorId::IncorrectVisibility,
                             &visibility.path,
-                            "incorrect visibility restriction".into(),
-                            "not allowed".into(),
+                            "incorrect visibility restriction",
+                            "not allowed",
                         )
                         .with_note(
                             "some possible visibility restrictions are:\n\
@@ -73,11 +73,11 @@ pub fn parse_visibility(
             } else {
                 let path = resolve_path_as_module(context, scope_path, &visibility.path)?;
                 if !path.is_ancestor_of(scope_path) {
-                    bail!(Error::single(
+                    bail!(Error::new(
                         ErrorId::VisibilityNotAncestorModule,
                         &visibility.path,
-                        "visibilities can only be restricted to ancestor modules".into(),
-                        "not an ancestor module".into(),
+                        "visibilities can only be restricted to ancestor modules",
+                        "not an ancestor module",
                     ));
                 }
 
@@ -181,11 +181,11 @@ fn init_scopes_for_item(
                 rename.clone()
             } else {
                 if item.ident == "self" {
-                    bail!(Error::single(
+                    bail!(Error::new(
                         ErrorId::UnnamedImport,
                         &item,
-                        "`extern crate self;` requires renaming".into(),
-                        "missing `as name`".into(),
+                        "`extern crate self;` requires renaming",
+                        "missing `as name`",
                     ));
                 }
                 item.ident.clone()
@@ -201,14 +201,14 @@ fn init_scopes_for_item(
             {
                 target.package_id.clone()
             } else {
-                bail!(Error::single(
+                bail!(Error::new(
                     ErrorId::UnresolvedName,
                     &item.ident,
                     format!(
                         "could not find `{}` in the list of imported crates",
                         item.ident
                     ),
-                    "not found".into(),
+                    "not found",
                 ));
             };
 
@@ -726,11 +726,11 @@ fn init_scopes_for_impl_item(
     match item {
         syn::ImplItem::Const(item) => {
             if item.ident == "_" {
-                bail!(Error::single(
+                bail!(Error::new(
                     ErrorId::UnnamedConst,
                     &item.ident,
-                    "`const` items in this context need a name".into(),
-                    "`_` is not a valid name for this `const` item".into(),
+                    "`const` items in this context need a name",
+                    "`_` is not a valid name for this `const` item",
                 ));
             }
 

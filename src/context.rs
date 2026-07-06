@@ -177,11 +177,11 @@ impl InterpreterContext {
     ) -> anyhow::Result<()> {
         let tokens = parse_tokens(name, content)?;
         let ast: syn::File = syn::parse2(tokens).map_err(|e| {
-            Error::single(
+            Error::new(
                 ErrorId::SyntaxError,
                 &e.span(),
                 e.to_string(),
-                "invalid syntax".into(),
+                "invalid syntax",
             )
         })?;
         self.load_parsed_file(scope_path, &ast)
@@ -249,11 +249,11 @@ fn save_package_to_cache(package: &Package, file_path: &Path) -> anyhow::Result<
 fn parse_source_code(name: &str, content: &str) -> anyhow::Result<syn::File> {
     let tokens = parse_tokens(name, content)?;
     syn::parse2(tokens).map_err(|e| {
-        Error::single(
+        Error::new(
             ErrorId::SyntaxError,
             &e.span(),
             e.to_string(),
-            "invalid syntax".into(),
+            "invalid syntax",
         )
         .into()
     })

@@ -111,11 +111,11 @@ pub fn execute_struct_expression(
                     syn::Member::Named(ident) => {
                         let ident_str = ident.to_string();
                         let Some(field_definition) = field_definitions.get(&ident_str) else {
-                            bail!(Error::single(
+                            bail!(Error::new(
                                 ErrorId::NoSuchField,
                                 ident,
                                 format!("{} has no field named `{}`", struct_error_text, ident),
-                                "no such field".into(),
+                                "no such field",
                             ));
                         };
 
@@ -126,7 +126,7 @@ pub fn execute_struct_expression(
                             &TypeHint::Exact(field_definition.type_().clone()),
                         )?);
                         if value.type_() != field_definition.type_() {
-                            bail!(Error::single(
+                            bail!(Error::new(
                                 ErrorId::TypeMismatch,
                                 &field.expr,
                                 format!(
@@ -134,28 +134,28 @@ pub fn execute_struct_expression(
                                     field_definition.type_(),
                                     value.type_()
                                 ),
-                                "type mismatch".into(),
+                                "type mismatch",
                             ));
                         }
                         let old = values.insert(ident_str, value);
                         if old.is_some() {
-                            bail!(Error::single(
+                            bail!(Error::new(
                                 ErrorId::DuplicateField,
                                 ident,
                                 format!("field `{}` specified more than once", ident,),
-                                "used more than once".into(),
+                                "used more than once",
                             ));
                         }
                     }
                     syn::Member::Unnamed(index) => {
-                        bail!(Error::single(
+                        bail!(Error::new(
                             ErrorId::FieldsKindMismatch,
                             index,
                             format!(
                                 "expected named fields for {}, provided number `{}`",
                                 struct_error_text, index.index
                             ),
-                            "unexpected number field".into(),
+                            "unexpected number field",
                         ));
                     }
                 }
@@ -166,7 +166,7 @@ pub fn execute_struct_expression(
                     .keys()
                     .filter(|key| !values.contains_key(*key))
                     .collect_vec();
-                bail!(Error::single(
+                bail!(Error::new(
                     ErrorId::MissingField,
                     &expr.path,
                     format!(
@@ -174,7 +174,7 @@ pub fn execute_struct_expression(
                         missing_fields_error_text(&missing),
                         struct_error_text,
                     ),
-                    "missing fields".into(),
+                    "missing fields",
                 ));
             }
 
@@ -186,24 +186,24 @@ pub fn execute_struct_expression(
             for field in &expr.fields {
                 match &field.member {
                     syn::Member::Named(ident) => {
-                        bail!(Error::single(
+                        bail!(Error::new(
                             ErrorId::FieldsKindMismatch,
                             ident,
                             format!(
                                 "expected unnamed fields for {}, provided `{}`",
                                 struct_error_text, ident
                             ),
-                            "unexpected named field".into(),
+                            "unexpected named field",
                         ));
                     }
                     syn::Member::Unnamed(index) => {
                         let index_value = index.index.cinto_type::<usize>()?;
                         let Some(field_definition) = field_definitions.get(index_value) else {
-                            bail!(Error::single(
+                            bail!(Error::new(
                                 ErrorId::NoSuchField,
                                 index,
                                 format!("{} has no field `{}`", struct_error_text, index.index),
-                                "no such field".into(),
+                                "no such field",
                             ));
                         };
 
@@ -214,7 +214,7 @@ pub fn execute_struct_expression(
                             &TypeHint::Exact(field_definition.type_().clone()),
                         )?);
                         if value.type_() != field_definition.type_() {
-                            bail!(Error::single(
+                            bail!(Error::new(
                                 ErrorId::TypeMismatch,
                                 &field.expr,
                                 format!(
@@ -222,16 +222,16 @@ pub fn execute_struct_expression(
                                     field_definition.type_(),
                                     value.type_()
                                 ),
-                                "type mismatch".into(),
+                                "type mismatch",
                             ));
                         }
                         let old = values.insert(index_value, value);
                         if old.is_some() {
-                            bail!(Error::single(
+                            bail!(Error::new(
                                 ErrorId::DuplicateField,
                                 index,
                                 format!("field `{}` specified more than once", index.index),
-                                "used more than once".into(),
+                                "used more than once",
                             ));
                         }
                     }
@@ -242,7 +242,7 @@ pub fn execute_struct_expression(
                 let missing = (0..field_definitions.len())
                     .filter(|key| !values.contains_key(key))
                     .collect_vec();
-                bail!(Error::single(
+                bail!(Error::new(
                     ErrorId::MissingField,
                     &expr.path,
                     format!(
@@ -250,7 +250,7 @@ pub fn execute_struct_expression(
                         missing_fields_error_text(&missing),
                         struct_error_text,
                     ),
-                    "missing fields".into(),
+                    "missing fields",
                 ));
             }
 
@@ -258,7 +258,7 @@ pub fn execute_struct_expression(
         }
         FieldsDefinitionKind::Unit => {
             if let Some(field) = expr.fields.first() {
-                bail!(Error::single(
+                bail!(Error::new(
                     ErrorId::FieldsKindMismatch,
                     &field.member,
                     format!(
@@ -269,7 +269,7 @@ pub fn execute_struct_expression(
                             syn::Member::Unnamed(index) => index.index.to_string(),
                         }
                     ),
-                    "unexpected field".into(),
+                    "unexpected field",
                 ));
             }
             FieldsValueKind::Unit

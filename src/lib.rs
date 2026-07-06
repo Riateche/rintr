@@ -28,7 +28,7 @@ pub use crate::error::suppress_color;
 
 pub use crate::{
     builder::InterpreterBuilder,
-    error::{Error, ErrorBuilder, ErrorId},
+    error::{Error, ErrorId},
     package_config::{PackageConfig, PackageDependencyConfig},
     package_id::{
         ALLOC_PACKAGE_ID, CORE_PACKAGE_ID, DEFAULT_PACKAGE_ID, PackageId, STD_PACKAGE_ID,
@@ -174,23 +174,23 @@ impl Interpreter {
         let main_function = match &main.kind {
             ValueNamespaceItemKind::Function(item) => item.definition(&self.context)?,
             _ => {
-                bail!(Error::single(
+                bail!(Error::new(
                     ErrorId::InvalidMain,
                     main.kind.ident(),
                     format!(
                         "expected `main` function, provided {}",
                         main.kind.description_for_error()
                     ),
-                    "not a function".into(),
+                    "not a function",
                 ));
             }
         };
         if !main_function.fn_type().arguments().is_empty() {
-            bail!(Error::single(
+            bail!(Error::new(
                 ErrorId::InvalidMain,
                 &main_function.implementation().ident_span(),
-                "`main` function cannot have arguments".into(),
-                "not allowed".into(),
+                "`main` function cannot have arguments",
+                "not allowed",
             ));
         }
         if main_function.fn_type().return_type() != &Type::Unit {
@@ -239,11 +239,11 @@ impl Interpreter {
 
         for test_fn in &test_fns {
             if !test_fn.fn_type().arguments().is_empty() {
-                bail!(Error::single(
+                bail!(Error::new(
                     ErrorId::InvalidMain,
                     &test_fn.implementation().ident_span(),
-                    "test function cannot have arguments".into(),
-                    "not allowed".into(),
+                    "test function cannot have arguments",
+                    "not allowed",
                 ));
             }
             if test_fn.fn_type().return_type() != &Type::Unit {

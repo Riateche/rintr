@@ -74,7 +74,7 @@ fn bool_value(value: &ValueBox, span: &impl Spanned) -> anyhow::Result<bool> {
     value
         .with(span, |value| value.downcast_ref::<bool>().copied())?
         .ok_or_else(|| {
-            Error::single(
+            Error::new(
                 ErrorId::TypeMismatch,
                 span,
                 format!(
@@ -82,7 +82,7 @@ fn bool_value(value: &ValueBox, span: &impl Spanned) -> anyhow::Result<bool> {
                     Type::Bool,
                     value.type_()
                 ),
-                "type mismatch".into(),
+                "type mismatch",
             )
             .into()
         })

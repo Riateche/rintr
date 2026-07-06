@@ -16,13 +16,7 @@ pub fn parse_tokens(name: &str, content: &str) -> anyhow::Result<TokenStream> {
         Ok(tokens) => Ok(tokens),
         Err(err) => {
             let span = err.span();
-            Err(Error::single(
-                ErrorId::Tokenizer,
-                span,
-                "syntax error".into(),
-                "syntax error".into(),
-            )
-            .into())
+            Err(Error::new(ErrorId::Tokenizer, span, "syntax error", "syntax error").into())
         }
     }
 }

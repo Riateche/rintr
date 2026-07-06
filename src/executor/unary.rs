@@ -60,7 +60,7 @@ pub fn execute_unary_expression(
         }
     }
     let trait_impl = trait_impl.ok_or_else(|| {
-        Error::single(
+        Error::new(
             ErrorId::MissingOperatorTraitImplementation,
             &expr.op,
             format!(
@@ -68,7 +68,7 @@ pub fn execute_unary_expression(
                 trait_path.ident,
                 source_expr.type_()
             ),
-            "unsupported operator".into(),
+            "unsupported operator",
         )
     })?;
     let trait_impl = trait_impl.resolved(context)?;

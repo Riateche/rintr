@@ -144,14 +144,14 @@ pub fn execute_binary_expression(
             })
     });
     let Some(trait_impl) = trait_impl else {
-        bail!(Error::single(
+        bail!(Error::new(
             ErrorId::MissingOperatorTraitImplementation,
             &expr.op,
             format!(
                 "trait `{}` is not implemented for `{}`",
                 trait_path.ident, self_type
             ),
-            "unsupported operator".into(),
+            "unsupported operator",
         ));
     };
     // Missing method here is an internal error because normally we'll validate the impl

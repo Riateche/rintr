@@ -95,52 +95,34 @@ pub struct Error {
     notes: Vec<String>,
 }
 
-/// Incomplete `Error` builder.
-///
-/// This type is returned by `Error::new`. Provide at least one detail to
-/// convert it to a valid `Error`.
-pub struct ErrorBuilder(Error);
-
-impl ErrorBuilder {
-    /// Add a detail to the error.
-    ///
-    /// Detail is a message attached to a code span. Every error must have at least one detail.
-    #[must_use]
-    pub fn with_detail(self, span: &impl Spanned, message: String) -> Error {
-        self.0.with_detail(span, message)
-    }
-}
-
 impl Error {
-    /// Create a new error builder.
-    #[must_use]
-    #[expect(
-        clippy::new_ret_no_self,
-        reason = "we need to enforce that at least one detail is added"
-    )]
-    pub fn new(id: ErrorId, span: &impl Spanned, message: String) -> ErrorBuilder {
+    /// Create an error with a single detail at the error location.
+    pub fn new(
+        id: ErrorId,
+        span: &impl Spanned,
+        message: impl Display,
+        detail_message: impl Display,
+    ) -> Error {
+        Self::new_empty(id, span, message.to_string()).with_detail(span, detail_message.to_string())
+    }
+
+    /// Create an error without a default detail.
+    ///
+    /// This allows the caller to add multiple details in arbitrary order.
+    pub fn new_empty(id: ErrorId, span: &impl Spanned, message: String) -> Self {
         let span = span.span().into_owned();
-        ErrorBuilder(Self {
+        Self {
             id,
             message,
             span,
             details: Vec::new(),
             notes: Vec::new(),
-        })
-    }
-
-    pub fn single(
-        id: ErrorId,
-        span: &impl Spanned,
-        message: String,
-        detail_message: String,
-    ) -> Error {
-        Self::new(id, span, message).with_detail(span, detail_message)
+        }
     }
 
     /// Add a detail to the error.
     ///
-    /// Detail is a message attached to a code span. Every error must have at least one detail.
+    /// Detail is a message attached to a code span.
     #[must_use]
     pub fn with_detail(mut self, span: &impl Spanned, message: String) -> Self {
         let span = span.span().into_owned();
@@ -149,8 +131,6 @@ impl Error {
     }
 
     /// Add a note to the error.
-    ///
-    /// Detail is a message attached to a code span. Every error must have at least one detail.
     #[must_use]
     pub fn with_note(mut self, note: impl Display) -> Self {
         self.notes.push(note.to_string());
@@ -173,6 +153,18 @@ impl Display for Error {
         let mut sources = HashMap::new();
         sources.insert(id.clone(), content);
 
+        // Even though an error always contains a span, `ariadne` will not
+        // display a code snippet for it unless there is a label with that span.
+        let auto_detail = if self.details.is_empty() {
+            Some(ErrorDetail {
+                span: self.span.clone(),
+                message: self.message.clone(),
+            })
+        } else {
+            None
+        };
+        let details = auto_detail.as_ref().into_iter().chain(&self.details);
+
         let color = !SUPPRESS_COLOR.with(Cell::get);
         let mut report = ariadne::Report::build(ReportKind::Error, (id.clone(), range))
             .with_config(
@@ -181,7 +173,7 @@ impl Display for Error {
                     .with_index_type(ariadne::IndexType::Byte),
             )
             .with_message(&self.message)
-            .with_labels(self.details.iter().map(|detail| {
+            .with_labels(details.map(|detail| {
                 let id = detail.span.file().clone();
                 let content = detail.span.file_content().clone();
                 let range = detail.span.byte_range();
@@ -222,11 +214,11 @@ impl Debug for Error {
 impl std::error::Error for Error {}
 
 pub fn unsupported(span: &impl Spanned, what: &str) -> Error {
-    Error::single(
+    Error::new(
         ErrorId::Unsupported,
         span,
         format!("unsupported {what}"),
-        "unsupported".into(),
+        "unsupported",
     )
 }
 

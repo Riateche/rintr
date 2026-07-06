@@ -46,19 +46,19 @@ impl DeferredDeref {
             )
         } else if source_lock.is::<RefValue>() {
             if for_assign {
-                Err(Error::single(
+                Err(Error::new(
                     ErrorId::DerefMutFailed,
                     &span,
-                    "cannot assign to a value behind a `&` reference".into(),
-                    "it's a `&` reference".into(),
+                    "cannot assign to a value behind a `&` reference",
+                    "it's a `&` reference",
                 )
                 .into())
             } else {
-                Err(Error::single(
+                Err(Error::new(
                     ErrorId::DerefMutFailed,
                     &span,
-                    "cannot mutate a value behind a `&` reference".into(),
-                    "it's a `&` reference".into(),
+                    "cannot mutate a value behind a `&` reference",
+                    "it's a `&` reference",
                 )
                 .into())
             }
