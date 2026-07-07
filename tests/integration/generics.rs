@@ -111,8 +111,8 @@ fn generic_fn_cannot_infer_type() {
        ╭─[ main.rs:4:5 ]
        │
      4 │     x();
-       │     ┬
-       │     ╰── cannot infer type of the type parameter `T` declared on the function `x`
+       │     ─┬─
+       │      ╰─── cannot infer type of the type parameter `T`
     ───╯
     "
     );

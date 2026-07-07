@@ -1,13 +1,15 @@
 use {
     crate::{
         context::InterpreterContext,
-        definitions::{EnumVariantDefinition, FieldsDefinitionKind, StructDefinition},
+        definitions::{
+            EnumVariantDefinition, FieldsDefinitionKind, GenericTypeParameter, StructDefinition,
+        },
         error::{Error, ErrorId, unsupported},
-        executor::{ExpressionOutput, execute_expression},
+        executor::{ExpressionOutput, execute_expression, type_inference::infer_generic_params},
         name_resolver::{StructVariantOrUnion, resolve_path_as_struct_variant_or_union},
         pass_control_flow,
         scope_path::{ScopePath, ScopePathComponent},
-        type_::TypeHint,
+        type_::{Type, TypeHint},
         value::{EnumValue, FieldsValueKind, StructValue, ValueBox},
     },
     anyhow::{Context, bail},
@@ -15,7 +17,7 @@ use {
     indexmap::IndexMap,
     itertools::Itertools,
     std::{collections::HashMap, fmt::Display},
-    syn::ExprStruct,
+    syn::{ExprStruct, spanned::Spanned},
 };
 
 fn missing_fields_error_text<T: Display>(missing: &[T]) -> String {
@@ -40,10 +42,55 @@ enum StructVariantOrUnionDefinition {
     EnumVariant(EnumVariantDefinition),
 }
 
+impl StructVariantOrUnionDefinition {
+    fn as_type(&self) -> Type {
+        match self {
+            StructVariantOrUnionDefinition::Struct(definition) => {
+                Type::Struct(definition.as_type())
+            }
+            StructVariantOrUnionDefinition::EnumVariant(definition) => {
+                Type::Enum(definition.as_type())
+            }
+        }
+    }
+
+    fn generics(&self) -> &[GenericTypeParameter] {
+        match self {
+            Self::Struct(definition) => definition.generics(),
+            Self::EnumVariant(definition) => definition.enum_generics(),
+        }
+    }
+
+    fn fields(&self) -> &FieldsDefinitionKind {
+        match self {
+            StructVariantOrUnionDefinition::Struct(definition) => definition.fields(),
+            StructVariantOrUnionDefinition::EnumVariant(definition) => definition.fields(),
+        }
+    }
+
+    fn error_text(&self) -> String {
+        match self {
+            StructVariantOrUnionDefinition::Struct(definition) => {
+                format!("struct `{}`", definition.ident())
+            }
+            StructVariantOrUnionDefinition::EnumVariant(definition) => format!(
+                "enum variant `{}::{}`",
+                definition
+                    .enum_scope_path()
+                    .last()
+                    .map(|i| i.to_string())
+                    .unwrap_or_default(),
+                definition.ident()
+            ),
+        }
+    }
+}
+
 pub fn execute_struct_expression(
     context: &mut InterpreterContext,
     scope_path: &ScopePath,
     expr: &ExprStruct,
+    type_hint: &TypeHint,
 ) -> anyhow::Result<ExpressionOutput> {
     if let Some(qself) = &expr.qself {
         bail!(unsupported(qself, "qualified type path"));
@@ -82,25 +129,22 @@ pub fn execute_struct_expression(
         ),
     };
 
-    let fields_definition = match &definition {
-        StructVariantOrUnionDefinition::Struct(definition) => definition.fields(),
-        StructVariantOrUnionDefinition::EnumVariant(definition) => definition.fields(),
-    };
-    let struct_error_text = match &definition {
-        StructVariantOrUnionDefinition::Struct(definition) => {
-            format!("struct `{}`", definition.ident())
-        }
-        StructVariantOrUnionDefinition::EnumVariant(definition) => format!(
-            "enum variant `{}::{}`",
-            definition
-                .enum_scope_path()
-                .last()
-                .map(|i| i.to_string())
-                .unwrap_or_default(),
-            definition.ident()
-        ),
-    };
-    let fields = match fields_definition {
+    let mut generics_mapping = IndexMap::new();
+    if !definition.generics().is_empty() {
+        generics_mapping = infer_generic_params(
+            &[],
+            &definition.as_type(),
+            // Don't specify generics because we don't need errors at this point.
+            &[],
+            &[],
+            &expr.span(),
+            type_hint,
+        )?;
+    }
+    let mut expected_field_types = Vec::new();
+    let mut actual_field_types = Vec::new();
+
+    let fields = match definition.fields() {
         FieldsDefinitionKind::Named {
             by_name: field_definitions,
             ..
@@ -114,28 +158,46 @@ pub fn execute_struct_expression(
                             bail!(Error::new(
                                 ErrorId::NoSuchField,
                                 ident,
-                                format!("{} has no field named `{}`", struct_error_text, ident),
+                                format!(
+                                    "{} has no field named `{}`",
+                                    definition.error_text(),
+                                    ident
+                                ),
                                 "no such field",
                             ));
                         };
+
+                        let expected_field_type = field_definition
+                            .type_()
+                            .substitute_params(&generics_mapping);
 
                         let value = pass_control_flow!(execute_expression(
                             context,
                             scope_path,
                             &field.expr,
-                            &TypeHint::Exact(field_definition.type_().clone()),
+                            &if definition.generics().is_empty() {
+                                TypeHint::Exact(expected_field_type.clone())
+                            } else {
+                                TypeHint::Likely(expected_field_type.clone())
+                            }
                         )?);
-                        if value.type_() != field_definition.type_() {
-                            bail!(Error::new(
-                                ErrorId::TypeMismatch,
-                                &field.expr,
-                                format!(
-                                    "type mismatch: expected {}, provided {}",
-                                    field_definition.type_(),
-                                    value.type_()
-                                ),
-                                "type mismatch",
-                            ));
+                        if definition.generics().is_empty() {
+                            if value.type_() != &expected_field_type {
+                                bail!(Error::new(
+                                    ErrorId::TypeMismatch,
+                                    &field.expr,
+                                    format!(
+                                        "type mismatch: expected {}, provided {}",
+                                        expected_field_type,
+                                        value.type_()
+                                    ),
+                                    "type mismatch",
+                                ));
+                            }
+                        } else {
+                            expected_field_types.push(expected_field_type);
+                            actual_field_types
+                                .push((field.expr.span().into_owned(), value.type_().clone()));
                         }
                         let old = values.insert(ident_str, value);
                         if old.is_some() {
@@ -153,7 +215,8 @@ pub fn execute_struct_expression(
                             index,
                             format!(
                                 "expected named fields for {}, provided number `{}`",
-                                struct_error_text, index.index
+                                definition.error_text(),
+                                index.index
                             ),
                             "unexpected number field",
                         ));
@@ -172,7 +235,7 @@ pub fn execute_struct_expression(
                     format!(
                         "missing {} in initializer of {}",
                         missing_fields_error_text(&missing),
-                        struct_error_text,
+                        definition.error_text(),
                     ),
                     "missing fields",
                 ));
@@ -191,7 +254,8 @@ pub fn execute_struct_expression(
                             ident,
                             format!(
                                 "expected unnamed fields for {}, provided `{}`",
-                                struct_error_text, ident
+                                definition.error_text(),
+                                ident
                             ),
                             "unexpected named field",
                         ));
@@ -202,28 +266,45 @@ pub fn execute_struct_expression(
                             bail!(Error::new(
                                 ErrorId::NoSuchField,
                                 index,
-                                format!("{} has no field `{}`", struct_error_text, index.index),
+                                format!(
+                                    "{} has no field `{}`",
+                                    definition.error_text(),
+                                    index.index
+                                ),
                                 "no such field",
                             ));
                         };
 
+                        let expected_field_type = field_definition
+                            .type_()
+                            .substitute_params(&generics_mapping);
                         let value = pass_control_flow!(execute_expression(
                             context,
                             scope_path,
                             &field.expr,
-                            &TypeHint::Exact(field_definition.type_().clone()),
+                            &if definition.generics().is_empty() {
+                                TypeHint::Exact(expected_field_type.clone())
+                            } else {
+                                TypeHint::Likely(expected_field_type.clone())
+                            }
                         )?);
-                        if value.type_() != field_definition.type_() {
-                            bail!(Error::new(
-                                ErrorId::TypeMismatch,
-                                &field.expr,
-                                format!(
-                                    "type mismatch: expected {}, provided {}",
-                                    field_definition.type_(),
-                                    value.type_()
-                                ),
-                                "type mismatch",
-                            ));
+                        if definition.generics().is_empty() {
+                            if value.type_() != &expected_field_type {
+                                bail!(Error::new(
+                                    ErrorId::TypeMismatch,
+                                    &field.expr,
+                                    format!(
+                                        "type mismatch: expected {}, provided {}",
+                                        expected_field_type,
+                                        value.type_()
+                                    ),
+                                    "type mismatch",
+                                ));
+                            }
+                        } else {
+                            expected_field_types.push(expected_field_type);
+                            actual_field_types
+                                .push((field.expr.span().into_owned(), value.type_().clone()));
                         }
                         let old = values.insert(index_value, value);
                         if old.is_some() {
@@ -248,7 +329,7 @@ pub fn execute_struct_expression(
                     format!(
                         "missing {} in initializer of {}",
                         missing_fields_error_text(&missing),
-                        struct_error_text,
+                        definition.error_text(),
                     ),
                     "missing fields",
                 ));
@@ -263,7 +344,7 @@ pub fn execute_struct_expression(
                     &field.member,
                     format!(
                         "expected no fields for {}, provided `{}`",
-                        struct_error_text,
+                        definition.error_text(),
                         match &field.member {
                             syn::Member::Named(ident) => ident.to_string(),
                             syn::Member::Unnamed(index) => index.index.to_string(),
@@ -276,13 +357,39 @@ pub fn execute_struct_expression(
         }
     };
 
+    if !definition.generics().is_empty() {
+        generics_mapping = infer_generic_params(
+            &expected_field_types,
+            &definition.as_type(),
+            &[definition.generics()],
+            &actual_field_types,
+            &expr.span(),
+            type_hint,
+        )?;
+    }
+    let final_generics = definition
+        .generics()
+        .iter()
+        .map(|param| {
+            generics_mapping
+                .get(param)
+                .with_context(|| {
+                    format!(
+                        "cannot instantiate function: parameter `{}` is unset",
+                        param.ident()
+                    )
+                })
+                .cloned()
+        })
+        .collect::<anyhow::Result<Vec<_>>>()?;
+
     match definition {
         StructVariantOrUnionDefinition::Struct(definition) => {
-            let value = StructValue::new_validated(definition, Vec::new(), fields);
+            let value = StructValue::new_validated(definition, final_generics, fields);
             Ok(ExpressionOutput::Value(ValueBox::new(value)))
         }
         StructVariantOrUnionDefinition::EnumVariant(definition) => {
-            let value = EnumValue::new_validated(definition, Vec::new(), fields);
+            let value = EnumValue::new_validated(definition, final_generics, fields);
             Ok(ExpressionOutput::Value(ValueBox::new(value)))
         }
     }

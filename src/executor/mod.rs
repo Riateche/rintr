@@ -51,7 +51,6 @@ pub use {
 use {
     crate::{
         context::InterpreterContext,
-        definitions::{FunctionDefinition, GenericTypeParameter, MethodDefinition},
         error::{Error, ErrorId, unsupported},
         executor::{
             assign::execute_assign_expression, binary::execute_binary_expression,
@@ -140,7 +139,9 @@ pub fn execute_expression(
         }
         Expr::Repeat(expr_repeat) => Err(unsupported(expr_repeat, "repeat expression").into()),
         Expr::Return(expr_return) => execute_return_expression(context, scope_path, expr_return),
-        Expr::Struct(expr_struct) => execute_struct_expression(context, scope_path, expr_struct),
+        Expr::Struct(expr_struct) => {
+            execute_struct_expression(context, scope_path, expr_struct, type_hint)
+        }
         Expr::Try(expr_try) => Err(unsupported(expr_try, "try `?` expression").into()),
         Expr::TryBlock(expr_try_block) => Err(unsupported(expr_try_block, "try block").into()),
         Expr::Tuple(expr_tuple) => {
@@ -161,50 +162,6 @@ pub fn execute_expression(
         other => Err(unsupported(other, "unknown expression kind").into()),
     };
     result?.check_type(type_hint, expr)
-}
-
-#[derive(Debug)]
-enum FunctionOrMethod<'a> {
-    Function(&'a FunctionDefinition),
-    Method(&'a MethodDefinition),
-}
-
-impl<'a> FunctionOrMethod<'a> {
-    fn argument_types(&self) -> &[Type] {
-        match self {
-            FunctionOrMethod::Function(function) => function.fn_type().arguments(),
-            FunctionOrMethod::Method(method) => method.arguments(),
-        }
-    }
-
-    fn return_type(&self) -> &Type {
-        match self {
-            FunctionOrMethod::Function(function) => function.fn_type().return_type(),
-            FunctionOrMethod::Method(method) => method.return_type(),
-        }
-    }
-
-    fn generics(&self) -> &[GenericTypeParameter] {
-        match self {
-            FunctionOrMethod::Function(function) => function.generics(),
-            FunctionOrMethod::Method(method) => method.generics(),
-        }
-    }
-
-    fn impl_generics(&self) -> &[GenericTypeParameter] {
-        let function = match self {
-            FunctionOrMethod::Function(function) => function,
-            FunctionOrMethod::Method(method) => method.as_function(),
-        };
-        function.impl_generics()
-    }
-
-    fn description_for_error(&self) -> String {
-        match self {
-            FunctionOrMethod::Function(function) => format!("function `{}`", function.ident()),
-            FunctionOrMethod::Method(method) => format!("method `{}`", method.ident()),
-        }
-    }
 }
 
 #[cfg(test)]
