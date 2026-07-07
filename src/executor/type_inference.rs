@@ -9,7 +9,7 @@ use {
         type_::{Type, TypeHint},
         value::ValueBox,
     },
-    anyhow::{bail, ensure},
+    anyhow::bail,
     indexmap::IndexMap,
     proc_macro2::Span,
     std::borrow::Cow,
@@ -121,7 +121,11 @@ pub fn infer_generic_params(
     call_span: &Span,
     call_func_span: &Span,
     type_hint: &TypeHint,
-) -> anyhow::Result<Vec<Type>> {
+) -> anyhow::Result<IndexMap<GenericTypeParameter, Type>> {
+    // println!("infer_generic_params");
+    // dbg!(&arguments);
+    // dbg!(&type_hint);
+    // dbg!(&item);
     let mut inferred = IndexMap::<GenericTypeParameter, Type>::new();
     for ((provided_span, provided), expected) in arguments.iter().zip(item.argument_types()) {
         infer_generic_params_from_item(expected, provided_span, provided.type_(), &mut inferred)?;
@@ -132,15 +136,8 @@ pub fn infer_generic_params(
         }
         TypeHint::Infer => {}
     }
-    let mut output = Vec::new();
     for param in item.generics() {
-        let Some(type_) = inferred.swap_remove(param) else {
-            dbg!(&item);
-            dbg!(&arguments);
-            dbg!(&call_span);
-            dbg!(&call_func_span);
-            dbg!(&type_hint);
-
+        if !inferred.contains_key(param) {
             bail!(Error::new(
                 ErrorId::CannotInferType,
                 call_func_span,
@@ -152,11 +149,24 @@ pub fn infer_generic_params(
                 ),
             ));
         };
-        output.push(type_);
     }
-    ensure!(inferred.is_empty(), "leftover generics: {inferred:?}");
 
-    Ok(output)
+    for param in item.impl_generics() {
+        if !inferred.contains_key(param) {
+            bail!(Error::new(
+                ErrorId::CannotInferType,
+                call_func_span,
+                "type annotation needed",
+                format!(
+                    "cannot infer type of the type parameter `{}` declared on the `impl` block containing {}",
+                    param.ident(),
+                    item.description_for_error(),
+                ),
+            ));
+        };
+    }
+
+    Ok(inferred)
 }
 
 fn infer_generic_params_from_item(
@@ -188,6 +198,15 @@ fn infer_generic_params_from_item(
         }
         (Type::Enum(expected), Type::Enum(provided)) => {
             if expected.enum_scope_path() == provided.enum_scope_path()
+                && expected.generics().len() == provided.generics().len()
+            {
+                for (expected, provided) in expected.generics().iter().zip(provided.generics()) {
+                    infer_generic_params_from_item(expected, provided_span, provided, out)?;
+                }
+            }
+        }
+        (Type::Struct(expected), Type::Struct(provided)) => {
+            if expected.struct_scope_path() == provided.struct_scope_path()
                 && expected.generics().len() == provided.generics().len()
             {
                 for (expected, provided) in expected.generics().iter().zip(provided.generics()) {

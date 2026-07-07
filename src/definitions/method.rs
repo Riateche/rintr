@@ -9,7 +9,7 @@ use {
         type_::{FnType, Type},
         value::{FnValue, ValueBox},
     },
-    anyhow::{Context, ensure},
+    anyhow::Context,
     derivative::Derivative,
     indexmap::IndexMap,
     parking_lot::Mutex,
@@ -128,12 +128,16 @@ impl MethodDefinition {
         self_type: &Type,
         item: &syn::ImplItemFn,
     ) -> anyhow::Result<Self> {
+        let impl_generics = context.scopes.get(impl_scope_path)?.generics.clone();
         let fn_scope_path =
             impl_scope_path.join(ScopePathComponent::Function(item.sig.ident.clone()));
         let function = FunctionDefinition::parse(
             context,
             &fn_scope_path,
-            &FunctionItemKind::Associated(item.clone()),
+            &FunctionItemKind::Associated {
+                item: Arc::new(item.clone()),
+                impl_generics,
+            },
         )?;
         Ok(Self(Arc::new(MethodDefinitionInner {
             function,
@@ -207,23 +211,13 @@ impl MethodDefinition {
         }
     }
 
-    pub fn instantiate(&self, generics: Vec<Type>) -> anyhow::Result<MethodDefinition> {
-        ensure!(
-            generics.len() == self.0.function.generics().len(),
-            "invalid number of generic parameters"
-        );
-        let mapping: IndexMap<GenericTypeParameter, Type> = self
-            .0
-            .function
-            .generics()
-            .iter()
-            .cloned()
-            .zip(generics.clone())
-            .collect();
-
+    pub fn instantiate(
+        &self,
+        mapping: &IndexMap<GenericTypeParameter, Type>,
+    ) -> anyhow::Result<MethodDefinition> {
         Ok(Self(Arc::new(MethodDefinitionInner {
-            function: self.0.function.instantiate(generics)?,
-            self_type: self.0.self_type.substitute_params(&mapping),
+            function: self.0.function.instantiate(mapping)?,
+            self_type: self.0.self_type.substitute_params(mapping),
             // TODO: substitute?
             trait_: self.0.trait_.clone(),
             has_receiver_argument: self.0.has_receiver_argument,

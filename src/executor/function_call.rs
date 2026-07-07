@@ -86,10 +86,18 @@ pub fn call_function(
     }
 
     match function.implementation() {
-        FunctionImplementation::Regular(_) | FunctionImplementation::Associated(_) => {
+        FunctionImplementation::Regular(_) | FunctionImplementation::Associated { .. } => {
             let (sig, block) = match function.implementation() {
                 FunctionImplementation::Regular(item) => (&item.sig, &*item.block),
-                FunctionImplementation::Associated(item) => (&item.sig, &item.block),
+                FunctionImplementation::Associated {
+                    item,
+                    impl_generics,
+                } => {
+                    if !impl_generics.is_empty() {
+                        bail!("attempted to call generic method without instantiating");
+                    }
+                    (&item.sig, &item.block)
+                }
                 _ => unreachable!(),
             };
             // Create scope and bindings.
@@ -220,7 +228,7 @@ pub fn execute_function_call(
         }
         arguments.push((provided_arg.span(), value));
     }
-    let value = if !definition.generics().is_empty() {
+    let value = if !definition.generics().is_empty() || !definition.impl_generics().is_empty() {
         let params = infer_generic_params(
             FunctionOrMethod::Function(&definition),
             &arguments,
@@ -228,7 +236,7 @@ pub fn execute_function_call(
             &expr_call.func.span(),
             type_hint,
         )?;
-        let new_definition = definition.instantiate(params)?;
+        let new_definition = definition.instantiate(&params)?;
         call_function(context, &new_definition, arguments)?
     } else {
         call_function(context, &definition, arguments)?
