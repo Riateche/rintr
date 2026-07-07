@@ -153,6 +153,22 @@ impl StructDefinition {
         &self.0.ident
     }
 
+    pub fn generics(&self) -> &[GenericTypeParameter] {
+        &self.0.generics
+    }
+
+    pub fn as_type(&self) -> StructType {
+        StructType::new(
+            self.0.struct_scope_path.clone(),
+            self.0
+                .generics
+                .iter()
+                .cloned()
+                .map(Type::GenericParameter)
+                .collect(),
+        )
+    }
+
     pub fn as_value(&self, type_hint: &TypeHint) -> Option<ValueBox> {
         match &self.0.fields {
             FieldsDefinitionKind::Named { .. } => None,

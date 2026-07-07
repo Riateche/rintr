@@ -4,7 +4,6 @@ use {
         context::InterpreterContext,
         definitions::GenericTypeParameter,
         error::unsupported,
-        executor::FunctionOrMethod,
         name_resolver::resolve_path_as_type,
         type_::{Type, TypeHint},
         value::ValueBox,
@@ -12,7 +11,6 @@ use {
     anyhow::bail,
     indexmap::IndexMap,
     proc_macro2::Span,
-    std::borrow::Cow,
     syn::spanned::Spanned,
 };
 
@@ -116,54 +114,37 @@ fn type_has_generics(type_: &syn::Type) -> bool {
 }
 
 pub fn infer_generic_params(
-    item: FunctionOrMethod<'_>,
-    arguments: &[(Cow<'_, Span>, ValueBox)],
+    argument_types: &[Type],
+    return_type: &Type,
+    generics: &[&[GenericTypeParameter]],
+    arguments: &[(Span, Type)],
     call_span: &Span,
-    call_func_span: &Span,
     type_hint: &TypeHint,
 ) -> anyhow::Result<IndexMap<GenericTypeParameter, Type>> {
-    // println!("infer_generic_params");
-    // dbg!(&arguments);
-    // dbg!(&type_hint);
-    // dbg!(&item);
     let mut inferred = IndexMap::<GenericTypeParameter, Type>::new();
-    for ((provided_span, provided), expected) in arguments.iter().zip(item.argument_types()) {
-        infer_generic_params_from_item(expected, provided_span, provided.type_(), &mut inferred)?;
+    for ((provided_span, provided), expected) in arguments.iter().zip(argument_types) {
+        infer_generic_params_from_item(expected, provided_span, provided, &mut inferred)?;
     }
     match type_hint {
         TypeHint::Exact(type_) | TypeHint::Likely(type_) => {
-            infer_generic_params_from_item(type_, call_span, item.return_type(), &mut inferred)?;
+            infer_generic_params_from_item(type_, call_span, return_type, &mut inferred)?;
         }
         TypeHint::Infer => {}
     }
-    for param in item.generics() {
-        if !inferred.contains_key(param) {
-            bail!(Error::new(
-                ErrorId::CannotInferType,
-                call_func_span,
-                "type annotation needed",
-                format!(
-                    "cannot infer type of the type parameter `{}` declared on the {}",
-                    param.ident(),
-                    item.description_for_error(),
-                ),
-            ));
-        };
-    }
-
-    for param in item.impl_generics() {
-        if !inferred.contains_key(param) {
-            bail!(Error::new(
-                ErrorId::CannotInferType,
-                call_func_span,
-                "type annotation needed",
-                format!(
-                    "cannot infer type of the type parameter `{}` declared on the `impl` block containing {}",
-                    param.ident(),
-                    item.description_for_error(),
-                ),
-            ));
-        };
+    for generics in generics {
+        for param in *generics {
+            if !inferred.contains_key(param) {
+                bail!(Error::new(
+                    ErrorId::CannotInferType,
+                    call_span,
+                    "type annotation needed",
+                    format!(
+                        "cannot infer type of the type parameter `{}`",
+                        param.ident(),
+                    ),
+                ));
+            };
+        }
     }
 
     Ok(inferred)

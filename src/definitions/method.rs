@@ -191,6 +191,7 @@ impl MethodDefinition {
         self.0.function.fn_type().arguments()
     }
 
+    #[expect(dead_code)]
     pub fn return_type(&self) -> &Type {
         self.0.function.fn_type().return_type()
     }

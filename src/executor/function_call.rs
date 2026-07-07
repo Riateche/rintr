@@ -6,7 +6,7 @@ use {
         definitions::{FunctionDefinition, FunctionImplementation},
         error::{Error, ErrorId, unsupported},
         executor::{
-            FunctionOrMethod, block::execute_block_inner, check_type, execute_expression,
+            block::execute_block_inner, check_type, execute_expression,
             type_inference::infer_generic_params,
         },
         pass_control_flow,
@@ -201,6 +201,8 @@ pub fn execute_function_call(
 
     // Evaluate arguments and check their types.
     let mut arguments = Vec::with_capacity(expr_call.args.len());
+    let mut actual_argument_types = Vec::new();
+    let has_generics = !definition.generics().is_empty() || !definition.impl_generics().is_empty();
     for (provided_arg, expected_arg_type) in
         expr_call.args.iter().zip(definition.fn_type().arguments())
     {
@@ -208,13 +210,13 @@ pub fn execute_function_call(
             context,
             scope_path,
             provided_arg,
-            &if definition.generics().is_empty() {
+            &if !has_generics {
                 TypeHint::Exact(expected_arg_type.clone())
             } else {
                 TypeHint::Likely(expected_arg_type.clone())
             },
         )?);
-        if definition.generics().is_empty() && value.type_() != expected_arg_type {
+        if !has_generics && value.type_() != expected_arg_type {
             bail!(Error::new(
                 ErrorId::TypeMismatch,
                 provided_arg,
@@ -226,14 +228,16 @@ pub fn execute_function_call(
                 "type mismatch",
             ));
         }
+        actual_argument_types.push((provided_arg.span().into_owned(), value.type_().clone()));
         arguments.push((provided_arg.span(), value));
     }
-    let value = if !definition.generics().is_empty() || !definition.impl_generics().is_empty() {
+    let value = if has_generics {
         let params = infer_generic_params(
-            FunctionOrMethod::Function(&definition),
-            &arguments,
+            definition.fn_type().arguments(),
+            definition.fn_type().return_type(),
+            &[definition.generics(), definition.impl_generics()],
+            &actual_argument_types,
             &expr_call.span(),
-            &expr_call.func.span(),
             type_hint,
         )?;
         let new_definition = definition.instantiate(&params)?;

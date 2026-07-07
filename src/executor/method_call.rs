@@ -4,7 +4,7 @@ use {
         definitions::MethodDefinition,
         error::{Error, ErrorId, unsupported},
         executor::{
-            ExpressionOutput, FunctionOrMethod, call_function, execute_expression,
+            ExpressionOutput, call_function, execute_expression,
             type_inference::infer_generic_params,
         },
         pass_control_flow,
@@ -91,7 +91,13 @@ pub fn execute_method_call(
         _ => bail!(unsupported(&expr_call.receiver, "receiver type")),
     };
 
+    let mut actual_argument_types = vec![(
+        expr_call.receiver.span().into_owned(),
+        receiver_value.type_().clone(),
+    )];
     let mut args = vec![(expr_call.receiver.span(), receiver_value)];
+    let has_generics =
+        !method.generics().is_empty() || !method.as_function().impl_generics().is_empty();
     for (provided_arg, expected_arg_type) in expr_call
         .args
         .iter()
@@ -101,13 +107,13 @@ pub fn execute_method_call(
             context,
             scope_path,
             provided_arg,
-            &if method.generics().is_empty() {
+            &if !has_generics {
                 TypeHint::Exact(expected_arg_type.clone())
             } else {
                 TypeHint::Likely(expected_arg_type.clone())
             },
         )?);
-        if method.generics().is_empty() && value.type_() != expected_arg_type {
+        if !has_generics && value.type_() != expected_arg_type {
             bail!(Error::new(
                 ErrorId::TypeMismatch,
                 provided_arg,
@@ -119,15 +125,20 @@ pub fn execute_method_call(
                 "type mismatch",
             ));
         }
+        actual_argument_types.push((provided_arg.span().into_owned(), value.type_().clone()));
         args.push((provided_arg.span(), value));
     }
 
-    let value = if !method.generics().is_empty() {
+    let value = if has_generics {
         let params = infer_generic_params(
-            FunctionOrMethod::Method(&method),
-            &args,
+            method.as_function().fn_type().arguments(),
+            method.as_function().fn_type().return_type(),
+            &[
+                method.as_function().generics(),
+                method.as_function().impl_generics(),
+            ],
+            &actual_argument_types,
             &expr_call.span(),
-            expr_call.method.span(),
             type_hint,
         )?;
         let new_method = method.instantiate(&params)?;

@@ -250,6 +250,22 @@ impl EnumVariantDefinition {
         &self.0.enum_scope_path
     }
 
+    pub fn enum_generics(&self) -> &[GenericTypeParameter] {
+        &self.0.enum_generics
+    }
+
+    pub fn as_type(&self) -> EnumType {
+        EnumType::new(
+            self.0.enum_scope_path.clone(),
+            self.0
+                .enum_generics
+                .iter()
+                .cloned()
+                .map(Type::GenericParameter)
+                .collect(),
+        )
+    }
+
     pub fn as_value(&self, type_hint: &TypeHint) -> Option<ValueBox> {
         match &self.0.fields {
             FieldsDefinitionKind::Named { .. } => None,
