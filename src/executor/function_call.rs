@@ -17,7 +17,7 @@ use {
     anyhow::bail,
     proc_macro2::Span,
     std::borrow::Cow,
-    syn::{ExprCall, spanned::Spanned},
+    syn::{ExprCall, punctuated::Punctuated, spanned::Spanned},
 };
 
 pub fn call_function(
@@ -189,7 +189,7 @@ pub fn execute_function_call(
     if expr_call.args.len() != definition.fn_type().arguments().len() {
         bail!(Error::new(
             ErrorId::InvalidNumberOfArguments,
-            &expr_call,
+            expr_call,
             format!(
                 "invalid number of arguments: expected {}, provided {}",
                 definition.fn_type().arguments().len(),
@@ -199,13 +199,62 @@ pub fn execute_function_call(
         ));
     }
 
+    execute_function_or_method_call(
+        context,
+        ExecuteFunctionCallInput {
+            scope_path,
+            definition: &definition,
+            turbofish: None,
+            span: &expr_call.span(),
+            receiver_value: None,
+            args: &expr_call.args,
+            type_hint,
+        },
+    )
+}
+
+pub struct ExecuteFunctionCallInput<'a> {
+    pub scope_path: &'a ScopePath,
+    pub definition: &'a FunctionDefinition,
+    // TODO: use turbofish args for methods
+    #[expect(dead_code)]
+    pub turbofish: Option<&'a syn::AngleBracketedGenericArguments>,
+    pub span: &'a Span,
+    pub receiver_value: Option<(Cow<'a, Span>, ValueBox)>,
+    pub args: &'a Punctuated<syn::Expr, syn::Token![,]>,
+    pub type_hint: &'a TypeHint,
+}
+
+pub fn execute_function_or_method_call(
+    context: &mut InterpreterContext,
+    input: ExecuteFunctionCallInput<'_>,
+) -> anyhow::Result<ExpressionOutput> {
+    let ExecuteFunctionCallInput {
+        scope_path,
+        definition,
+        turbofish: _,
+        span,
+        receiver_value,
+        args,
+        type_hint,
+    } = input;
     // Evaluate arguments and check their types.
-    let mut arguments = Vec::with_capacity(expr_call.args.len());
+    let mut arguments = Vec::with_capacity(args.len());
     let mut actual_argument_types = Vec::new();
+
+    let non_receiver_arg_types = definition
+        .fn_type()
+        .arguments()
+        .iter()
+        .skip(if receiver_value.is_some() { 1 } else { 0 });
+
+    if let Some((receiver_span, receiver_value)) = receiver_value {
+        actual_argument_types.push((receiver_span.clone(), receiver_value.type_().clone()));
+        arguments.push((receiver_span, receiver_value));
+    }
+
     let has_generics = !definition.generics().is_empty() || !definition.impl_generics().is_empty();
-    for (provided_arg, expected_arg_type) in
-        expr_call.args.iter().zip(definition.fn_type().arguments())
-    {
+    for (provided_arg, expected_arg_type) in args.iter().zip(non_receiver_arg_types) {
         let value = pass_control_flow!(execute_expression(
             context,
             scope_path,
@@ -228,7 +277,7 @@ pub fn execute_function_call(
                 "type mismatch",
             ));
         }
-        actual_argument_types.push((provided_arg.span().into_owned(), value.type_().clone()));
+        actual_argument_types.push((provided_arg.span(), value.type_().clone()));
         arguments.push((provided_arg.span(), value));
     }
     let value = if has_generics {
@@ -237,13 +286,13 @@ pub fn execute_function_call(
             definition.fn_type().return_type(),
             &[definition.generics(), definition.impl_generics()],
             &actual_argument_types,
-            &expr_call.span(),
+            span,
             type_hint,
         )?;
         let new_definition = definition.instantiate(&params)?;
         call_function(context, &new_definition, arguments)?
     } else {
-        call_function(context, &definition, arguments)?
+        call_function(context, definition, arguments)?
     };
     Ok(ExpressionOutput::Value(value))
 }
