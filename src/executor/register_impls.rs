@@ -21,20 +21,19 @@ pub fn register_impls<'a>(
         match item {
             syn::Item::Impl(item_impl) => {
                 let impl_scope_path = scope_path.join(ScopePathComponent::impl_(item_impl));
-                if !item_impl.generics.params.is_empty() {
-                    continue; // unsupported for now
-                }
-                let self_type = match syn_type_to_type(context, scope_path, &item_impl.self_ty) {
-                    Ok(t) => t,
-                    Err(err) => {
-                        tracing::trace!(
-                            "skipping impl for unsupported type: {:?} (error: {})",
-                            &item_impl.self_ty.to_token_stream(),
-                            err
-                        );
-                        continue;
-                    }
-                };
+
+                let self_type =
+                    match syn_type_to_type(context, &impl_scope_path, &item_impl.self_ty) {
+                        Ok(t) => t,
+                        Err(err) => {
+                            tracing::trace!(
+                                "skipping impl for unsupported type: {:?} (error: {})",
+                                &item_impl.self_ty.to_token_stream(),
+                                err
+                            );
+                            continue;
+                        }
+                    };
                 context.scopes.get_mut(&impl_scope_path)?.self_type = Some(self_type.clone());
 
                 if let Some((negative, trait_path, _for)) = &item_impl.trait_ {
@@ -44,10 +43,10 @@ pub fn register_impls<'a>(
                         continue; // unsupported for now
                     }
 
-                    let trait_impl = TraitImpl::parse(context, scope_path, item_impl)?;
+                    let trait_impl = TraitImpl::parse(context, &impl_scope_path, item_impl)?;
                     context
                         .scopes
-                        .add_trait_impl(scope_path.package_id(), trait_impl)?;
+                        .add_trait_impl(impl_scope_path.package_id(), trait_impl)?;
                 } else {
                     // Not trait impl, just regular impl.
                     for impl_item in &item_impl.items {

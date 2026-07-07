@@ -24,7 +24,7 @@ use {
 
 #[derive(Debug, Serialize, Deserialize)]
 struct EnumItemInner {
-    scope_path: ScopePath,
+    enum_scope_path: ScopePath,
     item: syn::ItemEnum,
     generics: Vec<GenericTypeParameter>,
     #[serde(with = "serde_rc")]
@@ -52,20 +52,20 @@ impl Hash for EnumItem {
 
 impl EnumItem {
     pub fn new(
-        scope_path: ScopePath,
+        enum_scope_path: ScopePath,
         generics: Vec<GenericTypeParameter>,
         item: syn::ItemEnum,
     ) -> Self {
         Self(Arc::new(EnumItemInner {
-            scope_path,
+            enum_scope_path,
             item,
             generics,
             definition: Arc::new(Mutex::new(None)),
         }))
     }
 
-    pub fn scope_path(&self) -> &ScopePath {
-        &self.0.scope_path
+    pub fn enum_scope_path(&self) -> &ScopePath {
+        &self.0.enum_scope_path
     }
 
     #[expect(dead_code)]
