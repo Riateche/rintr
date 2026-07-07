@@ -190,12 +190,12 @@ fn invalid_visibility_pub_in_Self() {
     "#,
     ),
     @"
-    Error: unsupported path starting with Self
+    Error: cannot find `Self` in this scope
        ╭─[ main.rs:1:8 ]
        │
      1 │ pub(in Self) fn x() {}
        │        ──┬─
-       │          ╰─── unsupported
+       │          ╰─── `Self` cannot be used in a visibility specifier
     ───╯
     "
     );

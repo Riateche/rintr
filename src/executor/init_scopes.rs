@@ -7,7 +7,7 @@ use {
             GenericTypeParameter, StaticItem, StructItem, StructValueItem, TraitItem,
         },
         import::{Import, ImportTargetPath, ResolveState, flatten_imports},
-        name_resolver::resolve_path_as_module,
+        name_resolver::{PathContext, resolve_path_as_module},
         namespace::{
             MacroNamespaceItem, NamespaceKind, TypeNamespaceItem, TypeNamespaceItemKind,
             ValueNamespaceItem, ValueNamespaceItemKind, Visibility,
@@ -71,7 +71,12 @@ pub fn parse_visibility(
                     );
                 }
             } else {
-                let path = resolve_path_as_module(context, scope_path, &visibility.path)?;
+                let path = resolve_path_as_module(
+                    context,
+                    scope_path,
+                    &visibility.path,
+                    PathContext::VisibilitySpecifier,
+                )?;
                 if !path.is_ancestor_of(scope_path) {
                     bail!(Error::new(
                         ErrorId::VisibilityNotAncestorModule,

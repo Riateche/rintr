@@ -187,7 +187,7 @@ fn infer_generic_params_from_item(
             )?;
         }
         (Type::Enum(expected), Type::Enum(provided)) => {
-            if expected.scope_path() == provided.scope_path()
+            if expected.enum_scope_path() == provided.enum_scope_path()
                 && expected.generics().len() == provided.generics().len()
             {
                 for (expected, provided) in expected.generics().iter().zip(provided.generics()) {
