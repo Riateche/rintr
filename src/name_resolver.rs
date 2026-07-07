@@ -720,7 +720,13 @@ fn lookup_segment_in_scope(
     match lookup_type {
         LookupType::Regular => {
             if use_type_namespace {
-                if let Some(item) = scope.type_namespace.get(&ctx.segment.ident) {
+                if ctx.is_first_segment
+                    && let Some(param) = scope.find_generic_param(&ctx.segment.ident)
+                {
+                    return Ok(Some(ResolvedPath::TypeNamespaceItem(
+                        ResolvedTypeNamespaceItem::TypeParameter(param.clone()),
+                    )));
+                } else if let Some(item) = scope.type_namespace.get(&ctx.segment.ident) {
                     if item.visibility.is_visible_in(ctx.original_scope_path) {
                         return Ok(Some(ResolvedPath::TypeNamespaceItem(
                             ResolvedTypeNamespaceItem::from_item_without_generics(
@@ -728,12 +734,6 @@ fn lookup_segment_in_scope(
                             ),
                         )));
                     }
-                } else if ctx.is_first_segment
-                    && let Some(param) = scope.find_generic_param(&ctx.segment.ident)
-                {
-                    return Ok(Some(ResolvedPath::TypeNamespaceItem(
-                        ResolvedTypeNamespaceItem::TypeParameter(param.clone()),
-                    )));
                 }
             } else {
                 match ctx.namespace {

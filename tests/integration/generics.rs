@@ -187,3 +187,54 @@ fn generic_method() {
         "5\n0\n0\n"
     );
 }
+
+#[test]
+fn generic_struct() {
+    assert_eq!(
+        execute(
+            r#"
+            struct S<T> {
+                value: T,
+            }
+
+            impl<T> S<T> {
+                fn new(value: T) -> Self {
+                    Self { value }
+                }
+            }
+
+            fn main() {
+                println!("{}", S::new(1));
+            }
+            "#,
+        ),
+        "S { value: 1 }\n"
+    );
+}
+
+#[test]
+fn generic_enum_variant_doesnt_conflict_with_param() {
+    assert_eq!(
+        execute(
+            r#"
+            enum E<T> {
+                T(T),
+                U,
+            }
+
+            impl<T> E<T> {
+                fn new(value: T) -> Self {
+                    Self::T(value)
+                }
+            }
+
+            fn main() {
+                println!("{}", E::new(1));
+                println!("{}", E::T(2));
+                println!("{}", E::<u32>::U);
+            }
+            "#,
+        ),
+        "T(1)\nT(2)\nU\n"
+    );
+}

@@ -73,17 +73,10 @@ pub fn register_impls<'a>(
                                 )?;
                             }
                             syn::ImplItem::Const(impl_item_const) => {
-                                let Some(type_scope) = self_type.type_scope() else {
-                                    bail!(unsupported(
-                                        impl_item_const,
-                                        &format!("associated const for type {self_type}"),
-                                    ));
-                                };
-
                                 let visibility =
                                     parse_visibility(context, scope_path, &impl_item_const.vis)?;
                                 let item = ConstItem::new(
-                                    type_scope,
+                                    impl_scope_path.clone(),
                                     ConstItemKind::Impl {
                                         item: Arc::new(impl_item_const.clone()),
                                     },
