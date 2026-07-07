@@ -23,6 +23,7 @@ mod plus;
 mod references;
 mod runner;
 mod scopes;
+mod self_type;
 mod structs;
 mod tests;
 mod token_error;
