@@ -257,15 +257,15 @@ pub struct TraitImpl(#[serde(with = "serde_rc")] Arc<TraitImplInner>);
 impl TraitImpl {
     pub fn parse(
         context: &InterpreterContext,
-        parent_scope_path: &ScopePath,
+        impl_scope_path: &ScopePath,
         item: &syn::ItemImpl,
     ) -> anyhow::Result<Self> {
-        let self_type = syn_type_to_type(context, parent_scope_path, &item.self_ty)?;
+        let self_type = syn_type_to_type(context, impl_scope_path, &item.self_ty)?;
         let (negative, trait_path, _for) = item.trait_.as_ref().context("expected trait impl")?;
         if negative.is_some() {
             bail!("unsupported negative trait impl");
         }
-        let trait_path = resolve_path_as_trait(context, parent_scope_path, trait_path)?;
+        let trait_path = resolve_path_as_trait(context, impl_scope_path, trait_path)?;
         let Some((trait_parent_scope_path, ScopePathComponent::Trait(ident))) =
             trait_path.split_last()
         else {
@@ -276,7 +276,7 @@ impl TraitImpl {
             ident,
         };
         Ok(Self(Arc::new(TraitImplInner {
-            impl_scope_path: Some(parent_scope_path.join(ScopePathComponent::impl_(item))),
+            impl_scope_path: Some(impl_scope_path.clone()),
             self_type,
             trait_path,
             item: Some(item.clone()),

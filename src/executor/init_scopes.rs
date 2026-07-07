@@ -260,6 +260,7 @@ fn init_scopes_for_item(
                 context
                     .scopes
                     .add_scope(scope_path, ScopePathComponent::impl_(item), item)?;
+            register_generic_params(context.scopes.get_mut(&impl_scope_path)?, &item.generics)?;
             for item in &item.items {
                 init_scopes_for_impl_item(context, &impl_scope_path, item)?;
             }
@@ -766,7 +767,11 @@ fn register_generic_params(
                 // TODO: support lifetime params
             }
             syn::GenericParam::Type(type_param) => {
-                let param = GenericTypeParameter::new(scope.path.clone(), type_param.ident.clone());
+                let param = GenericTypeParameter::new(
+                    scope.path.clone(),
+                    type_param.ident.clone(),
+                    type_param.default.clone(),
+                );
                 output.push(param.clone());
             }
             syn::GenericParam::Const(_) => {

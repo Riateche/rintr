@@ -393,10 +393,10 @@ pub fn resolve_imports(
                         ResolvedTypeNamespaceItem::Module(scope_path) => scope_path.clone(),
                         ResolvedTypeNamespaceItem::Enum(item) => {
                             ensure!(
-                                item.arguments.is_empty(),
+                                item.arguments.is_none(),
                                 "cannot have generic arguments in import"
                             );
-                            item.item.scope_path().clone()
+                            item.item.enum_scope_path().clone()
                         }
                         ResolvedTypeNamespaceItem::Struct(_)
                         | ResolvedTypeNamespaceItem::Union(_)

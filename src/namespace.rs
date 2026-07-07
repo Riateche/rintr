@@ -71,7 +71,7 @@ impl TypeNamespaceItemKind {
                 format!("struct `{}`", item.struct_scope_path())
             }
             TypeNamespaceItemKind::Union(scope_path) => format!("union `{scope_path}`"),
-            TypeNamespaceItemKind::Enum(item) => format!("enum `{}`", item.scope_path()),
+            TypeNamespaceItemKind::Enum(item) => format!("enum `{}`", item.enum_scope_path()),
             TypeNamespaceItemKind::PrimitiveType(type_) => {
                 format!("primitive type `{type_}`")
             }

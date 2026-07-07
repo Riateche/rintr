@@ -10,10 +10,12 @@ use {
     syn::Ident,
 };
 
-#[derive(Debug, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
+#[derive(Debug, PartialEq, Eq, Serialize, Deserialize)]
 struct GenericParamInner {
     parent_scope_path: ScopePath,
     ident: Ident,
+    #[serde(with = "serde_rc")]
+    default: Option<Arc<syn::Type>>,
 }
 
 /// Type namespace item corresponding to a generic type parameter.
@@ -21,14 +23,15 @@ struct GenericParamInner {
 /// `GenericTypeParameter` represents any type parameter introduced in scope, such as
 /// `fn x<T>()`, `enum<T> {}`, `impl<T>`, etc. Type parameters cannot be used in
 /// imports.
-#[derive(Debug, Clone, PartialOrd, Ord, Serialize, Deserialize)]
+#[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct GenericTypeParameter(#[serde(with = "serde_rc")] Arc<GenericParamInner>);
 
 impl GenericTypeParameter {
-    pub fn new(parent_scope_path: ScopePath, ident: Ident) -> Self {
+    pub fn new(parent_scope_path: ScopePath, ident: Ident, default: Option<syn::Type>) -> Self {
         Self(Arc::new(GenericParamInner {
             parent_scope_path,
             ident,
+            default: default.map(Arc::new),
         }))
     }
 
@@ -38,6 +41,10 @@ impl GenericTypeParameter {
 
     pub fn parent_scope_path(&self) -> &ScopePath {
         &self.0.parent_scope_path
+    }
+
+    pub fn default(&self) -> Option<&Arc<syn::Type>> {
+        self.0.default.as_ref()
     }
 }
 
