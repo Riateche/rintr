@@ -11,7 +11,6 @@ use {
     },
     anyhow::Context,
     derivative::Derivative,
-    indexmap::IndexMap,
     parking_lot::Mutex,
     serde::{Deserialize, Serialize},
     std::{
@@ -160,6 +159,7 @@ impl MethodDefinition {
         self.0.function.fn_scope_path()
     }
 
+    #[expect(dead_code)]
     pub fn generics(&self) -> &[GenericTypeParameter] {
         self.0.function.generics()
     }
@@ -210,19 +210,6 @@ impl MethodDefinition {
         } else {
             self.arguments()
         }
-    }
-
-    pub fn instantiate(
-        &self,
-        mapping: &IndexMap<GenericTypeParameter, Type>,
-    ) -> anyhow::Result<MethodDefinition> {
-        Ok(Self(Arc::new(MethodDefinitionInner {
-            function: self.0.function.instantiate(mapping)?,
-            self_type: self.0.self_type.substitute_params(mapping),
-            // TODO: substitute?
-            trait_: self.0.trait_.clone(),
-            has_receiver_argument: self.0.has_receiver_argument,
-        })))
     }
 
     pub fn as_value(&self) -> ValueBox {

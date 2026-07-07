@@ -196,8 +196,7 @@ pub fn execute_struct_expression(
                             }
                         } else {
                             expected_field_types.push(expected_field_type);
-                            actual_field_types
-                                .push((field.expr.span().into_owned(), value.type_().clone()));
+                            actual_field_types.push((field.expr.span(), value.type_().clone()));
                         }
                         let old = values.insert(ident_str, value);
                         if old.is_some() {
@@ -303,8 +302,7 @@ pub fn execute_struct_expression(
                             }
                         } else {
                             expected_field_types.push(expected_field_type);
-                            actual_field_types
-                                .push((field.expr.span().into_owned(), value.type_().clone()));
+                            actual_field_types.push((field.expr.span(), value.type_().clone()));
                         }
                         let old = values.insert(index_value, value);
                         if old.is_some() {

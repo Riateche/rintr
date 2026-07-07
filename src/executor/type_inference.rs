@@ -11,6 +11,7 @@ use {
     anyhow::bail,
     indexmap::IndexMap,
     proc_macro2::Span,
+    std::borrow::Cow,
     syn::spanned::Spanned,
 };
 
@@ -117,7 +118,7 @@ pub fn infer_generic_params(
     argument_types: &[Type],
     return_type: &Type,
     generics: &[&[GenericTypeParameter]],
-    arguments: &[(Span, Type)],
+    arguments: &[(Cow<'_, Span>, Type)],
     call_span: &Span,
     type_hint: &TypeHint,
 ) -> anyhow::Result<IndexMap<GenericTypeParameter, Type>> {

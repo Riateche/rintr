@@ -4,8 +4,8 @@ use {
         definitions::MethodDefinition,
         error::{Error, ErrorId, unsupported},
         executor::{
-            ExpressionOutput, call_function, execute_expression,
-            type_inference::infer_generic_params,
+            ExpressionOutput, execute_expression,
+            function_call::{ExecuteFunctionCallInput, execute_function_or_method_call},
         },
         pass_control_flow,
         scope_path::ScopePath,
@@ -91,62 +91,18 @@ pub fn execute_method_call(
         _ => bail!(unsupported(&expr_call.receiver, "receiver type")),
     };
 
-    let mut actual_argument_types = vec![(
-        expr_call.receiver.span().into_owned(),
-        receiver_value.type_().clone(),
-    )];
-    let mut args = vec![(expr_call.receiver.span(), receiver_value)];
-    let has_generics =
-        !method.generics().is_empty() || !method.as_function().impl_generics().is_empty();
-    for (provided_arg, expected_arg_type) in expr_call
-        .args
-        .iter()
-        .zip(method.arguments_excluding_receiver())
-    {
-        let value = pass_control_flow!(execute_expression(
-            context,
+    execute_function_or_method_call(
+        context,
+        ExecuteFunctionCallInput {
             scope_path,
-            provided_arg,
-            &if !has_generics {
-                TypeHint::Exact(expected_arg_type.clone())
-            } else {
-                TypeHint::Likely(expected_arg_type.clone())
-            },
-        )?);
-        if !has_generics && value.type_() != expected_arg_type {
-            bail!(Error::new(
-                ErrorId::TypeMismatch,
-                provided_arg,
-                format!(
-                    "type mismatch: expected {}, provided {}",
-                    expected_arg_type,
-                    value.type_()
-                ),
-                "type mismatch",
-            ));
-        }
-        actual_argument_types.push((provided_arg.span().into_owned(), value.type_().clone()));
-        args.push((provided_arg.span(), value));
-    }
-
-    let value = if has_generics {
-        let params = infer_generic_params(
-            method.as_function().fn_type().arguments(),
-            method.as_function().fn_type().return_type(),
-            &[
-                method.as_function().generics(),
-                method.as_function().impl_generics(),
-            ],
-            &actual_argument_types,
-            &expr_call.span(),
+            definition: method.as_function(),
+            turbofish: expr_call.turbofish.as_ref(),
+            span: &expr_call.span(),
+            receiver_value: Some((expr_call.receiver.span(), receiver_value)),
+            args: &expr_call.args,
             type_hint,
-        )?;
-        let new_method = method.instantiate(&params)?;
-        call_function(context, new_method.as_function(), args)?
-    } else {
-        call_function(context, method.as_function(), args)?
-    };
-    Ok(ExpressionOutput::Value(value))
+        },
+    )
 }
 
 pub fn find_matching_method(
