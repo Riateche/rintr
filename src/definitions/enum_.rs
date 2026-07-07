@@ -292,7 +292,7 @@ impl EnumVariantDefinition {
                     match type_hint {
                         TypeHint::Exact(expected_type) | TypeHint::Likely(expected_type) => {
                             if let Type::Enum(expected_type) = expected_type {
-                                if expected_type.scope_path() == &self.0.enum_scope_path
+                                if expected_type.enum_scope_path() == &self.0.enum_scope_path
                                     && expected_type.generics().len() == self.0.enum_generics.len()
                                 {
                                     generics = Some(expected_type.generics().to_vec());

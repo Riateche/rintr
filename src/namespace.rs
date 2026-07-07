@@ -28,6 +28,7 @@ pub enum TypeNamespaceItemKind {
     TraitAlias(ScopePath),
     TypeAlias(ScopePath),
     EnumVariant(EnumVariantItem),
+    // TODO: remove
     TypeParameter(GenericTypeParameter),
 }
 
@@ -126,6 +127,14 @@ impl TypeNamespaceItemKind {
     #[expect(dead_code)]
     pub fn as_type_parameter(&self) -> Option<&GenericTypeParameter> {
         if let Self::TypeParameter(v) = self {
+            Some(v)
+        } else {
+            None
+        }
+    }
+
+    pub fn as_enum(&self) -> Option<&EnumItem> {
+        if let Self::Enum(v) = self {
             Some(v)
         } else {
             None

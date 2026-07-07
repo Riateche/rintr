@@ -3,7 +3,10 @@ use {
         Error, ErrorId,
         context::InterpreterContext,
         error::Errors,
-        name_resolver::{ResolvedPath, ResolvedTypeNamespaceItem, resolve_path},
+        name_resolver::{
+            PathContext, ResolvedImportPath, ResolvedPath, ResolvedTypeNamespaceItem,
+            ResolvedValueNamespaceItem, resolve_path,
+        },
         namespace::{
             MacroNamespaceItem, NamespaceKind, TypeNamespaceItem, ValueNamespaceItem, Visibility,
         },
@@ -198,7 +201,7 @@ pub fn flatten_imports(
 #[allow(clippy::large_enum_variant)]
 pub enum ResolveState {
     Unknown,
-    Resolved(ResolvedPath),
+    Resolved(ResolvedImportPath),
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -275,7 +278,7 @@ impl Imports {
 struct ImportResolveResult {
     import_index: usize,
     namespace: NamespaceKind,
-    resolved_path: ResolvedPath,
+    resolved_path: ResolvedImportPath,
 }
 
 #[derive(Debug, Serialize, Deserialize)]
@@ -381,7 +384,8 @@ pub fn resolve_imports(
             for resolved_import in resolved_imports {
                 let import = &mut scope.imports.imports[resolved_import.import_index];
                 if let Some(glob) = import.target.glob.clone() {
-                    let ResolvedPath::TypeNamespaceItem(kind) = &resolved_import.resolved_path
+                    let ResolvedImportPath::TypeNamespaceItem(kind) =
+                        &resolved_import.resolved_path
                     else {
                         bail!("expected Type namespace resolution for glob import");
                     };
@@ -403,7 +407,7 @@ pub fn resolve_imports(
                         | ResolvedTypeNamespaceItem::Trait(_)
                         | ResolvedTypeNamespaceItem::TraitAlias(_)
                         | ResolvedTypeNamespaceItem::TypeAlias(_)
-                        | ResolvedTypeNamespaceItem::PrimitiveType(_)
+                        | ResolvedTypeNamespaceItem::OtherType(_)
                         | ResolvedTypeNamespaceItem::EnumVariant(_)
                         | ResolvedTypeNamespaceItem::TypeParameter(_) => {
                             bail!(Error::new(
@@ -420,14 +424,14 @@ pub fn resolve_imports(
                     });
                 } else if let Some(ident) = import.ident.clone() {
                     match resolved_import.resolved_path.clone() {
-                        ResolvedPath::TypeNamespaceItem(item) => {
+                        ResolvedImportPath::TypeNamespaceItem(item) => {
                             ensure!(
                                 resolved_import.namespace == NamespaceKind::Type,
                                 "namespace kind mismatch: {:?}, {:?}",
                                 resolved_import,
                                 import
                             );
-                            let kind = item.into_item();
+                            let kind = item.into_item()?;
                             tracing::trace!(
                                 "resolved Type import {}\n  -> {:?}\n",
                                 import.target,
@@ -442,7 +446,7 @@ pub fn resolve_imports(
                             )?;
                             tracing::trace!("imported type item {} to scope {}", ident, scope_path);
                         }
-                        ResolvedPath::ValueNamespaceItem(kind) => {
+                        ResolvedImportPath::ValueNamespaceItem(kind) => {
                             ensure!(
                                 resolved_import.namespace == NamespaceKind::Value,
                                 "namespace kind mismatch"
@@ -456,7 +460,7 @@ pub fn resolve_imports(
                                 },
                             )?;
                         }
-                        ResolvedPath::MacroNamespaceItem(item) => {
+                        ResolvedImportPath::MacroNamespaceItem(item) => {
                             ensure!(
                                 resolved_import.namespace == NamespaceKind::Macro,
                                 "namespace kind mismatch"
@@ -498,7 +502,13 @@ fn resolve_import(
     namespace: NamespaceKind,
     return_resolve_errors: bool,
 ) -> anyhow::Result<ResolveState> {
-    match resolve_path(context, import_scope_path, &target.to_syn_path(), namespace) {
+    match resolve_path(
+        context,
+        import_scope_path,
+        &target.to_syn_path(),
+        namespace,
+        PathContext::Import,
+    ) {
         Ok(output) => {
             if target.is_glob() {
                 let is_same = match &output {
@@ -523,7 +533,23 @@ fn resolve_import(
             tracing::trace!(
                 "resolved import\nscope: {import_scope_path}\ntarget: {target}\nnamespace: {namespace:?}\noutput: {output:?}\n"
             );
-            Ok(ResolveState::Resolved(output))
+            let converted = match output {
+                ResolvedPath::TypeNamespaceItem(item) => {
+                    ResolvedImportPath::TypeNamespaceItem(item)
+                }
+                ResolvedPath::ValueNamespaceItem(item) => match item {
+                    ResolvedValueNamespaceItem::Item(item) => {
+                        ResolvedImportPath::ValueNamespaceItem(item)
+                    }
+                    ResolvedValueNamespaceItem::SelfValue(_) => {
+                        bail!("`Self` cannot be used in imports");
+                    }
+                },
+                ResolvedPath::MacroNamespaceItem(item) => {
+                    ResolvedImportPath::MacroNamespaceItem(item)
+                }
+            };
+            Ok(ResolveState::Resolved(converted))
         }
         Err(e) => {
             if return_resolve_errors {

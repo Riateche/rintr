@@ -227,13 +227,6 @@ impl Scopes {
             item.self_type.to_searchable(),
             item.kind.ident().to_string(),
         );
-        if item.kind.ident() == "new" {
-            println!(
-                "registered method new in {} for type {}",
-                package_id.display(),
-                key.0
-            );
-        }
         let items = package.methods_mut().entry(key).or_default();
         if let Some(old_item) = items
             .iter()
@@ -282,7 +275,6 @@ impl Scopes {
         self_type: &Type,
         ident: &Ident,
     ) -> anyhow::Result<Option<&'a ImplItem>> {
-        println!("searching for item on type {self_type}");
         let receiver_owner_package = self_type.owner_package();
         let mut possible_packages = vec![receiver_owner_package];
         if receiver_owner_package == &*LANGUAGE_PRELUDE_PACKAGE_ID {
@@ -291,11 +283,6 @@ impl Scopes {
         let self_type_as_searchable = self_type.to_searchable();
         let mut candidates = Vec::new();
         for package_id in possible_packages {
-            println!(
-                "* searching in package {} by searchable type {}",
-                package_id.display(),
-                self_type_as_searchable,
-            );
             let package = self
                 .0
                 .get(package_id)

@@ -194,8 +194,8 @@ impl StructDefinition {
                 if !self.0.generics.is_empty() {
                     match type_hint {
                         TypeHint::Exact(expected_type) | TypeHint::Likely(expected_type) => {
-                            if let Type::Enum(expected_type) = expected_type {
-                                if expected_type.scope_path() == &self.0.struct_scope_path
+                            if let Type::Struct(expected_type) = expected_type {
+                                if expected_type.struct_scope_path() == &self.0.struct_scope_path
                                     && expected_type.generics().len() == self.0.generics.len()
                                 {
                                     generics = Some(expected_type.generics().to_vec());
