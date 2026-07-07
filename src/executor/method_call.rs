@@ -130,7 +130,7 @@ pub fn execute_method_call(
             expr_call.method.span(),
             type_hint,
         )?;
-        let new_method = method.instantiate(params)?;
+        let new_method = method.instantiate(&params)?;
         call_function(context, new_method.as_function(), args)?
     } else {
         call_function(context, method.as_function(), args)?

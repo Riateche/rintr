@@ -191,6 +191,14 @@ impl<'a> FunctionOrMethod<'a> {
         }
     }
 
+    fn impl_generics(&self) -> &[GenericTypeParameter] {
+        let function = match self {
+            FunctionOrMethod::Function(function) => function,
+            FunctionOrMethod::Method(method) => method.as_function(),
+        };
+        function.impl_generics()
+    }
+
     fn description_for_error(&self) -> String {
         match self {
             FunctionOrMethod::Function(function) => format!("function `{}`", function.ident()),

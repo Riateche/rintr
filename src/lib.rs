@@ -199,7 +199,7 @@ impl Interpreter {
                     syn::ReturnType::Default => main_function.ident().span(),
                     syn::ReturnType::Type(_, type_) => &*type_.span(),
                 },
-                FunctionImplementation::Associated(item_fn) => match &item_fn.sig.output {
+                FunctionImplementation::Associated { item, .. } => match &item.sig.output {
                     syn::ReturnType::Default => main_function.ident().span(),
                     syn::ReturnType::Type(_, type_) => &*type_.span(),
                 },
