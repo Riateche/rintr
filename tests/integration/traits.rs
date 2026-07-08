@@ -28,3 +28,32 @@ fn trait_impl() {
         "A\n"
     );
 }
+
+#[test]
+#[ignore]
+fn trait_associated_const() {
+    assert_eq!(
+        execute(
+            r#"
+            enum X {
+                Y,
+                Z,
+            }
+
+            trait A {
+                const C: u32;
+            }
+
+            impl A for X {
+                const C: u32 = 2;
+            }
+
+            fn main() {
+                println!("{}", X::C);
+                println!("{}", <X as A>::C);
+            }
+            "#,
+        ),
+        "2\n2\n"
+    );
+}

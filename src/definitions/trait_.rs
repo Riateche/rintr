@@ -1,7 +1,7 @@
 use {
     crate::{
         context::InterpreterContext,
-        definitions::MethodDefinition,
+        definitions::{ConstDefinition, MethodDefinition},
         executor::syn_type_to_type,
         name_resolver::resolve_path_as_trait,
         scope_path::{ScopePath, ScopePathComponent},
@@ -139,22 +139,66 @@ impl TraitDefinition {
 }
 
 #[derive(Debug, Serialize, Deserialize)]
+pub struct TraitImplItem {
+    pub ident: Ident,
+    pub kind: TraitImplItemKind,
+}
+
+#[derive(Debug, Clone, Copy, Serialize, Deserialize)]
+pub enum TraitImplItemKind {
+    Method { has_receiver_argument: bool },
+    Const,
+    //...
+}
+
+#[derive(Debug, Serialize, Deserialize)]
 struct TraitImplInner {
     impl_scope_path: Option<ScopePath>,
     self_type: Type,
     // TODO: preserve generic parameters
     trait_path: TraitPath,
-    method_names: Vec<Ident>,
+    items: Vec<TraitImplItem>,
     item: Option<syn::ItemImpl>,
     #[serde(with = "serde_rc")]
     resolved: Arc<Mutex<Option<ResolvedTraitImpl>>>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
+pub enum TraitImplItemDefinition {
+    Method(MethodDefinition),
+    Const(ConstDefinition),
+}
+
+impl TraitImplItemDefinition {
+    pub fn as_method(&self) -> Option<&MethodDefinition> {
+        if let Self::Method(v) = self {
+            Some(v)
+        } else {
+            None
+        }
+    }
+
+    pub fn as_method_mut(&mut self) -> Option<&mut MethodDefinition> {
+        if let Self::Method(v) = self {
+            Some(v)
+        } else {
+            None
+        }
+    }
+
+    pub fn ident(&self) -> &Ident {
+        match self {
+            TraitImplItemDefinition::Method(item) => item.ident(),
+            TraitImplItemDefinition::Const(item) => item.ident(),
+        }
+    }
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
 struct ResolvedTraitImplInner {
     type_: Type,
     trait_: TraitDefinition,
-    methods: Vec<MethodDefinition>,
+    items: Vec<TraitImplItemDefinition>,
 }
 
 /// A trait implementation with resolved types.
@@ -197,16 +241,21 @@ impl ResolvedTraitImpl {
         let mut inner = ResolvedTraitImplInner {
             type_: self_type.clone(),
             trait_: trait_definition,
-            methods: Vec::new(),
+            items: Vec::new(),
         };
 
         for item in &item.items {
-            #[expect(clippy::single_match)]
             match item {
                 syn::ImplItem::Fn(item) => {
                     match MethodDefinition::parse(context, impl_scope_path, self_type, item) {
-                        Ok(method) => inner.methods.push(method),
+                        Ok(method) => inner.items.push(TraitImplItemDefinition::Method(method)),
                         Err(error) => tracing::trace!(?error, "failed to parse trait impl method"),
+                    }
+                }
+                syn::ImplItem::Const(item) => {
+                    match ConstDefinition::parse_impl(context, impl_scope_path, item) {
+                        Ok(const_) => inner.items.push(TraitImplItemDefinition::Const(const_)),
+                        Err(error) => tracing::trace!(?error, "failed to parse trait impl const"),
                     }
                 }
                 // Other items are not supported for traits yet
@@ -227,18 +276,27 @@ impl ResolvedTraitImpl {
         &self.0.trait_
     }
 
-    pub fn methods(&self) -> &[MethodDefinition] {
-        &self.0.methods
+    pub fn items(&self) -> &[TraitImplItemDefinition] {
+        &self.0.items
     }
 
     pub fn method_mut(&mut self, name: &str) -> anyhow::Result<&mut MethodDefinition> {
         let this = Arc::make_mut(&mut self.0);
-        this.methods
+        this.items
             .iter_mut()
             .find(|m| m.ident() == name)
             .with_context(|| {
                 format!(
                     "no method {:?} in impl {} for {}",
+                    name,
+                    this.type_,
+                    this.trait_.syn_item().ident
+                )
+            })?
+            .as_method_mut()
+            .with_context(|| {
+                format!(
+                    "{:?} is not a method in impl {} for {}",
                     name,
                     this.type_,
                     this.trait_.syn_item().ident
@@ -275,19 +333,38 @@ impl TraitImpl {
             parent_scope_path: trait_parent_scope_path,
             ident,
         };
+
+        let mut items = Vec::new();
+        for impl_item in &item.items {
+            match impl_item {
+                syn::ImplItem::Const(item) => {
+                    items.push(TraitImplItem {
+                        ident: item.ident.clone(),
+                        kind: TraitImplItemKind::Const,
+                    });
+                }
+                syn::ImplItem::Fn(item) => {
+                    items.push(TraitImplItem {
+                        ident: item.sig.ident.clone(),
+                        kind: TraitImplItemKind::Method {
+                            has_receiver_argument: matches!(
+                                item.sig.inputs.first(),
+                                Some(syn::FnArg::Receiver(_))
+                            ),
+                        },
+                    });
+                }
+                // Unimplemented.
+                _ => {}
+            }
+        }
+
         Ok(Self(Arc::new(TraitImplInner {
             impl_scope_path: Some(impl_scope_path.clone()),
             self_type,
             trait_path,
             item: Some(item.clone()),
-            method_names: item
-                .items
-                .iter()
-                .filter_map(|item| match item {
-                    syn::ImplItem::Fn(item) => Some(item.sig.ident.clone()),
-                    _ => None,
-                })
-                .collect(),
+            items,
             resolved: Arc::new(Mutex::new(None)),
         })))
     }
@@ -331,12 +408,16 @@ impl TraitImpl {
         &self.0.trait_path
     }
 
-    pub fn method_names(&self) -> &[Ident] {
-        &self.0.method_names
+    #[expect(dead_code)]
+    pub fn items(&self) -> &[TraitImplItem] {
+        &self.0.items
     }
 
     pub fn has_method(&self, name: &str) -> bool {
-        self.method_names().iter().any(|m| m == name)
+        self.0
+            .items
+            .iter()
+            .any(|m| m.ident == name && matches!(m.kind, TraitImplItemKind::Method { .. }))
     }
 }
 
