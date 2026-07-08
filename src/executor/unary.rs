@@ -75,8 +75,9 @@ pub fn execute_unary_expression(
     // Missing method here is an internal error because normally we'll validate the impl
     // before adding it to `package.trait_impls`. It's not implemented right now though.
     let method = trait_impl
-        .methods()
+        .items()
         .iter()
+        .filter_map(|item| item.as_method())
         .find(|m| m.ident() == method_name)
         .with_context(|| {
             format!(

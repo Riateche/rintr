@@ -135,12 +135,16 @@ pub fn execute_binary_expression(
         impl_.trait_path() == &trait_path
             && impl_.has_method(method_name)
             && impl_.resolved(context).is_ok_and(|impl_| {
-                impl_.methods().iter().any(|m| {
-                    m.ident() == method_name
-                        && m.arguments()
-                            .get(1)
-                            .is_some_and(|arg| arg == right_arg_value.type_())
-                })
+                impl_
+                    .items()
+                    .iter()
+                    .filter_map(|item| item.as_method())
+                    .any(|m| {
+                        m.ident() == method_name
+                            && m.arguments()
+                                .get(1)
+                                .is_some_and(|arg| arg == right_arg_value.type_())
+                    })
             })
     });
     let Some(trait_impl) = trait_impl else {
@@ -158,8 +162,9 @@ pub fn execute_binary_expression(
     // before adding it to `package.trait_impls`. It's not implemented right now though.
     let method = trait_impl
         .resolved(context)?
-        .methods()
+        .items()
         .iter()
+        .filter_map(|item| item.as_method())
         .find(|m| m.ident() == method_name)
         .with_context(|| {
             format!(

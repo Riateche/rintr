@@ -133,8 +133,9 @@ pub fn find_matching_method(
         if trait_impl.has_method(&method_name.to_string()) {
             let resolved = trait_impl.resolved(context)?;
             let method = resolved
-                .methods()
+                .items()
                 .iter()
+                .filter_map(|item| item.as_method())
                 .find(|m| m.ident() == method_name)
                 .context("missing method after filtering by name")?;
             if !method.has_receiver_argument() {

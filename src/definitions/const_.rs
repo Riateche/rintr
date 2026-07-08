@@ -167,7 +167,6 @@ impl ConstDefinition {
         &self.0.parent_scope_path
     }
 
-    #[expect(dead_code)]
     pub fn ident(&self) -> &Ident {
         &self.0.ident
     }
