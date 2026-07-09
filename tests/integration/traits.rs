@@ -1,4 +1,7 @@
-use crate::runner::execute;
+use {
+    crate::runner::{execute, execute_expecting_error},
+    insta::assert_snapshot,
+};
 
 #[test]
 fn trait_impl() {
@@ -82,6 +85,92 @@ fn custom_add_impl() {
         ),
         "S(4)\n"
     );
+}
+
+#[test]
+fn custom_add_impl_dispatches_based_on_rhs_type() {
+    assert_eq!(
+        execute(
+            r#"
+            use core::ops::Add;
+
+            struct S(u32);
+
+            impl Add for S {
+                type Output = S;
+                fn add(self, other: S) -> S {
+                    println!("{}", 10);
+                    S(self.0 + other.0)
+                }
+            }
+
+            impl Add<u32> for S {
+                type Output = S;
+                fn add(self, other: u32) -> S {
+                    println!("{}", 20);
+                    S(self.0 + other)
+                }
+            }
+
+            fn main() {
+                println!("{}", S(2) + S(2));
+                println!("{}", S(2) + 3u32);
+            }
+            "#,
+        ),
+        "10\nS(4)\n20\nS(5)\n"
+    );
+}
+
+#[test]
+fn missing_add_impl() {
+    assert_snapshot!(execute_expecting_error(
+    r#"
+    struct S(u32);
+    fn main() {
+        S(1) + S(2);
+    }
+    "#),
+    @"
+    Error: trait `core::ops::arith::Add<struct `crate::S`>` is not implemented for `struct `crate::S``
+       ╭─[ main.rs:3:10 ]
+       │
+     3 │     S(1) + S(2);
+       │          ┬
+       │          ╰── unsupported operator
+    ───╯
+    ");
+}
+
+#[test]
+fn missing_add_impl_other_type() {
+    assert_snapshot!(execute_expecting_error(
+    r#"
+    use core::ops::Add;
+
+    struct S(u32);
+
+    impl Add for S {
+        type Output = S;
+        fn add(self, other: S) -> S {
+            println!("{}", 10);
+            S(self.0 + other.0)
+        }
+    }
+    fn main() {
+        S(1) + S(2);
+        S(1) + ();
+    }
+    "#),
+    @"
+    Error: trait `core::ops::arith::Add<()>` is not implemented for `struct `crate::S``
+        ╭─[ main.rs:14:10 ]
+        │
+     14 │     S(1) + ();
+        │          ┬
+        │          ╰── unsupported operator
+    ────╯
+    ");
 }
 
 #[test]

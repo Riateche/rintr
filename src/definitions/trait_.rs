@@ -9,6 +9,7 @@ use {
     },
     anyhow::{Context, bail},
     derive_more::PartialEq,
+    itertools::Itertools,
     parking_lot::{MappedMutexGuard, Mutex, MutexGuard},
     serde::{Deserialize, Serialize},
     std::{
@@ -39,6 +40,16 @@ pub struct TraitItem(#[serde(with = "serde_rc")] Arc<TraitItemInner>);
 pub struct TraitInstance {
     pub trait_: TraitItem,
     pub arguments: Vec<Type>,
+}
+
+impl Display for TraitInstance {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(f, "{}", self.trait_.trait_path())?;
+        if !self.arguments.is_empty() {
+            write!(f, "<{}>", self.arguments.iter().format(", "))?;
+        }
+        Ok(())
+    }
 }
 
 impl TraitInstance {
