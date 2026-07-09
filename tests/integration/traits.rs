@@ -60,6 +60,31 @@ fn generic_trait_impl() {
 }
 
 #[test]
+fn custom_add_impl() {
+    assert_eq!(
+        execute(
+            r#"
+            use core::ops::Add;
+
+            struct S(u32);
+
+            impl Add for S {
+                type Output = S;
+                fn add(self, other: S) -> S {
+                    S(self.0 + other.0)
+                }
+            }
+
+            fn main() {
+                println!("{}", S(2) + S(2));
+            }
+            "#,
+        ),
+        "S(4)\n"
+    );
+}
+
+#[test]
 #[ignore]
 fn trait_associated_const() {
     assert_eq!(

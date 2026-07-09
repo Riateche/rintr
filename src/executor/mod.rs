@@ -24,6 +24,7 @@ mod block;
 mod break_;
 mod continue_;
 mod control_flow;
+mod field;
 mod function_call;
 mod if_;
 mod init_scopes;
@@ -58,6 +59,7 @@ use {
             block::{execute_block, execute_block_expression},
             break_::execute_break_expression,
             continue_::execute_continue_expression,
+            field::execute_field_access,
             function_call::execute_function_call,
             if_::execute_if_expression,
             macro_::execute_macro,
@@ -121,7 +123,7 @@ pub fn execute_expression(
         Expr::Closure(expr_closure) => Err(unsupported(expr_closure, "closure expression").into()),
         Expr::Const(expr_const) => execute_block(context, scope_path, &expr_const.block, type_hint),
         Expr::Continue(expr_continue) => execute_continue_expression(expr_continue),
-        Expr::Field(expr_field) => Err(unsupported(expr_field, "field access").into()),
+        Expr::Field(expr_field) => execute_field_access(context, scope_path, expr_field, type_hint),
         Expr::ForLoop(expr_for_loop) => Err(unsupported(expr_for_loop, "for loop").into()),
         Expr::Group(expr_group) => Err(unsupported(expr_group, "group expression").into()),
         Expr::If(expr_if) => execute_if_expression(context, scope_path, expr_if, type_hint),
