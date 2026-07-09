@@ -27,7 +27,7 @@ pub use {
     method::{MethodDefinition, MethodItem},
     static_::StaticItem,
     struct_::{StructDefinition, StructItem, StructValueItem},
-    trait_::{ResolvedTraitImpl, TraitDefinition, TraitImpl, TraitItem, TraitPath},
+    trait_::{ResolvedTraitImpl, TraitDefinition, TraitImpl, TraitInstance, TraitItem, TraitPath},
 };
 
 #[derive(Debug, Serialize, Deserialize)]

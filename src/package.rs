@@ -1,5 +1,6 @@
 use {
     crate::{
+        Error, ErrorId,
         context::Digest,
         definitions::{ImplItem, TraitImpl},
         package_config::{PackageConfig, PackageDependencyConfig},
@@ -30,7 +31,7 @@ pub struct Package {
     /// dependencies. However, `extern crate` items can still modify it.
     extern_prelude: IndexMap<Ident, PackageId>,
     /// Methods declared within this package.
-    /// The key is `(receiver_type, ident)`.
+    /// The key is `(receiver_type.to_searchable(), ident)`.
     /// Methods can only be declared for a receiver type
     /// that belongs to the current package.
     impl_items: IndexMap<(Type, String), Vec<ImplItem>>,
@@ -101,16 +102,8 @@ impl Package {
         &self.impl_items
     }
 
-    pub fn methods_mut(&mut self) -> &mut IndexMap<(Type, String), Vec<ImplItem>> {
-        &mut self.impl_items
-    }
-
     pub fn trait_impls(&self) -> &IndexMap<Type, Vec<TraitImpl>> {
         &self.trait_impls
-    }
-
-    pub fn trait_impls_mut(&mut self) -> &mut IndexMap<Type, Vec<TraitImpl>> {
-        &mut self.trait_impls
     }
 
     pub fn dependencies(&self) -> &BTreeMap<String, PackageDependencyConfig> {
@@ -156,5 +149,44 @@ impl Package {
 
     pub fn input_digest(&self) -> Option<Digest> {
         self.input_digest
+    }
+
+    pub fn add_impl_item(&mut self, item: ImplItem) -> anyhow::Result<()> {
+        let key = (
+            item.self_type.to_searchable(),
+            item.kind.ident().to_string(),
+        );
+        let items = self.impl_items.entry(key).or_default();
+        if let Some(old_item) = items
+            .iter()
+            .find(|other_item| other_item.self_type == item.self_type)
+        {
+            bail!(
+                Error::new_empty(
+                    ErrorId::DuplicateName,
+                    item.kind.ident(),
+                    format!("duplicate definitions with name `{}`", item.kind.ident()),
+                )
+                .with_detail(
+                    old_item.kind.ident(),
+                    format!("other definition for `{}`", old_item.kind.ident()),
+                )
+                .with_detail(
+                    item.kind.ident(),
+                    format!("duplicate definitions for `{}`", item.kind.ident()),
+                )
+            );
+        }
+        items.push(item);
+        Ok(())
+    }
+
+    pub fn add_trait_impl(&mut self, trait_impl: TraitImpl) -> anyhow::Result<()> {
+        // TODO: check impl conflicts
+        self.trait_impls
+            .entry(trait_impl.self_type().clone())
+            .or_default()
+            .push(trait_impl);
+        Ok(())
     }
 }

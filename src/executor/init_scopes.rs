@@ -4,7 +4,7 @@ use {
         context::InterpreterContext,
         definitions::{
             ConstItem, EnumItem, EnumVariantItem, EnumVariantValueItem, FunctionItem,
-            GenericTypeParameter, StaticItem, StructItem, StructValueItem, TraitItem,
+            GenericTypeParameter, StaticItem, StructItem, StructValueItem, TraitItem, TraitPath,
         },
         import::{Import, ImportTargetPath, ResolveState, flatten_imports},
         name_resolver::{PathContext, resolve_path_as_module},
@@ -389,13 +389,29 @@ fn init_scopes_for_item(
             }
         }
         syn::Item::Trait(item) => {
-            let trait_scope = scope_path.join(ScopePathComponent::Trait(item.ident.clone()));
+            let trait_scope_path = context.scopes.add_scope(
+                scope_path,
+                ScopePathComponent::Trait(item.ident.clone()),
+                &item.ident,
+            )?;
             let visibility = parse_visibility(context, scope_path, &item.vis)?;
+            let generics = register_generic_params(
+                context.scopes.get_mut(&trait_scope_path)?,
+                &item.generics,
+            )?;
+            let trait_path = TraitPath {
+                parent_scope_path: scope_path.clone(),
+                ident: item.ident.clone(),
+            };
             context.scopes.get_mut(scope_path)?.type_namespace.add(
                 &item.ident,
                 TypeNamespaceItem {
                     visibility,
-                    kind: TypeNamespaceItemKind::Trait(TraitItem::new(trait_scope, item.clone())),
+                    kind: TypeNamespaceItemKind::Trait(TraitItem::new(
+                        trait_path,
+                        generics,
+                        item.clone(),
+                    )),
                 },
             )?;
             tracing::trace!("registered trait {} in {}", item.ident, scope_path);

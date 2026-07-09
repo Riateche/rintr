@@ -77,7 +77,7 @@ impl TypeNamespaceItemKind {
                 format!("primitive type `{type_}`")
             }
             TypeNamespaceItemKind::Trait(item) => {
-                format!("trait `{}`", item.scope_path())
+                format!("trait `{}`", item.trait_path())
             }
             TypeNamespaceItemKind::TraitAlias(scope_path) => {
                 format!("trait alias `{}`", scope_path)
