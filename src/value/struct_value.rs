@@ -28,6 +28,10 @@ impl StructValue {
             fields,
         }
     }
+
+    pub fn fields(&self) -> &FieldsValueKind {
+        &self.fields
+    }
 }
 
 impl Value for StructValue {

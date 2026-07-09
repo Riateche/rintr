@@ -59,6 +59,7 @@ pub enum ErrorId {
     ExpectedModule,
     ExpectedEnumVariant,
     ExpectedStructVariantOrUnion,
+    ExpectedStruct,
     UnresolvedImport,
     InvalidMain,
     InvalidLiteralSuffix,
