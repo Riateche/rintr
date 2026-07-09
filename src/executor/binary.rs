@@ -1,6 +1,7 @@
 use {
     crate::{
         context::InterpreterContext,
+        definitions::TraitInstance,
         error::{Error, ErrorId, unsupported},
         executor::{ExpressionOutput, bool_value, call_function, execute_expression},
         operators::WELL_KNOWN_TRAITS,
@@ -78,6 +79,7 @@ pub fn execute_binary_expression(
         &expr.right,
         &TypeHint::Infer
     )?);
+    let right_type = right.type_().clone();
     let traits = &WELL_KNOWN_TRAITS;
     let (trait_path, method_name, take_ref) = match expr.op {
         BinOp::Add(_) => (&traits.add, "add", false),
@@ -128,32 +130,21 @@ pub fn execute_binary_expression(
         right
     };
 
-    let trait_impl = context.scopes.all_trait_impls(&self_type).find(|impl_| {
-        // TODO: also check that the trait's generic parameter in the impl
-        // matches `right.type_()`. For now, as a substitute for generic paramter check,
-        // we check the method's argument type.
-        impl_.trait_path() == &trait_path
-            && impl_.has_method(method_name)
-            && impl_.resolved(context).is_ok_and(|impl_| {
-                impl_
-                    .items()
-                    .iter()
-                    .filter_map(|item| item.as_method())
-                    .any(|m| {
-                        m.ident() == method_name
-                            && m.arguments()
-                                .get(1)
-                                .is_some_and(|arg| arg == right_arg_value.type_())
-                    })
-            })
-    });
+    let trait_instance = TraitInstance {
+        trait_: context.scopes.trait_item(&trait_path)?.clone(),
+        arguments: vec![right_type],
+    };
+    let trait_impl = context
+        .scopes
+        .all_trait_impls(&self_type)
+        .find(|impl_| impl_.trait_instance() == &trait_instance);
     let Some(trait_impl) = trait_impl else {
         bail!(Error::new(
             ErrorId::MissingOperatorTraitImplementation,
             &expr.op,
             format!(
                 "trait `{}` is not implemented for `{}`",
-                trait_path.ident, self_type
+                trait_instance, self_type
             ),
             "unsupported operator",
         ));

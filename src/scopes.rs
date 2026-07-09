@@ -1,7 +1,7 @@
 use {
     crate::{
         CORE_PACKAGE_ID,
-        definitions::{ImplItem, MethodItem, TraitImpl},
+        definitions::{ImplItem, MethodItem, TraitImpl, TraitItem, TraitPath},
         error::{Error, ErrorId, unsupported},
         package::Package,
         package_config::PackageDependencyConfig,
@@ -236,6 +236,16 @@ impl Scopes {
             .get_mut(package_id)
             .with_context(|| format!("unknown package id: {package_id:?}"))?;
         package.add_trait_impl(trait_impl)
+    }
+
+    pub fn trait_item(&self, trait_path: &TraitPath) -> anyhow::Result<&TraitItem> {
+        self.get(&trait_path.parent_scope_path)?
+            .type_namespace
+            .get(&trait_path.ident)
+            .context("invalid trait path: item not found")?
+            .kind
+            .as_trait()
+            .context("invalid trait path: not a trait")
     }
 
     pub fn associated_item<'a>(
