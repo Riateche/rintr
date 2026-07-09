@@ -223,33 +223,7 @@ impl Scopes {
             .0
             .get_mut(package_id)
             .with_context(|| format!("unknown package id: {package_id:?}"))?;
-        let key = (
-            item.self_type.to_searchable(),
-            item.kind.ident().to_string(),
-        );
-        let items = package.methods_mut().entry(key).or_default();
-        if let Some(old_item) = items
-            .iter()
-            .find(|other_item| other_item.self_type == item.self_type)
-        {
-            bail!(
-                Error::new_empty(
-                    ErrorId::DuplicateName,
-                    item.kind.ident(),
-                    format!("duplicate definitions with name `{}`", item.kind.ident()),
-                )
-                .with_detail(
-                    old_item.kind.ident(),
-                    format!("other definition for `{}`", old_item.kind.ident()),
-                )
-                .with_detail(
-                    item.kind.ident(),
-                    format!("duplicate definitions for `{}`", item.kind.ident()),
-                )
-            );
-        }
-        items.push(item);
-        Ok(())
+        package.add_impl_item(item)
     }
 
     pub fn add_trait_impl(
@@ -261,13 +235,7 @@ impl Scopes {
             .0
             .get_mut(package_id)
             .with_context(|| format!("unknown package id: {package_id:?}"))?;
-        // TODO: check impl conflicts
-        package
-            .trait_impls_mut()
-            .entry(trait_impl.self_type().clone())
-            .or_default()
-            .push(trait_impl);
-        Ok(())
+        package.add_trait_impl(trait_impl)
     }
 
     pub fn associated_item<'a>(

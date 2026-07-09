@@ -30,6 +30,36 @@ fn trait_impl() {
 }
 
 #[test]
+fn generic_trait_impl() {
+    assert_eq!(
+        execute(
+            r#"
+            enum X {
+                A,
+                B,
+            }
+
+            trait Print<T> {
+                fn print(self, x: T);
+            }
+
+            impl Print<u32> for X {
+                fn print(self, x: u32) {
+                    println!("{}", self);
+                    println!("{}", x);
+                }
+            }
+
+            fn main() {
+                X::A.print(2);
+            }
+            "#,
+        ),
+        "A\n2\n"
+    );
+}
+
+#[test]
 #[ignore]
 fn trait_associated_const() {
     assert_eq!(

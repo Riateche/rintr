@@ -36,17 +36,26 @@ pub fn register_impls<'a>(
                     };
                 context.scopes.get_mut(&impl_scope_path)?.self_type = Some(self_type.clone());
 
-                if let Some((negative, trait_path, _for)) = &item_impl.trait_ {
-                    if negative.is_some()
-                        || trait_path.segments.iter().any(|s| !s.arguments.is_empty())
-                    {
+                if let Some((negative, _trait_path, _for)) = &item_impl.trait_ {
+                    if negative.is_some() {
                         continue; // unsupported for now
                     }
 
-                    let trait_impl = TraitImpl::parse(context, &impl_scope_path, item_impl)?;
-                    context
-                        .scopes
-                        .add_trait_impl(impl_scope_path.package_id(), trait_impl)?;
+                    match TraitImpl::parse(context, &impl_scope_path, item_impl) {
+                        Ok(trait_impl) => {
+                            context
+                                .scopes
+                                .add_trait_impl(impl_scope_path.package_id(), trait_impl)?;
+                        }
+                        Err(err) => {
+                            tracing::trace!(
+                                "skipping impl for unsupported type: {:?} (error: {})",
+                                &item_impl.self_ty.to_token_stream(),
+                                err
+                            );
+                            continue;
+                        }
+                    }
                 } else {
                     // Not trait impl, just regular impl.
                     for impl_item in &item_impl.items {

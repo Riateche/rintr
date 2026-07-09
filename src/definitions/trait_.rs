@@ -1,7 +1,7 @@
 use {
     crate::{
         context::InterpreterContext,
-        definitions::{ConstDefinition, MethodDefinition},
+        definitions::{ConstDefinition, GenericTypeParameter, MethodDefinition},
         executor::syn_type_to_type,
         name_resolver::resolve_path_as_trait,
         scope_path::{ScopePath, ScopePathComponent},
@@ -12,6 +12,7 @@ use {
     parking_lot::{MappedMutexGuard, Mutex, MutexGuard},
     serde::{Deserialize, Serialize},
     std::{
+        fmt::Display,
         hash::{Hash, Hasher},
         sync::Arc,
     },
@@ -20,8 +21,9 @@ use {
 
 #[derive(Debug, Serialize, Deserialize)]
 struct TraitItemInner {
-    scope_path: ScopePath,
+    trait_path: TraitPath,
     item: syn::ItemTrait,
+    generics: Vec<GenericTypeParameter>,
     #[serde(with = "serde_rc")]
     definition: Arc<Mutex<Option<TraitDefinition>>>,
 }
@@ -32,6 +34,19 @@ struct TraitItemInner {
 /// It can be used later at execution stage to obtain a `TraitDefinition`.
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct TraitItem(#[serde(with = "serde_rc")] Arc<TraitItemInner>);
+
+#[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize)]
+pub struct TraitInstance {
+    pub trait_: TraitItem,
+    pub arguments: Vec<Type>,
+}
+
+impl TraitInstance {
+    #[expect(dead_code)]
+    pub fn new(trait_: TraitItem, arguments: Vec<Type>) -> Self {
+        Self { trait_, arguments }
+    }
+}
 
 impl PartialEq for TraitItem {
     fn eq(&self, other: &Self) -> bool {
@@ -46,16 +61,29 @@ impl Hash for TraitItem {
 }
 
 impl TraitItem {
-    pub fn new(scope_path: ScopePath, item: syn::ItemTrait) -> Self {
+    pub fn new(
+        trait_path: TraitPath,
+        generics: Vec<GenericTypeParameter>,
+        item: syn::ItemTrait,
+    ) -> Self {
         Self(Arc::new(TraitItemInner {
-            scope_path,
+            trait_path,
+            generics,
             item,
             definition: Arc::new(Mutex::new(None)),
         }))
     }
 
-    pub fn scope_path(&self) -> &ScopePath {
-        &self.0.scope_path
+    pub fn trait_path(&self) -> &TraitPath {
+        &self.0.trait_path
+    }
+
+    pub fn generics(&self) -> &[GenericTypeParameter] {
+        &self.0.generics
+    }
+
+    pub fn ident(&self) -> &Ident {
+        &self.0.item.ident
     }
 
     #[expect(dead_code)]
@@ -79,6 +107,12 @@ impl TraitItem {
 pub struct TraitPath {
     pub parent_scope_path: ScopePath,
     pub ident: Ident,
+}
+
+impl Display for TraitPath {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(f, "{}::{}", self.parent_scope_path, self.ident)
+    }
 }
 
 impl From<TraitPath> for ScopePath {
@@ -155,8 +189,7 @@ pub enum TraitImplItemKind {
 struct TraitImplInner {
     impl_scope_path: Option<ScopePath>,
     self_type: Type,
-    // TODO: preserve generic parameters
-    trait_path: TraitPath,
+    trait_instance: TraitInstance,
     items: Vec<TraitImplItem>,
     item: Option<syn::ItemImpl>,
     #[serde(with = "serde_rc")]
@@ -221,22 +254,23 @@ impl ResolvedTraitImpl {
     pub fn parse(
         context: &InterpreterContext,
         impl_scope_path: &ScopePath,
-        trait_path: &TraitPath,
+        trait_instance: &TraitInstance,
         self_type: &Type,
         item: &syn::ItemImpl,
     ) -> anyhow::Result<Self> {
+        let trait_parent_scope_path = trait_instance.trait_.trait_path().parent_scope_path.clone();
         let resolved_trait = context
             .scopes
-            .get(&trait_path.parent_scope_path)?
+            .get(&trait_parent_scope_path)?
             .type_namespace
-            .get(&trait_path.ident)
+            .get(trait_instance.trait_.ident())
             .context("missing trait item")?
             .kind
             .as_trait()
             .context("expected trait item")?
             .clone();
 
-        let trait_definition = resolved_trait.definition(trait_path.parent_scope_path.clone());
+        let trait_definition = resolved_trait.definition(trait_parent_scope_path);
 
         let mut inner = ResolvedTraitImplInner {
             type_: self_type.clone(),
@@ -323,16 +357,16 @@ impl TraitImpl {
         if negative.is_some() {
             bail!("unsupported negative trait impl");
         }
-        let trait_path = resolve_path_as_trait(context, impl_scope_path, trait_path)?;
-        let Some((trait_parent_scope_path, ScopePathComponent::Trait(ident))) =
-            trait_path.split_last()
-        else {
-            bail!("invalid trait path: {trait_path:?}");
-        };
-        let trait_path = TraitPath {
-            parent_scope_path: trait_parent_scope_path,
-            ident,
-        };
+        let trait_instance = resolve_path_as_trait(context, impl_scope_path, trait_path)?;
+        // let Some((trait_parent_scope_path, ScopePathComponent::Trait(ident))) =
+        //     trait_instance.trait_.trait_path().split_last()
+        // else {
+        //     bail!("invalid trait path: {trait_path:?}");
+        // };
+        // let trait_path = TraitPath {
+        //     parent_scope_path: trait_parent_scope_path,
+        //     ident,
+        // };
 
         let mut items = Vec::new();
         for impl_item in &item.items {
@@ -362,7 +396,7 @@ impl TraitImpl {
         Ok(Self(Arc::new(TraitImplInner {
             impl_scope_path: Some(impl_scope_path.clone()),
             self_type,
-            trait_path,
+            trait_instance,
             item: Some(item.clone()),
             items,
             resolved: Arc::new(Mutex::new(None)),
@@ -388,7 +422,7 @@ impl TraitImpl {
                 .impl_scope_path
                 .as_ref()
                 .context("cannot resolve built-in trait impl")?,
-            &self.0.trait_path,
+            &self.0.trait_instance,
             &self.0.self_type,
             self.0
                 .item
@@ -404,8 +438,12 @@ impl TraitImpl {
         &self.0.self_type
     }
 
+    pub fn trait_instance(&self) -> &TraitInstance {
+        &self.0.trait_instance
+    }
+
     pub fn trait_path(&self) -> &TraitPath {
-        &self.0.trait_path
+        self.0.trait_instance.trait_.trait_path()
     }
 
     #[expect(dead_code)]

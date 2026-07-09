@@ -35,6 +35,7 @@ pub enum Type {
     UnstableF128,
     UnstableF16,
     Str,
+    Never,
     Slice { item: Box<Type> },
     Unit,
     Enum(EnumType),
@@ -159,7 +160,8 @@ impl Type {
             Type::Str => lang_type_scope("str"),
             // TODO: add scope for it?
             Type::GenericParameter(_) => return None,
-            Type::Unit
+            Type::Never
+            | Type::Unit
             | Type::Slice { .. }
             | Type::Fn(_)
             | Type::Ref { .. }
@@ -190,6 +192,7 @@ impl Type {
             | Type::UnstableF128
             | Type::UnstableF16
             | Type::Str
+            | Type::Never
             | Type::Slice { .. }
             | Type::Fn(_)
             | Type::Unit => &LANGUAGE_PRELUDE_PACKAGE_ID,
@@ -223,6 +226,7 @@ impl Type {
             | Type::UnstableF128
             | Type::UnstableF16
             | Type::Str
+            | Type::Never
             | Type::Unit => self.clone(),
             Type::Slice { item } => Type::Slice {
                 item: Box::new(item.substitute_params(mapping)),
@@ -278,6 +282,7 @@ impl Type {
             Type::UnstableF128 => Type::UnstableF128,
             Type::UnstableF16 => Type::UnstableF16,
             Type::Str => Type::Str,
+            Type::Never => Type::Never,
             Type::Unit => Type::Unit,
             Type::Slice { item } => Type::Slice {
                 item: Box::new(item.to_searchable()),
@@ -331,6 +336,7 @@ impl fmt::Display for Type {
             Type::UnstableF128 => write!(f, "f128"),
             Type::UnstableF16 => write!(f, "f16"),
             Type::Str => write!(f, "str"),
+            Type::Never => write!(f, "!"),
             Type::Slice { item } => write!(f, "[{item}]"),
             Type::Ref { target } => write!(f, "&{target}"),
             Type::RefMut { target } => write!(f, "&mut {target}"),

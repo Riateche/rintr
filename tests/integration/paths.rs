@@ -201,18 +201,23 @@ fn disallows_type_as_function() {
 fn disallows_type_as_trait() {
     assert_snapshot!(execute_expecting_error(
     r#"
-    enum X {}
+    enum X { }
     struct S;
-    impl X for S {}
+    impl X for S {
+        fn f(self) {}
+    }
+    fn main() {
+        S.f();
+    }
     "#),
 
     @"
-    Error: expected trait, found enum `crate::X`
-       ╭─[ main.rs:3:6 ]
+    Error: no method `f` found for struct `crate::S` in the current scope
+       ╭─[ main.rs:7:7 ]
        │
-     3 │ impl X for S {}
-       │      ┬
-       │      ╰── not a trait
+     7 │     S.f();
+       │       ┬
+       │       ╰── unresolved name
     ───╯
     ");
 }
@@ -223,16 +228,21 @@ fn disallows_module_as_trait() {
     r#"
     mod mod1 {}
     struct S;
-    impl mod1 for S {}
+    impl mod1 for S {
+        fn f(self) {}
+    }
+    fn main() {
+        S.f();
+    }
     "#),
 
     @"
-    Error: expected trait, found module `crate::mod1`
-       ╭─[ main.rs:3:6 ]
+    Error: no method `f` found for struct `crate::S` in the current scope
+       ╭─[ main.rs:7:7 ]
        │
-     3 │ impl mod1 for S {}
-       │      ──┬─
-       │        ╰─── not a trait
+     7 │     S.f();
+       │       ┬
+       │       ╰── unresolved name
     ───╯
     ");
 }

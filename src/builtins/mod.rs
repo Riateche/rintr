@@ -121,6 +121,7 @@ where
 /// A record of a trait implementation that should be overrided.
 struct TraitImplOverride {
     trait_path: TraitPath,
+    trait_arguments: Vec<Type>,
     self_type: Type,
     methods: Vec<(&'static str, BuiltinFn)>,
 }
@@ -129,12 +130,14 @@ impl TraitImplOverride {
     /// Override a single method in a trait implementation.
     fn new(
         trait_path: &TraitPath,
+        trait_arguments: Vec<Type>,
         self_type: Type,
         method_name: &'static str,
         f: BuiltinFn,
     ) -> Self {
         Self {
             trait_path: trait_path.clone(),
+            trait_arguments,
             self_type,
             methods: vec![(method_name, f)],
         }
@@ -143,28 +146,25 @@ impl TraitImplOverride {
     /// Override multiple methods in a trait implementation.
     fn multi_method(
         trait_path: &TraitPath,
+        trait_arguments: Vec<Type>,
         self_type: Type,
         methods: Vec<(&'static str, BuiltinFn)>,
     ) -> Self {
         Self {
             trait_path: trait_path.clone(),
+            trait_arguments,
             self_type,
             methods,
         }
     }
 
     /// Override a single method with signature `fn(T1) -> T2` in a trait implementation.
-    fn unary<T1, T2, F>(trait_path: &TraitPath, method_name: &'static str, f: F) -> Self
-    where
-        T1: Value + TypeToConstRintrType,
-        T2: Value,
-        F: Fn(&T1) -> T2 + Send + Sync + 'static,
-    {
-        Self::new(trait_path, T1::RINTR_TYPE, method_name, builtin_unary_fn(f))
-    }
-
-    /// Override a single method with signature `fn(&T1) -> T2` in a trait implementation.
-    fn unary_ref<T1, T2, F>(trait_path: &TraitPath, method_name: &'static str, f: F) -> Self
+    fn unary<T1, T2, F>(
+        trait_path: &TraitPath,
+        trait_arguments: Vec<Type>,
+        method_name: &'static str,
+        f: F,
+    ) -> Self
     where
         T1: Value + TypeToConstRintrType,
         T2: Value,
@@ -172,6 +172,28 @@ impl TraitImplOverride {
     {
         Self::new(
             trait_path,
+            trait_arguments,
+            T1::RINTR_TYPE,
+            method_name,
+            builtin_unary_fn(f),
+        )
+    }
+
+    /// Override a single method with signature `fn(&T1) -> T2` in a trait implementation.
+    fn unary_ref<T1, T2, F>(
+        trait_path: &TraitPath,
+        trait_arguments: Vec<Type>,
+        method_name: &'static str,
+        f: F,
+    ) -> Self
+    where
+        T1: Value + TypeToConstRintrType,
+        T2: Value,
+        F: Fn(&T1) -> T2 + Send + Sync + 'static,
+    {
+        Self::new(
+            trait_path,
+            trait_arguments,
             T1::RINTR_TYPE,
             method_name,
             builtin_unary_ref_fn(f),
@@ -179,7 +201,12 @@ impl TraitImplOverride {
     }
 
     /// Override a single method with signature `fn(T1, T2) -> T3` in a trait implementation.
-    fn binary<T1, T2, T3, F>(trait_path: &TraitPath, method_name: &'static str, f: F) -> Self
+    fn binary<T1, T2, T3, F>(
+        trait_path: &TraitPath,
+        trait_arguments: Vec<Type>,
+        method_name: &'static str,
+        f: F,
+    ) -> Self
     where
         T1: Value + TypeToConstRintrType,
         T2: Value,
@@ -188,6 +215,7 @@ impl TraitImplOverride {
     {
         Self::new(
             trait_path,
+            trait_arguments,
             T1::RINTR_TYPE,
             method_name,
             builtin_binary_fn(f),
@@ -196,7 +224,12 @@ impl TraitImplOverride {
 
     /// Override a single method with signature `fn(&T1, &T2) -> T3` in a trait implementation.
     #[expect(dead_code)]
-    fn binary_ref<T1, T2, T3, F>(trait_path: &TraitPath, method_name: &'static str, f: F) -> Self
+    fn binary_ref<T1, T2, T3, F>(
+        trait_path: &TraitPath,
+        trait_arguments: Vec<Type>,
+        method_name: &'static str,
+        f: F,
+    ) -> Self
     where
         T1: Value + TypeToConstRintrType,
         T2: Value,
@@ -205,6 +238,7 @@ impl TraitImplOverride {
     {
         Self::new(
             trait_path,
+            trait_arguments,
             T1::RINTR_TYPE,
             method_name,
             builtin_binary_ref_fn(f),
@@ -213,13 +247,16 @@ impl TraitImplOverride {
 
     /// Override the type's `Clone` implementation.
     fn clone<T: Value + TypeToConstRintrType + Clone>() -> Self {
-        Self::unary_ref(&WELL_KNOWN_TRAITS.clone, "clone", |v: &T| v.clone())
+        Self::unary_ref(&WELL_KNOWN_TRAITS.clone, Vec::new(), "clone", |v: &T| {
+            v.clone()
+        })
     }
 
     /// Override the type's `PartialEq` implementation.
     fn partial_eq<T: Value + TypeToConstRintrType + PartialEq>() -> Self {
         Self::multi_method(
             &WELL_KNOWN_TRAITS.partial_eq,
+            vec![T::RINTR_TYPE],
             T::RINTR_TYPE,
             vec![
                 ("eq", builtin_binary_ref_fn(|a: &T, b: &T| a.eq(b))),
@@ -232,6 +269,7 @@ impl TraitImplOverride {
     fn partial_ord<T: Value + TypeToConstRintrType + PartialOrd>() -> Self {
         Self::multi_method(
             &WELL_KNOWN_TRAITS.partial_ord,
+            vec![T::RINTR_TYPE],
             T::RINTR_TYPE,
             vec![
                 ("lt", builtin_binary_ref_fn(|a: &T, b: &T| a.lt(b))),
@@ -248,9 +286,12 @@ impl TraitImplOverride {
         T: Value + TypeToConstRintrType + BitAnd + Copy,
         <T as BitAnd>::Output: Value,
     {
-        Self::binary(&WELL_KNOWN_TRAITS.bit_and, "bitand", |a: &T, b: &T| {
-            a.bitand(*b)
-        })
+        Self::binary(
+            &WELL_KNOWN_TRAITS.bit_and,
+            vec![T::RINTR_TYPE],
+            "bitand",
+            |a: &T, b: &T| a.bitand(*b),
+        )
     }
 
     /// Override the type's `BitOr` implementation.
@@ -259,9 +300,12 @@ impl TraitImplOverride {
         T: Value + TypeToConstRintrType + BitOr + Copy,
         <T as BitOr>::Output: Value,
     {
-        Self::binary(&WELL_KNOWN_TRAITS.bit_or, "bitor", |a: &T, b: &T| {
-            a.bitor(*b)
-        })
+        Self::binary(
+            &WELL_KNOWN_TRAITS.bit_or,
+            vec![T::RINTR_TYPE],
+            "bitor",
+            |a: &T, b: &T| a.bitor(*b),
+        )
     }
 
     /// Override the type's `BitXor` implementation.
@@ -270,9 +314,12 @@ impl TraitImplOverride {
         T: Value + TypeToConstRintrType + BitXor + Copy,
         <T as BitXor>::Output: Value,
     {
-        Self::binary(&WELL_KNOWN_TRAITS.bit_xor, "bitxor", |a: &T, b: &T| {
-            a.bitxor(*b)
-        })
+        Self::binary(
+            &WELL_KNOWN_TRAITS.bit_xor,
+            vec![T::RINTR_TYPE],
+            "bitxor",
+            |a: &T, b: &T| a.bitxor(*b),
+        )
     }
 
     /// Override the type's `Not` implementation.
@@ -281,7 +328,7 @@ impl TraitImplOverride {
         T: Value + TypeToConstRintrType + Not + Copy,
         <T as Not>::Output: Value,
     {
-        Self::unary(&WELL_KNOWN_TRAITS.not, "not", |a: &T| a.not())
+        Self::unary(&WELL_KNOWN_TRAITS.not, Vec::new(), "not", |a: &T| a.not())
     }
 
     /// Override the type's `Div<Self>` implementation.
@@ -290,7 +337,12 @@ impl TraitImplOverride {
         T: Value + TypeToConstRintrType + Div + Copy,
         <T as Div>::Output: Value,
     {
-        Self::binary(&WELL_KNOWN_TRAITS.div, "div", |a: &T, b: &T| a.div(*b))
+        Self::binary(
+            &WELL_KNOWN_TRAITS.div,
+            vec![T::RINTR_TYPE],
+            "div",
+            |a: &T, b: &T| a.div(*b),
+        )
     }
 
     /// Override the type's `Add<Self>` implementation, using either `checked` or
@@ -304,13 +356,16 @@ impl TraitImplOverride {
         T: Value + TypeToConstRintrType + Copy,
     {
         let trait_ = &WELL_KNOWN_TRAITS.add;
+        let trait_args = vec![T::RINTR_TYPE];
         let method = "add";
         if overflow_checks {
-            Self::binary(trait_, method, move |a: &T, b: &T| {
+            Self::binary(trait_, trait_args, method, move |a: &T, b: &T| {
                 checked(*a, *b).expect("attempt to add with overflow")
             })
         } else {
-            Self::binary(trait_, method, move |a: &T, b: &T| wrapping(*a, *b))
+            Self::binary(trait_, trait_args, method, move |a: &T, b: &T| {
+                wrapping(*a, *b)
+            })
         }
     }
 
@@ -325,13 +380,16 @@ impl TraitImplOverride {
         T: Value + TypeToConstRintrType + Copy,
     {
         let trait_ = &WELL_KNOWN_TRAITS.sub;
+        let trait_args = vec![T::RINTR_TYPE];
         let method = "sub";
         if overflow_checks {
-            Self::binary(trait_, method, move |a: &T, b: &T| {
+            Self::binary(trait_, trait_args, method, move |a: &T, b: &T| {
                 checked(*a, *b).expect("attempt to subtract with overflow")
             })
         } else {
-            Self::binary(trait_, method, move |a: &T, b: &T| wrapping(*a, *b))
+            Self::binary(trait_, trait_args, method, move |a: &T, b: &T| {
+                wrapping(*a, *b)
+            })
         }
     }
 
@@ -346,13 +404,16 @@ impl TraitImplOverride {
         T: Value + TypeToConstRintrType + Copy,
     {
         let trait_ = &WELL_KNOWN_TRAITS.mul;
+        let trait_args = vec![T::RINTR_TYPE];
         let method = "mul";
         if overflow_checks {
-            Self::binary(trait_, method, move |a: &T, b: &T| {
+            Self::binary(trait_, trait_args, method, move |a: &T, b: &T| {
                 checked(*a, *b).expect("attempt to multiply with overflow")
             })
         } else {
-            Self::binary(trait_, method, move |a: &T, b: &T| wrapping(*a, *b))
+            Self::binary(trait_, trait_args, method, move |a: &T, b: &T| {
+                wrapping(*a, *b)
+            })
         }
     }
 
@@ -367,13 +428,16 @@ impl TraitImplOverride {
         T: Value + TypeToConstRintrType + Copy,
     {
         let trait_ = &WELL_KNOWN_TRAITS.div;
+        let trait_args = vec![T::RINTR_TYPE];
         let method = "div";
         if overflow_checks {
-            Self::binary(trait_, method, move |a: &T, b: &T| {
+            Self::binary(trait_, trait_args, method, move |a: &T, b: &T| {
                 checked(*a, *b).expect("attempt to divide by zero or with overflow")
             })
         } else {
-            Self::binary(trait_, method, move |a: &T, b: &T| wrapping(*a, *b))
+            Self::binary(trait_, trait_args, method, move |a: &T, b: &T| {
+                wrapping(*a, *b)
+            })
         }
     }
 
@@ -388,13 +452,16 @@ impl TraitImplOverride {
         T: Value + TypeToConstRintrType + Copy,
     {
         let trait_ = &WELL_KNOWN_TRAITS.rem;
+        let trait_args = vec![T::RINTR_TYPE];
         let method = "rem";
         if overflow_checks {
-            Self::binary(trait_, method, move |a: &T, b: &T| {
+            Self::binary(trait_, trait_args, method, move |a: &T, b: &T| {
                 checked(*a, *b).expect("attempt to calculate the remainder with a divisor of zero")
             })
         } else {
-            Self::binary(trait_, method, move |a: &T, b: &T| wrapping(*a, *b))
+            Self::binary(trait_, trait_args, method, move |a: &T, b: &T| {
+                wrapping(*a, *b)
+            })
         }
     }
 
@@ -410,13 +477,16 @@ impl TraitImplOverride {
         T: Value + TypeToConstRintrType + Copy,
     {
         let trait_ = &WELL_KNOWN_TRAITS.shl;
+        let trait_args = vec![T::RINTR_TYPE];
         let method = "shl";
         if overflow_checks {
-            Self::binary(trait_, method, move |a: &T, b: &u32| {
+            Self::binary(trait_, trait_args, method, move |a: &T, b: &u32| {
                 checked(*a, *b).expect("attempt to shift left with overflow")
             })
         } else {
-            Self::binary(trait_, method, move |a: &T, b: &u32| wrapping(*a, *b))
+            Self::binary(trait_, trait_args, method, move |a: &T, b: &u32| {
+                wrapping(*a, *b)
+            })
         }
     }
 
@@ -432,13 +502,16 @@ impl TraitImplOverride {
         T: Value + TypeToConstRintrType + Copy,
     {
         let trait_ = &WELL_KNOWN_TRAITS.shr;
+        let trait_args = vec![T::RINTR_TYPE];
         let method = "shr";
         if overflow_checks {
-            Self::binary(trait_, method, move |a: &T, b: &u32| {
+            Self::binary(trait_, trait_args, method, move |a: &T, b: &u32| {
                 checked(*a, *b).expect("attempt to shift right with overflow")
             })
         } else {
-            Self::binary(trait_, method, move |a: &T, b: &u32| wrapping(*a, *b))
+            Self::binary(trait_, trait_args, method, move |a: &T, b: &u32| {
+                wrapping(*a, *b)
+            })
         }
     }
 
@@ -455,11 +528,11 @@ impl TraitImplOverride {
         let trait_ = &WELL_KNOWN_TRAITS.neg;
         let method = "neg";
         if overflow_checks {
-            Self::unary(trait_, method, move |a: &T| {
+            Self::unary(trait_, vec![], method, move |a: &T| {
                 checked(*a).expect("attempt to negate with overflow")
             })
         } else {
-            Self::unary(trait_, method, move |a: &T| wrapping(*a))
+            Self::unary(trait_, vec![], method, move |a: &T| wrapping(*a))
         }
     }
 }
@@ -563,12 +636,19 @@ pub fn override_builtins(
     .chain(integer_builtins!(u128))
     .chain(integer_builtins!(usize));
 
-    let mut overrides_map = HashMap::<Type, HashMap<TraitPath, TraitImplOverride>>::new();
+    let mut overrides_map =
+        HashMap::<Type, HashMap<(TraitPath, Vec<Type>), TraitImplOverride>>::new();
     for override_ in overrides {
         let old = overrides_map
             .entry(override_.self_type.clone())
             .or_default()
-            .insert(override_.trait_path.clone(), override_);
+            .insert(
+                (
+                    override_.trait_path.clone(),
+                    override_.trait_arguments.clone(),
+                ),
+                override_,
+            );
         if let Some(old) = old {
             bail!(
                 "duplicate override: {} for {}",
@@ -582,7 +662,10 @@ pub fn override_builtins(
     for (self_type, mut overrides) in overrides_map {
         let impls = context.scopes.trait_impls(&CORE_PACKAGE_ID, &self_type)?;
         for impl_ in impls {
-            if let Some(override_) = overrides.remove(impl_.trait_path()) {
+            if let Some(override_) = overrides.remove(&(
+                impl_.trait_path().clone(),
+                impl_.trait_instance().arguments.clone(),
+            )) {
                 let mut resolved = impl_.resolved_mut(context)?;
                 for (name, f) in override_.methods {
                     resolved
@@ -593,7 +676,7 @@ pub fn override_builtins(
             }
         }
         if !overrides.is_empty() {
-            let missing = overrides.keys().map(|path| &path.ident).join(", ");
+            let missing = overrides.keys().map(|(path, _args)| &path.ident).join(", ");
             bail!("trait impls not found for {self_type}: {missing}");
         }
     }

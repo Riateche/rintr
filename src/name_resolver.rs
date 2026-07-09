@@ -3,7 +3,8 @@ use {
         PackageId,
         context::InterpreterContext,
         definitions::{
-            EnumItem, EnumVariantItem, GenericTypeParameter, ImplItemKind, StructItem, TraitItem,
+            EnumItem, EnumVariantItem, GenericTypeParameter, ImplItemKind, StructItem,
+            TraitInstance, TraitItem,
         },
         error::{Error, ErrorId, unsupported},
         executor::syn_type_to_type,
@@ -18,7 +19,7 @@ use {
     anyhow::{Context, bail, ensure, format_err},
     itertools::{EitherOrBoth, Itertools},
     serde::{Deserialize, Serialize},
-    std::collections::HashSet,
+    std::{collections::HashSet, fmt::Write},
     syn::spanned::Spanned,
 };
 
@@ -228,7 +229,7 @@ pub fn resolve_path_as_trait(
     context: &InterpreterContext,
     from_scope_path: &ScopePath,
     path: &syn::Path,
-) -> anyhow::Result<ScopePath> {
+) -> anyhow::Result<TraitInstance> {
     let resolved = resolve_path(
         context,
         from_scope_path,
@@ -238,7 +239,23 @@ pub fn resolve_path_as_trait(
     )?;
     match resolved {
         ResolvedPath::TypeNamespaceItem(resolved) => match resolved {
-            ResolvedTypeNamespaceItem::Trait(item) => Ok(item.scope_path().clone()),
+            ResolvedTypeNamespaceItem::Trait(item) => Ok(TraitInstance {
+                arguments: if let Some(args) = item.arguments {
+                    args
+                } else {
+                    let mut args = Vec::new();
+                    for param in item.item.generics() {
+                        let arg = if let Some(default) = param.default() {
+                            syn_type_to_type(context, from_scope_path, default)?
+                        } else {
+                            Type::GenericParameter(param.clone())
+                        };
+                        args.push(arg);
+                    }
+                    args
+                },
+                trait_: item.item,
+            }),
             _ => Err(expected_x_got_y_error(
                 ErrorId::ExpectedTrait,
                 "trait",
@@ -340,7 +357,7 @@ pub enum ResolvedTypeNamespaceItem {
     Struct(ResolvedStructItem),
     Union(ScopePath),
     OtherType(Type),
-    Trait(TraitItem),
+    Trait(ResolvedTraitItem),
     TraitAlias(ScopePath),
     TypeAlias(ScopePath),
     EnumVariant(ResolvedEnumVariantItem),
@@ -352,17 +369,20 @@ impl ResolvedTypeNamespaceItem {
         match item {
             TypeNamespaceItemKind::ExternCrate(package_id) => Self::ExternCrate(package_id),
             TypeNamespaceItemKind::Module(scope_path) => Self::Module(scope_path),
-            TypeNamespaceItemKind::Enum(enum_item) => Self::Enum(ResolvedEnumItem {
-                item: enum_item,
+            TypeNamespaceItemKind::Enum(item) => Self::Enum(ResolvedEnumItem {
+                item,
                 arguments: None,
             }),
-            TypeNamespaceItemKind::Struct(struct_item) => Self::Struct(ResolvedStructItem {
-                item: struct_item,
+            TypeNamespaceItemKind::Struct(item) => Self::Struct(ResolvedStructItem {
+                item,
                 arguments: None,
             }),
             TypeNamespaceItemKind::Union(scope_path) => Self::Union(scope_path),
             TypeNamespaceItemKind::PrimitiveType(type_) => Self::OtherType(type_),
-            TypeNamespaceItemKind::Trait(trait_item) => Self::Trait(trait_item),
+            TypeNamespaceItemKind::Trait(item) => Self::Trait(ResolvedTraitItem {
+                item,
+                arguments: None,
+            }),
             TypeNamespaceItemKind::TraitAlias(scope_path) => Self::TraitAlias(scope_path),
             TypeNamespaceItemKind::TypeAlias(scope_path) => Self::TypeAlias(scope_path),
             TypeNamespaceItemKind::EnumVariant(enum_variant_item) => {
@@ -409,7 +429,8 @@ impl ResolvedTypeNamespaceItem {
                 | Type::F64
                 | Type::UnstableF128
                 | Type::UnstableF16
-                | Type::Str => TypeNamespaceItemKind::PrimitiveType(type_),
+                | Type::Str
+                | Type::Never => TypeNamespaceItemKind::PrimitiveType(type_),
                 Type::Slice { .. }
                 | Type::Unit
                 | Type::Enum(_)
@@ -422,7 +443,7 @@ impl ResolvedTypeNamespaceItem {
                     bail!("non-primitive type cannot be added to type namespace")
                 }
             },
-            ResolvedTypeNamespaceItem::Trait(item) => TypeNamespaceItemKind::Trait(item),
+            ResolvedTypeNamespaceItem::Trait(item) => TypeNamespaceItemKind::Trait(item.item),
             ResolvedTypeNamespaceItem::TraitAlias(scope_path) => {
                 TypeNamespaceItemKind::TraitAlias(scope_path)
             }
@@ -452,19 +473,13 @@ impl ResolvedTypeNamespaceItem {
                     format!("module `{scope_path}`")
                 }
             }
-            ResolvedTypeNamespaceItem::Struct(item) => {
-                format!("struct `{}`", item.item.struct_scope_path())
-            }
+            ResolvedTypeNamespaceItem::Struct(item) => item.description_for_error(),
             ResolvedTypeNamespaceItem::Union(scope_path) => format!("union `{scope_path}`"),
-            ResolvedTypeNamespaceItem::Enum(item) => {
-                format!("enum `{}`", item.item.enum_scope_path())
-            }
+            ResolvedTypeNamespaceItem::Enum(item) => item.description_for_error(),
             ResolvedTypeNamespaceItem::OtherType(type_) => {
                 format!("`{type_}`")
             }
-            ResolvedTypeNamespaceItem::Trait(item) => {
-                format!("trait `{}`", item.scope_path())
-            }
+            ResolvedTypeNamespaceItem::Trait(item) => item.description_for_error(),
             ResolvedTypeNamespaceItem::TraitAlias(scope_path) => {
                 format!("trait alias `{}`", scope_path)
             }
@@ -532,6 +547,34 @@ impl ResolvedEnumItem {
             }),
         )
     }
+
+    pub fn description_for_error(&self) -> String {
+        let mut out = self.item.enum_scope_path().to_string();
+        if let Some(arguments) = &self.arguments
+            && !arguments.is_empty()
+        {
+            write!(out, "<{}>", arguments.iter().format(", ")).unwrap();
+        }
+        format!("struct `{out}`")
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct ResolvedTraitItem {
+    pub item: TraitItem,
+    pub arguments: Option<Vec<Type>>,
+}
+
+impl ResolvedTraitItem {
+    pub fn description_for_error(&self) -> String {
+        let mut out = self.item.trait_path().to_string();
+        if let Some(arguments) = &self.arguments
+            && !arguments.is_empty()
+        {
+            write!(out, "<{}>", arguments.iter().format(", ")).unwrap();
+        }
+        format!("struct `{out}`")
+    }
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -559,6 +602,16 @@ impl ResolvedStructItem {
                     .collect()
             }),
         )
+    }
+
+    pub fn description_for_error(&self) -> String {
+        let mut out = self.item.struct_scope_path().to_string();
+        if let Some(arguments) = &self.arguments
+            && !arguments.is_empty()
+        {
+            write!(out, "<{}>", arguments.iter().format(", ")).unwrap();
+        }
+        format!("struct `{out}`")
     }
 }
 
@@ -1335,8 +1388,24 @@ fn resolve_path_inner(
                             &resolved.description_for_error(),
                         ));
                     }
-                    ResolvedTypeNamespaceItem::Trait(_trait_item) => {
-                        bail!(unsupported(&ctx.segment.arguments, "generic arguments"));
+                    ResolvedTypeNamespaceItem::Trait(item) => {
+                        ensure!(
+                            item.arguments.is_none(),
+                            "expected item with empty arguments"
+                        );
+                        let new_args = parse_generic_args(
+                            context,
+                            original_scope_path,
+                            &ctx.segment.arguments,
+                            &item.item.trait_path().clone().into(),
+                            item.item.generics(),
+                        )?;
+                        ResolvedPath::TypeNamespaceItem(ResolvedTypeNamespaceItem::Trait(
+                            ResolvedTraitItem {
+                                item: item.item.clone(),
+                                arguments: Some(new_args),
+                            },
+                        ))
                     }
                     ResolvedTypeNamespaceItem::TraitAlias(_) => {
                         bail!(unsupported(segment, "trait alias generic arguments"));
@@ -1368,7 +1437,7 @@ fn resolve_path_inner(
                         item.item.struct_scope_path().clone()
                     }
                     ResolvedTypeNamespaceItem::Union(scope_path) => scope_path.clone(),
-                    ResolvedTypeNamespaceItem::Trait(item) => item.scope_path().clone(),
+                    ResolvedTypeNamespaceItem::Trait(item) => item.item.trait_path().clone().into(),
                     ResolvedTypeNamespaceItem::TraitAlias(scope_path) => scope_path.clone(),
                     ResolvedTypeNamespaceItem::TypeAlias(scope_path) => scope_path.clone(),
                     ResolvedTypeNamespaceItem::TypeParameter(_) => {
