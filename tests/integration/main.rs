@@ -30,6 +30,7 @@ mod token_error;
 mod traits;
 mod type_inference;
 mod visibility;
+mod methods;
 
 #[test]
 fn main_with_arguments() {
