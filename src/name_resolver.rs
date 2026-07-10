@@ -135,16 +135,16 @@ fn resolve_path_as_type_inner(
     stage: ResolveStage,
     self_type: Option<&Type>,
 ) -> anyhow::Result<Type> {
-    let resolved = resolve_path_inner(
+    let resolved = resolve_path_inner(ResolvePathInnerArgs {
         context,
-        from_scope_path,
-        None,
+        original_scope_path: from_scope_path,
+        qself: None,
         path,
-        NamespaceKind::Type,
-        PathContext::Regular,
+        namespace: NamespaceKind::Type,
+        path_context: PathContext::Regular,
         stage,
-        self_type,
-    )?;
+        self_type_override: self_type,
+    })?;
     match resolved {
         ResolvedPath::TypeNamespaceItem(resolved) => match resolved {
             ResolvedTypeNamespaceItem::Enum(item) => Ok(Type::Enum(item.to_type())),
@@ -1347,28 +1347,28 @@ pub fn resolve_path(
     namespace: NamespaceKind,
     path_context: PathContext,
 ) -> anyhow::Result<ResolvedPath> {
-    let result = resolve_path_inner(
+    let result = resolve_path_inner(ResolvePathInnerArgs {
         context,
         original_scope_path,
         qself,
         path,
         namespace,
         path_context,
-        ResolveStage::Normal,
-        None,
-    );
+        stage: ResolveStage::Normal,
+        self_type_override: None,
+    });
 
     if result.is_err() && qself.is_none() && use_lang_prelude_fallback(path, namespace) {
-        return resolve_path_inner(
+        return resolve_path_inner(ResolvePathInnerArgs {
             context,
             original_scope_path,
-            None,
+            qself: None,
             path,
             namespace,
             path_context,
-            ResolveStage::LangPreludeFallback,
-            None,
-        );
+            stage: ResolveStage::LangPreludeFallback,
+            self_type_override: None,
+        });
     }
 
     result
@@ -1380,16 +1380,28 @@ enum ResolveStage {
     LangPreludeFallback,
 }
 
-fn resolve_path_inner(
-    context: &InterpreterContext,
-    original_scope_path: &ScopePath,
-    qself: Option<&syn::QSelf>,
-    path: &syn::Path,
+struct ResolvePathInnerArgs<'a> {
+    context: &'a InterpreterContext,
+    original_scope_path: &'a ScopePath,
+    qself: Option<&'a syn::QSelf>,
+    path: &'a syn::Path,
     namespace: NamespaceKind,
     path_context: PathContext,
     stage: ResolveStage,
-    self_type_override: Option<&Type>,
-) -> anyhow::Result<ResolvedPath> {
+    self_type_override: Option<&'a Type>,
+}
+
+fn resolve_path_inner(args: ResolvePathInnerArgs) -> anyhow::Result<ResolvedPath> {
+    let ResolvePathInnerArgs {
+        context,
+        original_scope_path,
+        qself,
+        path,
+        namespace,
+        path_context,
+        stage,
+        self_type_override,
+    } = args;
     let mut pos = original_scope_path.clone();
 
     // Allowed path forms with `super`:
