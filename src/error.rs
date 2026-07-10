@@ -80,6 +80,7 @@ pub enum ErrorId {
     CannotInferType,
     GenericArgumentsNotAllowed,
     InvalidNumberOfGenericArguments,
+    MissingTraitImpl,
 }
 
 #[derive(Debug)]
