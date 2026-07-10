@@ -505,6 +505,7 @@ fn resolve_import(
     match resolve_path(
         context,
         import_scope_path,
+        None,
         &target.to_syn_path(),
         namespace,
         PathContext::Import,

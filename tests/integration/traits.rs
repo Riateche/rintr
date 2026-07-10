@@ -210,6 +210,7 @@ fn trait_impl_fully_qualified_call() {
             enum X {
                 A,
                 B,
+                C,
             }
 
             trait Print {
@@ -224,10 +225,11 @@ fn trait_impl_fully_qualified_call() {
 
             fn main() {
                 X::print(X::A);
-                //<X as Print>::print(X::B);
+                <X as Print>::print(X::B);
+                <X>::print(X::C);
             }
             "#,
         ),
-        "A\n" //"A\nB\n"
+        "A\nB\nC\n"
     );
 }

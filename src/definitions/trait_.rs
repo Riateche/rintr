@@ -20,10 +20,25 @@ use {
     syn::Ident,
 };
 
+// This is a naming disaster.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct TraitItemItem {
+    pub ident: Ident,
+    pub kind: TraitItemItemKind,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub enum TraitItemItemKind {
+    Method,
+    Const,
+    //...
+}
+
 #[derive(Debug, Serialize, Deserialize)]
 struct TraitItemInner {
     trait_path: TraitPath,
-    item: syn::ItemTrait,
+    syn_item: syn::ItemTrait,
+    items: Vec<TraitItemItem>,
     generics: Vec<GenericTypeParameter>,
     #[serde(with = "serde_rc")]
     definition: Arc<Mutex<Option<TraitDefinition>>>,
@@ -75,12 +90,31 @@ impl TraitItem {
     pub fn new(
         trait_path: TraitPath,
         generics: Vec<GenericTypeParameter>,
-        item: syn::ItemTrait,
+        syn_item: syn::ItemTrait,
     ) -> Self {
+        let items = syn_item
+            .items
+            .iter()
+            .filter_map(|item| match item {
+                syn::TraitItem::Const(item) => Some(TraitItemItem {
+                    ident: item.ident.clone(),
+                    kind: TraitItemItemKind::Const,
+                }),
+                syn::TraitItem::Fn(item) => Some(TraitItemItem {
+                    ident: item.sig.ident.clone(),
+                    kind: TraitItemItemKind::Method,
+                }),
+                syn::TraitItem::Type(_)
+                | syn::TraitItem::Macro(_)
+                | syn::TraitItem::Verbatim(_)
+                | _ => None,
+            })
+            .collect();
         Self(Arc::new(TraitItemInner {
             trait_path,
             generics,
-            item,
+            syn_item,
+            items,
             definition: Arc::new(Mutex::new(None)),
         }))
     }
@@ -94,12 +128,16 @@ impl TraitItem {
     }
 
     pub fn ident(&self) -> &Ident {
-        &self.0.item.ident
+        &self.0.syn_item.ident
     }
 
     #[expect(dead_code)]
-    pub fn item(&self) -> &syn::ItemTrait {
-        &self.0.item
+    pub fn syn_item(&self) -> &syn::ItemTrait {
+        &self.0.syn_item
+    }
+
+    pub fn items(&self) -> &[TraitItemItem] {
+        &self.0.items
     }
 
     pub fn definition(&self, parent_scope_path: ScopePath) -> TraitDefinition {
@@ -107,7 +145,7 @@ impl TraitItem {
         if let Some(value) = &*lock {
             return value.clone();
         }
-        let definition = TraitDefinition::new(parent_scope_path, Arc::new(self.0.item.clone()));
+        let definition = TraitDefinition::new(parent_scope_path, Arc::new(self.0.syn_item.clone()));
         *lock = Some(definition.clone());
         definition
     }

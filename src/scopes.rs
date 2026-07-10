@@ -2,7 +2,8 @@ use {
     crate::{
         CORE_PACKAGE_ID,
         definitions::{
-            ImplItem, InherentImplItem, TraitImpl, TraitImplItemKind, TraitItem, TraitPath,
+            ImplItem, InherentImplItem, TraitImpl, TraitImplItemKind, TraitInstance, TraitItem,
+            TraitPath,
         },
         error::{Error, ErrorId, unsupported},
         package::Package,
@@ -330,6 +331,34 @@ impl Scopes {
             bail!(error);
         }
         Ok(candidates.into_iter().next())
+    }
+
+    pub fn trait_impl(
+        &self,
+        type_: &Type,
+        trait_: &TraitInstance,
+    ) -> anyhow::Result<Option<&TraitImpl>> {
+        let mut package_ids = vec![type_.owner_package()];
+        let trait_package_id = trait_.trait_.trait_path().parent_scope_path.package_id();
+        if type_.owner_package() != trait_package_id {
+            package_ids.push(trait_package_id);
+        }
+        for package_id in package_ids {
+            let package = self
+                .0
+                .get(package_id)
+                .with_context(|| format!("unknown package id: {package_id:?}"))?;
+            if let Some(r) = package
+                .trait_impls()
+                .get(&type_.to_searchable())
+                .into_iter()
+                .flatten()
+                .find(|impl_| impl_.trait_instance() == trait_ && impl_.self_type() == type_)
+            {
+                return Ok(Some(r));
+            }
+        }
+        Ok(None)
     }
 
     pub fn trait_impls<'a>(

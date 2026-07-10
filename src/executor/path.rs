@@ -14,10 +14,10 @@ pub fn execute_path_expression(
     expr_path: &ExprPath,
     type_hint: &TypeHint,
 ) -> anyhow::Result<ValueBox> {
-    if expr_path.qself.is_some() {
-        bail!(unsupported(expr_path, "qualified paths"));
-    }
-    if expr_path.path.segments.len() == 1 {
+    if expr_path.qself.is_none()
+        && expr_path.path.segments.len() == 1
+        && expr_path.path.segments[0].arguments.is_none()
+    {
         let segment = &expr_path.path.segments[0];
         if !matches!(segment.arguments, syn::PathArguments::None) {
             bail!(unsupported(&segment.arguments, "path arguments"));
@@ -35,7 +35,6 @@ pub fn execute_path_expression(
             if let Some(binding) = frame.bindings().iter().rev().find(|b| b.ident() == ident) {
                 break Some(binding);
             }
-            // TODO: disallow using variables outside current functions, but allow consts.
             if frame.kind() == BindingFrameKind::Function {
                 break None;
             }
@@ -46,5 +45,11 @@ pub fn execute_path_expression(
         }
     }
 
-    resolve_path_as_value(context, scope_path, &expr_path.path, type_hint)
+    resolve_path_as_value(
+        context,
+        scope_path,
+        expr_path.qself.as_ref(),
+        &expr_path.path,
+        type_hint,
+    )
 }
