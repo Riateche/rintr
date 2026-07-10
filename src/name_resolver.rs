@@ -624,7 +624,7 @@ impl ResolvedTraitItem {
         {
             write!(out, "<{}>", arguments.iter().format(", ")).unwrap();
         }
-        format!("struct `{out}`")
+        format!("trait `{out}`")
     }
 
     pub fn to_trait_instance(
@@ -939,7 +939,7 @@ fn lookup_segment_in_scope(
                                                 ErrorId::MissingTraitImpl,
                                                 ctx.path,
                                                 format!(
-                                                    "{} doesn't implement trait `{}`",
+                                                    "{} doesn't implement {}",
                                                     qself_type,
                                                     trait_.description_for_error()
                                                 ),
@@ -955,7 +955,6 @@ fn lookup_segment_in_scope(
                                 } else {
                                     bail!(unsupported(ctx.path, "path to trait item"));
                                 }
-                                //...
                             }
                         }
                     }

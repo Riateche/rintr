@@ -123,6 +123,73 @@ fn custom_add_impl_dispatches_based_on_rhs_type() {
 }
 
 #[test]
+fn missing_trait_impl() {
+    assert_snapshot!(execute_expecting_error(
+    r#"
+    enum X { A, B }
+    enum Y { C, D }
+
+    trait Print {
+        fn print(self, x: T);
+    }
+
+    impl Print for X {
+        fn print(self, x: u32) {
+            println!("{}", self);
+            println!("{}", x);
+        }
+    }
+
+    fn main() {
+        Y::C.print(2);
+    }
+    "#),
+    @"
+    Error: no method `print` found for enum `crate::Y` in the current scope
+        ╭─[ main.rs:16:10 ]
+        │
+     16 │     Y::C.print(2);
+        │          ──┬──
+        │            ╰──── unresolved name
+    ────╯
+    ");
+}
+
+#[test]
+fn trait_method_wrong_argument() {
+    assert_snapshot!(execute_expecting_error(
+    r#"
+    enum X {
+        A,
+        B,
+    }
+
+    trait Print {
+        fn print(self);
+    }
+
+    impl Print for X {
+        fn print(self) {
+            println!("{}", self);
+        }
+    }
+
+    fn main() {
+        X::A.print(1);
+    }
+    "#),
+    @"
+    Error: invalid number of arguments: expected 0, provided 1
+        ╭─[ main.rs:17:5 ]
+        │
+     17 │     X::A.print(1);
+        │     ──────┬──────
+        │           ╰──────── invalid number of arguments
+    ────╯
+    ");
+}
+
+#[test]
 fn missing_add_impl() {
     assert_snapshot!(execute_expecting_error(
     r#"
@@ -174,7 +241,6 @@ fn missing_add_impl_other_type() {
 }
 
 #[test]
-#[ignore]
 fn trait_associated_const() {
     assert_eq!(
         execute(
@@ -232,4 +298,202 @@ fn trait_impl_fully_qualified_call() {
         ),
         "A\nB\nC\n"
     );
+}
+
+#[test]
+fn qself_not_trait() {
+    assert_snapshot!(execute_expecting_error(
+    r#"
+    struct A;
+    struct B;
+    fn main() {
+        <A as B>::a();
+    }
+    "#),
+    @"
+    Error: expected trait, found struct `crate::B`
+       ╭─[ main.rs:4:11 ]
+       │
+     4 │     <A as B>::a();
+       │           ┬
+       │           ╰── not a trait
+    ───╯
+    ");
+}
+
+#[test]
+fn qself_not_type() {
+    assert_snapshot!(execute_expecting_error(
+    r#"
+    struct A;
+    trait B {}
+    fn main() {
+        <B as A>::a();
+    }
+    "#),
+    @"
+    Error: expected type, found trait `crate::B`
+       ╭─[ main.rs:4:6 ]
+       │
+     4 │     <B as A>::a();
+       │      ┬
+       │      ╰── not a type
+    ───╯
+    ");
+}
+
+#[test]
+fn qself_invalid_leading_colon() {
+    assert_snapshot!(execute_expecting_error(
+    r#"
+    struct A;
+    trait B {
+        fn a() {}
+    }
+    fn main() {
+        <A as ::B>::a();
+    }
+    "#),
+    @"
+    Error: could not find `B` in the list of imported crates
+       ╭─[ main.rs:6:13 ]
+       │
+     6 │     <A as ::B>::a();
+       │             ┬
+       │             ╰── not found
+    ───╯
+    ");
+}
+
+#[test]
+fn qself_invalid_method_name() {
+    assert_snapshot!(execute_expecting_error(
+    r#"
+    struct A;
+    trait B {
+        fn f() {}
+    }
+    fn main() {
+        <A as B>::g();
+    }
+    "#),
+    @"
+    Error: cannot find `g` in `crate::B`
+       ╭─[ main.rs:6:15 ]
+       │
+     6 │     <A as B>::g();
+       │               ┬
+       │               ╰── not found
+    ───╯
+    ");
+}
+
+#[test]
+fn qself_trait_not_implemented() {
+    assert_snapshot!(execute_expecting_error(
+    r#"
+    struct A;
+    trait B {
+        fn f() {}
+    }
+    fn main() {
+        <A as B>::f();
+    }
+    "#),
+    @"
+    Error: struct `crate::A` doesn't implement trait `crate::B`
+       ╭─[ main.rs:6:11 ]
+       │
+     6 │     <A as B>::f();
+       │           ──┬──
+       │             ╰──── missing trait implementation
+    ───╯
+    ");
+}
+
+#[test]
+fn qself_generic_trait() {
+    assert_eq!(
+        execute(
+            r#"
+            fn main() {
+                let v = <u32 as core::ops::Add<u32>>::add(1, 2);
+                println!("{}", v);
+            }
+            "#,
+        ),
+        "3\n"
+    );
+}
+
+#[test]
+fn trait_const_missing_impl() {
+    assert_snapshot!(execute_expecting_error(
+    r#"
+    struct A;
+    trait B {
+        const C: u32;
+    }
+    fn main() {
+        A::C;
+    }
+    "#),
+    @"
+    Error: cannot find `C` in `crate::A`
+       ╭─[ main.rs:6:8 ]
+       │
+     6 │     A::C;
+       │        ┬
+       │        ╰── not found
+    ───╯
+    ");
+}
+
+#[test]
+fn trait_const_qself_missing_impl() {
+    assert_snapshot!(execute_expecting_error(
+    r#"
+    struct A;
+    trait B {
+        const C: u32;
+    }
+    fn main() {
+        <A as B>::C;
+    }
+    "#),
+    @"
+    Error: struct `crate::A` doesn't implement trait `crate::B`
+       ╭─[ main.rs:6:11 ]
+       │
+     6 │     <A as B>::C;
+       │           ──┬──
+       │             ╰──── missing trait implementation
+    ───╯
+    ");
+}
+
+#[test]
+fn trait_const_is_not_method() {
+    assert_snapshot!(execute_expecting_error(
+    r#"
+    struct A;
+    trait B {
+        const C: u32;
+    }
+    impl B for A {
+        const C: u32 = 1;
+    }
+    fn main() {
+        A.C();
+    }
+    "#),
+    @"
+    Error: no method `C` found for struct `crate::A` in the current scope
+       ╭─[ main.rs:9:7 ]
+       │
+     9 │     A.C();
+       │       ┬
+       │       ╰── unresolved name
+    ───╯
+    ");
 }
