@@ -285,7 +285,7 @@ fn unsigned_integer_neg_unsupported() {
         );
         println!("checking: Neg should not be implemented for {type_}");
         let err = execute_expecting_error(&code);
-        let expected = format!("trait `Neg` is not implemented for `{type_}`");
+        let expected = format!("trait `Neg` is not implemented for primitive type `{type_}`");
         assert!(
             err.contains(&expected),
             "expected error to contain {expected:?}; actual error: {err}"

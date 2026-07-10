@@ -143,8 +143,9 @@ pub fn execute_binary_expression(
             ErrorId::MissingOperatorTraitImplementation,
             &expr.op,
             format!(
-                "trait `{}` is not implemented for `{}`",
-                trait_instance, self_type
+                "trait `{}` is not implemented for {}",
+                trait_instance,
+                self_type.description_for_error()
             ),
             "unsupported operator",
         ));

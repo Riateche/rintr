@@ -55,7 +55,7 @@ pub fn execute_method_call(
             format!(
                 "no method `{}` found for {} in the current scope",
                 expr_call.method,
-                receiver.type_()
+                receiver.type_().description_for_error()
             ),
             "unresolved name",
         );

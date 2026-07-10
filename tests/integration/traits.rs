@@ -199,7 +199,7 @@ fn missing_add_impl() {
     }
     "#),
     @"
-    Error: trait `core::ops::arith::Add<struct `crate::S`>` is not implemented for `struct `crate::S``
+    Error: trait `core::ops::arith::Add<crate::S>` is not implemented for struct `crate::S`
        ╭─[ main.rs:3:10 ]
        │
      3 │     S(1) + S(2);
@@ -230,7 +230,7 @@ fn missing_add_impl_other_type() {
     }
     "#),
     @"
-    Error: trait `core::ops::arith::Add<()>` is not implemented for `struct `crate::S``
+    Error: trait `core::ops::arith::Add<()>` is not implemented for struct `crate::S`
         ╭─[ main.rs:14:10 ]
         │
      14 │     S(1) + ();
@@ -401,12 +401,12 @@ fn qself_trait_not_implemented() {
     }
     "#),
     @"
-    Error: struct `crate::A` doesn't implement trait `crate::B`
-       ╭─[ main.rs:6:11 ]
+    Error: trait `crate::B` is not implemented for struct `crate::A`
+       ╭─[ main.rs:6:5 ]
        │
      6 │     <A as B>::f();
-       │           ──┬──
-       │             ╰──── missing trait implementation
+       │     ────┬───
+       │         ╰───── missing trait implementation
     ───╯
     ");
 }
@@ -462,12 +462,12 @@ fn trait_const_qself_missing_impl() {
     }
     "#),
     @"
-    Error: struct `crate::A` doesn't implement trait `crate::B`
-       ╭─[ main.rs:6:11 ]
+    Error: trait `crate::B` is not implemented for struct `crate::A`
+       ╭─[ main.rs:6:5 ]
        │
      6 │     <A as B>::C;
-       │           ──┬──
-       │             ╰──── missing trait implementation
+       │     ────┬───
+       │         ╰───── missing trait implementation
     ───╯
     ");
 }
