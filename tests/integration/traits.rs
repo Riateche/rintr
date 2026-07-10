@@ -497,3 +497,70 @@ fn trait_const_is_not_method() {
     ───╯
     ");
 }
+
+#[test]
+fn trait_default_argument_self() {
+    assert_eq!(
+        execute(
+            r#"
+            mod mod1 {
+                pub trait Tr<X = Self> {
+                    fn x(value: X);
+                }
+            }
+
+            struct S;
+            impl mod1::Tr for S {
+                fn x(value: S) {
+                    println!("{}", 1);
+                }
+            }
+            impl mod1::Tr<()> for S {
+                fn x(value: ()) {
+                    println!("{}", 2);
+                }
+            }
+
+            fn main() {
+                <S as mod1::Tr<S>>::x(S);
+                <S as mod1::Tr<()>>::x(());
+            }
+            "#,
+        ),
+        "1\n2\n"
+    );
+}
+
+#[test]
+fn trait_default_argument_in_trait_scope() {
+    assert_eq!(
+        execute(
+            r#"
+            mod mod1 {
+                pub struct D;
+                pub trait Tr<X = D> {
+                    fn x(value: X);
+                }
+            }
+
+            struct S;
+            impl mod1::Tr for S {
+                fn x(value: S) {
+                    println!("{}", 1);
+                }
+            }
+            impl mod1::Tr<()> for S {
+                fn x(value: ()) {
+                    println!("{}", 2);
+                }
+            }
+
+            fn main() {
+                <S as mod1::Tr<mod1::D>>::x(S);
+                <S as mod1::Tr<()>>::x(());
+            }
+            "#,
+        ),
+        "1\n2\n"
+    );
+}

@@ -462,16 +462,8 @@ impl TraitImpl {
         if negative.is_some() {
             bail!("unsupported negative trait impl");
         }
-        let trait_instance = resolve_path_as_trait(context, impl_scope_path, trait_path)?;
-        // let Some((trait_parent_scope_path, ScopePathComponent::Trait(ident))) =
-        //     trait_instance.trait_.trait_path().split_last()
-        // else {
-        //     bail!("invalid trait path: {trait_path:?}");
-        // };
-        // let trait_path = TraitPath {
-        //     parent_scope_path: trait_parent_scope_path,
-        //     ident,
-        // };
+        let trait_instance =
+            resolve_path_as_trait(context, impl_scope_path, trait_path, &self_type)?;
 
         let mut items = Vec::new();
         for impl_item in &item.items {
