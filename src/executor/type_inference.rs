@@ -43,22 +43,33 @@ pub fn syn_type_to_type(
     scope_path: &ScopePath,
     type_: &syn::Type,
 ) -> anyhow::Result<Type> {
+    syn_type_to_type_with_self_type(context, scope_path, type_, None)
+}
+
+pub fn syn_type_to_type_with_self_type(
+    context: &InterpreterContext,
+    scope_path: &ScopePath,
+    type_: &syn::Type,
+    self_type: Option<&Type>,
+) -> anyhow::Result<Type> {
     match type_ {
         syn::Type::Path(path) => {
             if let Some(qself) = &path.qself {
                 bail!(unsupported(qself, "qualified type path"));
             }
-            resolve_path_as_type(context, scope_path, &path.path)
+            resolve_path_as_type(context, scope_path, &path.path, self_type)
         }
         syn::Type::Slice(slice) => {
-            let item = syn_type_to_type(context, scope_path, &slice.elem)?;
+            let item =
+                syn_type_to_type_with_self_type(context, scope_path, &slice.elem, self_type)?;
             Ok(Type::Slice {
                 item: Box::new(item),
             })
         }
         syn::Type::Tuple(tuple) if tuple.elems.is_empty() => Ok(Type::Unit),
         syn::Type::Reference(reference) => {
-            let target = syn_type_to_type(context, scope_path, &reference.elem)?;
+            let target =
+                syn_type_to_type_with_self_type(context, scope_path, &reference.elem, self_type)?;
             if reference.mutability.is_some() {
                 Ok(Type::RefMut {
                     target: Box::new(target),

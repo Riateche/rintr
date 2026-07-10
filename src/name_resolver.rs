@@ -7,7 +7,7 @@ use {
             StructItem, TraitImplItem, TraitImplItemDefinition, TraitInstance, TraitItem,
         },
         error::{Error, ErrorId, unsupported},
-        executor::syn_type_to_type,
+        executor::{syn_type_to_type, syn_type_to_type_with_self_type},
         namespace::{
             MacroNamespaceItem, NamespaceKind, TypeNamespaceItemKind, ValueNamespaceItemKind,
         },
@@ -96,8 +96,15 @@ pub fn resolve_path_as_type(
     context: &InterpreterContext,
     from_scope_path: &ScopePath,
     path: &syn::Path,
+    self_type: Option<&Type>,
 ) -> anyhow::Result<Type> {
-    let result = resolve_path_as_type_inner(context, from_scope_path, path, ResolveStage::Normal);
+    let result = resolve_path_as_type_inner(
+        context,
+        from_scope_path,
+        path,
+        ResolveStage::Normal,
+        self_type,
+    );
 
     if result.is_err() && use_lang_prelude_fallback(path, NamespaceKind::Type) {
         return resolve_path_as_type_inner(
@@ -105,6 +112,7 @@ pub fn resolve_path_as_type(
             from_scope_path,
             path,
             ResolveStage::LangPreludeFallback,
+            self_type,
         );
     }
 
@@ -125,6 +133,7 @@ fn resolve_path_as_type_inner(
     from_scope_path: &ScopePath,
     path: &syn::Path,
     stage: ResolveStage,
+    self_type: Option<&Type>,
 ) -> anyhow::Result<Type> {
     let resolved = resolve_path_inner(
         context,
@@ -134,6 +143,7 @@ fn resolve_path_as_type_inner(
         NamespaceKind::Type,
         PathContext::Regular,
         stage,
+        self_type,
     )?;
     match resolved {
         ResolvedPath::TypeNamespaceItem(resolved) => match resolved {
@@ -234,6 +244,7 @@ pub fn resolve_path_as_trait(
     context: &InterpreterContext,
     from_scope_path: &ScopePath,
     path: &syn::Path,
+    self_type: &Type,
 ) -> anyhow::Result<TraitInstance> {
     let resolved = resolve_path(
         context,
@@ -245,9 +256,7 @@ pub fn resolve_path_as_trait(
     )?;
     match resolved {
         ResolvedPath::TypeNamespaceItem(resolved) => match resolved {
-            ResolvedTypeNamespaceItem::Trait(item) => {
-                item.to_trait_instance(context, from_scope_path)
-            }
+            ResolvedTypeNamespaceItem::Trait(item) => item.to_trait_instance(context, self_type),
             _ => Err(expected_x_got_y_error(
                 ErrorId::ExpectedTrait,
                 "trait",
@@ -631,7 +640,7 @@ impl ResolvedTraitItem {
     pub fn to_trait_instance(
         &self,
         context: &InterpreterContext,
-        from_scope_path: &ScopePath,
+        self_type: &Type,
     ) -> anyhow::Result<TraitInstance> {
         Ok(TraitInstance {
             arguments: if let Some(args) = &self.arguments {
@@ -640,9 +649,12 @@ impl ResolvedTraitItem {
                 let mut args = Vec::new();
                 for param in self.item.generics() {
                     let arg = if let Some(default) = param.default() {
-                        // TODO: resolve from `self.item.trait_path()`, but recognize `Self` as
-                        // current `self_type`.
-                        syn_type_to_type(context, from_scope_path, default)?
+                        syn_type_to_type_with_self_type(
+                            context,
+                            &self.item.trait_path().clone().into(),
+                            default,
+                            Some(self_type),
+                        )?
                     } else {
                         Type::GenericParameter(param.clone())
                     };
@@ -950,10 +962,8 @@ fn lookup_segment_in_scope(
                                         .scopes
                                         .trait_impl(
                                             qself_type,
-                                            &trait_.to_trait_instance(
-                                                ctx.interpreter,
-                                                ctx.original_scope_path,
-                                            )?,
+                                            &trait_
+                                                .to_trait_instance(ctx.interpreter, qself_type)?,
                                         )?
                                         .ok_or_else(|| {
                                             Error::new(
@@ -1212,15 +1222,22 @@ fn resolve_super_segment(
     ))
 }
 
-fn resolve_self_type_segment(ctx: SegmentContext<'_>) -> anyhow::Result<ResolvedPath> {
-    let self_type = self_type(ctx.interpreter, ctx.original_scope_path)?.ok_or_else(|| {
-        Error::new(
-            ErrorId::UnresolvedName,
-            &ctx.segment,
-            "cannot find type `Self` in this scope",
-            "`Self` is only available in impls, traits, and type definitions",
-        )
-    })?;
+fn resolve_self_type_segment(
+    ctx: SegmentContext<'_>,
+    self_type_override: Option<&Type>,
+) -> anyhow::Result<ResolvedPath> {
+    let self_type = if let Some(self_type_override) = self_type_override {
+        self_type_override.clone()
+    } else {
+        self_type(ctx.interpreter, ctx.original_scope_path)?.ok_or_else(|| {
+            Error::new(
+                ErrorId::UnresolvedName,
+                &ctx.segment,
+                "cannot find type `Self` in this scope",
+                "`Self` is only available in impls, traits, and type definitions",
+            )
+        })?
+    };
 
     // Always use type namespace for all segments except the last one.
     let use_type_namespace = !ctx.is_last_segment || ctx.namespace == NamespaceKind::Type;
@@ -1338,6 +1355,7 @@ pub fn resolve_path(
         namespace,
         path_context,
         ResolveStage::Normal,
+        None,
     );
 
     if result.is_err() && qself.is_none() && use_lang_prelude_fallback(path, namespace) {
@@ -1349,6 +1367,7 @@ pub fn resolve_path(
             namespace,
             path_context,
             ResolveStage::LangPreludeFallback,
+            None,
         );
     }
 
@@ -1369,6 +1388,7 @@ fn resolve_path_inner(
     namespace: NamespaceKind,
     path_context: PathContext,
     stage: ResolveStage,
+    self_type_override: Option<&Type>,
 ) -> anyhow::Result<ResolvedPath> {
     let mut pos = original_scope_path.clone();
 
@@ -1386,7 +1406,12 @@ fn resolve_path_inner(
     let mut previous_resolved_item = None;
 
     let qself_type = if let Some(qself) = qself {
-        let qself_type = syn_type_to_type(context, original_scope_path, &qself.ty)?;
+        let qself_type = syn_type_to_type_with_self_type(
+            context,
+            original_scope_path,
+            &qself.ty,
+            self_type_override,
+        )?;
         if qself.position == 0 {
             // position = 0: `<Vec<T>>::AssociatedItem`
             previous_resolved_item = Some(ResolvedPath::TypeNamespaceItem(
@@ -1402,7 +1427,8 @@ fn resolve_path_inner(
                 leading_colon: path.leading_colon.clone(),
                 segments: path.segments.iter().take(qself.position).cloned().collect(),
             };
-            let trait_ = resolve_path_as_trait(context, original_scope_path, &trait_path)?;
+            let trait_ =
+                resolve_path_as_trait(context, original_scope_path, &trait_path, &qself_type)?;
             pos = trait_.trait_.trait_path().clone().into();
             previous_resolved_item = Some(ResolvedPath::TypeNamespaceItem(
                 ResolvedTypeNamespaceItem::Trait(ResolvedTraitItem {
@@ -1476,7 +1502,7 @@ fn resolve_path_inner(
                         "`Self` cannot be used in a visibility specifier"
                     )),
                 }
-                resolve_self_type_segment(ctx)?
+                resolve_self_type_segment(ctx, self_type_override)?
             }
             "super" => {
                 // `::super` is not allowed.
