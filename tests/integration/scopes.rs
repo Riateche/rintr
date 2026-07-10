@@ -25,6 +25,33 @@ fn scopes() -> anyhow::Result<()> {
 }
 
 #[test]
+fn scope_inaccessible_after_block() {
+    assert_snapshot!(execute_expecting_error(
+    r#"
+    fn main() {
+        let a = 1_u32;
+        println!("{}", a);
+        {
+            let b = 2_u32;
+            println!("{}", a);
+        }
+        println!("{}", b);
+        println!("{}", a);
+    }
+    "#),
+
+    @r#"
+    Error: cannot find `b` in current scope
+       ╭─[ main.rs:8:20 ]
+       │
+     8 │     println!("{}", b);
+       │                    ┬
+       │                    ╰── not found
+    ───╯
+    "#);
+}
+
+#[test]
 fn modules() -> anyhow::Result<()> {
     assert_eq!(
         execute(
