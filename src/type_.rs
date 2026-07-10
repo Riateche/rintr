@@ -302,6 +302,40 @@ impl Type {
             Type::GenericParameter(_) => Type::Unit,
         }
     }
+
+    pub fn description_for_error(&self) -> String {
+        match self {
+            Type::Bool => "primitive type `bool`".into(),
+            Type::Char => "primitive type `char`".into(),
+            Type::I8 => "primitive type `i8`".into(),
+            Type::I16 => "primitive type `i16`".into(),
+            Type::I32 => "primitive type `i32`".into(),
+            Type::I64 => "primitive type `i64`".into(),
+            Type::I128 => "primitive type `i128`".into(),
+            Type::U8 => "primitive type `u8`".into(),
+            Type::U16 => "primitive type `u16`".into(),
+            Type::U32 => "primitive type `u32`".into(),
+            Type::U64 => "primitive type `u64`".into(),
+            Type::U128 => "primitive type `u128`".into(),
+            Type::ISize => "primitive type `isize`".into(),
+            Type::USize => "primitive type `usize`".into(),
+            Type::F32 => "primitive type `f32`".into(),
+            Type::F64 => "primitive type `f64`".into(),
+            Type::UnstableF128 => "primitive type `f128`".into(),
+            Type::UnstableF16 => "primitive type `f16`".into(),
+            Type::Str => "primitive type `str`".into(),
+            Type::Never => "primitive type `!`".into(),
+            Type::Slice { item } => format!("type `[{}]`", item),
+            Type::Unit => "type `()`".into(),
+            Type::Enum(enum_type) => format!("enum `{}`", enum_type),
+            Type::Struct(struct_type) => format!("struct `{}`", struct_type),
+            Type::Fn(fn_type) => format!("type `{}`", fn_type),
+            Type::Ref { target } => format!("type `&{}`", target),
+            Type::RefMut { target } => format!("type `&mut {}`", target),
+            Type::DeferredDeref { target } => format!("type `*{}`", target),
+            Type::GenericParameter(param) => format!("type parameter `{}`", param.ident()),
+        }
+    }
 }
 
 fn lang_type_scope(name: &str) -> ScopePath {
@@ -315,8 +349,8 @@ impl fmt::Display for Type {
         match self {
             Type::Unit => write!(f, "()"),
             Type::Bool => write!(f, "bool"),
-            Type::Enum(t) => write!(f, "enum `{t}`"),
-            Type::Struct(t) => write!(f, "struct `{t}`"),
+            Type::Enum(t) => write!(f, "{t}"),
+            Type::Struct(t) => write!(f, "{t}"),
             Type::Fn(fn_type) => write!(f, "{fn_type}"),
             Type::Char => write!(f, "char"),
             Type::I8 => write!(f, "i8"),

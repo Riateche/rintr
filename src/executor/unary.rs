@@ -64,9 +64,9 @@ pub fn execute_unary_expression(
             ErrorId::MissingOperatorTraitImplementation,
             &expr.op,
             format!(
-                "trait `{}` is not implemented for `{}`",
+                "trait `{}` is not implemented for {}",
                 trait_path.ident,
-                source_expr.type_()
+                source_expr.type_().description_for_error()
             ),
             "unsupported operator",
         )

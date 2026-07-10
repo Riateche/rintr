@@ -18,6 +18,7 @@ use {
     },
     anyhow::{Context, bail, ensure, format_err},
     itertools::{EitherOrBoth, Itertools},
+    proc_macro2::Span,
     serde::{Deserialize, Serialize},
     std::{collections::HashSet, fmt::Write},
     syn::spanned::Spanned,
@@ -801,7 +802,27 @@ struct SegmentContext<'a> {
     stage: ResolveStage,
 
     qself_type: Option<&'a Type>,
+    qself: Option<&'a syn::QSelf>,
     previous_resolved_item: &'a Option<ResolvedPath>,
+}
+
+impl<'a> SegmentContext<'a> {
+    fn qself_span(&self) -> Span {
+        if let Some(qself) = self.qself {
+            let end_span = qself
+                .position
+                .checked_sub(1)
+                .and_then(|i| self.path.segments.get(i))
+                .map(|end| end.span())
+                .unwrap_or_else(|| self.path.span());
+            qself
+                .span()
+                .join(&end_span)
+                .unwrap_or_else(|| qself.span().into_owned())
+        } else {
+            self.path.span().into_owned()
+        }
+    }
 }
 
 fn parse_builtin_type(name: &str) -> Option<Type> {
@@ -937,11 +958,11 @@ fn lookup_segment_in_scope(
                                         .ok_or_else(|| {
                                             Error::new(
                                                 ErrorId::MissingTraitImpl,
-                                                ctx.path,
+                                                &ctx.qself_span(),
                                                 format!(
-                                                    "{} doesn't implement {}",
-                                                    qself_type,
-                                                    trait_.description_for_error()
+                                                    "{} is not implemented for {}",
+                                                    trait_.description_for_error(),
+                                                    qself_type.description_for_error(),
                                                 ),
                                                 "missing trait implementation",
                                             )
@@ -1279,7 +1300,7 @@ fn resolve_self_type_segment(ctx: SegmentContext<'_>) -> anyhow::Result<Resolved
                             expected_x_got_y_error(
                                 ErrorId::ExpectedValue,
                                 "value",
-                                &self_type.to_string(),
+                                &self_type.description_for_error(),
                                 ctx.path,
                             )
                         })?;
@@ -1291,7 +1312,7 @@ fn resolve_self_type_segment(ctx: SegmentContext<'_>) -> anyhow::Result<Resolved
                     bail!(expected_x_got_y_error(
                         ErrorId::ExpectedValue,
                         "value",
-                        &self_type.to_string(),
+                        &self_type.description_for_error(),
                         ctx.path
                     ));
                 }
@@ -1406,6 +1427,7 @@ fn resolve_path_inner(
             is_first_segment: segment_index == 0 && qself.is_none(),
             is_last_segment: segment_index + 1 == segment_count,
             stage,
+            qself,
             qself_type: qself_type.as_ref(),
             previous_resolved_item: &previous_resolved_item,
         };
