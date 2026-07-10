@@ -3,8 +3,8 @@ use {
         PackageId,
         context::InterpreterContext,
         definitions::{
-            EnumItem, EnumVariantItem, GenericTypeParameter, ImplItemKind, StructItem,
-            TraitInstance, TraitItem,
+            EnumItem, EnumVariantItem, GenericTypeParameter, ImplItem, InherentImplItemKind,
+            StructItem, TraitImplItem, TraitImplItemDefinition, TraitInstance, TraitItem,
         },
         error::{Error, ErrorId, unsupported},
         executor::syn_type_to_type,
@@ -302,6 +302,12 @@ pub fn resolve_path_as_value(
                 ValueNamespaceItemKind::Const(item) => item.definition(context)?.evaluate(context),
                 ValueNamespaceItemKind::Static(_) => Err(unsupported(path, "static item").into()),
             },
+            ResolvedValueNamespaceItem::TraitImplItem(item) => {
+                match item.trait_impl.resolved(context)?.item(&item.ident)? {
+                    TraitImplItemDefinition::Method(definition) => Ok(definition.as_value()),
+                    TraitImplItemDefinition::Const(definition) => definition.evaluate(context),
+                }
+            }
         },
         ResolvedPath::TypeNamespaceItem(_) | ResolvedPath::MacroNamespaceItem(_) => {
             bail!("requested resolve path for Value, got {resolved:?}");
@@ -505,6 +511,7 @@ impl ResolvedTypeNamespaceItem {
 #[derive(Debug)]
 pub enum ResolvedValueNamespaceItem {
     Item(ValueNamespaceItemKind),
+    TraitImplItem(TraitImplItem),
     SelfValue(ValueBox),
 }
 
@@ -523,6 +530,7 @@ impl ResolvedValueNamespaceItem {
         match self {
             ResolvedValueNamespaceItem::Item(item) => item.description_for_error(),
             ResolvedValueNamespaceItem::SelfValue(_) => "Self value".into(),
+            ResolvedValueNamespaceItem::TraitImplItem(item) => item.description_for_error(),
         }
     }
 }
@@ -813,22 +821,31 @@ fn lookup_segment_in_scope(
                                 _ => None,
                             };
                             if let Some(type_) = type_
-                                && let Some(impl_item) = ctx
-                                    .interpreter
-                                    .scopes
-                                    .associated_item(&type_, &ctx.segment.ident)?
+                                && let Some(impl_item) = ctx.interpreter.scopes.associated_item(
+                                    &type_,
+                                    &ctx.segment.ident,
+                                    false,
+                                )?
                             {
-                                let output = match &impl_item.kind {
-                                    ImplItemKind::Method(item) => {
-                                        ValueNamespaceItemKind::Method(item.clone())
-                                    }
-                                    ImplItemKind::Const(item) => {
-                                        ValueNamespaceItemKind::Const(item.clone())
+                                let output = match impl_item {
+                                    ImplItem::Inherent(item) => match item.kind {
+                                        InherentImplItemKind::Method(item) => {
+                                            // TODO: methods are not namespace items?
+                                            ResolvedValueNamespaceItem::Item(
+                                                ValueNamespaceItemKind::Method(item.clone()),
+                                            )
+                                        }
+                                        InherentImplItemKind::Const(item) => {
+                                            ResolvedValueNamespaceItem::Item(
+                                                ValueNamespaceItemKind::Const(item.clone()),
+                                            )
+                                        }
+                                    },
+                                    ImplItem::Trait(item) => {
+                                        ResolvedValueNamespaceItem::TraitImplItem(item)
                                     }
                                 };
-                                return Ok(Some(ResolvedPath::ValueNamespaceItem(
-                                    ResolvedValueNamespaceItem::Item(output),
-                                )));
+                                return Ok(Some(ResolvedPath::ValueNamespaceItem(output)));
                             }
                         }
                     }

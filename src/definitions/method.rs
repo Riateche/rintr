@@ -26,6 +26,7 @@ struct MethodItemInner {
     self_type: Type,
     item: Option<syn::ImplItemFn>,
     name: Ident,
+    has_receiver_argument: bool,
     #[serde(with = "serde_rc")]
     resolved: Arc<Mutex<Option<MethodDefinition>>>,
 }
@@ -44,6 +45,7 @@ impl MethodItem {
             impl_scope_path: Some(impl_scope_path),
             self_type,
             name: item.sig.ident.clone(),
+            has_receiver_argument: matches!(item.sig.inputs.first(), Some(syn::FnArg::Receiver(_))),
             item: Some(item),
             resolved: Arc::new(Mutex::new(None)),
         }))
@@ -78,6 +80,10 @@ impl MethodItem {
 
     pub fn ident(&self) -> &Ident {
         &self.0.name
+    }
+
+    pub fn has_receiver_argument(&self) -> bool {
+        self.0.has_receiver_argument
     }
 }
 impl PartialEq for MethodItem {

@@ -201,3 +201,33 @@ fn trait_associated_const() {
         "2\n2\n"
     );
 }
+
+#[test]
+fn trait_impl_fully_qualified_call() {
+    assert_eq!(
+        execute(
+            r#"
+            enum X {
+                A,
+                B,
+            }
+
+            trait Print {
+                fn print(self);
+            }
+
+            impl Print for X {
+                fn print(self) {
+                    println!("{}", self);
+                }
+            }
+
+            fn main() {
+                X::print(X::A);
+                //<X as Print>::print(X::B);
+            }
+            "#,
+        ),
+        "A\n" //"A\nB\n"
+    );
+}

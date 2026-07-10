@@ -544,6 +544,9 @@ fn resolve_import(
                     ResolvedValueNamespaceItem::SelfValue(_) => {
                         bail!("`Self` cannot be used in imports");
                     }
+                    ResolvedValueNamespaceItem::TraitImplItem(_) => {
+                        bail!("trait impl items cannot be used in imports")
+                    }
                 },
                 ResolvedPath::MacroNamespaceItem(item) => {
                     ResolvedImportPath::MacroNamespaceItem(item)

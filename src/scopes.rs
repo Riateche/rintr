@@ -1,7 +1,9 @@
 use {
     crate::{
         CORE_PACKAGE_ID,
-        definitions::{ImplItem, MethodItem, TraitImpl, TraitItem, TraitPath},
+        definitions::{
+            ImplItem, InherentImplItem, TraitImpl, TraitImplItemKind, TraitItem, TraitPath,
+        },
         error::{Error, ErrorId, unsupported},
         package::Package,
         package_config::PackageDependencyConfig,
@@ -218,7 +220,11 @@ impl Scopes {
         Ok(())
     }
 
-    pub fn add_impl_item(&mut self, package_id: &PackageId, item: ImplItem) -> anyhow::Result<()> {
+    pub fn add_impl_item(
+        &mut self,
+        package_id: &PackageId,
+        item: InherentImplItem,
+    ) -> anyhow::Result<()> {
         let package = self
             .0
             .get_mut(package_id)
@@ -248,11 +254,12 @@ impl Scopes {
             .context("invalid trait path: not a trait")
     }
 
-    pub fn associated_item<'a>(
-        &'a self,
+    pub fn associated_item(
+        &self,
         self_type: &Type,
         ident: &Ident,
-    ) -> anyhow::Result<Option<&'a ImplItem>> {
+        only_methods_with_receiver: bool,
+    ) -> anyhow::Result<Option<ImplItem>> {
         let receiver_owner_package = self_type.owner_package();
         let mut possible_packages = vec![receiver_owner_package];
         if receiver_owner_package == &*LANGUAGE_PRELUDE_PACKAGE_ID {
@@ -266,31 +273,63 @@ impl Scopes {
                 .get(package_id)
                 .with_context(|| format!("unknown package id: {package_id:?}"))?;
             if let Some(items) = package
-                .methods()
+                .impl_items()
                 .get(&(self_type_as_searchable.clone(), ident.to_string()))
             {
-                candidates.extend(items);
+                candidates.extend(
+                    items
+                        .iter()
+                        .filter(|item| {
+                            if only_methods_with_receiver {
+                                item.kind
+                                    .as_method()
+                                    .is_some_and(|m| m.has_receiver_argument())
+                            } else {
+                                true
+                            }
+                        })
+                        .cloned()
+                        .map(ImplItem::Inherent),
+                );
             };
+        }
+
+        // If there is an available inherent impl item, trait impls are never resolved
+        // (even if they are in scope).
+        if candidates.is_empty() {
+            for package in self.0.values() {
+                let items = package
+                    .trait_impls()
+                    .get(&self_type_as_searchable)
+                    .into_iter()
+                    .flatten()
+                    .flat_map(|impl_| impl_.item(ident))
+                    .filter(|item| {
+                        if only_methods_with_receiver {
+                            matches!(
+                                item.kind,
+                                TraitImplItemKind::Method {
+                                    has_receiver_argument: true
+                                }
+                            )
+                        } else {
+                            true
+                        }
+                    })
+                    .map(ImplItem::Trait);
+                candidates.extend(items);
+            }
         }
 
         if candidates.len() > 1 {
             // TODO: use self type and bounds to resolve correct item.
-            bail!(unsupported(
-                candidates[0].kind.ident(),
-                "multiple impl items with the same name",
-            ));
+            let mut error = unsupported(ident, "multiple impl items with the same name");
+            for candidate in candidates {
+                error = error.with_detail(candidate.ident(), "possible item here".into());
+            }
+            bail!(error);
         }
         Ok(candidates.into_iter().next())
-    }
-
-    pub fn method<'a>(
-        &'a self,
-        self_type: &Type,
-        method_name: &Ident,
-    ) -> anyhow::Result<Option<&'a MethodItem>> {
-        Ok(self
-            .associated_item(self_type, method_name)?
-            .and_then(|i| i.kind.as_method()))
     }
 
     pub fn trait_impls<'a>(

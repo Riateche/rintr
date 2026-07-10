@@ -1,7 +1,7 @@
 use {
     crate::{
         context::InterpreterContext,
-        definitions::MethodDefinition,
+        definitions::{ImplItem, MethodDefinition},
         error::{Error, ErrorId, unsupported},
         executor::{
             ExpressionOutput, execute_expression,
@@ -112,44 +112,43 @@ pub fn find_matching_method(
     method_name: &Ident,
     mut diagnostics_methods: Option<&mut Vec<(MethodDefinition, String)>>,
 ) -> anyhow::Result<Option<MethodDefinition>> {
-    if let Some(method) = context.scopes.method(&receiver_type, method_name)? {
-        let method = method.resolved(context)?;
-        if !method.has_receiver_argument() {
-            if let Some(diagnostics_methods) = &mut diagnostics_methods {
-                diagnostics_methods.push((
-                    method.clone(),
-                    "this is an associated function, not a method".into(),
-                ));
-            }
-        } else {
-            // TODO: verify receiver type.
-            return Ok(Some(method));
-        }
-    }
+    let Some(item) = context.scopes.associated_item(
+        &receiver_type,
+        method_name,
+        diagnostics_methods.is_none(),
+    )?
+    else {
+        return Ok(None);
+    };
+    let method = match item {
+        ImplItem::Inherent(item) => {
+            let Some(method) = item.kind.as_method() else {
+                ensure!(diagnostics_methods.is_some());
+                return Ok(None);
+            };
 
-    // TODO: check trait impls in packages that own all traits that are currently in scope.
-    for trait_impl in context.scopes.all_trait_impls(&receiver_type) {
-        // TODO: check that trait impl bounds are satisfied and trait is in scope.
-        if trait_impl.has_method(&method_name.to_string()) {
-            let resolved = trait_impl.resolved(context)?;
-            let method = resolved
-                .items()
-                .iter()
-                .filter_map(|item| item.as_method())
-                .find(|m| m.ident() == method_name)
-                .context("missing method after filtering by name")?;
-            if !method.has_receiver_argument() {
-                if let Some(diagnostics_methods) = &mut diagnostics_methods {
-                    diagnostics_methods.push((
-                        method.clone(),
-                        "this is an associated function, not a method".into(),
-                    ));
-                }
-            } else {
-                // TODO: verify receiver type.
-                return Ok(Some(method.clone()));
-            }
+            method.resolved(context)?
         }
+        ImplItem::Trait(item) => {
+            if !item.kind.is_method() {
+                ensure!(diagnostics_methods.is_some());
+                return Ok(None);
+            }
+            item.trait_impl
+                .resolved(context)?
+                .method(method_name)?
+                .clone()
+        }
+    };
+    if !method.has_receiver_argument() {
+        if let Some(diagnostics_methods) = &mut diagnostics_methods {
+            diagnostics_methods.push((
+                method.clone(),
+                "this is an associated function, not a method".into(),
+            ));
+        }
+        return Ok(None);
     }
-    Ok(None)
+    // TODO: verify receiver type.
+    Ok(Some(method))
 }

@@ -183,8 +183,8 @@ impl TraitDefinition {
     }
 }
 
-#[derive(Debug, Serialize, Deserialize)]
-pub struct TraitImplItem {
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct TraitImplItemInfo {
     pub ident: Ident,
     pub kind: TraitImplItemKind,
 }
@@ -196,12 +196,54 @@ pub enum TraitImplItemKind {
     //...
 }
 
+impl TraitImplItemKind {
+    /// Returns `true` if the trait impl item kind is [`Method`].
+    ///
+    /// [`Method`]: TraitImplItemKind::Method
+    #[must_use]
+    pub fn is_method(&self) -> bool {
+        matches!(self, Self::Method { .. })
+    }
+}
+
+#[derive(Debug, Clone)]
+pub struct TraitImplItem {
+    pub trait_impl: TraitImpl,
+    pub ident: Ident,
+    pub kind: TraitImplItemKind,
+}
+
+impl TraitImplItem {
+    pub fn new(trait_impl: TraitImpl, info: TraitImplItemInfo) -> Self {
+        Self {
+            trait_impl,
+            ident: info.ident,
+            kind: info.kind,
+        }
+    }
+
+    pub fn description_for_error(&self) -> String {
+        match &self.kind {
+            TraitImplItemKind::Method {
+                has_receiver_argument,
+            } => {
+                if *has_receiver_argument {
+                    format!("method `{}`", self.ident)
+                } else {
+                    format!("associated function `{}`", self.ident)
+                }
+            }
+            TraitImplItemKind::Const => format!("associated const `{}`", self.ident),
+        }
+    }
+}
+
 #[derive(Debug, Serialize, Deserialize)]
 struct TraitImplInner {
     impl_scope_path: Option<ScopePath>,
     self_type: Type,
     trait_instance: TraitInstance,
-    items: Vec<TraitImplItem>,
+    items: Vec<TraitImplItemInfo>,
     item: Option<syn::ItemImpl>,
     #[serde(with = "serde_rc")]
     resolved: Arc<Mutex<Option<ResolvedTraitImpl>>>,
@@ -325,6 +367,20 @@ impl ResolvedTraitImpl {
         &self.0.items
     }
 
+    pub fn item(&self, ident: &Ident) -> anyhow::Result<&TraitImplItemDefinition> {
+        self.0
+            .items
+            .iter()
+            .find(|item| item.ident() == ident)
+            .context("item not found by name in trait impl")
+    }
+
+    pub fn method(&self, ident: &Ident) -> anyhow::Result<&MethodDefinition> {
+        self.item(ident)?
+            .as_method()
+            .context("item is not a method")
+    }
+
     pub fn method_mut(&mut self, name: &str) -> anyhow::Result<&mut MethodDefinition> {
         let this = Arc::make_mut(&mut self.0);
         this.items
@@ -383,13 +439,13 @@ impl TraitImpl {
         for impl_item in &item.items {
             match impl_item {
                 syn::ImplItem::Const(item) => {
-                    items.push(TraitImplItem {
+                    items.push(TraitImplItemInfo {
                         ident: item.ident.clone(),
                         kind: TraitImplItemKind::Const,
                     });
                 }
                 syn::ImplItem::Fn(item) => {
-                    items.push(TraitImplItem {
+                    items.push(TraitImplItemInfo {
                         ident: item.sig.ident.clone(),
                         kind: TraitImplItemKind::Method {
                             has_receiver_argument: matches!(
@@ -458,15 +514,29 @@ impl TraitImpl {
     }
 
     #[expect(dead_code)]
-    pub fn items(&self) -> &[TraitImplItem] {
+    pub fn items(&self) -> &[TraitImplItemInfo] {
         &self.0.items
     }
 
-    pub fn has_method(&self, name: &str) -> bool {
+    #[expect(dead_code)]
+    pub fn has_item(&self, ident: &Ident) -> bool {
+        self.0.items.iter().any(|item| &item.ident == ident)
+    }
+
+    pub fn item(&self, ident: &Ident) -> Option<TraitImplItem> {
         self.0
             .items
             .iter()
-            .any(|m| m.ident == name && matches!(m.kind, TraitImplItemKind::Method { .. }))
+            .find(|item| &item.ident == ident)
+            .map(|item| TraitImplItem::new(self.clone(), item.clone()))
+    }
+
+    #[expect(dead_code)]
+    pub fn has_method(&self, ident: &Ident) -> bool {
+        self.0
+            .items
+            .iter()
+            .any(|m| &m.ident == ident && matches!(m.kind, TraitImplItemKind::Method { .. }))
     }
 }
 

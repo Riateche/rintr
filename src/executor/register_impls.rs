@@ -2,7 +2,9 @@ use {
     crate::{
         ScopePath,
         context::InterpreterContext,
-        definitions::{ConstItem, ConstItemKind, ImplItem, ImplItemKind, MethodItem, TraitImpl},
+        definitions::{
+            ConstItem, ConstItemKind, InherentImplItem, InherentImplItemKind, MethodItem, TraitImpl,
+        },
         error::unsupported,
         executor::{init_scopes::parse_visibility, syn_type_to_type},
         scope_path::ScopePathComponent,
@@ -74,10 +76,10 @@ pub fn register_impls<'a>(
                                 );
                                 context.scopes.add_impl_item(
                                     scope_path.package_id(),
-                                    ImplItem {
+                                    InherentImplItem {
                                         visibility,
                                         self_type: self_type.clone(),
-                                        kind: ImplItemKind::Method(method),
+                                        kind: InherentImplItemKind::Method(method),
                                     },
                                 )?;
                             }
@@ -92,10 +94,10 @@ pub fn register_impls<'a>(
                                 );
                                 context.scopes.add_impl_item(
                                     impl_scope_path.package_id(),
-                                    ImplItem {
+                                    InherentImplItem {
                                         visibility,
                                         self_type: self_type.clone(),
-                                        kind: ImplItemKind::Const(item),
+                                        kind: InherentImplItemKind::Const(item),
                                     },
                                 )?;
                             }
