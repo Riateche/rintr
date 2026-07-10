@@ -2,7 +2,7 @@ use {
     crate::{
         Error, ErrorId,
         context::Digest,
-        definitions::{ImplItem, TraitImpl},
+        definitions::{InherentImplItem, TraitImpl},
         package_config::{PackageConfig, PackageDependencyConfig},
         package_id::PackageId,
         scope::{Scope, ScopeKind},
@@ -34,7 +34,7 @@ pub struct Package {
     /// The key is `(receiver_type.to_searchable(), ident)`.
     /// Methods can only be declared for a receiver type
     /// that belongs to the current package.
-    impl_items: IndexMap<(Type, String), Vec<ImplItem>>,
+    impl_items: IndexMap<(Type, String), Vec<InherentImplItem>>,
     /// Trait implementations contained within this package.
     /// The key is the type that implements the trait.
     /// Trait implementations follow the orphan rule:
@@ -98,7 +98,7 @@ impl Package {
         &mut self.extern_prelude
     }
 
-    pub fn methods(&self) -> &IndexMap<(Type, String), Vec<ImplItem>> {
+    pub fn impl_items(&self) -> &IndexMap<(Type, String), Vec<InherentImplItem>> {
         &self.impl_items
     }
 
@@ -151,7 +151,7 @@ impl Package {
         self.input_digest
     }
 
-    pub fn add_impl_item(&mut self, item: ImplItem) -> anyhow::Result<()> {
+    pub fn add_impl_item(&mut self, item: InherentImplItem) -> anyhow::Result<()> {
         let key = (
             item.self_type.to_searchable(),
             item.kind.ident().to_string(),

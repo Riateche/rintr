@@ -1,4 +1,7 @@
-use crate::runner::{execute, strip_code_block};
+use {
+    crate::runner::{execute, execute_expecting_error, strip_code_block},
+    insta::assert_snapshot,
+};
 
 #[test]
 fn enum_print() -> anyhow::Result<()> {
@@ -112,4 +115,33 @@ fn enum_const() -> anyhow::Result<()> {
         "1\nAdd\n"
     );
     Ok(())
+}
+
+#[test]
+fn enum_const_is_not_method() {
+    assert_snapshot!(execute_expecting_error(
+    r#"
+    enum Operator {
+        Add,
+        Subtract,
+    }
+
+    impl Operator {
+        const X: u32 = 1;
+    }
+
+    fn main() {
+        println!("{}", Operator::Add.X());
+    }
+    "#),
+
+    @r#"
+    Error: no method `X` found for enum `crate::Operator` in the current scope
+        ╭─[ main.rs:11:34 ]
+        │
+     11 │     println!("{}", Operator::Add.X());
+        │                                  ┬
+        │                                  ╰── unresolved name
+    ────╯
+    "#);
 }

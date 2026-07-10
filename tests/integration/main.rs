@@ -17,6 +17,7 @@ mod imports;
 mod integers;
 mod loops;
 mod macros;
+mod methods;
 mod option;
 mod paths;
 mod plus;
@@ -30,7 +31,6 @@ mod token_error;
 mod traits;
 mod type_inference;
 mod visibility;
-mod methods;
 
 #[test]
 fn main_with_arguments() {

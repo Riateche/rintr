@@ -12,6 +12,7 @@ mod trait_;
 
 use {
     crate::{namespace::Visibility, type_::Type},
+    derive_more::From,
     serde::{Deserialize, Serialize},
     syn::Ident,
 };
@@ -27,27 +28,30 @@ pub use {
     method::{MethodDefinition, MethodItem},
     static_::StaticItem,
     struct_::{StructDefinition, StructItem, StructValueItem},
-    trait_::{ResolvedTraitImpl, TraitDefinition, TraitImpl, TraitInstance, TraitItem, TraitPath},
+    trait_::{
+        ResolvedTraitImpl, TraitDefinition, TraitImpl, TraitImplItem, TraitImplItemDefinition,
+        TraitImplItemInfo, TraitImplItemKind, TraitInstance, TraitItem, TraitPath,
+    },
 };
 
-#[derive(Debug, Serialize, Deserialize)]
-pub struct ImplItem {
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct InherentImplItem {
     pub visibility: Visibility,
     pub self_type: Type,
-    pub kind: ImplItemKind,
+    pub kind: InherentImplItemKind,
 }
 
-#[derive(Debug, Serialize, Deserialize)]
-pub enum ImplItemKind {
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub enum InherentImplItemKind {
     Method(MethodItem),
     Const(ConstItem),
 }
 
-impl ImplItemKind {
+impl InherentImplItemKind {
     pub fn ident(&self) -> &Ident {
         match self {
-            ImplItemKind::Method(item) => item.ident(),
-            ImplItemKind::Const(item) => item.ident(),
+            InherentImplItemKind::Method(item) => item.ident(),
+            InherentImplItemKind::Const(item) => item.ident(),
         }
     }
 
@@ -65,6 +69,30 @@ impl ImplItemKind {
             Some(v)
         } else {
             None
+        }
+    }
+
+    /// Returns `true` if the impl item kind is [`Method`].
+    ///
+    /// [`Method`]: ImplItemKind::Method
+    #[must_use]
+    #[expect(dead_code)]
+    pub fn is_method(&self) -> bool {
+        matches!(self, Self::Method(..))
+    }
+}
+
+#[derive(Debug, Clone, From)]
+pub enum ImplItem {
+    Inherent(InherentImplItem),
+    Trait(TraitImplItem),
+}
+
+impl ImplItem {
+    pub fn ident(&self) -> &Ident {
+        match self {
+            ImplItem::Inherent(item) => item.kind.ident(),
+            ImplItem::Trait(item) => &item.ident,
         }
     }
 }
