@@ -52,6 +52,32 @@ fn scope_inaccessible_after_block() {
 }
 
 #[test]
+fn value_inaccessible_after_scope() {
+    assert_snapshot!(execute_expecting_error(
+    r#"
+    fn main() {
+        let a = 2;
+        let mut b = &a;
+        {
+            let c = 3;
+            b = &c;
+        }
+        println!("{}", 2.ne(b));
+    }
+    "#),
+
+    @r#"
+    Error: cannot borrow value because it was already dropped
+       ╭─[ main.rs:8:25 ]
+       │
+     8 │     println!("{}", 2.ne(b));
+       │                         ┬
+       │                         ╰── borrow failed
+    ───╯
+    "#);
+}
+
+#[test]
 fn modules() -> anyhow::Result<()> {
     assert_eq!(
         execute(
