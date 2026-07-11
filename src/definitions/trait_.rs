@@ -9,6 +9,7 @@ use {
     },
     anyhow::{Context, bail},
     derive_more::PartialEq,
+    indexmap::IndexMap,
     itertools::Itertools,
     parking_lot::{MappedMutexGuard, Mutex, MutexGuard},
     serde::{Deserialize, Serialize},
@@ -25,13 +26,20 @@ use {
 pub struct TraitItemItem {
     pub ident: Ident,
     pub kind: TraitItemItemKind,
+    pub has_default: bool,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub enum TraitItemItemKind {
-    Method,
-    Const,
-    //...
+    Method {
+        has_receiver_argument: bool,
+        #[serde(with = "serde_rc")]
+        syn_item: Arc<syn::TraitItemFn>,
+    },
+    Const {
+        #[serde(with = "serde_rc")]
+        syn_item: Arc<syn::TraitItemConst>,
+    }, //...
 }
 
 #[derive(Debug, Serialize, Deserialize)]
@@ -98,11 +106,21 @@ impl TraitItem {
             .filter_map(|item| match item {
                 syn::TraitItem::Const(item) => Some(TraitItemItem {
                     ident: item.ident.clone(),
-                    kind: TraitItemItemKind::Const,
+                    kind: TraitItemItemKind::Const {
+                        syn_item: Arc::new(item.clone()),
+                    },
+                    has_default: item.default.is_some(),
                 }),
                 syn::TraitItem::Fn(item) => Some(TraitItemItem {
                     ident: item.sig.ident.clone(),
-                    kind: TraitItemItemKind::Method,
+                    kind: TraitItemItemKind::Method {
+                        has_receiver_argument: matches!(
+                            item.sig.inputs.first(),
+                            Some(syn::FnArg::Receiver(_))
+                        ),
+                        syn_item: Arc::new(item.clone()),
+                    },
+                    has_default: item.default.is_some(),
                 }),
                 syn::TraitItem::Type(_)
                 | syn::TraitItem::Macro(_)
@@ -172,6 +190,7 @@ impl From<TraitPath> for ScopePath {
     }
 }
 
+// TODO: remove?
 #[derive(Debug, Serialize, Deserialize)]
 struct TraitDefinitionInner {
     parent_scope_path: ScopePath,
@@ -225,6 +244,7 @@ impl TraitDefinition {
 pub struct TraitImplItemInfo {
     pub ident: Ident,
     pub kind: TraitImplItemKind,
+    pub use_default: bool,
 }
 
 #[derive(Debug, Clone, Copy, Serialize, Deserialize)]
@@ -248,6 +268,8 @@ impl TraitImplItemKind {
 pub struct TraitImplItem {
     pub trait_impl: TraitImpl,
     pub ident: Ident,
+    #[expect(dead_code)]
+    pub use_default: bool,
     pub kind: TraitImplItemKind,
 }
 
@@ -257,6 +279,7 @@ impl TraitImplItem {
             trait_impl,
             ident: info.ident,
             kind: info.kind,
+            use_default: info.use_default,
         }
     }
 
@@ -347,7 +370,7 @@ impl ResolvedTraitImpl {
         impl_scope_path: &ScopePath,
         trait_instance: &TraitInstance,
         self_type: &Type,
-        item: &syn::ItemImpl,
+        syn_item: &syn::ItemImpl,
     ) -> anyhow::Result<Self> {
         let trait_parent_scope_path = trait_instance.trait_.trait_path().parent_scope_path.clone();
         let resolved_trait = context
@@ -369,15 +392,52 @@ impl ResolvedTraitImpl {
             items: Vec::new(),
         };
 
-        for item in &item.items {
+        let mut remaining_trait_items = trait_instance.trait_.items().to_vec();
+
+        for item in &syn_item.items {
             match item {
                 syn::ImplItem::Fn(item) => {
-                    match MethodDefinition::parse(context, impl_scope_path, self_type, item) {
+                    if let Some(pos) = remaining_trait_items
+                        .iter()
+                        .position(|i| i.ident == item.sig.ident)
+                    {
+                        remaining_trait_items.remove(pos);
+                    } else {
+                        // TODO: propagate trait impl parse errors to ui
+                        bail!(
+                            "method `{}` is not a member of trait `{}`",
+                            item.sig.ident,
+                            trait_instance.trait_.ident()
+                        );
+                    }
+
+                    // TODO: check conformance to trait
+                    match MethodDefinition::parse(
+                        context,
+                        impl_scope_path,
+                        self_type,
+                        Arc::new(item.clone()),
+                    ) {
                         Ok(method) => inner.items.push(TraitImplItemDefinition::Method(method)),
                         Err(error) => tracing::trace!(?error, "failed to parse trait impl method"),
                     }
                 }
                 syn::ImplItem::Const(item) => {
+                    if let Some(pos) = remaining_trait_items
+                        .iter()
+                        .position(|i| i.ident == item.ident)
+                    {
+                        remaining_trait_items.remove(pos);
+                    } else {
+                        // TODO: propagate trait impl parse errors to ui
+                        bail!(
+                            "const `{}` is not a member of trait `{}`",
+                            item.ident,
+                            trait_instance.trait_.ident()
+                        );
+                    }
+
+                    // TODO: check conformance to trait
                     match ConstDefinition::parse_impl(context, impl_scope_path, item) {
                         Ok(const_) => inner.items.push(TraitImplItemDefinition::Const(const_)),
                         Err(error) => tracing::trace!(?error, "failed to parse trait impl const"),
@@ -387,7 +447,59 @@ impl ResolvedTraitImpl {
                 _ => {}
             }
         }
-        // TODO: check conformance to trait
+
+        let mut missing_items = Vec::new();
+        let trait_scope_path = trait_instance.trait_.trait_path().clone().into();
+        let mut mapping = IndexMap::new();
+        for (from, to) in trait_instance
+            .trait_
+            .generics()
+            .iter()
+            .zip(&trait_instance.arguments)
+        {
+            mapping.insert(from.clone(), to.clone());
+        }
+
+        for item in remaining_trait_items {
+            if item.has_default {
+                match item.kind {
+                    TraitItemItemKind::Method { syn_item, .. } => {
+                        match MethodDefinition::parse(
+                            context,
+                            &trait_scope_path,
+                            self_type,
+                            syn_item,
+                        ) {
+                            Ok(method) => {
+                                let method = method.instantiate(&mapping)?;
+                                inner.items.push(TraitImplItemDefinition::Method(method))
+                            }
+                            Err(error) => {
+                                tracing::trace!(?error, "failed to parse trait impl method")
+                            }
+                        }
+                    }
+                    TraitItemItemKind::Const { syn_item } => {
+                        match ConstDefinition::parse_trait(context, &trait_scope_path, &syn_item) {
+                            Ok(const_) => inner.items.push(TraitImplItemDefinition::Const(const_)),
+                            Err(error) => {
+                                tracing::trace!(?error, "failed to parse trait impl const")
+                            }
+                        }
+                    }
+                }
+            } else {
+                missing_items.push(item);
+            }
+        }
+
+        if !missing_items.is_empty() {
+            // TODO: propagate trait impl parse errors to ui
+            bail!(
+                "not all trait items implemented, missing: {:?}",
+                missing_items
+            );
+        }
         Ok(Self(Arc::new(inner)))
     }
 
@@ -465,18 +577,47 @@ impl TraitImpl {
         let trait_instance =
             resolve_path_as_trait(context, impl_scope_path, trait_path, &self_type)?;
 
+        let mut remaining_trait_items = trait_instance.trait_.items().to_vec();
         let mut items = Vec::new();
         for impl_item in &item.items {
             match impl_item {
                 syn::ImplItem::Const(item) => {
+                    if let Some(pos) = remaining_trait_items
+                        .iter()
+                        .position(|i| i.ident == item.ident)
+                    {
+                        remaining_trait_items.remove(pos);
+                    } else {
+                        // TODO: propagate trait impl parse errors to ui
+                        bail!(
+                            "const `{}` is not a member of trait `{}`",
+                            item.ident,
+                            trait_instance.trait_.ident()
+                        );
+                    }
                     items.push(TraitImplItemInfo {
                         ident: item.ident.clone(),
+                        use_default: false,
                         kind: TraitImplItemKind::Const,
                     });
                 }
                 syn::ImplItem::Fn(item) => {
+                    if let Some(pos) = remaining_trait_items
+                        .iter()
+                        .position(|i| i.ident == item.sig.ident)
+                    {
+                        remaining_trait_items.remove(pos);
+                    } else {
+                        // TODO: propagate trait impl parse errors to ui
+                        bail!(
+                            "method `{}` is not a member of trait `{}`",
+                            item.sig.ident,
+                            trait_instance.trait_.ident()
+                        );
+                    }
                     items.push(TraitImplItemInfo {
                         ident: item.sig.ident.clone(),
+                        use_default: false,
                         kind: TraitImplItemKind::Method {
                             has_receiver_argument: matches!(
                                 item.sig.inputs.first(),
@@ -488,6 +629,36 @@ impl TraitImpl {
                 // Unimplemented.
                 _ => {}
             }
+        }
+
+        let mut missing_items = Vec::new();
+        for item in remaining_trait_items {
+            if item.has_default {
+                // TODO: merge kind types?
+                items.push(TraitImplItemInfo {
+                    ident: item.ident,
+                    use_default: true,
+                    kind: match item.kind {
+                        TraitItemItemKind::Method {
+                            has_receiver_argument,
+                            ..
+                        } => TraitImplItemKind::Method {
+                            has_receiver_argument,
+                        },
+                        TraitItemItemKind::Const { .. } => TraitImplItemKind::Const,
+                    },
+                });
+            } else {
+                missing_items.push(item);
+            }
+        }
+
+        if !missing_items.is_empty() {
+            // TODO: propagate trait impl parse errors to ui
+            bail!(
+                "not all trait items implemented, missing: {:?}",
+                missing_items
+            );
         }
 
         Ok(Self(Arc::new(TraitImplInner {

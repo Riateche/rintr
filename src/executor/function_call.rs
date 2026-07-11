@@ -14,7 +14,7 @@ use {
         type_::TypeHint,
         value::{EnumValue, FieldsValueKind, FnValue, StructValue, ValueBox},
     },
-    anyhow::bail,
+    anyhow::{Context, bail},
     proc_macro2::Span,
     std::borrow::Cow,
     syn::{ExprCall, punctuated::Punctuated, spanned::Spanned},
@@ -86,7 +86,9 @@ pub fn call_function(
     }
 
     match function.implementation() {
-        FunctionImplementation::Regular(_) | FunctionImplementation::Associated { .. } => {
+        FunctionImplementation::Regular(_)
+        | FunctionImplementation::Associated { .. }
+        | FunctionImplementation::TraitDefault { .. } => {
             let (sig, block) = match function.implementation() {
                 FunctionImplementation::Regular(item) => (&item.sig, &*item.block),
                 FunctionImplementation::Associated {
@@ -97,6 +99,20 @@ pub fn call_function(
                         bail!("attempted to call generic method without instantiating");
                     }
                     (&item.sig, &item.block)
+                }
+                FunctionImplementation::TraitDefault {
+                    item,
+                    trait_generics,
+                } => {
+                    if !trait_generics.is_empty() {
+                        bail!("attempted to call trait default method without instantiating");
+                    }
+                    (
+                        &item.sig,
+                        item.default
+                            .as_ref()
+                            .context("missing block in trait default method")?,
+                    )
                 }
                 _ => unreachable!(),
             };
@@ -253,7 +269,8 @@ pub fn execute_function_or_method_call(
         arguments.push((receiver_span, receiver_value));
     }
 
-    let has_generics = !definition.generics().is_empty() || !definition.impl_generics().is_empty();
+    let has_generics =
+        !definition.generics().is_empty() || !definition.impl_or_trait_generics().is_empty();
     for (provided_arg, expected_arg_type) in args.iter().zip(non_receiver_arg_types) {
         let value = pass_control_flow!(execute_expression(
             context,
@@ -284,7 +301,7 @@ pub fn execute_function_or_method_call(
         let params = infer_generic_params(
             definition.fn_type().arguments(),
             definition.fn_type().return_type(),
-            &[definition.generics(), definition.impl_generics()],
+            &[definition.generics(), definition.impl_or_trait_generics()],
             &actual_argument_types,
             span,
             type_hint,

@@ -415,6 +415,33 @@ fn init_scopes_for_item(
                 },
             )?;
             tracing::trace!("registered trait {} in {}", item.ident, scope_path);
+            for item in &item.items {
+                match item {
+                    syn::TraitItem::Const(item) => {
+                        if let Some((_eq, default)) = &item.default {
+                            init_scopes_for_expr(context, &trait_scope_path, default)?;
+                        }
+                    }
+                    syn::TraitItem::Fn(item) => {
+                        let fn_scope_path = context.scopes.add_scope(
+                            &trait_scope_path,
+                            ScopePathComponent::Function(item.sig.ident.clone()),
+                            item,
+                        )?;
+                        let fn_scope = context.scopes.get_mut(&fn_scope_path)?;
+                        register_generic_params(fn_scope, &item.sig.generics)?;
+                        if let Some(default) = &item.default {
+                            for statement in &default.stmts {
+                                init_scopes_for_statement(context, &fn_scope_path, statement)?;
+                            }
+                        }
+                    }
+                    syn::TraitItem::Type(_)
+                    | syn::TraitItem::Macro(_)
+                    | syn::TraitItem::Verbatim(_)
+                    | _ => {}
+                }
+            }
         }
         syn::Item::TraitAlias(item) => {
             // Nightly only.

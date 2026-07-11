@@ -11,6 +11,8 @@ use {
     },
     anyhow::Context,
     derivative::Derivative,
+    derive_more::From,
+    indexmap::IndexMap,
     parking_lot::Mutex,
     serde::{Deserialize, Serialize},
     std::{
@@ -24,7 +26,8 @@ use {
 struct MethodItemInner {
     impl_scope_path: Option<ScopePath>,
     self_type: Type,
-    item: Option<syn::ImplItemFn>,
+    #[serde(with = "serde_rc")]
+    item: Option<Arc<syn::ImplItemFn>>,
     name: Ident,
     has_receiver_argument: bool,
     #[serde(with = "serde_rc")]
@@ -46,7 +49,7 @@ impl MethodItem {
             self_type,
             name: item.sig.ident.clone(),
             has_receiver_argument: matches!(item.sig.inputs.first(), Some(syn::FnArg::Receiver(_))),
-            item: Some(item),
+            item: Some(Arc::new(item)),
             resolved: Arc::new(Mutex::new(None)),
         }))
     }
@@ -65,7 +68,7 @@ impl MethodItem {
             &self.0.self_type,
             self.0
                 .item
-                .as_ref()
+                .clone()
                 .context("cannot resolve built-in method")?,
         )?;
 
@@ -126,30 +129,71 @@ impl Hash for MethodDefinition {
     }
 }
 
+#[derive(Debug, From)]
+pub enum TraitFnItem {
+    Impl(Arc<syn::ImplItemFn>),
+    Default(Arc<syn::TraitItemFn>),
+}
+
+impl TraitFnItem {
+    pub fn sig(&self) -> &syn::Signature {
+        match self {
+            TraitFnItem::Impl(item) => &item.sig,
+            TraitFnItem::Default(item) => &item.sig,
+        }
+    }
+}
+
 impl MethodDefinition {
     pub fn parse(
         context: &InterpreterContext,
-        impl_scope_path: &ScopePath,
+        impl_or_trait_scope_path: &ScopePath,
         self_type: &Type,
-        item: &syn::ImplItemFn,
+        item: impl Into<TraitFnItem>,
     ) -> anyhow::Result<Self> {
-        let impl_generics = context.scopes.get(impl_scope_path)?.generics.clone();
+        let item = item.into();
+        let impl_or_trait_generics = context
+            .scopes
+            .get(impl_or_trait_scope_path)?
+            .generics
+            .clone();
+        let has_receiver_argument =
+            matches!(item.sig().inputs.first(), Some(syn::FnArg::Receiver(_)));
         let fn_scope_path =
-            impl_scope_path.join(ScopePathComponent::Function(item.sig.ident.clone()));
+            impl_or_trait_scope_path.join(ScopePathComponent::Function(item.sig().ident.clone()));
         let function = FunctionDefinition::parse(
             context,
             &fn_scope_path,
-            &FunctionItemKind::Associated {
-                item: Arc::new(item.clone()),
-                impl_generics,
+            &match item {
+                TraitFnItem::Impl(item) => FunctionItemKind::Associated {
+                    item,
+                    impl_generics: impl_or_trait_generics,
+                },
+                TraitFnItem::Default(item) => FunctionItemKind::TraitDefault {
+                    item,
+                    trait_generics: impl_or_trait_generics,
+                },
             },
         )?;
         Ok(Self(Arc::new(MethodDefinitionInner {
             function,
             self_type: self_type.clone(),
             trait_: None,
-            has_receiver_argument: matches!(item.sig.inputs.first(), Some(syn::FnArg::Receiver(_))),
+            has_receiver_argument,
         })))
+    }
+
+    pub fn instantiate(
+        &self,
+        mapping: &IndexMap<GenericTypeParameter, Type>,
+    ) -> anyhow::Result<MethodDefinition> {
+        let inner = MethodDefinitionInner {
+            function: self.0.function.instantiate(mapping)?,
+            self_type: self.0.self_type.substitute_params(mapping),
+            trait_: self.0.trait_.clone(),
+            has_receiver_argument: self.0.has_receiver_argument,
+        };
+        Ok(MethodDefinition(Arc::new(inner)))
     }
 
     pub fn as_function(&self) -> &FunctionDefinition {

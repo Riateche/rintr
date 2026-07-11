@@ -38,6 +38,11 @@ pub enum FunctionItemKind {
         item: Arc<syn::ImplItemFn>,
         impl_generics: Vec<GenericTypeParameter>,
     },
+    TraitDefault {
+        #[serde(with = "serde_rc")]
+        item: Arc<syn::TraitItemFn>,
+        trait_generics: Vec<GenericTypeParameter>,
+    },
     NoBody(ItemFnNoBody),
 }
 
@@ -47,6 +52,7 @@ impl FunctionItemKind {
             FunctionItemKind::Regular(item) => &item.sig,
             FunctionItemKind::Associated { item, .. } => &item.sig,
             FunctionItemKind::NoBody(item) => &item.sig,
+            FunctionItemKind::TraitDefault { item, .. } => &item.sig,
         }
     }
 
@@ -55,6 +61,7 @@ impl FunctionItemKind {
             FunctionItemKind::Regular(item) => &item.attrs,
             FunctionItemKind::Associated { item, .. } => &item.attrs,
             FunctionItemKind::NoBody(item) => &item.attrs,
+            FunctionItemKind::TraitDefault { item, .. } => &item.attrs,
         }
     }
 }
@@ -96,11 +103,7 @@ impl FunctionItem {
     }
 
     pub fn ident(&self) -> &Ident {
-        match &self.0.item {
-            FunctionItemKind::Regular(item) => &item.sig.ident,
-            FunctionItemKind::Associated { item, .. } => &item.sig.ident,
-            FunctionItemKind::NoBody(item) => &item.sig.ident,
-        }
+        &self.0.item.sig().ident
     }
 
     pub fn fn_scope_path(&self) -> &ScopePath {
@@ -180,6 +183,13 @@ impl FunctionDefinition {
                 FunctionItemKind::Regular(item) => {
                     FunctionImplementation::Regular(Arc::new(item.clone()))
                 }
+                FunctionItemKind::TraitDefault {
+                    item,
+                    trait_generics,
+                } => FunctionImplementation::TraitDefault {
+                    item: item.clone(),
+                    trait_generics: trait_generics.clone(),
+                },
                 FunctionItemKind::Associated {
                     item,
                     impl_generics,
@@ -248,9 +258,10 @@ impl FunctionDefinition {
         &self.0.generics
     }
 
-    pub fn impl_generics(&self) -> &[GenericTypeParameter] {
+    pub fn impl_or_trait_generics(&self) -> &[GenericTypeParameter] {
         match &self.0.implementation {
             FunctionImplementation::Associated { impl_generics, .. } => impl_generics,
+            FunctionImplementation::TraitDefault { trait_generics, .. } => trait_generics,
             FunctionImplementation::Regular(_)
             | FunctionImplementation::VariantConstructor { .. }
             | FunctionImplementation::StructConstructor { .. } => &[],
@@ -292,6 +303,25 @@ impl FunctionDefinition {
             implementation: match &self.0.implementation {
                 FunctionImplementation::Regular(item_fn) => {
                     FunctionImplementation::Regular(item_fn.clone())
+                }
+                FunctionImplementation::TraitDefault {
+                    item,
+                    trait_generics,
+                } => {
+                    if let Some(missing) = trait_generics
+                        .iter()
+                        .find(|param| !mapping.contains_key(*param))
+                    {
+                        bail!(
+                            "cannot instantiate function: impl parameter `{}` is unset",
+                            missing.ident()
+                        );
+                    }
+
+                    FunctionImplementation::TraitDefault {
+                        item: item.clone(),
+                        trait_generics: Vec::new(),
+                    }
                 }
                 FunctionImplementation::Associated {
                     item,
@@ -342,6 +372,11 @@ pub enum FunctionImplementation {
         item: Arc<syn::ImplItemFn>,
         impl_generics: Vec<GenericTypeParameter>,
     },
+    TraitDefault {
+        #[serde(with = "serde_rc")]
+        item: Arc<syn::TraitItemFn>,
+        trait_generics: Vec<GenericTypeParameter>,
+    },
     VariantConstructor {
         variant: EnumVariantDefinition,
         generics: Vec<Type>,
@@ -358,6 +393,7 @@ impl FunctionImplementation {
         match self {
             FunctionImplementation::Regular(item) => Some(&item.sig),
             FunctionImplementation::Associated { item, .. } => Some(&item.sig),
+            FunctionImplementation::TraitDefault { item, .. } => Some(&item.sig),
             FunctionImplementation::VariantConstructor { .. }
             | FunctionImplementation::StructConstructor { .. } => None,
         }
@@ -372,6 +408,12 @@ impl FunctionImplementation {
                 .context("invalid argument index")?
                 .span(),
             FunctionImplementation::Associated { item, .. } => item
+                .sig
+                .inputs
+                .get(index)
+                .context("invalid argument index")?
+                .span(),
+            FunctionImplementation::TraitDefault { item, .. } => item
                 .sig
                 .inputs
                 .get(index)
@@ -393,10 +435,34 @@ impl FunctionImplementation {
         Ok(span)
     }
 
+    pub fn return_type_span(&self) -> Cow<'_, Span> {
+        match self {
+            FunctionImplementation::Regular(item) => match &item.sig.output {
+                syn::ReturnType::Default => Cow::Borrowed(item.sig.ident.span()),
+                syn::ReturnType::Type(_, type_) => type_.span(),
+            },
+            FunctionImplementation::Associated { item, .. } => match &item.sig.output {
+                syn::ReturnType::Default => Cow::Borrowed(item.sig.ident.span()),
+                syn::ReturnType::Type(_, type_) => type_.span(),
+            },
+            FunctionImplementation::TraitDefault { item, .. } => match &item.sig.output {
+                syn::ReturnType::Default => Cow::Borrowed(item.sig.ident.span()),
+                syn::ReturnType::Type(_, type_) => type_.span(),
+            },
+            FunctionImplementation::VariantConstructor { variant, .. } => {
+                Cow::Borrowed(variant.ident().span())
+            }
+            FunctionImplementation::StructConstructor { struct_, .. } => {
+                Cow::Borrowed(struct_.ident().span())
+            }
+        }
+    }
+
     pub fn ident_span(&self) -> Cow<'_, Span> {
         match self {
             FunctionImplementation::Regular(item_fn) => item_fn.sig.inputs.span(),
             FunctionImplementation::Associated { item, .. } => item.sig.inputs.span(),
+            FunctionImplementation::TraitDefault { item, .. } => item.sig.inputs.span(),
             FunctionImplementation::VariantConstructor { variant, .. } => {
                 Cow::Borrowed(variant.ident().span())
             }
