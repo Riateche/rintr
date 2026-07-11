@@ -38,12 +38,12 @@ pub use crate::{
 
 use {
     crate::{
-        builtins::override_builtins, definitions::FunctionImplementation, error::unsupported,
-        executor::call_function, namespace::ValueNamespaceItemKind, package::Package, type_::Type,
+        builtins::override_builtins, error::unsupported, executor::call_function,
+        namespace::ValueNamespaceItemKind, package::Package, type_::Type,
     },
     anyhow::bail,
     proc_macro2::Span,
-    syn::{Ident, spanned::Spanned},
+    syn::Ident,
 };
 
 use {
@@ -194,22 +194,9 @@ impl Interpreter {
             ));
         }
         if main_function.fn_type().return_type() != &Type::Unit {
-            let span = match main_function.implementation() {
-                FunctionImplementation::Regular(item_fn) => match &item_fn.sig.output {
-                    syn::ReturnType::Default => main_function.ident().span(),
-                    syn::ReturnType::Type(_, type_) => &*type_.span(),
-                },
-                FunctionImplementation::Associated { item, .. } => match &item.sig.output {
-                    syn::ReturnType::Default => main_function.ident().span(),
-                    syn::ReturnType::Type(_, type_) => &*type_.span(),
-                },
-                FunctionImplementation::VariantConstructor { variant, .. } => {
-                    variant.ident().span()
-                }
-                FunctionImplementation::StructConstructor { struct_, .. } => struct_.ident().span(),
-            };
+            let span = main_function.implementation().return_type_span();
             // TODO: allow and handle types that implement `std::process::Termination`.
-            bail!(unsupported(span, "non-unit return type"));
+            bail!(unsupported(&span, "non-unit return type"));
         }
         call_function(&mut self.context, &main_function, Vec::new())?;
         Ok(())

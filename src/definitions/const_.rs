@@ -8,6 +8,7 @@ use {
         type_::{Type, TypeHint},
         value::ValueBox,
     },
+    anyhow::Context,
     derive_more::From,
     parking_lot::Mutex,
     serde::{Deserialize, Serialize},
@@ -157,6 +158,26 @@ impl ConstDefinition {
             ident: item.ident.clone(),
             type_: syn_type_to_type(context, parent_scope_path, &item.ty)?,
             expr: item.expr.clone(),
+        };
+
+        Ok(Self(Arc::new(data)))
+    }
+
+    /// Parse a `const` item inside a `trait`.
+    pub fn parse_trait(
+        context: &InterpreterContext,
+        parent_scope_path: &ScopePath,
+        item: &syn::TraitItemConst,
+    ) -> anyhow::Result<Self> {
+        let data = ConstDefinitionInner {
+            parent_scope_path: parent_scope_path.clone(),
+            ident: item.ident.clone(),
+            type_: syn_type_to_type(context, parent_scope_path, &item.ty)?,
+            expr: item
+                .default
+                .clone()
+                .context("missing default expr for trait const")?
+                .1,
         };
 
         Ok(Self(Arc::new(data)))

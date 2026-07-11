@@ -564,3 +564,54 @@ fn trait_default_argument_in_trait_scope() {
         "1\n2\n"
     );
 }
+
+#[test]
+#[ignore]
+fn call_default_trait_fn() {
+    assert_eq!(
+        execute(
+            r#"
+            struct S;
+
+            trait Tr {
+                fn f(self) {
+                    println!("{}", 1);
+                }
+            }
+
+            impl Tr for S {
+            }
+
+            fn main() {
+                S.f();
+            }
+            "#,
+        ),
+        "1\n"
+    );
+}
+
+#[test]
+fn call_default_trait_associated_fn() {
+    assert_eq!(
+        execute(
+            r#"
+            struct S;
+
+            trait Tr {
+                fn f() {
+                    println!("{}", 1);
+                }
+            }
+
+            impl Tr for S {
+            }
+
+            fn main() {
+                S::f();
+            }
+            "#,
+        ),
+        "1\n"
+    );
+}
