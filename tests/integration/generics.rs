@@ -238,3 +238,51 @@ fn generic_enum_variant_doesnt_conflict_with_param() {
         "T(1)\nT(2)\nU\n"
     );
 }
+
+#[test]
+#[ignore]
+fn generic_fn_associated_fn() {
+    assert_eq!(
+        execute(
+            r#"
+            trait IsOdd {
+                fn is_odd(self) -> bool;
+                fn first() -> Self;
+            }
+
+            impl IsOdd for u32 {
+                fn is_odd(self) -> bool {
+                    self % 2_u32 == 1_u32
+                }
+                fn first() -> Self {
+                    1
+                }
+            }
+
+            impl IsOdd for () {
+                fn is_odd(self) -> bool {
+                    false
+                }
+                fn first() -> () {
+                    ()
+                }
+            }
+
+            fn oddness<T: IsOdd + Copy>(value: T) -> T {
+                if value.is_odd() {
+                    value
+                } else {
+                    T::first()
+                }
+            }
+
+            fn main() {
+                println!("{}", oddness(3_u32));
+                println!("{}", oddness(2_u32));
+                println!("{}", oddness(()));
+            }
+            "#,
+        ),
+        "3\n1\n()\n"
+    );
+}

@@ -566,7 +566,6 @@ fn trait_default_argument_in_trait_scope() {
 }
 
 #[test]
-#[ignore]
 fn call_default_trait_fn() {
     assert_eq!(
         execute(
