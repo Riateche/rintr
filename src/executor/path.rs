@@ -14,37 +14,6 @@ pub fn execute_path_expression(
     expr_path: &ExprPath,
     type_hint: &TypeHint,
 ) -> anyhow::Result<ValueBox> {
-    if expr_path.qself.is_none()
-        && expr_path.path.segments.len() == 1
-        && expr_path.path.segments[0].arguments.is_none()
-    {
-        let segment = &expr_path.path.segments[0];
-        if !matches!(segment.arguments, syn::PathArguments::None) {
-            bail!(unsupported(&segment.arguments, "path arguments"));
-        }
-        let ident = &segment.ident;
-
-        // Start searching from the most recent frame.
-        let mut frames = context.binding_frames.iter().rev();
-        let binding = loop {
-            let Some(frame) = frames.next() else {
-                break None;
-            };
-            // Start searching from the most recent binding
-            // (it matters for shadowed bindings).
-            if let Some(binding) = frame.bindings().iter().rev().find(|b| b.ident() == ident) {
-                break Some(binding);
-            }
-            if frame.kind() == BindingFrameKind::Function {
-                break None;
-            }
-        };
-        if let Some(binding) = binding {
-            // TODO: handle place expressions and move semantics
-            return Ok(binding.value().clone_handle());
-        }
-    }
-
     resolve_path_as_value(
         context,
         scope_path,

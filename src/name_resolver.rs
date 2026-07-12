@@ -1,6 +1,7 @@
 use {
     crate::{
         PackageId,
+        binding::BindingFrameKind,
         context::InterpreterContext,
         definitions::{
             EnumItem, EnumVariantItem, GenericTypeParameter, ImplItem, InherentImplItemKind,
@@ -277,6 +278,35 @@ pub fn resolve_path_as_value(
     path: &syn::Path,
     type_hint: &TypeHint,
 ) -> anyhow::Result<ValueBox> {
+    // First, check if it matches a local variable.
+    if qself.is_none() && path.segments.len() == 1 && path.segments[0].arguments.is_none() {
+        let segment = &path.segments[0];
+        if !matches!(segment.arguments, syn::PathArguments::None) {
+            bail!(unsupported(&segment.arguments, "path arguments"));
+        }
+        let ident = &segment.ident;
+
+        // Start searching from the most recent frame.
+        let mut frames = context.binding_frames.iter().rev();
+        let binding = loop {
+            let Some(frame) = frames.next() else {
+                break None;
+            };
+            // Start searching from the most recent binding
+            // (it matters for shadowed bindings).
+            if let Some(binding) = frame.bindings().iter().rev().find(|b| b.ident() == ident) {
+                break Some(binding);
+            }
+            if frame.kind() == BindingFrameKind::Function {
+                break None;
+            }
+        };
+        if let Some(binding) = binding {
+            // TODO: handle place expressions and move semantics
+            return Ok(binding.value().clone_handle());
+        }
+    }
+
     let resolved = resolve_path(
         context,
         from_scope_path,
