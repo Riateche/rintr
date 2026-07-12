@@ -7,7 +7,7 @@ use {
         scope_path::{ScopePath, ScopePathComponent},
         type_::Type,
     },
-    anyhow::{Context, bail},
+    anyhow::{Context, bail, ensure},
     derive_more::PartialEq,
     indexmap::IndexMap,
     itertools::Itertools,
@@ -16,6 +16,7 @@ use {
     std::{
         fmt::Display,
         hash::{Hash, Hasher},
+        iter::once,
         sync::Arc,
     },
     syn::Ident,
@@ -141,7 +142,16 @@ impl TraitItem {
         &self.0.trait_path
     }
 
-    pub fn generics(&self) -> &[GenericTypeParameter] {
+    /// Trait's generic arguments excluding implicit `Self` parameter.
+    pub fn explicit_generics(&self) -> &[GenericTypeParameter] {
+        self.0.generics.get(1..).unwrap_or_else(|| {
+            tracing::error!("empty generics in trait");
+            &self.0.generics
+        })
+    }
+
+    /// Trait's generic arguments including implicit `Self` parameter.
+    pub fn all_generics(&self) -> &[GenericTypeParameter] {
         &self.0.generics
     }
 
@@ -451,11 +461,15 @@ impl ResolvedTraitImpl {
         let mut missing_items = Vec::new();
         let trait_scope_path = trait_instance.trait_.trait_path().clone().into();
         let mut mapping = IndexMap::new();
+        ensure!(
+            trait_instance.trait_.all_generics().len() == 1 + trait_instance.arguments.len(),
+            "trait generics count mismatch"
+        );
         for (from, to) in trait_instance
             .trait_
-            .generics()
+            .all_generics()
             .iter()
-            .zip(&trait_instance.arguments)
+            .zip(once(self_type).chain(&trait_instance.arguments))
         {
             mapping.insert(from.clone(), to.clone());
         }

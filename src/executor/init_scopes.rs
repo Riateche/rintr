@@ -15,11 +15,13 @@ use {
         parser::{ItemFnNoBody, NightlyMacroItem},
         scope::Scope,
         scope_path::{EnumVariantPath, ScopePath, ScopePathComponent},
+        type_::Type,
     },
     anyhow::{bail, ensure},
     parking_lot::Mutex,
     std::sync::Arc,
     strum::IntoEnumIterator,
+    syn::Ident,
     tracing::warn,
 };
 
@@ -809,6 +811,15 @@ fn register_generic_params(
 ) -> anyhow::Result<Vec<GenericTypeParameter>> {
     ensure!(scope.generics.is_empty(), "scope already has generics");
     let mut output = Vec::new();
+    if let Some(ScopePathComponent::Trait(ident)) = scope.path.last() {
+        let param = GenericTypeParameter::new(
+            scope.path.clone(),
+            Ident::new("Self", ident.span().clone()),
+            None,
+        );
+        output.push(param.clone());
+        scope.self_type = Some(Type::GenericParameter(param));
+    }
     for param in &generics.params {
         match param {
             syn::GenericParam::Lifetime(_) => {
@@ -820,7 +831,7 @@ fn register_generic_params(
                     type_param.ident.clone(),
                     type_param.default.clone(),
                 );
-                output.push(param.clone());
+                output.push(param);
             }
             syn::GenericParam::Const(_) => {
                 // TODO: support const parameters

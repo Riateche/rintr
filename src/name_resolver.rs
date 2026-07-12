@@ -647,7 +647,7 @@ impl ResolvedTraitItem {
                 args.to_vec()
             } else {
                 let mut args = Vec::new();
-                for param in self.item.generics() {
+                for param in self.item.explicit_generics() {
                     let arg = if let Some(default) = param.default() {
                         syn_type_to_type_with_self_type(
                             context,
@@ -1623,7 +1623,7 @@ fn resolve_path_inner(args: ResolvePathInnerArgs) -> anyhow::Result<ResolvedPath
                             original_scope_path,
                             &ctx.segment.arguments,
                             &item.item.trait_path().clone().into(),
-                            item.item.generics(),
+                            item.item.explicit_generics(),
                         )?;
                         ResolvedPath::TypeNamespaceItem(ResolvedTypeNamespaceItem::Trait(
                             ResolvedTraitItem {
