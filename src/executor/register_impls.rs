@@ -7,6 +7,7 @@ use {
         },
         error::unsupported,
         executor::{init_scopes::parse_visibility, syn_type_to_type},
+        name_resolver::PathContext,
         scope_path::ScopePathComponent,
     },
     anyhow::bail,
@@ -24,18 +25,22 @@ pub fn register_impls<'a>(
             syn::Item::Impl(item_impl) => {
                 let impl_scope_path = scope_path.join(ScopePathComponent::impl_(item_impl));
 
-                let self_type =
-                    match syn_type_to_type(context, &impl_scope_path, &item_impl.self_ty) {
-                        Ok(t) => t,
-                        Err(err) => {
-                            tracing::trace!(
-                                "skipping impl for unsupported type: {:?} (error: {})",
-                                &item_impl.self_ty.to_token_stream(),
-                                err
-                            );
-                            continue;
-                        }
-                    };
+                let self_type = match syn_type_to_type(
+                    context,
+                    &impl_scope_path,
+                    &item_impl.self_ty,
+                    PathContext::Declaration,
+                ) {
+                    Ok(t) => t,
+                    Err(err) => {
+                        tracing::trace!(
+                            "skipping impl for unsupported type: {:?} (error: {})",
+                            &item_impl.self_ty.to_token_stream(),
+                            err
+                        );
+                        continue;
+                    }
+                };
                 context.scopes.get_mut(&impl_scope_path)?.self_type = Some(self_type.clone());
 
                 if let Some((negative, _trait_path, _for)) = &item_impl.trait_ {

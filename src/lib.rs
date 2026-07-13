@@ -42,6 +42,7 @@ use {
         namespace::ValueNamespaceItemKind, package::Package, type_::Type,
     },
     anyhow::bail,
+    indexmap::IndexMap,
     proc_macro2::Span,
     syn::Ident,
 };
@@ -198,7 +199,12 @@ impl Interpreter {
             // TODO: allow and handle types that implement `std::process::Termination`.
             bail!(unsupported(&span, "non-unit return type"));
         }
-        call_function(&mut self.context, &main_function, Vec::new())?;
+        call_function(
+            &mut self.context,
+            &main_function,
+            IndexMap::new(),
+            Vec::new(),
+        )?;
         Ok(())
     }
 
@@ -242,7 +248,7 @@ impl Interpreter {
             self.context.print_to_stdout(format!("test {name} ... "))?;
             stdout().flush()?;
 
-            match call_function(&mut self.context, test_fn, Vec::new()) {
+            match call_function(&mut self.context, test_fn, IndexMap::new(), Vec::new()) {
                 Ok(_return_value) => {
                     self.context.print_to_stdout("ok\n")?;
                     passed += 1;

@@ -6,7 +6,9 @@ use {
         },
         error::{Error, ErrorId, unsupported},
         executor::{ExpressionOutput, execute_expression, type_inference::infer_generic_params},
-        name_resolver::{StructVariantOrUnion, resolve_path_as_struct_variant_or_union},
+        name_resolver::{
+            PathContext, StructVariantOrUnion, resolve_path_as_struct_variant_or_union,
+        },
         pass_control_flow,
         scope_path::{ScopePath, ScopePathComponent},
         type_::{Type, TypeHint},
@@ -95,12 +97,18 @@ pub fn execute_struct_expression(
     if let Some(qself) = &expr.qself {
         bail!(unsupported(qself, "qualified type path"));
     }
-    let resolved = resolve_path_as_struct_variant_or_union(context, scope_path, &expr.path)?;
+    let resolved = resolve_path_as_struct_variant_or_union(
+        context,
+        scope_path,
+        &expr.path,
+        PathContext::Expression,
+    )?;
     let definition = match resolved {
-        StructVariantOrUnion::Struct(path) => {
-            let Some((parent_scope_path, ScopePathComponent::Type(ident))) = path.split_last()
+        StructVariantOrUnion::Struct(type_) => {
+            let Some((parent_scope_path, ScopePathComponent::Type(ident))) =
+                type_.struct_scope_path().split_last()
             else {
-                bail!("invalid struct path: {path:?}");
+                bail!("invalid struct path: {type_:?}");
             };
             StructVariantOrUnionDefinition::Struct(
                 context
@@ -118,9 +126,9 @@ pub fn execute_struct_expression(
         StructVariantOrUnion::EnumVariant(variant) => StructVariantOrUnionDefinition::EnumVariant(
             context
                 .scopes
-                .get(&variant.enum_scope)?
+                .get(&variant.item.path.enum_scope)?
                 .type_namespace
-                .get(&variant.variant)
+                .get(&variant.item.path.variant)
                 .context("missing enum variant definition")?
                 .kind
                 .as_enum_variant()

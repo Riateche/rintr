@@ -378,7 +378,7 @@ fn qself_invalid_method_name() {
     }
     "#),
     @"
-    Error: cannot find `g` in `crate::B`
+    Error: cannot find `g` in trait `crate::B`
        ╭─[ main.rs:6:15 ]
        │
      6 │     <A as B>::g();

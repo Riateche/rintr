@@ -419,7 +419,7 @@ fn unresolved_associated_const() {
     "#),
 
     @r#"
-    Error: cannot find `MOX` in `u32`
+    Error: cannot find `MOX` in primitive type `u32`
        ╭─[ main.rs:2:25 ]
        │
      2 │     println!("{}", u32::MOX);

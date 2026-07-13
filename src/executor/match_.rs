@@ -4,7 +4,7 @@ use {
         context::InterpreterContext,
         error::unsupported,
         executor::{ExpressionOutput, execute_expression},
-        name_resolver::resolve_path_as_enum_variant,
+        name_resolver::{PathContext, resolve_path_as_enum_variant},
         pass_control_flow,
         scope_path::ScopePath,
         type_::{Type, TypeHint},
@@ -35,8 +35,12 @@ pub fn execute_match_expression(
                     bail!(unsupported(qself, "qself"));
                 }
                 // TODO: resolve to any pattern, not just enum variants.
-                let enum_variant =
-                    resolve_path_as_enum_variant(context, scope_path, &pat_path.path)?;
+                let enum_variant = resolve_path_as_enum_variant(
+                    context,
+                    scope_path,
+                    &pat_path.path,
+                    PathContext::Expression,
+                )?;
                 let Type::Enum(value_type) = value_type else {
                     bail!(unsupported(&arm.pat, "matching on non-enum"));
                 };

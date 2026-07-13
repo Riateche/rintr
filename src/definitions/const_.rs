@@ -5,6 +5,7 @@ use {
         ScopePath,
         context::InterpreterContext,
         executor::{ExpressionOutput, execute_expression, syn_type_to_type},
+        name_resolver::PathContext,
         type_::{Type, TypeHint},
         value::ValueBox,
     },
@@ -140,7 +141,12 @@ impl ConstDefinition {
         let data = ConstDefinitionInner {
             parent_scope_path: parent_scope_path.clone(),
             ident: item.ident.clone(),
-            type_: syn_type_to_type(context, parent_scope_path, &item.ty)?,
+            type_: syn_type_to_type(
+                context,
+                parent_scope_path,
+                &item.ty,
+                PathContext::Declaration,
+            )?,
             expr: (*item.expr).clone(),
         };
 
@@ -156,7 +162,12 @@ impl ConstDefinition {
         let data = ConstDefinitionInner {
             parent_scope_path: parent_scope_path.clone(),
             ident: item.ident.clone(),
-            type_: syn_type_to_type(context, parent_scope_path, &item.ty)?,
+            type_: syn_type_to_type(
+                context,
+                parent_scope_path,
+                &item.ty,
+                PathContext::Declaration,
+            )?,
             expr: item.expr.clone(),
         };
 
@@ -172,7 +183,12 @@ impl ConstDefinition {
         let data = ConstDefinitionInner {
             parent_scope_path: parent_scope_path.clone(),
             ident: item.ident.clone(),
-            type_: syn_type_to_type(context, parent_scope_path, &item.ty)?,
+            type_: syn_type_to_type(
+                context,
+                parent_scope_path,
+                &item.ty,
+                PathContext::Declaration,
+            )?,
             expr: item
                 .default
                 .clone()

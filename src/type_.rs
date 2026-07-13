@@ -135,7 +135,7 @@ impl Type {
         }
     }
 
-    pub fn type_scope(&self) -> Option<ScopePath> {
+    pub fn type_scope_path(&self) -> Option<ScopePath> {
         let scope = match self {
             Type::Enum(t) => t.enum_scope_path.clone(),
             Type::Struct(t) => t.struct_scope_path.clone(),

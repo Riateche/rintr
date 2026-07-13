@@ -1,10 +1,8 @@
 use {
     crate::{
-        binding::BindingFrameKind, context::InterpreterContext, error::unsupported,
-        name_resolver::resolve_path_as_value, scope_path::ScopePath, type_::TypeHint,
-        value::ValueBox,
+        context::InterpreterContext, name_resolver::resolve_path_as_value, scope_path::ScopePath,
+        type_::TypeHint, value::ValueBox,
     },
-    anyhow::bail,
     syn::ExprPath,
 };
 

@@ -1,6 +1,9 @@
 use {
-    crate::{scope_path::ScopePath, value::ValueBox},
+    crate::{
+        definitions::GenericTypeParameter, scope_path::ScopePath, type_::Type, value::ValueBox,
+    },
     anyhow::Context as _,
+    indexmap::IndexMap,
     syn::Ident,
 };
 
@@ -36,6 +39,7 @@ pub struct BindingFrame {
     kind: BindingFrameKind,
     scope_path: ScopePath,
     bindings: Vec<Binding>,
+    generics: IndexMap<GenericTypeParameter, Type>,
     lifetime_extended_until_end_of_statement: Vec<ValueBox>,
 }
 
@@ -45,6 +49,7 @@ impl BindingFrame {
             kind,
             scope_path,
             bindings: Vec::new(),
+            generics: IndexMap::new(),
             lifetime_extended_until_end_of_statement: Vec::new(),
         }
     }
@@ -62,6 +67,10 @@ impl BindingFrame {
         self.bindings.push(binding);
     }
 
+    pub fn set_generics(&mut self, generics: IndexMap<GenericTypeParameter, Type>) {
+        self.generics = generics;
+    }
+
     pub fn kind(&self) -> BindingFrameKind {
         self.kind
     }
@@ -72,6 +81,10 @@ impl BindingFrame {
 
     pub fn on_end_of_statement(&mut self) {
         self.lifetime_extended_until_end_of_statement.clear();
+    }
+
+    pub fn generics(&self) -> &IndexMap<GenericTypeParameter, Type> {
+        &self.generics
     }
 }
 

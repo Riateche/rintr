@@ -240,7 +240,6 @@ fn generic_enum_variant_doesnt_conflict_with_param() {
 }
 
 #[test]
-#[ignore]
 fn generic_fn_associated_fn() {
     assert_eq!(
         execute(
