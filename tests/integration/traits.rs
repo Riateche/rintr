@@ -614,3 +614,117 @@ fn call_default_trait_associated_fn() {
         "1\n"
     );
 }
+
+#[test]
+fn trait_const() {
+    assert_eq!(
+        execute(
+            r#"
+            trait Tr {
+                const C: u32;
+            }
+            struct S1;
+            impl Tr for S1 {
+                const C: u32 = 1;
+            }
+            struct S2;
+            impl Tr for S2 {
+                const C: u32 = 2;
+            }
+            impl Tr for () {
+                const C: u32 = 3;
+            }
+            fn main() {
+                println!("{}", S1::C);
+                println!("{}", S2::C);
+                println!("{}", <S1>::C);
+                println!("{}", <S2>::C);
+                println!("{}", <()>::C);
+                println!("{}", <S1 as Tr>::C);
+                println!("{}", <S2 as Tr>::C);
+                println!("{}", <() as Tr>::C);
+            }
+            "#,
+        ),
+        "1\n2\n1\n2\n3\n1\n2\n3\n"
+    );
+}
+
+#[test]
+fn trait_const_default() {
+    assert_eq!(
+        execute(
+            r#"
+            trait Tr {
+                const C: u32 = 0;
+            }
+            struct S1;
+            impl Tr for S1 {
+                const C: u32 = 1;
+            }
+            struct S2;
+            impl Tr for S2 {}
+            impl Tr for () {
+                const C: u32 = 3;
+            }
+            fn main() {
+                println!("{}", S1::C);
+                println!("{}", S2::C);
+                println!("{}", <S1>::C);
+                println!("{}", <S2>::C);
+                println!("{}", <()>::C);
+                println!("{}", <S1 as Tr>::C);
+                println!("{}", <S2 as Tr>::C);
+                println!("{}", <() as Tr>::C);
+            }
+            "#,
+        ),
+        "1\n0\n1\n0\n3\n1\n0\n3\n"
+    );
+}
+
+#[test]
+fn trait_const_default_with_self_type() {
+    assert_eq!(
+        execute(
+            r#"
+            trait BaseTr {
+                const fn value() -> u32 {
+                    0
+                }
+            }
+            trait Tr: BaseTr {
+                const C: u32 = Self::value();
+            }
+            struct S1;
+            impl S1 {
+                const fn value2() -> u32 {
+                    1
+                }
+            }
+            impl BaseTr for S1 {}
+            impl Tr for S1 {
+                const C: u32 = Self::value2();
+            }
+            struct S2;
+            impl BaseTr for S2 {}
+            impl Tr for S2 {}
+            impl BaseTr for () {}
+            impl Tr for () {
+                const C: u32 = 3;
+            }
+            fn main() {
+                println!("{}", S1::C);
+                println!("{}", S2::C);
+                println!("{}", <S1>::C);
+                println!("{}", <S2>::C);
+                println!("{}", <()>::C);
+                println!("{}", <S1 as Tr>::C);
+                println!("{}", <S2 as Tr>::C);
+                println!("{}", <() as Tr>::C);
+            }
+            "#,
+        ),
+        "1\n0\n1\n0\n3\n1\n0\n3\n"
+    );
+}
