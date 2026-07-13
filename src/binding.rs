@@ -32,6 +32,16 @@ impl Binding {
 pub enum BindingFrameKind {
     Function,
     Block,
+    Const,
+}
+
+impl BindingFrameKind {
+    pub fn is_transparent(&self) -> bool {
+        match self {
+            BindingFrameKind::Function | BindingFrameKind::Const => false,
+            BindingFrameKind::Block => true,
+        }
+    }
 }
 
 #[derive(Debug)]
