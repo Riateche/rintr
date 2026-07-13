@@ -1,6 +1,7 @@
 use {
     crate::{
         CORE_PACKAGE_ID,
+        context::InterpreterContext,
         definitions::{
             ImplItem, InherentImplItem, TraitImpl, TraitImplItemKind, TraitInstance, TraitItem,
             TraitPath,
@@ -16,6 +17,7 @@ use {
     },
     anyhow::{Context, bail},
     indexmap::IndexMap,
+    proc_macro2::Span,
     std::collections::BTreeMap,
     syn::{Ident, spanned::Spanned},
 };
@@ -257,9 +259,12 @@ impl Scopes {
 
     pub fn associated_item(
         &self,
+        ctx: &InterpreterContext,
         self_type: &Type,
         ident: &Ident,
         only_methods_with_receiver: bool,
+        from_scope_path: Option<&ScopePath>,
+        mut diagnostics_methods: Option<&mut Vec<(Span, String)>>,
     ) -> anyhow::Result<Option<ImplItem>> {
         let receiver_owner_package = self_type.owner_package();
         let mut possible_packages = vec![receiver_owner_package];
@@ -277,21 +282,30 @@ impl Scopes {
                 .impl_items()
                 .get(&(self_type_as_searchable.clone(), ident.to_string()))
             {
-                candidates.extend(
-                    items
-                        .iter()
-                        .filter(|item| {
-                            if only_methods_with_receiver {
-                                item.kind
-                                    .as_method()
-                                    .is_some_and(|m| m.has_receiver_argument())
-                            } else {
-                                true
+                for item in items {
+                    if only_methods_with_receiver {
+                        if let Some(method) = item.kind.as_method() {
+                            if !method.has_receiver_argument() {
+                                if let Some(diagnostics_methods) = &mut diagnostics_methods {
+                                    diagnostics_methods.push((
+                                        method.ident().span().clone(),
+                                        "this is an associated function, not a method".into(),
+                                    ));
+                                }
+                                continue;
                             }
-                        })
-                        .cloned()
-                        .map(ImplItem::Inherent),
-                );
+                        } else {
+                            if let Some(diagnostics_methods) = &mut diagnostics_methods {
+                                diagnostics_methods.push((
+                                    item.kind.ident().span().clone(),
+                                    "this is not a method".into(),
+                                ));
+                            }
+                            continue;
+                        }
+                    }
+                    candidates.push(ImplItem::Inherent(item.clone()));
+                }
             };
         }
 
@@ -316,9 +330,55 @@ impl Scopes {
                         } else {
                             true
                         }
-                    })
-                    .map(ImplItem::Trait);
-                candidates.extend(items);
+                    });
+                for item in items {
+                    if only_methods_with_receiver {
+                        match &item.kind {
+                            TraitImplItemKind::Method {
+                                has_receiver_argument,
+                            } => {
+                                if !has_receiver_argument {
+                                    if let Some(diagnostics_methods) = &mut diagnostics_methods {
+                                        diagnostics_methods.push((
+                                            item.ident.span().clone(),
+                                            "this is an associated function, not a method".into(),
+                                        ));
+                                    }
+                                    continue;
+                                }
+                            }
+                            TraitImplItemKind::Const => {
+                                if let Some(diagnostics_methods) = &mut diagnostics_methods {
+                                    diagnostics_methods.push((
+                                        item.ident.span().clone(),
+                                        "this is not a method".into(),
+                                    ));
+                                }
+                                continue;
+                            }
+                        }
+                    }
+                    if let Some(from_scope_path) = from_scope_path {
+                        if !item
+                            .trait_impl
+                            .trait_instance()
+                            .trait_
+                            .is_in_scope(ctx, from_scope_path)?
+                        {
+                            if let Some(diagnostics_methods) = &mut diagnostics_methods {
+                                diagnostics_methods.push((
+                                    item.ident.span().clone(),
+                                    format!(
+                                        "unavailable because trait `{}` is not in scope",
+                                        item.trait_impl.trait_instance().trait_.ident()
+                                    ),
+                                ));
+                            }
+                            continue;
+                        }
+                    }
+                    candidates.push(ImplItem::Trait(item));
+                }
             }
         }
 

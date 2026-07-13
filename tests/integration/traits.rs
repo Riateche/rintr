@@ -33,6 +33,47 @@ fn trait_impl() {
 }
 
 #[test]
+fn trait_impl_not_in_scope() {
+    assert_snapshot!(execute_expecting_error(
+    r#"
+
+    mod mod1 {
+        pub trait Print {
+            fn print(self, x: T);
+        }
+
+        pub enum X { A, B }
+
+        impl Print for X {
+            fn print(self, x: u32) {
+            }
+        }
+    }
+
+    use mod1::X;
+
+    fn main() {
+        X::A.print(2);
+    }
+    "#),
+    @"
+    Error: no method `print` found for enum `crate::mod1::X` in the current scope
+        ╭─[ main.rs:18:14 ]
+        │
+     18 │         X::A.print(2);
+        │              ──┬──
+        │                ╰──── unresolved name
+        │
+        ├─[ main.rs:18:14 ]
+        │
+     10 │             fn print(self, x: u32) {
+        │                ──┬──
+        │                  ╰──── unavailable because trait `Print` is not in scope
+    ────╯
+    ");
+}
+
+#[test]
 fn generic_trait_impl() {
     assert_eq!(
         execute(

@@ -4,11 +4,13 @@ use {
         definitions::{ConstDefinition, GenericTypeParameter, MethodDefinition},
         executor::syn_type_to_type,
         name_resolver::{PathContext, resolve_path_as_trait},
+        scope::ScopeKind,
         scope_path::{ScopePath, ScopePathComponent},
         type_::Type,
     },
     anyhow::{Context, bail, ensure},
     derive_more::PartialEq,
+    foldhash::HashSet,
     indexmap::IndexMap,
     itertools::Itertools,
     parking_lot::{MappedMutexGuard, Mutex, MutexGuard},
@@ -181,6 +183,65 @@ impl TraitItem {
         *lock = Some(definition.clone());
         definition
     }
+
+    pub fn is_in_scope(
+        &self,
+        ctx: &InterpreterContext,
+        scope_path: &ScopePath,
+    ) -> anyhow::Result<bool> {
+        let mut visited_scopes = HashSet::default();
+        visited_scopes.insert(scope_path.clone());
+        if self.is_available_from_scope(ctx, scope_path, scope_path, &mut visited_scopes)? {
+            return Ok(true);
+        }
+        // TODO: depends on edition and dependencies
+        let core_prelude_path = ScopePath::parse_std_module_path("core::prelude::rust_2024")?;
+        self.is_available_from_scope(ctx, &core_prelude_path, scope_path, &mut visited_scopes)
+    }
+
+    fn is_available_from_scope(
+        &self,
+        ctx: &InterpreterContext,
+        base_scope_path: &ScopePath,
+        from_scope_path: &ScopePath,
+        visited_scopes: &mut HashSet<ScopePath>,
+    ) -> anyhow::Result<bool> {
+        let scope = ctx.scopes.get(base_scope_path)?;
+        if scope.type_namespace.all().any(|item| {
+            item.kind.as_trait() == Some(self) && item.visibility.is_visible_in(from_scope_path)
+        }) {
+            return Ok(true);
+        }
+
+        for import in &scope.glob_imports {
+            if visited_scopes.insert(import.base_scope.clone()) {
+                if self.is_available_from_scope(
+                    ctx,
+                    &import.base_scope,
+                    from_scope_path,
+                    visited_scopes,
+                )? {
+                    return Ok(true);
+                }
+            }
+        }
+
+        if !matches!(scope.kind, ScopeKind::Module | ScopeKind::PackageRoot)
+            && let Some(parent_path) = base_scope_path.parent()
+        {
+            if visited_scopes.insert(parent_path.clone()) {
+                if self.is_available_from_scope(
+                    ctx,
+                    &parent_path,
+                    from_scope_path,
+                    visited_scopes,
+                )? {
+                    return Ok(true);
+                }
+            }
+        }
+        Ok(false)
+    }
 }
 
 /// Path to a trait - like `ScopePath`, but guaranteed to end with a trait ident.
@@ -273,6 +334,7 @@ impl TraitImplItemKind {
     ///
     /// [`Method`]: TraitImplItemKind::Method
     #[must_use]
+    #[expect(dead_code)]
     pub fn is_method(&self) -> bool {
         matches!(self, Self::Method { .. })
     }

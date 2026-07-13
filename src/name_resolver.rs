@@ -914,9 +914,12 @@ fn lookup_segment_in_scope(
                     };
                     if let Some(type_) = current_type {
                         if let Some(impl_item) = ctx.interpreter.scopes.associated_item(
+                            ctx.interpreter,
                             &type_,
                             &ctx.segment.ident,
                             false,
+                            Some(ctx.original_scope_path),
+                            None,
                         )? {
                             let output = match impl_item {
                                 ImplItem::Inherent(item) => match item.kind {
