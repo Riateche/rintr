@@ -1,6 +1,5 @@
 use {
     crate::{
-        binding::BindingFrameKind,
         context::InterpreterContext,
         definitions::{
             EnumItem, EnumVariantItem, EnumVariantValueItem, GenericTypeParameter, ImplItem,
@@ -358,7 +357,7 @@ pub fn resolve_path_as_value(
             if let Some(binding) = frame.bindings().iter().rev().find(|b| b.ident() == ident) {
                 break Some(binding);
             }
-            if frame.kind() == BindingFrameKind::Function {
+            if !frame.kind().is_transparent() {
                 break None;
             }
         };
@@ -1140,7 +1139,7 @@ fn lookup_type_parameter_in_binding_frame(ctx: SegmentContext<'_>) -> Option<&Ty
         if let Some((_, type_)) = frame.generics().iter().find(|(k, _)| k.ident() == ident) {
             return Some(type_);
         }
-        if frame.kind() == BindingFrameKind::Function {
+        if !frame.kind().is_transparent() {
             return None;
         }
     }

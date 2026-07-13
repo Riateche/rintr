@@ -149,3 +149,25 @@ fn duplicate_module_and_enum_definitions() {
     ───╯
     ");
 }
+
+#[test]
+fn scope_inaccessible_in_const() {
+    assert_snapshot!(execute_expecting_error(
+    r#"
+    const X: u32 = a + 1u32;
+    fn main() {
+        let a = 1_u32;
+        println!("{}", X);
+    }
+    "#),
+
+    @"
+    Error: cannot find `a` in current scope
+       ╭─[ main.rs:1:16 ]
+       │
+     1 │ const X: u32 = a + 1u32;
+       │                ┬
+       │                ╰── not found
+    ───╯
+    ");
+}

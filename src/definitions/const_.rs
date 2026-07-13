@@ -3,6 +3,7 @@
 use {
     crate::{
         ScopePath,
+        binding::BindingFrameKind,
         context::InterpreterContext,
         executor::{ExpressionOutput, execute_expression, syn_type_to_type},
         name_resolver::PathContext,
@@ -219,13 +220,17 @@ impl ConstDefinition {
     }
 
     pub fn evaluate(&self, context: &mut InterpreterContext) -> anyhow::Result<ValueBox> {
+        context
+            .binding_frames
+            .push_frame(BindingFrameKind::Const, self.0.parent_scope_path.clone());
         let value = execute_expression(
             context,
             &self.0.parent_scope_path,
             &self.0.expr,
             &TypeHint::Exact(self.0.type_.clone()),
-        )?;
-        match value {
+        );
+        context.binding_frames.pop_frame()?;
+        match value? {
             ExpressionOutput::Value(value) => Ok(value),
             ExpressionOutput::Break(request) => Err(request.break_outside_loop_error().into()),
             ExpressionOutput::Continue(request) => {
