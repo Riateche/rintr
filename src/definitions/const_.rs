@@ -5,6 +5,7 @@ use {
         ScopePath,
         binding::BindingFrameKind,
         context::InterpreterContext,
+        definitions::GenericTypeParameter,
         executor::{ExpressionOutput, execute_expression, syn_type_to_type},
         name_resolver::PathContext,
         type_::{Type, TypeHint},
@@ -12,6 +13,7 @@ use {
     },
     anyhow::Context,
     derive_more::From,
+    indexmap::IndexMap,
     parking_lot::Mutex,
     serde::{Deserialize, Serialize},
     std::{
@@ -219,10 +221,15 @@ impl ConstDefinition {
         &self.0.expr
     }
 
-    pub fn evaluate(&self, context: &mut InterpreterContext) -> anyhow::Result<ValueBox> {
-        context
+    pub fn evaluate(
+        &self,
+        context: &mut InterpreterContext,
+        generics: &IndexMap<GenericTypeParameter, Type>,
+    ) -> anyhow::Result<ValueBox> {
+        let frame = context
             .binding_frames
             .push_frame(BindingFrameKind::Const, self.0.parent_scope_path.clone());
+        frame.set_generics(generics.clone());
         let value = execute_expression(
             context,
             &self.0.parent_scope_path,

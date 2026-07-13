@@ -17,10 +17,11 @@ use {
         value::ValueBox,
     },
     anyhow::{Context, bail, ensure, format_err},
+    indexmap::IndexMap,
     itertools::{EitherOrBoth, Itertools},
     proc_macro2::Span,
     serde::{Deserialize, Serialize},
-    std::collections::HashSet,
+    std::{collections::HashSet, iter::once},
     syn::spanned::Spanned,
 };
 
@@ -392,13 +393,30 @@ pub fn resolve_path_as_value(
                     .definition(context)?
                     .as_value(type_hint)
                     .context("invalid value namespace item for variant"),
-                ValueNamespaceItemKind::Const(item) => item.definition(context)?.evaluate(context),
+                ValueNamespaceItemKind::Const(item) => item
+                    .definition(context)?
+                    .evaluate(context, &IndexMap::new()),
                 ValueNamespaceItemKind::Static(_) => Err(unsupported(path, "static item").into()),
             },
             ResolvedValueNamespaceItem::TraitImplItem(item) => {
                 match item.trait_impl.resolved(context)?.item(&item.ident)? {
                     TraitImplItemDefinition::Method(definition) => Ok(definition.as_value()),
-                    TraitImplItemDefinition::Const(definition) => definition.evaluate(context),
+                    TraitImplItemDefinition::Const(definition) => {
+                        let args = once(item.trait_impl.self_type())
+                            .chain(&item.trait_impl.trait_instance().arguments)
+                            .cloned();
+                        let mapping = item
+                            .trait_impl
+                            .trait_instance()
+                            .trait_
+                            .all_generics()
+                            .iter()
+                            .cloned()
+                            .zip(args)
+                            .collect();
+
+                        definition.evaluate(context, &mapping)
+                    }
                 }
             }
         },
@@ -1241,6 +1259,8 @@ fn resolve_self_type_segment(
 ) -> anyhow::Result<ResolvedPath> {
     let self_type = if let Some(self_type_override) = self_type_override {
         self_type_override.clone()
+    } else if let Some(type_) = lookup_type_parameter_in_binding_frame(ctx) {
+        type_.clone()
     } else {
         self_type(ctx.interpreter, ctx.original_scope_path)?.ok_or_else(|| {
             Error::new(
