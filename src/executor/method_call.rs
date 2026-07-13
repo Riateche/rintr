@@ -13,6 +13,7 @@ use {
         value::{RefMutValue, RefValue, ValueBox},
     },
     anyhow::{Context, bail, ensure},
+    proc_macro2::Span,
     syn::{ExprMethodCall, Ident, spanned::Spanned},
 };
 
@@ -59,8 +60,8 @@ pub fn execute_method_call(
             ),
             "unresolved name",
         );
-        for (method, text) in diagnostics_methods {
-            error = error.with_detail(method.ident(), text);
+        for (span, text) in diagnostics_methods {
+            error = error.with_detail(&span, text);
         }
         bail!(error);
     };
@@ -107,48 +108,34 @@ pub fn execute_method_call(
 
 pub fn find_matching_method(
     context: &mut InterpreterContext,
-    _scope_path: &ScopePath,
+    from_scope_path: &ScopePath,
     receiver_type: Type,
     method_name: &Ident,
-    mut diagnostics_methods: Option<&mut Vec<(MethodDefinition, String)>>,
+    diagnostics_methods: Option<&mut Vec<(Span, String)>>,
 ) -> anyhow::Result<Option<MethodDefinition>> {
     let Some(item) = context.scopes.associated_item(
+        context,
         &receiver_type,
         method_name,
-        diagnostics_methods.is_none(),
+        true,
+        Some(from_scope_path),
+        diagnostics_methods,
     )?
     else {
         return Ok(None);
     };
     let method = match item {
-        ImplItem::Inherent(item) => {
-            let Some(method) = item.kind.as_method() else {
-                ensure!(diagnostics_methods.is_some());
-                return Ok(None);
-            };
-
-            method.resolved(context)?
-        }
-        ImplItem::Trait(item) => {
-            if !item.kind.is_method() {
-                ensure!(diagnostics_methods.is_some());
-                return Ok(None);
-            }
-            item.trait_impl
-                .resolved(context)?
-                .method(method_name)?
-                .clone()
-        }
+        ImplItem::Inherent(item) => item
+            .kind
+            .as_method()
+            .context("not a method")?
+            .resolved(context)?,
+        ImplItem::Trait(item) => item
+            .trait_impl
+            .resolved(context)?
+            .method(method_name)?
+            .clone(),
     };
-    if !method.has_receiver_argument() {
-        if let Some(diagnostics_methods) = &mut diagnostics_methods {
-            diagnostics_methods.push((
-                method.clone(),
-                "this is an associated function, not a method".into(),
-            ));
-        }
-        return Ok(None);
-    }
     // TODO: verify receiver type.
     Ok(Some(method))
 }

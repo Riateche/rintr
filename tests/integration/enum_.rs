@@ -142,6 +142,12 @@ fn enum_const_is_not_method() {
      11 │     println!("{}", Operator::Add.X());
         │                                  ┬
         │                                  ╰── unresolved name
+        │
+        ├─[ main.rs:11:34 ]
+        │
+      7 │     const X: u32 = 1;
+        │           ┬
+        │           ╰── this is not a method
     ────╯
     "#);
 }

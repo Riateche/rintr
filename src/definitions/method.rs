@@ -224,6 +224,7 @@ impl MethodDefinition {
         self.0.trait_.as_ref()
     }
 
+    #[expect(dead_code)]
     pub fn has_receiver_argument(&self) -> bool {
         self.0.has_receiver_argument
     }
