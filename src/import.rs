@@ -4,14 +4,15 @@ use {
         context::InterpreterContext,
         error::Errors,
         name_resolver::{
-            PathContext, ResolvedImportPath, ResolvedPath, ResolvedTypeNamespaceItem,
-            ResolvedValueNamespaceItem, resolve_path,
+            PathContext, ResolvedImportPath, ResolvedPath, ResolvedValueNamespaceItem, resolve_path,
         },
         namespace::{
-            MacroNamespaceItem, NamespaceKind, TypeNamespaceItem, ValueNamespaceItem, Visibility,
+            MacroNamespaceItem, NamespaceKind, TypeNamespaceItem, TypeNamespaceItemKind,
+            ValueNamespaceItem, Visibility,
         },
         package_id::PackageId,
         scope_path::ScopePath,
+        type_::Type,
     },
     anyhow::{Context, bail, ensure},
     indexmap::IndexMap,
@@ -391,25 +392,19 @@ pub fn resolve_imports(
                     };
 
                     let base_scope = match kind {
-                        ResolvedTypeNamespaceItem::ExternCrate(package_id) => {
+                        TypeNamespaceItemKind::ExternCrate(package_id) => {
                             ScopePath::new_package_root(package_id.clone())
                         }
-                        ResolvedTypeNamespaceItem::Module(scope_path) => scope_path.clone(),
-                        ResolvedTypeNamespaceItem::Enum(item) => {
-                            ensure!(
-                                item.arguments.is_none(),
-                                "cannot have generic arguments in import"
-                            );
-                            item.item.enum_scope_path().clone()
-                        }
-                        ResolvedTypeNamespaceItem::Struct(_)
-                        | ResolvedTypeNamespaceItem::Union(_)
-                        | ResolvedTypeNamespaceItem::Trait(_)
-                        | ResolvedTypeNamespaceItem::TraitAlias(_)
-                        | ResolvedTypeNamespaceItem::TypeAlias(_)
-                        | ResolvedTypeNamespaceItem::OtherType(_)
-                        | ResolvedTypeNamespaceItem::EnumVariant(_)
-                        | ResolvedTypeNamespaceItem::TypeParameter(_) => {
+                        TypeNamespaceItemKind::Module(scope_path) => scope_path.clone(),
+                        TypeNamespaceItemKind::Enum(item) => item.enum_scope_path().clone(),
+                        TypeNamespaceItemKind::Struct(_)
+                        | TypeNamespaceItemKind::Union(_)
+                        | TypeNamespaceItemKind::Trait(_)
+                        | TypeNamespaceItemKind::TraitAlias(_)
+                        | TypeNamespaceItemKind::TypeAlias(_)
+                        | TypeNamespaceItemKind::EnumVariant(_)
+                        | TypeNamespaceItemKind::PrimitiveType(_)
+                        | TypeNamespaceItemKind::TypeParameter(_) => {
                             bail!(Error::new(
                                 ErrorId::InvalidGlobImportBase,
                                 &import.target.segments.last().context("empty path")?,
@@ -431,17 +426,16 @@ pub fn resolve_imports(
                                 resolved_import,
                                 import
                             );
-                            let kind = item.into_item()?;
                             tracing::trace!(
                                 "resolved Type import {}\n  -> {:?}\n",
                                 import.target,
-                                kind
+                                item
                             );
                             scope.type_namespace.add(
                                 &ident,
                                 TypeNamespaceItem {
                                     visibility: import.visibility.clone(),
-                                    kind,
+                                    kind: item,
                                 },
                             )?;
                             tracing::trace!("imported type item {} to scope {}", ident, scope_path);
@@ -513,10 +507,10 @@ fn resolve_import(
         Ok(output) => {
             if target.is_glob() {
                 let is_same = match &output {
-                    ResolvedPath::TypeNamespaceItem(ResolvedTypeNamespaceItem::Module(
-                        scope_path,
-                    )) => import_scope_path == scope_path,
-                    ResolvedPath::TypeNamespaceItem(ResolvedTypeNamespaceItem::ExternCrate(
+                    ResolvedPath::TypeNamespaceItem(TypeNamespaceItemKind::Module(scope_path)) => {
+                        import_scope_path == scope_path
+                    }
+                    ResolvedPath::TypeNamespaceItem(TypeNamespaceItemKind::ExternCrate(
                         package_id,
                     )) => import_scope_path == &ScopePath::new_package_root(package_id.clone()),
                     _ => false,
@@ -551,6 +545,49 @@ fn resolve_import(
                 },
                 ResolvedPath::MacroNamespaceItem(item) => {
                     ResolvedImportPath::MacroNamespaceItem(item)
+                }
+                ResolvedPath::Type(type_) => match type_ {
+                    Type::Bool
+                    | Type::Char
+                    | Type::I8
+                    | Type::I16
+                    | Type::I32
+                    | Type::I64
+                    | Type::I128
+                    | Type::U8
+                    | Type::U16
+                    | Type::U32
+                    | Type::U64
+                    | Type::U128
+                    | Type::ISize
+                    | Type::USize
+                    | Type::F32
+                    | Type::F64
+                    | Type::UnstableF128
+                    | Type::UnstableF16
+                    | Type::Str
+                    | Type::Never
+                    | Type::Unit => ResolvedImportPath::TypeNamespaceItem(
+                        TypeNamespaceItemKind::PrimitiveType(type_),
+                    ),
+
+                    Type::Slice { .. }
+                    | Type::Enum(..)
+                    | Type::Struct(..)
+                    | Type::Fn(..)
+                    | Type::Ref { .. }
+                    | Type::RefMut { .. }
+                    | Type::DeferredDeref { .. }
+                    | Type::GenericParameter(..) => {
+                        bail!("unexpected resolution of type in import: {type_:?}")
+                    }
+                },
+                ResolvedPath::Trait(_) => bail!("unexpected resolution of trait in import"),
+                ResolvedPath::EnumVariant(_) => {
+                    bail!("unexpected resolution of enum variant in import")
+                }
+                ResolvedPath::EnumVariantValue(_) => {
+                    bail!("unexpected resolution of enum variant value in import")
                 }
             };
             Ok(ResolveState::Resolved(converted))

@@ -2,7 +2,8 @@
 
 use {
     crate::{
-        context::InterpreterContext, executor::syn_type_to_type, scope_path::ScopePath, type_::Type,
+        context::InterpreterContext, executor::syn_type_to_type, name_resolver::PathContext,
+        scope_path::ScopePath, type_::Type,
     },
     indexmap::IndexMap,
     itertools::Itertools,
@@ -77,7 +78,7 @@ impl FieldDefinition {
         Ok(Self {
             span: item.span().into_owned(),
             ident: item.ident.clone(),
-            type_: syn_type_to_type(context, scope_path, &item.ty)?,
+            type_: syn_type_to_type(context, scope_path, &item.ty, PathContext::Declaration)?,
         })
     }
 

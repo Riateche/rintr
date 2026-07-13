@@ -3,7 +3,7 @@ use {
     crate::{
         binding::{Binding, BindingFrameKind},
         context::InterpreterContext,
-        definitions::{FunctionDefinition, FunctionImplementation},
+        definitions::{FunctionDefinition, FunctionImplementation, GenericTypeParameter},
         error::{Error, ErrorId, unsupported},
         executor::{
             block::execute_block_inner, check_type, execute_expression,
@@ -11,10 +11,11 @@ use {
         },
         pass_control_flow,
         scope_path::ScopePath,
-        type_::TypeHint,
+        type_::{Type, TypeHint},
         value::{EnumValue, FieldsValueKind, FnValue, StructValue, ValueBox},
     },
     anyhow::{Context, bail},
+    indexmap::IndexMap,
     proc_macro2::Span,
     std::borrow::Cow,
     syn::{ExprCall, punctuated::Punctuated, spanned::Spanned},
@@ -23,8 +24,10 @@ use {
 pub fn call_function(
     context: &mut InterpreterContext,
     function: &FunctionDefinition,
+    generic_arguments: IndexMap<GenericTypeParameter, Type>,
     arguments: Vec<(Cow<'_, Span>, ValueBox)>,
 ) -> anyhow::Result<ValueBox> {
+    let function = function.instantiate(&generic_arguments)?;
     if !function.generics().is_empty() {
         bail!("attempted to call generic function without instantiating");
     }
@@ -117,9 +120,11 @@ pub fn call_function(
                 _ => unreachable!(),
             };
             // Create scope and bindings.
-            let bindings = context
+            let binding_frame = context
                 .binding_frames
                 .push_frame(BindingFrameKind::Function, function.fn_scope_path().clone());
+
+            binding_frame.set_generics(generic_arguments);
 
             for (fn_arg, (_span, value)) in sig.inputs.iter().zip(arguments) {
                 let ident = match fn_arg {
@@ -132,7 +137,7 @@ pub fn call_function(
                     },
                 };
 
-                bindings.add_binding(Binding::new(ident, value));
+                binding_frame.add_binding(Binding::new(ident, value));
             }
 
             let result = execute_block_inner(
@@ -297,19 +302,14 @@ pub fn execute_function_or_method_call(
         actual_argument_types.push((provided_arg.span(), value.type_().clone()));
         arguments.push((provided_arg.span(), value));
     }
-    let value = if has_generics {
-        let params = infer_generic_params(
-            definition.fn_type().arguments(),
-            definition.fn_type().return_type(),
-            &[definition.generics(), definition.impl_or_trait_generics()],
-            &actual_argument_types,
-            span,
-            type_hint,
-        )?;
-        let new_definition = definition.instantiate(&params)?;
-        call_function(context, &new_definition, arguments)?
-    } else {
-        call_function(context, definition, arguments)?
-    };
+    let generics = infer_generic_params(
+        definition.fn_type().arguments(),
+        definition.fn_type().return_type(),
+        &[definition.generics(), definition.impl_or_trait_generics()],
+        &actual_argument_types,
+        span,
+        type_hint,
+    )?;
+    let value = call_function(context, definition, generics, arguments)?;
     Ok(ExpressionOutput::Value(value))
 }

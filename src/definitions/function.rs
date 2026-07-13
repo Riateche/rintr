@@ -9,6 +9,7 @@ use {
             EnumVariantDefinition, FieldsDefinitionKind, GenericTypeParameter, StructDefinition,
         },
         executor::{syn_return_type_to_type, syn_type_to_type},
+        name_resolver::PathContext,
         parser::ItemFnNoBody,
         type_::Type,
         value::FnValue,
@@ -165,12 +166,18 @@ impl FunctionDefinition {
             .inputs
             .iter()
             .map(|arg| match arg {
-                syn::FnArg::Typed(pat_type) => {
-                    syn_type_to_type(context, fn_scope_path, &pat_type.ty)
-                }
-                syn::FnArg::Receiver(receiver) => {
-                    syn_type_to_type(context, fn_scope_path, &receiver.ty)
-                }
+                syn::FnArg::Typed(pat_type) => syn_type_to_type(
+                    context,
+                    fn_scope_path,
+                    &pat_type.ty,
+                    PathContext::Declaration,
+                ),
+                syn::FnArg::Receiver(receiver) => syn_type_to_type(
+                    context,
+                    fn_scope_path,
+                    &receiver.ty,
+                    PathContext::Declaration,
+                ),
             })
             .collect::<anyhow::Result<Vec<_>>>()?;
         let return_type = syn_return_type_to_type(context, fn_scope_path, &item.sig().output)?;
@@ -280,6 +287,9 @@ impl FunctionDefinition {
         &self,
         mapping: &IndexMap<GenericTypeParameter, Type>,
     ) -> anyhow::Result<FunctionDefinition> {
+        if mapping.is_empty() {
+            return Ok(self.clone());
+        }
         let own_generics = self
             .0
             .generics

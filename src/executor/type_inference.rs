@@ -4,7 +4,7 @@ use {
         context::InterpreterContext,
         definitions::GenericTypeParameter,
         error::unsupported,
-        name_resolver::resolve_path_as_type,
+        name_resolver::{PathContext, resolve_path_as_type},
         type_::{Type, TypeHint},
         value::ValueBox,
     },
@@ -42,8 +42,9 @@ pub fn syn_type_to_type(
     context: &InterpreterContext,
     scope_path: &ScopePath,
     type_: &syn::Type,
+    path_context: PathContext,
 ) -> anyhow::Result<Type> {
-    syn_type_to_type_with_self_type(context, scope_path, type_, None)
+    syn_type_to_type_with_self_type(context, scope_path, type_, None, path_context)
 }
 
 pub fn syn_type_to_type_with_self_type(
@@ -51,25 +52,36 @@ pub fn syn_type_to_type_with_self_type(
     scope_path: &ScopePath,
     type_: &syn::Type,
     self_type: Option<&Type>,
+    path_context: PathContext,
 ) -> anyhow::Result<Type> {
     match type_ {
         syn::Type::Path(path) => {
             if let Some(qself) = &path.qself {
                 bail!(unsupported(qself, "qualified type path"));
             }
-            resolve_path_as_type(context, scope_path, &path.path, self_type)
+            resolve_path_as_type(context, scope_path, &path.path, self_type, path_context)
         }
         syn::Type::Slice(slice) => {
-            let item =
-                syn_type_to_type_with_self_type(context, scope_path, &slice.elem, self_type)?;
+            let item = syn_type_to_type_with_self_type(
+                context,
+                scope_path,
+                &slice.elem,
+                self_type,
+                path_context,
+            )?;
             Ok(Type::Slice {
                 item: Box::new(item),
             })
         }
         syn::Type::Tuple(tuple) if tuple.elems.is_empty() => Ok(Type::Unit),
         syn::Type::Reference(reference) => {
-            let target =
-                syn_type_to_type_with_self_type(context, scope_path, &reference.elem, self_type)?;
+            let target = syn_type_to_type_with_self_type(
+                context,
+                scope_path,
+                &reference.elem,
+                self_type,
+                path_context,
+            )?;
             if reference.mutability.is_some() {
                 Ok(Type::RefMut {
                     target: Box::new(target),
@@ -92,7 +104,9 @@ pub fn syn_return_type_to_type(
 ) -> anyhow::Result<Type> {
     match output {
         syn::ReturnType::Default => Ok(Type::Unit),
-        syn::ReturnType::Type(_, ty) => syn_type_to_type(context, scope_path, ty),
+        syn::ReturnType::Type(_, ty) => {
+            syn_type_to_type(context, scope_path, ty, PathContext::Declaration)
+        }
     }
 }
 
@@ -134,6 +148,15 @@ pub fn infer_generic_params(
     call_span: &Span,
     type_hint: &TypeHint,
 ) -> anyhow::Result<IndexMap<GenericTypeParameter, Type>> {
+    dbg!(&argument_types);
+    dbg!(&return_type);
+    dbg!(&generics);
+    dbg!(&arguments);
+    dbg!(&call_span);
+    dbg!(&type_hint);
+    if generics.iter().all(|g| g.is_empty()) {
+        return Ok(IndexMap::new());
+    }
     let mut inferred = IndexMap::<GenericTypeParameter, Type>::new();
     for ((provided_span, provided), expected) in arguments.iter().zip(argument_types) {
         infer_generic_params_from_item(expected, provided_span, provided, &mut inferred)?;
@@ -144,6 +167,7 @@ pub fn infer_generic_params(
         }
         TypeHint::Infer => {}
     }
+    dbg!(&inferred);
     for generics in generics {
         for param in *generics {
             if !inferred.contains_key(param) {

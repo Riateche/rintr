@@ -11,6 +11,7 @@ use {
         value::{RefValue, ValueBox},
     },
     anyhow::{Context, bail},
+    indexmap::IndexMap,
     syn::{BinOp, ExprBinary, spanned::Spanned},
 };
 
@@ -170,5 +171,5 @@ pub fn execute_binary_expression(
         (expr.left.span(), left_arg_value),
         (expr.right.span(), right_arg_value),
     ];
-    call_function(context, method.as_function(), args).map(ExpressionOutput::Value)
+    call_function(context, method.as_function(), IndexMap::new(), args).map(ExpressionOutput::Value)
 }

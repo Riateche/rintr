@@ -3,7 +3,7 @@ use {
         context::InterpreterContext,
         definitions::{ConstDefinition, GenericTypeParameter, MethodDefinition},
         executor::syn_type_to_type,
-        name_resolver::resolve_path_as_trait,
+        name_resolver::{PathContext, resolve_path_as_trait},
         scope_path::{ScopePath, ScopePathComponent},
         type_::Type,
     },
@@ -80,6 +80,10 @@ impl TraitInstance {
     #[expect(dead_code)]
     pub fn new(trait_: TraitItem, arguments: Vec<Type>) -> Self {
         Self { trait_, arguments }
+    }
+
+    pub fn description_for_error(&self) -> String {
+        format!("trait `{}`", self)
     }
 }
 
@@ -583,13 +587,23 @@ impl TraitImpl {
         impl_scope_path: &ScopePath,
         item: &syn::ItemImpl,
     ) -> anyhow::Result<Self> {
-        let self_type = syn_type_to_type(context, impl_scope_path, &item.self_ty)?;
+        let self_type = syn_type_to_type(
+            context,
+            impl_scope_path,
+            &item.self_ty,
+            PathContext::Declaration,
+        )?;
         let (negative, trait_path, _for) = item.trait_.as_ref().context("expected trait impl")?;
         if negative.is_some() {
             bail!("unsupported negative trait impl");
         }
-        let trait_instance =
-            resolve_path_as_trait(context, impl_scope_path, trait_path, &self_type)?;
+        let trait_instance = resolve_path_as_trait(
+            context,
+            impl_scope_path,
+            trait_path,
+            &self_type,
+            PathContext::Declaration,
+        )?;
 
         let mut remaining_trait_items = trait_instance.trait_.items().to_vec();
         let mut items = Vec::new();
