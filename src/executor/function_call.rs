@@ -26,8 +26,9 @@ pub fn call_function(
     function: &FunctionDefinition,
     generic_arguments: IndexMap<GenericTypeParameter, Type>,
     arguments: Vec<(Cow<'_, Span>, ValueBox)>,
+    span: &Span,
 ) -> anyhow::Result<ValueBox> {
-    let function = function.instantiate(&generic_arguments)?;
+    let function = function.instantiate(&generic_arguments, context, span)?;
     if !function.generics().is_empty() {
         bail!("attempted to call generic function without instantiating");
     }
@@ -310,6 +311,6 @@ pub fn execute_function_or_method_call(
         span,
         type_hint,
     )?;
-    let value = call_function(context, definition, generics, arguments)?;
+    let value = call_function(context, definition, generics, arguments, span)?;
     Ok(ExpressionOutput::Value(value))
 }

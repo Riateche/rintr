@@ -14,6 +14,7 @@ use {
     derive_more::From,
     indexmap::IndexMap,
     parking_lot::Mutex,
+    proc_macro2::Span,
     serde::{Deserialize, Serialize},
     std::{
         hash::{Hash, Hasher},
@@ -186,9 +187,11 @@ impl MethodDefinition {
     pub fn instantiate(
         &self,
         mapping: &IndexMap<GenericTypeParameter, Type>,
+        context: &InterpreterContext,
+        span: &Span,
     ) -> anyhow::Result<MethodDefinition> {
         let inner = MethodDefinitionInner {
-            function: self.0.function.instantiate(mapping)?,
+            function: self.0.function.instantiate(mapping, context, span)?,
             self_type: self.0.self_type.substitute_params(mapping),
             trait_: self.0.trait_.clone(),
             has_receiver_argument: self.0.has_receiver_argument,

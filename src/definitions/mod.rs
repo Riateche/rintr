@@ -1,5 +1,6 @@
 //! Namespace items and definitions.
 
+mod bounds;
 mod const_;
 mod enum_;
 mod fields;
@@ -9,7 +10,6 @@ mod method;
 mod static_;
 mod struct_;
 mod trait_;
-mod bounds;
 
 use {
     crate::{namespace::Visibility, type_::Type},

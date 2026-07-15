@@ -171,5 +171,12 @@ pub fn execute_binary_expression(
         (expr.left.span(), left_arg_value),
         (expr.right.span(), right_arg_value),
     ];
-    call_function(context, method.as_function(), IndexMap::new(), args).map(ExpressionOutput::Value)
+    call_function(
+        context,
+        method.as_function(),
+        IndexMap::new(),
+        args,
+        &expr.span(),
+    )
+    .map(ExpressionOutput::Value)
 }

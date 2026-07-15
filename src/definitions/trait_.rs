@@ -87,6 +87,17 @@ impl TraitInstance {
     pub fn description_for_error(&self) -> String {
         format!("trait `{}`", self)
     }
+
+    pub fn substitute_params(&self, mapping: &IndexMap<GenericTypeParameter, Type>) -> Self {
+        Self {
+            trait_: self.trait_.clone(),
+            arguments: self
+                .arguments
+                .iter()
+                .map(|arg| arg.substitute_params(mapping))
+                .collect(),
+        }
+    }
 }
 
 impl PartialEq for TraitItem {
@@ -545,15 +556,22 @@ impl ResolvedTraitImpl {
         for item in remaining_trait_items {
             if item.has_default {
                 match item.kind {
-                    TraitItemItemKind::Method { syn_item, .. } => {
+                    TraitItemItemKind::Method {
+                        syn_item: method_syn_item,
+                        ..
+                    } => {
                         match MethodDefinition::parse(
                             context,
                             &trait_scope_path,
                             self_type,
-                            syn_item,
+                            method_syn_item,
                         ) {
                             Ok(method) => {
-                                let method = method.instantiate(&mapping)?;
+                                let method = method.instantiate(
+                                    &mapping,
+                                    context,
+                                    &syn_item.impl_token.span,
+                                )?;
                                 inner.items.push(TraitImplItemDefinition::Method(method))
                             }
                             Err(error) => {
