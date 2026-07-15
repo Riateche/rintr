@@ -1,5 +1,6 @@
 use {
     crate::{
+        binding::{BindingFrameKind, BindingFrames},
         context::InterpreterContext,
         definitions::{
             EnumItem, EnumVariantItem, EnumVariantValueItem, GenericTypeParameter, ImplItem,
@@ -7,7 +8,7 @@ use {
             TraitInstance, TraitItem,
         },
         error::{Error, ErrorId, unsupported},
-        executor::{syn_type_to_type, syn_type_to_type_with_self_type},
+        executor::{syn_type_to_type, syn_type_to_type_with_binding_frames},
         namespace::{
             MacroNamespaceItem, NamespaceKind, TypeNamespaceItemKind, ValueNamespaceItemKind,
         },
@@ -106,7 +107,7 @@ pub fn resolve_path_as_type(
     context: &InterpreterContext,
     from_scope_path: &ScopePath,
     path: &syn::Path,
-    self_type: Option<&Type>,
+    binding_frames: Option<&BindingFrames>,
     path_context: PathContext,
 ) -> anyhow::Result<Type> {
     let result = resolve_path_as_type_inner(
@@ -114,7 +115,7 @@ pub fn resolve_path_as_type(
         from_scope_path,
         path,
         ResolveStage::Normal,
-        self_type,
+        binding_frames,
         path_context,
     );
 
@@ -124,7 +125,7 @@ pub fn resolve_path_as_type(
             from_scope_path,
             path,
             ResolveStage::LangPreludeFallback,
-            self_type,
+            binding_frames,
             path_context,
         );
     }
@@ -146,7 +147,7 @@ fn resolve_path_as_type_inner(
     from_scope_path: &ScopePath,
     path: &syn::Path,
     stage: ResolveStage,
-    self_type: Option<&Type>,
+    binding_frames: Option<&BindingFrames>,
     path_context: PathContext,
 ) -> anyhow::Result<Type> {
     let resolved = resolve_path_inner(ResolvePathInnerArgs {
@@ -157,7 +158,7 @@ fn resolve_path_as_type_inner(
         namespace: NamespaceKind::Type,
         path_context,
         stage,
-        self_type_override: self_type,
+        binding_frames,
     })?;
     match resolved {
         ResolvedPath::TypeNamespaceItem(resolved) => match resolved {
@@ -512,20 +513,34 @@ fn trait_to_instance(
     self_type: &Type,
 ) -> anyhow::Result<TraitInstance> {
     let mut arguments = Vec::new();
+    let self_param = trait_
+        .all_generics()
+        .first()
+        .context("missing Self generic param for trait")?;
+
+    let mut binding_frames = BindingFrames::new();
+    let binding_frame = binding_frames.push_frame(
+        BindingFrameKind::TraitDefault,
+        trait_.trait_path().clone().into(),
+    );
+    binding_frame.add_generic(self_param.clone(), self_type.clone());
+
     for param in trait_.explicit_generics() {
         let arg = if let Some(default) = param.default() {
-            syn_type_to_type_with_self_type(
+            syn_type_to_type_with_binding_frames(
                 context,
                 &trait_.trait_path().clone().into(),
                 default,
-                Some(self_type),
+                Some(&binding_frames),
                 PathContext::Declaration,
             )?
         } else {
             Type::GenericParameter(param.clone())
         };
-        arguments.push(arg);
+        arguments.push(arg.clone());
+        binding_frames.last_mut()?.add_generic(param.clone(), arg);
     }
+    binding_frames.pop_frame()?;
 
     Ok(TraitInstance { arguments, trait_ })
 }
@@ -692,6 +707,8 @@ struct SegmentContext<'a> {
 
     qself_type: Option<&'a Type>,
     qself: Option<&'a syn::QSelf>,
+
+    binding_frames: Option<&'a BindingFrames>,
 }
 
 impl<'a> SegmentContext<'a> {
@@ -1141,17 +1158,23 @@ fn resolve_regular_segment(
     Err(unresolved_name_error(pos, ctx))
 }
 
-fn lookup_type_parameter_in_binding_frame(ctx: SegmentContext<'_>) -> Option<&Type> {
+fn lookup_type_parameter_in_binding_frame<'a>(ctx: SegmentContext<'a>) -> Option<&'a Type> {
+    let binding_frames_allowed =
+        ctx.binding_frames.is_some() || ctx.final_namespace == NamespaceKind::Value;
     if !ctx.is_first_segment
         || ctx.segment_namespace != NamespaceKind::Type
-        || ctx.final_namespace != NamespaceKind::Value
+        || !binding_frames_allowed
     {
         return None;
     }
     let ident = &ctx.segment.ident;
 
+    let binding_frames = ctx
+        .binding_frames
+        .unwrap_or(&ctx.interpreter.binding_frames);
+
     // Start searching from the most recent frame.
-    let mut frames = ctx.interpreter.binding_frames.iter().rev();
+    let mut frames = binding_frames.iter().rev();
     loop {
         let frame = frames.next()?;
         // Start searching from the most recent binding
@@ -1255,13 +1278,8 @@ fn resolve_super_segment(
     ))
 }
 
-fn resolve_self_type_segment(
-    ctx: SegmentContext<'_>,
-    self_type_override: Option<&Type>,
-) -> anyhow::Result<ResolvedPath> {
-    let self_type = if let Some(self_type_override) = self_type_override {
-        self_type_override.clone()
-    } else if let Some(type_) = lookup_type_parameter_in_binding_frame(ctx) {
+fn resolve_self_type_segment(ctx: SegmentContext<'_>) -> anyhow::Result<ResolvedPath> {
+    let self_type = if let Some(type_) = lookup_type_parameter_in_binding_frame(ctx) {
         type_.clone()
     } else {
         self_type(ctx.interpreter, ctx.original_scope_path)?.ok_or_else(|| {
@@ -1337,7 +1355,7 @@ pub fn resolve_path(
         namespace,
         path_context,
         stage: ResolveStage::Normal,
-        self_type_override: None,
+        binding_frames: None,
     });
 
     if result.is_err() && qself.is_none() && use_lang_prelude_fallback(path, namespace) {
@@ -1349,7 +1367,7 @@ pub fn resolve_path(
             namespace,
             path_context,
             stage: ResolveStage::LangPreludeFallback,
-            self_type_override: None,
+            binding_frames: None,
         });
     }
 
@@ -1370,7 +1388,7 @@ struct ResolvePathInnerArgs<'a> {
     namespace: NamespaceKind,
     path_context: PathContext,
     stage: ResolveStage,
-    self_type_override: Option<&'a Type>,
+    binding_frames: Option<&'a BindingFrames>,
 }
 
 #[derive(Debug, Clone)]
@@ -1399,7 +1417,7 @@ fn resolve_path_inner(args: ResolvePathInnerArgs) -> anyhow::Result<ResolvedPath
         namespace,
         path_context,
         stage,
-        self_type_override,
+        binding_frames,
     } = args;
     let mut pos = ResolutionPos::Scope(original_scope_path.clone());
 
@@ -1415,11 +1433,11 @@ fn resolve_path_inner(args: ResolvePathInnerArgs) -> anyhow::Result<ResolvedPath
     }
 
     let qself_type = if let Some(qself) = qself {
-        let qself_type = syn_type_to_type_with_self_type(
+        let qself_type = syn_type_to_type_with_binding_frames(
             context,
             original_scope_path,
             &qself.ty,
-            self_type_override,
+            binding_frames,
             args.path_context,
         )?;
         if qself.position == 0 {
@@ -1467,6 +1485,7 @@ fn resolve_path_inner(args: ResolvePathInnerArgs) -> anyhow::Result<ResolvedPath
             stage,
             qself,
             qself_type: qself_type.as_ref(),
+            binding_frames,
         };
 
         let mut resolved = match segment.ident.to_string().as_str() {
@@ -1513,7 +1532,7 @@ fn resolve_path_inner(args: ResolvePathInnerArgs) -> anyhow::Result<ResolvedPath
                         "`Self` cannot be used in a visibility specifier"
                     )),
                 }
-                resolve_self_type_segment(ctx, self_type_override)?
+                resolve_self_type_segment(ctx)?
             }
             "super" => {
                 // `::super` is not allowed.

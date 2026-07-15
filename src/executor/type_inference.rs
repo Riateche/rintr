@@ -1,6 +1,7 @@
 use {
     crate::{
         Error, ErrorId, ScopePath,
+        binding::BindingFrames,
         context::InterpreterContext,
         definitions::GenericTypeParameter,
         error::unsupported,
@@ -44,14 +45,14 @@ pub fn syn_type_to_type(
     type_: &syn::Type,
     path_context: PathContext,
 ) -> anyhow::Result<Type> {
-    syn_type_to_type_with_self_type(context, scope_path, type_, None, path_context)
+    syn_type_to_type_with_binding_frames(context, scope_path, type_, None, path_context)
 }
 
-pub fn syn_type_to_type_with_self_type(
+pub fn syn_type_to_type_with_binding_frames(
     context: &InterpreterContext,
     scope_path: &ScopePath,
     type_: &syn::Type,
-    self_type: Option<&Type>,
+    binding_frames: Option<&BindingFrames>,
     path_context: PathContext,
 ) -> anyhow::Result<Type> {
     match type_ {
@@ -59,14 +60,20 @@ pub fn syn_type_to_type_with_self_type(
             if let Some(qself) = &path.qself {
                 bail!(unsupported(qself, "qualified type path"));
             }
-            resolve_path_as_type(context, scope_path, &path.path, self_type, path_context)
+            resolve_path_as_type(
+                context,
+                scope_path,
+                &path.path,
+                binding_frames,
+                path_context,
+            )
         }
         syn::Type::Slice(slice) => {
-            let item = syn_type_to_type_with_self_type(
+            let item = syn_type_to_type_with_binding_frames(
                 context,
                 scope_path,
                 &slice.elem,
-                self_type,
+                binding_frames,
                 path_context,
             )?;
             Ok(Type::Slice {
@@ -75,11 +82,11 @@ pub fn syn_type_to_type_with_self_type(
         }
         syn::Type::Tuple(tuple) if tuple.elems.is_empty() => Ok(Type::Unit),
         syn::Type::Reference(reference) => {
-            let target = syn_type_to_type_with_self_type(
+            let target = syn_type_to_type_with_binding_frames(
                 context,
                 scope_path,
                 &reference.elem,
-                self_type,
+                binding_frames,
                 path_context,
             )?;
             if reference.mutability.is_some() {
@@ -148,12 +155,6 @@ pub fn infer_generic_params(
     call_span: &Span,
     type_hint: &TypeHint,
 ) -> anyhow::Result<IndexMap<GenericTypeParameter, Type>> {
-    dbg!(&argument_types);
-    dbg!(&return_type);
-    dbg!(&generics);
-    dbg!(&arguments);
-    dbg!(&call_span);
-    dbg!(&type_hint);
     if generics.iter().all(|g| g.is_empty()) {
         return Ok(IndexMap::new());
     }

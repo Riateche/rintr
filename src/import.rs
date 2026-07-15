@@ -282,7 +282,7 @@ struct ImportResolveResult {
     resolved_path: ResolvedImportPath,
 }
 
-#[derive(Debug, Serialize, Deserialize)]
+#[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct ResolvedGlobImport {
     pub span: Span,
     pub base_scope: ScopePath,
