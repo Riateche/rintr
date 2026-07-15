@@ -103,6 +103,105 @@ fn trait_impl_in_scope_as_underscore() {
 }
 
 #[test]
+fn trait_impl_in_scope_from_glob_import() {
+    assert_eq!(
+        execute(
+            r#"
+            mod mod1 {
+                pub trait A: Sized {
+                    fn a(self);
+                }
+                pub struct S;
+                impl A for S {
+                    fn a(self) {
+                        println!("{}", 1);
+                    }
+                }
+            }
+
+            mod mod2 {
+                pub use crate::mod1::*;
+            }
+
+            use mod2::*;
+
+            fn main() {
+                S.a();
+            }
+            "#,
+        ),
+        "1\n"
+    );
+}
+
+#[test]
+fn trait_impl_in_scope_from_glob_import_of_underscore_import() {
+    assert_eq!(
+        execute(
+            r#"
+            mod mod1 {
+                pub trait A: Sized {
+                    fn a(self);
+                }
+                pub struct S;
+                impl A for S {
+                    fn a(self) {
+                        println!("{}", 1);
+                    }
+                }
+            }
+
+            mod mod2 {
+                pub use crate::mod1::*;
+                pub use crate::mod1::A as _;
+            }
+
+            use mod2::*;
+
+            pub enum A {}
+
+            fn main() {
+                S.a();
+            }
+            "#,
+        ),
+        "1\n"
+    );
+}
+
+#[test]
+fn trait_glob_import_prevented_by_other_item_in_scope() {
+    assert_snapshot!(execute_expecting_error(
+    r#"
+    mod mod1 {
+        pub trait A: Sized {
+            fn a(self);
+        }
+        pub struct S;
+        impl A for S {
+            fn a(self) {
+                println!("{}", 1);
+            }
+        }
+    }
+
+    mod mod2 {
+        pub use crate::mod1::*;
+    }
+
+    use mod2::*;
+
+    pub enum A {}
+
+    fn main() {
+        S.a();
+    }
+    "#),
+    @"
+    ");
+}
+
+#[test]
 fn generic_trait_impl() {
     assert_eq!(
         execute(
