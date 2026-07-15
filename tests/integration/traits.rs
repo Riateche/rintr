@@ -74,6 +74,35 @@ fn trait_impl_not_in_scope() {
 }
 
 #[test]
+fn trait_impl_in_scope_as_underscore() {
+    assert_eq!(
+        execute(
+            r#"
+            mod mod1 {
+                pub enum X { A, B }
+
+                pub trait Print {
+                    fn print(self);
+                }
+
+                impl Print for X {
+                    fn print(self) {
+                        println!("{}", self);
+                    }
+                }
+            }
+            use mod1::{X, Print as _};
+
+            fn main() {
+                X::A.print();
+            }
+            "#,
+        ),
+        "A\n"
+    );
+}
+
+#[test]
 fn generic_trait_impl() {
     assert_eq!(
         execute(
