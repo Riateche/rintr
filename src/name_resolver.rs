@@ -168,7 +168,6 @@ fn resolve_path_as_type_inner(
             TypeNamespaceItemKind::Union(_scope_path) => Err(unsupported(path, "union").into()),
             TypeNamespaceItemKind::PrimitiveType(type_) => Ok(type_),
             TypeNamespaceItemKind::TypeAlias(_) => Err(unsupported(path, "type alias").into()),
-            TypeNamespaceItemKind::TypeParameter(param) => Ok(Type::GenericParameter(param)),
             TypeNamespaceItemKind::ExternCrate(_)
             | TypeNamespaceItemKind::Module(_)
             | TypeNamespaceItemKind::Trait(_)
@@ -852,9 +851,9 @@ fn lookup_segment_in_scope(
                         if ctx.is_first_segment
                             && let Some(param) = scope.find_generic_param(&ctx.segment.ident)
                         {
-                            return Ok(Some(ResolvedPath::TypeNamespaceItem(
-                                TypeNamespaceItemKind::TypeParameter(param.clone()),
-                            )));
+                            return Ok(Some(ResolvedPath::Type(Type::GenericParameter(
+                                param.clone(),
+                            ))));
                         } else if let Some(item) = scope.type_namespace.get(&ctx.segment.ident) {
                             if item.visibility.is_visible_in(ctx.original_scope_path) {
                                 if let (
@@ -1592,8 +1591,7 @@ fn resolve_path_inner(args: ResolvePathInnerArgs) -> anyhow::Result<ResolvedPath
                     }
                     TypeNamespaceItemKind::ExternCrate(_)
                     | TypeNamespaceItemKind::Module(_)
-                    | TypeNamespaceItemKind::PrimitiveType(_)
-                    | TypeNamespaceItemKind::TypeParameter(_) => {
+                    | TypeNamespaceItemKind::PrimitiveType(_) => {
                         return Err(generics_not_allowed_err(
                             ctx.segment,
                             &resolved.description_for_error(),
@@ -1663,9 +1661,6 @@ fn resolve_path_inner(args: ResolvePathInnerArgs) -> anyhow::Result<ResolvedPath
                     }
                     TypeNamespaceItemKind::TypeAlias(scope_path) => {
                         ResolutionPos::Scope(scope_path.clone())
-                    }
-                    TypeNamespaceItemKind::TypeParameter(param) => {
-                        ResolutionPos::Type(Type::GenericParameter(param.clone()))
                     }
                     TypeNamespaceItemKind::EnumVariant(variant) => {
                         let next_segment = &path.segments[segment_index + 1];

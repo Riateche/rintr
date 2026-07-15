@@ -2,8 +2,8 @@ use {
     crate::{
         PackageId,
         definitions::{
-            ConstItem, EnumItem, EnumVariantItem, EnumVariantValueItem, FunctionItem,
-            GenericTypeParameter, MethodItem, StaticItem, StructItem, StructValueItem, TraitItem,
+            ConstItem, EnumItem, EnumVariantItem, EnumVariantValueItem, FunctionItem, MethodItem,
+            StaticItem, StructItem, StructValueItem, TraitItem,
         },
         error::{Error, ErrorId},
         scope_path::ScopePath,
@@ -16,6 +16,12 @@ use {
     syn::Ident,
 };
 
+/// An item that participates in type namespace.
+///
+/// Note: type parameters do not participate in type namespace because
+/// they cannot be imported and they do not conflict with type namespace
+/// items even if they have the same names. For example, this is valid:
+/// `enum X<T> { T(T), U }`.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub enum TypeNamespaceItemKind {
     ExternCrate(PackageId),
@@ -28,8 +34,6 @@ pub enum TypeNamespaceItemKind {
     TraitAlias(ScopePath),
     TypeAlias(ScopePath),
     EnumVariant(EnumVariantItem),
-    // TODO: remove
-    TypeParameter(GenericTypeParameter),
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -93,9 +97,6 @@ impl TypeNamespaceItemKind {
             TypeNamespaceItemKind::TypeAlias(scope_path) => {
                 format!("type alias {scope_path}")
             }
-            TypeNamespaceItemKind::TypeParameter(item) => {
-                format!("type parameter `{}`", item.ident())
-            }
         }
     }
 
@@ -117,15 +118,6 @@ impl TypeNamespaceItemKind {
 
     pub fn as_enum_variant(&self) -> Option<&EnumVariantItem> {
         if let Self::EnumVariant(v) = self {
-            Some(v)
-        } else {
-            None
-        }
-    }
-
-    #[expect(dead_code)]
-    pub fn as_type_parameter(&self) -> Option<&GenericTypeParameter> {
-        if let Self::TypeParameter(v) = self {
             Some(v)
         } else {
             None
