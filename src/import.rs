@@ -27,6 +27,10 @@ use {
 pub struct NaiveImport {
     path: ImportTargetPath,
     visibility: Visibility,
+    /// Identificator, under which the import is visible in the current scope.
+    /// It may be different from the last component of the target path if the
+    /// `use <path> as <ident>` construction is used.
+    /// `None` for underscore and glob imports.
     import_as: Option<Ident>,
     only_type_namespace: bool,
 }
@@ -257,6 +261,7 @@ pub struct Import {
     /// Identificator, under which the import is visible in the current scope.
     /// It may be different from the last component of the target path if the
     /// `use <path> as <ident>` construction is used.
+    /// `None` for underscore and glob imports.
     pub ident: Option<Ident>,
     /// State of the name resolution across all the namespaces.
     pub resolve_state: IndexMap<NamespaceKind, ResolveState>,
@@ -475,6 +480,35 @@ pub fn resolve_imports(
                                 },
                             )?;
                         }
+                    }
+                } else {
+                    // Underscore import.
+
+                    // TODO: support other namespaces
+                    if let ResolvedImportPath::TypeNamespaceItem(item) =
+                        resolved_import.resolved_path.clone()
+                    {
+                        ensure!(
+                            resolved_import.namespace == NamespaceKind::Type,
+                            "namespace kind mismatch: {:?}, {:?}",
+                            resolved_import,
+                            import
+                        );
+                        tracing::trace!(
+                            "resolved Type import {}\n  -> {:?}\n",
+                            import.target,
+                            item
+                        );
+                        let item_description = item.description_for_error();
+                        scope.type_namespace.add_anonymous(TypeNamespaceItem {
+                            visibility: import.visibility.clone(),
+                            kind: item,
+                        });
+                        tracing::trace!(
+                            "imported type item {} (anonymous) to scope {}",
+                            item_description,
+                            scope_path
+                        );
                     }
                 }
                 import.resolve_state.insert(

@@ -204,12 +204,14 @@ impl ValueNamespaceItemKind {
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct Namespace<ItemType> {
     items: IndexMap<Ident, ItemType>,
+    anonymous_items: Vec<ItemType>,
 }
 
 impl<ItemType> Default for Namespace<ItemType> {
     fn default() -> Self {
         Self {
             items: Default::default(),
+            anonymous_items: Default::default(),
         }
     }
 }
@@ -218,6 +220,7 @@ impl<ItemType> Namespace<ItemType> {
     pub fn new() -> Self {
         Self {
             items: IndexMap::new(),
+            anonymous_items: Vec::new(),
         }
     }
 
@@ -241,6 +244,11 @@ impl<ItemType> Namespace<ItemType> {
         }
     }
 
+    pub fn add_anonymous(&mut self, item: impl Into<ItemType>) {
+        let item = item.into();
+        self.anonymous_items.push(item);
+    }
+
     pub fn get(&self, ident: &Ident) -> Option<&ItemType> {
         self.items.get(ident)
     }
@@ -252,7 +260,7 @@ impl<ItemType> Namespace<ItemType> {
     }
 
     pub fn all(&self) -> impl Iterator<Item = &ItemType> {
-        self.items.values()
+        self.items.values().chain(self.anonymous_items.iter())
     }
 }
 
