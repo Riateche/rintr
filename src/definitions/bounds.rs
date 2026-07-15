@@ -1,13 +1,16 @@
 use {
     crate::{
-        ScopePath,
+        Error, ErrorId, ScopePath,
         context::InterpreterContext,
-        definitions::TraitInstance,
+        definitions::{GenericTypeParameter, TraitInstance},
         executor::syn_type_to_type,
         name_resolver::{PathContext, resolve_path_as_trait},
+        operators::WELL_KNOWN_TRAITS,
         type_::Type,
     },
-    anyhow::ensure,
+    anyhow::{bail, ensure},
+    indexmap::IndexMap,
+    proc_macro2::Span,
     serde::{Deserialize, Serialize},
     syn::{Token, punctuated::Punctuated},
 };
@@ -150,5 +153,52 @@ impl Bounds {
             }
         }
         Ok(Self { items })
+    }
+
+    pub fn validate(
+        &self,
+        mapping: &IndexMap<GenericTypeParameter, Type>,
+        context: &InterpreterContext,
+        span: &Span,
+    ) -> anyhow::Result<()> {
+        for bound in &self.items {
+            let (type_, requirements) = match bound {
+                super::bounds::Bound::Type {
+                    type_,
+                    requirements,
+                } => (type_, requirements),
+            };
+            let new_type = type_.substitute_params(mapping);
+            for requirement in requirements {
+                match requirement {
+                    Requirement::Trait(trait_instance) => {
+                        let new_trait_instance = trait_instance.substitute_params(mapping);
+                        // TODO: replace with proper tuple support
+                        if new_trait_instance.trait_.trait_path() == &WELL_KNOWN_TRAITS.copy
+                            && new_type == Type::Unit
+                        {
+                            continue;
+                        }
+                        if context
+                            .scopes
+                            .trait_impl(&new_type, &new_trait_instance)?
+                            .is_none()
+                        {
+                            bail!(Error::new(
+                                ErrorId::TraitBoundNotSatisfied,
+                                span,
+                                format!(
+                                    "the trait bound `{}: {}` is not satisfied",
+                                    new_type, trait_instance
+                                ),
+                                "unsatisfied trait bound"
+                            ));
+                        }
+                    }
+                }
+            }
+        }
+
+        Ok(())
     }
 }

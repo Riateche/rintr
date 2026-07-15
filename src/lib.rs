@@ -204,6 +204,7 @@ impl Interpreter {
             &main_function,
             IndexMap::new(),
             Vec::new(),
+            main_function.ident().span(),
         )?;
         Ok(())
     }
@@ -248,7 +249,13 @@ impl Interpreter {
             self.context.print_to_stdout(format!("test {name} ... "))?;
             stdout().flush()?;
 
-            match call_function(&mut self.context, test_fn, IndexMap::new(), Vec::new()) {
+            match call_function(
+                &mut self.context,
+                test_fn,
+                IndexMap::new(),
+                Vec::new(),
+                test_fn.ident().span(),
+            ) {
                 Ok(_return_value) => {
                     self.context.print_to_stdout("ok\n")?;
                     passed += 1;

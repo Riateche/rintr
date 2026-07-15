@@ -144,6 +144,28 @@ fn generic_fn_infer_from_return_type() {
 }
 
 #[test]
+fn generic_fn_unsatisfied_bound() {
+    assert_snapshot!(execute_expecting_error(
+    r#"
+    fn x<T: Clone>(value: T) {}
+    struct S;
+    fn main() {
+        x(S);
+    }
+    "#),
+    @"
+    Error: the trait bound `crate::S: core::clone::Clone` is not satisfied
+       ╭─[ main.rs:4:5 ]
+       │
+     4 │     x(S);
+       │     ──┬─
+       │       ╰─── unsatisfied trait bound
+    ───╯
+    "
+    );
+}
+
+#[test]
 fn generic_method() {
     assert_eq!(
         execute(

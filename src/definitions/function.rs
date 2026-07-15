@@ -291,10 +291,13 @@ impl FunctionDefinition {
     pub fn instantiate(
         &self,
         mapping: &IndexMap<GenericTypeParameter, Type>,
+        context: &InterpreterContext,
+        span: &Span,
     ) -> anyhow::Result<FunctionDefinition> {
         if mapping.is_empty() {
             return Ok(self.clone());
         }
+        self.0.bounds.validate(mapping, context, span)?;
         let own_generics = self
             .0
             .generics

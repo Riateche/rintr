@@ -168,7 +168,6 @@ pub fn infer_generic_params(
         }
         TypeHint::Infer => {}
     }
-    dbg!(&inferred);
     for generics in generics {
         for param in *generics {
             if !inferred.contains_key(param) {
