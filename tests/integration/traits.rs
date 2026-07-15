@@ -769,3 +769,26 @@ fn trait_const_default_with_self_type() {
         "1\n0\n1\n0\n3\n1\n0\n3\n"
     );
 }
+
+#[test]
+fn trait_default_param_chain() {
+    assert_eq!(
+        execute(
+            r#"
+            trait Tr<A = Self, B = A> {
+                fn a() {
+                    println!("{}", 1);
+                }
+            }
+
+            impl Tr for u32 {}
+
+            fn main() {
+                <u32 as Tr>::a();
+                <u32 as Tr<u32, u32>>::a();
+            }
+            "#,
+        ),
+        "1\n1\n"
+    );
+}

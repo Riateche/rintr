@@ -46,7 +46,9 @@ pub use {
     function_call::call_function,
     init_scopes::init_scopes_for_items,
     register_impls::register_impls,
-    type_inference::{syn_return_type_to_type, syn_type_to_type, syn_type_to_type_with_self_type},
+    type_inference::{
+        syn_return_type_to_type, syn_type_to_type, syn_type_to_type_with_binding_frames,
+    },
 };
 
 use {

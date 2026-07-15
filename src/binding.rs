@@ -33,12 +33,15 @@ pub enum BindingFrameKind {
     Function,
     Block,
     Const,
+    TraitDefault,
 }
 
 impl BindingFrameKind {
     pub fn is_transparent(&self) -> bool {
         match self {
-            BindingFrameKind::Function | BindingFrameKind::Const => false,
+            BindingFrameKind::Function
+            | BindingFrameKind::Const
+            | BindingFrameKind::TraitDefault => false,
             BindingFrameKind::Block => true,
         }
     }
@@ -79,6 +82,9 @@ impl BindingFrame {
 
     pub fn set_generics(&mut self, generics: IndexMap<GenericTypeParameter, Type>) {
         self.generics = generics;
+    }
+    pub fn add_generic(&mut self, param: GenericTypeParameter, type_: Type) {
+        self.generics.insert(param, type_);
     }
 
     pub fn kind(&self) -> BindingFrameKind {
