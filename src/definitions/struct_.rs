@@ -4,7 +4,7 @@ use {
     crate::{
         context::InterpreterContext,
         definitions::{
-            FieldsDefinitionKind, FunctionDefinition, GenericTypeParameter,
+            FieldsDefinitionKind, FunctionDefinition, GenericTypeParameter, bounds::Bounds,
             function::FunctionImplementation,
         },
         scope_path::ScopePath,
@@ -100,6 +100,7 @@ struct StructDefinitionInner {
     ident: Ident,
     fields: FieldsDefinitionKind,
     generics: Vec<GenericTypeParameter>,
+    bounds: Bounds,
 }
 
 const _: () = const {
@@ -142,6 +143,7 @@ impl StructDefinition {
             ident: item.ident.clone(),
             fields: FieldsDefinitionKind::parse(context, struct_scope_path, &item.fields)?,
             generics,
+            bounds: Bounds::parse(context, struct_scope_path, &item.generics)?,
         })))
     }
 
@@ -189,6 +191,7 @@ impl StructDefinition {
                 let func = FunctionDefinition::new(
                     self.ident().clone(),
                     self.0.generics.clone(),
+                    self.0.bounds.clone(),
                     false,
                     FunctionImplementation::StructConstructor {
                         struct_: definition.clone(),

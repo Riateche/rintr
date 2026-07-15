@@ -3,7 +3,7 @@ use {
     crate::{
         context::InterpreterContext,
         definitions::{
-            FieldsDefinitionKind, FunctionDefinition, GenericTypeParameter,
+            FieldsDefinitionKind, FunctionDefinition, GenericTypeParameter, bounds::Bounds,
             function::FunctionImplementation,
         },
         scope_path::{EnumVariantPath, ScopePath, ScopePathComponent},
@@ -155,6 +155,8 @@ pub struct EnumVariantItem {
     pub item: Arc<syn::Variant>,
     pub enum_generics: Vec<GenericTypeParameter>,
     #[serde(with = "serde_rc")]
+    pub enum_syn_generics: Arc<syn::Generics>,
+    #[serde(with = "serde_rc")]
     pub definition: Arc<Mutex<Option<EnumVariantDefinition>>>,
 }
 
@@ -172,12 +174,14 @@ impl EnumVariantItem {
         item: Arc<syn::Variant>,
         definition: Arc<Mutex<Option<EnumVariantDefinition>>>,
         enum_generics: Vec<GenericTypeParameter>,
+        enum_syn_generics: Arc<syn::Generics>,
     ) -> Self {
         Self {
             path,
             item,
             definition,
             enum_generics,
+            enum_syn_generics,
         }
     }
 
@@ -194,6 +198,7 @@ impl EnumVariantItem {
             &self.path.enum_scope,
             &self.item,
             self.enum_generics.clone(),
+            &self.enum_syn_generics,
         )?;
         *lock = Some(definition.clone());
         Ok(definition)
@@ -205,6 +210,7 @@ pub struct EnumVariantDefinitionInner {
     enum_scope_path: ScopePath,
     ident: Ident,
     enum_generics: Vec<GenericTypeParameter>,
+    enum_bounds: Bounds,
     fields: FieldsDefinitionKind,
 }
 
@@ -229,11 +235,14 @@ impl EnumVariantDefinition {
         enum_scope_path: &ScopePath,
         item: &syn::Variant,
         enum_generics: Vec<GenericTypeParameter>,
+        enum_syn_generics: &syn::Generics,
     ) -> anyhow::Result<Self> {
+        let enum_bounds = Bounds::parse(context, enum_scope_path, enum_syn_generics)?;
         Ok(Self(Arc::new(EnumVariantDefinitionInner {
             enum_scope_path: enum_scope_path.clone(),
             ident: item.ident.clone(),
             enum_generics,
+            enum_bounds,
             fields: FieldsDefinitionKind::parse(context, enum_scope_path, &item.fields)?,
         })))
     }
@@ -286,6 +295,7 @@ impl EnumVariantDefinition {
                 let func = FunctionDefinition::new(
                     self.ident().clone(),
                     self.0.enum_generics.clone(),
+                    self.0.enum_bounds.clone(),
                     false,
                     FunctionImplementation::VariantConstructor {
                         variant: variant_definition.clone(),
@@ -340,6 +350,8 @@ struct VariantValueItemInner {
     item: Arc<syn::Variant>,
     enum_generics: Vec<GenericTypeParameter>,
     #[serde(with = "serde_rc")]
+    enum_syn_generics: Arc<syn::Generics>,
+    #[serde(with = "serde_rc")]
     definition: Arc<Mutex<Option<EnumVariantDefinition>>>,
 }
 
@@ -358,12 +370,14 @@ impl EnumVariantValueItem {
         item: Arc<syn::Variant>,
         definition: Arc<Mutex<Option<EnumVariantDefinition>>>,
         enum_generics: Vec<GenericTypeParameter>,
+        enum_syn_generics: Arc<syn::Generics>,
     ) -> Self {
         Self(Arc::new(VariantValueItemInner {
             path,
             item,
             definition,
             enum_generics,
+            enum_syn_generics,
         }))
     }
 
@@ -384,6 +398,7 @@ impl EnumVariantValueItem {
             &self.0.path.enum_scope,
             &self.0.item,
             self.0.enum_generics.clone(),
+            &self.0.enum_syn_generics,
         )?;
         *lock = Some(definition.clone());
         Ok(definition)

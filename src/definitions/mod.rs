@@ -9,6 +9,7 @@ mod method;
 mod static_;
 mod struct_;
 mod trait_;
+mod bounds;
 
 use {
     crate::{namespace::Visibility, type_::Type},

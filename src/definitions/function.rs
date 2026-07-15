@@ -7,6 +7,7 @@ use {
         context::InterpreterContext,
         definitions::{
             EnumVariantDefinition, FieldsDefinitionKind, GenericTypeParameter, StructDefinition,
+            bounds::Bounds,
         },
         executor::{syn_return_type_to_type, syn_type_to_type},
         name_resolver::PathContext,
@@ -127,6 +128,7 @@ impl FunctionItem {
 struct FunctionDefinitionInner {
     ident: Ident,
     generics: Vec<GenericTypeParameter>,
+    bounds: Bounds,
     is_test: bool,
     implementation: FunctionImplementation,
     fn_type: FnType,
@@ -185,6 +187,7 @@ impl FunctionDefinition {
         Ok(FunctionDefinition::new(
             item.sig().ident.clone(),
             generics,
+            Bounds::parse(context, fn_scope_path, &item.sig().generics)?,
             item.attrs().iter().any(|a| a.path().is_ident("test")),
             match item {
                 FunctionItemKind::Regular(item) => {
@@ -221,6 +224,7 @@ impl FunctionDefinition {
     pub fn new(
         ident: Ident,
         generics: Vec<GenericTypeParameter>,
+        bounds: Bounds,
         is_test: bool,
         implementation: FunctionImplementation,
         fn_type: FnType,
@@ -229,6 +233,7 @@ impl FunctionDefinition {
         Self(Arc::new(FunctionDefinitionInner {
             ident,
             generics,
+            bounds,
             is_test,
             implementation,
             fn_type,
@@ -309,6 +314,7 @@ impl FunctionDefinition {
         let inner = FunctionDefinitionInner {
             ident: self.0.ident.clone(),
             generics: Vec::new(),
+            bounds: Bounds::empty(),
             is_test: self.is_test(),
             implementation: match &self.0.implementation {
                 FunctionImplementation::Regular(item_fn) => {

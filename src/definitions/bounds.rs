@@ -1,0 +1,154 @@
+use {
+    crate::{
+        ScopePath,
+        context::InterpreterContext,
+        definitions::TraitInstance,
+        executor::syn_type_to_type,
+        name_resolver::{PathContext, resolve_path_as_trait},
+        type_::Type,
+    },
+    anyhow::ensure,
+    serde::{Deserialize, Serialize},
+    syn::{Token, punctuated::Punctuated},
+};
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub enum Requirement {
+    Trait(TraitInstance),
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub enum Bound {
+    Type {
+        type_: Type,
+        requirements: Vec<Requirement>,
+    },
+    // TODO: lifetime bound
+}
+
+// fn find_param(
+//     context: &InterpreterContext,
+//     scope_path: &ScopePath,
+//     ident: &Ident,
+// ) -> anyhow::Result<GenericTypeParameter> {
+//     let mut walker = context.scopes.walker(scope_path.clone());
+
+//     let scope = walker.current()?;
+//     if let Some(param) = scope.generics.iter().find(|g| g.ident() == ident) {
+//         return Ok(param.clone());
+//     }
+//     if scope.kind == ScopeKind::Function
+//         && walker.go_to_parent()
+//         && let scope = walker.current()?
+//         && scope.kind == ScopeKind::Impl
+//     {
+//         if let Some(param) = scope.generics.iter().find(|g| g.ident() == ident) {
+//             return Ok(param.clone());
+//         }
+//     }
+//     bail!("type parameter `{}` not found in scope", ident);
+// }
+
+impl Bound {
+    pub fn parse(
+        context: &InterpreterContext,
+        scope_path: &ScopePath,
+        type_: &syn::Type,
+        bounds: &Punctuated<syn::TypeParamBound, Token![+]>,
+    ) -> anyhow::Result<Self> {
+        let type_ = syn_type_to_type(context, scope_path, type_, PathContext::Declaration)?;
+        let mut requirements = Vec::new();
+        for bound in bounds {
+            match bound {
+                syn::TypeParamBound::Trait(bound) => {
+                    ensure!(
+                        bound.modifier == syn::TraitBoundModifier::None,
+                        "unsupported maybe trait bound"
+                    );
+                    ensure!(bound.lifetimes.is_none(), "unsupported for<> trait bound");
+                    let trait_ = resolve_path_as_trait(
+                        context,
+                        scope_path,
+                        &bound.path,
+                        &type_,
+                        PathContext::Declaration,
+                    )?;
+                    requirements.push(Requirement::Trait(trait_));
+                }
+                syn::TypeParamBound::Lifetime(_) => {}
+                syn::TypeParamBound::PreciseCapture(_) => {}
+                syn::TypeParamBound::Verbatim(_) => {}
+                _ => todo!(),
+            }
+        }
+
+        Ok(Bound::Type {
+            type_,
+            requirements,
+        })
+    }
+
+    pub fn parse_type_param(
+        context: &InterpreterContext,
+        scope_path: &ScopePath,
+        param: &syn::TypeParam,
+    ) -> anyhow::Result<Self> {
+        let type_ = syn::Type::Path(syn::TypePath {
+            qself: None,
+            path: syn::Path {
+                leading_colon: None,
+                segments: [syn::PathSegment {
+                    ident: param.ident.clone(),
+                    arguments: syn::PathArguments::None,
+                }]
+                .into_iter()
+                .collect(),
+            },
+        });
+        Self::parse(context, scope_path, &type_, &param.bounds)
+    }
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct Bounds {
+    items: Vec<Bound>,
+}
+
+impl Bounds {
+    pub fn empty() -> Self {
+        Bounds { items: Vec::new() }
+    }
+
+    pub fn parse(
+        context: &InterpreterContext,
+        scope_path: &ScopePath,
+        syn_generics: &syn::Generics,
+    ) -> anyhow::Result<Self> {
+        let mut items = Vec::new();
+        for param in &syn_generics.params {
+            match param {
+                syn::GenericParam::Type(param) => {
+                    items.push(Bound::parse_type_param(context, scope_path, param)?);
+                }
+                syn::GenericParam::Lifetime(_) => {}
+                syn::GenericParam::Const(_) => {}
+            }
+        }
+        for item in syn_generics.where_clause.iter().flat_map(|w| &w.predicates) {
+            match item {
+                syn::WherePredicate::Lifetime(_) => {}
+                syn::WherePredicate::Type(item) => {
+                    ensure!(item.lifetimes.is_none(), "unsupported for<> trait bound");
+                    items.push(Bound::parse(
+                        context,
+                        scope_path,
+                        &item.bounded_ty,
+                        &item.bounds,
+                    )?);
+                }
+                _ => {}
+            }
+        }
+        Ok(Self { items })
+    }
+}
