@@ -128,6 +128,7 @@ fn init_scopes_for_item(
             )?;
             let enum_scope = context.scopes.get_mut(&enum_scope_path)?;
             let generics = register_generic_params(enum_scope, &item.generics)?;
+            let syn_generics = Arc::new(item.generics.clone());
             let namespace_item = TypeNamespaceItem {
                 visibility: parse_visibility(context, scope_path, &item.vis)?,
                 kind: TypeNamespaceItemKind::Enum(EnumItem::new(
@@ -158,6 +159,7 @@ fn init_scopes_for_item(
                             arc_variant.clone(),
                             variant_definition_slot.clone(),
                             generics.clone(),
+                            syn_generics.clone(),
                         )),
                     },
                 )?;
@@ -176,6 +178,7 @@ fn init_scopes_for_item(
                                     arc_variant,
                                     variant_definition_slot,
                                     generics.clone(),
+                                    syn_generics.clone(),
                                 )),
                             },
                         )?;

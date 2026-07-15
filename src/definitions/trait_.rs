@@ -1,7 +1,7 @@
 use {
     crate::{
         context::InterpreterContext,
-        definitions::{ConstDefinition, GenericTypeParameter, MethodDefinition},
+        definitions::{ConstDefinition, GenericTypeParameter, MethodDefinition, bounds::Bounds},
         executor::syn_type_to_type,
         name_resolver::{PathContext, resolve_path_as_trait},
         scope::ScopeKind,
@@ -421,6 +421,7 @@ impl TraitImplItemDefinition {
 struct ResolvedTraitImplInner {
     type_: Type,
     trait_: TraitDefinition,
+    bounds: Bounds,
     items: Vec<TraitImplItemDefinition>,
 }
 
@@ -465,6 +466,7 @@ impl ResolvedTraitImpl {
         let mut inner = ResolvedTraitImplInner {
             type_: self_type.clone(),
             trait_: trait_definition,
+            bounds: Bounds::parse(context, impl_scope_path, &syn_item.generics)?,
             items: Vec::new(),
         };
 
