@@ -126,10 +126,20 @@ impl Error {
     /// Add a detail to the error.
     ///
     /// Detail is a message attached to a code span.
+    pub fn add_detail(&mut self, span: &impl Spanned, message: impl Display) {
+        let span = span.span().into_owned();
+        self.details.push(ErrorDetail {
+            span,
+            message: message.to_string(),
+        });
+    }
+
+    /// Add a detail to the error.
+    ///
+    /// Detail is a message attached to a code span.
     #[must_use]
     pub fn with_detail(mut self, span: &impl Spanned, message: String) -> Self {
-        let span = span.span().into_owned();
-        self.details.push(ErrorDetail { span, message });
+        self.add_detail(span, message);
         self
     }
 

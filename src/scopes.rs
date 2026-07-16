@@ -265,7 +265,7 @@ impl Scopes {
         ident: &Ident,
         only_methods_with_receiver: bool,
         from_scope_path: Option<&ScopePath>,
-        mut diagnostics_methods: Option<&mut Vec<(Span, String)>>,
+        mut diagnostics: Option<&mut Error>,
     ) -> anyhow::Result<Option<ImplItem>> {
         let receiver_owner_package = self_type.owner_package();
         let mut possible_packages = vec![receiver_owner_package];
@@ -287,11 +287,11 @@ impl Scopes {
                     if only_methods_with_receiver {
                         if let Some(method) = item.kind.as_method() {
                             if !method.has_receiver_argument() {
-                                if let Some(diagnostics_methods) = &mut diagnostics_methods {
-                                    diagnostics_methods.push((
-                                        method.ident().span().clone(),
-                                        "this is an associated function, not a method".into(),
-                                    ));
+                                if let Some(diagnostics) = &mut diagnostics {
+                                    diagnostics.add_detail(
+                                        method.ident(),
+                                        "this is an associated function, not a method",
+                                    );
                                 }
                                 continue;
                             }
@@ -326,15 +326,14 @@ impl Scopes {
                                                     if !receiver_arg_type
                                                         .is_equal_or_ref_to(self_type)
                                                     {
-                                                        if let Some(diagnostics_methods) =
-                                                            &mut diagnostics_methods
+                                                        if let Some(diagnostics) = &mut diagnostics
                                                         {
-                                                            diagnostics_methods.push((
-                                                                method.ident().span().clone(),
+                                                            diagnostics.add_detail(
+                                                                method.ident(),
                                                                 format!("this method can be called on a value of type `{}`, not `{}`",
                                                                     receiver_arg_type, self_type,
                                                                 )
-                                                            ));
+                                                            );
                                                         }
                                                         continue;
                                                     }
@@ -350,30 +349,26 @@ impl Scopes {
                                                     } else {
                                                         err.to_string()
                                                     };
-                                                    if let Some(diagnostics_methods) =
-                                                        &mut diagnostics_methods
-                                                    {
-                                                        diagnostics_methods.push((
-                                                            method.ident().span().clone(),
+                                                    if let Some(diagnostics) = &mut diagnostics {
+                                                        diagnostics.add_detail(
+                                                            method.ident(),
                                                             format!(
                                                                 "this method is unavailable: {err_message}",
                                                             ),
-                                                        ));
+                                                        );
                                                     }
                                                     continue;
                                                 }
                                             }
                                         }
                                         Err(_err) => {
-                                            if let Some(diagnostics_methods) =
-                                                &mut diagnostics_methods
-                                            {
-                                                diagnostics_methods.push((
-                                                    method.ident().span().clone(),
+                                            if let Some(diagnostics) = &mut diagnostics {
+                                                diagnostics.add_detail(
+                                                    method.ident(),
                                                     format!("this method can be called on a value of type `{}`, not `{}` (cannot infer type)",
                                                         receiver_arg_type, self_type,
                                                     )
-                                                ));
+                                                );
                                             }
                                             continue;
                                         }
@@ -381,11 +376,8 @@ impl Scopes {
                                 }
                             }
                         } else {
-                            if let Some(diagnostics_methods) = &mut diagnostics_methods {
-                                diagnostics_methods.push((
-                                    item.kind.ident().span().clone(),
-                                    "this is not a method".into(),
-                                ));
+                            if let Some(diagnostics) = &mut diagnostics {
+                                diagnostics.add_detail(item.kind.ident(), "this is not a method");
                             }
                             continue;
                         }
@@ -425,21 +417,18 @@ impl Scopes {
                                 has_receiver_argument,
                             } => {
                                 if !has_receiver_argument {
-                                    if let Some(diagnostics_methods) = &mut diagnostics_methods {
-                                        diagnostics_methods.push((
-                                            item.ident.span().clone(),
-                                            "this is an associated function, not a method".into(),
-                                        ));
+                                    if let Some(diagnostics) = &mut diagnostics {
+                                        diagnostics.add_detail(
+                                            &item.ident,
+                                            "this is an associated function, not a method",
+                                        );
                                     }
                                     continue;
                                 }
                             }
                             TraitImplItemKind::Const => {
-                                if let Some(diagnostics_methods) = &mut diagnostics_methods {
-                                    diagnostics_methods.push((
-                                        item.ident.span().clone(),
-                                        "this is not a method".into(),
-                                    ));
+                                if let Some(diagnostics) = &mut diagnostics {
+                                    diagnostics.add_detail(&item.ident, "this is not a method");
                                 }
                                 continue;
                             }
@@ -452,14 +441,14 @@ impl Scopes {
                             .trait_
                             .is_in_scope(ctx, from_scope_path)?
                         {
-                            if let Some(diagnostics_methods) = &mut diagnostics_methods {
-                                diagnostics_methods.push((
-                                    item.ident.span().clone(),
+                            if let Some(diagnostics) = &mut diagnostics {
+                                diagnostics.add_detail(
+                                    &item.ident,
                                     format!(
                                         "unavailable because trait `{}` is not in scope",
                                         item.trait_impl.trait_instance().trait_.ident()
                                     ),
-                                ));
+                                );
                             }
                             continue;
                         }

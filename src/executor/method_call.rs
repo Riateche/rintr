@@ -13,7 +13,6 @@ use {
         value::{RefMutValue, RefValue, ValueBox},
     },
     anyhow::{Context, bail, ensure},
-    proc_macro2::Span,
     syn::{ExprMethodCall, Ident, spanned::Spanned},
 };
 
@@ -38,18 +37,6 @@ pub fn execute_method_call(
         None,
     )?
     else {
-        let mut diagnostics_methods = Vec::new();
-        let second_output = find_matching_method(
-            context,
-            scope_path,
-            receiver.type_().clone(),
-            &expr_call.method,
-            Some(&mut diagnostics_methods),
-        )?;
-        ensure!(
-            second_output.is_none(),
-            "same find operation should return None again"
-        );
         let mut error = Error::new(
             ErrorId::UnresolvedName,
             &expr_call.method,
@@ -60,9 +47,17 @@ pub fn execute_method_call(
             ),
             "unresolved name",
         );
-        for (span, text) in diagnostics_methods {
-            error = error.with_detail(&span, text);
-        }
+        let second_output = find_matching_method(
+            context,
+            scope_path,
+            receiver.type_().clone(),
+            &expr_call.method,
+            Some(&mut error),
+        )?;
+        ensure!(
+            second_output.is_none(),
+            "same find operation should return None again"
+        );
         bail!(error);
     };
 
@@ -118,7 +113,7 @@ pub fn find_matching_method(
     from_scope_path: &ScopePath,
     receiver_type: Type,
     method_name: &Ident,
-    diagnostics_methods: Option<&mut Vec<(Span, String)>>,
+    diagnostics: Option<&mut Error>,
 ) -> anyhow::Result<Option<MethodDefinition>> {
     let Some(item) = context.scopes.associated_item(
         context,
@@ -126,7 +121,7 @@ pub fn find_matching_method(
         method_name,
         true,
         Some(from_scope_path),
-        diagnostics_methods,
+        diagnostics,
     )?
     else {
         return Ok(None);
