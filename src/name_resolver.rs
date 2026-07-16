@@ -954,6 +954,9 @@ fn lookup_segment_in_scope(
                                 ImplItem::Trait(item) => {
                                     ResolvedValueNamespaceItem::TraitImplItem(item)
                                 }
+                                ImplItem::InstantiatedMethod(_) => {
+                                    bail!("unexpected InstantiatedMethod")
+                                }
                             };
                             return Ok(Some(ResolvedPath::ValueNamespaceItem(output)));
                         }

@@ -142,7 +142,7 @@ pub fn find_matching_method(
             .resolved(context)?
             .method(method_name)?
             .clone(),
+        ImplItem::InstantiatedMethod(method) => method,
     };
-    // TODO: verify receiver type.
     Ok(Some(method))
 }

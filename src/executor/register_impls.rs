@@ -76,6 +76,7 @@ pub fn register_impls<'a>(
                                     parse_visibility(context, scope_path, &impl_item_fn.vis)?;
                                 let method = MethodItem::new(
                                     impl_scope_path.clone(),
+                                    &item_impl.generics,
                                     self_type.clone(),
                                     impl_item_fn.clone(),
                                 );

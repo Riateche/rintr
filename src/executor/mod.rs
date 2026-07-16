@@ -47,7 +47,8 @@ pub use {
     init_scopes::init_scopes_for_items,
     register_impls::register_impls,
     type_inference::{
-        syn_return_type_to_type, syn_type_to_type, syn_type_to_type_with_binding_frames,
+        InferencePoint, infer_generic_params, syn_return_type_to_type, syn_type_to_type,
+        syn_type_to_type_with_binding_frames,
     },
 };
 

@@ -143,6 +143,10 @@ impl Error {
     pub fn id(&self) -> ErrorId {
         self.id
     }
+
+    pub fn message(&self) -> &str {
+        &self.message
+    }
 }
 
 impl Display for Error {

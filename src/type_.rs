@@ -303,6 +303,17 @@ impl Type {
         }
     }
 
+    pub fn is_equal_or_ref_to(&self, other: &Type) -> bool {
+        if self == other {
+            return true;
+        }
+        match self {
+            Type::Ref { target } => &**target == other,
+            Type::RefMut { target } => &**target == other,
+            _ => false,
+        }
+    }
+
     pub fn description_for_error(&self) -> String {
         match self {
             Type::Bool => "primitive type `bool`".into(),

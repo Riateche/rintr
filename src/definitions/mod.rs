@@ -87,6 +87,7 @@ impl InherentImplItemKind {
 pub enum ImplItem {
     Inherent(InherentImplItem),
     Trait(TraitImplItem),
+    InstantiatedMethod(MethodDefinition),
 }
 
 impl ImplItem {
@@ -94,6 +95,7 @@ impl ImplItem {
         match self {
             ImplItem::Inherent(item) => item.kind.ident(),
             ImplItem::Trait(item) => &item.ident,
+            ImplItem::InstantiatedMethod(item) => item.ident(),
         }
     }
 }

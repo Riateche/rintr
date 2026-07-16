@@ -14,6 +14,7 @@ use {
     indexmap::IndexMap,
     itertools::Itertools,
     parking_lot::{MappedMutexGuard, Mutex, MutexGuard},
+    proc_macro2::Span,
     serde::{Deserialize, Serialize},
     std::{
         fmt::Display,
@@ -176,7 +177,6 @@ impl TraitItem {
         &self.0.syn_item.ident
     }
 
-    #[expect(dead_code)]
     pub fn syn_item(&self) -> &syn::ItemTrait {
         &self.0.syn_item
     }
@@ -432,6 +432,7 @@ impl TraitImplItemDefinition {
 struct ResolvedTraitImplInner {
     type_: Type,
     trait_: TraitDefinition,
+    generics: Vec<GenericTypeParameter>,
     bounds: Bounds,
     items: Vec<TraitImplItemDefinition>,
 }
@@ -460,6 +461,7 @@ impl ResolvedTraitImpl {
         self_type: &Type,
         syn_item: &syn::ItemImpl,
     ) -> anyhow::Result<Self> {
+        let generics = context.scopes.get(impl_scope_path)?.generics.clone();
         let trait_parent_scope_path = trait_instance.trait_.trait_path().parent_scope_path.clone();
         let resolved_trait = context
             .scopes
@@ -477,6 +479,7 @@ impl ResolvedTraitImpl {
         let mut inner = ResolvedTraitImplInner {
             type_: self_type.clone(),
             trait_: trait_definition,
+            generics,
             bounds: Bounds::parse(context, impl_scope_path, &syn_item.generics)?,
             items: Vec::new(),
         };
@@ -504,6 +507,7 @@ impl ResolvedTraitImpl {
                     match MethodDefinition::parse(
                         context,
                         impl_scope_path,
+                        inner.bounds.clone(),
                         self_type,
                         Arc::new(item.clone()),
                     ) {
@@ -539,6 +543,12 @@ impl ResolvedTraitImpl {
 
         let mut missing_items = Vec::new();
         let trait_scope_path = trait_instance.trait_.trait_path().clone().into();
+        let trait_bounds = Bounds::parse(
+            context,
+            &trait_instance.trait_.trait_path().clone().into(),
+            &trait_instance.trait_.syn_item().generics,
+        )?;
+
         let mut mapping = IndexMap::new();
         ensure!(
             trait_instance.trait_.all_generics().len() == 1 + trait_instance.arguments.len(),
@@ -563,11 +573,12 @@ impl ResolvedTraitImpl {
                         match MethodDefinition::parse(
                             context,
                             &trait_scope_path,
+                            trait_bounds.clone(),
                             self_type,
                             method_syn_item,
                         ) {
                             Ok(method) => {
-                                let method = method.instantiate(
+                                let method = method.instantiate_impl(
                                     &mapping,
                                     context,
                                     &syn_item.impl_token.span,
@@ -623,6 +634,52 @@ impl ResolvedTraitImpl {
             .iter()
             .find(|item| item.ident() == ident)
             .context("item not found by name in trait impl")
+    }
+
+    #[allow(dead_code)]
+    pub fn instantiate(
+        &self,
+        mapping: &IndexMap<GenericTypeParameter, Type>,
+        context: &InterpreterContext,
+        span: &Span,
+    ) -> anyhow::Result<ResolvedTraitImpl> {
+        if mapping.is_empty() && self.0.generics.is_empty() {
+            return Ok(self.clone());
+        }
+
+        self.0.bounds.validate(mapping, context, span)?;
+        for param in &self.0.generics {
+            if !mapping.contains_key(param) {
+                bail!(
+                    "cannot instantiate impl: parameter `{}` is unset",
+                    param.ident()
+                );
+            }
+        }
+
+        let mut items = Vec::new();
+        for item in &self.0.items {
+            match item {
+                TraitImplItemDefinition::Method(method) => {
+                    items.push(TraitImplItemDefinition::Method(
+                        method.instantiate_impl(mapping, context, span)?,
+                    ));
+                }
+                TraitImplItemDefinition::Const(const_) => {
+                    // TODO: do consts need instantiation?
+                    items.push(TraitImplItemDefinition::Const(const_.clone()));
+                }
+            }
+        }
+
+        let inner = ResolvedTraitImplInner {
+            type_: self.0.type_.substitute_params(mapping),
+            trait_: self.0.trait_.clone(),
+            generics: Vec::new(),
+            bounds: self.0.bounds.clone(),
+            items,
+        };
+        Ok(Self(Arc::new(inner)))
     }
 
     pub fn method(&self, ident: &Ident) -> anyhow::Result<&MethodDefinition> {

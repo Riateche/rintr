@@ -7,6 +7,7 @@ use {
             TraitPath,
         },
         error::{Error, ErrorId, unsupported},
+        executor::{InferencePoint, infer_generic_params},
         package::Package,
         package_config::PackageDependencyConfig,
         package_id::{LANGUAGE_PRELUDE_PACKAGE_ID, PackageId},
@@ -294,6 +295,91 @@ impl Scopes {
                                 }
                                 continue;
                             }
+                            let method = method.resolved(ctx)?;
+                            let receiver_arg_type =
+                                method.arguments().first().context("missing receiver arg")?;
+                            if !receiver_arg_type.is_equal_or_ref_to(self_type) {
+                                if !method.as_function().impl_or_trait_generics().is_empty()
+                                    || !method.as_function().generics().is_empty()
+                                {
+                                    match infer_generic_params(
+                                        &[method.as_function().impl_or_trait_generics()],
+                                        &[InferencePoint {
+                                            expected_type: receiver_arg_type.clone(),
+                                            provided_type: self_type.clone(),
+                                            span: method.ident().span().clone(),
+                                        }],
+                                        &Span::call_site(),
+                                        false,
+                                    ) {
+                                        Ok(mapping) => {
+                                            match method.instantiate_impl(
+                                                &mapping,
+                                                ctx,
+                                                &Span::call_site(),
+                                            ) {
+                                                Ok(method) => {
+                                                    let receiver_arg_type = method
+                                                        .arguments()
+                                                        .first()
+                                                        .context("missing receiver arg")?;
+                                                    if !receiver_arg_type
+                                                        .is_equal_or_ref_to(self_type)
+                                                    {
+                                                        if let Some(diagnostics_methods) =
+                                                            &mut diagnostics_methods
+                                                        {
+                                                            diagnostics_methods.push((
+                                                                method.ident().span().clone(),
+                                                                format!("this method can be called on a value of type `{}`, not `{}`",
+                                                                    receiver_arg_type, self_type,
+                                                                )
+                                                            ));
+                                                        }
+                                                        continue;
+                                                    }
+                                                    candidates
+                                                        .push(ImplItem::InstantiatedMethod(method));
+                                                    continue;
+                                                }
+                                                Err(err) => {
+                                                    let err_message = if let Some(err) =
+                                                        err.downcast_ref::<Error>()
+                                                    {
+                                                        err.message().to_owned()
+                                                    } else {
+                                                        err.to_string()
+                                                    };
+                                                    if let Some(diagnostics_methods) =
+                                                        &mut diagnostics_methods
+                                                    {
+                                                        diagnostics_methods.push((
+                                                            method.ident().span().clone(),
+                                                            format!(
+                                                                "this method is unavailable: {err_message}",
+                                                            ),
+                                                        ));
+                                                    }
+                                                    continue;
+                                                }
+                                            }
+                                        }
+                                        Err(_err) => {
+                                            if let Some(diagnostics_methods) =
+                                                &mut diagnostics_methods
+                                            {
+                                                diagnostics_methods.push((
+                                                    method.ident().span().clone(),
+                                                    format!("this method can be called on a value of type `{}`, not `{}` (cannot infer type)",
+                                                        receiver_arg_type, self_type,
+                                                    )
+                                                ));
+                                            }
+                                            continue;
+                                        }
+                                    }
+                                }
+                            }
                         } else {
                             if let Some(diagnostics_methods) = &mut diagnostics_methods {
                                 diagnostics_methods.push((
@@ -304,6 +390,7 @@ impl Scopes {
                             continue;
                         }
                     }
+
                     candidates.push(ImplItem::Inherent(item.clone()));
                 }
             };

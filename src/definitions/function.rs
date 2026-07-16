@@ -39,11 +39,13 @@ pub enum FunctionItemKind {
         #[serde(with = "serde_rc")]
         item: Arc<syn::ImplItemFn>,
         impl_generics: Vec<GenericTypeParameter>,
+        impl_bounds: Bounds,
     },
     TraitDefault {
         #[serde(with = "serde_rc")]
         item: Arc<syn::TraitItemFn>,
         trait_generics: Vec<GenericTypeParameter>,
+        trait_bounds: Bounds,
     },
     NoBody(ItemFnNoBody),
 }
@@ -196,16 +198,20 @@ impl FunctionDefinition {
                 FunctionItemKind::TraitDefault {
                     item,
                     trait_generics,
+                    trait_bounds,
                 } => FunctionImplementation::TraitDefault {
                     item: item.clone(),
                     trait_generics: trait_generics.clone(),
+                    trait_bounds: trait_bounds.clone(),
                 },
                 FunctionItemKind::Associated {
                     item,
                     impl_generics,
+                    impl_bounds,
                 } => FunctionImplementation::Associated {
                     item: item.clone(),
                     impl_generics: impl_generics.clone(),
+                    impl_bounds: impl_bounds.clone(),
                 },
                 FunctionItemKind::NoBody(item) => {
                     bail!(Error::new(
@@ -280,6 +286,16 @@ impl FunctionDefinition {
         }
     }
 
+    pub fn impl_or_trait_bounds(&self) -> Option<&Bounds> {
+        match &self.0.implementation {
+            FunctionImplementation::Associated { impl_bounds, .. } => Some(impl_bounds),
+            FunctionImplementation::TraitDefault { trait_bounds, .. } => Some(trait_bounds),
+            FunctionImplementation::Regular(_)
+            | FunctionImplementation::VariantConstructor { .. }
+            | FunctionImplementation::StructConstructor { .. } => None,
+        }
+    }
+
     pub fn builtin(&self) -> Option<&BuiltinFn> {
         self.0.builtin.as_ref()
     }
@@ -288,13 +304,66 @@ impl FunctionDefinition {
         Arc::make_mut(&mut self.0).builtin = builtin;
     }
 
+    pub fn instantiate_impl(
+        &self,
+        mapping: &IndexMap<GenericTypeParameter, Type>,
+        context: &InterpreterContext,
+        span: &Span,
+    ) -> anyhow::Result<FunctionDefinition> {
+        if mapping.is_empty() && self.impl_or_trait_generics().is_empty() {
+            return Ok(self.clone());
+        }
+        if let Some(bounds) = self.impl_or_trait_bounds() {
+            bounds.validate(mapping, context, span)?;
+        }
+        for param in self.impl_or_trait_generics() {
+            if !mapping.contains_key(param) {
+                bail!(
+                    "cannot instantiate impl: parameter `{}` is unset",
+                    param.ident()
+                );
+            }
+        }
+
+        let inner = FunctionDefinitionInner {
+            ident: self.0.ident.clone(),
+            generics: self.0.generics.clone(),
+            bounds: self.0.bounds.clone(),
+            is_test: self.is_test(),
+            implementation: match &self.0.implementation {
+                FunctionImplementation::TraitDefault { item, .. } => {
+                    FunctionImplementation::TraitDefault {
+                        item: item.clone(),
+                        trait_generics: Vec::new(),
+                        trait_bounds: Bounds::empty(),
+                    }
+                }
+                FunctionImplementation::Associated { item, .. } => {
+                    FunctionImplementation::Associated {
+                        item: item.clone(),
+                        impl_generics: Vec::new(),
+                        impl_bounds: Bounds::empty(),
+                    }
+                }
+                FunctionImplementation::Regular(_)
+                | FunctionImplementation::VariantConstructor { .. }
+                | FunctionImplementation::StructConstructor { .. } => self.0.implementation.clone(),
+            },
+            fn_type: self.0.fn_type.substitute_params(mapping),
+            fn_scope_path: self.0.fn_scope_path.clone(),
+            builtin: self.0.builtin.clone(),
+        };
+
+        Ok(Self(Arc::new(inner)))
+    }
+
     pub fn instantiate(
         &self,
         mapping: &IndexMap<GenericTypeParameter, Type>,
         context: &InterpreterContext,
         span: &Span,
     ) -> anyhow::Result<FunctionDefinition> {
-        if mapping.is_empty() {
+        if mapping.is_empty() && self.0.generics.is_empty() {
             return Ok(self.clone());
         }
         self.0.bounds.validate(mapping, context, span)?;
@@ -320,47 +389,9 @@ impl FunctionDefinition {
             bounds: Bounds::empty(),
             is_test: self.is_test(),
             implementation: match &self.0.implementation {
-                FunctionImplementation::Regular(item_fn) => {
-                    FunctionImplementation::Regular(item_fn.clone())
-                }
-                FunctionImplementation::TraitDefault {
-                    item,
-                    trait_generics,
-                } => {
-                    if let Some(missing) = trait_generics
-                        .iter()
-                        .find(|param| !mapping.contains_key(*param))
-                    {
-                        bail!(
-                            "cannot instantiate function: impl parameter `{}` is unset",
-                            missing.ident()
-                        );
-                    }
-
-                    FunctionImplementation::TraitDefault {
-                        item: item.clone(),
-                        trait_generics: Vec::new(),
-                    }
-                }
-                FunctionImplementation::Associated {
-                    item,
-                    impl_generics,
-                } => {
-                    if let Some(missing) = impl_generics
-                        .iter()
-                        .find(|param| !mapping.contains_key(*param))
-                    {
-                        bail!(
-                            "cannot instantiate function: impl parameter `{}` is unset",
-                            missing.ident()
-                        );
-                    }
-
-                    FunctionImplementation::Associated {
-                        item: item.clone(),
-                        impl_generics: Vec::new(),
-                    }
-                }
+                FunctionImplementation::Regular(_)
+                | FunctionImplementation::TraitDefault { .. }
+                | FunctionImplementation::Associated { .. } => self.0.implementation.clone(),
                 FunctionImplementation::VariantConstructor { variant, .. } => {
                     FunctionImplementation::VariantConstructor {
                         variant: variant.clone(),
@@ -390,11 +421,13 @@ pub enum FunctionImplementation {
         #[serde(with = "serde_rc")]
         item: Arc<syn::ImplItemFn>,
         impl_generics: Vec<GenericTypeParameter>,
+        impl_bounds: Bounds,
     },
     TraitDefault {
         #[serde(with = "serde_rc")]
         item: Arc<syn::TraitItemFn>,
         trait_generics: Vec<GenericTypeParameter>,
+        trait_bounds: Bounds,
     },
     VariantConstructor {
         variant: EnumVariantDefinition,
