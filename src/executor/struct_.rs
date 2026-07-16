@@ -151,10 +151,10 @@ pub fn execute_struct_expression(
             span: expr.span().clone().into_owned(),
         });
         generics_mapping = infer_generic_params(
-            // Don't specify generics because we don't need errors at this point.
-            &[],
+            &[definition.generics()],
             &inference_points,
             &expr.span(),
+            false,
         )?;
     }
 
@@ -376,8 +376,12 @@ pub fn execute_struct_expression(
     };
 
     if !definition.generics().is_empty() {
-        generics_mapping =
-            infer_generic_params(&[definition.generics()], &inference_points, &expr.span())?;
+        generics_mapping = infer_generic_params(
+            &[definition.generics()],
+            &inference_points,
+            &expr.span(),
+            true,
+        )?;
     }
     let final_generics = definition
         .generics()

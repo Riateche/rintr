@@ -29,7 +29,9 @@ pub fn call_function(
     arguments: Vec<(Cow<'_, Span>, ValueBox)>,
     span: &Span,
 ) -> anyhow::Result<ValueBox> {
-    let function = function.instantiate(&generic_arguments, context, span)?;
+    let function = function
+        .instantiate_impl(&generic_arguments, context, span)?
+        .instantiate(&generic_arguments, context, span)?;
     if !function.generics().is_empty() {
         bail!("attempted to call generic function without instantiating");
     }
@@ -99,18 +101,20 @@ pub fn call_function(
                 FunctionImplementation::Associated {
                     item,
                     impl_generics,
+                    ..
                 } => {
                     if !impl_generics.is_empty() {
-                        bail!("attempted to call generic method without instantiating");
+                        bail!("attempted to call generic method without instantiating impl");
                     }
                     (&item.sig, &item.block)
                 }
                 FunctionImplementation::TraitDefault {
                     item,
                     trait_generics,
+                    ..
                 } => {
                     if !trait_generics.is_empty() {
-                        bail!("attempted to call trait default method without instantiating");
+                        bail!("attempted to call trait default method without instantiating trait");
                     }
                     (
                         &item.sig,
@@ -335,6 +339,7 @@ pub fn execute_function_or_method_call(
         &[definition.generics(), definition.impl_or_trait_generics()],
         &inference_points,
         span,
+        true,
     )?;
     let value = call_function(context, definition, generics, arguments, span)?;
     Ok(ExpressionOutput::Value(value))

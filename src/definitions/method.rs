@@ -3,7 +3,8 @@ use {
         ScopePath,
         context::InterpreterContext,
         definitions::{
-            FunctionDefinition, GenericTypeParameter, TraitDefinition, function::FunctionItemKind,
+            FunctionDefinition, GenericTypeParameter, TraitDefinition, bounds::Bounds,
+            function::FunctionItemKind,
         },
         scope_path::ScopePathComponent,
         type_::{FnType, Type},
@@ -26,6 +27,8 @@ use {
 #[derive(Debug, Serialize, Deserialize)]
 struct MethodItemInner {
     impl_scope_path: Option<ScopePath>,
+    #[serde(with = "serde_rc")]
+    impl_generics: Option<Arc<syn::Generics>>,
     self_type: Type,
     #[serde(with = "serde_rc")]
     item: Option<Arc<syn::ImplItemFn>>,
@@ -44,9 +47,15 @@ struct MethodItemInner {
 pub struct MethodItem(#[serde(with = "serde_rc")] Arc<MethodItemInner>);
 
 impl MethodItem {
-    pub fn new(impl_scope_path: ScopePath, self_type: Type, item: syn::ImplItemFn) -> Self {
+    pub fn new(
+        impl_scope_path: ScopePath,
+        impl_generics: &syn::Generics,
+        self_type: Type,
+        item: syn::ImplItemFn,
+    ) -> Self {
         Self(Arc::new(MethodItemInner {
             impl_scope_path: Some(impl_scope_path),
+            impl_generics: Some(Arc::new(impl_generics.clone())),
             self_type,
             name: item.sig.ident.clone(),
             has_receiver_argument: matches!(item.sig.inputs.first(), Some(syn::FnArg::Receiver(_))),
@@ -60,12 +69,24 @@ impl MethodItem {
         if let Some(value) = &*lock {
             return Ok(value.clone());
         }
+        let impl_bounds = Bounds::parse(
+            context,
+            self.0
+                .impl_scope_path
+                .as_ref()
+                .context("cannot resolve built-in method")?,
+            self.0
+                .impl_generics
+                .as_ref()
+                .context("cannot resolve built-in method")?,
+        )?;
         let resolved = MethodDefinition::parse(
             context,
             self.0
                 .impl_scope_path
                 .as_ref()
                 .context("cannot resolve built-in method")?,
+            impl_bounds,
             &self.0.self_type,
             self.0
                 .item
@@ -149,6 +170,7 @@ impl MethodDefinition {
     pub fn parse(
         context: &InterpreterContext,
         impl_or_trait_scope_path: &ScopePath,
+        impl_or_trait_bounds: Bounds,
         self_type: &Type,
         item: impl Into<TraitFnItem>,
     ) -> anyhow::Result<Self> {
@@ -169,10 +191,12 @@ impl MethodDefinition {
                 TraitFnItem::Impl(item) => FunctionItemKind::Associated {
                     item,
                     impl_generics: impl_or_trait_generics,
+                    impl_bounds: impl_or_trait_bounds,
                 },
                 TraitFnItem::Default(item) => FunctionItemKind::TraitDefault {
                     item,
                     trait_generics: impl_or_trait_generics,
+                    trait_bounds: impl_or_trait_bounds,
                 },
             },
         )?;
@@ -184,6 +208,22 @@ impl MethodDefinition {
         })))
     }
 
+    pub fn instantiate_impl(
+        &self,
+        mapping: &IndexMap<GenericTypeParameter, Type>,
+        context: &InterpreterContext,
+        span: &Span,
+    ) -> anyhow::Result<MethodDefinition> {
+        let inner = MethodDefinitionInner {
+            function: self.0.function.instantiate_impl(mapping, context, span)?,
+            self_type: self.0.self_type.substitute_params(mapping),
+            trait_: self.0.trait_.clone(),
+            has_receiver_argument: self.0.has_receiver_argument,
+        };
+        Ok(MethodDefinition(Arc::new(inner)))
+    }
+
+    #[allow(dead_code)]
     pub fn instantiate(
         &self,
         mapping: &IndexMap<GenericTypeParameter, Type>,

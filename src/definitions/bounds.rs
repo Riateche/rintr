@@ -15,12 +15,12 @@ use {
     syn::{Token, punctuated::Punctuated, spanned::Spanned},
 };
 
-#[derive(Debug, Clone, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub enum Requirement {
     Trait(TraitInstance),
 }
 
-#[derive(Debug, Clone, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub enum Bound {
     Type {
         type_: Type,
@@ -121,7 +121,7 @@ impl Bound {
     }
 }
 
-#[derive(Debug, Clone, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct Bounds {
     items: Vec<Bound>,
 }

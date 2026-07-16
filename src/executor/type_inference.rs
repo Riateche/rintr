@@ -157,6 +157,7 @@ pub fn infer_generic_params(
     generics: &[&[GenericTypeParameter]],
     points: &[InferencePoint],
     call_span: &Span,
+    require_all: bool,
 ) -> anyhow::Result<IndexMap<GenericTypeParameter, Type>> {
     if generics.iter().all(|g| g.is_empty()) {
         return Ok(IndexMap::new());
@@ -170,19 +171,21 @@ pub fn infer_generic_params(
             &mut inferred,
         )?;
     }
-    for generics in generics {
-        for param in *generics {
-            if !inferred.contains_key(param) {
-                bail!(Error::new(
-                    ErrorId::CannotInferType,
-                    call_span,
-                    "type annotation needed",
-                    format!(
-                        "cannot infer type of the type parameter `{}`",
-                        param.ident(),
-                    ),
-                ));
-            };
+    if require_all {
+        for generics in generics {
+            for param in *generics {
+                if !inferred.contains_key(param) {
+                    bail!(Error::new(
+                        ErrorId::CannotInferType,
+                        call_span,
+                        "type annotation needed",
+                        format!(
+                            "cannot infer type of the type parameter `{}`",
+                            param.ident(),
+                        ),
+                    ));
+                };
+            }
         }
     }
 
