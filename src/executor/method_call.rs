@@ -89,7 +89,14 @@ pub fn execute_method_call(
         Type::RefMut { target } if &**target == receiver.type_() => {
             ValueBox::new(RefMutValue::new(&expr_call.receiver, &receiver)?)
         }
-        _ => bail!(unsupported(&expr_call.receiver, "receiver type")),
+        _ => bail!(unsupported(
+            &expr_call.receiver,
+            &format!(
+                "receiver type: declared `{}`, actual `{}`",
+                receiver_type,
+                receiver.type_()
+            )
+        )),
     };
 
     execute_function_or_method_call(

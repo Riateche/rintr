@@ -341,3 +341,102 @@ fn generic_fn_associated_fn() {
         "3\n1\n()\n"
     );
 }
+
+#[test]
+fn generic_method_uses_trait_bound() {
+    assert_eq!(
+        execute(
+            r#"
+            trait Tr {
+                fn f(self);
+            }
+            struct A;
+            impl A {
+                fn x<T: Tr>(self, value: T) {
+                    value.f();
+                }
+            }
+
+            struct S;
+            impl Tr for S {
+                fn f(self) {
+                    println!("{}", 1);
+                }
+            }
+            fn main() {
+                A.x(S);
+            }
+            "#,
+        ),
+        "1\n"
+    );
+}
+
+#[test]
+fn generic_method_unsatisfied_bound() {
+    assert_snapshot!(execute_expecting_error(
+    r#"
+    trait Tr {
+        fn f(self);
+    }
+    struct A;
+    impl A {
+        fn x<T: Tr>(self, value: T) {
+            value.f();
+        }
+    }
+
+    struct S;
+    fn main() {
+        A.x(S);
+    }
+    "#),
+    @"
+    Error: the trait bound `crate::S: crate::Tr` is not satisfied
+        ╭─[ main.rs:13:5 ]
+        │
+     13 │     A.x(S);
+        │     ───┬──
+        │        ╰──── unsatisfied trait bound
+        │
+        ├─[ main.rs:13:5 ]
+        │
+      6 │     fn x<T: Tr>(self, value: T) {
+        │          ──┬──
+        │            ╰──── trait bound introduced here
+    ────╯
+    "
+    );
+}
+
+#[test]
+#[ignore]
+fn generic_method_uses_impl_bound() {
+    assert_eq!(
+        execute(
+            r#"
+            trait Tr {
+                fn f(self);
+            }
+            struct A<T>(T);
+            impl<T: Tr> A<T> {
+                fn x(self) {
+                    self.0.f();
+                }
+            }
+
+            struct S;
+            impl Tr for S {
+                fn f(self) {
+                    println!("{}", 1);
+                }
+            }
+            fn main() {
+                A(S).x();
+            }
+
+            "#,
+        ),
+        "1\n"
+    );
+}
