@@ -160,6 +160,40 @@ fn generic_fn_unsatisfied_bound() {
      4 │     x(S);
        │     ──┬─
        │       ╰─── unsatisfied trait bound
+       │
+       ├─[ main.rs:4:5 ]
+       │
+     1 │ fn x<T: Clone>(value: T) {}
+       │      ────┬───
+       │          ╰───── trait bound introduced here
+    ───╯
+    "
+    );
+}
+
+#[test]
+fn generic_fn_unsatisfied_bound_in_where() {
+    assert_snapshot!(execute_expecting_error(
+    r#"
+    fn x<T>(value: T) where T: Clone {}
+    struct S;
+    fn main() {
+        x(S);
+    }
+    "#),
+    @"
+    Error: the trait bound `crate::S: core::clone::Clone` is not satisfied
+       ╭─[ main.rs:4:5 ]
+       │
+     4 │     x(S);
+       │     ──┬─
+       │       ╰─── unsatisfied trait bound
+       │
+       ├─[ main.rs:4:5 ]
+       │
+     1 │ fn x<T>(value: T) where T: Clone {}
+       │                         ────┬───
+       │                             ╰───── trait bound introduced here
     ───╯
     "
     );

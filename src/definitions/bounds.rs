@@ -12,7 +12,7 @@ use {
     indexmap::IndexMap,
     proc_macro2::Span,
     serde::{Deserialize, Serialize},
-    syn::{Token, punctuated::Punctuated},
+    syn::{Token, punctuated::Punctuated, spanned::Spanned},
 };
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -25,6 +25,7 @@ pub enum Bound {
     Type {
         type_: Type,
         requirements: Vec<Requirement>,
+        span: Span,
     },
     // TODO: lifetime bound
 }
@@ -58,6 +59,7 @@ impl Bound {
         scope_path: &ScopePath,
         type_: &syn::Type,
         bounds: &Punctuated<syn::TypeParamBound, Token![+]>,
+        span: Span,
     ) -> anyhow::Result<Self> {
         let type_ = syn_type_to_type(context, scope_path, type_, PathContext::Declaration)?;
         let mut requirements = Vec::new();
@@ -88,6 +90,7 @@ impl Bound {
         Ok(Bound::Type {
             type_,
             requirements,
+            span,
         })
     }
 
@@ -108,7 +111,13 @@ impl Bound {
                 .collect(),
             },
         });
-        Self::parse(context, scope_path, &type_, &param.bounds)
+        Self::parse(
+            context,
+            scope_path,
+            &type_,
+            &param.bounds,
+            param.span().into_owned(),
+        )
     }
 }
 
@@ -147,6 +156,7 @@ impl Bounds {
                         scope_path,
                         &item.bounded_ty,
                         &item.bounds,
+                        item.span().into_owned(),
                     )?);
                 }
                 _ => {}
@@ -159,14 +169,15 @@ impl Bounds {
         &self,
         mapping: &IndexMap<GenericTypeParameter, Type>,
         context: &InterpreterContext,
-        span: &Span,
+        call_site: &Span,
     ) -> anyhow::Result<()> {
         for bound in &self.items {
-            let (type_, requirements) = match bound {
+            let (type_, requirements, span) = match bound {
                 super::bounds::Bound::Type {
                     type_,
                     requirements,
-                } => (type_, requirements),
+                    span,
+                } => (type_, requirements, span),
             };
             let new_type = type_.substitute_params(mapping);
             for requirement in requirements {
@@ -184,15 +195,18 @@ impl Bounds {
                             .trait_impl(&new_type, &new_trait_instance)?
                             .is_none()
                         {
-                            bail!(Error::new(
-                                ErrorId::TraitBoundNotSatisfied,
-                                span,
-                                format!(
-                                    "the trait bound `{}: {}` is not satisfied",
-                                    new_type, trait_instance
-                                ),
-                                "unsatisfied trait bound"
-                            ));
+                            bail!(
+                                Error::new(
+                                    ErrorId::TraitBoundNotSatisfied,
+                                    call_site,
+                                    format!(
+                                        "the trait bound `{}: {}` is not satisfied",
+                                        new_type, trait_instance
+                                    ),
+                                    "unsatisfied trait bound"
+                                )
+                                .with_detail(span, "trait bound introduced here".into())
+                            );
                         }
                     }
                 }
