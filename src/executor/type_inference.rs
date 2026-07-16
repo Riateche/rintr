@@ -12,7 +12,6 @@ use {
     anyhow::bail,
     indexmap::IndexMap,
     proc_macro2::Span,
-    std::borrow::Cow,
     syn::spanned::Spanned,
 };
 
@@ -147,26 +146,29 @@ fn type_has_generics(type_: &syn::Type) -> bool {
     }
 }
 
+#[derive(Debug, Clone)]
+pub struct InferencePoint {
+    pub expected_type: Type,
+    pub provided_type: Type,
+    pub span: Span,
+}
+
 pub fn infer_generic_params(
-    argument_types: &[Type],
-    return_type: &Type,
     generics: &[&[GenericTypeParameter]],
-    arguments: &[(Cow<'_, Span>, Type)],
+    points: &[InferencePoint],
     call_span: &Span,
-    type_hint: &TypeHint,
 ) -> anyhow::Result<IndexMap<GenericTypeParameter, Type>> {
     if generics.iter().all(|g| g.is_empty()) {
         return Ok(IndexMap::new());
     }
     let mut inferred = IndexMap::<GenericTypeParameter, Type>::new();
-    for ((provided_span, provided), expected) in arguments.iter().zip(argument_types) {
-        infer_generic_params_from_item(expected, provided_span, provided, &mut inferred)?;
-    }
-    match type_hint {
-        TypeHint::Exact(type_) | TypeHint::Likely(type_) => {
-            infer_generic_params_from_item(type_, call_span, return_type, &mut inferred)?;
-        }
-        TypeHint::Infer => {}
+    for point in points {
+        infer_generic_params_from_item(
+            &point.expected_type,
+            &point.span,
+            &point.provided_type,
+            &mut inferred,
+        )?;
     }
     for generics in generics {
         for param in *generics {

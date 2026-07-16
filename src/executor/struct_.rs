@@ -5,7 +5,10 @@ use {
             EnumVariantDefinition, FieldsDefinitionKind, GenericTypeParameter, StructDefinition,
         },
         error::{Error, ErrorId, unsupported},
-        executor::{ExpressionOutput, execute_expression, type_inference::infer_generic_params},
+        executor::{
+            ExpressionOutput, execute_expression,
+            type_inference::{InferencePoint, infer_generic_params},
+        },
         name_resolver::{
             PathContext, StructVariantOrUnion, resolve_path_as_struct_variant_or_union,
         },
@@ -138,19 +141,22 @@ pub fn execute_struct_expression(
     };
 
     let mut generics_mapping = IndexMap::new();
-    if !definition.generics().is_empty() {
+    let mut inference_points = Vec::new();
+    if !definition.generics().is_empty()
+        && let TypeHint::Exact(expected_type) | TypeHint::Likely(expected_type) = type_hint
+    {
+        inference_points.push(InferencePoint {
+            expected_type: expected_type.clone(),
+            provided_type: definition.as_type().clone(),
+            span: expr.span().clone().into_owned(),
+        });
         generics_mapping = infer_generic_params(
-            &[],
-            &definition.as_type(),
             // Don't specify generics because we don't need errors at this point.
             &[],
-            &[],
+            &inference_points,
             &expr.span(),
-            type_hint,
         )?;
     }
-    let mut expected_field_types = Vec::new();
-    let mut actual_field_types = Vec::new();
 
     let fields = match definition.fields() {
         FieldsDefinitionKind::Named {
@@ -203,8 +209,11 @@ pub fn execute_struct_expression(
                                 ));
                             }
                         } else {
-                            expected_field_types.push(expected_field_type);
-                            actual_field_types.push((field.expr.span(), value.type_().clone()));
+                            inference_points.push(InferencePoint {
+                                expected_type: expected_field_type,
+                                provided_type: value.type_().clone(),
+                                span: field.expr.span().clone().into_owned(),
+                            });
                         }
                         let old = values.insert(ident_str, value);
                         if old.is_some() {
@@ -309,8 +318,11 @@ pub fn execute_struct_expression(
                                 ));
                             }
                         } else {
-                            expected_field_types.push(expected_field_type);
-                            actual_field_types.push((field.expr.span(), value.type_().clone()));
+                            inference_points.push(InferencePoint {
+                                expected_type: expected_field_type,
+                                provided_type: value.type_().clone(),
+                                span: field.expr.span().clone().into_owned(),
+                            });
                         }
                         let old = values.insert(index_value, value);
                         if old.is_some() {
@@ -364,14 +376,8 @@ pub fn execute_struct_expression(
     };
 
     if !definition.generics().is_empty() {
-        generics_mapping = infer_generic_params(
-            &expected_field_types,
-            &definition.as_type(),
-            &[definition.generics()],
-            &actual_field_types,
-            &expr.span(),
-            type_hint,
-        )?;
+        generics_mapping =
+            infer_generic_params(&[definition.generics()], &inference_points, &expr.span())?;
     }
     let final_generics = definition
         .generics()
