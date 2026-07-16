@@ -6,8 +6,9 @@ use {
         definitions::{FunctionDefinition, FunctionImplementation, GenericTypeParameter},
         error::{Error, ErrorId, unsupported},
         executor::{
-            block::execute_block_inner, check_type, execute_expression,
-            type_inference::infer_generic_params,
+            block::execute_block_inner,
+            check_type, execute_expression,
+            type_inference::{InferencePoint, infer_generic_params},
         },
         pass_control_flow,
         scope_path::ScopePath,
@@ -262,7 +263,22 @@ pub fn execute_function_or_method_call(
     } = input;
     // Evaluate arguments and check their types.
     let mut arguments = Vec::with_capacity(args.len());
-    let mut actual_argument_types = Vec::new();
+
+    let has_generics =
+        !definition.generics().is_empty() || !definition.impl_or_trait_generics().is_empty();
+    let mut inference_points = Vec::new();
+    if has_generics && let Some((receiver_span, receiver_value)) = &receiver_value {
+        inference_points.push(InferencePoint {
+            expected_type: definition
+                .fn_type()
+                .arguments()
+                .first()
+                .context("missing first arg")?
+                .clone(),
+            provided_type: receiver_value.type_().clone(),
+            span: receiver_span.clone().into_owned(),
+        });
+    }
 
     let non_receiver_arg_types = definition
         .fn_type()
@@ -271,12 +287,9 @@ pub fn execute_function_or_method_call(
         .skip(if receiver_value.is_some() { 1 } else { 0 });
 
     if let Some((receiver_span, receiver_value)) = receiver_value {
-        actual_argument_types.push((receiver_span.clone(), receiver_value.type_().clone()));
         arguments.push((receiver_span, receiver_value));
     }
 
-    let has_generics =
-        !definition.generics().is_empty() || !definition.impl_or_trait_generics().is_empty();
     for (provided_arg, expected_arg_type) in args.iter().zip(non_receiver_arg_types) {
         let value = pass_control_flow!(execute_expression(
             context,
@@ -300,16 +313,28 @@ pub fn execute_function_or_method_call(
                 "type mismatch",
             ));
         }
-        actual_argument_types.push((provided_arg.span(), value.type_().clone()));
+        if has_generics {
+            inference_points.push(InferencePoint {
+                expected_type: expected_arg_type.clone(),
+                provided_type: value.type_().clone(),
+                span: provided_arg.span().into_owned(),
+            });
+        }
         arguments.push((provided_arg.span(), value));
     }
+    if has_generics
+        && let TypeHint::Exact(expected_type) | TypeHint::Likely(expected_type) = type_hint
+    {
+        inference_points.push(InferencePoint {
+            expected_type: expected_type.clone(),
+            provided_type: definition.fn_type().return_type().clone(),
+            span: span.clone(),
+        });
+    }
     let generics = infer_generic_params(
-        definition.fn_type().arguments(),
-        definition.fn_type().return_type(),
         &[definition.generics(), definition.impl_or_trait_generics()],
-        &actual_argument_types,
+        &inference_points,
         span,
-        type_hint,
     )?;
     let value = call_function(context, definition, generics, arguments, span)?;
     Ok(ExpressionOutput::Value(value))
