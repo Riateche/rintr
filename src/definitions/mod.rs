@@ -39,6 +39,7 @@ pub use {
 pub struct InherentImplItem {
     pub visibility: Visibility,
     pub self_type: Type,
+    pub impl_generics: Vec<GenericTypeParameter>,
     pub kind: InherentImplItemKind,
 }
 
@@ -87,7 +88,6 @@ impl InherentImplItemKind {
 pub enum ImplItem {
     Inherent(InherentImplItem),
     Trait(TraitImplItem),
-    InstantiatedMethod(MethodDefinition),
 }
 
 impl ImplItem {
@@ -95,7 +95,39 @@ impl ImplItem {
         match self {
             ImplItem::Inherent(item) => item.kind.ident(),
             ImplItem::Trait(item) => &item.ident,
-            ImplItem::InstantiatedMethod(item) => item.ident(),
+        }
+    }
+
+    pub fn impl_generics(&self) -> &[GenericTypeParameter] {
+        match self {
+            ImplItem::Inherent(item) => &item.impl_generics,
+            ImplItem::Trait(item) => item.trait_impl.generics(),
+        }
+    }
+}
+
+#[derive(Debug, Clone, From)]
+pub enum FoundAssociatedItem {
+    Inherent(InherentImplItem),
+    Trait(TraitImplItem),
+    InstantiatedMethod(MethodDefinition),
+}
+
+impl FoundAssociatedItem {
+    pub fn ident(&self) -> &Ident {
+        match self {
+            Self::Inherent(item) => item.kind.ident(),
+            Self::Trait(item) => &item.ident,
+            Self::InstantiatedMethod(item) => item.ident(),
+        }
+    }
+}
+
+impl From<ImplItem> for FoundAssociatedItem {
+    fn from(value: ImplItem) -> Self {
+        match value {
+            ImplItem::Inherent(item) => Self::Inherent(item),
+            ImplItem::Trait(item) => Self::Trait(item),
         }
     }
 }

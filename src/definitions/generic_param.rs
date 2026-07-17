@@ -1,7 +1,7 @@
 //! Generic type parameters.
 
 use {
-    crate::ScopePath,
+    crate::{ScopePath, type_::Type},
     serde::{Deserialize, Serialize},
     std::{
         hash::{Hash, Hasher},
@@ -57,5 +57,28 @@ impl Eq for GenericTypeParameter {}
 impl Hash for GenericTypeParameter {
     fn hash<H: Hasher>(&self, state: &mut H) {
         Arc::as_ptr(&self.0).hash(state);
+    }
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct GenericParams {
+    pub params: Vec<GenericTypeParameter>,
+    pub values: Vec<Type>,
+}
+
+impl GenericParams {
+    pub fn new(params: Vec<GenericTypeParameter>) -> Self {
+        Self {
+            values: Vec::new(),
+            params,
+        }
+    }
+
+    /// Returns `true` if the generic params is [`Set`].
+    ///
+    /// [`Set`]: GenericParams::Set
+    #[must_use]
+    pub fn is_set(&self) -> bool {
+        self.params.len() == self.values.len()
     }
 }

@@ -575,6 +575,9 @@ fn resolve_import(
                     ResolvedValueNamespaceItem::TraitImplItem(_) => {
                         bail!("trait impl items cannot be used in imports")
                     }
+                    ResolvedValueNamespaceItem::Method(_) => {
+                        bail!("unexpected method in import");
+                    }
                 },
                 ResolvedPath::MacroNamespaceItem(item) => {
                     ResolvedImportPath::MacroNamespaceItem(item)

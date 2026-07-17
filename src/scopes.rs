@@ -3,8 +3,8 @@ use {
         CORE_PACKAGE_ID,
         context::InterpreterContext,
         definitions::{
-            ImplItem, InherentImplItem, TraitImpl, TraitImplItemKind, TraitInstance, TraitItem,
-            TraitPath,
+            FoundAssociatedItem, ImplItem, InherentImplItem, TraitImpl, TraitImplItemKind,
+            TraitInstance, TraitItem, TraitPath,
         },
         error::{Error, ErrorId, unsupported},
         executor::{InferencePoint, infer_generic_params},
@@ -16,7 +16,7 @@ use {
         scope_walker::ScopeWalker,
         type_::Type,
     },
-    anyhow::{Context, bail},
+    anyhow::{Context, bail, ensure, format_err},
     indexmap::IndexMap,
     proc_macro2::Span,
     std::collections::BTreeMap,
@@ -258,6 +258,136 @@ impl Scopes {
             .context("invalid trait path: not a trait")
     }
 
+    fn check_associated_item(
+        &self,
+        ctx: &InterpreterContext,
+        self_type: &Type,
+        only_methods_with_receiver: bool,
+        item: ImplItem,
+    ) -> anyhow::Result<FoundAssociatedItem> {
+        let method = match &item {
+            ImplItem::Inherent(item) => {
+                if let Some(method) = item.kind.as_method() {
+                    if only_methods_with_receiver && !method.has_receiver_argument() {
+                        bail!("this is an associated function, not a method");
+                    }
+                    Some(method.resolved(ctx)?)
+                } else {
+                    None
+                }
+            }
+            ImplItem::Trait(item) => {
+                if let TraitImplItemKind::Method {
+                    has_receiver_argument,
+                } = &item.kind
+                {
+                    if only_methods_with_receiver && !has_receiver_argument {
+                        bail!("this is an associated function, not a method");
+                    }
+                    Some(item.trait_impl.resolved(ctx)?.method(&item.ident)?.clone())
+                } else {
+                    None
+                }
+            }
+        };
+        let item_self_or_receiver_type = if only_methods_with_receiver {
+            method
+                .as_ref()
+                .context("this is not a method")?
+                .arguments()
+                .first()
+                .context("missing receiver arg")?
+                .clone()
+        } else {
+            match &item {
+                ImplItem::Inherent(item) => item.self_type.clone(),
+                ImplItem::Trait(item) => item.trait_impl.self_type().clone(),
+            }
+        };
+
+        let type_matches = if only_methods_with_receiver {
+            item_self_or_receiver_type.is_equal_or_ref_to(self_type)
+        } else {
+            &item_self_or_receiver_type == self_type
+        };
+
+        if type_matches {
+            return Ok(item.into());
+        }
+        if item.impl_generics().is_empty() {
+            bail!(
+                "this method can be called on a value of type `{}`, not `{}`",
+                item_self_or_receiver_type,
+                self_type
+            );
+        }
+        let mapping = infer_generic_params(
+            &[item.impl_generics()],
+            &[InferencePoint {
+                expected_type: item_self_or_receiver_type.clone(),
+                provided_type: self_type.clone(),
+                span: item.ident().span().clone(),
+            }],
+            &Span::call_site(),
+            false,
+        ).map_err(|_err| {
+            if only_methods_with_receiver {
+                format_err!(
+                    "this method can be called on a value of type `{}`, not `{}` (cannot infer type)",
+                    item_self_or_receiver_type,
+                    self_type
+                )
+            } else {
+                format_err!(
+                    "this item is available for type `{}`, not `{}` (cannot infer type)",
+                    item_self_or_receiver_type,
+                    self_type
+                )
+            }
+        })?;
+
+        if let Some(method) = method {
+            let method = method
+                .instantiate_impl(&mapping, ctx, &Span::call_site())
+                .map_err(|err| {
+                    let err_message = if let Some(err) = err.downcast_ref::<Error>() {
+                        err.message().to_owned()
+                    } else {
+                        err.to_string()
+                    };
+                    format_err!("this method is unavailable: {err_message}")
+                })?;
+
+            let item_self_or_receiver_type = if only_methods_with_receiver {
+                method
+                    .arguments()
+                    .first()
+                    .context("missing receiver arg")?
+                    .clone()
+            } else {
+                method.self_type().clone()
+            };
+
+            let type_matches = if only_methods_with_receiver {
+                item_self_or_receiver_type.is_equal_or_ref_to(self_type)
+            } else {
+                &item_self_or_receiver_type == self_type
+            };
+
+            ensure!(
+                type_matches,
+                "this method can be called on a value of type `{}`, not `{}`",
+                item_self_or_receiver_type,
+                self_type
+            );
+
+            return Ok(FoundAssociatedItem::InstantiatedMethod(method));
+        }
+
+        // TODO: instantiate non-methods?
+        Ok(item.into())
+    }
+
     pub fn associated_item(
         &self,
         ctx: &InterpreterContext,
@@ -266,7 +396,7 @@ impl Scopes {
         only_methods_with_receiver: bool,
         from_scope_path: Option<&ScopePath>,
         mut diagnostics: Option<&mut Error>,
-    ) -> anyhow::Result<Option<ImplItem>> {
+    ) -> anyhow::Result<Option<FoundAssociatedItem>> {
         let receiver_owner_package = self_type.owner_package();
         let mut possible_packages = vec![receiver_owner_package];
         if receiver_owner_package == &*LANGUAGE_PRELUDE_PACKAGE_ID {
@@ -284,106 +414,21 @@ impl Scopes {
                 .get(&(self_type_as_searchable.clone(), ident.to_string()))
             {
                 for item in items {
-                    if only_methods_with_receiver {
-                        if let Some(method) = item.kind.as_method() {
-                            if !method.has_receiver_argument() {
-                                if let Some(diagnostics) = &mut diagnostics {
-                                    diagnostics.add_detail(
-                                        method.ident(),
-                                        "this is an associated function, not a method",
-                                    );
-                                }
-                                continue;
-                            }
-                            let method = method.resolved(ctx)?;
-                            let receiver_arg_type =
-                                method.arguments().first().context("missing receiver arg")?;
-                            if !receiver_arg_type.is_equal_or_ref_to(self_type) {
-                                if !method.as_function().impl_or_trait_generics().is_empty()
-                                    || !method.as_function().generics().is_empty()
-                                {
-                                    match infer_generic_params(
-                                        &[method.as_function().impl_or_trait_generics()],
-                                        &[InferencePoint {
-                                            expected_type: receiver_arg_type.clone(),
-                                            provided_type: self_type.clone(),
-                                            span: method.ident().span().clone(),
-                                        }],
-                                        &Span::call_site(),
-                                        false,
-                                    ) {
-                                        Ok(mapping) => {
-                                            match method.instantiate_impl(
-                                                &mapping,
-                                                ctx,
-                                                &Span::call_site(),
-                                            ) {
-                                                Ok(method) => {
-                                                    let receiver_arg_type = method
-                                                        .arguments()
-                                                        .first()
-                                                        .context("missing receiver arg")?;
-                                                    if !receiver_arg_type
-                                                        .is_equal_or_ref_to(self_type)
-                                                    {
-                                                        if let Some(diagnostics) = &mut diagnostics
-                                                        {
-                                                            diagnostics.add_detail(
-                                                                method.ident(),
-                                                                format!("this method can be called on a value of type `{}`, not `{}`",
-                                                                    receiver_arg_type, self_type,
-                                                                )
-                                                            );
-                                                        }
-                                                        continue;
-                                                    }
-                                                    candidates
-                                                        .push(ImplItem::InstantiatedMethod(method));
-                                                    continue;
-                                                }
-                                                Err(err) => {
-                                                    let err_message = if let Some(err) =
-                                                        err.downcast_ref::<Error>()
-                                                    {
-                                                        err.message().to_owned()
-                                                    } else {
-                                                        err.to_string()
-                                                    };
-                                                    if let Some(diagnostics) = &mut diagnostics {
-                                                        diagnostics.add_detail(
-                                                            method.ident(),
-                                                            format!(
-                                                                "this method is unavailable: {err_message}",
-                                                            ),
-                                                        );
-                                                    }
-                                                    continue;
-                                                }
-                                            }
-                                        }
-                                        Err(_err) => {
-                                            if let Some(diagnostics) = &mut diagnostics {
-                                                diagnostics.add_detail(
-                                                    method.ident(),
-                                                    format!("this method can be called on a value of type `{}`, not `{}` (cannot infer type)",
-                                                        receiver_arg_type, self_type,
-                                                    )
-                                                );
-                                            }
-                                            continue;
-                                        }
-                                    }
-                                }
-                            }
-                        } else {
+                    match self.check_associated_item(
+                        ctx,
+                        self_type,
+                        only_methods_with_receiver,
+                        ImplItem::Inherent(item.clone()),
+                    ) {
+                        Ok(item) => {
+                            candidates.push(item);
+                        }
+                        Err(err) => {
                             if let Some(diagnostics) = &mut diagnostics {
-                                diagnostics.add_detail(item.kind.ident(), "this is not a method");
+                                diagnostics.add_detail(&item.kind.ident(), err.to_string());
                             }
-                            continue;
                         }
                     }
-
-                    candidates.push(ImplItem::Inherent(item.clone()));
                 }
             };
         }
@@ -453,7 +498,7 @@ impl Scopes {
                             continue;
                         }
                     }
-                    candidates.push(ImplItem::Trait(item));
+                    candidates.push(FoundAssociatedItem::Trait(item));
                 }
             }
         }

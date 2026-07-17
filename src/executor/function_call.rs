@@ -29,9 +29,8 @@ pub fn call_function(
     arguments: Vec<(Cow<'_, Span>, ValueBox)>,
     span: &Span,
 ) -> anyhow::Result<ValueBox> {
-    let function = function
-        .instantiate_impl(&generic_arguments, context, span)?
-        .instantiate(&generic_arguments, context, span)?;
+    let function = function.instantiate_impl(&generic_arguments, context, span)?;
+    let function = function.instantiate(&generic_arguments, context, span)?;
     if !function.generics().is_empty() {
         bail!("attempted to call generic function without instantiating");
     }
@@ -103,7 +102,7 @@ pub fn call_function(
                     impl_generics,
                     ..
                 } => {
-                    if !impl_generics.is_empty() {
+                    if !impl_generics.is_set() {
                         bail!("attempted to call generic method without instantiating impl");
                     }
                     (&item.sig, &item.block)
@@ -113,7 +112,7 @@ pub fn call_function(
                     trait_generics,
                     ..
                 } => {
-                    if !trait_generics.is_empty() {
+                    if !trait_generics.is_set() {
                         bail!("attempted to call trait default method without instantiating trait");
                     }
                     (
@@ -268,8 +267,10 @@ pub fn execute_function_or_method_call(
     // Evaluate arguments and check their types.
     let mut arguments = Vec::with_capacity(args.len());
 
-    let has_generics =
-        !definition.generics().is_empty() || !definition.impl_or_trait_generics().is_empty();
+    let has_generics = !definition.generics().is_empty()
+        || definition
+            .impl_or_trait_generics()
+            .is_some_and(|g| !g.params.is_empty());
     let mut inference_points = Vec::new();
     if has_generics && let Some((receiver_span, receiver_value)) = &receiver_value {
         inference_points.push(InferencePoint {
@@ -336,7 +337,14 @@ pub fn execute_function_or_method_call(
         });
     }
     let generics = infer_generic_params(
-        &[definition.generics(), definition.impl_or_trait_generics()],
+        &[
+            definition.generics(),
+            definition
+                .impl_or_trait_generics()
+                .filter(|g| !g.is_set())
+                .map(|g| &g.params[..])
+                .unwrap_or_default(),
+        ],
         &inference_points,
         span,
         true,

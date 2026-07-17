@@ -64,6 +64,8 @@ pub fn register_impls<'a>(
                         }
                     }
                 } else {
+                    let impl_generics = context.scopes.get(&impl_scope_path)?.generics.clone();
+
                     // Not trait impl, just regular impl.
                     for impl_item in &item_impl.items {
                         match impl_item {
@@ -84,6 +86,7 @@ pub fn register_impls<'a>(
                                     scope_path.package_id(),
                                     InherentImplItem {
                                         visibility,
+                                        impl_generics: impl_generics.clone(),
                                         self_type: self_type.clone(),
                                         kind: InherentImplItemKind::Method(method),
                                     },
@@ -102,6 +105,7 @@ pub fn register_impls<'a>(
                                     impl_scope_path.package_id(),
                                     InherentImplItem {
                                         visibility,
+                                        impl_generics: impl_generics.clone(),
                                         self_type: self_type.clone(),
                                         kind: InherentImplItemKind::Const(item),
                                     },

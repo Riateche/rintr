@@ -159,9 +159,6 @@ pub fn infer_generic_params(
     call_span: &Span,
     require_all: bool,
 ) -> anyhow::Result<IndexMap<GenericTypeParameter, Type>> {
-    if generics.iter().all(|g| g.is_empty()) {
-        return Ok(IndexMap::new());
-    }
     let mut inferred = IndexMap::<GenericTypeParameter, Type>::new();
     for point in points {
         infer_generic_params_from_item(

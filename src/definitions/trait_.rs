@@ -389,6 +389,7 @@ impl TraitImplItem {
 #[derive(Debug, Serialize, Deserialize)]
 struct TraitImplInner {
     impl_scope_path: Option<ScopePath>,
+    generics: Vec<GenericTypeParameter>,
     self_type: Type,
     trait_instance: TraitInstance,
     items: Vec<TraitImplItemInfo>,
@@ -726,6 +727,7 @@ impl TraitImpl {
         impl_scope_path: &ScopePath,
         item: &syn::ItemImpl,
     ) -> anyhow::Result<Self> {
+        let generics = context.scopes.get(impl_scope_path)?.generics.clone();
         let self_type = syn_type_to_type(
             context,
             impl_scope_path,
@@ -830,6 +832,7 @@ impl TraitImpl {
 
         Ok(Self(Arc::new(TraitImplInner {
             impl_scope_path: Some(impl_scope_path.clone()),
+            generics,
             self_type,
             trait_instance,
             item: Some(item.clone()),
@@ -905,6 +908,10 @@ impl TraitImpl {
             .items
             .iter()
             .any(|m| &m.ident == ident && matches!(m.kind, TraitImplItemKind::Method { .. }))
+    }
+
+    pub fn generics(&self) -> &[GenericTypeParameter] {
+        &self.0.generics
     }
 }
 
