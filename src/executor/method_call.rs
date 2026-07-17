@@ -1,7 +1,7 @@
 use {
     crate::{
         context::InterpreterContext,
-        definitions::{ImplItem, MethodDefinition},
+        definitions::{FoundAssociatedItem, MethodDefinition},
         error::{Error, ErrorId, unsupported},
         executor::{
             ExpressionOutput, execute_expression,
@@ -127,17 +127,17 @@ pub fn find_matching_method(
         return Ok(None);
     };
     let method = match item {
-        ImplItem::Inherent(item) => item
+        FoundAssociatedItem::Inherent(item) => item
             .kind
             .as_method()
             .context("not a method")?
             .resolved(context)?,
-        ImplItem::Trait(item) => item
+        FoundAssociatedItem::Trait(item) => item
             .trait_impl
             .resolved(context)?
             .method(method_name)?
             .clone(),
-        ImplItem::InstantiatedMethod(method) => method,
+        FoundAssociatedItem::InstantiatedMethod(method) => method,
     };
     Ok(Some(method))
 }

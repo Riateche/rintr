@@ -3,9 +3,9 @@ use {
         binding::{BindingFrameKind, BindingFrames},
         context::InterpreterContext,
         definitions::{
-            EnumItem, EnumVariantItem, EnumVariantValueItem, GenericTypeParameter, ImplItem,
-            InherentImplItemKind, StructItem, TraitImplItem, TraitImplItemDefinition,
-            TraitInstance, TraitItem,
+            EnumItem, EnumVariantItem, EnumVariantValueItem, FoundAssociatedItem,
+            GenericTypeParameter, InherentImplItemKind, MethodDefinition, StructItem,
+            TraitImplItem, TraitImplItemDefinition, TraitInstance, TraitItem,
         },
         error::{Error, ErrorId, unsupported},
         executor::{syn_type_to_type, syn_type_to_type_with_binding_frames},
@@ -26,7 +26,7 @@ use {
     syn::spanned::Spanned,
 };
 
-#[derive(Debug, Clone, Copy)]
+#[derive(Debug, Clone, Copy, PartialEq)]
 pub enum PathContext {
     Declaration,
     // Gains context to binding frames
@@ -419,6 +419,7 @@ pub fn resolve_path_as_value(
                     }
                 }
             }
+            ResolvedValueNamespaceItem::Method(method) => Ok(method.as_value()),
         },
         ResolvedPath::TypeNamespaceItem(_)
         | ResolvedPath::MacroNamespaceItem(_)
@@ -485,6 +486,7 @@ pub enum ResolvedValueNamespaceItem {
     Item(ValueNamespaceItemKind),
     TraitImplItem(TraitImplItem),
     SelfValue(ValueBox),
+    Method(MethodDefinition),
 }
 
 impl PartialEq for ResolvedValueNamespaceItem {
@@ -503,6 +505,7 @@ impl ResolvedValueNamespaceItem {
             ResolvedValueNamespaceItem::Item(item) => item.description_for_error(),
             ResolvedValueNamespaceItem::SelfValue(_) => "Self value".into(),
             ResolvedValueNamespaceItem::TraitImplItem(item) => item.description_for_error(),
+            ResolvedValueNamespaceItem::Method(method) => format!("method `{}`", method.ident()),
         }
     }
 }
@@ -690,6 +693,7 @@ fn unresolved_name_error(pos: &ResolutionPos, ctx: SegmentContext<'_>) -> anyhow
 #[derive(Clone, Copy)]
 struct SegmentContext<'a> {
     interpreter: &'a InterpreterContext,
+    path_context: PathContext,
     /// The whole path being resolved (used for error reporting).
     path: &'a syn::Path,
     /// What kind of item the caller is looking up.
@@ -928,7 +932,9 @@ fn lookup_segment_in_scope(
                         ResolutionPos::Type(type_) => Some(type_.clone()),
                         ResolutionPos::Trait(_) => None,
                     };
-                    if let Some(type_) = current_type {
+                    if let Some(type_) = current_type
+                        && ctx.path_context == PathContext::Expression
+                    {
                         if let Some(impl_item) = ctx.interpreter.scopes.associated_item(
                             ctx.interpreter,
                             &type_,
@@ -938,7 +944,7 @@ fn lookup_segment_in_scope(
                             None,
                         )? {
                             let output = match impl_item {
-                                ImplItem::Inherent(item) => match item.kind {
+                                FoundAssociatedItem::Inherent(item) => match item.kind {
                                     InherentImplItemKind::Method(item) => {
                                         // TODO: methods are not namespace items?
                                         ResolvedValueNamespaceItem::Item(
@@ -951,11 +957,11 @@ fn lookup_segment_in_scope(
                                         )
                                     }
                                 },
-                                ImplItem::Trait(item) => {
+                                FoundAssociatedItem::Trait(item) => {
                                     ResolvedValueNamespaceItem::TraitImplItem(item)
                                 }
-                                ImplItem::InstantiatedMethod(_) => {
-                                    bail!("unexpected InstantiatedMethod")
+                                FoundAssociatedItem::InstantiatedMethod(method) => {
+                                    ResolvedValueNamespaceItem::Method(method)
                                 }
                             };
                             return Ok(Some(ResolvedPath::ValueNamespaceItem(output)));
@@ -1473,6 +1479,7 @@ fn resolve_path_inner(args: ResolvePathInnerArgs) -> anyhow::Result<ResolvedPath
         let is_last_segment = segment_index + 1 == segment_count;
         let ctx = SegmentContext {
             interpreter: context,
+            path_context,
             path,
             original_scope_path,
             final_namespace: namespace,

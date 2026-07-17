@@ -257,7 +257,6 @@ impl MethodDefinition {
         self.0.function.generics()
     }
 
-    #[expect(dead_code)]
     pub fn self_type(&self) -> &Type {
         &self.0.self_type
     }
