@@ -477,7 +477,6 @@ fn generic_method_unsatisfied_impl_bound() {
 }
 
 #[test]
-#[ignore]
 fn generic_trait_impl_uses_impl_bound() {
     assert_eq!(
         execute(
@@ -491,7 +490,6 @@ fn generic_trait_impl_uses_impl_bound() {
             }
 
             struct A<T>(T);
-
 
             impl<T: Tr> Tr2 for A<T> {
                 fn f2(self) {
@@ -509,9 +507,47 @@ fn generic_trait_impl_uses_impl_bound() {
             fn main() {
                 A(S).f2();
             }
-
             "#,
         ),
         "1\n"
+    );
+}
+
+#[test]
+#[ignore]
+fn generic_trait_impl_unsatisfied_impl_bound() {
+    assert_snapshot!(execute_expecting_error(
+    r#"
+    trait Tr {
+        fn f(self);
+    }
+
+    trait Tr2 {
+        fn f2(self);
+    }
+
+    struct A<T>(T);
+
+
+    impl<T: Tr> Tr2 for A<T> {
+        fn f2(self) {
+            self.0.f();
+        }
+    }
+
+    struct S;
+    impl Tr for S {
+        fn f(self) {
+            println!("{}", 1);
+        }
+    }
+
+    fn main() {
+        A(S).f2();
+    }
+    "#),
+    @"
+
+    "
     );
 }
