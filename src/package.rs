@@ -184,7 +184,7 @@ impl Package {
     pub fn add_trait_impl(&mut self, trait_impl: TraitImpl) -> anyhow::Result<()> {
         // TODO: check impl conflicts
         self.trait_impls
-            .entry(trait_impl.self_type().clone())
+            .entry(trait_impl.self_type().to_searchable())
             .or_default()
             .push(trait_impl);
         Ok(())

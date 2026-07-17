@@ -596,6 +596,12 @@ fn trait_const_is_not_method() {
      9 │     A.C();
        │       ┬
        │       ╰── unresolved name
+       │
+       ├─[ main.rs:9:7 ]
+       │
+     6 │     const C: u32 = 1;
+       │           ┬
+       │           ╰── this is not a method
     ───╯
     ");
 }

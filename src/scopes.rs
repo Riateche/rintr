@@ -442,63 +442,42 @@ impl Scopes {
                     .get(&self_type_as_searchable)
                     .into_iter()
                     .flatten()
-                    .flat_map(|impl_| impl_.item(ident))
-                    .filter(|item| {
-                        if only_methods_with_receiver {
-                            matches!(
-                                item.kind,
-                                TraitImplItemKind::Method {
-                                    has_receiver_argument: true
-                                }
-                            )
-                        } else {
-                            true
-                        }
-                    });
+                    .flat_map(|impl_| impl_.item(ident));
                 for item in items {
-                    if only_methods_with_receiver {
-                        match &item.kind {
-                            TraitImplItemKind::Method {
-                                has_receiver_argument,
-                            } => {
-                                if !has_receiver_argument {
+                    match self.check_associated_item(
+                        ctx,
+                        self_type,
+                        only_methods_with_receiver,
+                        ImplItem::Trait(item.clone()),
+                    ) {
+                        Ok(found_item) => {
+                            if let Some(from_scope_path) = from_scope_path {
+                                if !item
+                                    .trait_impl
+                                    .trait_instance()
+                                    .trait_
+                                    .is_in_scope(ctx, from_scope_path)?
+                                {
                                     if let Some(diagnostics) = &mut diagnostics {
                                         diagnostics.add_detail(
                                             &item.ident,
-                                            "this is an associated function, not a method",
+                                            format!(
+                                                "unavailable because trait `{}` is not in scope",
+                                                item.trait_impl.trait_instance().trait_.ident()
+                                            ),
                                         );
                                     }
                                     continue;
                                 }
                             }
-                            TraitImplItemKind::Const => {
-                                if let Some(diagnostics) = &mut diagnostics {
-                                    diagnostics.add_detail(&item.ident, "this is not a method");
-                                }
-                                continue;
-                            }
+                            candidates.push(found_item);
                         }
-                    }
-                    if let Some(from_scope_path) = from_scope_path {
-                        if !item
-                            .trait_impl
-                            .trait_instance()
-                            .trait_
-                            .is_in_scope(ctx, from_scope_path)?
-                        {
+                        Err(err) => {
                             if let Some(diagnostics) = &mut diagnostics {
-                                diagnostics.add_detail(
-                                    &item.ident,
-                                    format!(
-                                        "unavailable because trait `{}` is not in scope",
-                                        item.trait_impl.trait_instance().trait_.ident()
-                                    ),
-                                );
+                                diagnostics.add_detail(&item.ident, err.to_string());
                             }
-                            continue;
                         }
                     }
-                    candidates.push(FoundAssociatedItem::Trait(item));
                 }
             }
         }
