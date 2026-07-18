@@ -425,14 +425,17 @@ impl Scopes {
 
     pub fn associated_item(
         &self,
-        ctx: &InterpreterContext,
-        self_type: &Type,
-        ident: &Ident,
-        only_methods_with_receiver: bool,
-        only_in_scope: bool,
-        from_scope_path: &ScopePath,
-        mut diagnostics: Option<&mut Error>,
+        query: AssociatedItemQuery<'_>,
     ) -> anyhow::Result<Option<ImplItemDefinition>> {
+        let AssociatedItemQuery {
+            ctx,
+            self_type,
+            ident,
+            only_methods_with_receiver,
+            only_in_scope,
+            from_scope_path,
+            mut diagnostics,
+        } = query;
         let receiver_owner_package = self_type.owner_package();
         let mut possible_packages = vec![receiver_owner_package];
         if receiver_owner_package == &*LANGUAGE_PRELUDE_PACKAGE_ID {
@@ -465,7 +468,6 @@ impl Scopes {
                         candidates.push(item);
                     }
                     Err(err) => {
-                        println!("ok1 err: {err:?}");
                         if let Some(diagnostics) = &mut diagnostics {
                             diagnostics.add_details_from(
                                 &err,
@@ -690,4 +692,14 @@ impl Scopes {
                 .iter()
         })
     }
+}
+
+pub struct AssociatedItemQuery<'a> {
+    pub ctx: &'a InterpreterContext,
+    pub self_type: &'a Type,
+    pub ident: &'a Ident,
+    pub only_methods_with_receiver: bool,
+    pub only_in_scope: bool,
+    pub from_scope_path: &'a ScopePath,
+    pub diagnostics: Option<&'a mut Error>,
 }

@@ -13,6 +13,7 @@ use {
         },
         scope::ScopeKind,
         scope_path::{EnumVariantPath, ScopePath, ScopePathComponent},
+        scopes::AssociatedItemQuery,
         type_::{EnumType, StructType, Type, TypeHint},
         value::ValueBox,
     },
@@ -159,7 +160,7 @@ fn resolve_path_as_type_inner2(
             ResolveStage::LangPreludeFallback,
             binding_frames,
             path_context,
-            diagnostics.as_deref_mut(),
+            diagnostics,
         );
     }
 
@@ -950,15 +951,19 @@ fn lookup_segment_in_scope(
                     if let Some(type_) = current_type
                         && ctx.path_context == PathContext::Expression
                     {
-                        if let Some(impl_item) = ctx.interpreter.scopes.associated_item(
-                            ctx.interpreter,
-                            &type_,
-                            &ctx.segment.ident,
-                            false,
-                            false,
-                            ctx.original_scope_path,
-                            diagnostics.as_deref_mut(),
-                        )? {
+                        if let Some(impl_item) =
+                            ctx.interpreter
+                                .scopes
+                                .associated_item(AssociatedItemQuery {
+                                    ctx: ctx.interpreter,
+                                    self_type: &type_,
+                                    ident: &ctx.segment.ident,
+                                    only_methods_with_receiver: false,
+                                    only_in_scope: false,
+                                    from_scope_path: ctx.original_scope_path,
+                                    diagnostics: diagnostics.as_deref_mut(),
+                                })?
+                        {
                             let output = ResolvedValueNamespaceItem::ImplItem(impl_item);
                             return Ok(Some(ResolvedPath::ValueNamespaceItem(output)));
                         }

@@ -15,7 +15,6 @@ mod trait_impl;
 
 use {
     crate::{Error, context::InterpreterContext, namespace::Visibility, type_::Type},
-    anyhow::Context,
     derive_more::From,
     indexmap::IndexMap,
     proc_macro2::Span,
@@ -48,8 +47,6 @@ pub struct InherentImplItemInfo {
     /// Keep error for better error reporting.
     pub visibility: Result<Visibility, Error>,
     pub ident: Ident,
-    pub self_type: Type,
-    pub impl_generics: Vec<GenericTypeParameter>,
     pub kind: InherentImplItemKind,
 }
 
@@ -57,8 +54,6 @@ pub struct InherentImplItemInfo {
 pub struct InherentImplItem {
     pub visibility: Result<Visibility, Error>,
     pub ident: Ident,
-    pub self_type: Type,
-    pub impl_generics: Vec<GenericTypeParameter>,
     pub kind: InherentImplItemKind,
     pub impl_: Impl,
 }
@@ -85,6 +80,7 @@ pub enum ImplItem {
 }
 
 impl ImplItem {
+    #[expect(dead_code)]
     pub fn ident(&self) -> &Ident {
         match self {
             ImplItem::Inherent(item) => &item.ident,
@@ -94,7 +90,7 @@ impl ImplItem {
 
     pub fn impl_generics(&self) -> &[GenericTypeParameter] {
         match self {
-            ImplItem::Inherent(item) => &item.impl_generics,
+            ImplItem::Inherent(item) => item.impl_.generics(),
             ImplItem::Trait(item) => item.trait_impl.generics(),
         }
     }
@@ -109,21 +105,6 @@ impl ImplItem {
                 TraitImplItemDefinition::Method(item) => Ok(item.clone().into()),
                 TraitImplItemDefinition::Const(item) => Ok(item.clone().into()),
             },
-        }
-    }
-}
-
-#[derive(Debug, Clone, From)]
-pub enum FoundAssociatedItem {
-    Inherent(InherentImplItem),
-    Trait(TraitImplItemDefinition),
-}
-
-impl FoundAssociatedItem {
-    pub fn ident(&self) -> &Ident {
-        match self {
-            Self::Inherent(item) => &item.ident,
-            Self::Trait(item) => item.ident(),
         }
     }
 }
@@ -158,18 +139,6 @@ impl ImplItemDefinition {
         }
     }
 
-    pub fn impl_generics(&self) -> anyhow::Result<&GenericParams> {
-        match self {
-            ImplItemDefinition::Method(item) => item
-                .as_function()
-                .impl_or_trait_generics()
-                .context("missing impl generics for method"),
-            ImplItemDefinition::Const(item) => item
-                .impl_or_trait_generics()
-                .context("missing impl generics for const"),
-        }
-    }
-
     /// Returns `true` if the impl item definition is [`Method`].
     ///
     /// [`Method`]: ImplItemDefinition::Method
@@ -178,6 +147,7 @@ impl ImplItemDefinition {
         matches!(self, Self::Method(..))
     }
 
+    #[expect(dead_code)]
     pub fn instantiate_impl(
         &self,
         mapping: &IndexMap<GenericTypeParameter, Type>,

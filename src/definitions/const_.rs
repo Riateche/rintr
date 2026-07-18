@@ -197,10 +197,6 @@ impl ConstDefinition {
         self.0.self_type.as_ref()
     }
 
-    pub fn impl_or_trait_generics(&self) -> Option<&GenericParams> {
-        self.0.impl_or_trait_generics.as_ref()
-    }
-
     pub fn instantiate_impl(
         &self,
         mapping: &IndexMap<GenericTypeParameter, Type>,

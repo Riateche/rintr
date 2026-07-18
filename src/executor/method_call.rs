@@ -9,6 +9,7 @@ use {
         },
         pass_control_flow,
         scope_path::ScopePath,
+        scopes::AssociatedItemQuery,
         type_::{Type, TypeHint},
         value::{RefMutValue, RefValue, ValueBox},
     },
@@ -115,15 +116,15 @@ pub fn find_matching_method(
     method_name: &Ident,
     diagnostics: Option<&mut Error>,
 ) -> anyhow::Result<Option<MethodDefinition>> {
-    let Some(item) = context.scopes.associated_item(
-        context,
-        &receiver_type,
-        method_name,
-        true,
-        true,
+    let Some(item) = context.scopes.associated_item(AssociatedItemQuery {
+        ctx: context,
+        self_type: &receiver_type,
+        ident: method_name,
+        only_methods_with_receiver: true,
+        only_in_scope: true,
         from_scope_path,
         diagnostics,
-    )?
+    })?
     else {
         return Ok(None);
     };

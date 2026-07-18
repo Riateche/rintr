@@ -177,10 +177,6 @@ impl TraitItem {
         &self.0.syn_item.ident
     }
 
-    pub fn syn_item(&self) -> &syn::ItemTrait {
-        &self.0.syn_item
-    }
-
     pub fn items(&self) -> &[TraitItemItem] {
         &self.0.items
     }
@@ -411,7 +407,6 @@ impl TraitImplItem {
         }
     }
 
-    #[expect(dead_code)]
     pub fn description_for_error(&self) -> String {
         match &self.kind {
             TraitImplItemKind::Method {
@@ -467,6 +462,7 @@ impl TraitImplItemDefinition {
         }
     }
 
+    #[expect(dead_code)]
     pub fn description_for_error(&self) -> String {
         match self {
             TraitImplItemDefinition::Method(item) => format!("method `{}`", item.ident()),

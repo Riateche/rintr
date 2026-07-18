@@ -74,14 +74,6 @@ pub struct GenericParams {
 }
 
 impl GenericParams {
-    pub fn empty() -> Self {
-        Self {
-            params: Vec::new(),
-            values: Vec::new(),
-            bounds: Bounds::empty(),
-        }
-    }
-
     pub fn new(params: Vec<GenericTypeParameter>, bounds: Bounds) -> Self {
         Self {
             values: Vec::new(),
