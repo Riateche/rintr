@@ -63,8 +63,6 @@ impl Impl {
                     items.push(InherentImplItemInfo {
                         visibility,
                         ident: item.ident.clone(),
-                        impl_generics: impl_generics.clone(),
-                        self_type: self_type.clone(),
                         kind: InherentImplItemKind::Const,
                     });
                 }
@@ -76,15 +74,17 @@ impl Impl {
                     items.push(InherentImplItemInfo {
                         visibility,
                         ident: item.sig.ident.clone(),
-                        impl_generics: impl_generics.clone(),
-                        self_type: self_type.clone(),
                         kind: InherentImplItemKind::Method,
                     });
                 }
-                syn::ImplItem::Type(_)
-                | syn::ImplItem::Macro(_)
-                | syn::ImplItem::Verbatim(_)
-                | _ => {}
+                syn::ImplItem::Type(item) => {
+                    tracing::trace!(
+                        "inherent associated types are unstable (`{}` in `{}`)",
+                        item.ident,
+                        self_type
+                    );
+                }
+                syn::ImplItem::Macro(_) | syn::ImplItem::Verbatim(_) | _ => {}
             }
         }
 
@@ -129,7 +129,6 @@ impl Impl {
         Ok(MutexGuard::map(lock, as_mut_unwrap))
     }
 
-    #[expect(dead_code)]
     pub fn self_type(&self) -> &Type {
         &self.0.self_type
     }
@@ -151,8 +150,6 @@ impl Impl {
             .map(|item| InherentImplItem {
                 visibility: item.visibility.clone(),
                 ident: item.ident.clone(),
-                self_type: item.self_type.clone(),
-                impl_generics: item.impl_generics.clone(),
                 kind: item.kind.clone(),
                 impl_: self.clone(),
             })
@@ -166,7 +163,6 @@ impl Impl {
             .any(|m| &m.ident == ident && matches!(m.kind, InherentImplItemKind::Method))
     }
 
-    #[expect(dead_code)]
     pub fn generics(&self) -> &[GenericTypeParameter] {
         &self.0.generics
     }

@@ -490,6 +490,7 @@ impl ResolvedTraitImpl {
         Ok(Self(Arc::new(inner)))
     }
 
+    #[expect(dead_code)]
     pub fn method(&self, ident: &Ident) -> anyhow::Result<&MethodDefinition> {
         self.item(ident)?
             .as_method()

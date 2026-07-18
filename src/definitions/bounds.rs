@@ -128,10 +128,6 @@ pub struct Bounds {
 }
 
 impl Bounds {
-    pub fn empty() -> Self {
-        Bounds { items: Vec::new() }
-    }
-
     pub fn parse(
         context: &InterpreterContext,
         scope_path: &ScopePath,
