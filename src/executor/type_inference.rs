@@ -116,7 +116,6 @@ pub fn syn_return_type_to_type(
     }
 }
 
-#[allow(dead_code)]
 fn type_has_generics(type_: &syn::Type) -> bool {
     match type_ {
         syn::Type::Array(t) => type_has_generics(&t.elem),

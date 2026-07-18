@@ -3,11 +3,11 @@ use {
         ScopePath,
         context::InterpreterContext,
         definitions::{
-            FunctionDefinition, GenericParams, GenericTypeParameter, TraitDefinition,
-            bounds::Bounds, function::FunctionItemKind,
+            FunctionDefinition, GenericTypeParameter, TraitDefinition, bounds::Bounds,
+            function::FunctionItemKind,
         },
         scope_path::ScopePathComponent,
-        type_::{FnType, Type},
+        type_::Type,
         value::{FnValue, ValueBox},
     },
     anyhow::Context,
@@ -209,7 +209,6 @@ impl MethodDefinition {
         Ok(MethodDefinition(Arc::new(inner)))
     }
 
-    #[allow(dead_code)]
     pub fn instantiate(
         &self,
         mapping: &IndexMap<GenericTypeParameter, Type>,
@@ -233,16 +232,6 @@ impl MethodDefinition {
         &mut Arc::make_mut(&mut self.0).function
     }
 
-    #[expect(dead_code)]
-    pub fn fn_scope_path(&self) -> &ScopePath {
-        self.0.function.fn_scope_path()
-    }
-
-    #[expect(dead_code)]
-    pub fn generics(&self) -> &GenericParams {
-        self.0.function.generics()
-    }
-
     pub fn self_type(&self) -> &Type {
         &self.0.self_type
     }
@@ -261,18 +250,8 @@ impl MethodDefinition {
         self.0.function.ident()
     }
 
-    #[expect(dead_code)]
-    pub fn fn_type(&self) -> &FnType {
-        self.0.function.fn_type()
-    }
-
     pub fn arguments(&self) -> &[Type] {
         self.0.function.fn_type().arguments()
-    }
-
-    #[expect(dead_code)]
-    pub fn return_type(&self) -> &Type {
-        self.0.function.fn_type().return_type()
     }
 
     pub fn receiver_type(&self) -> Option<&Type> {

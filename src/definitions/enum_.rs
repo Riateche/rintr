@@ -68,11 +68,6 @@ impl EnumItem {
         &self.0.enum_scope_path
     }
 
-    #[expect(dead_code)]
-    pub fn item(&self) -> &syn::ItemEnum {
-        &self.0.item
-    }
-
     pub fn generics(&self) -> &[GenericTypeParameter] {
         &self.0.generics
     }
@@ -102,8 +97,8 @@ impl Hash for EnumDefinition {
     }
 }
 
+#[expect(dead_code)]
 impl EnumDefinition {
-    #[expect(dead_code)]
     pub fn parse(scope_path: &ScopePath, item: &syn::ItemEnum) -> anyhow::Result<Self> {
         // TODO: it's more correct to use the enum's scope, but it doesn't exist during parsing.
         let variants_by_declaration_order =
@@ -124,17 +119,14 @@ impl EnumDefinition {
         &self.0.ident
     }
 
-    #[expect(dead_code)]
     pub fn variants_by_name(&self) -> &HashMap<String, Ident> {
         &self.0.variants_by_name
     }
 
-    #[expect(dead_code)]
     pub fn variants_by_declaration_order(&self) -> &[Ident] {
         &self.0.variants_by_declaration_order
     }
 
-    #[expect(dead_code)]
     pub fn type_scope(&self) -> ScopePath {
         self.0
             .parent_scope

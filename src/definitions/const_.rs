@@ -80,11 +80,6 @@ impl ConstItem {
         }))
     }
 
-    #[expect(dead_code)]
-    pub fn parent_scope_path(&self) -> &ScopePath {
-        &self.0.parent_scope_path
-    }
-
     pub fn item(&self) -> &ConstItemKind {
         &self.0.item
     }
@@ -218,11 +213,6 @@ impl ConstDefinition {
         Ok(Self(Arc::new(data)))
     }
 
-    #[expect(dead_code)]
-    pub fn parent_scope_path(&self) -> &ScopePath {
-        &self.0.parent_scope_path
-    }
-
     pub fn ident(&self) -> &Ident {
         &self.0.ident
     }
@@ -238,11 +228,6 @@ impl ConstDefinition {
 
     pub fn impl_or_trait_generics(&self) -> Option<&GenericParams> {
         self.0.impl_or_trait_generics.as_ref()
-    }
-
-    #[expect(dead_code)]
-    pub fn expr(&self) -> &syn::Expr {
-        &self.0.expr
     }
 
     pub fn instantiate_impl(
