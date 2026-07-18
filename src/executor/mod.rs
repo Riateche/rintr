@@ -45,6 +45,7 @@ pub use {
     control_flow::ExpressionOutput,
     function_call::call_function,
     init_scopes::init_scopes_for_items,
+    init_scopes::parse_visibility,
     register_impls::register_impls,
     type_inference::{
         InferencePoint, infer_generic_params, syn_return_type_to_type, syn_type_to_type,

@@ -108,6 +108,39 @@ pub fn resolve_path_as_type(
     binding_frames: Option<&BindingFrames>,
     path_context: PathContext,
 ) -> anyhow::Result<Type> {
+    match resolve_path_as_type_inner2(
+        context,
+        from_scope_path,
+        path,
+        binding_frames,
+        path_context,
+        None,
+    ) {
+        Ok(value) => Ok(value),
+        Err(err) => {
+            let mut error = Error::from_anyhow(err, ErrorId::UnresolvedName, &path.span());
+            let r = resolve_path_as_type_inner2(
+                context,
+                from_scope_path,
+                path,
+                binding_frames,
+                path_context,
+                Some(&mut error),
+            );
+            ensure!(r.is_err(), "unexpected success on diagnostics run");
+            Err(error.into())
+        }
+    }
+}
+
+fn resolve_path_as_type_inner2(
+    context: &InterpreterContext,
+    from_scope_path: &ScopePath,
+    path: &syn::Path,
+    binding_frames: Option<&BindingFrames>,
+    path_context: PathContext,
+    mut diagnostics: Option<&mut Error>,
+) -> anyhow::Result<Type> {
     let result = resolve_path_as_type_inner(
         context,
         from_scope_path,
@@ -115,6 +148,7 @@ pub fn resolve_path_as_type(
         ResolveStage::Normal,
         binding_frames,
         path_context,
+        diagnostics.as_deref_mut(),
     );
 
     if result.is_err() && use_lang_prelude_fallback(path, NamespaceKind::Type) {
@@ -125,6 +159,7 @@ pub fn resolve_path_as_type(
             ResolveStage::LangPreludeFallback,
             binding_frames,
             path_context,
+            diagnostics.as_deref_mut(),
         );
     }
 
@@ -147,6 +182,7 @@ fn resolve_path_as_type_inner(
     stage: ResolveStage,
     binding_frames: Option<&BindingFrames>,
     path_context: PathContext,
+    diagnostics: Option<&mut Error>,
 ) -> anyhow::Result<Type> {
     let resolved = resolve_path_inner(ResolvePathInnerArgs {
         context,
@@ -157,6 +193,7 @@ fn resolve_path_as_type_inner(
         path_context,
         stage,
         binding_frames,
+        diagnostics,
     })?;
     match resolved {
         ResolvedPath::TypeNamespaceItem(resolved) => match resolved {
@@ -378,7 +415,6 @@ pub fn resolve_path_as_value(
         ResolvedPath::ValueNamespaceItem(resolved) => match resolved {
             ResolvedValueNamespaceItem::SelfValue(value) => Ok(value),
             ResolvedValueNamespaceItem::Item(item) => match item {
-                ValueNamespaceItemKind::Method(item) => Ok(item.resolved(context)?.as_value()),
                 ValueNamespaceItemKind::Function(item) => Ok(item.definition(context)?.as_value()),
                 ValueNamespaceItemKind::Struct(item) => {
                     let value = item
@@ -834,6 +870,7 @@ fn lookup_segment_in_scope(
     pos: &ResolutionPos,
     lookup_type: LookupType,
     visited_scopes: &mut HashSet<ScopePath>,
+    mut diagnostics: Option<&mut Error>,
 ) -> anyhow::Result<Option<ResolvedPath>> {
     match lookup_type {
         LookupType::Regular => {
@@ -918,8 +955,9 @@ fn lookup_segment_in_scope(
                             &type_,
                             &ctx.segment.ident,
                             false,
-                            Some(ctx.original_scope_path),
-                            None,
+                            false,
+                            ctx.original_scope_path,
+                            diagnostics.as_deref_mut(),
                         )? {
                             let output = ResolvedValueNamespaceItem::ImplItem(impl_item);
                             return Ok(Some(ResolvedPath::ValueNamespaceItem(output)));
@@ -941,7 +979,13 @@ fn lookup_segment_in_scope(
                             let impl_ = ctx
                                 .interpreter
                                 .scopes
-                                .trait_impl(ctx.interpreter, qself_type, &trait_instance, None)?
+                                .trait_impl(
+                                    ctx.interpreter,
+                                    qself_type,
+                                    &trait_instance,
+                                    &ctx.segment.span(),
+                                    diagnostics.as_deref_mut(),
+                                )?
                                 .ok_or_else(|| {
                                     Error::new(
                                         ErrorId::MissingTraitImpl,
@@ -992,6 +1036,7 @@ fn lookup_segment_in_scope(
                         &ResolutionPos::Scope(base_scope.path.clone()),
                         LookupType::Regular,
                         visited_scopes,
+                        diagnostics.as_deref_mut(),
                     )? {
                         candidates.push((import, output));
                     } else if let Some(output) = lookup_segment_in_scope(
@@ -999,6 +1044,7 @@ fn lookup_segment_in_scope(
                         &ResolutionPos::Scope(base_scope.path.clone()),
                         LookupType::GlobImports,
                         visited_scopes,
+                        diagnostics.as_deref_mut(),
                     )? {
                         candidates.push((import, output));
                     }
@@ -1062,6 +1108,7 @@ fn lookup_segment_in_scope(
                             &ResolutionPos::Scope(prelude_scope.path.clone()),
                             LookupType::Regular,
                             visited_scopes,
+                            diagnostics.as_deref_mut(),
                         )? {
                             return Ok(Some(output));
                         } else if let Some(output) = lookup_segment_in_scope(
@@ -1069,6 +1116,7 @@ fn lookup_segment_in_scope(
                             &ResolutionPos::Scope(prelude_scope.path.clone()),
                             LookupType::GlobImports,
                             visited_scopes,
+                            diagnostics,
                         )? {
                             return Ok(Some(output));
                         }
@@ -1095,28 +1143,44 @@ fn resolve_regular_segment(
     context: &InterpreterContext,
     pos: &ResolutionPos,
     ctx: SegmentContext<'_>,
+    mut diagnostics: Option<&mut Error>,
 ) -> anyhow::Result<ResolvedPath> {
     if ctx.is_first_segment && ctx.stage == ResolveStage::LangPreludeFallback {
-        if let Some(output) =
-            resolve_regular_segment_stage(context, pos, ctx, LookupType::Preludes)?
-        {
+        if let Some(output) = resolve_regular_segment_stage(
+            context,
+            pos,
+            ctx,
+            LookupType::Preludes,
+            diagnostics.as_deref_mut(),
+        )? {
             return Ok(output);
         }
         return Err(unresolved_name_error(pos, ctx));
     }
 
-    if let Some(output) = resolve_regular_segment_stage(context, pos, ctx, LookupType::Regular)? {
+    if let Some(output) = resolve_regular_segment_stage(
+        context,
+        pos,
+        ctx,
+        LookupType::Regular,
+        diagnostics.as_deref_mut(),
+    )? {
         return Ok(output);
     }
 
-    if let Some(output) = resolve_regular_segment_stage(context, pos, ctx, LookupType::GlobImports)?
-    {
+    if let Some(output) = resolve_regular_segment_stage(
+        context,
+        pos,
+        ctx,
+        LookupType::GlobImports,
+        diagnostics.as_deref_mut(),
+    )? {
         return Ok(output);
     }
 
     if ctx.is_first_segment {
         if let Some(output) =
-            resolve_regular_segment_stage(context, pos, ctx, LookupType::Preludes)?
+            resolve_regular_segment_stage(context, pos, ctx, LookupType::Preludes, diagnostics)?
         {
             return Ok(output);
         }
@@ -1160,6 +1224,7 @@ fn resolve_regular_segment_stage(
     pos: &ResolutionPos,
     ctx: SegmentContext<'_>,
     lookup_type: LookupType,
+    mut diagnostics: Option<&mut Error>,
 ) -> anyhow::Result<Option<ResolvedPath>> {
     if ctx.is_first_segment
         && ctx.stage == ResolveStage::Normal
@@ -1176,6 +1241,7 @@ fn resolve_regular_segment_stage(
                 &ResolutionPos::Scope(walker.current_path().clone()),
                 lookup_type,
                 &mut visited_scopes,
+                diagnostics.as_deref_mut(),
             )? {
                 return Ok(Some(resolved));
             }
@@ -1187,7 +1253,8 @@ fn resolve_regular_segment_stage(
         }
     } else {
         let mut visited_scopes = HashSet::new();
-        if let Some(resolved) = lookup_segment_in_scope(ctx, pos, lookup_type, &mut visited_scopes)?
+        if let Some(resolved) =
+            lookup_segment_in_scope(ctx, pos, lookup_type, &mut visited_scopes, diagnostics)?
         {
             Ok(Some(resolved))
         } else {
@@ -1314,6 +1381,42 @@ pub fn resolve_path(
     namespace: NamespaceKind,
     path_context: PathContext,
 ) -> anyhow::Result<ResolvedPath> {
+    match resolve_path_inner2(
+        context,
+        original_scope_path,
+        qself,
+        path,
+        namespace,
+        path_context,
+        None,
+    ) {
+        Ok(value) => Ok(value),
+        Err(err) => {
+            let mut error = Error::from_anyhow(err, ErrorId::UnresolvedName, &path.span());
+            let r = resolve_path_inner2(
+                context,
+                original_scope_path,
+                qself,
+                path,
+                namespace,
+                path_context,
+                Some(&mut error),
+            );
+            ensure!(r.is_err(), "unexpected success on diagnostics run");
+            Err(error.into())
+        }
+    }
+}
+
+fn resolve_path_inner2(
+    context: &InterpreterContext,
+    original_scope_path: &ScopePath,
+    qself: Option<&syn::QSelf>,
+    path: &syn::Path,
+    namespace: NamespaceKind,
+    path_context: PathContext,
+    mut diagnostics: Option<&mut Error>,
+) -> anyhow::Result<ResolvedPath> {
     let result = resolve_path_inner(ResolvePathInnerArgs {
         context,
         original_scope_path,
@@ -1323,6 +1426,7 @@ pub fn resolve_path(
         path_context,
         stage: ResolveStage::Normal,
         binding_frames: None,
+        diagnostics: diagnostics.as_deref_mut(),
     });
 
     if result.is_err() && qself.is_none() && use_lang_prelude_fallback(path, namespace) {
@@ -1335,6 +1439,7 @@ pub fn resolve_path(
             path_context,
             stage: ResolveStage::LangPreludeFallback,
             binding_frames: None,
+            diagnostics,
         });
     }
 
@@ -1356,6 +1461,7 @@ struct ResolvePathInnerArgs<'a> {
     path_context: PathContext,
     stage: ResolveStage,
     binding_frames: Option<&'a BindingFrames>,
+    diagnostics: Option<&'a mut Error>,
 }
 
 #[derive(Debug, Clone)]
@@ -1385,6 +1491,7 @@ fn resolve_path_inner(args: ResolvePathInnerArgs) -> anyhow::Result<ResolvedPath
         path_context,
         stage,
         binding_frames,
+        mut diagnostics,
     } = args;
     let mut pos = ResolutionPos::Scope(original_scope_path.clone());
 
@@ -1490,14 +1597,14 @@ fn resolve_path_inner(args: ResolvePathInnerArgs) -> anyhow::Result<ResolvedPath
                     PathContext::Import => bail!(Error::new(
                         ErrorId::UnresolvedImport,
                         ctx.segment,
-                        "cannot find `Self` in this scope",
-                        "`Self` cannot be used in imports"
+                        "`Self` cannot be used in imports",
+                        "cannot use `Self` in imports"
                     )),
                     PathContext::VisibilitySpecifier => bail!(Error::new(
                         ErrorId::IncorrectVisibility,
                         ctx.segment,
-                        "cannot find `Self` in this scope",
-                        "`Self` cannot be used in a visibility specifier"
+                        "`Self` cannot be used in a visibility specifier",
+                        "cannot use `Self` in a visibility specifier"
                     )),
                 }
                 resolve_self_type_segment(ctx)?
@@ -1534,7 +1641,7 @@ fn resolve_path_inner(args: ResolvePathInnerArgs) -> anyhow::Result<ResolvedPath
                         ));
                     }
                 } else {
-                    resolve_regular_segment(context, &pos, ctx)?
+                    resolve_regular_segment(context, &pos, ctx, diagnostics.as_deref_mut())?
                 }
             }
         };

@@ -1,8 +1,7 @@
 use {
     crate::{
-        Error, ErrorId,
         context::Digest,
-        definitions::{InherentImplItem, TraitImpl},
+        definitions::{Impl, TraitImpl},
         package_config::{PackageConfig, PackageDependencyConfig},
         package_id::PackageId,
         scope::{Scope, ScopeKind},
@@ -30,11 +29,12 @@ pub struct Package {
     /// In Rust 2018 or later, it's automatically populated from the list of
     /// dependencies. However, `extern crate` items can still modify it.
     extern_prelude: IndexMap<Ident, PackageId>,
-    /// Methods declared within this package.
+    /// Inherent impls declared within this package.
+    /// Each impl is inserted once per each item inside it.
     /// The key is `(receiver_type.to_searchable(), ident)`.
     /// Methods can only be declared for a receiver type
     /// that belongs to the current package.
-    impl_items: IndexMap<(Type, String), Vec<InherentImplItem>>,
+    impls: IndexMap<(Type, String), Vec<Impl>>,
     /// Trait implementations contained within this package.
     /// The key is the type that implements the trait.
     /// Trait implementations follow the orphan rule:
@@ -69,7 +69,7 @@ impl Package {
             input_digest,
             root_scope,
             extern_prelude,
-            impl_items: IndexMap::new(),
+            impls: IndexMap::new(),
             trait_impls: IndexMap::new(),
         })
     }
@@ -98,8 +98,8 @@ impl Package {
         &mut self.extern_prelude
     }
 
-    pub fn impl_items(&self) -> &IndexMap<(Type, String), Vec<InherentImplItem>> {
-        &self.impl_items
+    pub fn impls(&self) -> &IndexMap<(Type, String), Vec<Impl>> {
+        &self.impls
     }
 
     pub fn trait_impls(&self) -> &IndexMap<Type, Vec<TraitImpl>> {
@@ -151,33 +151,14 @@ impl Package {
         self.input_digest
     }
 
-    pub fn add_impl_item(&mut self, item: InherentImplItem) -> anyhow::Result<()> {
-        let key = (
-            item.self_type.to_searchable(),
-            item.kind.ident().to_string(),
-        );
-        let items = self.impl_items.entry(key).or_default();
-        if let Some(old_item) = items
-            .iter()
-            .find(|other_item| other_item.self_type == item.self_type)
-        {
-            bail!(
-                Error::new_empty(
-                    ErrorId::DuplicateName,
-                    item.kind.ident(),
-                    format!("duplicate definitions with name `{}`", item.kind.ident()),
-                )
-                .with_detail(
-                    old_item.kind.ident(),
-                    format!("other definition for `{}`", old_item.kind.ident()),
-                )
-                .with_detail(
-                    item.kind.ident(),
-                    format!("duplicate definitions for `{}`", item.kind.ident()),
-                )
+    pub fn add_impl(&mut self, impl_: Impl) -> anyhow::Result<()> {
+        for item in impl_.items() {
+            let key = (
+                item.self_type.to_searchable(),
+                item.kind.ident().to_string(),
             );
+            self.impls.entry(key).or_default().push(impl_.clone());
         }
-        items.push(item);
         Ok(())
     }
 

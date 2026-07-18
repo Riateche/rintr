@@ -37,7 +37,7 @@ pub fn init_scopes_for_items(
 }
 
 pub fn parse_visibility(
-    context: &mut InterpreterContext,
+    context: &InterpreterContext,
     scope_path: &ScopePath,
     visibility: &syn::Visibility,
 ) -> anyhow::Result<Visibility> {

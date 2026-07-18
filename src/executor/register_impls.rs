@@ -2,11 +2,9 @@ use {
     crate::{
         ScopePath,
         context::InterpreterContext,
-        definitions::{
-            ConstItem, ConstItemKind, InherentImplItem, InherentImplItemKind, MethodItem, TraitImpl,
-        },
+        definitions::{Impl, TraitImpl},
         error::unsupported,
-        executor::{init_scopes::parse_visibility, syn_type_to_type},
+        executor::syn_type_to_type,
         name_resolver::PathContext,
         scope_path::ScopePathComponent,
     },
@@ -64,58 +62,21 @@ pub fn register_impls<'a>(
                         }
                     }
                 } else {
-                    let impl_generics = context.scopes.get(&impl_scope_path)?.generics.clone();
-
                     // Not trait impl, just regular impl.
-                    for impl_item in &item_impl.items {
-                        match impl_item {
-                            syn::ImplItem::Fn(impl_item_fn) => {
-                                // let impl_fn_scope = impl_scope_path.join(
-                                //     ScopePathComponent::Function(impl_item_fn.sig.ident.clone()),
-                                // );
-                                //let generics = context.scopes.get(&impl_fn_scope)?.generics.clone();
-                                let visibility =
-                                    parse_visibility(context, scope_path, &impl_item_fn.vis)?;
-                                let method = MethodItem::new(
-                                    impl_scope_path.clone(),
-                                    &item_impl.generics,
-                                    self_type.clone(),
-                                    impl_item_fn.clone(),
-                                );
-                                context.scopes.add_impl_item(
-                                    scope_path.package_id(),
-                                    InherentImplItem {
-                                        visibility,
-                                        impl_generics: impl_generics.clone(),
-                                        self_type: self_type.clone(),
-                                        kind: InherentImplItemKind::Method(method),
-                                    },
-                                )?;
-                            }
-                            syn::ImplItem::Const(impl_item_const) => {
-                                let visibility =
-                                    parse_visibility(context, scope_path, &impl_item_const.vis)?;
-                                let item = ConstItem::new(
-                                    impl_scope_path.clone(),
-                                    ConstItemKind::Impl {
-                                        item: Arc::new(impl_item_const.clone()),
-                                    },
-                                );
-                                context.scopes.add_impl_item(
-                                    impl_scope_path.package_id(),
-                                    InherentImplItem {
-                                        visibility,
-                                        impl_generics: impl_generics.clone(),
-                                        self_type: self_type.clone(),
-                                        kind: InherentImplItemKind::Const(item),
-                                    },
-                                )?;
-                            }
-
-                            _ => {
-                                bail!(unsupported(impl_item, "non-fn impl item"));
-                            }
-                        };
+                    match Impl::parse(context, &impl_scope_path, Arc::new(item_impl.clone())) {
+                        Ok(impl_) => {
+                            context
+                                .scopes
+                                .add_impl(impl_scope_path.package_id(), impl_)?;
+                        }
+                        Err(err) => {
+                            tracing::trace!(
+                                "skipping impl for unsupported type: {:?} (error: {})",
+                                &item_impl.self_ty.to_token_stream(),
+                                err
+                            );
+                            continue;
+                        }
                     }
                 }
             }

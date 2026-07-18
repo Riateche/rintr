@@ -14,7 +14,7 @@ mod trait_;
 mod trait_impl;
 
 use {
-    crate::{context::InterpreterContext, namespace::Visibility, type_::Type},
+    crate::{Error, context::InterpreterContext, namespace::Visibility, type_::Type},
     anyhow::Context,
     derive_more::From,
     indexmap::IndexMap,
@@ -32,6 +32,7 @@ pub use {
     fields::{FieldDefinition, FieldsDefinitionKind},
     function::{FunctionDefinition, FunctionImplementation, FunctionItem},
     generic_param::{GenericParams, GenericTypeParameter},
+    impl_::{Impl, ResolvedImpl},
     method::{MethodDefinition, MethodItem},
     static_::StaticItem,
     struct_::{StructDefinition, StructItem, StructValueItem},
@@ -43,11 +44,30 @@ pub use {
 };
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
-pub struct InherentImplItem {
-    pub visibility: Visibility,
+pub struct InherentImplItemInfo {
+    /// Keep error for better error reporting.
+    pub visibility: Result<Visibility, Error>,
     pub self_type: Type,
     pub impl_generics: Vec<GenericTypeParameter>,
     pub kind: InherentImplItemKind,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct InherentImplItem {
+    pub visibility: Result<Visibility, Error>,
+    pub self_type: Type,
+    pub impl_generics: Vec<GenericTypeParameter>,
+    pub kind: InherentImplItemKind,
+    pub impl_: Impl,
+}
+
+impl InherentImplItem {
+    pub fn description_for_error(&self) -> String {
+        match &self.kind {
+            InherentImplItemKind::Method(item) => format!("method `{}`", item.ident()),
+            InherentImplItemKind::Const(item) => format!("const `{}`", item.ident()),
+        }
+    }
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -114,14 +134,12 @@ impl ImplItem {
 
     pub fn resolved(&self, context: &InterpreterContext) -> anyhow::Result<ImplItemDefinition> {
         match self {
-            ImplItem::Inherent(item) => match &item.kind {
-                InherentImplItemKind::Method(method_item) => {
-                    Ok(method_item.resolved(context)?.into())
+            ImplItem::Inherent(item) => {
+                match item.impl_.resolved(context)?.item(item.kind.ident())? {
+                    ImplItemDefinition::Method(item) => Ok(item.clone().into()),
+                    ImplItemDefinition::Const(item) => Ok(item.clone().into()),
                 }
-                InherentImplItemKind::Const(const_item) => {
-                    Ok(const_item.definition(context)?.into())
-                }
-            },
+            }
             ImplItem::Trait(item) => match item.trait_impl.resolved(context)?.item(&item.ident)? {
                 TraitImplItemDefinition::Method(item) => Ok(item.clone().into()),
                 TraitImplItemDefinition::Const(item) => Ok(item.clone().into()),
@@ -160,6 +178,14 @@ impl ImplItemDefinition {
     }
 
     pub fn as_method(&self) -> Option<&MethodDefinition> {
+        if let Self::Method(v) = self {
+            Some(v)
+        } else {
+            None
+        }
+    }
+
+    pub fn as_method_mut(&mut self) -> Option<&mut MethodDefinition> {
         if let Self::Method(v) = self {
             Some(v)
         } else {

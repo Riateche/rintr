@@ -3,6 +3,7 @@ use {
     ariadne::{Config, FnCache, Label, ReportKind},
     core::fmt,
     proc_macro2::Span,
+    serde::{Deserialize, Serialize},
     std::{
         cell::Cell,
         collections::HashMap,
@@ -26,7 +27,7 @@ pub fn suppress_color<R>(f: impl FnOnce() -> R) -> R {
     f()
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
 pub enum ErrorId {
     SyntaxError,
     UnresolvedName,
@@ -72,6 +73,7 @@ pub enum ErrorId {
     UnnamedConst,
     IncorrectVisibility,
     VisibilityNotAncestorModule,
+    PrivateItem,
     UnnamedImport,
     ExternPreludeImport,
     ExternPreludeGlobImport,
@@ -85,12 +87,13 @@ pub enum ErrorId {
     ConflictingTraitImpl,
 }
 
-#[derive(Debug)]
-struct ErrorDetail {
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct ErrorDetail {
     span: Span,
     message: String,
 }
 
+#[derive(Clone, Serialize, Deserialize)]
 pub struct Error {
     id: ErrorId,
     message: String,
@@ -124,6 +127,20 @@ impl Error {
         }
     }
 
+    pub fn from_anyhow(
+        error: anyhow::Error,
+        fallback_id: ErrorId,
+        fallback_span: &impl Spanned,
+    ) -> Self {
+        match error.downcast::<Self>() {
+            Ok(v) => v,
+            Err(err) => {
+                let str = err.to_string();
+                Error::new(fallback_id, fallback_span, str.clone(), str)
+            }
+        }
+    }
+
     /// Add a detail to the error.
     ///
     /// Detail is a message attached to a code span.
@@ -133,6 +150,28 @@ impl Error {
             span,
             message: message.to_string(),
         });
+    }
+
+    pub fn add_details(&mut self, details: &[ErrorDetail]) {
+        self.details.extend_from_slice(details);
+    }
+
+    pub fn add_details_from(
+        &mut self,
+        other: &anyhow::Error,
+        span: &impl Spanned,
+        prefix: impl Display,
+    ) {
+        if let Some(other) = other.downcast_ref::<Self>() {
+            self.add_detail(span, format!("{}: {}", prefix, &other.message));
+            for detail in &other.details {
+                if detail.span != other.span {
+                    self.details.push(detail.clone());
+                }
+            }
+        } else {
+            self.add_detail(span, other.to_string());
+        }
     }
 
     /// Add a detail to the error.
@@ -157,6 +196,10 @@ impl Error {
 
     pub fn message(&self) -> &str {
         &self.message
+    }
+
+    pub fn details(&self) -> &[ErrorDetail] {
+        &self.details
     }
 }
 

@@ -27,8 +27,6 @@ use {
 #[derive(Debug, Serialize, Deserialize)]
 struct MethodItemInner {
     impl_scope_path: Option<ScopePath>,
-    #[serde(with = "serde_rc")]
-    impl_generics: Option<Arc<syn::Generics>>,
     self_type: Type,
     #[serde(with = "serde_rc")]
     item: Option<Arc<syn::ImplItemFn>>,
@@ -47,15 +45,9 @@ struct MethodItemInner {
 pub struct MethodItem(#[serde(with = "serde_rc")] Arc<MethodItemInner>);
 
 impl MethodItem {
-    pub fn new(
-        impl_scope_path: ScopePath,
-        impl_generics: &syn::Generics,
-        self_type: Type,
-        item: syn::ImplItemFn,
-    ) -> Self {
+    pub fn new(impl_scope_path: ScopePath, self_type: Type, item: syn::ImplItemFn) -> Self {
         Self(Arc::new(MethodItemInner {
             impl_scope_path: Some(impl_scope_path),
-            impl_generics: Some(Arc::new(impl_generics.clone())),
             self_type,
             name: item.sig.ident.clone(),
             has_receiver_argument: matches!(item.sig.inputs.first(), Some(syn::FnArg::Receiver(_))),
@@ -64,22 +56,16 @@ impl MethodItem {
         }))
     }
 
-    pub fn resolved(&self, context: &InterpreterContext) -> anyhow::Result<MethodDefinition> {
+    pub fn resolved(
+        &self,
+        context: &InterpreterContext,
+        impl_bounds: Bounds,
+    ) -> anyhow::Result<MethodDefinition> {
         let mut lock = self.0.resolved.lock();
         if let Some(value) = &*lock {
             return Ok(value.clone());
         }
-        let impl_bounds = Bounds::parse(
-            context,
-            self.0
-                .impl_scope_path
-                .as_ref()
-                .context("cannot resolve built-in method")?,
-            self.0
-                .impl_generics
-                .as_ref()
-                .context("cannot resolve built-in method")?,
-        )?;
+
         let resolved = MethodDefinition::parse(
             context,
             self.0

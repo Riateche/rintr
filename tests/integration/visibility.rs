@@ -190,12 +190,12 @@ fn invalid_visibility_pub_in_Self() {
     "#,
     ),
     @"
-    Error: cannot find `Self` in this scope
+    Error: `Self` cannot be used in a visibility specifier
        ╭─[ main.rs:1:8 ]
        │
      1 │ pub(in Self) fn x() {}
        │        ──┬─
-       │          ╰─── `Self` cannot be used in a visibility specifier
+       │          ╰─── cannot use `Self` in a visibility specifier
     ───╯
     "
     );

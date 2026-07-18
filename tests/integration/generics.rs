@@ -476,7 +476,13 @@ fn generic_method_unsatisfied_impl_bound() {
         │
       6 │     fn x(self) {
         │        ┬
-        │        ╰── this method is unavailable: the trait bound `crate::S: crate::Tr` is not satisfied
+        │        ╰── method `x` is unavailable: the trait bound `crate::S: crate::Tr` is not satisfied
+        │
+        ├─[ main.rs:13:10 ]
+        │
+      5 │ impl<T: Tr> A<T> {
+        │      ──┬──
+        │        ╰──── trait bound introduced here
     ────╯
     "
     );
@@ -541,18 +547,31 @@ fn generic_trait_impl_unsatisfied_impl_bound() {
     }
 
     struct S;
-    impl Tr for S {
-        fn f(self) {
-            println!("{}", 1);
-        }
-    }
 
     fn main() {
         A(S).f2();
     }
     "#),
     @"
-
+    Error: no method `f2` found for struct `crate::A<crate::S>` in the current scope
+        ╭─[ main.rs:21:10 ]
+        │
+     21 │     A(S).f2();
+        │          ─┬
+        │           ╰── unresolved name
+        │
+        ├─[ main.rs:21:10 ]
+        │
+     13 │     fn f2(self) {
+        │        ─┬
+        │         ╰── method `f2` is unavailable: the trait bound `crate::S: crate::Tr` is not satisfied
+        │
+        ├─[ main.rs:21:10 ]
+        │
+     12 │ impl<T: Tr> Tr2 for A<T> {
+        │      ──┬──
+        │        ╰──── trait bound introduced here
+    ────╯
     "
     );
 }
