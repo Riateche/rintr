@@ -25,7 +25,7 @@ use {
 #[expect(unused_imports)]
 pub use {
     bounds::{Bound, Bounds},
-    const_::{ConstDefinition, ConstItem, ConstItemKind},
+    const_::{ConstDefinition, ConstItem},
     enum_::{
         EnumDefinition, EnumItem, EnumVariantDefinition, EnumVariantItem, EnumVariantValueItem,
     },

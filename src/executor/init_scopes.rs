@@ -113,7 +113,7 @@ fn init_scopes_for_item(
                         visibility,
                         kind: ValueNamespaceItemKind::Const(ConstItem::new(
                             scope_path.clone(),
-                            item.clone(),
+                            Arc::new(item.clone()),
                         )),
                     },
                 )?;
