@@ -2,10 +2,9 @@ use {
     crate::{
         context::InterpreterContext,
         definitions::{
-            ConstDefinition, GenericParams, GenericTypeParameter, MethodDefinition,
-            TraitDefinition, TraitImplItem, TraitImplItemDefinition, TraitImplItemInfo,
-            TraitImplItemKind, TraitInstance, TraitPath, as_mut_unwrap, bounds::Bounds,
-            trait_::TraitItemItemKind,
+            ConstDefinition, GenericParams, GenericTypeParameter, ImplItemDefinition,
+            MethodDefinition, TraitDefinition, TraitInstance, TraitPath, as_mut_unwrap,
+            bounds::Bounds,
         },
         executor::syn_type_to_type,
         name_resolver::{PathContext, resolve_path_as_trait},
@@ -25,11 +24,92 @@ use {
     syn::Ident,
 };
 
+/// Information about a trait impl item.
+///
+/// This is the representation used within `TraitImpl`,
+/// so it doesn't store the impl within. If you need the impl object
+/// along with the item info, use `TraitImplItem` instead.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct TraitImplItemInfo {
+    ident: Ident,
+    kind: TraitImplItemKind,
+    /// If true, this item is not declared within the impl, but
+    /// is available through the default implementation provided by the trait.
+    use_default: bool,
+}
+
+#[derive(Debug, Clone, Copy, Serialize, Deserialize)]
+pub enum TraitImplItemKind {
+    Method { has_receiver_argument: bool },
+    Const,
+    // TODO: Type
+}
+
+impl TraitImplItemKind {
+    #[must_use]
+    #[expect(dead_code)]
+    pub fn is_method(&self) -> bool {
+        matches!(self, Self::Method { .. })
+    }
+}
+
+/// Information about a trait impl item and its parent impl.
+#[derive(Debug, Clone)]
+pub struct TraitImplItem {
+    trait_impl: TraitImpl,
+    ident: Ident,
+    #[expect(dead_code)]
+    use_default: bool,
+    kind: TraitImplItemKind,
+}
+
+impl TraitImplItem {
+    pub fn new(trait_impl: TraitImpl, info: TraitImplItemInfo) -> Self {
+        Self {
+            trait_impl,
+            ident: info.ident,
+            kind: info.kind,
+            use_default: info.use_default,
+        }
+    }
+
+    pub fn description_for_error(&self) -> String {
+        match &self.kind {
+            TraitImplItemKind::Method {
+                has_receiver_argument,
+            } => {
+                if *has_receiver_argument {
+                    format!("method `{}`", self.ident)
+                } else {
+                    format!("associated function `{}`", self.ident)
+                }
+            }
+            TraitImplItemKind::Const => format!("associated const `{}`", self.ident),
+        }
+    }
+
+    pub fn trait_impl(&self) -> &TraitImpl {
+        &self.trait_impl
+    }
+
+    pub fn ident(&self) -> &Ident {
+        &self.ident
+    }
+
+    #[expect(dead_code)]
+    pub fn kind(&self) -> TraitImplItemKind {
+        self.kind
+    }
+}
+
 #[derive(Debug, Serialize, Deserialize)]
 struct TraitImplInner {
     impl_scope_path: Option<ScopePath>,
-    generics: Vec<GenericTypeParameter>,
+    /// Type parameters declared in `impl<...>`.
+    type_params: Vec<GenericTypeParameter>,
+    /// Type on which the `impl` is defined.
     self_type: Type,
+    /// Implemented trait and its generic parameters.
     trait_instance: TraitInstance,
     items: Vec<TraitImplItemInfo>,
     #[serde(with = "serde_rc")]
@@ -51,7 +131,7 @@ impl TraitImpl {
         impl_scope_path: &ScopePath,
         item: Arc<syn::ItemImpl>,
     ) -> anyhow::Result<Self> {
-        let generics = context.scopes.get(impl_scope_path)?.type_params.clone();
+        let type_params = context.scopes.get(impl_scope_path)?.type_params.clone();
         let self_type = syn_type_to_type(
             context,
             impl_scope_path,
@@ -119,7 +199,11 @@ impl TraitImpl {
                         },
                     });
                 }
-                // Unimplemented.
+                syn::ImplItem::Type(_) => {
+                    // Unimplemented.
+                }
+                syn::ImplItem::Macro(_) => {}
+                syn::ImplItem::Verbatim(_) => {}
                 _ => {}
             }
         }
@@ -127,19 +211,10 @@ impl TraitImpl {
         let mut missing_items = Vec::new();
         for item in remaining_trait_items {
             if item.has_default {
-                // TODO: merge kind types?
                 items.push(TraitImplItemInfo {
                     ident: item.ident,
                     use_default: true,
-                    kind: match item.kind {
-                        TraitItemItemKind::Method {
-                            has_receiver_argument,
-                            ..
-                        } => TraitImplItemKind::Method {
-                            has_receiver_argument,
-                        },
-                        TraitItemItemKind::Const { .. } => TraitImplItemKind::Const,
-                    },
+                    kind: item.kind.clone().into(),
                 });
             } else {
                 missing_items.push(item);
@@ -156,7 +231,7 @@ impl TraitImpl {
 
         Ok(Self(Arc::new(TraitImplInner {
             impl_scope_path: Some(impl_scope_path.clone()),
-            generics,
+            type_params,
             self_type,
             trait_instance,
             syn_item: Some(item.clone()),
@@ -235,8 +310,8 @@ impl TraitImpl {
             .any(|m| &m.ident == ident && matches!(m.kind, TraitImplItemKind::Method { .. }))
     }
 
-    pub fn generics(&self) -> &[GenericTypeParameter] {
-        &self.0.generics
+    pub fn type_params(&self) -> &[GenericTypeParameter] {
+        &self.0.type_params
     }
 
     pub fn syn_item(&self) -> Option<&Arc<syn::ItemImpl>> {
@@ -253,6 +328,71 @@ impl Eq for TraitImpl {}
 impl Hash for TraitImpl {
     fn hash<H: Hasher>(&self, state: &mut H) {
         Arc::as_ptr(&self.0).hash(state);
+    }
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub enum TraitImplItemDefinition {
+    Method(MethodDefinition),
+    Const(ConstDefinition),
+    // TODO: Type
+}
+
+impl From<TraitImplItemDefinition> for ImplItemDefinition {
+    fn from(value: TraitImplItemDefinition) -> Self {
+        match value {
+            TraitImplItemDefinition::Method(item) => Self::Method(item),
+            TraitImplItemDefinition::Const(item) => Self::Const(item),
+        }
+    }
+}
+
+impl TraitImplItemDefinition {
+    pub fn as_method(&self) -> Option<&MethodDefinition> {
+        if let Self::Method(v) = self {
+            Some(v)
+        } else {
+            None
+        }
+    }
+
+    pub fn as_method_mut(&mut self) -> Option<&mut MethodDefinition> {
+        if let Self::Method(v) = self {
+            Some(v)
+        } else {
+            None
+        }
+    }
+
+    pub fn ident(&self) -> &Ident {
+        match self {
+            TraitImplItemDefinition::Method(item) => item.ident(),
+            TraitImplItemDefinition::Const(item) => item.ident(),
+        }
+    }
+
+    #[expect(dead_code)]
+    pub fn description_for_error(&self) -> String {
+        match self {
+            TraitImplItemDefinition::Method(item) => format!("method `{}`", item.ident()),
+            TraitImplItemDefinition::Const(item) => format!("const `{}`", item.ident()),
+        }
+    }
+
+    pub fn instantiate_impl(
+        &self,
+        mapping: &IndexMap<GenericTypeParameter, Type>,
+        context: &InterpreterContext,
+        span: &Span,
+    ) -> anyhow::Result<Self> {
+        match self {
+            Self::Method(definition) => Ok(Self::Method(
+                definition.instantiate_impl(mapping, context, span)?,
+            )),
+            Self::Const(definition) => Ok(Self::Const(
+                definition.instantiate_impl(mapping, context, span)?,
+            )),
+        }
     }
 }
 
@@ -449,6 +589,11 @@ impl ResolvedTraitImpl {
             .context("item not found by name in trait impl")
     }
 
+    /// Create a clone of this `impl` with all types within
+    /// substituted according to `mapping`.
+    ///
+    /// Returns an error if the substitution definitely violates a bound
+    /// on the `impl`'s type parameters.
     pub fn instantiate(
         &self,
         mapping: &IndexMap<GenericTypeParameter, Type>,

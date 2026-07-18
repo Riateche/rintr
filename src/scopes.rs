@@ -369,10 +369,10 @@ impl Scopes {
             }
             ImplItem::Trait(item) => {
                 let item = item
-                    .trait_impl
+                    .trait_impl()
                     .resolved(ctx)?
                     .instantiate(&mapping, ctx, call_site)?
-                    .item(&item.ident)?
+                    .item(item.ident())?
                     .clone();
                 match item {
                     TraitImplItemDefinition::Method(item) => ImplItemDefinition::Method(item),
@@ -502,17 +502,17 @@ impl Scopes {
                         Ok(found_item) => {
                             if only_in_scope
                                 && !item
-                                    .trait_impl
+                                    .trait_impl()
                                     .trait_instance()
                                     .trait_
                                     .is_in_scope(ctx, from_scope_path)?
                             {
                                 if let Some(diagnostics) = &mut diagnostics {
                                     diagnostics.add_detail(
-                                        &item.ident,
+                                        item.ident(),
                                         format!(
                                             "unavailable because trait `{}` is not in scope",
-                                            item.trait_impl.trait_instance().trait_.ident()
+                                            item.trait_impl().trait_instance().trait_.ident()
                                         ),
                                     );
                                 }
@@ -524,7 +524,7 @@ impl Scopes {
                             if let Some(diagnostics) = &mut diagnostics {
                                 diagnostics.add_details_from(
                                     &err,
-                                    &item.ident,
+                                    item.ident(),
                                     format!("{} is unavailable", item.description_for_error()),
                                 );
                             }

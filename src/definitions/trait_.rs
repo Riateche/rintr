@@ -2,8 +2,8 @@ use {
     crate::{
         context::InterpreterContext,
         definitions::{
-            ConstDefinition, GenericParams, GenericTypeParameter, ImplItemDefinition,
-            MethodDefinition, TraitImpl, bounds::Bounds,
+            ConstDefinition, GenericParams, GenericTypeParameter, MethodDefinition,
+            TraitImplItemDefinition, TraitImplItemKind, bounds::Bounds,
         },
         scope::ScopeKind,
         scope_path::{ScopePath, ScopePathComponent},
@@ -15,7 +15,6 @@ use {
     indexmap::IndexMap,
     itertools::Itertools,
     parking_lot::Mutex,
-    proc_macro2::Span,
     serde::{Deserialize, Serialize},
     std::{
         fmt::Display,
@@ -44,6 +43,20 @@ pub enum TraitItemItemKind {
         #[serde(with = "serde_rc")]
         syn_item: Arc<syn::TraitItemConst>,
     }, //...
+}
+
+impl From<TraitItemItemKind> for TraitImplItemKind {
+    fn from(value: TraitItemItemKind) -> Self {
+        match value {
+            TraitItemItemKind::Method {
+                has_receiver_argument,
+                ..
+            } => TraitImplItemKind::Method {
+                has_receiver_argument,
+            },
+            TraitItemItemKind::Const { .. } => TraitImplItemKind::Const,
+        }
+    }
 }
 
 #[derive(Debug, Serialize, Deserialize)]
@@ -360,129 +373,5 @@ impl TraitDefinition {
 
     pub fn default_items(&self) -> &[TraitImplItemDefinition] {
         &self.0.default_items
-    }
-}
-
-#[derive(Debug, Clone, Serialize, Deserialize)]
-pub struct TraitImplItemInfo {
-    pub ident: Ident,
-    pub kind: TraitImplItemKind,
-    pub use_default: bool,
-}
-
-#[derive(Debug, Clone, Copy, Serialize, Deserialize)]
-pub enum TraitImplItemKind {
-    Method { has_receiver_argument: bool },
-    Const,
-    //...
-}
-
-impl TraitImplItemKind {
-    /// Returns `true` if the trait impl item kind is [`Method`].
-    ///
-    /// [`Method`]: TraitImplItemKind::Method
-    #[must_use]
-    #[expect(dead_code)]
-    pub fn is_method(&self) -> bool {
-        matches!(self, Self::Method { .. })
-    }
-}
-
-#[derive(Debug, Clone)]
-pub struct TraitImplItem {
-    pub trait_impl: TraitImpl,
-    pub ident: Ident,
-    #[expect(dead_code)]
-    pub use_default: bool,
-    pub kind: TraitImplItemKind,
-}
-
-impl TraitImplItem {
-    pub fn new(trait_impl: TraitImpl, info: TraitImplItemInfo) -> Self {
-        Self {
-            trait_impl,
-            ident: info.ident,
-            kind: info.kind,
-            use_default: info.use_default,
-        }
-    }
-
-    pub fn description_for_error(&self) -> String {
-        match &self.kind {
-            TraitImplItemKind::Method {
-                has_receiver_argument,
-            } => {
-                if *has_receiver_argument {
-                    format!("method `{}`", self.ident)
-                } else {
-                    format!("associated function `{}`", self.ident)
-                }
-            }
-            TraitImplItemKind::Const => format!("associated const `{}`", self.ident),
-        }
-    }
-}
-
-#[derive(Debug, Clone, Serialize, Deserialize)]
-pub enum TraitImplItemDefinition {
-    Method(MethodDefinition),
-    Const(ConstDefinition),
-}
-
-impl From<TraitImplItemDefinition> for ImplItemDefinition {
-    fn from(value: TraitImplItemDefinition) -> Self {
-        match value {
-            TraitImplItemDefinition::Method(item) => Self::Method(item),
-            TraitImplItemDefinition::Const(item) => Self::Const(item),
-        }
-    }
-}
-
-impl TraitImplItemDefinition {
-    pub fn as_method(&self) -> Option<&MethodDefinition> {
-        if let Self::Method(v) = self {
-            Some(v)
-        } else {
-            None
-        }
-    }
-
-    pub fn as_method_mut(&mut self) -> Option<&mut MethodDefinition> {
-        if let Self::Method(v) = self {
-            Some(v)
-        } else {
-            None
-        }
-    }
-
-    pub fn ident(&self) -> &Ident {
-        match self {
-            TraitImplItemDefinition::Method(item) => item.ident(),
-            TraitImplItemDefinition::Const(item) => item.ident(),
-        }
-    }
-
-    #[expect(dead_code)]
-    pub fn description_for_error(&self) -> String {
-        match self {
-            TraitImplItemDefinition::Method(item) => format!("method `{}`", item.ident()),
-            TraitImplItemDefinition::Const(item) => format!("const `{}`", item.ident()),
-        }
-    }
-
-    pub fn instantiate_impl(
-        &self,
-        mapping: &IndexMap<GenericTypeParameter, Type>,
-        context: &InterpreterContext,
-        span: &Span,
-    ) -> anyhow::Result<Self> {
-        match self {
-            Self::Method(definition) => Ok(Self::Method(
-                definition.instantiate_impl(mapping, context, span)?,
-            )),
-            Self::Const(definition) => Ok(Self::Const(
-                definition.instantiate_impl(mapping, context, span)?,
-            )),
-        }
     }
 }
