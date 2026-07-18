@@ -123,10 +123,13 @@ struct InherentImplInner {
     #[serde(with = "serde_rc")]
     syn_item: Option<Arc<syn::ItemImpl>>,
     #[serde(with = "serde_rc")]
-    resolved: Arc<Mutex<Option<ResolvedImpl>>>,
+    resolved: Arc<Mutex<Option<ResolvedInherentImpl>>>,
 }
 
 /// Inherent `impl` block (i.e. not a trait impl).
+///
+/// An `InherentImpl` is created and registered during impl registration phase.
+/// It can be used later at execution stage to obtain a `ResolvedImpl`.
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct InherentImpl(#[serde(with = "serde_rc")] Arc<InherentImplInner>);
 
@@ -191,7 +194,7 @@ impl InherentImpl {
         })))
     }
 
-    pub fn resolved(&self, context: &InterpreterContext) -> anyhow::Result<ResolvedImpl> {
+    pub fn resolved(&self, context: &InterpreterContext) -> anyhow::Result<ResolvedInherentImpl> {
         let lock = self.resolved_mut(context)?;
         Ok(lock.clone())
     }
@@ -199,12 +202,12 @@ impl InherentImpl {
     pub fn resolved_mut(
         &self,
         context: &InterpreterContext,
-    ) -> anyhow::Result<MappedMutexGuard<'_, ResolvedImpl>> {
+    ) -> anyhow::Result<MappedMutexGuard<'_, ResolvedInherentImpl>> {
         let mut lock = self.0.resolved.lock();
         if lock.is_some() {
             return Ok(MutexGuard::map(lock, as_mut_unwrap));
         }
-        let resolved = ResolvedImpl::parse(
+        let resolved = ResolvedInherentImpl::parse(
             context,
             self.0
                 .impl_scope_path
@@ -257,7 +260,7 @@ impl InherentImpl {
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
-struct ResolvedImplInner {
+struct ResolvedTraitImplInner {
     /// Type on which the `impl` is defined.
     self_type: Type,
     /// Type parameters and bounds defined on the `impl` block,
@@ -271,21 +274,21 @@ struct ResolvedImplInner {
 
 /// An inherent impl block with resolved types (not a trait impl).
 #[derive(Debug, Clone, Serialize, Deserialize)]
-pub struct ResolvedImpl(#[serde(with = "serde_rc")] Arc<ResolvedImplInner>);
+pub struct ResolvedInherentImpl(#[serde(with = "serde_rc")] Arc<ResolvedTraitImplInner>);
 
-impl PartialEq for ResolvedImpl {
+impl PartialEq for ResolvedInherentImpl {
     fn eq(&self, other: &Self) -> bool {
         Arc::ptr_eq(&self.0, &other.0)
     }
 }
-impl Eq for ResolvedImpl {}
-impl Hash for ResolvedImpl {
+impl Eq for ResolvedInherentImpl {}
+impl Hash for ResolvedInherentImpl {
     fn hash<H: Hasher>(&self, state: &mut H) {
         Arc::as_ptr(&self.0).hash(state);
     }
 }
 
-impl ResolvedImpl {
+impl ResolvedInherentImpl {
     pub fn parse(
         context: &InterpreterContext,
         impl_scope_path: &ScopePath,
@@ -296,7 +299,7 @@ impl ResolvedImpl {
         let bounds = Bounds::parse(context, impl_scope_path, &syn_item.generics)?;
         let generics = GenericParams::new(type_params, bounds);
 
-        let mut inner = ResolvedImplInner {
+        let mut inner = ResolvedTraitImplInner {
             self_type: self_type.clone(),
             generics: generics.clone(),
             items: Vec::new(),
@@ -376,7 +379,7 @@ impl ResolvedImpl {
         mapping: &IndexMap<GenericTypeParameter, Type>,
         context: &InterpreterContext,
         span: &Span,
-    ) -> anyhow::Result<ResolvedImpl> {
+    ) -> anyhow::Result<ResolvedInherentImpl> {
         if mapping.is_empty() && self.0.generics.params().is_empty() {
             return Ok(self.clone());
         }
@@ -398,7 +401,7 @@ impl ResolvedImpl {
             }
         }
 
-        let inner = ResolvedImplInner {
+        let inner = ResolvedTraitImplInner {
             self_type: self.0.self_type.substitute_params(mapping),
             generics,
             items,

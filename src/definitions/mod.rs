@@ -31,17 +31,18 @@ pub use {
     fields::{FieldDefinition, FieldsDefinitionKind},
     function::{FunctionDefinition, FunctionImplementation, FunctionItem},
     generic_param::{GenericParams, GenericTypeParameter},
-    impl_::{InherentImpl, ResolvedImpl},
+    impl_::{InherentImpl, ResolvedInherentImpl},
     method::MethodDefinition,
     static_::StaticItem,
     struct_::{StructDefinition, StructItem, StructValueItem},
-    trait_::{
-        TraitDefinition, TraitImplItem, TraitImplItemDefinition, TraitImplItemInfo,
-        TraitImplItemKind, TraitInstance, TraitItem, TraitPath,
+    trait_::{TraitDefinition, TraitInstance, TraitItem, TraitPath},
+    trait_impl::{
+        ResolvedTraitImpl, TraitImpl, TraitImplItem, TraitImplItemDefinition, TraitImplItemInfo,
+        TraitImplItemKind,
     },
-    trait_impl::{ResolvedTraitImpl, TraitImpl},
 };
 
+/// Information about an impl item and its parent impl.
 #[derive(Debug, Clone, From)]
 pub enum ImplItem {
     Inherent(InherentImplItem),
@@ -53,14 +54,14 @@ impl ImplItem {
     pub fn ident(&self) -> &Ident {
         match self {
             ImplItem::Inherent(item) => item.ident(),
-            ImplItem::Trait(item) => &item.ident,
+            ImplItem::Trait(item) => item.ident(),
         }
     }
 
     pub fn impl_generics(&self) -> &[GenericTypeParameter] {
         match self {
             ImplItem::Inherent(item) => item.impl_().type_params(),
-            ImplItem::Trait(item) => item.trait_impl.generics(),
+            ImplItem::Trait(item) => item.trait_impl().type_params(),
         }
     }
 
@@ -70,15 +71,17 @@ impl ImplItem {
                 ImplItemDefinition::Method(item) => Ok(item.clone().into()),
                 ImplItemDefinition::Const(item) => Ok(item.clone().into()),
             },
-            ImplItem::Trait(item) => match item.trait_impl.resolved(context)?.item(&item.ident)? {
-                TraitImplItemDefinition::Method(item) => Ok(item.clone().into()),
-                TraitImplItemDefinition::Const(item) => Ok(item.clone().into()),
-            },
+            ImplItem::Trait(item) => {
+                match item.trait_impl().resolved(context)?.item(item.ident())? {
+                    TraitImplItemDefinition::Method(item) => Ok(item.clone().into()),
+                    TraitImplItemDefinition::Const(item) => Ok(item.clone().into()),
+                }
+            }
         }
     }
 }
 
-/// Item of an inherent impl block or trait impl block (with resolved types).
+/// Item of an impl block (with resolved types).
 #[derive(Debug, Clone, Serialize, Deserialize, From)]
 pub enum ImplItemDefinition {
     Method(MethodDefinition),
