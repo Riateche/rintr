@@ -412,6 +412,7 @@ impl Scopes {
         }
         let self_type_as_searchable = self_type.to_searchable();
         let mut candidates = Vec::new();
+        println!("ok0 find associated item: {ident:?}");
         for package_id in possible_packages {
             let package = self
                 .0
@@ -422,6 +423,7 @@ impl Scopes {
                 .get(&(self_type_as_searchable.clone(), ident.to_string()))
             {
                 for item in items {
+                    println!("ok1 found item: {item:?}");
                     match self.check_associated_item(
                         ctx,
                         self_type,
@@ -432,6 +434,7 @@ impl Scopes {
                             candidates.push(item);
                         }
                         Err(err) => {
+                            println!("err2: {err:?}");
                             if let Some(diagnostics) = &mut diagnostics {
                                 diagnostics.add_detail(&item.kind.ident(), err.to_string());
                             }

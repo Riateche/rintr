@@ -6,10 +6,12 @@ mod enum_;
 mod fields;
 mod function;
 mod generic_param;
+mod impl_;
 mod method;
 mod static_;
 mod struct_;
 mod trait_;
+mod trait_impl;
 
 use {
     crate::{context::InterpreterContext, namespace::Visibility, type_::Type},
@@ -34,9 +36,10 @@ pub use {
     static_::StaticItem,
     struct_::{StructDefinition, StructItem, StructValueItem},
     trait_::{
-        ResolvedTraitImpl, TraitDefinition, TraitImpl, TraitImplItem, TraitImplItemDefinition,
-        TraitImplItemInfo, TraitImplItemKind, TraitInstance, TraitItem, TraitPath,
+        TraitDefinition, TraitImplItem, TraitImplItemDefinition, TraitImplItemInfo,
+        TraitImplItemKind, TraitInstance, TraitItem, TraitPath,
     },
+    trait_impl::{ResolvedTraitImpl, TraitImpl},
 };
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
