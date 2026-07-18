@@ -10,11 +10,9 @@ use {
         type_::Type,
         value::{FnValue, ValueBox},
     },
-    anyhow::Context,
     derivative::Derivative,
     derive_more::From,
     indexmap::IndexMap,
-    parking_lot::Mutex,
     proc_macro2::Span,
     serde::{Deserialize, Serialize},
     std::{
@@ -23,91 +21,6 @@ use {
     },
     syn::Ident,
 };
-
-#[derive(Debug, Serialize, Deserialize)]
-struct MethodItemInner {
-    impl_scope_path: Option<ScopePath>,
-    self_type: Type,
-    #[serde(with = "serde_rc")]
-    item: Option<Arc<syn::ImplItemFn>>,
-    name: Ident,
-    has_receiver_argument: bool,
-    #[serde(with = "serde_rc")]
-    resolved: Arc<Mutex<Option<MethodDefinition>>>,
-}
-
-/// Method item (a `fn` inside an `impl`).
-///
-/// `MethodItem` is created and registered during impl registration phase
-/// to facilitate method resolution.
-/// It can be used later at execution stage to obtain an `MethodDefinition`.
-#[derive(Debug, Clone, Serialize, Deserialize)]
-pub struct MethodItem(#[serde(with = "serde_rc")] Arc<MethodItemInner>);
-
-impl MethodItem {
-    pub fn new(impl_scope_path: ScopePath, self_type: Type, item: syn::ImplItemFn) -> Self {
-        Self(Arc::new(MethodItemInner {
-            impl_scope_path: Some(impl_scope_path),
-            self_type,
-            name: item.sig.ident.clone(),
-            has_receiver_argument: matches!(item.sig.inputs.first(), Some(syn::FnArg::Receiver(_))),
-            item: Some(Arc::new(item)),
-            resolved: Arc::new(Mutex::new(None)),
-        }))
-    }
-
-    pub fn resolved(
-        &self,
-        context: &InterpreterContext,
-        impl_bounds: Bounds,
-    ) -> anyhow::Result<MethodDefinition> {
-        let mut lock = self.0.resolved.lock();
-        if let Some(value) = &*lock {
-            return Ok(value.clone());
-        }
-
-        let resolved = MethodDefinition::parse(
-            context,
-            self.0
-                .impl_scope_path
-                .as_ref()
-                .context("cannot resolve built-in method")?,
-            impl_bounds,
-            &self.0.self_type,
-            self.0
-                .item
-                .clone()
-                .context("cannot resolve built-in method")?,
-        )?;
-
-        *lock = Some(resolved.clone());
-        Ok(resolved)
-    }
-
-    #[expect(dead_code)]
-    pub fn self_type(&self) -> &Type {
-        &self.0.self_type
-    }
-
-    pub fn ident(&self) -> &Ident {
-        &self.0.name
-    }
-
-    pub fn has_receiver_argument(&self) -> bool {
-        self.0.has_receiver_argument
-    }
-}
-impl PartialEq for MethodItem {
-    fn eq(&self, other: &Self) -> bool {
-        Arc::ptr_eq(&self.0, &other.0)
-    }
-}
-impl Eq for MethodItem {}
-impl Hash for MethodItem {
-    fn hash<H: Hasher>(&self, state: &mut H) {
-        Arc::as_ptr(&self.0).hash(state);
-    }
-}
 
 #[derive(Derivative, Clone, Serialize, Deserialize)]
 #[derivative(Debug)]

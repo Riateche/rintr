@@ -153,10 +153,7 @@ impl Package {
 
     pub fn add_impl(&mut self, impl_: Impl) -> anyhow::Result<()> {
         for item in impl_.items() {
-            let key = (
-                item.self_type.to_searchable(),
-                item.kind.ident().to_string(),
-            );
+            let key = (item.self_type.to_searchable(), item.ident.to_string());
             self.impls.entry(key).or_default().push(impl_.clone());
         }
         Ok(())

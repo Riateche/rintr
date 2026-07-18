@@ -33,7 +33,7 @@ pub use {
     function::{FunctionDefinition, FunctionImplementation, FunctionItem},
     generic_param::{GenericParams, GenericTypeParameter},
     impl_::{Impl, ResolvedImpl},
-    method::{MethodDefinition, MethodItem},
+    method::MethodDefinition,
     static_::StaticItem,
     struct_::{StructDefinition, StructItem, StructValueItem},
     trait_::{
@@ -47,6 +47,7 @@ pub use {
 pub struct InherentImplItemInfo {
     /// Keep error for better error reporting.
     pub visibility: Result<Visibility, Error>,
+    pub ident: Ident,
     pub self_type: Type,
     pub impl_generics: Vec<GenericTypeParameter>,
     pub kind: InherentImplItemKind,
@@ -55,6 +56,7 @@ pub struct InherentImplItemInfo {
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct InherentImplItem {
     pub visibility: Result<Visibility, Error>,
+    pub ident: Ident,
     pub self_type: Type,
     pub impl_generics: Vec<GenericTypeParameter>,
     pub kind: InherentImplItemKind,
@@ -64,51 +66,16 @@ pub struct InherentImplItem {
 impl InherentImplItem {
     pub fn description_for_error(&self) -> String {
         match &self.kind {
-            InherentImplItemKind::Method(item) => format!("method `{}`", item.ident()),
-            InherentImplItemKind::Const(item) => format!("const `{}`", item.ident()),
+            InherentImplItemKind::Method => format!("method `{}`", self.ident),
+            InherentImplItemKind::Const => format!("const `{}`", self.ident),
         }
     }
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub enum InherentImplItemKind {
-    Method(MethodItem),
-    Const(ConstItem),
-}
-
-impl InherentImplItemKind {
-    pub fn ident(&self) -> &Ident {
-        match self {
-            InherentImplItemKind::Method(item) => item.ident(),
-            InherentImplItemKind::Const(item) => item.ident(),
-        }
-    }
-
-    pub fn as_method(&self) -> Option<&MethodItem> {
-        if let Self::Method(v) = self {
-            Some(v)
-        } else {
-            None
-        }
-    }
-
-    #[expect(dead_code)]
-    pub fn as_const(&self) -> Option<&ConstItem> {
-        if let Self::Const(v) = self {
-            Some(v)
-        } else {
-            None
-        }
-    }
-
-    /// Returns `true` if the impl item kind is [`Method`].
-    ///
-    /// [`Method`]: ImplItemKind::Method
-    #[must_use]
-    #[expect(dead_code)]
-    pub fn is_method(&self) -> bool {
-        matches!(self, Self::Method(..))
-    }
+    Method,
+    Const,
 }
 
 #[derive(Debug, Clone, From)]
@@ -120,7 +87,7 @@ pub enum ImplItem {
 impl ImplItem {
     pub fn ident(&self) -> &Ident {
         match self {
-            ImplItem::Inherent(item) => item.kind.ident(),
+            ImplItem::Inherent(item) => &item.ident,
             ImplItem::Trait(item) => &item.ident,
         }
     }
@@ -134,12 +101,10 @@ impl ImplItem {
 
     pub fn resolved(&self, context: &InterpreterContext) -> anyhow::Result<ImplItemDefinition> {
         match self {
-            ImplItem::Inherent(item) => {
-                match item.impl_.resolved(context)?.item(item.kind.ident())? {
-                    ImplItemDefinition::Method(item) => Ok(item.clone().into()),
-                    ImplItemDefinition::Const(item) => Ok(item.clone().into()),
-                }
-            }
+            ImplItem::Inherent(item) => match item.impl_.resolved(context)?.item(&item.ident)? {
+                ImplItemDefinition::Method(item) => Ok(item.clone().into()),
+                ImplItemDefinition::Const(item) => Ok(item.clone().into()),
+            },
             ImplItem::Trait(item) => match item.trait_impl.resolved(context)?.item(&item.ident)? {
                 TraitImplItemDefinition::Method(item) => Ok(item.clone().into()),
                 TraitImplItemDefinition::Const(item) => Ok(item.clone().into()),
@@ -157,7 +122,7 @@ pub enum FoundAssociatedItem {
 impl FoundAssociatedItem {
     pub fn ident(&self) -> &Ident {
         match self {
-            Self::Inherent(item) => item.kind.ident(),
+            Self::Inherent(item) => &item.ident,
             Self::Trait(item) => item.ident(),
         }
     }
