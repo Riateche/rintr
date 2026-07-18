@@ -162,7 +162,7 @@ impl ValueNamespaceItemKind {
                 format!("struct `{}`", item.struct_scope_path())
             }
             ValueNamespaceItemKind::Const(item) => {
-                format!("const `{}`", item.item().ident())
+                format!("const `{}`", item.ident())
             }
             ValueNamespaceItemKind::Static(item) => {
                 format!("static `{}`", item.item().ident)
@@ -182,7 +182,7 @@ impl ValueNamespaceItemKind {
             ValueNamespaceItemKind::Function(item) => item.ident(),
             ValueNamespaceItemKind::Struct(item) => &item.item().ident,
             ValueNamespaceItemKind::Variant(item) => &item.path().variant,
-            ValueNamespaceItemKind::Const(item) => item.item().ident(),
+            ValueNamespaceItemKind::Const(item) => item.ident(),
             ValueNamespaceItemKind::Static(item) => &item.item().ident,
         }
     }

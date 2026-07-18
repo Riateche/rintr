@@ -11,8 +11,7 @@ use {
         type_::{Type, TypeHint},
         value::ValueBox,
     },
-    anyhow::{Context, bail},
-    derive_more::From,
+    anyhow::Context,
     indexmap::IndexMap,
     parking_lot::Mutex,
     proc_macro2::Span,
@@ -24,41 +23,20 @@ use {
     syn::Ident,
 };
 
-#[derive(Debug, Clone, PartialEq, From, Serialize, Deserialize)]
-pub enum ConstItemKind {
-    /// `const` item outside of an `impl`.
-    Regular(#[serde(with = "serde_rc")] Arc<syn::ItemConst>),
-    /// `const` item inside an `impl`.
-    Impl {
-        #[serde(with = "serde_rc")]
-        item: Arc<syn::ImplItemConst>,
-    },
-}
-
-impl From<syn::ItemConst> for ConstItemKind {
-    fn from(value: syn::ItemConst) -> Self {
-        Self::Regular(Arc::new(value))
-    }
-}
-
-impl ConstItemKind {
-    pub fn ident(&self) -> &Ident {
-        match self {
-            ConstItemKind::Regular(item) => &item.ident,
-            ConstItemKind::Impl { item, .. } => &item.ident,
-        }
-    }
-}
-
 #[derive(Debug, Serialize, Deserialize)]
 struct ConstItemInner {
     parent_scope_path: ScopePath,
-    item: ConstItemKind,
+    #[serde(with = "serde_rc")]
+    item: Arc<syn::ItemConst>,
     #[serde(with = "serde_rc")]
     definition: Arc<Mutex<Option<ConstDefinition>>>,
 }
 
 /// Type namespace item corresponding to a `const`.
+///
+/// Note that `ConstItem` only represents free-standing consts,
+/// not consts in traits and impls. This is an important distinction
+/// because only free-standing consts can be imported.
 ///
 /// `ConstItem` is created and registered during scope initialization phase.
 /// It can be used later at execution stage to obtain a `ConstDefinition`.
@@ -72,20 +50,16 @@ impl PartialEq for ConstItem {
 }
 
 impl ConstItem {
-    pub fn new(parent_scope_path: ScopePath, item: impl Into<ConstItemKind>) -> Self {
+    pub fn new(parent_scope_path: ScopePath, item: Arc<syn::ItemConst>) -> Self {
         Self(Arc::new(ConstItemInner {
             parent_scope_path,
-            item: item.into(),
+            item,
             definition: Arc::new(Mutex::new(None)),
         }))
     }
 
-    pub fn item(&self) -> &ConstItemKind {
-        &self.0.item
-    }
-
-    pub fn ident(&self) -> &syn::Ident {
-        self.0.item.ident()
+    pub fn ident(&self) -> &Ident {
+        &self.0.item.ident
     }
 
     pub fn definition(&self, context: &InterpreterContext) -> anyhow::Result<ConstDefinition> {
@@ -93,14 +67,8 @@ impl ConstItem {
         if let Some(value) = &*lock {
             return Ok(value.clone());
         }
-        let definition = match &self.0.item {
-            ConstItemKind::Regular(item) => {
-                ConstDefinition::parse_non_impl(context, &self.0.parent_scope_path, item)?
-            }
-            ConstItemKind::Impl { .. } => {
-                bail!("const definition for impl item can only be obtained through the impl");
-            }
-        };
+        let definition =
+            ConstDefinition::parse_non_impl(context, &self.0.parent_scope_path, &self.0.item)?;
         *lock = Some(definition.clone());
         Ok(definition)
     }
@@ -118,6 +86,9 @@ struct ConstDefinitionInner {
 }
 
 /// `const` item with resolved types.
+///
+/// `ConstDefinition` represents any kind of consts, both
+/// free-standing and within impls or traits.
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct ConstDefinition(#[serde(with = "serde_rc")] Arc<ConstDefinitionInner>);
 
