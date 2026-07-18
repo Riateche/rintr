@@ -128,7 +128,6 @@ pub struct Bounds {
 }
 
 impl Bounds {
-    #[allow(dead_code)]
     pub fn empty() -> Self {
         Bounds { items: Vec::new() }
     }

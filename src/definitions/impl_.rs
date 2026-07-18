@@ -176,11 +176,6 @@ impl Impl {
     pub fn generics(&self) -> &[GenericTypeParameter] {
         &self.0.generics
     }
-
-    #[expect(dead_code)]
-    pub fn syn_item(&self) -> Option<&Arc<syn::ItemImpl>> {
-        self.0.syn_item.as_ref()
-    }
 }
 
 fn as_mut_unwrap<T>(value: &mut Option<T>) -> &mut T {
@@ -323,12 +318,14 @@ impl ResolvedImpl {
         Ok(Self(Arc::new(inner)))
     }
 
+    #[expect(dead_code)]
     pub fn method(&self, ident: &Ident) -> anyhow::Result<&MethodDefinition> {
         self.item(ident)?
             .as_method()
             .context("item is not a method")
     }
 
+    #[expect(dead_code)]
     pub fn method_mut(&mut self, name: &str) -> anyhow::Result<&mut MethodDefinition> {
         let this = Arc::make_mut(&mut self.0);
         this.items
@@ -337,9 +334,5 @@ impl ResolvedImpl {
             .with_context(|| format!("no method {:?} in impl {}", name, this.type_))?
             .as_method_mut()
             .with_context(|| format!("{:?} is not a method in impl {}", name, this.type_))
-    }
-
-    pub fn syn_item(&self) -> &Arc<syn::ItemImpl> {
-        &self.0.syn_item
     }
 }

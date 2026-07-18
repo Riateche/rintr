@@ -135,7 +135,6 @@ impl GenericParams {
         &self.values
     }
 
-    #[allow(dead_code)]
     pub fn bounds(&self) -> &Bounds {
         &self.bounds
     }

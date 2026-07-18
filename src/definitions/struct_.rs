@@ -73,11 +73,6 @@ impl StructItem {
         &self.0.generics
     }
 
-    #[expect(dead_code)]
-    pub fn item(&self) -> &Arc<syn::ItemStruct> {
-        &self.0.item
-    }
-
     pub fn definition(&self, context: &InterpreterContext) -> anyhow::Result<StructDefinition> {
         let mut lock = self.0.definition.lock();
         if let Some(value) = &*lock {
