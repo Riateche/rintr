@@ -1,7 +1,13 @@
 //! Generic type parameters.
 
 use {
-    crate::{ScopePath, type_::Type},
+    crate::{
+        Error, ErrorId, ScopePath, context::InterpreterContext, definitions::bounds::Bounds,
+        type_::Type,
+    },
+    anyhow::bail,
+    indexmap::IndexMap,
+    proc_macro2::Span,
     serde::{Deserialize, Serialize},
     std::{
         hash::{Hash, Hasher},
@@ -62,15 +68,25 @@ impl Hash for GenericTypeParameter {
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct GenericParams {
-    pub params: Vec<GenericTypeParameter>,
-    pub values: Vec<Type>,
+    params: Vec<GenericTypeParameter>,
+    values: Vec<Type>,
+    bounds: Bounds,
 }
 
 impl GenericParams {
-    pub fn new(params: Vec<GenericTypeParameter>) -> Self {
+    pub fn empty() -> Self {
+        Self {
+            params: Vec::new(),
+            values: Vec::new(),
+            bounds: Bounds::empty(),
+        }
+    }
+
+    pub fn new(params: Vec<GenericTypeParameter>, bounds: Bounds) -> Self {
         Self {
             values: Vec::new(),
             params,
+            bounds,
         }
     }
 
@@ -79,6 +95,73 @@ impl GenericParams {
     /// [`Set`]: GenericParams::Set
     #[must_use]
     pub fn is_set(&self) -> bool {
-        self.params.len() == self.values.len()
+        self.params.len() == self.values.len() && self.values.iter().all(|v| !v.has_type_params())
+    }
+
+    pub fn first_unset_param(&self) -> Option<&GenericTypeParameter> {
+        if self.params.len() != self.values.len() {
+            return self.params.first();
+        }
+        self.params
+            .iter()
+            .zip(&self.values)
+            .find(|(_, v)| v.has_type_params())
+            .map(|(p, _)| p)
+    }
+
+    pub fn ensure_all_set(&self, span: &Span) -> anyhow::Result<()> {
+        if let Some(unset_param) = self.first_unset_param() {
+            bail!(
+                Error::new(
+                    ErrorId::CannotInferType,
+                    span,
+                    "type annotation needed",
+                    format!(
+                        "cannot infer type of the type parameter `{}`",
+                        unset_param.ident(),
+                    ),
+                )
+                .with_detail(unset_param.ident(), "type parameter defined here".into())
+            );
+        }
+        Ok(())
+    }
+
+    pub fn params(&self) -> &[GenericTypeParameter] {
+        &self.params
+    }
+
+    pub fn values(&self) -> &[Type] {
+        &self.values
+    }
+
+    #[allow(dead_code)]
+    pub fn bounds(&self) -> &Bounds {
+        &self.bounds
+    }
+
+    pub fn substitute_params(
+        &self,
+        mapping: &IndexMap<GenericTypeParameter, Type>,
+        context: &InterpreterContext,
+        call_site: &Span,
+    ) -> anyhow::Result<Self> {
+        let bounds = self.bounds.substitute_params(mapping, context, call_site)?;
+        let mut values = Vec::new();
+        for (i, param) in self.params.iter().enumerate() {
+            let value = if let Some(value) = mapping.get(param) {
+                value.clone()
+            } else if let Some(old_value) = self.values.get(i) {
+                old_value.substitute_params(mapping)
+            } else {
+                Type::GenericParameter(param.clone())
+            };
+            values.push(value);
+        }
+        Ok(Self {
+            params: self.params.clone(),
+            values,
+            bounds,
+        })
     }
 }

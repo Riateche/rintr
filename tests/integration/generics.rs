@@ -113,6 +113,12 @@ fn generic_fn_cannot_infer_type() {
      4 │     x();
        │     ─┬─
        │      ╰─── cannot infer type of the type parameter `T`
+       │
+       ├─[ main.rs:4:5 ]
+       │
+     1 │ fn x<T>() {}
+       │      ┬
+       │      ╰── type parameter defined here
     ───╯
     "
     );
@@ -514,7 +520,6 @@ fn generic_trait_impl_uses_impl_bound() {
 }
 
 #[test]
-#[ignore]
 fn generic_trait_impl_unsatisfied_impl_bound() {
     assert_snapshot!(execute_expecting_error(
     r#"

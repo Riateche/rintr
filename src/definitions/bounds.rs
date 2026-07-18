@@ -64,6 +64,7 @@ impl Bound {
         let type_ = syn_type_to_type(context, scope_path, type_, PathContext::Declaration)?;
         let mut requirements = Vec::new();
         for bound in bounds {
+            #[expect(clippy::single_match)]
             match bound {
                 syn::TypeParamBound::Trait(bound) => {
                     ensure!(
@@ -80,10 +81,10 @@ impl Bound {
                     )?;
                     requirements.push(Requirement::Trait(trait_));
                 }
-                syn::TypeParamBound::Lifetime(_) => {}
-                syn::TypeParamBound::PreciseCapture(_) => {}
-                syn::TypeParamBound::Verbatim(_) => {}
-                _ => todo!(),
+                syn::TypeParamBound::Lifetime(_)
+                | syn::TypeParamBound::PreciseCapture(_)
+                | syn::TypeParamBound::Verbatim(_)
+                | _ => {}
             }
         }
 
@@ -127,6 +128,7 @@ pub struct Bounds {
 }
 
 impl Bounds {
+    #[allow(dead_code)]
     pub fn empty() -> Self {
         Bounds { items: Vec::new() }
     }
@@ -165,12 +167,13 @@ impl Bounds {
         Ok(Self { items })
     }
 
-    pub fn validate(
+    pub fn substitute_params(
         &self,
         mapping: &IndexMap<GenericTypeParameter, Type>,
         context: &InterpreterContext,
         call_site: &Span,
-    ) -> anyhow::Result<()> {
+    ) -> anyhow::Result<Bounds> {
+        let mut new_items = Vec::new();
         for bound in &self.items {
             let (type_, requirements, span) = match bound {
                 super::bounds::Bound::Type {
@@ -180,6 +183,7 @@ impl Bounds {
                 } => (type_, requirements, span),
             };
             let new_type = type_.substitute_params(mapping);
+            let mut new_requirements = Vec::new();
             for requirement in requirements {
                 match requirement {
                     Requirement::Trait(trait_instance) => {
@@ -190,11 +194,21 @@ impl Bounds {
                         {
                             continue;
                         }
-                        if context
-                            .scopes
-                            .trait_impl(&new_type, &new_trait_instance)?
-                            .is_none()
+                        if new_type.has_type_params()
+                            || new_trait_instance
+                                .arguments
+                                .iter()
+                                .any(|p| p.has_type_params())
                         {
+                            new_requirements.push(Requirement::Trait(new_trait_instance));
+                        } else if let Some(trait_impl) = context.scopes.trait_impl(
+                            context,
+                            &new_type,
+                            &new_trait_instance,
+                            None,
+                        )? {
+                            new_items.extend_from_slice(trait_impl.generics().bounds().items());
+                        } else {
                             bail!(
                                 Error::new(
                                     ErrorId::TraitBoundNotSatisfied,
@@ -211,8 +225,19 @@ impl Bounds {
                     }
                 }
             }
+            if !new_requirements.is_empty() {
+                new_items.push(Bound::Type {
+                    type_: new_type,
+                    requirements: new_requirements,
+                    span: span.clone(),
+                });
+            }
         }
 
-        Ok(())
+        Ok(Bounds { items: new_items })
+    }
+
+    pub fn items(&self) -> &[Bound] {
+        &self.items
     }
 }

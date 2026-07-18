@@ -4,8 +4,8 @@ use {
     crate::{
         context::InterpreterContext,
         definitions::{
-            FieldsDefinitionKind, FunctionDefinition, GenericTypeParameter, bounds::Bounds,
-            function::FunctionImplementation,
+            FieldsDefinitionKind, FunctionDefinition, GenericParams, GenericTypeParameter,
+            bounds::Bounds, function::FunctionImplementation,
         },
         scope_path::ScopePath,
         type_::{FnType, StructType, Type, TypeHint},
@@ -159,6 +159,10 @@ impl StructDefinition {
         &self.0.generics
     }
 
+    pub fn bounds(&self) -> &Bounds {
+        &self.0.bounds
+    }
+
     pub fn as_type(&self) -> StructType {
         StructType::new(
             self.0.struct_scope_path.clone(),
@@ -188,20 +192,14 @@ impl StructDefinition {
                     )),
                 );
                 let definition = self.clone();
+                let params = GenericParams::new(self.0.generics.clone(), self.0.bounds.clone());
                 let func = FunctionDefinition::new(
                     self.ident().clone(),
-                    self.0.generics.clone(),
-                    self.0.bounds.clone(),
+                    params.clone(),
                     false,
                     FunctionImplementation::StructConstructor {
                         struct_: definition.clone(),
-                        generics: self
-                            .0
-                            .generics
-                            .iter()
-                            .cloned()
-                            .map(Type::GenericParameter)
-                            .collect(),
+                        generics: params,
                     },
                     fn_type,
                     self.0.struct_scope_path.clone(),

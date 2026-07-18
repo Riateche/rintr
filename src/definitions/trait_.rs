@@ -1,7 +1,10 @@
 use {
     crate::{
         context::InterpreterContext,
-        definitions::{ConstDefinition, GenericTypeParameter, MethodDefinition, bounds::Bounds},
+        definitions::{
+            ConstDefinition, GenericParams, GenericTypeParameter, ImplItemDefinition,
+            MethodDefinition, bounds::Bounds,
+        },
         executor::syn_type_to_type,
         name_resolver::{PathContext, resolve_path_as_trait},
         scope::ScopeKind,
@@ -185,14 +188,14 @@ impl TraitItem {
         &self.0.items
     }
 
-    pub fn definition(&self, parent_scope_path: ScopePath) -> TraitDefinition {
+    pub fn definition(&self, context: &InterpreterContext) -> anyhow::Result<TraitDefinition> {
         let mut lock = self.0.definition.lock();
         if let Some(value) = &*lock {
-            return value.clone();
+            return Ok(value.clone());
         }
-        let definition = TraitDefinition::new(parent_scope_path, Arc::new(self.0.syn_item.clone()));
+        let definition = TraitDefinition::parse(context, self, Arc::new(self.0.syn_item.clone()))?;
         *lock = Some(definition.clone());
-        definition
+        Ok(definition)
     }
 
     pub fn is_in_scope(
@@ -279,9 +282,10 @@ impl From<TraitPath> for ScopePath {
 // TODO: remove?
 #[derive(Debug, Serialize, Deserialize)]
 struct TraitDefinitionInner {
-    parent_scope_path: ScopePath,
+    default_items: Vec<TraitImplItemDefinition>,
     #[serde(with = "serde_rc")]
     syn_item: Arc<syn::ItemTrait>,
+    trait_item: TraitItem,
 }
 
 /// `trait` item with resolved types (not yet though).
@@ -301,28 +305,68 @@ impl Hash for TraitDefinition {
 }
 
 impl TraitDefinition {
-    pub fn new(parent_scope_path: ScopePath, syn_item: Arc<syn::ItemTrait>) -> Self {
-        Self(Arc::new(TraitDefinitionInner {
-            parent_scope_path,
+    pub fn parse(
+        context: &InterpreterContext,
+        trait_item: &TraitItem,
+        syn_item: Arc<syn::ItemTrait>,
+    ) -> anyhow::Result<Self> {
+        let mut default_items = Vec::new();
+        let trait_scope_path = trait_item.trait_path().clone().into();
+        let params = trait_item.all_generics();
+        let bounds = Bounds::parse(context, &trait_scope_path, &syn_item.generics)?;
+        let params = GenericParams::new(params.to_vec(), bounds.clone());
+        let self_type = Type::GenericParameter(
+            trait_item
+                .all_generics()
+                .first()
+                .context("missing Self param")?
+                .clone(),
+        );
+        for item in &syn_item.items {
+            match item {
+                syn::TraitItem::Const(item) => {
+                    if item.default.is_some() {
+                        let const_ = ConstDefinition::parse_trait(
+                            context,
+                            &trait_scope_path,
+                            &self_type,
+                            params.clone(),
+                            item,
+                        )?;
+                        default_items.push(TraitImplItemDefinition::Const(const_));
+                    }
+                }
+                syn::TraitItem::Fn(item) => {
+                    if item.default.is_some() {
+                        let method = MethodDefinition::parse(
+                            context,
+                            &trait_scope_path,
+                            bounds.clone(),
+                            &self_type,
+                            Arc::new(item.clone()),
+                        )?;
+                        default_items.push(TraitImplItemDefinition::Method(method));
+                    }
+                }
+                syn::TraitItem::Type(_)
+                | syn::TraitItem::Macro(_)
+                | syn::TraitItem::Verbatim(_)
+                | _ => {}
+            }
+        }
+        Ok(Self(Arc::new(TraitDefinitionInner {
             syn_item,
-        }))
-    }
-
-    #[expect(dead_code)]
-    pub fn parent_scope_path(&self) -> &ScopePath {
-        &self.0.parent_scope_path
+            default_items,
+            trait_item: trait_item.clone(),
+        })))
     }
 
     pub fn syn_item(&self) -> &Arc<syn::ItemTrait> {
         &self.0.syn_item
     }
 
-    #[expect(dead_code)]
-    pub fn trait_path(&self) -> TraitPath {
-        TraitPath {
-            parent_scope_path: self.0.parent_scope_path.clone(),
-            ident: self.0.syn_item.ident.clone(),
-        }
+    pub fn default_items(&self) -> &[TraitImplItemDefinition] {
+        &self.0.default_items
     }
 }
 
@@ -370,6 +414,7 @@ impl TraitImplItem {
         }
     }
 
+    #[expect(dead_code)]
     pub fn description_for_error(&self) -> String {
         match &self.kind {
             TraitImplItemKind::Method {
@@ -393,7 +438,8 @@ struct TraitImplInner {
     self_type: Type,
     trait_instance: TraitInstance,
     items: Vec<TraitImplItemInfo>,
-    item: Option<syn::ItemImpl>,
+    #[serde(with = "serde_rc")]
+    syn_item: Option<Arc<syn::ItemImpl>>,
     #[serde(with = "serde_rc")]
     resolved: Arc<Mutex<Option<ResolvedTraitImpl>>>,
 }
@@ -402,6 +448,15 @@ struct TraitImplInner {
 pub enum TraitImplItemDefinition {
     Method(MethodDefinition),
     Const(ConstDefinition),
+}
+
+impl From<TraitImplItemDefinition> for ImplItemDefinition {
+    fn from(value: TraitImplItemDefinition) -> Self {
+        match value {
+            TraitImplItemDefinition::Method(item) => Self::Method(item),
+            TraitImplItemDefinition::Const(item) => Self::Const(item),
+        }
+    }
 }
 
 impl TraitImplItemDefinition {
@@ -427,15 +482,40 @@ impl TraitImplItemDefinition {
             TraitImplItemDefinition::Const(item) => item.ident(),
         }
     }
+
+    pub fn description_for_error(&self) -> String {
+        match self {
+            TraitImplItemDefinition::Method(item) => format!("method `{}`", item.ident()),
+            TraitImplItemDefinition::Const(item) => format!("const `{}`", item.ident()),
+        }
+    }
+
+    pub fn instantiate_impl(
+        &self,
+        mapping: &IndexMap<GenericTypeParameter, Type>,
+        context: &InterpreterContext,
+        span: &Span,
+    ) -> anyhow::Result<Self> {
+        match self {
+            Self::Method(definition) => Ok(Self::Method(
+                definition.instantiate_impl(mapping, context, span)?,
+            )),
+            Self::Const(definition) => Ok(Self::Const(
+                definition.instantiate_impl(mapping, context, span)?,
+            )),
+        }
+    }
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 struct ResolvedTraitImplInner {
     type_: Type,
+    trait_instance: TraitInstance,
     trait_: TraitDefinition,
-    generics: Vec<GenericTypeParameter>,
-    bounds: Bounds,
+    generics: GenericParams,
     items: Vec<TraitImplItemDefinition>,
+    #[serde(with = "serde_rc")]
+    syn_item: Arc<syn::ItemImpl>,
 }
 
 /// A trait implementation with resolved types.
@@ -460,9 +540,11 @@ impl ResolvedTraitImpl {
         impl_scope_path: &ScopePath,
         trait_instance: &TraitInstance,
         self_type: &Type,
-        syn_item: &syn::ItemImpl,
+        syn_item: Arc<syn::ItemImpl>,
     ) -> anyhow::Result<Self> {
         let generics = context.scopes.get(impl_scope_path)?.generics.clone();
+        let bounds = Bounds::parse(context, impl_scope_path, &syn_item.generics)?;
+        let generics = GenericParams::new(generics, bounds);
         let trait_parent_scope_path = trait_instance.trait_.trait_path().parent_scope_path.clone();
         let resolved_trait = context
             .scopes
@@ -475,14 +557,15 @@ impl ResolvedTraitImpl {
             .context("expected trait item")?
             .clone();
 
-        let trait_definition = resolved_trait.definition(trait_parent_scope_path);
+        let trait_definition = resolved_trait.definition(context)?;
 
         let mut inner = ResolvedTraitImplInner {
             type_: self_type.clone(),
+            trait_instance: trait_instance.clone(),
             trait_: trait_definition,
-            generics,
-            bounds: Bounds::parse(context, impl_scope_path, &syn_item.generics)?,
+            generics: generics.clone(),
             items: Vec::new(),
+            syn_item: syn_item.clone(),
         };
 
         let mut remaining_trait_items = trait_instance.trait_.items().to_vec();
@@ -508,7 +591,7 @@ impl ResolvedTraitImpl {
                     match MethodDefinition::parse(
                         context,
                         impl_scope_path,
-                        inner.bounds.clone(),
+                        inner.generics.bounds().clone(),
                         self_type,
                         Arc::new(item.clone()),
                     ) {
@@ -532,7 +615,13 @@ impl ResolvedTraitImpl {
                     }
 
                     // TODO: check conformance to trait
-                    match ConstDefinition::parse_impl(context, impl_scope_path, item) {
+                    match ConstDefinition::parse_impl(
+                        context,
+                        impl_scope_path,
+                        self_type,
+                        generics.clone(),
+                        item,
+                    ) {
                         Ok(const_) => inner.items.push(TraitImplItemDefinition::Const(const_)),
                         Err(error) => tracing::trace!(?error, "failed to parse trait impl const"),
                     }
@@ -543,13 +632,6 @@ impl ResolvedTraitImpl {
         }
 
         let mut missing_items = Vec::new();
-        let trait_scope_path = trait_instance.trait_.trait_path().clone().into();
-        let trait_bounds = Bounds::parse(
-            context,
-            &trait_instance.trait_.trait_path().clone().into(),
-            &trait_instance.trait_.syn_item().generics,
-        )?;
-
         let mut mapping = IndexMap::new();
         ensure!(
             trait_instance.trait_.all_generics().len() == 1 + trait_instance.arguments.len(),
@@ -566,40 +648,14 @@ impl ResolvedTraitImpl {
 
         for item in remaining_trait_items {
             if item.has_default {
-                match item.kind {
-                    TraitItemItemKind::Method {
-                        syn_item: method_syn_item,
-                        ..
-                    } => {
-                        match MethodDefinition::parse(
-                            context,
-                            &trait_scope_path,
-                            trait_bounds.clone(),
-                            self_type,
-                            method_syn_item,
-                        ) {
-                            Ok(method) => {
-                                let method = method.instantiate_impl(
-                                    &mapping,
-                                    context,
-                                    &syn_item.impl_token.span,
-                                )?;
-                                inner.items.push(TraitImplItemDefinition::Method(method))
-                            }
-                            Err(error) => {
-                                tracing::trace!(?error, "failed to parse trait impl method")
-                            }
-                        }
-                    }
-                    TraitItemItemKind::Const { syn_item } => {
-                        match ConstDefinition::parse_trait(context, &trait_scope_path, &syn_item) {
-                            Ok(const_) => inner.items.push(TraitImplItemDefinition::Const(const_)),
-                            Err(error) => {
-                                tracing::trace!(?error, "failed to parse trait impl const")
-                            }
-                        }
-                    }
-                }
+                let item = inner
+                    .trait_
+                    .default_items()
+                    .iter()
+                    .find(|i| *i.ident() == item.ident)
+                    .context("missing default item in trait definition")?;
+                let item = item.instantiate_impl(&mapping, context, &syn_item.impl_token.span)?;
+                inner.items.push(item);
             } else {
                 missing_items.push(item);
             }
@@ -615,7 +671,6 @@ impl ResolvedTraitImpl {
         Ok(Self(Arc::new(inner)))
     }
 
-    #[expect(dead_code)]
     pub fn type_(&self) -> &Type {
         &self.0.type_
     }
@@ -623,6 +678,14 @@ impl ResolvedTraitImpl {
     #[expect(dead_code)]
     pub fn trait_(&self) -> &TraitDefinition {
         &self.0.trait_
+    }
+
+    pub fn trait_instance(&self) -> &TraitInstance {
+        &self.0.trait_instance
+    }
+
+    pub fn generics(&self) -> &GenericParams {
+        &self.0.generics
     }
 
     pub fn items(&self) -> &[TraitImplItemDefinition] {
@@ -637,26 +700,17 @@ impl ResolvedTraitImpl {
             .context("item not found by name in trait impl")
     }
 
-    #[allow(dead_code)]
     pub fn instantiate(
         &self,
         mapping: &IndexMap<GenericTypeParameter, Type>,
         context: &InterpreterContext,
         span: &Span,
     ) -> anyhow::Result<ResolvedTraitImpl> {
-        if mapping.is_empty() && self.0.generics.is_empty() {
+        if mapping.is_empty() && self.0.generics.params().is_empty() {
             return Ok(self.clone());
         }
 
-        self.0.bounds.validate(mapping, context, span)?;
-        for param in &self.0.generics {
-            if !mapping.contains_key(param) {
-                bail!(
-                    "cannot instantiate impl: parameter `{}` is unset",
-                    param.ident()
-                );
-            }
-        }
+        let generics = self.0.generics.substitute_params(mapping, context, span)?;
 
         let mut items = Vec::new();
         for item in &self.0.items {
@@ -675,10 +729,11 @@ impl ResolvedTraitImpl {
 
         let inner = ResolvedTraitImplInner {
             type_: self.0.type_.substitute_params(mapping),
+            trait_instance: self.0.trait_instance.substitute_params(mapping),
             trait_: self.0.trait_.clone(),
-            generics: Vec::new(),
-            bounds: self.0.bounds.clone(),
+            generics,
             items,
+            syn_item: self.0.syn_item.clone(),
         };
         Ok(Self(Arc::new(inner)))
     }
@@ -712,6 +767,10 @@ impl ResolvedTraitImpl {
                 )
             })
     }
+
+    pub fn syn_item(&self) -> &Arc<syn::ItemImpl> {
+        &self.0.syn_item
+    }
 }
 
 /// A trait implementation.
@@ -725,7 +784,7 @@ impl TraitImpl {
     pub fn parse(
         context: &InterpreterContext,
         impl_scope_path: &ScopePath,
-        item: &syn::ItemImpl,
+        item: Arc<syn::ItemImpl>,
     ) -> anyhow::Result<Self> {
         let generics = context.scopes.get(impl_scope_path)?.generics.clone();
         let self_type = syn_type_to_type(
@@ -835,7 +894,7 @@ impl TraitImpl {
             generics,
             self_type,
             trait_instance,
-            item: Some(item.clone()),
+            syn_item: Some(item.clone()),
             items,
             resolved: Arc::new(Mutex::new(None)),
         })))
@@ -863,9 +922,10 @@ impl TraitImpl {
             &self.0.trait_instance,
             &self.0.self_type,
             self.0
-                .item
+                .syn_item
                 .as_ref()
-                .context("cannot resolve built-in trait impl")?,
+                .context("cannot resolve built-in trait impl")?
+                .clone(),
         )?;
 
         *lock = Some(resolved.clone());
@@ -912,6 +972,10 @@ impl TraitImpl {
 
     pub fn generics(&self) -> &[GenericTypeParameter] {
         &self.0.generics
+    }
+
+    pub fn syn_item(&self) -> Option<&Arc<syn::ItemImpl>> {
+        self.0.syn_item.as_ref()
     }
 }
 

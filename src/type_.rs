@@ -205,6 +205,43 @@ impl Type {
         }
     }
 
+    pub fn has_type_params(&self) -> bool {
+        match self {
+            Type::Bool
+            | Type::Char
+            | Type::I8
+            | Type::I16
+            | Type::I32
+            | Type::I64
+            | Type::I128
+            | Type::U8
+            | Type::U16
+            | Type::U32
+            | Type::U64
+            | Type::U128
+            | Type::ISize
+            | Type::USize
+            | Type::F32
+            | Type::F64
+            | Type::UnstableF128
+            | Type::UnstableF16
+            | Type::Str
+            | Type::Never
+            | Type::Unit => false,
+            Type::Slice { item } => item.has_type_params(),
+            Type::Enum(enum_type) => enum_type.generics().iter().any(|g| g.has_type_params()),
+            Type::Struct(struct_type) => struct_type.generics().iter().any(|g| g.has_type_params()),
+            Type::Fn(fn_type) => {
+                fn_type.arguments().iter().any(|g| g.has_type_params())
+                    || fn_type.return_type().has_type_params()
+            }
+            Type::Ref { target } => target.has_type_params(),
+            Type::RefMut { target } => target.has_type_params(),
+            Type::DeferredDeref { target } => target.has_type_params(),
+            Type::GenericParameter(_) => true,
+        }
+    }
+
     pub fn substitute_params(&self, mapping: &IndexMap<GenericTypeParameter, Type>) -> Type {
         match self {
             Type::Bool

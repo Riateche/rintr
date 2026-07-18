@@ -3,8 +3,8 @@ use {
         ScopePath,
         context::InterpreterContext,
         definitions::{
-            FunctionDefinition, GenericTypeParameter, TraitDefinition, bounds::Bounds,
-            function::FunctionItemKind,
+            FunctionDefinition, GenericParams, GenericTypeParameter, TraitDefinition,
+            bounds::Bounds, function::FunctionItemKind,
         },
         scope_path::ScopePathComponent,
         type_::{FnType, Type},
@@ -253,7 +253,7 @@ impl MethodDefinition {
     }
 
     #[expect(dead_code)]
-    pub fn generics(&self) -> &[GenericTypeParameter] {
+    pub fn generics(&self) -> &GenericParams {
         self.0.function.generics()
     }
 

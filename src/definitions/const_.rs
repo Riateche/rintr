@@ -5,16 +5,17 @@ use {
         ScopePath,
         binding::BindingFrameKind,
         context::InterpreterContext,
-        definitions::GenericTypeParameter,
+        definitions::{GenericParams, GenericTypeParameter},
         executor::{ExpressionOutput, execute_expression, syn_type_to_type},
         name_resolver::PathContext,
         type_::{Type, TypeHint},
         value::ValueBox,
     },
-    anyhow::Context,
+    anyhow::{Context, bail},
     derive_more::From,
     indexmap::IndexMap,
     parking_lot::Mutex,
+    proc_macro2::Span,
     serde::{Deserialize, Serialize},
     std::{
         hash::{Hash, Hasher},
@@ -101,8 +102,8 @@ impl ConstItem {
             ConstItemKind::Regular(item) => {
                 ConstDefinition::parse_non_impl(context, &self.0.parent_scope_path, item)?
             }
-            ConstItemKind::Impl { item, .. } => {
-                ConstDefinition::parse_impl(context, &self.0.parent_scope_path, item)?
+            ConstItemKind::Impl { .. } => {
+                bail!("const definition for impl item can only be obtained through the impl");
             }
         };
         *lock = Some(definition.clone());
@@ -115,7 +116,10 @@ struct ConstDefinitionInner {
     parent_scope_path: ScopePath,
     ident: Ident,
     type_: Type,
-    expr: syn::Expr,
+    self_type: Option<Type>,
+    impl_or_trait_generics: Option<GenericParams>,
+    #[serde(with = "serde_rc")]
+    expr: Arc<syn::Expr>,
 }
 
 /// `const` item with resolved types.
@@ -144,13 +148,15 @@ impl ConstDefinition {
         let data = ConstDefinitionInner {
             parent_scope_path: parent_scope_path.clone(),
             ident: item.ident.clone(),
+            self_type: None,
+            impl_or_trait_generics: None,
             type_: syn_type_to_type(
                 context,
                 parent_scope_path,
                 &item.ty,
                 PathContext::Declaration,
             )?,
-            expr: (*item.expr).clone(),
+            expr: Arc::new((*item.expr).clone()),
         };
 
         Ok(Self(Arc::new(data)))
@@ -160,43 +166,53 @@ impl ConstDefinition {
     pub fn parse_impl(
         context: &InterpreterContext,
         parent_scope_path: &ScopePath,
+        self_type: &Type,
+        impl_generics: GenericParams,
         item: &syn::ImplItemConst,
     ) -> anyhow::Result<Self> {
         let data = ConstDefinitionInner {
             parent_scope_path: parent_scope_path.clone(),
             ident: item.ident.clone(),
+            self_type: Some(self_type.clone()),
+            impl_or_trait_generics: Some(impl_generics),
             type_: syn_type_to_type(
                 context,
                 parent_scope_path,
                 &item.ty,
                 PathContext::Declaration,
             )?,
-            expr: item.expr.clone(),
+            expr: Arc::new(item.expr.clone()),
         };
 
         Ok(Self(Arc::new(data)))
     }
 
     /// Parse a `const` item inside a `trait`.
+    /// Note: `self_type` is always the trait's `Self` parameter.
     pub fn parse_trait(
         context: &InterpreterContext,
         parent_scope_path: &ScopePath,
+        self_type: &Type,
+        trait_generics: GenericParams,
         item: &syn::TraitItemConst,
     ) -> anyhow::Result<Self> {
         let data = ConstDefinitionInner {
             parent_scope_path: parent_scope_path.clone(),
             ident: item.ident.clone(),
+            self_type: Some(self_type.clone()),
+            impl_or_trait_generics: Some(trait_generics),
             type_: syn_type_to_type(
                 context,
                 parent_scope_path,
                 &item.ty,
                 PathContext::Declaration,
             )?,
-            expr: item
-                .default
-                .clone()
-                .context("missing default expr for trait const")?
-                .1,
+            expr: Arc::new(
+                item.default
+                    .clone()
+                    .context("missing default expr for trait const")?
+                    .1,
+            ),
         };
 
         Ok(Self(Arc::new(data)))
@@ -216,20 +232,59 @@ impl ConstDefinition {
         &self.0.type_
     }
 
+    pub fn self_type(&self) -> Option<&Type> {
+        self.0.self_type.as_ref()
+    }
+
+    pub fn impl_or_trait_generics(&self) -> Option<&GenericParams> {
+        self.0.impl_or_trait_generics.as_ref()
+    }
+
     #[expect(dead_code)]
     pub fn expr(&self) -> &syn::Expr {
         &self.0.expr
     }
 
+    pub fn instantiate_impl(
+        &self,
+        mapping: &IndexMap<GenericTypeParameter, Type>,
+        context: &InterpreterContext,
+        span: &Span,
+    ) -> anyhow::Result<ConstDefinition> {
+        Ok(Self(Arc::new(ConstDefinitionInner {
+            impl_or_trait_generics: if let Some(g) = &self.0.impl_or_trait_generics {
+                Some(g.substitute_params(mapping, context, span)?)
+            } else {
+                None
+            },
+            parent_scope_path: self.0.parent_scope_path.clone(),
+            ident: self.0.ident.clone(),
+            type_: self.0.type_.substitute_params(mapping),
+            self_type: self
+                .0
+                .self_type
+                .as_ref()
+                .map(|t| t.substitute_params(mapping)),
+            expr: self.0.expr.clone(),
+        })))
+    }
+
     pub fn evaluate(
         &self,
         context: &mut InterpreterContext,
-        generics: &IndexMap<GenericTypeParameter, Type>,
+        span: &Span,
     ) -> anyhow::Result<ValueBox> {
         let frame = context
             .binding_frames
             .push_frame(BindingFrameKind::Const, self.0.parent_scope_path.clone());
-        frame.set_generics(generics.clone());
+
+        if let Some(generics) = &self.0.impl_or_trait_generics {
+            generics.ensure_all_set(span)?;
+            for (key, value) in generics.params().iter().zip(generics.values()) {
+                frame.add_generic(key.clone(), value.clone());
+            }
+        }
+
         let value = execute_expression(
             context,
             &self.0.parent_scope_path,

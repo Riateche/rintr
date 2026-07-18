@@ -2,7 +2,8 @@ use {
     crate::{
         context::InterpreterContext,
         definitions::{
-            EnumVariantDefinition, FieldsDefinitionKind, GenericTypeParameter, StructDefinition,
+            Bounds, EnumVariantDefinition, FieldsDefinitionKind, GenericParams,
+            GenericTypeParameter, StructDefinition,
         },
         error::{Error, ErrorId, unsupported},
         executor::{
@@ -63,6 +64,13 @@ impl StructVariantOrUnionDefinition {
         match self {
             Self::Struct(definition) => definition.generics(),
             Self::EnumVariant(definition) => definition.enum_generics(),
+        }
+    }
+
+    fn bounds(&self) -> &Bounds {
+        match self {
+            StructVariantOrUnionDefinition::Struct(definition) => definition.bounds(),
+            StructVariantOrUnionDefinition::EnumVariant(definition) => definition.enum_bounds(),
         }
     }
 
@@ -150,12 +158,7 @@ pub fn execute_struct_expression(
             provided_type: definition.as_type().clone(),
             span: expr.span().clone().into_owned(),
         });
-        generics_mapping = infer_generic_params(
-            &[definition.generics()],
-            &inference_points,
-            &expr.span(),
-            false,
-        )?;
+        generics_mapping = infer_generic_params(&inference_points)?;
     }
 
     let fields = match definition.fields() {
@@ -376,28 +379,11 @@ pub fn execute_struct_expression(
     };
 
     if !definition.generics().is_empty() {
-        generics_mapping = infer_generic_params(
-            &[definition.generics()],
-            &inference_points,
-            &expr.span(),
-            true,
-        )?;
+        generics_mapping = infer_generic_params(&inference_points)?;
     }
-    let final_generics = definition
-        .generics()
-        .iter()
-        .map(|param| {
-            generics_mapping
-                .get(param)
-                .with_context(|| {
-                    format!(
-                        "cannot instantiate function: parameter `{}` is unset",
-                        param.ident()
-                    )
-                })
-                .cloned()
-        })
-        .collect::<anyhow::Result<Vec<_>>>()?;
+    let params = GenericParams::new(definition.generics().to_vec(), definition.bounds().clone())
+        .substitute_params(&generics_mapping, context, &expr.span())?;
+    let final_generics = params.values().to_vec();
 
     match definition {
         StructVariantOrUnionDefinition::Struct(definition) => {
