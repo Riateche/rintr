@@ -184,7 +184,7 @@ impl FunctionDefinition {
             })
             .collect::<anyhow::Result<Vec<_>>>()?;
         let return_type = syn_return_type_to_type(context, fn_scope_path, &item.sig().output)?;
-        let generics = context.scopes.get(fn_scope_path)?.generics.clone();
+        let generics = context.scopes.get(fn_scope_path)?.type_params.clone();
         let bounds = Bounds::parse(context, fn_scope_path, &item.sig().generics)?;
         Ok(FunctionDefinition::new(
             item.sig().ident.clone(),

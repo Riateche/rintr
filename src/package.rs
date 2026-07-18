@@ -1,7 +1,7 @@
 use {
     crate::{
         context::Digest,
-        definitions::{Impl, TraitImpl},
+        definitions::{InherentImpl, TraitImpl},
         package_config::{PackageConfig, PackageDependencyConfig},
         package_id::PackageId,
         scope::{Scope, ScopeKind},
@@ -34,7 +34,7 @@ pub struct Package {
     /// The key is `(receiver_type.to_searchable(), ident)`.
     /// Methods can only be declared for a receiver type
     /// that belongs to the current package.
-    impls: IndexMap<(Type, String), Vec<Impl>>,
+    impls: IndexMap<(Type, String), Vec<InherentImpl>>,
     /// Trait implementations contained within this package.
     /// The key is the type that implements the trait.
     /// Trait implementations follow the orphan rule:
@@ -98,7 +98,7 @@ impl Package {
         &mut self.extern_prelude
     }
 
-    pub fn impls(&self) -> &IndexMap<(Type, String), Vec<Impl>> {
+    pub fn impls(&self) -> &IndexMap<(Type, String), Vec<InherentImpl>> {
         &self.impls
     }
 
@@ -151,9 +151,9 @@ impl Package {
         self.input_digest
     }
 
-    pub fn add_impl(&mut self, impl_: Impl) -> anyhow::Result<()> {
-        for item in impl_.items() {
-            let key = (impl_.self_type().to_searchable(), item.ident.to_string());
+    pub fn add_impl(&mut self, impl_: InherentImpl) -> anyhow::Result<()> {
+        for item in impl_.items_info() {
+            let key = (impl_.self_type().to_searchable(), item.ident().to_string());
             self.impls.entry(key).or_default().push(impl_.clone());
         }
         Ok(())

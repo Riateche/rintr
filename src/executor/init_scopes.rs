@@ -812,7 +812,7 @@ fn register_generic_params(
     scope: &mut Scope,
     generics: &syn::Generics,
 ) -> anyhow::Result<Vec<GenericTypeParameter>> {
-    ensure!(scope.generics.is_empty(), "scope already has generics");
+    ensure!(scope.type_params.is_empty(), "scope already has generics");
     let mut output = Vec::new();
     if let Some(ScopePathComponent::Trait(ident)) = scope.path.last() {
         let param = GenericTypeParameter::new(
@@ -841,6 +841,6 @@ fn register_generic_params(
             }
         }
     }
-    scope.generics = output.clone();
+    scope.type_params = output.clone();
     Ok(output)
 }
