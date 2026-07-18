@@ -184,12 +184,18 @@ fn self_type_not_allowed_in_visibility() {
     "#),
 
     @"
-    Error: cannot find `Self` in this scope
-       ╭─[ main.rs:3:12 ]
+    Error: cannot find `a` in `crate::S`
+       ╭─[ main.rs:7:8 ]
+       │
+     7 │     S::a();
+       │        ┬
+       │        ╰── not found
+       │
+       ├─[ main.rs:7:8 ]
        │
      3 │     pub(in Self) fn a() {
-       │            ──┬─
-       │              ╰─── `Self` cannot be used in a visibility specifier
+       │                     ┬
+       │                     ╰── method `a` is unavailable: `Self` cannot be used in a visibility specifier
     ───╯
     ");
 }

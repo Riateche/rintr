@@ -120,7 +120,8 @@ pub fn find_matching_method(
         &receiver_type,
         method_name,
         true,
-        Some(from_scope_path),
+        true,
+        from_scope_path,
         diagnostics,
     )?
     else {

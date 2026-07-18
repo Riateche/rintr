@@ -205,6 +205,7 @@ impl Bounds {
                             context,
                             &new_type,
                             &new_trait_instance,
+                            call_site,
                             None,
                         )? {
                             new_items.extend_from_slice(trait_impl.generics().bounds().items());
