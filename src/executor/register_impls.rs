@@ -2,7 +2,7 @@ use {
     crate::{
         ScopePath,
         context::InterpreterContext,
-        definitions::{Impl, TraitImpl},
+        definitions::{InherentImpl, TraitImpl},
         error::unsupported,
         executor::syn_type_to_type,
         name_resolver::PathContext,
@@ -63,7 +63,11 @@ pub fn register_impls<'a>(
                     }
                 } else {
                     // Not trait impl, just regular impl.
-                    match Impl::parse(context, &impl_scope_path, Arc::new(item_impl.clone())) {
+                    match InherentImpl::parse(
+                        context,
+                        &impl_scope_path,
+                        Arc::new(item_impl.clone()),
+                    ) {
                         Ok(impl_) => {
                             context
                                 .scopes

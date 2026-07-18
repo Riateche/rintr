@@ -14,7 +14,7 @@ mod trait_;
 mod trait_impl;
 
 use {
-    crate::{Error, context::InterpreterContext, namespace::Visibility, type_::Type},
+    crate::{context::InterpreterContext, definitions::impl_::InherentImplItem, type_::Type},
     derive_more::From,
     indexmap::IndexMap,
     proc_macro2::Span,
@@ -31,7 +31,7 @@ pub use {
     fields::{FieldDefinition, FieldsDefinitionKind},
     function::{FunctionDefinition, FunctionImplementation, FunctionItem},
     generic_param::{GenericParams, GenericTypeParameter},
-    impl_::{Impl, ResolvedImpl},
+    impl_::{InherentImpl, ResolvedImpl},
     method::MethodDefinition,
     static_::StaticItem,
     struct_::{StructDefinition, StructItem, StructValueItem},
@@ -41,37 +41,6 @@ pub use {
     },
     trait_impl::{ResolvedTraitImpl, TraitImpl},
 };
-
-#[derive(Debug, Clone, Serialize, Deserialize)]
-pub struct InherentImplItemInfo {
-    /// Keep error for better error reporting.
-    pub visibility: Result<Visibility, Error>,
-    pub ident: Ident,
-    pub kind: InherentImplItemKind,
-}
-
-#[derive(Debug, Clone, Serialize, Deserialize)]
-pub struct InherentImplItem {
-    pub visibility: Result<Visibility, Error>,
-    pub ident: Ident,
-    pub kind: InherentImplItemKind,
-    pub impl_: Impl,
-}
-
-impl InherentImplItem {
-    pub fn description_for_error(&self) -> String {
-        match &self.kind {
-            InherentImplItemKind::Method => format!("method `{}`", self.ident),
-            InherentImplItemKind::Const => format!("const `{}`", self.ident),
-        }
-    }
-}
-
-#[derive(Debug, Clone, Serialize, Deserialize)]
-pub enum InherentImplItemKind {
-    Method,
-    Const,
-}
 
 #[derive(Debug, Clone, From)]
 pub enum ImplItem {
@@ -83,21 +52,21 @@ impl ImplItem {
     #[expect(dead_code)]
     pub fn ident(&self) -> &Ident {
         match self {
-            ImplItem::Inherent(item) => &item.ident,
+            ImplItem::Inherent(item) => item.ident(),
             ImplItem::Trait(item) => &item.ident,
         }
     }
 
     pub fn impl_generics(&self) -> &[GenericTypeParameter] {
         match self {
-            ImplItem::Inherent(item) => item.impl_.generics(),
+            ImplItem::Inherent(item) => item.impl_().type_params(),
             ImplItem::Trait(item) => item.trait_impl.generics(),
         }
     }
 
     pub fn resolved(&self, context: &InterpreterContext) -> anyhow::Result<ImplItemDefinition> {
         match self {
-            ImplItem::Inherent(item) => match item.impl_.resolved(context)?.item(&item.ident)? {
+            ImplItem::Inherent(item) => match item.impl_().resolved(context)?.item(item.ident())? {
                 ImplItemDefinition::Method(item) => Ok(item.clone().into()),
                 ImplItemDefinition::Const(item) => Ok(item.clone().into()),
             },
@@ -109,6 +78,7 @@ impl ImplItem {
     }
 }
 
+/// Item of an inherent impl block or trait impl block (with resolved types).
 #[derive(Debug, Clone, Serialize, Deserialize, From)]
 pub enum ImplItemDefinition {
     Method(MethodDefinition),
@@ -170,4 +140,8 @@ impl ImplItemDefinition {
             Self::Const(item) => format!("const `{}`", item.ident()),
         }
     }
+}
+
+fn as_mut_unwrap<T>(value: &mut Option<T>) -> &mut T {
+    value.as_mut().unwrap()
 }

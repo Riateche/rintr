@@ -3,7 +3,7 @@ use {
         CORE_PACKAGE_ID,
         context::InterpreterContext,
         definitions::{
-            Impl, ImplItem, ImplItemDefinition, ResolvedTraitImpl, TraitImpl,
+            ImplItem, ImplItemDefinition, InherentImpl, ResolvedTraitImpl, TraitImpl,
             TraitImplItemDefinition, TraitInstance, TraitItem, TraitPath,
         },
         error::{Error, ErrorId, unsupported},
@@ -224,7 +224,7 @@ impl Scopes {
         Ok(())
     }
 
-    pub fn add_impl(&mut self, package_id: &PackageId, item: Impl) -> anyhow::Result<()> {
+    pub fn add_impl(&mut self, package_id: &PackageId, item: InherentImpl) -> anyhow::Result<()> {
         let package = self
             .0
             .get_mut(package_id)
@@ -264,7 +264,7 @@ impl Scopes {
         call_site: &Span,
     ) -> anyhow::Result<ImplItemDefinition> {
         if let ImplItem::Inherent(item) = &item {
-            match &item.visibility {
+            match item.visibility() {
                 Ok(visibility) => {
                     if !visibility.is_visible_in(from_scope_path) {
                         bail!(Error::new(
@@ -357,10 +357,10 @@ impl Scopes {
         let item = match item {
             ImplItem::Inherent(item) => {
                 let item = item
-                    .impl_
+                    .impl_()
                     .resolved(ctx)?
                     .instantiate(&mapping, ctx, call_site)?
-                    .item(&item.ident)?
+                    .item(item.ident())?
                     .clone();
                 match item {
                     ImplItemDefinition::Method(item) => ImplItemDefinition::Method(item),
@@ -471,7 +471,7 @@ impl Scopes {
                         if let Some(diagnostics) = &mut diagnostics {
                             diagnostics.add_details_from(
                                 &err,
-                                &item.ident,
+                                item.ident(),
                                 format!("{} is unavailable", item.description_for_error()),
                             );
                         }

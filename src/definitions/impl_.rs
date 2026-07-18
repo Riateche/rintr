@@ -4,10 +4,11 @@ use {
         context::InterpreterContext,
         definitions::{
             Bounds, ConstDefinition, GenericParams, GenericTypeParameter, ImplItemDefinition,
-            InherentImplItem, InherentImplItemInfo, InherentImplItemKind, MethodDefinition,
+            MethodDefinition, as_mut_unwrap,
         },
         executor::{parse_visibility, syn_type_to_type},
         name_resolver::PathContext,
+        namespace::Visibility,
         type_::Type,
     },
     anyhow::Context,
@@ -22,10 +23,101 @@ use {
     syn::Ident,
 };
 
+/// Information about an inherent impl item.
+///
+/// This is the representation used within `InherentImpl`,
+/// so it doesn't store the impl within. If you need the impl object
+/// along with the item info, use `InherentImplItem` instead.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct InherentImplItemInfo {
+    /// Visibility of the item (or visibility parsing error for better error reporting).
+    visibility: Result<Visibility, Error>,
+    /// Item name.
+    ident: Ident,
+    /// Kind of the impl item (method or const).
+    kind: InherentImplItemKind,
+}
+
+impl InherentImplItemInfo {
+    pub fn ident(&self) -> &Ident {
+        &self.ident
+    }
+
+    #[expect(dead_code)]
+    pub fn visibility(&self) -> Result<&Visibility, &Error> {
+        self.visibility.as_ref()
+    }
+
+    #[expect(dead_code)]
+    pub fn kind(&self) -> InherentImplItemKind {
+        self.kind
+    }
+}
+
+/// Information about an inherent impl item and its parent impl.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct InherentImplItem {
+    /// Visibility of the item (or visibility parsing error for better error reporting).
+    visibility: Result<Visibility, Error>,
+    /// Item name.
+    ident: Ident,
+    /// Kind of the impl item (method or const).
+    kind: InherentImplItemKind,
+    /// Impl block that contains this item.
+    /// It can be used to obtain a resolved item.
+    impl_: InherentImpl,
+}
+
+impl InherentImplItem {
+    pub fn new(info: InherentImplItemInfo, impl_: InherentImpl) -> Self {
+        Self {
+            visibility: info.visibility.clone(),
+            ident: info.ident.clone(),
+            kind: info.kind,
+            impl_,
+        }
+    }
+
+    pub fn description_for_error(&self) -> String {
+        match &self.kind {
+            InherentImplItemKind::Method => format!("method `{}`", self.ident),
+            InherentImplItemKind::Const => format!("const `{}`", self.ident),
+        }
+    }
+
+    pub fn visibility(&self) -> Result<&Visibility, &Error> {
+        self.visibility.as_ref()
+    }
+
+    pub fn ident(&self) -> &Ident {
+        &self.ident
+    }
+
+    #[expect(dead_code)]
+    pub fn kind(&self) -> InherentImplItemKind {
+        self.kind
+    }
+
+    pub fn impl_(&self) -> &InherentImpl {
+        &self.impl_
+    }
+}
+
+/// Kind of an inherent impl item.
+///
+/// Types in inherent impls are unstable and unsupported.
+#[derive(Debug, Clone, Copy, Serialize, Deserialize)]
+pub enum InherentImplItemKind {
+    Method,
+    Const,
+}
+
 #[derive(Debug, Serialize, Deserialize)]
-struct ImplInner {
+struct InherentImplInner {
     impl_scope_path: Option<ScopePath>,
-    generics: Vec<GenericTypeParameter>,
+    /// Type parameters declared in `impl<...>`.
+    type_params: Vec<GenericTypeParameter>,
+    /// Type on which the `impl` is defined.
     self_type: Type,
     items: Vec<InherentImplItemInfo>,
     #[serde(with = "serde_rc")]
@@ -34,16 +126,17 @@ struct ImplInner {
     resolved: Arc<Mutex<Option<ResolvedImpl>>>,
 }
 
+/// Inherent `impl` block (i.e. not a trait impl).
 #[derive(Debug, Clone, Serialize, Deserialize)]
-pub struct Impl(#[serde(with = "serde_rc")] Arc<ImplInner>);
+pub struct InherentImpl(#[serde(with = "serde_rc")] Arc<InherentImplInner>);
 
-impl Impl {
+impl InherentImpl {
     pub fn parse(
         context: &InterpreterContext,
         impl_scope_path: &ScopePath,
         item: Arc<syn::ItemImpl>,
     ) -> anyhow::Result<Self> {
-        let impl_generics = context.scopes.get(impl_scope_path)?.generics.clone();
+        let impl_generics = context.scopes.get(impl_scope_path)?.type_params.clone();
         let self_type = syn_type_to_type(
             context,
             impl_scope_path,
@@ -88,9 +181,9 @@ impl Impl {
             }
         }
 
-        Ok(Self(Arc::new(ImplInner {
+        Ok(Self(Arc::new(InherentImplInner {
             impl_scope_path: Some(impl_scope_path.clone()),
-            generics: impl_generics,
+            type_params: impl_generics,
             self_type,
             syn_item: Some(item.clone()),
             items,
@@ -133,7 +226,7 @@ impl Impl {
         &self.0.self_type
     }
 
-    pub fn items(&self) -> &[InherentImplItemInfo] {
+    pub fn items_info(&self) -> &[InherentImplItemInfo] {
         &self.0.items
     }
 
@@ -147,12 +240,7 @@ impl Impl {
             .items
             .iter()
             .find(|item| &item.ident == ident)
-            .map(|item| InherentImplItem {
-                visibility: item.visibility.clone(),
-                ident: item.ident.clone(),
-                kind: item.kind.clone(),
-                impl_: self.clone(),
-            })
+            .map(|item| InherentImplItem::new(item.clone(), self.clone()))
     }
 
     #[expect(dead_code)]
@@ -163,25 +251,25 @@ impl Impl {
             .any(|m| &m.ident == ident && matches!(m.kind, InherentImplItemKind::Method))
     }
 
-    pub fn generics(&self) -> &[GenericTypeParameter] {
-        &self.0.generics
+    pub fn type_params(&self) -> &[GenericTypeParameter] {
+        &self.0.type_params
     }
-}
-
-fn as_mut_unwrap<T>(value: &mut Option<T>) -> &mut T {
-    value.as_mut().unwrap()
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 struct ResolvedImplInner {
-    type_: Type,
+    /// Type on which the `impl` is defined.
+    self_type: Type,
+    /// Type parameters and bounds defined on the `impl` block,
+    /// as well as current values substituted in this `ResolvedImpl` instance
+    /// of the `impl`.
     generics: GenericParams,
     items: Vec<ImplItemDefinition>,
     #[serde(with = "serde_rc")]
     syn_item: Arc<syn::ItemImpl>,
 }
 
-/// An impl block with resolved types.
+/// An inherent impl block with resolved types (not a trait impl).
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct ResolvedImpl(#[serde(with = "serde_rc")] Arc<ResolvedImplInner>);
 
@@ -204,12 +292,12 @@ impl ResolvedImpl {
         self_type: &Type,
         syn_item: Arc<syn::ItemImpl>,
     ) -> anyhow::Result<Self> {
-        let generics = context.scopes.get(impl_scope_path)?.generics.clone();
+        let type_params = context.scopes.get(impl_scope_path)?.type_params.clone();
         let bounds = Bounds::parse(context, impl_scope_path, &syn_item.generics)?;
-        let generics = GenericParams::new(generics, bounds);
+        let generics = GenericParams::new(type_params, bounds);
 
         let mut inner = ResolvedImplInner {
-            type_: self_type.clone(),
+            self_type: self_type.clone(),
             generics: generics.clone(),
             items: Vec::new(),
             syn_item: syn_item.clone(),
@@ -241,8 +329,14 @@ impl ResolvedImpl {
                         Err(error) => tracing::trace!(?error, "failed to parse impl const"),
                     }
                 }
-                // Other items are not supported for impls yet
-                _ => {}
+                syn::ImplItem::Type(item) => {
+                    tracing::trace!(
+                        "inherent associated types are unstable (`{}` in `{}`)",
+                        item.ident,
+                        self_type
+                    );
+                }
+                syn::ImplItem::Macro(_) | syn::ImplItem::Verbatim(_) | _ => {}
             }
         }
 
@@ -250,8 +344,8 @@ impl ResolvedImpl {
     }
 
     #[expect(dead_code)]
-    pub fn type_(&self) -> &Type {
-        &self.0.type_
+    pub fn self_type(&self) -> &Type {
+        &self.0.self_type
     }
 
     #[expect(dead_code)]
@@ -272,6 +366,11 @@ impl ResolvedImpl {
             .context("item not found by name in trait impl")
     }
 
+    /// Create a clone of this `impl` with all types within
+    /// substituted according to `mapping`.
+    ///
+    /// Returns an error if the substitution definitely violates a bound
+    /// on the `impl`'s type parameters.
     pub fn instantiate(
         &self,
         mapping: &IndexMap<GenericTypeParameter, Type>,
@@ -300,7 +399,7 @@ impl ResolvedImpl {
         }
 
         let inner = ResolvedImplInner {
-            type_: self.0.type_.substitute_params(mapping),
+            self_type: self.0.self_type.substitute_params(mapping),
             generics,
             items,
             syn_item: self.0.syn_item.clone(),
@@ -321,8 +420,8 @@ impl ResolvedImpl {
         this.items
             .iter_mut()
             .find(|m| m.ident() == name)
-            .with_context(|| format!("no method {:?} in impl {}", name, this.type_))?
+            .with_context(|| format!("no method {:?} in impl {}", name, this.self_type))?
             .as_method_mut()
-            .with_context(|| format!("{:?} is not a method in impl {}", name, this.type_))
+            .with_context(|| format!("{:?} is not a method in impl {}", name, this.self_type))
     }
 }

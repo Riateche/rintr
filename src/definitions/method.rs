@@ -52,7 +52,9 @@ impl Hash for MethodDefinition {
 
 #[derive(Debug, From)]
 pub enum TraitFnItem {
+    /// Method or associated function in an inherent impl or a trait impl.
     Impl(Arc<syn::ImplItemFn>),
+    /// Default implementation of a trait method provided within the trait body.
     Default(Arc<syn::TraitItemFn>),
 }
 
@@ -77,7 +79,7 @@ impl MethodDefinition {
         let impl_or_trait_generics = context
             .scopes
             .get(impl_or_trait_scope_path)?
-            .generics
+            .type_params
             .clone();
         let has_receiver_argument =
             matches!(item.sig().inputs.first(), Some(syn::FnArg::Receiver(_)));

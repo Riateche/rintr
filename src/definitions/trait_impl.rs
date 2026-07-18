@@ -4,7 +4,8 @@ use {
         definitions::{
             ConstDefinition, GenericParams, GenericTypeParameter, MethodDefinition,
             TraitDefinition, TraitImplItem, TraitImplItemDefinition, TraitImplItemInfo,
-            TraitImplItemKind, TraitInstance, TraitPath, bounds::Bounds, trait_::TraitItemItemKind,
+            TraitImplItemKind, TraitInstance, TraitPath, as_mut_unwrap, bounds::Bounds,
+            trait_::TraitItemItemKind,
         },
         executor::syn_type_to_type,
         name_resolver::{PathContext, resolve_path_as_trait},
@@ -50,7 +51,7 @@ impl TraitImpl {
         impl_scope_path: &ScopePath,
         item: Arc<syn::ItemImpl>,
     ) -> anyhow::Result<Self> {
-        let generics = context.scopes.get(impl_scope_path)?.generics.clone();
+        let generics = context.scopes.get(impl_scope_path)?.type_params.clone();
         let self_type = syn_type_to_type(
             context,
             impl_scope_path,
@@ -255,10 +256,6 @@ impl Hash for TraitImpl {
     }
 }
 
-fn as_mut_unwrap<T>(value: &mut Option<T>) -> &mut T {
-    value.as_mut().unwrap()
-}
-
 #[derive(Debug, Clone, Serialize, Deserialize)]
 struct ResolvedTraitImplInner {
     type_: Type,
@@ -294,7 +291,7 @@ impl ResolvedTraitImpl {
         self_type: &Type,
         syn_item: Arc<syn::ItemImpl>,
     ) -> anyhow::Result<Self> {
-        let generics = context.scopes.get(impl_scope_path)?.generics.clone();
+        let generics = context.scopes.get(impl_scope_path)?.type_params.clone();
         let bounds = Bounds::parse(context, impl_scope_path, &syn_item.generics)?;
         let generics = GenericParams::new(generics, bounds);
         let trait_parent_scope_path = trait_instance.trait_.trait_path().parent_scope_path.clone();

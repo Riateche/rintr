@@ -122,7 +122,7 @@ pub struct Scope {
     /// Generic parameters do not participate in type namespace
     /// (they cannot be imported or referred to by path, and they do not conflict with
     /// other type items with the same name), but they participate in name resolution.
-    pub generics: Vec<GenericTypeParameter>,
+    pub type_params: Vec<GenericTypeParameter>,
     pub value_namespace: Namespace<ValueNamespaceItem>,
     pub macro_namespace: Namespace<MacroNamespaceItem>,
     pub glob_imports: Vec<ResolvedGlobImport>,
@@ -138,7 +138,7 @@ impl Default for Scope {
             },
             kind: ScopeKind::PackageRoot,
             self_type: None,
-            generics: Vec::new(),
+            type_params: Vec::new(),
             child_scopes: Default::default(),
             type_namespace: Default::default(),
             value_namespace: Default::default(),
@@ -157,7 +157,7 @@ impl Scope {
             imports: Imports::new(),
             child_scopes: IndexMap::new(),
             self_type: None,
-            generics: Vec::new(),
+            type_params: Vec::new(),
             type_namespace: Namespace::new(),
             value_namespace: Namespace::new(),
             macro_namespace: Namespace::new(),
@@ -166,6 +166,6 @@ impl Scope {
     }
 
     pub fn find_generic_param(&self, name: &Ident) -> Option<&GenericTypeParameter> {
-        self.generics.iter().find(|t| t.ident() == name)
+        self.type_params.iter().find(|t| t.ident() == name)
     }
 }
