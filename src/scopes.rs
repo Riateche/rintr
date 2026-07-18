@@ -360,7 +360,7 @@ impl Scopes {
                     .impl_
                     .resolved(ctx)?
                     .instantiate(&mapping, ctx, call_site)?
-                    .item(item.kind.ident())?
+                    .item(&item.ident)?
                     .clone();
                 match item {
                     ImplItemDefinition::Method(item) => ImplItemDefinition::Method(item),
@@ -469,7 +469,7 @@ impl Scopes {
                         if let Some(diagnostics) = &mut diagnostics {
                             diagnostics.add_details_from(
                                 &err,
-                                item.kind.ident(),
+                                &item.ident,
                                 format!("{} is unavailable", item.description_for_error()),
                             );
                         }

@@ -3,9 +3,8 @@ use {
         Error, ErrorId, ScopePath,
         context::InterpreterContext,
         definitions::{
-            Bounds, ConstDefinition, ConstItem, ConstItemKind, GenericParams, GenericTypeParameter,
-            ImplItemDefinition, InherentImplItem, InherentImplItemInfo, InherentImplItemKind,
-            MethodDefinition, MethodItem,
+            Bounds, ConstDefinition, GenericParams, GenericTypeParameter, ImplItemDefinition,
+            InherentImplItem, InherentImplItemInfo, InherentImplItemKind, MethodDefinition,
         },
         executor::{parse_visibility, syn_type_to_type},
         name_resolver::PathContext,
@@ -60,18 +59,13 @@ impl Impl {
                         parse_visibility(context, impl_scope_path, &item.vis).map_err(|e| {
                             Error::from_anyhow(e, ErrorId::IncorrectVisibility, &item.vis)
                         });
-                    let item = ConstItem::new(
-                        impl_scope_path.clone(),
-                        ConstItemKind::Impl {
-                            item: Arc::new(item.clone()),
-                        },
-                    );
 
                     items.push(InherentImplItemInfo {
                         visibility,
+                        ident: item.ident.clone(),
                         impl_generics: impl_generics.clone(),
                         self_type: self_type.clone(),
-                        kind: InherentImplItemKind::Const(item),
+                        kind: InherentImplItemKind::Const,
                     });
                 }
                 syn::ImplItem::Fn(item) => {
@@ -79,13 +73,12 @@ impl Impl {
                         parse_visibility(context, impl_scope_path, &item.vis).map_err(|e| {
                             Error::from_anyhow(e, ErrorId::IncorrectVisibility, &item.vis)
                         });
-                    let method =
-                        MethodItem::new(impl_scope_path.clone(), self_type.clone(), item.clone());
                     items.push(InherentImplItemInfo {
                         visibility,
+                        ident: item.sig.ident.clone(),
                         impl_generics: impl_generics.clone(),
                         self_type: self_type.clone(),
-                        kind: InherentImplItemKind::Method(method),
+                        kind: InherentImplItemKind::Method,
                     });
                 }
                 syn::ImplItem::Type(_)
@@ -147,16 +140,17 @@ impl Impl {
 
     #[expect(dead_code)]
     pub fn has_item(&self, ident: &Ident) -> bool {
-        self.0.items.iter().any(|item| item.kind.ident() == ident)
+        self.0.items.iter().any(|item| &item.ident == ident)
     }
 
     pub fn item(&self, ident: &Ident) -> Option<InherentImplItem> {
         self.0
             .items
             .iter()
-            .find(|item| item.kind.ident() == ident)
+            .find(|item| &item.ident == ident)
             .map(|item| InherentImplItem {
                 visibility: item.visibility.clone(),
+                ident: item.ident.clone(),
                 self_type: item.self_type.clone(),
                 impl_generics: item.impl_generics.clone(),
                 kind: item.kind.clone(),
@@ -169,7 +163,7 @@ impl Impl {
         self.0
             .items
             .iter()
-            .any(|m| m.kind.ident() == ident && matches!(m.kind, InherentImplItemKind::Method(_)))
+            .any(|m| &m.ident == ident && matches!(m.kind, InherentImplItemKind::Method))
     }
 
     #[expect(dead_code)]
