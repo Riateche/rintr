@@ -1,4 +1,5 @@
 #![allow(clippy::print_stdout)]
+#![recursion_limit = "256"]
 
 use {crate::runner::execute_expecting_error, insta::assert_snapshot};
 

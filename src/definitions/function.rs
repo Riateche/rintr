@@ -129,8 +129,7 @@ impl FunctionItem {
 #[derivative(Debug)]
 struct FunctionDefinitionInner {
     ident: Ident,
-    generics: Vec<GenericTypeParameter>,
-    bounds: Bounds,
+    generics: GenericParams,
     is_test: bool,
     implementation: FunctionImplementation,
     fn_type: FnType,
@@ -186,10 +185,10 @@ impl FunctionDefinition {
             .collect::<anyhow::Result<Vec<_>>>()?;
         let return_type = syn_return_type_to_type(context, fn_scope_path, &item.sig().output)?;
         let generics = context.scopes.get(fn_scope_path)?.generics.clone();
+        let bounds = Bounds::parse(context, fn_scope_path, &item.sig().generics)?;
         Ok(FunctionDefinition::new(
             item.sig().ident.clone(),
-            generics,
-            Bounds::parse(context, fn_scope_path, &item.sig().generics)?,
+            GenericParams::new(generics, bounds),
             item.attrs().iter().any(|a| a.path().is_ident("test")),
             match item {
                 FunctionItemKind::Regular(item) => {
@@ -201,8 +200,10 @@ impl FunctionDefinition {
                     trait_bounds,
                 } => FunctionImplementation::TraitDefault {
                     item: item.clone(),
-                    trait_generics: GenericParams::new(trait_generics.clone()),
-                    trait_bounds: trait_bounds.clone(),
+                    trait_generics: GenericParams::new(
+                        trait_generics.clone(),
+                        trait_bounds.clone(),
+                    ),
                 },
                 FunctionItemKind::Associated {
                     item,
@@ -210,8 +211,7 @@ impl FunctionDefinition {
                     impl_bounds,
                 } => FunctionImplementation::Associated {
                     item: item.clone(),
-                    impl_generics: GenericParams::new(impl_generics.clone()),
-                    impl_bounds: impl_bounds.clone(),
+                    impl_generics: GenericParams::new(impl_generics.clone(), impl_bounds.clone()),
                 },
                 FunctionItemKind::NoBody(item) => {
                     bail!(Error::new(
@@ -229,8 +229,7 @@ impl FunctionDefinition {
 
     pub fn new(
         ident: Ident,
-        generics: Vec<GenericTypeParameter>,
-        bounds: Bounds,
+        generics: GenericParams,
         is_test: bool,
         implementation: FunctionImplementation,
         fn_type: FnType,
@@ -239,7 +238,6 @@ impl FunctionDefinition {
         Self(Arc::new(FunctionDefinitionInner {
             ident,
             generics,
-            bounds,
             is_test,
             implementation,
             fn_type,
@@ -272,7 +270,7 @@ impl FunctionDefinition {
         ValueBox::new(FnValue(self.clone()))
     }
 
-    pub fn generics(&self) -> &[GenericTypeParameter] {
+    pub fn generics(&self) -> &GenericParams {
         &self.0.generics
     }
 
@@ -280,16 +278,6 @@ impl FunctionDefinition {
         match &self.0.implementation {
             FunctionImplementation::Associated { impl_generics, .. } => Some(impl_generics),
             FunctionImplementation::TraitDefault { trait_generics, .. } => Some(trait_generics),
-            FunctionImplementation::Regular(_)
-            | FunctionImplementation::VariantConstructor { .. }
-            | FunctionImplementation::StructConstructor { .. } => None,
-        }
-    }
-
-    pub fn impl_or_trait_bounds(&self) -> Option<&Bounds> {
-        match &self.0.implementation {
-            FunctionImplementation::Associated { impl_bounds, .. } => Some(impl_bounds),
-            FunctionImplementation::TraitDefault { trait_bounds, .. } => Some(trait_bounds),
             FunctionImplementation::Regular(_)
             | FunctionImplementation::VariantConstructor { .. }
             | FunctionImplementation::StructConstructor { .. } => None,
@@ -316,56 +304,23 @@ impl FunctionDefinition {
         if mapping.is_empty() && impl_generics.is_set() {
             return Ok(self.clone());
         }
-        if let Some(bounds) = self.impl_or_trait_bounds() {
-            bounds.validate(mapping, context, span)?;
-        }
-
-        let mut impl_param_values = Vec::new();
-        if impl_generics.is_set() {
-            for (param, old_value) in impl_generics.params.iter().zip(&impl_generics.values) {
-                if let Some(type_) = mapping.get(param) {
-                    impl_param_values.push(type_.clone());
-                } else {
-                    impl_param_values.push(old_value.clone());
-                }
-            }
-        } else {
-            for param in &impl_generics.params {
-                if let Some(type_) = mapping.get(param) {
-                    impl_param_values.push(type_.clone());
-                } else {
-                    bail!(
-                        "cannot instantiate impl: parameter `{}` is unset",
-                        param.ident()
-                    );
-                }
-            }
-        }
+        let new_impl_generics = impl_generics.substitute_params(mapping, context, span)?;
 
         let inner = FunctionDefinitionInner {
             ident: self.0.ident.clone(),
-            generics: self.0.generics.clone(),
-            bounds: self.0.bounds.clone(),
+            generics: self.0.generics.substitute_params(mapping, context, span)?,
             is_test: self.is_test(),
             implementation: match &self.0.implementation {
                 FunctionImplementation::TraitDefault { item, .. } => {
                     FunctionImplementation::TraitDefault {
                         item: item.clone(),
-                        trait_generics: GenericParams {
-                            params: impl_generics.params.clone(),
-                            values: impl_param_values,
-                        },
-                        trait_bounds: Bounds::empty(),
+                        trait_generics: new_impl_generics,
                     }
                 }
                 FunctionImplementation::Associated { item, .. } => {
                     FunctionImplementation::Associated {
                         item: item.clone(),
-                        impl_generics: GenericParams {
-                            params: impl_generics.params.clone(),
-                            values: impl_param_values,
-                        },
-                        impl_bounds: Bounds::empty(),
+                        impl_generics: new_impl_generics,
                     }
                 }
                 FunctionImplementation::Regular(_)
@@ -386,45 +341,43 @@ impl FunctionDefinition {
         context: &InterpreterContext,
         span: &Span,
     ) -> anyhow::Result<FunctionDefinition> {
-        if mapping.is_empty() && self.0.generics.is_empty() {
+        if mapping.is_empty() && self.0.generics.params().is_empty() {
             return Ok(self.clone());
         }
-        self.0.bounds.validate(mapping, context, span)?;
-        let own_generics = self
-            .0
-            .generics
-            .iter()
-            .map(|param| {
-                mapping
-                    .get(param)
-                    .with_context(|| {
-                        format!(
-                            "cannot instantiate function: parameter `{}` is unset",
-                            param.ident()
-                        )
-                    })
-                    .cloned()
-            })
-            .collect::<anyhow::Result<Vec<_>>>()?;
+        let new_generics = self.0.generics.substitute_params(mapping, context, span)?;
+
         let inner = FunctionDefinitionInner {
             ident: self.0.ident.clone(),
-            generics: Vec::new(),
-            bounds: Bounds::empty(),
+            generics: new_generics.clone(),
             is_test: self.is_test(),
             implementation: match &self.0.implementation {
-                FunctionImplementation::Regular(_)
-                | FunctionImplementation::TraitDefault { .. }
-                | FunctionImplementation::Associated { .. } => self.0.implementation.clone(),
+                FunctionImplementation::Regular(item) => {
+                    FunctionImplementation::Regular(item.clone())
+                }
+                FunctionImplementation::TraitDefault {
+                    item,
+                    trait_generics,
+                } => FunctionImplementation::TraitDefault {
+                    item: item.clone(),
+                    trait_generics: trait_generics.substitute_params(mapping, context, span)?,
+                },
+                FunctionImplementation::Associated {
+                    item,
+                    impl_generics,
+                } => FunctionImplementation::Associated {
+                    item: item.clone(),
+                    impl_generics: impl_generics.substitute_params(mapping, context, span)?,
+                },
                 FunctionImplementation::VariantConstructor { variant, .. } => {
                     FunctionImplementation::VariantConstructor {
                         variant: variant.clone(),
-                        generics: own_generics,
+                        generics: new_generics,
                     }
                 }
                 FunctionImplementation::StructConstructor { struct_, .. } => {
                     FunctionImplementation::StructConstructor {
                         struct_: struct_.clone(),
-                        generics: own_generics,
+                        generics: new_generics,
                     }
                 }
             },
@@ -444,21 +397,19 @@ pub enum FunctionImplementation {
         #[serde(with = "serde_rc")]
         item: Arc<syn::ImplItemFn>,
         impl_generics: GenericParams,
-        impl_bounds: Bounds,
     },
     TraitDefault {
         #[serde(with = "serde_rc")]
         item: Arc<syn::TraitItemFn>,
         trait_generics: GenericParams,
-        trait_bounds: Bounds,
     },
     VariantConstructor {
         variant: EnumVariantDefinition,
-        generics: Vec<Type>,
+        generics: GenericParams,
     },
     StructConstructor {
         struct_: StructDefinition,
-        generics: Vec<Type>,
+        generics: GenericParams,
     },
 }
 

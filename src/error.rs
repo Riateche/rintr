@@ -82,6 +82,7 @@ pub enum ErrorId {
     InvalidNumberOfGenericArguments,
     MissingTraitImpl,
     TraitBoundNotSatisfied,
+    ConflictingTraitImpl,
 }
 
 #[derive(Debug)]

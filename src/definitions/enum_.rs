@@ -3,8 +3,8 @@ use {
     crate::{
         context::InterpreterContext,
         definitions::{
-            FieldsDefinitionKind, FunctionDefinition, GenericTypeParameter, bounds::Bounds,
-            function::FunctionImplementation,
+            FieldsDefinitionKind, FunctionDefinition, GenericParams, GenericTypeParameter,
+            bounds::Bounds, function::FunctionImplementation,
         },
         scope_path::{EnumVariantPath, ScopePath, ScopePathComponent},
         type_::{EnumType, FnType, Type, TypeHint},
@@ -263,6 +263,10 @@ impl EnumVariantDefinition {
         &self.0.enum_generics
     }
 
+    pub fn enum_bounds(&self) -> &Bounds {
+        &self.0.enum_bounds
+    }
+
     pub fn as_type(&self) -> EnumType {
         EnumType::new(
             self.0.enum_scope_path.clone(),
@@ -292,20 +296,15 @@ impl EnumVariantDefinition {
                     )),
                 );
                 let variant_definition = self.clone();
+                let params =
+                    GenericParams::new(self.0.enum_generics.clone(), self.0.enum_bounds.clone());
                 let func = FunctionDefinition::new(
                     self.ident().clone(),
-                    self.0.enum_generics.clone(),
-                    self.0.enum_bounds.clone(),
+                    params.clone(),
                     false,
                     FunctionImplementation::VariantConstructor {
                         variant: variant_definition.clone(),
-                        generics: self
-                            .0
-                            .enum_generics
-                            .iter()
-                            .cloned()
-                            .map(Type::GenericParameter)
-                            .collect(),
+                        generics: params,
                     },
                     fn_type,
                     self.enum_scope_path().clone(),

@@ -12,20 +12,24 @@ mod struct_;
 mod trait_;
 
 use {
-    crate::{namespace::Visibility, type_::Type},
+    crate::{context::InterpreterContext, namespace::Visibility, type_::Type},
+    anyhow::Context,
     derive_more::From,
+    indexmap::IndexMap,
+    proc_macro2::Span,
     serde::{Deserialize, Serialize},
     syn::Ident,
 };
 #[expect(unused_imports)]
 pub use {
+    bounds::{Bound, Bounds},
     const_::{ConstDefinition, ConstItem, ConstItemKind},
     enum_::{
         EnumDefinition, EnumItem, EnumVariantDefinition, EnumVariantItem, EnumVariantValueItem,
     },
     fields::{FieldDefinition, FieldsDefinitionKind},
     function::{FunctionDefinition, FunctionImplementation, FunctionItem},
-    generic_param::GenericTypeParameter,
+    generic_param::{GenericParams, GenericTypeParameter},
     method::{MethodDefinition, MethodItem},
     static_::StaticItem,
     struct_::{StructDefinition, StructItem, StructValueItem},
@@ -104,30 +108,102 @@ impl ImplItem {
             ImplItem::Trait(item) => item.trait_impl.generics(),
         }
     }
+
+    pub fn resolved(&self, context: &InterpreterContext) -> anyhow::Result<ImplItemDefinition> {
+        match self {
+            ImplItem::Inherent(item) => match &item.kind {
+                InherentImplItemKind::Method(method_item) => {
+                    Ok(method_item.resolved(context)?.into())
+                }
+                InherentImplItemKind::Const(const_item) => {
+                    Ok(const_item.definition(context)?.into())
+                }
+            },
+            ImplItem::Trait(item) => match item.trait_impl.resolved(context)?.item(&item.ident)? {
+                TraitImplItemDefinition::Method(item) => Ok(item.clone().into()),
+                TraitImplItemDefinition::Const(item) => Ok(item.clone().into()),
+            },
+        }
+    }
 }
 
 #[derive(Debug, Clone, From)]
 pub enum FoundAssociatedItem {
     Inherent(InherentImplItem),
-    Trait(TraitImplItem),
-    InstantiatedMethod(MethodDefinition),
+    Trait(TraitImplItemDefinition),
 }
 
 impl FoundAssociatedItem {
     pub fn ident(&self) -> &Ident {
         match self {
             Self::Inherent(item) => item.kind.ident(),
-            Self::Trait(item) => &item.ident,
-            Self::InstantiatedMethod(item) => item.ident(),
+            Self::Trait(item) => item.ident(),
         }
     }
 }
 
-impl From<ImplItem> for FoundAssociatedItem {
-    fn from(value: ImplItem) -> Self {
-        match value {
-            ImplItem::Inherent(item) => Self::Inherent(item),
-            ImplItem::Trait(item) => Self::Trait(item),
+#[derive(Debug, Clone, Serialize, Deserialize, From)]
+pub enum ImplItemDefinition {
+    Method(MethodDefinition),
+    Const(ConstDefinition),
+}
+
+impl ImplItemDefinition {
+    pub fn ident(&self) -> &Ident {
+        match self {
+            ImplItemDefinition::Method(item) => item.ident(),
+            ImplItemDefinition::Const(item) => item.ident(),
+        }
+    }
+
+    pub fn as_method(&self) -> Option<&MethodDefinition> {
+        if let Self::Method(v) = self {
+            Some(v)
+        } else {
+            None
+        }
+    }
+
+    pub fn impl_generics(&self) -> anyhow::Result<&GenericParams> {
+        match self {
+            ImplItemDefinition::Method(item) => item
+                .as_function()
+                .impl_or_trait_generics()
+                .context("missing impl generics for method"),
+            ImplItemDefinition::Const(item) => item
+                .impl_or_trait_generics()
+                .context("missing impl generics for const"),
+        }
+    }
+
+    /// Returns `true` if the impl item definition is [`Method`].
+    ///
+    /// [`Method`]: ImplItemDefinition::Method
+    #[must_use]
+    pub fn is_method(&self) -> bool {
+        matches!(self, Self::Method(..))
+    }
+
+    pub fn instantiate_impl(
+        &self,
+        mapping: &IndexMap<GenericTypeParameter, Type>,
+        context: &InterpreterContext,
+        span: &Span,
+    ) -> anyhow::Result<Self> {
+        match self {
+            Self::Method(definition) => Ok(Self::Method(
+                definition.instantiate_impl(mapping, context, span)?,
+            )),
+            Self::Const(definition) => Ok(Self::Const(
+                definition.instantiate_impl(mapping, context, span)?,
+            )),
+        }
+    }
+
+    pub fn description_for_error(&self) -> String {
+        match self {
+            Self::Method(item) => format!("method `{}`", item.ident()),
+            Self::Const(item) => format!("const `{}`", item.ident()),
         }
     }
 }

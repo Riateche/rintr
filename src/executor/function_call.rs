@@ -31,9 +31,11 @@ pub fn call_function(
 ) -> anyhow::Result<ValueBox> {
     let function = function.instantiate_impl(&generic_arguments, context, span)?;
     let function = function.instantiate(&generic_arguments, context, span)?;
-    if !function.generics().is_empty() {
-        bail!("attempted to call generic function without instantiating");
+    if let Some(generics) = function.impl_or_trait_generics() {
+        generics.ensure_all_set(span)?;
     }
+    function.generics().ensure_all_set(span)?;
+
     // Check the number of arguments.
     if arguments.len() != function.fn_type().arguments().len() {
         bail!(Error::new(
@@ -168,18 +170,20 @@ pub fn call_function(
         }
         FunctionImplementation::VariantConstructor { variant, generics } => {
             let fields = arguments.into_iter().map(|(_span, value)| value).collect();
+            generics.ensure_all_set(span)?;
             let value = EnumValue::new_validated(
                 variant.clone(),
-                generics.clone(),
+                generics.values().to_vec(),
                 FieldsValueKind::Unnamed(fields),
             );
             Ok(ValueBox::new(value))
         }
         FunctionImplementation::StructConstructor { struct_, generics } => {
             let fields = arguments.into_iter().map(|(_span, value)| value).collect();
+            generics.ensure_all_set(span)?;
             let value = StructValue::new_validated(
                 struct_.clone(),
-                generics.clone(),
+                generics.values().to_vec(),
                 FieldsValueKind::Unnamed(fields),
             );
             Ok(ValueBox::new(value))
@@ -267,10 +271,10 @@ pub fn execute_function_or_method_call(
     // Evaluate arguments and check their types.
     let mut arguments = Vec::with_capacity(args.len());
 
-    let has_generics = !definition.generics().is_empty()
+    let has_generics = !definition.generics().params().is_empty()
         || definition
             .impl_or_trait_generics()
-            .is_some_and(|g| !g.params.is_empty());
+            .is_some_and(|g| !g.params().is_empty());
     let mut inference_points = Vec::new();
     if has_generics && let Some((receiver_span, receiver_value)) = &receiver_value {
         inference_points.push(InferencePoint {
@@ -336,19 +340,7 @@ pub fn execute_function_or_method_call(
             span: span.clone(),
         });
     }
-    let generics = infer_generic_params(
-        &[
-            definition.generics(),
-            definition
-                .impl_or_trait_generics()
-                .filter(|g| !g.is_set())
-                .map(|g| &g.params[..])
-                .unwrap_or_default(),
-        ],
-        &inference_points,
-        span,
-        true,
-    )?;
+    let generics = infer_generic_params(&inference_points)?;
     let value = call_function(context, definition, generics, arguments, span)?;
     Ok(ExpressionOutput::Value(value))
 }

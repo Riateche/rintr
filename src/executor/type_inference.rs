@@ -154,10 +154,7 @@ pub struct InferencePoint {
 }
 
 pub fn infer_generic_params(
-    generics: &[&[GenericTypeParameter]],
     points: &[InferencePoint],
-    call_span: &Span,
-    require_all: bool,
 ) -> anyhow::Result<IndexMap<GenericTypeParameter, Type>> {
     let mut inferred = IndexMap::<GenericTypeParameter, Type>::new();
     for point in points {
@@ -167,23 +164,6 @@ pub fn infer_generic_params(
             &point.provided_type,
             &mut inferred,
         )?;
-    }
-    if require_all {
-        for generics in generics {
-            for param in *generics {
-                if !inferred.contains_key(param) {
-                    bail!(Error::new(
-                        ErrorId::CannotInferType,
-                        call_span,
-                        "type annotation needed",
-                        format!(
-                            "cannot infer type of the type parameter `{}`",
-                            param.ident(),
-                        ),
-                    ));
-                };
-            }
-        }
     }
 
     Ok(inferred)

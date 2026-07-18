@@ -3,7 +3,7 @@ use {
         CORE_PACKAGE_ID,
         context::InterpreterContext,
         definitions::{
-            FoundAssociatedItem, ImplItem, InherentImplItem, TraitImpl, TraitImplItemKind,
+            ImplItem, ImplItemDefinition, InherentImplItem, ResolvedTraitImpl, TraitImpl,
             TraitInstance, TraitItem, TraitPath,
         },
         error::{Error, ErrorId, unsupported},
@@ -264,35 +264,20 @@ impl Scopes {
         self_type: &Type,
         only_methods_with_receiver: bool,
         item: ImplItem,
-    ) -> anyhow::Result<FoundAssociatedItem> {
-        let method = match &item {
-            ImplItem::Inherent(item) => {
-                if let Some(method) = item.kind.as_method() {
-                    if only_methods_with_receiver && !method.has_receiver_argument() {
-                        bail!("this is an associated function, not a method");
-                    }
-                    Some(method.resolved(ctx)?)
-                } else {
-                    None
-                }
+    ) -> anyhow::Result<ImplItemDefinition> {
+        let item = item.resolved(ctx)?;
+        if only_methods_with_receiver {
+            if let ImplItemDefinition::Method(method) = &item {
+                ensure!(
+                    method.has_receiver_argument(),
+                    "this is an associated function, not a method"
+                );
+            } else {
+                bail!("this is not a method");
             }
-            ImplItem::Trait(item) => {
-                if let TraitImplItemKind::Method {
-                    has_receiver_argument,
-                } = &item.kind
-                {
-                    if only_methods_with_receiver && !has_receiver_argument {
-                        bail!("this is an associated function, not a method");
-                    }
-                    Some(item.trait_impl.resolved(ctx)?.method(&item.ident)?.clone())
-                } else {
-                    None
-                }
-            }
-        };
+        }
         let item_self_or_receiver_type = if only_methods_with_receiver {
-            method
-                .as_ref()
+            item.as_method()
                 .context("this is not a method")?
                 .arguments()
                 .first()
@@ -300,8 +285,11 @@ impl Scopes {
                 .clone()
         } else {
             match &item {
-                ImplItem::Inherent(item) => item.self_type.clone(),
-                ImplItem::Trait(item) => item.trait_impl.self_type().clone(),
+                ImplItemDefinition::Method(definition) => definition.self_type().clone(),
+                ImplItemDefinition::Const(definition) => definition
+                    .self_type()
+                    .cloned()
+                    .context("missing self type for impl const")?,
             }
         };
 
@@ -312,24 +300,29 @@ impl Scopes {
         };
 
         if type_matches {
-            return Ok(item.into());
+            return Ok(item);
         }
-        if item.impl_generics().is_empty() {
-            bail!(
-                "this method can be called on a value of type `{}`, not `{}`",
-                item_self_or_receiver_type,
-                self_type
-            );
+        if item.impl_generics()?.params().is_empty() {
+            if item.is_method() {
+                bail!(
+                    "this method can be called on a value of type `{}`, not `{}`",
+                    item_self_or_receiver_type,
+                    self_type
+                );
+            } else {
+                bail!(
+                    "this item is only available on type `{}`, not `{}`",
+                    item_self_or_receiver_type,
+                    self_type
+                );
+            }
         }
         let mapping = infer_generic_params(
-            &[item.impl_generics()],
             &[InferencePoint {
                 expected_type: item_self_or_receiver_type.clone(),
                 provided_type: self_type.clone(),
                 span: item.ident().span().clone(),
             }],
-            &Span::call_site(),
-            false,
         ).map_err(|_err| {
             if only_methods_with_receiver {
                 format_err!(
@@ -346,46 +339,61 @@ impl Scopes {
             }
         })?;
 
-        if let Some(method) = method {
-            let method = method
-                .instantiate_impl(&mapping, ctx, &Span::call_site())
-                .map_err(|err| {
-                    let err_message = if let Some(err) = err.downcast_ref::<Error>() {
-                        err.message().to_owned()
-                    } else {
-                        err.to_string()
-                    };
+        let item = item
+            .instantiate_impl(&mapping, ctx, &Span::call_site())
+            .map_err(|err| {
+                let err_message = if let Some(err) = err.downcast_ref::<Error>() {
+                    err.message().to_owned()
+                } else {
+                    err.to_string()
+                };
+                if item.is_method() {
                     format_err!("this method is unavailable: {err_message}")
-                })?;
+                } else {
+                    format_err!("this item is unavailable: {err_message}")
+                }
+            })?;
 
-            let item_self_or_receiver_type = if only_methods_with_receiver {
-                method
-                    .arguments()
-                    .first()
-                    .context("missing receiver arg")?
-                    .clone()
+        let item_self_or_receiver_type = if only_methods_with_receiver {
+            item.as_method()
+                .context("this is not a method")?
+                .arguments()
+                .first()
+                .context("missing receiver arg")?
+                .clone()
+        } else {
+            match &item {
+                ImplItemDefinition::Method(definition) => definition.self_type().clone(),
+                ImplItemDefinition::Const(definition) => definition
+                    .self_type()
+                    .cloned()
+                    .context("missing self type for impl const")?,
+            }
+        };
+
+        let type_matches = if only_methods_with_receiver {
+            item_self_or_receiver_type.is_equal_or_ref_to(self_type)
+        } else {
+            &item_self_or_receiver_type == self_type
+        };
+
+        if !type_matches {
+            if item.is_method() {
+                bail!(
+                    "this method can be called on a value of type `{}`, not `{}`",
+                    item_self_or_receiver_type,
+                    self_type
+                );
             } else {
-                method.self_type().clone()
-            };
-
-            let type_matches = if only_methods_with_receiver {
-                item_self_or_receiver_type.is_equal_or_ref_to(self_type)
-            } else {
-                &item_self_or_receiver_type == self_type
-            };
-
-            ensure!(
-                type_matches,
-                "this method can be called on a value of type `{}`, not `{}`",
-                item_self_or_receiver_type,
-                self_type
-            );
-
-            return Ok(FoundAssociatedItem::InstantiatedMethod(method));
+                bail!(
+                    "this item is only available on type `{}`, not `{}`",
+                    item_self_or_receiver_type,
+                    self_type
+                );
+            }
         }
 
-        // TODO: instantiate non-methods?
-        Ok(item.into())
+        Ok(item)
     }
 
     pub fn associated_item(
@@ -396,7 +404,7 @@ impl Scopes {
         only_methods_with_receiver: bool,
         from_scope_path: Option<&ScopePath>,
         mut diagnostics: Option<&mut Error>,
-    ) -> anyhow::Result<Option<FoundAssociatedItem>> {
+    ) -> anyhow::Result<Option<ImplItemDefinition>> {
         let receiver_owner_package = self_type.owner_package();
         let mut possible_packages = vec![receiver_owner_package];
         if receiver_owner_package == &*LANGUAGE_PRELUDE_PACKAGE_ID {
@@ -483,7 +491,6 @@ impl Scopes {
         }
 
         if candidates.len() > 1 {
-            // TODO: use self type and bounds to resolve correct item.
             let mut error = unsupported(ident, "multiple impl items with the same name");
             for candidate in candidates {
                 error = error.with_detail(candidate.ident(), "possible item here".into());
@@ -493,32 +500,123 @@ impl Scopes {
         Ok(candidates.into_iter().next())
     }
 
-    pub fn trait_impl(
+    fn check_trait_impl(
         &self,
+        ctx: &InterpreterContext,
         type_: &Type,
         trait_: &TraitInstance,
-    ) -> anyhow::Result<Option<&TraitImpl>> {
+        trait_impl: &TraitImpl,
+    ) -> anyhow::Result<ResolvedTraitImpl> {
+        let trait_impl = trait_impl.resolved(ctx)?;
+        if trait_impl.type_() == type_ && trait_impl.trait_instance() == trait_ {
+            return Ok(trait_impl);
+        }
+
+        if trait_impl.generics().params().is_empty() {
+            if trait_impl.type_() != type_ {
+                bail!(
+                    "this `impl` is for `{}`, not `{}`",
+                    trait_impl.type_(),
+                    type_
+                );
+            } else {
+                bail!(
+                    "`{}` implements trait `{}`, not `{}`",
+                    trait_impl.type_(),
+                    trait_impl.trait_instance(),
+                    trait_
+                );
+            }
+        }
+        let mut points = vec![InferencePoint {
+            expected_type: type_.clone(),
+            provided_type: trait_impl.type_().clone(),
+            span: Span::call_site(),
+        }];
+        for (expected, provided) in trait_
+            .arguments
+            .iter()
+            .zip(&trait_impl.trait_instance().arguments)
+        {
+            points.push(InferencePoint {
+                expected_type: expected.clone(),
+                provided_type: provided.clone(),
+                span: Span::call_site(),
+            });
+        }
+        let mapping = infer_generic_params(&points).map_err(|_err| {
+            format_err!("this `impl` is not applicable (cannot infer generic params)")
+        })?;
+        let trait_impl = trait_impl.instantiate(&mapping, ctx, &Span::call_site())?;
+        if trait_impl.type_() == type_ && trait_impl.trait_instance() == trait_ {
+            Ok(trait_impl)
+        } else {
+            bail!("this `impl` is not applicable (type mismatch after instantiate)");
+        }
+    }
+
+    pub fn trait_impl(
+        &self,
+        ctx: &InterpreterContext,
+        type_: &Type,
+        trait_: &TraitInstance,
+        mut diagnostics: Option<&mut Error>,
+    ) -> anyhow::Result<Option<ResolvedTraitImpl>> {
         let mut package_ids = vec![type_.owner_package()];
         let trait_package_id = trait_.trait_.trait_path().parent_scope_path.package_id();
         if type_.owner_package() != trait_package_id {
             package_ids.push(trait_package_id);
         }
+        let mut candidates = Vec::new();
         for package_id in package_ids {
             let package = self
                 .0
                 .get(package_id)
                 .with_context(|| format!("unknown package id: {package_id:?}"))?;
-            if let Some(r) = package
+            for impl_ in package
                 .trait_impls()
                 .get(&type_.to_searchable())
                 .into_iter()
                 .flatten()
-                .find(|impl_| impl_.trait_instance() == trait_ && impl_.self_type() == type_)
+                .filter(|impl_| impl_.trait_instance().trait_ == trait_.trait_)
             {
-                return Ok(Some(r));
+                match self.check_trait_impl(ctx, type_, trait_, impl_) {
+                    Ok(item) => {
+                        candidates.push(item);
+                    }
+                    Err(err) => {
+                        if let Some(diagnostics) = &mut diagnostics {
+                            diagnostics.add_detail(
+                                &impl_
+                                    .syn_item()
+                                    .map(|i| i.impl_token.span.clone())
+                                    .unwrap_or_else(Span::call_site),
+                                err.to_string(),
+                            );
+                        }
+                    }
+                }
             }
         }
-        Ok(None)
+
+        if candidates.len() > 1 {
+            let mut error = Error::new_empty(
+                ErrorId::ConflictingTraitImpl,
+                &candidates[0].syn_item().impl_token,
+                format!(
+                    "conflicting implementations of trait `{}` for type `{}`",
+                    trait_, type_
+                ),
+            );
+            for candidate in candidates {
+                error = error.with_detail(
+                    &candidate.syn_item().impl_token,
+                    "matching implementation here".into(),
+                );
+            }
+            bail!(error);
+        }
+        Ok(candidates.into_iter().next())
     }
 
     pub fn trait_impls<'a>(

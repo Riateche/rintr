@@ -3,9 +3,8 @@ use {
         binding::{BindingFrameKind, BindingFrames},
         context::InterpreterContext,
         definitions::{
-            EnumItem, EnumVariantItem, EnumVariantValueItem, FoundAssociatedItem,
-            GenericTypeParameter, InherentImplItemKind, MethodDefinition, StructItem,
-            TraitImplItem, TraitImplItemDefinition, TraitInstance, TraitItem,
+            EnumItem, EnumVariantItem, EnumVariantValueItem, GenericTypeParameter,
+            ImplItemDefinition, StructItem, TraitInstance, TraitItem,
         },
         error::{Error, ErrorId, unsupported},
         executor::{syn_type_to_type, syn_type_to_type_with_binding_frames},
@@ -18,11 +17,10 @@ use {
         value::ValueBox,
     },
     anyhow::{Context, bail, ensure, format_err},
-    indexmap::IndexMap,
     itertools::{EitherOrBoth, Itertools},
     proc_macro2::Span,
     serde::{Deserialize, Serialize},
-    std::{collections::HashSet, iter::once},
+    std::collections::HashSet,
     syn::spanned::Spanned,
 };
 
@@ -393,33 +391,15 @@ pub fn resolve_path_as_value(
                     .definition(context)?
                     .as_value(type_hint)
                     .context("invalid value namespace item for variant"),
-                ValueNamespaceItemKind::Const(item) => item
-                    .definition(context)?
-                    .evaluate(context, &IndexMap::new()),
+                ValueNamespaceItemKind::Const(item) => {
+                    item.definition(context)?.evaluate(context, &path.span())
+                }
                 ValueNamespaceItemKind::Static(_) => Err(unsupported(path, "static item").into()),
             },
-            ResolvedValueNamespaceItem::TraitImplItem(item) => {
-                match item.trait_impl.resolved(context)?.item(&item.ident)? {
-                    TraitImplItemDefinition::Method(definition) => Ok(definition.as_value()),
-                    TraitImplItemDefinition::Const(definition) => {
-                        let args = once(item.trait_impl.self_type())
-                            .chain(&item.trait_impl.trait_instance().arguments)
-                            .cloned();
-                        let mapping = item
-                            .trait_impl
-                            .trait_instance()
-                            .trait_
-                            .all_generics()
-                            .iter()
-                            .cloned()
-                            .zip(args)
-                            .collect();
-
-                        definition.evaluate(context, &mapping)
-                    }
-                }
-            }
-            ResolvedValueNamespaceItem::Method(method) => Ok(method.as_value()),
+            ResolvedValueNamespaceItem::ImplItem(item) => match item {
+                ImplItemDefinition::Method(definition) => Ok(definition.as_value()),
+                ImplItemDefinition::Const(definition) => definition.evaluate(context, &path.span()),
+            },
         },
         ResolvedPath::TypeNamespaceItem(_)
         | ResolvedPath::MacroNamespaceItem(_)
@@ -484,9 +464,8 @@ pub enum ResolvedImportPath {
 #[derive(Debug)]
 pub enum ResolvedValueNamespaceItem {
     Item(ValueNamespaceItemKind),
-    TraitImplItem(TraitImplItem),
+    ImplItem(ImplItemDefinition),
     SelfValue(ValueBox),
-    Method(MethodDefinition),
 }
 
 impl PartialEq for ResolvedValueNamespaceItem {
@@ -504,8 +483,7 @@ impl ResolvedValueNamespaceItem {
         match self {
             ResolvedValueNamespaceItem::Item(item) => item.description_for_error(),
             ResolvedValueNamespaceItem::SelfValue(_) => "Self value".into(),
-            ResolvedValueNamespaceItem::TraitImplItem(item) => item.description_for_error(),
-            ResolvedValueNamespaceItem::Method(method) => format!("method `{}`", method.ident()),
+            ResolvedValueNamespaceItem::ImplItem(item) => item.description_for_error(),
         }
     }
 }
@@ -943,27 +921,7 @@ fn lookup_segment_in_scope(
                             Some(ctx.original_scope_path),
                             None,
                         )? {
-                            let output = match impl_item {
-                                FoundAssociatedItem::Inherent(item) => match item.kind {
-                                    InherentImplItemKind::Method(item) => {
-                                        // TODO: methods are not namespace items?
-                                        ResolvedValueNamespaceItem::Item(
-                                            ValueNamespaceItemKind::Method(item.clone()),
-                                        )
-                                    }
-                                    InherentImplItemKind::Const(item) => {
-                                        ResolvedValueNamespaceItem::Item(
-                                            ValueNamespaceItemKind::Const(item.clone()),
-                                        )
-                                    }
-                                },
-                                FoundAssociatedItem::Trait(item) => {
-                                    ResolvedValueNamespaceItem::TraitImplItem(item)
-                                }
-                                FoundAssociatedItem::InstantiatedMethod(method) => {
-                                    ResolvedValueNamespaceItem::Method(method)
-                                }
-                            };
+                            let output = ResolvedValueNamespaceItem::ImplItem(impl_item);
                             return Ok(Some(ResolvedPath::ValueNamespaceItem(output)));
                         }
                     }
@@ -983,7 +941,7 @@ fn lookup_segment_in_scope(
                             let impl_ = ctx
                                 .interpreter
                                 .scopes
-                                .trait_impl(qself_type, &trait_instance)?
+                                .trait_impl(ctx.interpreter, qself_type, &trait_instance, None)?
                                 .ok_or_else(|| {
                                     Error::new(
                                         ErrorId::MissingTraitImpl,
@@ -1000,7 +958,7 @@ fn lookup_segment_in_scope(
                                 .item(&ctx.segment.ident)
                                 .context("missing expected item")?;
                             return Ok(Some(ResolvedPath::ValueNamespaceItem(
-                                ResolvedValueNamespaceItem::TraitImplItem(item),
+                                ResolvedValueNamespaceItem::ImplItem(item.clone().into()),
                             )));
                         } else {
                             bail!(unsupported(ctx.path, "path to trait item"));

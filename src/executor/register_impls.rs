@@ -48,7 +48,7 @@ pub fn register_impls<'a>(
                         continue; // unsupported for now
                     }
 
-                    match TraitImpl::parse(context, &impl_scope_path, item_impl) {
+                    match TraitImpl::parse(context, &impl_scope_path, Arc::new(item_impl.clone())) {
                         Ok(trait_impl) => {
                             context
                                 .scopes
