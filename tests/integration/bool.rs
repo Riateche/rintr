@@ -1,7 +1,7 @@
 use {
     crate::{
         assert_error,
-        runner::{assert_output, execute, execute_expecting_error, execute_expecting_no_output},
+        runner::{assert_output, execute, execute_expecting_error},
     },
     insta::assert_snapshot,
 };
@@ -67,14 +67,16 @@ fn unsupported_operations_with_bool_and_u32() {
 
 #[test]
 fn boolean_eq_method() {
-    execute_expecting_no_output(
+    assert_output(
         r#"
         fn main() {
             let a = true;
             let b = true;
             assert_eq!(a.eq(&b), true);
+            println!("{}", 1);
         }
         "#,
+        "1",
     );
 }
 
