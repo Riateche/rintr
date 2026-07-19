@@ -2,8 +2,8 @@ use {
     crate::{
         context::InterpreterContext,
         definitions::{
-            ConstDefinition, GenericParams, MethodDefinition, TraitImplItemDefinition,
-            TraitImplItemKind, TypeParameter, bounds::Bounds,
+            ConstDefinition, MethodDefinition, TraitImplItemDefinition, TraitImplItemKind,
+            TypeParameter, TypeParameterDefinition, bounds::Bounds,
         },
         scope::ScopeKind,
         scope_path::{ScopePath, ScopePathComponent},
@@ -292,6 +292,7 @@ struct TraitDefinitionInner {
     #[serde(with = "serde_rc")]
     syn_item: Arc<syn::ItemTrait>,
     trait_item: TraitItem,
+    type_params: TypeParameterDefinition,
 }
 
 /// `trait` item with resolved types (not yet though).
@@ -320,7 +321,7 @@ impl TraitDefinition {
         let trait_scope_path = trait_item.trait_path().clone().into();
         let params = trait_item.all_generics();
         let bounds = Bounds::parse(context, &trait_scope_path, &syn_item.generics)?;
-        let params = GenericParams::new(params.to_vec(), bounds.clone());
+        let type_params = TypeParameterDefinition::new(params.to_vec(), bounds.clone());
         let self_type = Type::GenericParameter(
             trait_item
                 .all_generics()
@@ -336,7 +337,7 @@ impl TraitDefinition {
                             context,
                             &trait_scope_path,
                             &self_type,
-                            params.clone(),
+                            type_params.clone(),
                             item,
                         )?;
                         default_items.push(TraitImplItemDefinition::Const(const_));
@@ -347,7 +348,7 @@ impl TraitDefinition {
                         let method = MethodDefinition::parse(
                             context,
                             &trait_scope_path,
-                            bounds.clone(),
+                            type_params.clone(),
                             &self_type,
                             Arc::new(item.clone()),
                         )?;
@@ -364,6 +365,7 @@ impl TraitDefinition {
             syn_item,
             default_items,
             trait_item: trait_item.clone(),
+            type_params,
         })))
     }
 

@@ -31,7 +31,7 @@ pub use {
     },
     fields::{FieldDefinition, FieldsDefinitionKind},
     function::{FunctionDefinition, FunctionImplementation, FunctionItem},
-    generic_param::{GenericParams, TypeParameter, TypeParameterDeclaration},
+    generic_param::{TypeParameter, TypeParameterDefinition, TypeParameters},
     impl_::{InherentImpl, ResolvedInherentImpl},
     method::MethodDefinition,
     static_::StaticItem,

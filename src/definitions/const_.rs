@@ -5,7 +5,7 @@ use {
         ScopePath,
         binding::BindingFrameKind,
         context::InterpreterContext,
-        definitions::{GenericParams, TypeParameter},
+        definitions::{TypeParameters, TypeParameter, TypeParameterDefinition},
         executor::{ExpressionOutput, execute_expression, syn_type_to_type},
         name_resolver::PathContext,
         type_::{Type, TypeHint},
@@ -80,7 +80,7 @@ struct ConstDefinitionInner {
     ident: Ident,
     type_: Type,
     self_type: Option<Type>,
-    impl_or_trait_generics: Option<GenericParams>,
+    impl_or_trait_params: Option<TypeParameters>,
     #[serde(with = "serde_rc")]
     expr: Arc<syn::Expr>,
 }
@@ -115,7 +115,7 @@ impl ConstDefinition {
             parent_scope_path: parent_scope_path.clone(),
             ident: item.ident.clone(),
             self_type: None,
-            impl_or_trait_generics: None,
+            impl_or_trait_params: None,
             type_: syn_type_to_type(
                 context,
                 parent_scope_path,
@@ -133,14 +133,14 @@ impl ConstDefinition {
         context: &InterpreterContext,
         parent_scope_path: &ScopePath,
         self_type: &Type,
-        impl_generics: GenericParams,
+        impl_params: TypeParameterDefinition,
         item: &syn::ImplItemConst,
     ) -> anyhow::Result<Self> {
         let data = ConstDefinitionInner {
             parent_scope_path: parent_scope_path.clone(),
             ident: item.ident.clone(),
             self_type: Some(self_type.clone()),
-            impl_or_trait_generics: Some(impl_generics),
+            impl_or_trait_params: Some(impl_params.into()),
             type_: syn_type_to_type(
                 context,
                 parent_scope_path,
@@ -159,14 +159,14 @@ impl ConstDefinition {
         context: &InterpreterContext,
         parent_scope_path: &ScopePath,
         self_type: &Type,
-        trait_generics: GenericParams,
+        trait_params: TypeParameterDefinition,
         item: &syn::TraitItemConst,
     ) -> anyhow::Result<Self> {
         let data = ConstDefinitionInner {
             parent_scope_path: parent_scope_path.clone(),
             ident: item.ident.clone(),
             self_type: Some(self_type.clone()),
-            impl_or_trait_generics: Some(trait_generics),
+            impl_or_trait_params: Some(trait_params.into()),
             type_: syn_type_to_type(
                 context,
                 parent_scope_path,
@@ -204,7 +204,7 @@ impl ConstDefinition {
         span: &Span,
     ) -> anyhow::Result<ConstDefinition> {
         Ok(Self(Arc::new(ConstDefinitionInner {
-            impl_or_trait_generics: if let Some(g) = &self.0.impl_or_trait_generics {
+            impl_or_trait_params: if let Some(g) = &self.0.impl_or_trait_params {
                 Some(g.substitute_params(mapping, context, span)?)
             } else {
                 None
@@ -230,7 +230,7 @@ impl ConstDefinition {
             .binding_frames
             .push_frame(BindingFrameKind::Const, self.0.parent_scope_path.clone());
 
-        if let Some(generics) = &self.0.impl_or_trait_generics {
+        if let Some(generics) = &self.0.impl_or_trait_params {
             generics.ensure_all_set(span)?;
             for (key, value) in generics.params().iter().zip(generics.values()) {
                 frame.add_generic(key.clone(), value.clone());

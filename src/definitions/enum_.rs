@@ -3,8 +3,9 @@ use {
     crate::{
         context::InterpreterContext,
         definitions::{
-            FieldsDefinitionKind, FunctionDefinition, GenericParams, TypeParameter, bounds::Bounds,
-            function::FunctionImplementation, generic_param::TypeParameterDeclaration,
+            FieldsDefinitionKind, FunctionDefinition, TypeParameter, TypeParameters,
+            bounds::Bounds, function::FunctionImplementation,
+            generic_param::TypeParameterDefinition,
         },
         scope_path::{EnumVariantPath, ScopePath, ScopePathComponent},
         type_::{EnumType, FnType, Type, TypeHint},
@@ -201,7 +202,7 @@ impl EnumVariantItem {
 pub struct EnumVariantDefinitionInner {
     enum_scope_path: ScopePath,
     ident: Ident,
-    enum_params: TypeParameterDeclaration,
+    enum_params: TypeParameterDefinition,
     fields: FieldsDefinitionKind,
 }
 
@@ -232,7 +233,7 @@ impl EnumVariantDefinition {
         Ok(Self(Arc::new(EnumVariantDefinitionInner {
             enum_scope_path: enum_scope_path.clone(),
             ident: item.ident.clone(),
-            enum_params: TypeParameterDeclaration::new(enum_params, enum_bounds),
+            enum_params: TypeParameterDefinition::new(enum_params, enum_bounds),
             fields: FieldsDefinitionKind::parse(context, enum_scope_path, &item.fields)?,
         })))
     }
@@ -249,7 +250,7 @@ impl EnumVariantDefinition {
         &self.0.enum_scope_path
     }
 
-    pub fn enum_params(&self) -> &TypeParameterDeclaration {
+    pub fn enum_params(&self) -> &TypeParameterDefinition {
         &self.0.enum_params
     }
 
@@ -284,7 +285,7 @@ impl EnumVariantDefinition {
                     )),
                 );
                 let variant_definition = self.clone();
-                let params = GenericParams::from(self.0.enum_params.clone());
+                let params = TypeParameters::from(self.0.enum_params.clone());
                 let func = FunctionDefinition::new(
                     self.ident().clone(),
                     params.clone(),

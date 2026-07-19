@@ -139,6 +139,15 @@ impl Bounds {
         Ok(Self { items })
     }
 
+    /// Create a clone of this set of bounds with all types within
+    /// substituted according to `mapping`.
+    ///
+    /// After substitution, any bounds that only contain concrete types
+    /// are evaluated. If any bound fails, this function returns an error.
+    /// All that succeed are removed from the output `Bounds`.
+    ///
+    /// Bounds that still contain type parameters after substitution are
+    /// kept in the output `Bounds`.
     pub fn substitute_params(
         &self,
         mapping: &IndexMap<TypeParameter, Type>,

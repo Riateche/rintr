@@ -75,13 +75,17 @@ impl Hash for TypeParameter {
     }
 }
 
+/// Type parameters and bounds on them, defined on any supported item.
+///
+/// `TypeParameterDefinition` cannot represent *values* of type parameters.
+/// Types that contain substituted type parameters should use `TypeParameters` instead.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-pub struct TypeParameterDeclaration {
+pub struct TypeParameterDefinition {
     type_parameters: Vec<TypeParameter>,
     bounds: Bounds,
 }
 
-impl TypeParameterDeclaration {
+impl TypeParameterDefinition {
     pub fn new(type_parameters: Vec<TypeParameter>, bounds: Bounds) -> Self {
         Self {
             type_parameters,
@@ -109,14 +113,24 @@ impl TypeParameterDeclaration {
     }
 }
 
+/// Type parameters, their values (if any) and bounds on them.
+///
+/// When type substitution happens, values and bounds of all parameters
+/// are adjusted accordingly. Parameters themselves never change.
+///
+/// Note that values often contain other type parameters. They're not guaranteed
+/// to be concrete.
 #[derive(Debug, Clone, Serialize, Deserialize)]
-pub struct GenericParams {
+pub struct TypeParameters {
     params: Vec<TypeParameter>,
+    /// Values are either empty (if there are no params or values are unset yet)
+    /// or equal in length to params.
     values: Vec<Type>,
     bounds: Bounds,
 }
 
-impl GenericParams {
+impl TypeParameters {
+    /// Create a new set of parameters with unset values.
     pub fn new(params: Vec<TypeParameter>, bounds: Bounds) -> Self {
         Self {
             values: Vec::new(),
@@ -133,6 +147,7 @@ impl GenericParams {
         self.params.len() == self.values.len() && self.values.iter().all(|v| !v.has_type_params())
     }
 
+    /// Returns first parameter that has unset value or a value containing a type parameter.
     pub fn first_unset_param(&self) -> Option<&TypeParameter> {
         if self.params.len() != self.values.len() {
             return self.params.first();
@@ -144,6 +159,7 @@ impl GenericParams {
             .map(|(p, _)| p)
     }
 
+    /// Returns an error if there are any parameters that are not set to concrete types.
     pub fn ensure_all_set(&self, span: &Span) -> anyhow::Result<()> {
         if let Some(unset_param) = self.first_unset_param() {
             bail!(
@@ -200,8 +216,8 @@ impl GenericParams {
     }
 }
 
-impl From<TypeParameterDeclaration> for GenericParams {
-    fn from(value: TypeParameterDeclaration) -> Self {
+impl From<TypeParameterDefinition> for TypeParameters {
+    fn from(value: TypeParameterDefinition) -> Self {
         Self::new(value.type_parameters, value.bounds)
     }
 }

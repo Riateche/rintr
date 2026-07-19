@@ -2,8 +2,8 @@ use {
     crate::{
         context::InterpreterContext,
         definitions::{
-            EnumVariantDefinition, FieldsDefinitionKind, GenericParams, StructDefinition,
-            TypeParameterDeclaration,
+            EnumVariantDefinition, FieldsDefinitionKind, TypeParameters, StructDefinition,
+            TypeParameterDefinition,
         },
         error::{Error, ErrorId, unsupported},
         executor::{
@@ -60,7 +60,7 @@ impl StructVariantOrUnionDefinition {
         }
     }
 
-    fn type_params(&self) -> &TypeParameterDeclaration {
+    fn type_params(&self) -> &TypeParameterDefinition {
         match self {
             Self::Struct(definition) => definition.type_params(),
             Self::EnumVariant(definition) => definition.enum_params(),
@@ -374,7 +374,7 @@ pub fn execute_struct_expression(
     if !definition.type_params().is_empty() {
         generics_mapping = infer_generic_params(&inference_points)?;
     }
-    let params = GenericParams::from(definition.type_params().clone()).substitute_params(
+    let params = TypeParameters::from(definition.type_params().clone()).substitute_params(
         &generics_mapping,
         context,
         &expr.span(),

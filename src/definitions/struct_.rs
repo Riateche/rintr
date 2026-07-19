@@ -4,8 +4,8 @@ use {
     crate::{
         context::InterpreterContext,
         definitions::{
-            FieldsDefinitionKind, FunctionDefinition, GenericParams, TypeParameter,
-            TypeParameterDeclaration, bounds::Bounds, function::FunctionImplementation,
+            FieldsDefinitionKind, FunctionDefinition, TypeParameters, TypeParameter,
+            TypeParameterDefinition, bounds::Bounds, function::FunctionImplementation,
         },
         scope_path::ScopePath,
         type_::{FnType, StructType, Type, TypeHint},
@@ -94,7 +94,7 @@ struct StructDefinitionInner {
     struct_scope_path: ScopePath,
     ident: Ident,
     fields: FieldsDefinitionKind,
-    type_params: TypeParameterDeclaration,
+    type_params: TypeParameterDefinition,
 }
 
 const _: () = const {
@@ -136,7 +136,7 @@ impl StructDefinition {
             struct_scope_path: struct_scope_path.clone(),
             ident: item.ident.clone(),
             fields: FieldsDefinitionKind::parse(context, struct_scope_path, &item.fields)?,
-            type_params: TypeParameterDeclaration::new(
+            type_params: TypeParameterDefinition::new(
                 type_parameters,
                 Bounds::parse(context, struct_scope_path, &item.generics)?,
             ),
@@ -151,7 +151,7 @@ impl StructDefinition {
         &self.0.ident
     }
 
-    pub fn type_params(&self) -> &TypeParameterDeclaration {
+    pub fn type_params(&self) -> &TypeParameterDefinition {
         &self.0.type_params
     }
 
@@ -186,7 +186,7 @@ impl StructDefinition {
                     )),
                 );
                 let definition = self.clone();
-                let params = GenericParams::from(self.0.type_params.clone());
+                let params = TypeParameters::from(self.0.type_params.clone());
                 let func = FunctionDefinition::new(
                     self.ident().clone(),
                     params.clone(),
