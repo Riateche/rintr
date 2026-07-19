@@ -20,7 +20,7 @@ fn resolves_type_from_module() {
             println!("{}", f());
         }
         "#,
-        "A\n",
+        "A",
     );
 }
 
@@ -40,7 +40,7 @@ fn resolves_type_from_crate_root() {
             println!("{}", mod2::f());
         }
         "#,
-        "B\n",
+        "B",
     );
 }
 
@@ -76,7 +76,7 @@ fn resolves_value_ignoring_type() {
             println!("{}", X);
         }
         "#,
-        "1\n",
+        "1",
     );
 }
 
@@ -99,7 +99,11 @@ fn resolves_function_ignoring_module() {
             println!("{}", crate::name1::name1());
         }
         "#,
-        "3\n4\n4\n",
+        "
+        3
+        4
+        4
+        ",
     );
 }
 
@@ -119,7 +123,10 @@ fn resolves_type_ignoring_value() {
             println!("{}", f());
         }
         "#,
-        "A\nB\n",
+        "
+        A
+        B
+        ",
     );
 }
 

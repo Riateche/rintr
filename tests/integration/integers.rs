@@ -122,7 +122,7 @@ fn integer_return() {
             println!("{}", func());
         }
         "#,
-        "5\n",
+        "5",
     );
 }
 
@@ -294,7 +294,7 @@ fn integer_clone() {
             println!("{}", a);
         }
         "#,
-        "1\n",
+        "1",
     );
 }
 
@@ -309,7 +309,10 @@ fn integer_const() {
             println!("{}", a);
         }
         "#,
-        "1\n1\n",
+        "
+        1
+        1
+        ",
     );
 }
 
@@ -325,7 +328,10 @@ fn integer_const_shadow() {
             println!("{}", a);
         }
         "#,
-        "2\n2\n",
+        "
+        2
+        2
+        ",
     );
 }
 
@@ -387,7 +393,10 @@ fn int_associated_const() {
             println!("{}", M);
         }
         "#,
-        "5\n5\n",
+        "
+        5
+        5
+        ",
     );
 }
 

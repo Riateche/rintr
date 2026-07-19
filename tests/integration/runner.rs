@@ -39,9 +39,9 @@ pub fn execute(code: &str) -> String {
 }
 
 #[track_caller]
-pub fn assert_output(code: &str, stdout: &str) {
+pub fn assert_output_with(f: impl FnOnce(&str) -> String, code: &str, stdout: &str) {
     let code = strip_code_block(code);
-    let actual = execute(&code);
+    let actual = f(&code);
     let expected = strip_code_block(stdout);
     if actual != expected {
         panic!(
@@ -55,6 +55,11 @@ pub fn assert_output(code: &str, stdout: &str) {
             ----------"
         );
     }
+}
+
+#[track_caller]
+pub fn assert_output(code: &str, stdout: &str) {
+    assert_output_with(execute, code, stdout)
 }
 
 /// Remove empty line from start/end (if any) and remove indentation

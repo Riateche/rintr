@@ -22,7 +22,10 @@ fn load_core() {
             println!("{}", f32::INFINITY);
         }
         "#,
-        "Zero\ninf\n",
+        "
+        Zero
+        inf
+        ",
     );
 }
 

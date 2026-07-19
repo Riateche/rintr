@@ -18,7 +18,9 @@ fn double_immutable_reference() {
             println!("{}", x_ref2);
         }
         "#,
-        "1\n1\n",
+        "
+        1
+        1",
     );
 }
 
@@ -110,7 +112,9 @@ fn double_mutable_reference_in_scopes() {
             }
         }
         "#,
-        "1\n1\n",
+        "
+        1
+        1",
     );
 }
 
@@ -177,7 +181,9 @@ fn double_mutable_reference_in_scopes_with_assign() {
             }
         }
         "#,
-        "1\n2\n",
+        "
+        1
+        2",
     );
 }
 
@@ -194,7 +200,7 @@ fn single_deref_assign() {
             println!("{}", x);
         }
         "#,
-        "2\n",
+        "2",
     );
 }
 
@@ -212,7 +218,7 @@ fn double_deref_assign() {
             println!("{}", x);
         }
         "#,
-        "2\n",
+        "2",
     );
 }
 
@@ -231,6 +237,6 @@ fn triple_deref_assign() {
             println!("{}", x);
         }
         "#,
-        "2\n",
+        "2",
     );
 }

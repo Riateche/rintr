@@ -13,6 +13,10 @@ fn simple_assignment() {
             println!("{}", x);
         }
         "#,
-        "1\n2\n3\n",
+        "
+        1
+        2
+        3
+        ",
     );
 }

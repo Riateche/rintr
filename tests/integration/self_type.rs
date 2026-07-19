@@ -211,7 +211,10 @@ fn self_type_as_struct_value() {
             println!("{}", S::b());
         }
         "#,
-        "S\nS\n",
+        "
+        S
+        S
+        ",
     );
 }
 

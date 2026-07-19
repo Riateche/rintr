@@ -23,7 +23,10 @@ fn function_call() {
             println!("{}", alu(10_u32, 5_u32, false));
         }
         "#,
-        "15\n5\n",
+        "
+        15
+        5
+        ",
     );
 }
 
@@ -110,7 +113,10 @@ fn function_return() {
             println!("{}", x());
         }
         "#,
-        "1\n42\n",
+        "
+        1
+        42
+        ",
     );
 }
 
@@ -128,7 +134,7 @@ fn function_empty_return() {
             x();
         }
         "#,
-        "1\n",
+        "1",
     );
 }
 
