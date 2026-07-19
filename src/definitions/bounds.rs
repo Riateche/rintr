@@ -215,7 +215,7 @@ impl Bounds {
                                     ),
                                     "unsatisfied trait bound"
                                 )
-                                .with_detail(span, "trait bound introduced here".into())
+                                .with_detail(span, "trait bound introduced here")
                             );
                         }
                     }

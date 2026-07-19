@@ -178,7 +178,7 @@ impl Error {
     ///
     /// Detail is a message attached to a code span.
     #[must_use]
-    pub fn with_detail(mut self, span: &impl Spanned, message: String) -> Self {
+    pub fn with_detail(mut self, span: &impl Spanned, message: impl Display) -> Self {
         self.add_detail(span, message);
         self
     }
