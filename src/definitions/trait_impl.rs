@@ -2,8 +2,8 @@ use {
     crate::{
         context::InterpreterContext,
         definitions::{
-            ConstDefinition, TypeParameters, ImplItemDefinition, MethodDefinition, TraitDefinition,
-            TraitInstance, TraitPath, TypeParameter, TypeParameterDefinition, as_mut_unwrap,
+            ConstDefinition, ImplItemDefinition, MethodDefinition, TraitDefinition, TraitInstance,
+            TraitPath, TypeParameter, TypeParameterDefinition, TypeParameters, as_mut_unwrap,
             bounds::Bounds,
         },
         executor::syn_type_to_type,

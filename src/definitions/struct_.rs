@@ -4,8 +4,8 @@ use {
     crate::{
         context::InterpreterContext,
         definitions::{
-            FieldsDefinitionKind, FunctionDefinition, TypeParameters, TypeParameter,
-            TypeParameterDefinition, bounds::Bounds, function::FunctionImplementation,
+            FieldsDefinitionKind, FunctionDefinition, TypeParameter, TypeParameterDefinition,
+            TypeParameters, bounds::Bounds, function::FunctionImplementation,
         },
         scope_path::ScopePath,
         type_::{FnType, StructType, Type, TypeHint},

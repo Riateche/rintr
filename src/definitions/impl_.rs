@@ -3,8 +3,8 @@ use {
         Error, ErrorId, ScopePath,
         context::InterpreterContext,
         definitions::{
-            Bounds, ConstDefinition, TypeParameters, ImplItemDefinition, MethodDefinition,
-            TypeParameter, TypeParameterDefinition, as_mut_unwrap,
+            Bounds, ConstDefinition, ImplItemDefinition, MethodDefinition, TypeParameter,
+            TypeParameterDefinition, TypeParameters, as_mut_unwrap,
         },
         executor::{parse_visibility, syn_type_to_type},
         name_resolver::PathContext,

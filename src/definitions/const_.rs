@@ -5,7 +5,7 @@ use {
         ScopePath,
         binding::BindingFrameKind,
         context::InterpreterContext,
-        definitions::{TypeParameters, TypeParameter, TypeParameterDefinition},
+        definitions::{TypeParameter, TypeParameterDefinition, TypeParameters},
         executor::{ExpressionOutput, execute_expression, syn_type_to_type},
         name_resolver::PathContext,
         type_::{Type, TypeHint},
