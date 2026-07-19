@@ -4,7 +4,10 @@
 //! definition + import (name resolution).
 
 use {
-    crate::runner::{execute_expecting_error, execute_expecting_no_output},
+    crate::{
+        assert_error,
+        runner::{execute_expecting_error, execute_expecting_no_output},
+    },
     insta::assert_snapshot,
 };
 
@@ -70,23 +73,23 @@ fn pub_nightly_macro_imported_with_pub_crate_use() {
 #[test]
 fn private_nightly_macro_not_importable_from_outside() {
     // No `pub` on the `macro` item — private to its defining module.
-    assert_snapshot!(execute_expecting_error(
+    assert_error!(
         r#"
         mod m {
             macro foo { () => {} }
         }
         use m::foo;
         fn main() {}
-        "#),
+        "#,
         @"
-        Error: cannot find `foo` in `crate::m`
-           ╭─[ main.rs:4:8 ]
-           │
-         4 │ use m::foo;
-           │        ─┬─
-           │         ╰─── not found
-        ───╯
-        "
+    Error: cannot find `foo` in `crate::m`
+       ╭─[ main.rs:4:8 ]
+       │
+     4 │ use m::foo;
+       │        ─┬─
+       │         ╰─── not found
+    ───╯
+    "
     );
 }
 
@@ -94,7 +97,7 @@ fn private_nightly_macro_not_importable_from_outside() {
 fn private_use_of_nightly_macro_not_visible_from_other_modules() {
     // The use statement itself has no `pub`, so the re-export is invisible
     // outside the re-exporting module.
-    assert_snapshot!(execute_expecting_error(
+    assert_error!(
         r#"
         mod m {
             pub macro foo { () => {} }
@@ -106,16 +109,16 @@ fn private_use_of_nightly_macro_not_visible_from_other_modules() {
             use crate::n::foo;
         }
         fn main() {}
-        "#),
+        "#,
         @"
-        Error: cannot find `foo` in `crate::n`
-           ╭─[ main.rs:8:19 ]
-           │
-         8 │     use crate::n::foo;
-           │                   ─┬─
-           │                    ╰─── not found
-        ───╯
-        "
+    Error: cannot find `foo` in `crate::n`
+       ╭─[ main.rs:8:19 ]
+       │
+     8 │     use crate::n::foo;
+       │                   ─┬─
+       │                    ╰─── not found
+    ───╯
+    "
     );
 }
 
@@ -186,23 +189,23 @@ fn macro_rules_with_macro_export_can_be_re_exported() {
 
 #[test]
 fn macro_rules_without_macro_export_not_importable_from_outside() {
-    assert_snapshot!(execute_expecting_error(
+    assert_error!(
         r#"
         mod m {
             macro_rules! foo { () => {} }
         }
         use m::foo;
         fn main() {}
-        "#),
+        "#,
         @"
-        Error: cannot find `foo` in `crate::m`
-           ╭─[ main.rs:4:8 ]
-           │
-         4 │ use m::foo;
-           │        ─┬─
-           │         ╰─── not found
-        ───╯
-        "
+    Error: cannot find `foo` in `crate::m`
+       ╭─[ main.rs:4:8 ]
+       │
+     4 │ use m::foo;
+       │        ─┬─
+       │         ╰─── not found
+    ───╯
+    "
     );
 }
 
@@ -210,7 +213,7 @@ fn macro_rules_without_macro_export_not_importable_from_outside() {
 fn macro_rules_with_macro_export_not_importable_via_defining_module() {
     // Even with `#[macro_export]`, the macro is not accessible via its
     // defining module's path. The crate root is the only public entry point.
-    assert_snapshot!(execute_expecting_error(
+    assert_error!(
         r#"
         mod m {
             #[macro_export]
@@ -218,16 +221,16 @@ fn macro_rules_with_macro_export_not_importable_via_defining_module() {
         }
         use m::foo;
         fn main() {}
-        "#),
+        "#,
         @"
-        Error: cannot find `foo` in `crate::m`
-           ╭─[ main.rs:5:8 ]
-           │
-         5 │ use m::foo;
-           │        ─┬─
-           │         ╰─── not found
-        ───╯
-        "
+    Error: cannot find `foo` in `crate::m`
+       ╭─[ main.rs:5:8 ]
+       │
+     5 │ use m::foo;
+       │        ─┬─
+       │         ╰─── not found
+    ───╯
+    "
     );
 }
 

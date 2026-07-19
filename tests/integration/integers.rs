@@ -1,5 +1,8 @@
 use {
-    crate::runner::{execute, execute_expecting_error, strip_code_block},
+    crate::{
+        assert_error,
+        runner::{assert_output, execute, execute_expecting_error, strip_code_block},
+    },
     insta::assert_snapshot,
 };
 
@@ -69,14 +72,14 @@ fn integer_literals() {
 }
 
 #[test]
-fn invalid_integer_literals() {
-    assert_snapshot!(execute_expecting_error(
-    r#"
-    fn main() {
-        let a = 258_u8;
-    }"#),
-
-    @"
+fn invalid_integer_literal_too_large() {
+    assert_error!(
+        r#"
+        fn main() {
+            let a = 258_u8;
+        }
+        "#,
+        @"
     Error: number too large to fit in target type
        ╭─[ main.rs:2:13 ]
        │
@@ -84,15 +87,19 @@ fn invalid_integer_literals() {
        │             ───┬──
        │                ╰──── parse error
     ───╯
-    ");
+    "
+    );
+}
 
-    assert_snapshot!(execute_expecting_error(
-    r#"
-    fn main() {
-        let a = 1_u17;
-    }"#),
-
-    @"
+#[test]
+fn invalid_integer_literal_bad_suffix() {
+    assert_error!(
+        r#"
+        fn main() {
+            let a = 1_u17;
+        }
+        "#,
+        @"
     Error: invalid suffix `u17` for number literal
        ╭─[ main.rs:2:13 ]
        │
@@ -100,54 +107,37 @@ fn invalid_integer_literals() {
        │             ──┬──
        │               ╰──── invalid suffix
     ───╯
-    ");
-
-    assert_snapshot!(execute_expecting_error(
-    r#"
-    fn main() {
-        let a = 1_u17;
-    }"#),
-
-    @"
-    Error: invalid suffix `u17` for number literal
-       ╭─[ main.rs:2:13 ]
-       │
-     2 │     let a = 1_u17;
-       │             ──┬──
-       │               ╰──── invalid suffix
-    ───╯
-    ");
+    "
+    );
 }
 
 #[test]
 fn integer_return() {
-    assert_eq!(
-        execute(
-            r#"
-            fn func() -> i32 {
-                5_i32
-            }
-            fn main() {
-                println!("{}", func());
-            }
-            "#,
-        ),
-        "5\n"
+    assert_output(
+        r#"
+        fn func() -> i32 {
+            5_i32
+        }
+        fn main() {
+            println!("{}", func());
+        }
+        "#,
+        "5\n",
     );
 }
 
 #[test]
 fn integer_return_mismatch() {
-    assert_snapshot!(execute_expecting_error(
-    r#"
-    fn func() -> i32 {
-        5_i64
-    }
-    fn main() {
-        func();
-    }"#),
-
-    @"
+    assert_error!(
+        r#"
+        fn func() -> i32 {
+            5_i64
+        }
+        fn main() {
+            func();
+        }
+        "#,
+        @"
     Error: type mismatch: expected i32, provided i64
        ╭─[ main.rs:2:5 ]
        │
@@ -155,7 +145,8 @@ fn integer_return_mismatch() {
        │     ──┬──
        │       ╰──── type mismatch
     ───╯
-    ");
+    "
+    );
 }
 
 const INTEGER_TYPES: &[&str] = &[
@@ -295,66 +286,59 @@ fn unsigned_integer_neg_unsupported() {
 
 #[test]
 fn integer_clone() {
-    assert_eq!(
-        execute(
-            r#"
-            fn main() {
-                let a = 1_u32;
-                let b = a.clone();
-                println!("{}", a);
-            }
-            "#,
-        ),
-        "1\n"
+    assert_output(
+        r#"
+        fn main() {
+            let a = 1_u32;
+            let b = a.clone();
+            println!("{}", a);
+        }
+        "#,
+        "1\n",
     );
 }
 
 #[test]
 fn integer_const() {
-    assert_eq!(
-        execute(
-            r#"
-            const VALUE: u32 = 1;
-            fn main() {
-                println!("{}", VALUE);
-                let a = VALUE;
-                println!("{}", a);
-            }
-            "#,
-        ),
-        "1\n1\n"
+    assert_output(
+        r#"
+        const VALUE: u32 = 1;
+        fn main() {
+            println!("{}", VALUE);
+            let a = VALUE;
+            println!("{}", a);
+        }
+        "#,
+        "1\n1\n",
     );
 }
 
 #[test]
 fn integer_const_shadow() {
-    assert_eq!(
-        execute(
-            r#"
-            const VALUE: u32 = 1;
-            fn main() {
-                const VALUE: u32 = 2;
-                println!("{}", VALUE);
-                let a = VALUE;
-                println!("{}", a);
-            }
-            "#,
-        ),
-        "2\n2\n"
+    assert_output(
+        r#"
+        const VALUE: u32 = 1;
+        fn main() {
+            const VALUE: u32 = 2;
+            println!("{}", VALUE);
+            let a = VALUE;
+            println!("{}", a);
+        }
+        "#,
+        "2\n2\n",
     );
 }
 
 #[test]
 fn const_wrong_type() {
-    assert_snapshot!(execute_expecting_error(
-    r#"
-    const VALUE: u32 = true;
-    fn main() {
-        println!("{}", VALUE);
-    }
-    "#),
-
-    @"
+    assert_error!(
+        r#"
+        const VALUE: u32 = true;
+        fn main() {
+            println!("{}", VALUE);
+        }
+        "#,
+        @"
     Error: type mismatch: expected u32, provided bool
        ╭─[ main.rs:1:20 ]
        │
@@ -362,20 +346,20 @@ fn const_wrong_type() {
        │                    ──┬─
        │                      ╰─── type mismatch
     ───╯
-    ");
+    "
+    );
 }
 
 #[test]
 fn const_return() {
-    assert_snapshot!(execute_expecting_error(
-    r#"
-    const VALUE: u32 = { return 1_u32; };
-    fn main() {
-        println!("{}", VALUE);
-    }
-    "#),
-
-    @"
+    assert_error!(
+        r#"
+        const VALUE: u32 = { return 1_u32; };
+        fn main() {
+            println!("{}", VALUE);
+        }
+        "#,
+        @"
     Error: `return` statement outside of function body
        ╭─[ main.rs:1:29 ]
        │
@@ -383,42 +367,39 @@ fn const_return() {
        │                             ──┬──
        │                               ╰──── cannot `return` outside of a function
     ───╯
-    ");
+    "
+    );
 }
 
 #[test]
 #[ignore]
-fn int_associated_const() -> anyhow::Result<()> {
-    assert_eq!(
-        execute(
-            r#"
-            const M: u32 = u32::MAX;
+fn int_associated_const() {
+    assert_output(
+        r#"
+        const M: u32 = u32::MAX;
 
-            impl u32 {
-                const MAX: u32 = 5;
-            }
+        impl u32 {
+            const MAX: u32 = 5;
+        }
 
-            fn main() {
-                println!("{}", u32::MAX);
-                println!("{}", M);
-            }
-            "#,
-        ),
-        "5\n5\n"
+        fn main() {
+            println!("{}", u32::MAX);
+            println!("{}", M);
+        }
+        "#,
+        "5\n5\n",
     );
-    Ok(())
 }
 
 #[test]
 fn unresolved_associated_const() {
-    assert_snapshot!(execute_expecting_error(
-    r#"
-    fn main() {
-        println!("{}", u32::MOX);
-    }
-    "#),
-
-    @r#"
+    assert_error!(
+        r#"
+        fn main() {
+            println!("{}", u32::MOX);
+        }
+        "#,
+        @r#"
     Error: cannot find `MOX` in primitive type `u32`
        ╭─[ main.rs:2:25 ]
        │
@@ -426,5 +407,6 @@ fn unresolved_associated_const() {
        │                         ─┬─
        │                          ╰─── not found
     ───╯
-    "#);
+    "#
+    );
 }

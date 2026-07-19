@@ -1,22 +1,22 @@
 use {
     crate::{
+        assert_error,
         crates::execute_with_dependency_expecting_error,
-        runner::{execute, execute_expecting_error},
+        runner::{assert_output, execute, execute_expecting_error},
     },
     insta::assert_snapshot,
 };
 
 #[test]
 fn invalid_visibility_pub_empty() {
-    assert_snapshot!(execute_expecting_error(
-    r#"
-    pub() fn x() {}
-    fn main() {
-        x();
-    }
-    "#,
-    ),
-    @"
+    assert_error!(
+        r#"
+        pub() fn x() {}
+        fn main() {
+            x();
+        }
+        "#,
+        @"
     Error: expected one of: `fn`, `extern`, `use`, `static`, `const`, `unsafe`, `mod`, `type`, `struct`, `enum`, `union`, `trait`, `auto`, `impl`, `default`, `macro`
        ╭─[ main.rs:1:4 ]
        │
@@ -27,17 +27,17 @@ fn invalid_visibility_pub_empty() {
     "
     );
 }
+
 #[test]
 fn invalid_visibility_no_in_regular_ident() {
-    assert_snapshot!(execute_expecting_error(
-    r#"
-    pub(abc) fn x() {}
-    fn main() {
-        x();
-    }
-    "#,
-    ),
-    @"
+    assert_error!(
+        r#"
+        pub(abc) fn x() {}
+        fn main() {
+            x();
+        }
+        "#,
+        @"
     Error: expected one of: `fn`, `extern`, `use`, `static`, `const`, `unsafe`, `mod`, `type`, `struct`, `enum`, `union`, `trait`, `auto`, `impl`, `default`, `macro`
        ╭─[ main.rs:1:4 ]
        │
@@ -48,18 +48,18 @@ fn invalid_visibility_no_in_regular_ident() {
     "
     );
 }
+
 #[test]
 fn invalid_visibility_no_in_regular_ident_existing_module_above() {
-    assert_snapshot!(execute_expecting_error(
-    r#"
-    mod abc;
-    pub(abc) fn x() {}
-    fn main() {
-        x();
-    }
-    "#,
-    ),
-    @"
+    assert_error!(
+        r#"
+        mod abc;
+        pub(abc) fn x() {}
+        fn main() {
+            x();
+        }
+        "#,
+        @"
     Error: expected one of: `fn`, `extern`, `use`, `static`, `const`, `unsafe`, `mod`, `type`, `struct`, `enum`, `union`, `trait`, `auto`, `impl`, `default`, `macro`
        ╭─[ main.rs:2:4 ]
        │
@@ -70,18 +70,18 @@ fn invalid_visibility_no_in_regular_ident_existing_module_above() {
     "
     );
 }
+
 #[test]
 fn invalid_visibility_no_in_regular_ident_existing_module_below() {
-    assert_snapshot!(execute_expecting_error(
-    r#"
-    pub(abc) fn x() {}
-    mod abc;
-    fn main() {
-        x();
-    }
-    "#,
-    ),
-    @"
+    assert_error!(
+        r#"
+        pub(abc) fn x() {}
+        mod abc;
+        fn main() {
+            x();
+        }
+        "#,
+        @"
     Error: expected one of: `fn`, `extern`, `use`, `static`, `const`, `unsafe`, `mod`, `type`, `struct`, `enum`, `union`, `trait`, `auto`, `impl`, `default`, `macro`
        ╭─[ main.rs:1:4 ]
        │
@@ -92,18 +92,18 @@ fn invalid_visibility_no_in_regular_ident_existing_module_below() {
     "
     );
 }
+
 #[test]
 #[expect(non_snake_case)]
 fn invalid_visibility_pub_Self() {
-    assert_snapshot!(execute_expecting_error(
-    r#"
-    pub(Self) fn x() {}
-    fn main() {
-        x();
-    }
-    "#,
-    ),
-    @"
+    assert_error!(
+        r#"
+        pub(Self) fn x() {}
+        fn main() {
+            x();
+        }
+        "#,
+        @"
     Error: expected one of: `fn`, `extern`, `use`, `static`, `const`, `unsafe`, `mod`, `type`, `struct`, `enum`, `union`, `trait`, `auto`, `impl`, `default`, `macro`
        ╭─[ main.rs:1:4 ]
        │
@@ -114,18 +114,18 @@ fn invalid_visibility_pub_Self() {
     "
     );
 }
+
 #[test]
 fn invalid_visibility_pub_in_struct() {
-    assert_snapshot!(execute_expecting_error(
-    r#"
-    struct A {}
-    pub(in A) fn x() {}
-    fn main() {
-        x();
-    }
-    "#,
-    ),
-    @"
+    assert_error!(
+        r#"
+        struct A {}
+        pub(in A) fn x() {}
+        fn main() {
+            x();
+        }
+        "#,
+        @"
     Error: expected module, found struct `crate::A`
        ╭─[ main.rs:2:8 ]
        │
@@ -136,17 +136,17 @@ fn invalid_visibility_pub_in_struct() {
     "
     );
 }
+
 #[test]
 fn invalid_visibility_pub_in_super() {
-    assert_snapshot!(execute_expecting_error(
-    r#"
-    pub(in super) fn x() {}
-    fn main() {
-        x();
-    }
-    "#,
-    ),
-    @"
+    assert_error!(
+        r#"
+        pub(in super) fn x() {}
+        fn main() {
+            x();
+        }
+        "#,
+        @"
     Error: too many leading `super` keywords
        ╭─[ main.rs:1:8 ]
        │
@@ -157,17 +157,17 @@ fn invalid_visibility_pub_in_super() {
     "
     );
 }
+
 #[test]
 fn invalid_visibility_pub_super() {
-    assert_snapshot!(execute_expecting_error(
-    r#"
-    pub(super) fn x() {}
-    fn main() {
-        x();
-    }
-    "#,
-    ),
-    @"
+    assert_error!(
+        r#"
+        pub(super) fn x() {}
+        fn main() {
+            x();
+        }
+        "#,
+        @"
     Error: too many leading `super` keywords
        ╭─[ main.rs:1:5 ]
        │
@@ -178,18 +178,18 @@ fn invalid_visibility_pub_super() {
     "
     );
 }
+
 #[test]
 #[expect(non_snake_case)]
 fn invalid_visibility_pub_in_Self() {
-    assert_snapshot!(execute_expecting_error(
-    r#"
-    pub(in Self) fn x() {}
-    fn main() {
-        x();
-    }
-    "#,
-    ),
-    @"
+    assert_error!(
+        r#"
+        pub(in Self) fn x() {}
+        fn main() {
+            x();
+        }
+        "#,
+        @"
     Error: `Self` cannot be used in a visibility specifier
        ╭─[ main.rs:1:8 ]
        │
@@ -203,15 +203,14 @@ fn invalid_visibility_pub_in_Self() {
 
 #[test]
 fn invalid_visibility_pub_super_super() {
-    assert_snapshot!(execute_expecting_error(
-    r#"
-    pub(super::super) fn x() {}
-    fn main() {
-        x();
-    }
-    "#,
-    ),
-    @"
+    assert_error!(
+        r#"
+        pub(super::super) fn x() {}
+        fn main() {
+            x();
+        }
+        "#,
+        @"
     Error: expected one of: `fn`, `extern`, `use`, `static`, `const`, `unsafe`, `mod`, `type`, `struct`, `enum`, `union`, `trait`, `auto`, `impl`, `default`, `macro`
        ╭─[ main.rs:1:4 ]
        │
@@ -222,21 +221,21 @@ fn invalid_visibility_pub_super_super() {
     "
     );
 }
+
 #[test]
 fn invalid_visibility_pub_no_in_super_super() {
-    assert_snapshot!(execute_expecting_error(
-    r#"
-    mod a {
-        pub mod b {
-            pub(super::super) fn x() {}
+    assert_error!(
+        r#"
+        mod a {
+            pub mod b {
+                pub(super::super) fn x() {}
+            }
         }
-    }
-    fn main() {
-        a::b::x();
-    }
-    "#,
-    ),
-    @"
+        fn main() {
+            a::b::x();
+        }
+        "#,
+        @"
     Error: expected one of: `fn`, `extern`, `use`, `static`, `const`, `unsafe`, `mod`, `type`, `struct`, `enum`, `union`, `trait`, `auto`, `impl`, `default`, `macro`
        ╭─[ main.rs:3:12 ]
        │
@@ -557,35 +556,33 @@ fn pub_crate_visible_within_crate() {
     //   - child module   (`m::child::from_child`)
     //   - sibling module (`sibling::from_sibling`)
     //   - parent module  (call from crate root via `m::item()`)
-    assert_eq!(
-        execute(
-            r#"
-            mod m {
-                pub(crate) fn item() {
-                    println!("{}", 1);
-                }
-                pub fn from_same() {
-                    item();
-                }
-                pub mod child {
-                    pub fn from_child() {
-                        super::item();
-                    }
+    assert_output(
+        r#"
+        mod m {
+            pub(crate) fn item() {
+                println!("{}", 1);
+            }
+            pub fn from_same() {
+                item();
+            }
+            pub mod child {
+                pub fn from_child() {
+                    super::item();
                 }
             }
-            mod sibling {
-                pub fn from_sibling() {
-                    crate::m::item();
-                }
+        }
+        mod sibling {
+            pub fn from_sibling() {
+                crate::m::item();
             }
-            fn main() {
-                m::from_same();
-                m::child::from_child();
-                sibling::from_sibling();
-                m::item();
-            }
-            "#,
-        ),
+        }
+        fn main() {
+            m::from_same();
+            m::child::from_child();
+            sibling::from_sibling();
+            m::item();
+        }
+        "#,
         "1\n1\n1\n1\n",
     );
 }
@@ -628,40 +625,38 @@ fn pub_super_visible_in_super_and_descendants() {
     //   - child module       (`a::b::c::from_child`)
     //   - parent module (super) (`a::from_super`)
     //   - sibling module (cousin) (`a::other::from_sibling`)
-    assert_eq!(
-        execute(
-            r#"
-            mod a {
-                pub mod b {
-                    pub(super) fn item() {
-                        println!("{}", 1);
-                    }
-                    pub fn from_same() {
-                        item();
-                    }
-                    pub mod c {
-                        pub fn from_child() {
-                            super::item();
-                        }
-                    }
+    assert_output(
+        r#"
+        mod a {
+            pub mod b {
+                pub(super) fn item() {
+                    println!("{}", 1);
                 }
-                pub fn from_super() {
-                    b::item();
+                pub fn from_same() {
+                    item();
                 }
-                pub mod other {
-                    pub fn from_sibling() {
-                        super::b::item();
+                pub mod c {
+                    pub fn from_child() {
+                        super::item();
                     }
                 }
             }
-            fn main() {
-                a::b::from_same();
-                a::b::c::from_child();
-                a::from_super();
-                a::other::from_sibling();
+            pub fn from_super() {
+                b::item();
             }
-            "#,
-        ),
+            pub mod other {
+                pub fn from_sibling() {
+                    super::b::item();
+                }
+            }
+        }
+        fn main() {
+            a::b::from_same();
+            a::b::c::from_child();
+            a::from_super();
+            a::other::from_sibling();
+        }
+        "#,
         "1\n1\n1\n1\n",
     );
 }
@@ -670,30 +665,28 @@ fn pub_super_visible_in_super_and_descendants() {
 fn pub_super_not_visible_above_super() {
     // Item is `pub(super)` in `crate::a::b`, so super is `crate::a`. The crate
     // root sits above super and cannot access it.
-    assert_snapshot!(
-        execute_expecting_error(
-            r#"
-            mod a {
-                pub mod b {
-                    pub(super) fn item() {
-                        println!("{}", 1);
-                    }
+    assert_error!(
+        r#"
+        mod a {
+            pub mod b {
+                pub(super) fn item() {
+                    println!("{}", 1);
                 }
             }
-            fn main() {
-                a::b::item();
-            }
-            "#,
-        ),
+        }
+        fn main() {
+            a::b::item();
+        }
+        "#,
         @"
-        Error: cannot find `item` in `crate::a::b`
-           ╭─[ main.rs:9:11 ]
-           │
-         9 │     a::b::item();
-           │           ──┬─
-           │             ╰─── not found
-        ───╯
-        "
+    Error: cannot find `item` in `crate::a::b`
+       ╭─[ main.rs:9:11 ]
+       │
+     9 │     a::b::item();
+       │           ──┬─
+       │             ╰─── not found
+    ───╯
+    "
     );
 }
 
@@ -739,40 +732,38 @@ fn pub_in_module_visible_in_module_and_descendants() {
     //                    one level up
     //   - parent (the boundary, `a`) (`a::from_a`)
     //   - sibling of the inner module (`a::d::from_sibling`)
-    assert_eq!(
-        execute(
-            r#"
-            mod a {
-                pub mod b {
-                    pub mod c {
-                        pub(in crate::a) fn item() {
-                            println!("{}", 1);
-                        }
-                        pub fn from_same() {
-                            item();
-                        }
+    assert_output(
+        r#"
+        mod a {
+            pub mod b {
+                pub mod c {
+                    pub(in crate::a) fn item() {
+                        println!("{}", 1);
                     }
-                    pub fn from_b() {
-                        c::item();
+                    pub fn from_same() {
+                        item();
                     }
                 }
-                pub fn from_a() {
-                    b::c::item();
-                }
-                pub mod d {
-                    pub fn from_sibling() {
-                        crate::a::b::c::item();
-                    }
+                pub fn from_b() {
+                    c::item();
                 }
             }
-            fn main() {
-                a::b::c::from_same();
-                a::b::from_b();
-                a::from_a();
-                a::d::from_sibling();
+            pub fn from_a() {
+                b::c::item();
             }
-            "#,
-        ),
+            pub mod d {
+                pub fn from_sibling() {
+                    crate::a::b::c::item();
+                }
+            }
+        }
+        fn main() {
+            a::b::c::from_same();
+            a::b::from_b();
+            a::from_a();
+            a::d::from_sibling();
+        }
+        "#,
         "1\n1\n1\n1\n",
     );
 }
@@ -781,32 +772,30 @@ fn pub_in_module_visible_in_module_and_descendants() {
 fn pub_in_module_not_visible_above_module() {
     // `pub(in crate::a)` defined in `crate::a::b::c` is invisible to the
     // crate root, which sits above `a`.
-    assert_snapshot!(
-        execute_expecting_error(
-            r#"
-            mod a {
-                pub mod b {
-                    pub mod c {
-                        pub(in crate::a) fn item() {
-                            println!("{}", 1);
-                        }
+    assert_error!(
+        r#"
+        mod a {
+            pub mod b {
+                pub mod c {
+                    pub(in crate::a) fn item() {
+                        println!("{}", 1);
                     }
                 }
             }
-            fn main() {
-                a::b::c::item();
-            }
-            "#,
-        ),
+        }
+        fn main() {
+            a::b::c::item();
+        }
+        "#,
         @"
-        Error: cannot find `item` in `crate::a::b::c`
-            ╭─[ main.rs:11:14 ]
-            │
-         11 │     a::b::c::item();
-            │              ──┬─
-            │                ╰─── not found
-        ────╯
-        "
+    Error: cannot find `item` in `crate::a::b::c`
+        ╭─[ main.rs:11:14 ]
+        │
+     11 │     a::b::c::item();
+        │              ──┬─
+        │                ╰─── not found
+    ────╯
+    "
     );
 }
 

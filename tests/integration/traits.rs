@@ -1,19 +1,88 @@
 use {
-    crate::runner::{execute, execute_expecting_error},
+    crate::{
+        assert_error,
+        runner::{assert_output, execute_expecting_error},
+    },
     insta::assert_snapshot,
 };
 
 #[test]
 fn trait_impl() {
-    assert_eq!(
-        execute(
-            r#"
-            enum X {
-                A,
-                B,
+    assert_output(
+        r#"
+        enum X {
+            A,
+            B,
+        }
+
+        trait Print {
+            fn print(self);
+        }
+
+        impl Print for X {
+            fn print(self) {
+                println!("{}", self);
+            }
+        }
+
+        fn main() {
+            X::A.print();
+        }
+        "#,
+        "A\n",
+    );
+}
+
+#[test]
+fn trait_impl_not_in_scope() {
+    assert_error!(
+        r#"
+
+        mod mod1 {
+            pub trait Print {
+                fn print(self, x: T);
             }
 
-            trait Print {
+            pub enum X { A, B }
+
+            impl Print for X {
+                fn print(self, x: u32) {
+                }
+            }
+        }
+
+        use mod1::X;
+
+        fn main() {
+            X::A.print(2);
+        }
+        "#,
+        @"
+    Error: no method `print` found for enum `crate::mod1::X` in the current scope
+        ╭─[ main.rs:18:18 ]
+        │
+     18 │             X::A.print(2);
+        │                  ──┬──
+        │                    ╰──── unresolved name
+        │
+        ├─[ main.rs:18:18 ]
+        │
+     10 │                 fn print(self, x: u32) {
+        │                    ──┬──
+        │                      ╰──── unavailable because trait `Print` is not in scope
+    ────╯
+    "
+    );
+}
+
+#[test]
+fn trait_impl_in_scope_as_underscore() {
+    assert_output(
+        r#"
+        mod mod1 {
+            pub enum X { A, B }
+
+            pub trait Print {
                 fn print(self);
             }
 
@@ -22,331 +91,250 @@ fn trait_impl() {
                     println!("{}", self);
                 }
             }
-
-            fn main() {
-                X::A.print();
-            }
-            "#,
-        ),
-        "A\n"
-    );
-}
-
-#[test]
-fn trait_impl_not_in_scope() {
-    assert_snapshot!(execute_expecting_error(
-    r#"
-
-    mod mod1 {
-        pub trait Print {
-            fn print(self, x: T);
         }
+        use mod1::{X, Print as _};
 
-        pub enum X { A, B }
-
-        impl Print for X {
-            fn print(self, x: u32) {
-            }
+        fn main() {
+            X::A.print();
         }
-    }
-
-    use mod1::X;
-
-    fn main() {
-        X::A.print(2);
-    }
-    "#),
-    @"
-    Error: no method `print` found for enum `crate::mod1::X` in the current scope
-        ╭─[ main.rs:18:14 ]
-        │
-     18 │         X::A.print(2);
-        │              ──┬──
-        │                ╰──── unresolved name
-        │
-        ├─[ main.rs:18:14 ]
-        │
-     10 │             fn print(self, x: u32) {
-        │                ──┬──
-        │                  ╰──── unavailable because trait `Print` is not in scope
-    ────╯
-    ");
-}
-
-#[test]
-fn trait_impl_in_scope_as_underscore() {
-    assert_eq!(
-        execute(
-            r#"
-            mod mod1 {
-                pub enum X { A, B }
-
-                pub trait Print {
-                    fn print(self);
-                }
-
-                impl Print for X {
-                    fn print(self) {
-                        println!("{}", self);
-                    }
-                }
-            }
-            use mod1::{X, Print as _};
-
-            fn main() {
-                X::A.print();
-            }
-            "#,
-        ),
-        "A\n"
+        "#,
+        "A\n",
     );
 }
 
 #[test]
 fn trait_impl_in_scope_as_underscore_reimport() {
-    assert_eq!(
-        execute(
-            r#"
-            mod mod1 {
-                pub enum X { A, B }
+    assert_output(
+        r#"
+        mod mod1 {
+            pub enum X { A, B }
 
-                pub trait Print {
-                    fn print(self);
-                }
+            pub trait Print {
+                fn print(self);
+            }
 
-                impl Print for X {
-                    fn print(self) {
-                        println!("{}", self);
-                    }
+            impl Print for X {
+                fn print(self) {
+                    println!("{}", self);
                 }
             }
-            mod mod2 {
-                pub use crate::mod1::{Print as _, X};
-            }
-            use mod2::*;
+        }
+        mod mod2 {
+            pub use crate::mod1::{Print as _, X};
+        }
+        use mod2::*;
 
-            fn main() {
-                X::A.print();
-            }
-            "#,
-        ),
-        "A\n"
+        fn main() {
+            X::A.print();
+        }
+        "#,
+        "A\n",
     );
 }
 
 #[test]
 fn trait_impl_in_scope_from_glob_import() {
-    assert_eq!(
-        execute(
-            r#"
-            mod mod1 {
-                pub trait A: Sized {
-                    fn a(self);
-                }
-                pub struct S;
-                impl A for S {
-                    fn a(self) {
-                        println!("{}", 1);
-                    }
+    assert_output(
+        r#"
+        mod mod1 {
+            pub trait A: Sized {
+                fn a(self);
+            }
+            pub struct S;
+            impl A for S {
+                fn a(self) {
+                    println!("{}", 1);
                 }
             }
+        }
 
-            mod mod2 {
-                pub use crate::mod1::*;
-            }
+        mod mod2 {
+            pub use crate::mod1::*;
+        }
 
-            use mod2::*;
+        use mod2::*;
 
-            fn main() {
-                S.a();
-            }
-            "#,
-        ),
-        "1\n"
+        fn main() {
+            S.a();
+        }
+        "#,
+        "1\n",
     );
 }
 
 #[test]
 fn trait_impl_in_scope_from_glob_import_of_underscore_import() {
-    assert_eq!(
-        execute(
-            r#"
-            mod mod1 {
-                pub trait A: Sized {
-                    fn a(self);
-                }
-                pub struct S;
-                impl A for S {
-                    fn a(self) {
-                        println!("{}", 1);
-                    }
+    assert_output(
+        r#"
+        mod mod1 {
+            pub trait A: Sized {
+                fn a(self);
+            }
+            pub struct S;
+            impl A for S {
+                fn a(self) {
+                    println!("{}", 1);
                 }
             }
+        }
 
-            mod mod2 {
-                pub use crate::mod1::*;
-                pub use crate::mod1::A as _;
-            }
+        mod mod2 {
+            pub use crate::mod1::*;
+            pub use crate::mod1::A as _;
+        }
 
-            use mod2::*;
+        use mod2::*;
 
-            pub enum A {}
+        pub enum A {}
 
-            fn main() {
-                S.a();
-            }
-            "#,
-        ),
-        "1\n"
+        fn main() {
+            S.a();
+        }
+        "#,
+        "1\n",
     );
 }
 
 #[test]
 #[ignore]
 fn trait_glob_import_prevented_by_other_item_in_scope() {
-    assert_snapshot!(execute_expecting_error(
-    r#"
-    mod mod1 {
-        pub trait A: Sized {
-            fn a(self);
-        }
-        pub struct S;
-        impl A for S {
-            fn a(self) {
-                println!("{}", 1);
+    assert_error!(
+        r#"
+        mod mod1 {
+            pub trait A: Sized {
+                fn a(self);
+            }
+            pub struct S;
+            impl A for S {
+                fn a(self) {
+                    println!("{}", 1);
+                }
             }
         }
-    }
 
-    mod mod2 {
-        pub use crate::mod1::*;
-    }
+        mod mod2 {
+            pub use crate::mod1::*;
+        }
 
-    use mod2::*;
+        use mod2::*;
 
-    pub enum A {}
+        pub enum A {}
 
-    fn main() {
-        S.a();
-    }
-    "#),
-    @"
-    ");
+        fn main() {
+            S.a();
+        }
+        "#,
+        @""
+    );
 }
 
 #[test]
 fn generic_trait_impl() {
-    assert_eq!(
-        execute(
-            r#"
-            enum X {
-                A,
-                B,
-            }
+    assert_output(
+        r#"
+        enum X {
+            A,
+            B,
+        }
 
-            trait Print<T> {
-                fn print(self, x: T);
-            }
+        trait Print<T> {
+            fn print(self, x: T);
+        }
 
-            impl Print<u32> for X {
-                fn print(self, x: u32) {
-                    println!("{}", self);
-                    println!("{}", x);
-                }
+        impl Print<u32> for X {
+            fn print(self, x: u32) {
+                println!("{}", self);
+                println!("{}", x);
             }
+        }
 
-            fn main() {
-                X::A.print(2);
-            }
-            "#,
-        ),
-        "A\n2\n"
+        fn main() {
+            X::A.print(2);
+        }
+        "#,
+        "A\n2\n",
     );
 }
 
 #[test]
 fn custom_add_impl() {
-    assert_eq!(
-        execute(
-            r#"
-            use core::ops::Add;
+    assert_output(
+        r#"
+        use core::ops::Add;
 
-            struct S(u32);
+        struct S(u32);
 
-            impl Add for S {
-                type Output = S;
-                fn add(self, other: S) -> S {
-                    S(self.0 + other.0)
-                }
+        impl Add for S {
+            type Output = S;
+            fn add(self, other: S) -> S {
+                S(self.0 + other.0)
             }
+        }
 
-            fn main() {
-                println!("{}", S(2) + S(2));
-            }
-            "#,
-        ),
-        "S(4)\n"
+        fn main() {
+            println!("{}", S(2) + S(2));
+        }
+        "#,
+        "S(4)\n",
     );
 }
 
 #[test]
 fn custom_add_impl_dispatches_based_on_rhs_type() {
-    assert_eq!(
-        execute(
-            r#"
-            use core::ops::Add;
+    assert_output(
+        r#"
+        use core::ops::Add;
 
-            struct S(u32);
+        struct S(u32);
 
-            impl Add for S {
-                type Output = S;
-                fn add(self, other: S) -> S {
-                    println!("{}", 10);
-                    S(self.0 + other.0)
-                }
+        impl Add for S {
+            type Output = S;
+            fn add(self, other: S) -> S {
+                println!("{}", 10);
+                S(self.0 + other.0)
             }
+        }
 
-            impl Add<u32> for S {
-                type Output = S;
-                fn add(self, other: u32) -> S {
-                    println!("{}", 20);
-                    S(self.0 + other)
-                }
+        impl Add<u32> for S {
+            type Output = S;
+            fn add(self, other: u32) -> S {
+                println!("{}", 20);
+                S(self.0 + other)
             }
+        }
 
-            fn main() {
-                println!("{}", S(2) + S(2));
-                println!("{}", S(2) + 3u32);
-            }
-            "#,
-        ),
-        "10\nS(4)\n20\nS(5)\n"
+        fn main() {
+            println!("{}", S(2) + S(2));
+            println!("{}", S(2) + 3u32);
+        }
+        "#,
+        "10\nS(4)\n20\nS(5)\n",
     );
 }
 
 #[test]
 fn missing_trait_impl() {
-    assert_snapshot!(execute_expecting_error(
-    r#"
-    enum X { A, B }
-    enum Y { C, D }
+    assert_error!(
+        r#"
+        enum X { A, B }
+        enum Y { C, D }
 
-    trait Print {
-        fn print(self, x: T);
-    }
-
-    impl Print for X {
-        fn print(self, x: u32) {
-            println!("{}", self);
-            println!("{}", x);
+        trait Print {
+            fn print(self, x: T);
         }
-    }
 
-    fn main() {
-        Y::C.print(2);
-    }
-    "#),
-    @"
+        impl Print for X {
+            fn print(self, x: u32) {
+                println!("{}", self);
+                println!("{}", x);
+            }
+        }
+
+        fn main() {
+            Y::C.print(2);
+        }
+        "#,
+        @"
     Error: no method `print` found for enum `crate::Y` in the current scope
         ╭─[ main.rs:16:10 ]
         │
@@ -354,33 +342,34 @@ fn missing_trait_impl() {
         │          ──┬──
         │            ╰──── unresolved name
     ────╯
-    ");
+    "
+    );
 }
 
 #[test]
 fn trait_method_wrong_argument() {
-    assert_snapshot!(execute_expecting_error(
-    r#"
-    enum X {
-        A,
-        B,
-    }
-
-    trait Print {
-        fn print(self);
-    }
-
-    impl Print for X {
-        fn print(self) {
-            println!("{}", self);
+    assert_error!(
+        r#"
+        enum X {
+            A,
+            B,
         }
-    }
 
-    fn main() {
-        X::A.print(1);
-    }
-    "#),
-    @"
+        trait Print {
+            fn print(self);
+        }
+
+        impl Print for X {
+            fn print(self) {
+                println!("{}", self);
+            }
+        }
+
+        fn main() {
+            X::A.print(1);
+        }
+        "#,
+        @"
     Error: invalid number of arguments: expected 0, provided 1
         ╭─[ main.rs:17:5 ]
         │
@@ -388,19 +377,20 @@ fn trait_method_wrong_argument() {
         │     ──────┬──────
         │           ╰──────── invalid number of arguments
     ────╯
-    ");
+    "
+    );
 }
 
 #[test]
 fn missing_add_impl() {
-    assert_snapshot!(execute_expecting_error(
-    r#"
-    struct S(u32);
-    fn main() {
-        S(1) + S(2);
-    }
-    "#),
-    @"
+    assert_error!(
+        r#"
+        struct S(u32);
+        fn main() {
+            S(1) + S(2);
+        }
+        "#,
+        @"
     Error: trait `core::ops::arith::Add<crate::S>` is not implemented for struct `crate::S`
        ╭─[ main.rs:3:10 ]
        │
@@ -408,30 +398,31 @@ fn missing_add_impl() {
        │          ┬
        │          ╰── unsupported operator
     ───╯
-    ");
+    "
+    );
 }
 
 #[test]
 fn missing_add_impl_other_type() {
-    assert_snapshot!(execute_expecting_error(
-    r#"
-    use core::ops::Add;
+    assert_error!(
+        r#"
+        use core::ops::Add;
 
-    struct S(u32);
+        struct S(u32);
 
-    impl Add for S {
-        type Output = S;
-        fn add(self, other: S) -> S {
-            println!("{}", 10);
-            S(self.0 + other.0)
+        impl Add for S {
+            type Output = S;
+            fn add(self, other: S) -> S {
+                println!("{}", 10);
+                S(self.0 + other.0)
+            }
         }
-    }
-    fn main() {
-        S(1) + S(2);
-        S(1) + ();
-    }
-    "#),
-    @"
+        fn main() {
+            S(1) + S(2);
+            S(1) + ();
+        }
+        "#,
+        @"
     Error: trait `core::ops::arith::Add<()>` is not implemented for struct `crate::S`
         ╭─[ main.rs:14:10 ]
         │
@@ -439,80 +430,77 @@ fn missing_add_impl_other_type() {
         │          ┬
         │          ╰── unsupported operator
     ────╯
-    ");
+    "
+    );
 }
 
 #[test]
 fn trait_associated_const() {
-    assert_eq!(
-        execute(
-            r#"
-            enum X {
-                Y,
-                Z,
-            }
+    assert_output(
+        r#"
+        enum X {
+            Y,
+            Z,
+        }
 
-            trait A {
-                const C: u32;
-            }
+        trait A {
+            const C: u32;
+        }
 
-            impl A for X {
-                const C: u32 = 2;
-            }
+        impl A for X {
+            const C: u32 = 2;
+        }
 
-            fn main() {
-                println!("{}", X::C);
-                println!("{}", <X as A>::C);
-            }
-            "#,
-        ),
-        "2\n2\n"
+        fn main() {
+            println!("{}", X::C);
+            println!("{}", <X as A>::C);
+        }
+        "#,
+        "2\n2\n",
     );
 }
 
 #[test]
 fn trait_impl_fully_qualified_call() {
-    assert_eq!(
-        execute(
-            r#"
-            enum X {
-                A,
-                B,
-                C,
-            }
+    assert_output(
+        r#"
+        enum X {
+            A,
+            B,
+            C,
+        }
 
-            trait Print {
-                fn print(self);
-            }
+        trait Print {
+            fn print(self);
+        }
 
-            impl Print for X {
-                fn print(self) {
-                    println!("{}", self);
-                }
+        impl Print for X {
+            fn print(self) {
+                println!("{}", self);
             }
+        }
 
-            fn main() {
-                X::print(X::A);
-                <X as Print>::print(X::B);
-                <X>::print(X::C);
-            }
-            "#,
-        ),
-        "A\nB\nC\n"
+        fn main() {
+            X::print(X::A);
+            <X as Print>::print(X::B);
+            <X>::print(X::C);
+        }
+        "#,
+        "A\nB\nC\n",
     );
 }
 
 #[test]
 fn qself_not_trait() {
-    assert_snapshot!(execute_expecting_error(
-    r#"
-    struct A;
-    struct B;
-    fn main() {
-        <A as B>::a();
-    }
-    "#),
-    @"
+    assert_error!(
+        r#"
+        struct A;
+        struct B;
+        fn main() {
+            <A as B>::a();
+        }
+        "#,
+        @"
     Error: expected trait, found struct `crate::B`
        ╭─[ main.rs:4:11 ]
        │
@@ -520,20 +508,21 @@ fn qself_not_trait() {
        │           ┬
        │           ╰── not a trait
     ───╯
-    ");
+    "
+    );
 }
 
 #[test]
 fn qself_not_type() {
-    assert_snapshot!(execute_expecting_error(
-    r#"
-    struct A;
-    trait B {}
-    fn main() {
-        <B as A>::a();
-    }
-    "#),
-    @"
+    assert_error!(
+        r#"
+        struct A;
+        trait B {}
+        fn main() {
+            <B as A>::a();
+        }
+        "#,
+        @"
     Error: expected type, found trait `crate::B`
        ╭─[ main.rs:4:6 ]
        │
@@ -541,22 +530,23 @@ fn qself_not_type() {
        │      ┬
        │      ╰── not a type
     ───╯
-    ");
+    "
+    );
 }
 
 #[test]
 fn qself_invalid_leading_colon() {
-    assert_snapshot!(execute_expecting_error(
-    r#"
-    struct A;
-    trait B {
-        fn a() {}
-    }
-    fn main() {
-        <A as ::B>::a();
-    }
-    "#),
-    @"
+    assert_error!(
+        r#"
+        struct A;
+        trait B {
+            fn a() {}
+        }
+        fn main() {
+            <A as ::B>::a();
+        }
+        "#,
+        @"
     Error: could not find `B` in the list of imported crates
        ╭─[ main.rs:6:13 ]
        │
@@ -564,22 +554,23 @@ fn qself_invalid_leading_colon() {
        │             ┬
        │             ╰── not found
     ───╯
-    ");
+    "
+    );
 }
 
 #[test]
 fn qself_invalid_method_name() {
-    assert_snapshot!(execute_expecting_error(
-    r#"
-    struct A;
-    trait B {
-        fn f() {}
-    }
-    fn main() {
-        <A as B>::g();
-    }
-    "#),
-    @"
+    assert_error!(
+        r#"
+        struct A;
+        trait B {
+            fn f() {}
+        }
+        fn main() {
+            <A as B>::g();
+        }
+        "#,
+        @"
     Error: cannot find `g` in trait `crate::B`
        ╭─[ main.rs:6:15 ]
        │
@@ -587,22 +578,23 @@ fn qself_invalid_method_name() {
        │               ┬
        │               ╰── not found
     ───╯
-    ");
+    "
+    );
 }
 
 #[test]
 fn qself_trait_not_implemented() {
-    assert_snapshot!(execute_expecting_error(
-    r#"
-    struct A;
-    trait B {
-        fn f() {}
-    }
-    fn main() {
-        <A as B>::f();
-    }
-    "#),
-    @"
+    assert_error!(
+        r#"
+        struct A;
+        trait B {
+            fn f() {}
+        }
+        fn main() {
+            <A as B>::f();
+        }
+        "#,
+        @"
     Error: trait `crate::B` is not implemented for struct `crate::A`
        ╭─[ main.rs:6:5 ]
        │
@@ -610,37 +602,36 @@ fn qself_trait_not_implemented() {
        │     ────┬───
        │         ╰───── missing trait implementation
     ───╯
-    ");
+    "
+    );
 }
 
 #[test]
 fn qself_generic_trait() {
-    assert_eq!(
-        execute(
-            r#"
-            fn main() {
-                let v = <u32 as core::ops::Add<u32>>::add(1, 2);
-                println!("{}", v);
-            }
-            "#,
-        ),
-        "3\n"
+    assert_output(
+        r#"
+        fn main() {
+            let v = <u32 as core::ops::Add<u32>>::add(1, 2);
+            println!("{}", v);
+        }
+        "#,
+        "3\n",
     );
 }
 
 #[test]
 fn trait_const_missing_impl() {
-    assert_snapshot!(execute_expecting_error(
-    r#"
-    struct A;
-    trait B {
-        const C: u32;
-    }
-    fn main() {
-        A::C;
-    }
-    "#),
-    @"
+    assert_error!(
+        r#"
+        struct A;
+        trait B {
+            const C: u32;
+        }
+        fn main() {
+            A::C;
+        }
+        "#,
+        @"
     Error: cannot find `C` in `crate::A`
        ╭─[ main.rs:6:8 ]
        │
@@ -648,22 +639,23 @@ fn trait_const_missing_impl() {
        │        ┬
        │        ╰── not found
     ───╯
-    ");
+    "
+    );
 }
 
 #[test]
 fn trait_const_qself_missing_impl() {
-    assert_snapshot!(execute_expecting_error(
-    r#"
-    struct A;
-    trait B {
-        const C: u32;
-    }
-    fn main() {
-        <A as B>::C;
-    }
-    "#),
-    @"
+    assert_error!(
+        r#"
+        struct A;
+        trait B {
+            const C: u32;
+        }
+        fn main() {
+            <A as B>::C;
+        }
+        "#,
+        @"
     Error: trait `crate::B` is not implemented for struct `crate::A`
        ╭─[ main.rs:6:5 ]
        │
@@ -671,25 +663,26 @@ fn trait_const_qself_missing_impl() {
        │     ────┬───
        │         ╰───── missing trait implementation
     ───╯
-    ");
+    "
+    );
 }
 
 #[test]
 fn trait_const_is_not_method() {
-    assert_snapshot!(execute_expecting_error(
-    r#"
-    struct A;
-    trait B {
-        const C: u32;
-    }
-    impl B for A {
-        const C: u32 = 1;
-    }
-    fn main() {
-        A.C();
-    }
-    "#),
-    @"
+    assert_error!(
+        r#"
+        struct A;
+        trait B {
+            const C: u32;
+        }
+        impl B for A {
+            const C: u32 = 1;
+        }
+        fn main() {
+            A.C();
+        }
+        "#,
+        @"
     Error: no method `C` found for struct `crate::A` in the current scope
        ╭─[ main.rs:9:7 ]
        │
@@ -703,259 +696,244 @@ fn trait_const_is_not_method() {
        │           ┬
        │           ╰── this is not a method
     ───╯
-    ");
+    "
+    );
 }
 
 #[test]
 fn trait_default_argument_self() {
-    assert_eq!(
-        execute(
-            r#"
-            mod mod1 {
-                pub trait Tr<X = Self> {
-                    fn x(value: X);
-                }
+    assert_output(
+        r#"
+        mod mod1 {
+            pub trait Tr<X = Self> {
+                fn x(value: X);
             }
+        }
 
-            struct S;
-            impl mod1::Tr for S {
-                fn x(value: S) {
-                    println!("{}", 1);
-                }
+        struct S;
+        impl mod1::Tr for S {
+            fn x(value: S) {
+                println!("{}", 1);
             }
-            impl mod1::Tr<()> for S {
-                fn x(value: ()) {
-                    println!("{}", 2);
-                }
+        }
+        impl mod1::Tr<()> for S {
+            fn x(value: ()) {
+                println!("{}", 2);
             }
+        }
 
-            fn main() {
-                <S as mod1::Tr<S>>::x(S);
-                <S as mod1::Tr<()>>::x(());
-            }
-            "#,
-        ),
-        "1\n2\n"
+        fn main() {
+            <S as mod1::Tr<S>>::x(S);
+            <S as mod1::Tr<()>>::x(());
+        }
+        "#,
+        "1\n2\n",
     );
 }
 
 #[test]
 fn trait_default_argument_in_trait_scope() {
-    assert_eq!(
-        execute(
-            r#"
-            mod mod1 {
-                pub struct D;
-                pub trait Tr<X = D> {
-                    fn x(value: X);
-                }
+    assert_output(
+        r#"
+        mod mod1 {
+            pub struct D;
+            pub trait Tr<X = D> {
+                fn x(value: X);
             }
+        }
 
-            struct S;
-            impl mod1::Tr for S {
-                fn x(value: S) {
-                    println!("{}", 1);
-                }
+        struct S;
+        impl mod1::Tr for S {
+            fn x(value: S) {
+                println!("{}", 1);
             }
-            impl mod1::Tr<()> for S {
-                fn x(value: ()) {
-                    println!("{}", 2);
-                }
+        }
+        impl mod1::Tr<()> for S {
+            fn x(value: ()) {
+                println!("{}", 2);
             }
+        }
 
-            fn main() {
-                <S as mod1::Tr<mod1::D>>::x(S);
-                <S as mod1::Tr<()>>::x(());
-            }
-            "#,
-        ),
-        "1\n2\n"
+        fn main() {
+            <S as mod1::Tr<mod1::D>>::x(S);
+            <S as mod1::Tr<()>>::x(());
+        }
+        "#,
+        "1\n2\n",
     );
 }
 
 #[test]
 fn call_default_trait_fn() {
-    assert_eq!(
-        execute(
-            r#"
-            struct S;
+    assert_output(
+        r#"
+        struct S;
 
-            trait Tr {
-                fn f(self) {
-                    println!("{}", 1);
-                }
+        trait Tr {
+            fn f(self) {
+                println!("{}", 1);
             }
+        }
 
-            impl Tr for S {
-            }
+        impl Tr for S {
+        }
 
-            fn main() {
-                S.f();
-            }
-            "#,
-        ),
-        "1\n"
+        fn main() {
+            S.f();
+        }
+        "#,
+        "1\n",
     );
 }
 
 #[test]
 fn call_default_trait_associated_fn() {
-    assert_eq!(
-        execute(
-            r#"
-            struct S;
+    assert_output(
+        r#"
+        struct S;
 
-            trait Tr {
-                fn f() {
-                    println!("{}", 1);
-                }
+        trait Tr {
+            fn f() {
+                println!("{}", 1);
             }
+        }
 
-            impl Tr for S {
-            }
+        impl Tr for S {
+        }
 
-            fn main() {
-                S::f();
-            }
-            "#,
-        ),
-        "1\n"
+        fn main() {
+            S::f();
+        }
+        "#,
+        "1\n",
     );
 }
 
 #[test]
 fn trait_const() {
-    assert_eq!(
-        execute(
-            r#"
-            trait Tr {
-                const C: u32;
-            }
-            struct S1;
-            impl Tr for S1 {
-                const C: u32 = 1;
-            }
-            struct S2;
-            impl Tr for S2 {
-                const C: u32 = 2;
-            }
-            impl Tr for () {
-                const C: u32 = 3;
-            }
-            fn main() {
-                println!("{}", S1::C);
-                println!("{}", S2::C);
-                println!("{}", <S1>::C);
-                println!("{}", <S2>::C);
-                println!("{}", <()>::C);
-                println!("{}", <S1 as Tr>::C);
-                println!("{}", <S2 as Tr>::C);
-                println!("{}", <() as Tr>::C);
-            }
-            "#,
-        ),
-        "1\n2\n1\n2\n3\n1\n2\n3\n"
+    assert_output(
+        r#"
+        trait Tr {
+            const C: u32;
+        }
+        struct S1;
+        impl Tr for S1 {
+            const C: u32 = 1;
+        }
+        struct S2;
+        impl Tr for S2 {
+            const C: u32 = 2;
+        }
+        impl Tr for () {
+            const C: u32 = 3;
+        }
+        fn main() {
+            println!("{}", S1::C);
+            println!("{}", S2::C);
+            println!("{}", <S1>::C);
+            println!("{}", <S2>::C);
+            println!("{}", <()>::C);
+            println!("{}", <S1 as Tr>::C);
+            println!("{}", <S2 as Tr>::C);
+            println!("{}", <() as Tr>::C);
+        }
+        "#,
+        "1\n2\n1\n2\n3\n1\n2\n3\n",
     );
 }
 
 #[test]
 fn trait_const_default() {
-    assert_eq!(
-        execute(
-            r#"
-            trait Tr {
-                const C: u32 = 0;
-            }
-            struct S1;
-            impl Tr for S1 {
-                const C: u32 = 1;
-            }
-            struct S2;
-            impl Tr for S2 {}
-            impl Tr for () {
-                const C: u32 = 3;
-            }
-            fn main() {
-                println!("{}", S1::C);
-                println!("{}", S2::C);
-                println!("{}", <S1>::C);
-                println!("{}", <S2>::C);
-                println!("{}", <()>::C);
-                println!("{}", <S1 as Tr>::C);
-                println!("{}", <S2 as Tr>::C);
-                println!("{}", <() as Tr>::C);
-            }
-            "#,
-        ),
-        "1\n0\n1\n0\n3\n1\n0\n3\n"
+    assert_output(
+        r#"
+        trait Tr {
+            const C: u32 = 0;
+        }
+        struct S1;
+        impl Tr for S1 {
+            const C: u32 = 1;
+        }
+        struct S2;
+        impl Tr for S2 {}
+        impl Tr for () {
+            const C: u32 = 3;
+        }
+        fn main() {
+            println!("{}", S1::C);
+            println!("{}", S2::C);
+            println!("{}", <S1>::C);
+            println!("{}", <S2>::C);
+            println!("{}", <()>::C);
+            println!("{}", <S1 as Tr>::C);
+            println!("{}", <S2 as Tr>::C);
+            println!("{}", <() as Tr>::C);
+        }
+        "#,
+        "1\n0\n1\n0\n3\n1\n0\n3\n",
     );
 }
 
 #[test]
 fn trait_const_default_with_self_type() {
-    assert_eq!(
-        execute(
-            r#"
-            trait BaseTr {
-                const fn value() -> u32 {
-                    0
-                }
+    assert_output(
+        r#"
+        trait BaseTr {
+            const fn value() -> u32 {
+                0
             }
-            trait Tr: BaseTr {
-                const C: u32 = Self::value();
+        }
+        trait Tr: BaseTr {
+            const C: u32 = Self::value();
+        }
+        struct S1;
+        impl S1 {
+            const fn value2() -> u32 {
+                1
             }
-            struct S1;
-            impl S1 {
-                const fn value2() -> u32 {
-                    1
-                }
-            }
-            impl BaseTr for S1 {}
-            impl Tr for S1 {
-                const C: u32 = Self::value2();
-            }
-            struct S2;
-            impl BaseTr for S2 {}
-            impl Tr for S2 {}
-            impl BaseTr for () {}
-            impl Tr for () {
-                const C: u32 = 3;
-            }
-            fn main() {
-                println!("{}", S1::C);
-                println!("{}", S2::C);
-                println!("{}", <S1>::C);
-                println!("{}", <S2>::C);
-                println!("{}", <()>::C);
-                println!("{}", <S1 as Tr>::C);
-                println!("{}", <S2 as Tr>::C);
-                println!("{}", <() as Tr>::C);
-            }
-            "#,
-        ),
-        "1\n0\n1\n0\n3\n1\n0\n3\n"
+        }
+        impl BaseTr for S1 {}
+        impl Tr for S1 {
+            const C: u32 = Self::value2();
+        }
+        struct S2;
+        impl BaseTr for S2 {}
+        impl Tr for S2 {}
+        impl BaseTr for () {}
+        impl Tr for () {
+            const C: u32 = 3;
+        }
+        fn main() {
+            println!("{}", S1::C);
+            println!("{}", S2::C);
+            println!("{}", <S1>::C);
+            println!("{}", <S2>::C);
+            println!("{}", <()>::C);
+            println!("{}", <S1 as Tr>::C);
+            println!("{}", <S2 as Tr>::C);
+            println!("{}", <() as Tr>::C);
+        }
+        "#,
+        "1\n0\n1\n0\n3\n1\n0\n3\n",
     );
 }
 
 #[test]
 fn trait_default_param_chain() {
-    assert_eq!(
-        execute(
-            r#"
-            trait Tr<A = Self, B = A> {
-                fn a() {
-                    println!("{}", 1);
-                }
+    assert_output(
+        r#"
+        trait Tr<A = Self, B = A> {
+            fn a() {
+                println!("{}", 1);
             }
+        }
 
-            impl Tr for u32 {}
+        impl Tr for u32 {}
 
-            fn main() {
-                <u32 as Tr>::a();
-                <u32 as Tr<u32, u32>>::a();
-            }
-            "#,
-        ),
-        "1\n1\n"
+        fn main() {
+            <u32 as Tr>::a();
+            <u32 as Tr<u32, u32>>::a();
+        }
+        "#,
+        "1\n1\n",
     );
 }

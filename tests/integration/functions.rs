@@ -1,43 +1,42 @@
 use {
-    crate::runner::{execute, execute_expecting_error},
+    crate::{
+        assert_error,
+        runner::{assert_output, execute_expecting_error},
+    },
     insta::assert_snapshot,
 };
 
 #[test]
-fn function_call() -> anyhow::Result<()> {
-    assert_eq!(
-        execute(
-            r#"
-            fn alu(a: u32, b: u32, sel: bool) -> u32 {
-                if sel {
-                    a + b
-                } else {
-                    a - b
-                }
+fn function_call() {
+    assert_output(
+        r#"
+        fn alu(a: u32, b: u32, sel: bool) -> u32 {
+            if sel {
+                a + b
+            } else {
+                a - b
             }
+        }
 
-            fn main() {
-                println!("{}", alu(10_u32, 5_u32, true));
-                println!("{}", alu(10_u32, 5_u32, false));
-            }
-            "#,
-        ),
-        "15\n5\n"
+        fn main() {
+            println!("{}", alu(10_u32, 5_u32, true));
+            println!("{}", alu(10_u32, 5_u32, false));
+        }
+        "#,
+        "15\n5\n",
     );
-    Ok(())
 }
 
 #[test]
 fn expected_function() {
-    assert_snapshot!(execute_expecting_error(
-    r#"
-    fn main() {
-        let foo = 42_u32;
-        println!("{}", foo(10_u32));
-    }
-    "#),
-
-    @r#"
+    assert_error!(
+        r#"
+        fn main() {
+            let foo = 42_u32;
+            println!("{}", foo(10_u32));
+        }
+        "#,
+        @r#"
     Error: expected function, found u32
        ╭─[ main.rs:3:20 ]
        │
@@ -45,24 +44,23 @@ fn expected_function() {
        │                    ─┬─
        │                     ╰─── not a function
     ───╯
-    "#,
+    "#
     );
 }
 
 #[test]
 fn incorrect_number_of_function_parameters() {
-    assert_snapshot!(execute_expecting_error(
-    r#"
-    fn foo(a: u32, b: u32) -> u32 {
-        a + b
-    }
+    assert_error!(
+        r#"
+        fn foo(a: u32, b: u32) -> u32 {
+            a + b
+        }
 
-    fn main() {
-        println!("{}", foo(10_u32));
-    }
-    "#),
-
-    @r#"
+        fn main() {
+            println!("{}", foo(10_u32));
+        }
+        "#,
+        @r#"
     Error: invalid number of arguments: expected 2, provided 1
        ╭─[ main.rs:6:20 ]
        │
@@ -70,23 +68,23 @@ fn incorrect_number_of_function_parameters() {
        │                    ─────┬─────
        │                         ╰─────── wrong number of arguments
     ───╯
-    "#);
+    "#
+    );
 }
 
 #[test]
 fn incorrect_return_type_from_a_function() {
-    assert_snapshot!(execute_expecting_error(
-    r#"
-    fn foo(a: u32, b: u32) -> u32 {
-        true
-    }
+    assert_error!(
+        r#"
+        fn foo(a: u32, b: u32) -> u32 {
+            true
+        }
 
-    fn main() {
-        println!("{}", foo(10_u32, 20_u32));
-    }
-    "#),
-
-    @"
+        fn main() {
+            println!("{}", foo(10_u32, 20_u32));
+        }
+        "#,
+        @"
     Error: type mismatch: expected u32, provided bool
        ╭─[ main.rs:2:5 ]
        │
@@ -94,69 +92,62 @@ fn incorrect_return_type_from_a_function() {
        │     ──┬─
        │       ╰─── type mismatch
     ───╯
-    ",
+    "
     );
 }
 
 #[test]
-fn function_return() -> anyhow::Result<()> {
-    assert_eq!(
-        execute(
-            r#"
-            fn x() -> u32 {
-                println!("{}", 1_u32);
-                return 42_u32;
-                println!("{}", 2_u32);
-            }
+fn function_return() {
+    assert_output(
+        r#"
+        fn x() -> u32 {
+            println!("{}", 1_u32);
+            return 42_u32;
+            println!("{}", 2_u32);
+        }
 
-            fn main() {
-                println!("{}", x());
-            }
-            "#,
-        ),
-        "1\n42\n"
+        fn main() {
+            println!("{}", x());
+        }
+        "#,
+        "1\n42\n",
     );
-    Ok(())
 }
 
 #[test]
-fn function_empty_return() -> anyhow::Result<()> {
-    assert_eq!(
-        execute(
-            r#"
-            fn x() {
-                println!("{}", 1_u32);
-                return;
-                println!("{}", 2_u32);
-            }
+fn function_empty_return() {
+    assert_output(
+        r#"
+        fn x() {
+            println!("{}", 1_u32);
+            return;
+            println!("{}", 2_u32);
+        }
 
-            fn main() {
-                x();
-            }
-            "#,
-        ),
-        "1\n"
+        fn main() {
+            x();
+        }
+        "#,
+        "1\n",
     );
-    Ok(())
 }
 
 #[test]
 fn incorrect_empty_early_return_from_a_function() {
-    assert_snapshot!(execute_expecting_error(
-    r#"
-    fn foo(a: u32, b: u32) -> u32 {
-        if a == b {
-            return;
+    assert_error!(
+        r#"
+        fn foo(a: u32, b: u32) -> u32 {
+            if a == b {
+                return;
+            }
+            1_u32
         }
-        1_u32
-    }
 
-    fn main() {
-        println!("{}", foo(1, 1));
-    }
-    "#),
-
-    @"
+        fn main() {
+            println!("{}", foo(1, 1));
+        }
+        "#,
+        @"
     Error: type mismatch: expected u32, provided ()
        ╭─[ main.rs:3:9 ]
        │
@@ -164,27 +155,26 @@ fn incorrect_empty_early_return_from_a_function() {
        │         ───┬──
        │            ╰──── type mismatch
     ───╯
-    ",
+    "
     );
 }
 
 #[test]
 fn incorrect_early_return_type_from_a_function() {
-    assert_snapshot!(execute_expecting_error(
-    r#"
-    fn foo(a: u32, b: u32) -> u32 {
-        if a == b {
-            return true;
+    assert_error!(
+        r#"
+        fn foo(a: u32, b: u32) -> u32 {
+            if a == b {
+                return true;
+            }
+            1_u32
         }
-        1_u32
-    }
 
-    fn main() {
-        println!("{}", foo(1, 1));
-    }
-    "#),
-
-    @"
+        fn main() {
+            println!("{}", foo(1, 1));
+        }
+        "#,
+        @"
     Error: type mismatch: expected u32, provided bool
        ╭─[ main.rs:3:16 ]
        │
@@ -192,6 +182,6 @@ fn incorrect_early_return_type_from_a_function() {
        │                ──┬─
        │                  ╰─── type mismatch
     ───╯
-    ",
+    "
     );
 }

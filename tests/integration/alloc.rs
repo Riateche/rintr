@@ -1,17 +1,14 @@
-use crate::runner::execute;
+use crate::runner::assert_output;
 
 #[test]
 #[ignore]
-fn string() -> anyhow::Result<()> {
-    assert_eq!(
-        execute(
-            r#"
-            fn main() {
-                let a = ::alloc::string::String::new();
-            }
-            "#,
-        ),
-        ""
+fn string() {
+    assert_output(
+        r#"
+        fn main() {
+            let a = ::alloc::string::String::new();
+        }
+        "#,
+        "",
     );
-    Ok(())
 }

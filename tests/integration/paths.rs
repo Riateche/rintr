@@ -1,47 +1,46 @@
 use {
-    crate::runner::{execute, execute_expecting_error, execute_expecting_no_output},
+    crate::{
+        assert_error,
+        runner::{assert_output, execute_expecting_error, execute_expecting_no_output},
+    },
     insta::assert_snapshot,
 };
 
 #[test]
 fn resolves_type_from_module() {
-    assert_eq!(
-        execute(
-            r#"
-            mod mod1 {
-                pub enum X { A, B }
-            }
-            fn f() -> mod1::X {
-                mod1::X::A
-            }
-            fn main() {
-                println!("{}", f());
-            }
-            "#,
-        ),
-        "A\n"
+    assert_output(
+        r#"
+        mod mod1 {
+            pub enum X { A, B }
+        }
+        fn f() -> mod1::X {
+            mod1::X::A
+        }
+        fn main() {
+            println!("{}", f());
+        }
+        "#,
+        "A\n",
     );
 }
 
 #[test]
 fn resolves_type_from_crate_root() {
-    assert_eq!(
-        execute(
-            r#"
-            mod mod1 {
-                pub enum X { A, B }
+    assert_output(
+        r#"
+        mod mod1 {
+            pub enum X { A, B }
+        }
+        mod mod2 {
+            pub fn f() -> crate::mod1::X {
+                crate::mod1::X::B
             }
-            mod mod2 {
-                pub fn f() -> crate::mod1::X {
-                    crate::mod1::X::B
-                }
-            }
-            fn main() {
-                println!("{}", mod2::f());
-            }
-            "#,
-        ),
-        "B\n"
+        }
+        fn main() {
+            println!("{}", mod2::f());
+        }
+        "#,
+        "B\n",
     );
 }
 
@@ -69,79 +68,72 @@ fn resolves_types_with_keywords() {
 
 #[test]
 fn resolves_value_ignoring_type() {
-    assert_eq!(
-        execute(
-            r#"
-            enum X { A, B }
-            fn main() {
-                let X = 1_u32;
-                println!("{}", X);
-            }
-            "#,
-        ),
-        "1\n"
+    assert_output(
+        r#"
+        enum X { A, B }
+        fn main() {
+            let X = 1_u32;
+            println!("{}", X);
+        }
+        "#,
+        "1\n",
     );
 }
 
 #[test]
 fn resolves_function_ignoring_module() {
-    assert_eq!(
-        execute(
-            r#"
-            fn name1() -> u32 {
-                3_u32
+    assert_output(
+        r#"
+        fn name1() -> u32 {
+            3_u32
+        }
+        mod name1 {
+            pub fn name1() -> u32 {
+                4_u32
             }
-            mod name1 {
-                pub fn name1() -> u32 {
-                    4_u32
-                }
-            }
+        }
 
-            fn main() {
-                println!("{}", name1());
-                println!("{}", name1::name1());
-                println!("{}", crate::name1::name1());
-            }
-            "#,
-        ),
-        "3\n4\n4\n"
+        fn main() {
+            println!("{}", name1());
+            println!("{}", name1::name1());
+            println!("{}", crate::name1::name1());
+        }
+        "#,
+        "3\n4\n4\n",
     );
 }
 
 #[test]
 fn resolves_type_ignoring_value() {
-    assert_eq!(
-        execute(
-            r#"
-            enum X { A, B }
-            fn main() {
-                let X = 1_u32;
+    assert_output(
+        r#"
+        enum X { A, B }
+        fn main() {
+            let X = 1_u32;
 
-                fn f() -> X {
-                    X::B
-                }
-
-                println!("{}", X::A);
-                println!("{}", f());
+            fn f() -> X {
+                X::B
             }
-            "#,
-        ),
-        "A\nB\n"
+
+            println!("{}", X::A);
+            println!("{}", f());
+        }
+        "#,
+        "A\nB\n",
     );
 }
 
 #[test]
 fn disallows_unknown_type() {
-    assert_snapshot!(execute_expecting_error(
-    r#"
-    fn f() -> Unknown {
-    }
-    fn main() {
-        f();
-    }
-    "#),
-
-    @"
+    assert_error!(
+        r#"
+        fn f() -> Unknown {
+        }
+        fn main() {
+            f();
+        }
+        "#,
+        @"
     Error: cannot find `Unknown` in current scope
        ╭─[ main.rs:1:11 ]
        │
@@ -149,22 +141,22 @@ fn disallows_unknown_type() {
        │           ───┬───
        │              ╰───── not found
     ───╯
-    ");
+    "
+    );
 }
 
 #[test]
 fn disallows_unknown_type_in_module() {
-    assert_snapshot!(execute_expecting_error(
-    r#"
-    mod mod1 {}
-    fn f() -> mod1::Unknown {
-    }
-    fn main() {
-        f();
-    }
-    "#),
-
-    @"
+    assert_error!(
+        r#"
+        mod mod1 {}
+        fn f() -> mod1::Unknown {
+        }
+        fn main() {
+            f();
+        }
+        "#,
+        @"
     Error: cannot find `Unknown` in `crate::mod1`
        ╭─[ main.rs:2:17 ]
        │
@@ -172,21 +164,21 @@ fn disallows_unknown_type_in_module() {
        │                 ───┬───
        │                    ╰───── not found
     ───╯
-    ");
+    "
+    );
 }
 
 #[test]
 fn disallows_type_as_function() {
-    assert_snapshot!(execute_expecting_error(
-    r#"
-    enum X {}
-    fn main() {
-        let a = X();
-    }
-    "#),
-
     // TODO: improve error message: "expected value, found type"
-    @"
+    assert_error!(
+        r#"
+        enum X {}
+        fn main() {
+            let a = X();
+        }
+        "#,
+        @"
     Error: cannot find `X` in current scope
        ╭─[ main.rs:3:13 ]
        │
@@ -194,24 +186,24 @@ fn disallows_type_as_function() {
        │             ┬
        │             ╰── not found
     ───╯
-    ");
+    "
+    );
 }
 
 #[test]
 fn disallows_type_as_trait() {
-    assert_snapshot!(execute_expecting_error(
-    r#"
-    enum X { }
-    struct S;
-    impl X for S {
-        fn f(self) {}
-    }
-    fn main() {
-        S.f();
-    }
-    "#),
-
-    @"
+    assert_error!(
+        r#"
+        enum X { }
+        struct S;
+        impl X for S {
+            fn f(self) {}
+        }
+        fn main() {
+            S.f();
+        }
+        "#,
+        @"
     Error: no method `f` found for struct `crate::S` in the current scope
        ╭─[ main.rs:7:7 ]
        │
@@ -219,24 +211,24 @@ fn disallows_type_as_trait() {
        │       ┬
        │       ╰── unresolved name
     ───╯
-    ");
+    "
+    );
 }
 
 #[test]
 fn disallows_module_as_trait() {
-    assert_snapshot!(execute_expecting_error(
-    r#"
-    mod mod1 {}
-    struct S;
-    impl mod1 for S {
-        fn f(self) {}
-    }
-    fn main() {
-        S.f();
-    }
-    "#),
-
-    @"
+    assert_error!(
+        r#"
+        mod mod1 {}
+        struct S;
+        impl mod1 for S {
+            fn f(self) {}
+        }
+        fn main() {
+            S.f();
+        }
+        "#,
+        @"
     Error: no method `f` found for struct `crate::S` in the current scope
        ╭─[ main.rs:7:7 ]
        │
@@ -244,22 +236,22 @@ fn disallows_module_as_trait() {
        │       ┬
        │       ╰── unresolved name
     ───╯
-    ");
+    "
+    );
 }
 
 #[test]
 fn disallows_module_as_type() {
-    assert_snapshot!(execute_expecting_error(
-    r#"
-    mod mod1 {}
-    fn f() -> mod1 {
-    }
-    fn main() {
-        f();
-    }
-    "#),
-
-    @"
+    assert_error!(
+        r#"
+        mod mod1 {}
+        fn f() -> mod1 {
+        }
+        fn main() {
+            f();
+        }
+        "#,
+        @"
     Error: expected type, found module `crate::mod1`
        ╭─[ main.rs:2:11 ]
        │
@@ -267,20 +259,21 @@ fn disallows_module_as_type() {
        │           ──┬─
        │             ╰─── not a type
     ───╯
-    ");
+    "
+    );
 }
+
 #[test]
 fn disallows_crate_as_type() {
-    assert_snapshot!(execute_expecting_error(
-    r#"
-    fn f() -> crate {
-    }
-    fn main() {
-        f();
-    }
-    "#),
-
-    @"
+    assert_error!(
+        r#"
+        fn f() -> crate {
+        }
+        fn main() {
+            f();
+        }
+        "#,
+        @"
     Error: expected type, found crate root module
        ╭─[ main.rs:1:11 ]
        │
@@ -288,20 +281,21 @@ fn disallows_crate_as_type() {
        │           ──┬──
        │             ╰──── not a type
     ───╯
-    ");
+    "
+    );
 }
+
 #[test]
 fn disallows_self_as_type() {
-    assert_snapshot!(execute_expecting_error(
-    r#"
-    fn f() -> self {
-    }
-    fn main() {
-        f();
-    }
-    "#),
-
-    @"
+    assert_error!(
+        r#"
+        fn f() -> self {
+        }
+        fn main() {
+            f();
+        }
+        "#,
+        @"
     Error: expected type, found crate root module
        ╭─[ main.rs:1:11 ]
        │
@@ -309,25 +303,25 @@ fn disallows_self_as_type() {
        │           ──┬─
        │             ╰─── not a type
     ───╯
-    ");
+    "
+    );
 }
 
 #[test]
 fn disallows_self_in_middle() {
-    assert_snapshot!(execute_expecting_error(
-    r#"
-    mod mod1 {
-        enum Y { a, b }
-    }
-    struct X {
-        a: mod1::self::Y,
-    }
-    fn main() {
-        X {};
-    }
-    "#),
-
-    @"
+    assert_error!(
+        r#"
+        mod mod1 {
+            enum Y { a, b }
+        }
+        struct X {
+            a: mod1::self::Y,
+        }
+        fn main() {
+            X {};
+        }
+        "#,
+        @"
     Error: `self` in paths can only be used in start position
        ╭─[ main.rs:5:14 ]
        │
@@ -335,24 +329,25 @@ fn disallows_self_in_middle() {
        │              ──┬─
        │                ╰─── invalid path
     ───╯
-    ");
+    "
+    );
 }
+
 #[test]
 fn disallows_super_in_middle() {
-    assert_snapshot!(execute_expecting_error(
-    r#"
-    mod mod1 {
-        enum Y { a, b }
-    }
-    struct X {
-        a: mod1::super::Y,
-    }
-    fn main() {
-        X {};
-    }
-    "#),
-
-    @"
+    assert_error!(
+        r#"
+        mod mod1 {
+            enum Y { a, b }
+        }
+        struct X {
+            a: mod1::super::Y,
+        }
+        fn main() {
+            X {};
+        }
+        "#,
+        @"
     Error: `super` in paths can only be used in start position
        ╭─[ main.rs:5:14 ]
        │
@@ -360,24 +355,25 @@ fn disallows_super_in_middle() {
        │              ──┬──
        │                ╰──── invalid path
     ───╯
-    ");
+    "
+    );
 }
+
 #[test]
 fn disallows_crate_in_middle() {
-    assert_snapshot!(execute_expecting_error(
-    r#"
-    mod mod1 {
-        enum Y { a, b }
-    }
-    struct X {
-        a: mod1::crate::Y,
-    }
-    fn main() {
-        X {};
-    }
-    "#),
-
-    @"
+    assert_error!(
+        r#"
+        mod mod1 {
+            enum Y { a, b }
+        }
+        struct X {
+            a: mod1::crate::Y,
+        }
+        fn main() {
+            X {};
+        }
+        "#,
+        @"
     Error: `crate` in paths can only be used in start position
        ╭─[ main.rs:5:14 ]
        │
@@ -385,26 +381,26 @@ fn disallows_crate_in_middle() {
        │              ──┬──
        │                ╰──── invalid path
     ───╯
-    ");
+    "
+    );
 }
 
 #[test]
 #[expect(non_snake_case)]
 fn disallows_Self_in_middle() {
-    assert_snapshot!(execute_expecting_error(
-    r#"
-    mod mod1 {
-        enum Y { a, b }
-    }
-    struct X {
-        a: mod1::Self::Y,
-    }
-    fn main() {
-        X {};
-    }
-    "#),
-
-    @"
+    assert_error!(
+        r#"
+        mod mod1 {
+            enum Y { a, b }
+        }
+        struct X {
+            a: mod1::Self::Y,
+        }
+        fn main() {
+            X {};
+        }
+        "#,
+        @"
     Error: `Self` in paths can only be used in start position
        ╭─[ main.rs:5:14 ]
        │
@@ -412,23 +408,23 @@ fn disallows_Self_in_middle() {
        │              ──┬─
        │                ╰─── invalid path
     ───╯
-    ");
+    "
+    );
 }
 
 #[test]
 fn disallows_too_many_super() {
-    assert_snapshot!(execute_expecting_error(
-    r#"
-    enum Y { A, B }
-    struct X {
-        a: super::Y,
-    }
-    fn main() {
-        X {};
-    }
-    "#),
-
-    @"
+    assert_error!(
+        r#"
+        enum Y { A, B }
+        struct X {
+            a: super::Y,
+        }
+        fn main() {
+            X {};
+        }
+        "#,
+        @"
     Error: too many leading `super` keywords
        ╭─[ main.rs:3:8 ]
        │
@@ -436,24 +432,25 @@ fn disallows_too_many_super() {
        │        ──┬──
        │          ╰──── too many `super`
     ───╯
-    ");
+    "
+    );
 }
+
 #[test]
 fn disallows_too_many_super_in_mod() {
-    assert_snapshot!(execute_expecting_error(
-    r#"
-    enum Y { A, B }
-    mod mod1 {
-        pub struct X {
-            a: super::super::Y,
+    assert_error!(
+        r#"
+        enum Y { A, B }
+        mod mod1 {
+            pub struct X {
+                a: super::super::Y,
+            }
         }
-    }
-    fn main() {
-        mod1::X {};
-    }
-    "#),
-
-    @"
+        fn main() {
+            mod1::X {};
+        }
+        "#,
+        @"
     Error: too many leading `super` keywords
        ╭─[ main.rs:4:19 ]
        │
@@ -461,24 +458,25 @@ fn disallows_too_many_super_in_mod() {
        │                   ──┬──
        │                     ╰──── too many `super`
     ───╯
-    ");
+    "
+    );
 }
+
 #[test]
 fn disallows_too_many_super_after_self() {
-    assert_snapshot!(execute_expecting_error(
-    r#"
-    enum Y { A, B }
-    mod mod1 {
-        pub struct X {
-            a: self::super::super::Y,
+    assert_error!(
+        r#"
+        enum Y { A, B }
+        mod mod1 {
+            pub struct X {
+                a: self::super::super::Y,
+            }
         }
-    }
-    fn main() {
-        mod1::X {};
-    }
-    "#),
-
-    @"
+        fn main() {
+            mod1::X {};
+        }
+        "#,
+        @"
     Error: too many leading `super` keywords
        ╭─[ main.rs:4:25 ]
        │
@@ -486,20 +484,20 @@ fn disallows_too_many_super_after_self() {
        │                         ──┬──
        │                           ╰──── too many `super`
     ───╯
-    ");
+    "
+    );
 }
 
 #[test]
 fn disallows_path_into_enum_variant() {
-    assert_snapshot!(execute_expecting_error(
-    r#"
-    enum X { A, B }
-    fn main() {
-        X::A::C;
-    }
-    "#),
-
-    @"
+    assert_error!(
+        r#"
+        enum X { A, B }
+        fn main() {
+            X::A::C;
+        }
+        "#,
+        @"
     Error: cannot find `C` in enum variant `crate::X::A`
        ╭─[ main.rs:3:11 ]
        │
@@ -507,5 +505,6 @@ fn disallows_path_into_enum_variant() {
        │           ┬
        │           ╰── cannot descend into enum variant
     ───╯
-    ");
+    "
+    );
 }

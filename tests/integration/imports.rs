@@ -1,44 +1,47 @@
 use insta::assert_snapshot;
 
-use crate::runner::{execute, execute_expecting_error, strip_code_block};
+use crate::{
+    assert_error,
+    runner::{
+        assert_output, execute, execute_expecting_error, execute_expecting_no_output,
+        strip_code_block,
+    },
+};
 
 #[test]
 fn simple_import() {
-    assert_eq!(
-        execute(
-            r#"
-            pub use foo::bar;
-            mod foo {
-                pub fn bar(value: u32) {
-                    println!("{}", value);
-                }
+    assert_output(
+        r#"
+        pub use foo::bar;
+        mod foo {
+            pub fn bar(value: u32) {
+                println!("{}", value);
             }
+        }
 
-            fn main() {
-                bar(1_u32);
-            }
-            "#,
-        ),
-        strip_code_block(r#"1"#)
+        fn main() {
+            bar(1_u32);
+        }
+        "#,
+        "1\n",
     );
 }
 
 #[test]
 fn import_disallows_private() {
-    assert_snapshot!(execute_expecting_error(
-            r#"
-            pub use foo::bar;
-            mod foo {
-                fn bar(value: u32) {
-                    println!("{}", value);
-                }
+    assert_error!(
+        r#"
+        pub use foo::bar;
+        mod foo {
+            fn bar(value: u32) {
+                println!("{}", value);
             }
+        }
 
-            fn main() {
-                bar(1_u32);
-            }
-            "#,
-        ),
+        fn main() {
+            bar(1_u32);
+        }
+        "#,
         @"
     Error: cannot find `bar` in `crate::foo`
        ╭─[ main.rs:1:14 ]
@@ -88,19 +91,18 @@ fn import_as() {
 
 #[test]
 fn invalid_recursive_import() {
-    assert_snapshot!(execute_expecting_error(
-            r#"
-            pub mod foo {
-                pub use super::bar::something;
-            }
-            pub mod bar {
-                pub use super::foo::something;
-            }
+    assert_error!(
+        r#"
+        pub mod foo {
+            pub use super::bar::something;
+        }
+        pub mod bar {
+            pub use super::foo::something;
+        }
 
-            fn main() {
-            }
-            "#,
-        ),
+        fn main() {
+        }
+        "#,
         @"
     Error: cannot find `something` in `crate::bar`
        ╭─[ main.rs:2:25 ]
@@ -123,37 +125,31 @@ fn invalid_recursive_import() {
 
 #[test]
 fn underscore_imports() {
-    assert_eq!(
-        execute(
-            r#"
-            pub mod m {
-                pub trait A {}
-                pub trait B {}
-            }
-            pub use m::A as _;
-            pub use m::B as _;
-            fn main() {}
-            "#,
-        ),
-        ""
+    execute_expecting_no_output(
+        r#"
+        pub mod m {
+            pub trait A {}
+            pub trait B {}
+        }
+        pub use m::A as _;
+        pub use m::B as _;
+        fn main() {}
+        "#,
     );
 }
 
 #[test]
 fn useless_underscore_imports() {
-    assert_eq!(
-        execute(
-            r#"
-            pub mod m {
-                pub struct A {}
-                pub struct B {}
-            }
-            pub use m::A as _;
-            pub use m::B as _;
-            fn main() {}
-            "#,
-        ),
-        ""
+    execute_expecting_no_output(
+        r#"
+        pub mod m {
+            pub struct A {}
+            pub struct B {}
+        }
+        pub use m::A as _;
+        pub use m::B as _;
+        fn main() {}
+        "#,
     );
 }
 
@@ -211,91 +207,82 @@ fn underscore_import_brings_trait_into_scope() {
 
 #[test]
 fn complex_import() {
-    assert_eq!(
-        execute(
-            r#"
-            pub mod foo {
-                pub fn baz(value: u32) {
-                    println!("{}", value);
-                }
+    assert_output(
+        r#"
+        pub mod foo {
+            pub fn baz(value: u32) {
+                println!("{}", value);
             }
-            pub mod bar {
-                pub use super::foo;
-            }
-            pub use bar::foo::baz;
+        }
+        pub mod bar {
+            pub use super::foo;
+        }
+        pub use bar::foo::baz;
 
-            fn main() {
-                baz(1_u32);
-            }
-            "#,
-        ),
-        strip_code_block(r#"1"#)
+        fn main() {
+            baz(1_u32);
+        }
+        "#,
+        "1\n",
     );
 }
 
 #[test]
 fn import_type_and_value_same_name() {
-    assert_eq!(
-        execute(
-            r#"
-            mod mod1 {
-            }
-            mod mod2 {
-                pub fn mod1() {}
-            }
-            mod mod3 {
-                use crate::mod1;
-                use crate::mod2::mod1;
-            }
-            fn main() {
-            }
-            "#,
-        ),
-        ""
+    execute_expecting_no_output(
+        r#"
+        mod mod1 {
+        }
+        mod mod2 {
+            pub fn mod1() {}
+        }
+        mod mod3 {
+            use crate::mod1;
+            use crate::mod2::mod1;
+        }
+        fn main() {
+        }
+        "#,
     );
 }
 
 #[test]
 fn visible_value_invisible_type_import_does_not_conflict_with_other() {
-    assert_eq!(
-        execute(
-            r#"
-            pub mod m {
-                mod a {}
-                pub fn a() {}
-            }
+    execute_expecting_no_output(
+        r#"
+        pub mod m {
+            mod a {}
+            pub fn a() {}
+        }
 
-            use m::a;
+        use m::a;
 
-            struct a {}
+        struct a {}
 
-            fn main() {
-                a();
-            }
-            "#,
-        ),
-        ""
+        fn main() {
+            a();
+        }
+        "#,
     );
 }
 
 #[test]
 fn value_and_type_import_conflicts_with_other_in_submodule() {
-    assert_snapshot!(execute_expecting_error(
-            r#"
-            pub mod m {
-                mod a {}
-                pub fn a() {}
+    assert_error!(
+        r#"
+        pub mod m {
+            mod a {}
+            pub fn a() {}
 
-                mod m2 {
-                    use crate::m::a;
-                    struct a {}
-                }
+            mod m2 {
+                use crate::m::a;
+                struct a {}
             }
+        }
 
-            fn main() {
-            }
-            "#,
-        ),
+        fn main() {
+        }
+        "#,
         @"
     Error: the name `a` is defined multiple times
        ╭─[ main.rs:6:23 ]
@@ -316,22 +303,21 @@ fn value_and_type_import_conflicts_with_other_in_submodule() {
 
 #[test]
 fn value_and_type_import_conflicts_with_other() {
-    assert_snapshot!(execute_expecting_error(
-            r#"
-            pub mod m {
-                pub mod a {}
-                pub fn a() {}
-            }
+    assert_error!(
+        r#"
+        pub mod m {
+            pub mod a {}
+            pub fn a() {}
+        }
 
-            use m::a;
+        use m::a;
 
-            struct a {}
+        struct a {}
 
-            fn main() {
-                a();
-            }
-            "#,
-        ),
+        fn main() {
+            a();
+        }
+        "#,
         @"
     Error: the name `a` is defined multiple times
        ╭─[ main.rs:6:8 ]
@@ -352,65 +338,60 @@ fn value_and_type_import_conflicts_with_other() {
 
 #[test]
 fn import_final_self() {
-    assert_eq!(
-        execute(
-            r#"
-            mod foo {
-                pub mod foo2 {
-                    pub fn bar(value: u32) {
-                        println!("{}", value);
-                    }
+    assert_output(
+        r#"
+        mod foo {
+            pub mod foo2 {
+                pub fn bar(value: u32) {
+                    println!("{}", value);
                 }
             }
+        }
 
-            use foo::foo2::{self, bar};
+        use foo::foo2::{self, bar};
 
-            fn main() {
-                bar(1_u32);
-                foo2::bar(2_u32);
-            }
-            "#,
-        ),
-        "1\n2\n"
+        fn main() {
+            bar(1_u32);
+            foo2::bar(2_u32);
+        }
+        "#,
+        "1\n2\n",
     );
 }
 
 #[test]
 fn import_final_self_rename() {
-    assert_eq!(
-        execute(
-            r#"
-            mod foo {
-                pub mod foo2 {
-                    pub fn bar(value: u32) {
-                        println!("{}", value);
-                    }
+    assert_output(
+        r#"
+        mod foo {
+            pub mod foo2 {
+                pub fn bar(value: u32) {
+                    println!("{}", value);
                 }
             }
+        }
 
-            use foo::foo2::{self as foo3, bar};
+        use foo::foo2::{self as foo3, bar};
 
-            fn main() {
-                bar(1_u32);
-                foo3::bar(2_u32);
-            }
-            "#,
-        ),
-        "1\n2\n"
+        fn main() {
+            bar(1_u32);
+            foo3::bar(2_u32);
+        }
+        "#,
+        "1\n2\n",
     );
 }
 
 #[test]
 fn import_self() {
-    assert_snapshot!(execute_expecting_error(
-    r#"
-    use self;
+    assert_error!(
+        r#"
+        use self;
 
-    fn main() {
-    }
-    "#),
-
-    @"
+        fn main() {
+        }
+        "#,
+        @"
     Error: imports need to be explicitly named
        ╭─[ main.rs:1:5 ]
        │
@@ -424,15 +405,14 @@ fn import_self() {
 
 #[test]
 fn import_group_self() {
-    assert_snapshot!(execute_expecting_error(
-    r#"
-    use {self};
+    assert_error!(
+        r#"
+        use {self};
 
-    fn main() {
-    }
-    "#),
-
-    @"
+        fn main() {
+        }
+        "#,
+        @"
     Error: imports need to be explicitly named
        ╭─[ main.rs:1:6 ]
        │
@@ -446,15 +426,14 @@ fn import_group_self() {
 
 #[test]
 fn import_colon_self() {
-    assert_snapshot!(execute_expecting_error(
-    r#"
-    use ::self;
+    assert_error!(
+        r#"
+        use ::self;
 
-    fn main() {
-    }
-    "#),
-
-    @"
+        fn main() {
+        }
+        "#,
+        @"
     Error: imports need to be explicitly named
        ╭─[ main.rs:1:7 ]
        │
@@ -468,15 +447,14 @@ fn import_colon_self() {
 
 #[test]
 fn import_colon_group_self() {
-    assert_snapshot!(execute_expecting_error(
-    r#"
-    use ::{self};
+    assert_error!(
+        r#"
+        use ::{self};
 
-    fn main() {
-    }
-    "#),
-
-    @"
+        fn main() {
+        }
+        "#,
+        @"
     Error: imports need to be explicitly named
        ╭─[ main.rs:1:8 ]
        │
@@ -490,15 +468,14 @@ fn import_colon_group_self() {
 
 #[test]
 fn import_colon_group_self_rename() {
-    assert_snapshot!(execute_expecting_error(
-    r#"
-    use ::{self as x};
+    assert_error!(
+        r#"
+        use ::{self as x};
 
-    fn main() {
-    }
-    "#),
-
-    @"
+        fn main() {
+        }
+        "#,
+        @"
     Error: extern prelude cannot be imported
        ╭─[ main.rs:1:8 ]
        │
@@ -512,15 +489,14 @@ fn import_colon_group_self_rename() {
 
 #[test]
 fn import_colon_group_self_underscore() {
-    assert_snapshot!(execute_expecting_error(
-    r#"
-    use ::{self as _};
+    assert_error!(
+        r#"
+        use ::{self as _};
 
-    fn main() {
-    }
-    "#),
-
-    @"
+        fn main() {
+        }
+        "#,
+        @"
     Error: extern prelude cannot be imported
        ╭─[ main.rs:1:8 ]
        │
@@ -534,15 +510,14 @@ fn import_colon_group_self_underscore() {
 
 #[test]
 fn import_colon_start() {
-    assert_snapshot!(execute_expecting_error(
-    r#"
-    use ::*;
+    assert_error!(
+        r#"
+        use ::*;
 
-    fn main() {
-    }
-    "#),
-
-    @"
+        fn main() {
+        }
+        "#,
+        @"
     Error: cannot glob-import all possible crates
        ╭─[ main.rs:1:7 ]
        │
@@ -556,18 +531,17 @@ fn import_colon_start() {
 
 #[test]
 fn import_module_self_no_group() {
-    assert_snapshot!(execute_expecting_error(
-    r#"
-    use foo::self;
+    assert_error!(
+        r#"
+        use foo::self;
 
-    mod foo {}
+        mod foo {}
 
-    fn main() {
+        fn main() {
 
-    }
-    "#),
-
-    @"
+        }
+        "#,
+        @"
     Error: imports need to be explicitly named
        ╭─[ main.rs:1:10 ]
        │
@@ -581,18 +555,17 @@ fn import_module_self_no_group() {
 
 #[test]
 fn import_as_crate() {
-    assert_snapshot!(execute_expecting_error(
-    r#"
-    use foo as crate;
+    assert_error!(
+        r#"
+        use foo as crate;
 
-    mod foo {}
+        mod foo {}
 
-    fn main() {
+        fn main() {
 
-    }
-    "#),
-
-    @"
+        }
+        "#,
+        @"
     Error: expected identifier or underscore
        ╭─[ main.rs:1:12 ]
        │
@@ -606,18 +579,17 @@ fn import_as_crate() {
 
 #[test]
 fn import_as_self() {
-    assert_snapshot!(execute_expecting_error(
-    r#"
-    use foo as self;
+    assert_error!(
+        r#"
+        use foo as self;
 
-    mod foo {}
+        mod foo {}
 
-    fn main() {
+        fn main() {
 
-    }
-    "#),
-
-    @"
+        }
+        "#,
+        @"
     Error: expected identifier or underscore
        ╭─[ main.rs:1:12 ]
        │
@@ -632,18 +604,17 @@ fn import_as_self() {
 #[test]
 #[expect(non_snake_case)]
 fn import_as_Self() {
-    assert_snapshot!(execute_expecting_error(
-    r#"
-    use foo as Self;
+    assert_error!(
+        r#"
+        use foo as Self;
 
-    mod foo {}
+        mod foo {}
 
-    fn main() {
+        fn main() {
 
-    }
-    "#),
-
-    @"
+        }
+        "#,
+        @"
     Error: expected identifier or underscore
        ╭─[ main.rs:1:12 ]
        │
@@ -657,18 +628,17 @@ fn import_as_Self() {
 
 #[test]
 fn import_as_super() {
-    assert_snapshot!(execute_expecting_error(
-    r#"
-    use foo as super;
+    assert_error!(
+        r#"
+        use foo as super;
 
-    mod foo {}
+        mod foo {}
 
-    fn main() {
+        fn main() {
 
-    }
-    "#),
-
-    @"
+        }
+        "#,
+        @"
     Error: expected identifier or underscore
        ╭─[ main.rs:1:12 ]
        │
@@ -682,23 +652,22 @@ fn import_as_super() {
 
 #[test]
 fn import_self_only_imports_type_namespace() {
-    assert_snapshot!(execute_expecting_error(
-    r#"
-    mod bar {
-        pub mod foo {}
-        pub fn foo() {}
-    }
+    assert_error!(
+        r#"
+        mod bar {
+            pub mod foo {}
+            pub fn foo() {}
+        }
 
-    // This only imports the module `foo`. The function `foo` lives in
-    // the value namespace and is not imported.
-    use bar::foo::{self};
+        // This only imports the module `foo`. The function `foo` lives in
+        // the value namespace and is not imported.
+        use bar::foo::{self};
 
-    fn main() {
-        foo();
-    }
-    "#),
-
-    @"
+        fn main() {
+            foo();
+        }
+        "#,
+        @"
     Error: cannot find `foo` in current scope
         ╭─[ main.rs:11:5 ]
         │
@@ -712,96 +681,89 @@ fn import_self_only_imports_type_namespace() {
 
 #[test]
 fn glob_import() {
-    assert_eq!(
-        execute(
-            r#"
-            pub use foo::*;
-            mod foo {
-                pub fn bar(value: u32) {
-                    println!("{}", value);
-                }
+    assert_output(
+        r#"
+        pub use foo::*;
+        mod foo {
+            pub fn bar(value: u32) {
+                println!("{}", value);
             }
+        }
 
-            fn main() {
-                bar(1);
-            }
-            "#,
-        ),
+        fn main() {
+            bar(1);
+        }
+        "#,
         "1\n",
     );
 }
 
 #[test]
 fn glob_import_shadowed_by_other() {
-    assert_eq!(
-        execute(
-            r#"
-            mod foo {
-                pub fn bar() {
-                    println!("{}", 1);
-                }
-            }
-
+    assert_output(
+        r#"
+        mod foo {
             pub fn bar() {
-                println!("{}", 2);
+                println!("{}", 1);
             }
+        }
 
-            pub use foo::*;
+        pub fn bar() {
+            println!("{}", 2);
+        }
 
-            fn main() {
-                bar();
-            }
-            "#,
-        ),
+        pub use foo::*;
+
+        fn main() {
+            bar();
+        }
+        "#,
         "2\n",
     );
 }
 
 #[test]
 fn glob_import_non_ambiguous_duplicate() {
-    assert_eq!(
-        execute(
-            r#"
-            mod a {
-                pub fn x() {
-                    println!("{}", 1);
-                }
+    assert_output(
+        r#"
+        mod a {
+            pub fn x() {
+                println!("{}", 1);
             }
-            mod b {
-                pub use crate::a::x;
-            }
-            use a::*;
-            use b::*;
-            fn main() {
-                x();
-            }
-            "#,
-        ),
+        }
+        mod b {
+            pub use crate::a::x;
+        }
+        use a::*;
+        use b::*;
+        fn main() {
+            x();
+        }
+        "#,
         "1\n",
     );
 }
 
 #[test]
 fn ambiguous_glob_import() {
-    assert_snapshot!(execute_expecting_error(
-            r#"
-            mod a {
-                pub fn x() {
-                    println!("{}", 1);
-                }
+    assert_error!(
+        r#"
+        mod a {
+            pub fn x() {
+                println!("{}", 1);
             }
-            mod b {
-                pub fn x() {
-                    println!("{}", 1);
-                }
+        }
+        mod b {
+            pub fn x() {
+                println!("{}", 1);
             }
-            use a::*;
-            use b::*;
-            fn main() {
-                x();
-            }
-            "#,
-        ),
+        }
+        use a::*;
+        use b::*;
+        fn main() {
+            x();
+        }
+        "#,
         @"
     Error: ambiguous glob import
         ╭─[ main.rs:14:5 ]
@@ -825,19 +787,18 @@ fn ambiguous_glob_import() {
 
 #[test]
 fn glob_import_unresolved_name() {
-    assert_snapshot!(execute_expecting_error(
-            r#"
-            mod a {
-                pub fn x() {
-                    println!("{}", 1);
-                }
+    assert_error!(
+        r#"
+        mod a {
+            pub fn x() {
+                println!("{}", 1);
             }
-            use a::*;
-            fn main() {
-                y();
-            }
-            "#,
-        ),
+        }
+        use a::*;
+        fn main() {
+            y();
+        }
+        "#,
         @"
     Error: cannot find `y` in current scope
        ╭─[ main.rs:8:5 ]
@@ -852,19 +813,18 @@ fn glob_import_unresolved_name() {
 
 #[test]
 fn glob_import_disallows_rename() {
-    assert_snapshot!(execute_expecting_error(
-            r#"
-            mod a {
-                pub fn x() {
-                    println!("{}", 1);
-                }
+    assert_error!(
+        r#"
+        mod a {
+            pub fn x() {
+                println!("{}", 1);
             }
-            use a::* as y;
-            fn main() {
-                y();
-            }
-            "#,
-        ),
+        }
+        use a::* as y;
+        fn main() {
+            y();
+        }
+        "#,
         @"
     Error: expected `;`
        ╭─[ main.rs:6:10 ]
@@ -879,17 +839,16 @@ fn glob_import_disallows_rename() {
 
 #[test]
 fn disallows_self_glob_import() {
-    assert_snapshot!(execute_expecting_error(
-            r#"
-            mod a {
-                use self::*;
-                pub struct S {}
-            }
-            fn main() {
-                use a::a::S;
-            }
-            "#,
-        ),
+    assert_error!(
+        r#"
+        mod a {
+            use self::*;
+            pub struct S {}
+        }
+        fn main() {
+            use a::a::S;
+        }
+        "#,
         @"
     Error: cannot glob-import a module into itself
        ╭─[ main.rs:2:9 ]
@@ -904,17 +863,16 @@ fn disallows_self_glob_import() {
 
 #[test]
 fn disallows_self_glob_import_through_absolute_name() {
-    assert_snapshot!(execute_expecting_error(
-            r#"
-            mod a {
-                use crate::a::*;
-                pub struct S {}
-            }
-            fn main() {
-                use a::a::S;
-            }
-            "#,
-        ),
+    assert_error!(
+        r#"
+        mod a {
+            use crate::a::*;
+            pub struct S {}
+        }
+        fn main() {
+            use a::a::S;
+        }
+        "#,
         @"
     Error: cannot glob-import a module into itself
        ╭─[ main.rs:2:16 ]
@@ -929,46 +887,41 @@ fn disallows_self_glob_import_through_absolute_name() {
 
 #[test]
 fn chain_glob_import() {
-    assert_eq!(
-        execute(
-            r#"
-            mod a {
-                pub struct S {}
-            }
-            mod b {
-                pub use crate::a::*;
-            }
-            fn main() {
-                println!("{}", b::S {});
-            }
-            "#,
-        ),
-        "S\n"
+    assert_output(
+        r#"
+        mod a {
+            pub struct S {}
+        }
+        mod b {
+            pub use crate::a::*;
+        }
+        fn main() {
+            println!("{}", b::S {});
+        }
+        "#,
+        "S\n",
     );
 }
 
 #[test]
 fn circular_glob_imports() {
     // Taken from the "One Language, Two IDE Engines" talk by Lukas Wirth & Vlad Beskrovny
-    assert_eq!(
-        execute(
-            r#"
-            fn main() {
-                bar::blue();
-            }
+    execute_expecting_no_output(
+        r#"
+        fn main() {
+            bar::blue();
+        }
 
-            pub mod foo {
-                pub use super::bar::*;
-                pub use red as blue;
-            }
+        pub mod foo {
+            pub use super::bar::*;
+            pub use red as blue;
+        }
 
-            pub mod bar {
-                pub use super::foo::*;
+        pub mod bar {
+            pub use super::foo::*;
 
-                pub fn red() {}
-            }
-            "#,
-        ),
-        ""
+            pub fn red() {}
+        }
+        "#,
     );
 }

@@ -1,5 +1,5 @@
 use {
-    crate::runner::{execute, execute_file, execute_tests_from_file, strip_code_block},
+    crate::runner::{assert_output, execute_file, execute_tests_from_file},
     anyhow::{Context, anyhow},
     panic_message::panic_message,
     regex::Regex,
@@ -11,20 +11,18 @@ use {
 
 #[test]
 fn load_core() {
-    assert_eq!(
-        execute(&strip_code_block(
-            r#"
-            use core::num::FpCategory;
+    assert_output(
+        r#"
+        use core::num::FpCategory;
 
-            fn main() {
-                let a = FpCategory::Zero;
-                println!("{}", a);
-                let b = 1.0;
-                println!("{}", f32::INFINITY);
-            }
-            "#,
-        )),
-        "Zero\ninf\n"
+        fn main() {
+            let a = FpCategory::Zero;
+            println!("{}", a);
+            let b = 1.0;
+            println!("{}", f32::INFINITY);
+        }
+        "#,
+        "Zero\ninf\n",
     );
 }
 
