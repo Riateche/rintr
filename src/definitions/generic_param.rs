@@ -113,7 +113,7 @@ impl GenericParams {
                         unset_param.ident(),
                     ),
                 )
-                .with_detail(unset_param.ident(), "type parameter defined here".into())
+                .with_detail(unset_param.ident(), "type parameter defined here")
             );
         }
         Ok(())

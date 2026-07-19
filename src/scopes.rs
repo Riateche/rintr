@@ -537,7 +537,7 @@ impl Scopes {
         if candidates.len() > 1 {
             let mut error = unsupported(ident, "multiple impl items with the same name");
             for candidate in candidates {
-                error = error.with_detail(candidate.ident(), "possible item here".into());
+                error = error.with_detail(candidate.ident(), "possible item here");
             }
             bail!(error);
         }
@@ -657,7 +657,7 @@ impl Scopes {
             for candidate in candidates {
                 error = error.with_detail(
                     &candidate.syn_item().impl_token,
-                    "matching implementation here".into(),
+                    "matching implementation here",
                 );
             }
             bail!(error);

@@ -68,7 +68,7 @@ pub fn call_function(
                     ),
                     "type mismatch",
                 )
-                .with_detail(&arg_span, "function argument declared here".into())
+                .with_detail(&arg_span, "function argument declared here")
             );
         }
     }
