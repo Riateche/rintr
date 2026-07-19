@@ -7,7 +7,7 @@ use {
         context::InterpreterContext,
         definitions::{
             EnumVariantDefinition, FieldsDefinitionKind, StructDefinition, TypeParameter,
-            TypeParameterDeclaration, bounds::Bounds, generic_param::GenericParams,
+            TypeParameterDefinition, bounds::Bounds, generic_param::TypeParameters,
         },
         executor::{syn_return_type_to_type, syn_type_to_type},
         name_resolver::PathContext,
@@ -38,12 +38,12 @@ pub enum FunctionItemKind {
     Associated {
         #[serde(with = "serde_rc")]
         item: Arc<syn::ImplItemFn>,
-        impl_params: TypeParameterDeclaration,
+        impl_params: TypeParameterDefinition,
     },
     TraitDefault {
         #[serde(with = "serde_rc")]
         item: Arc<syn::TraitItemFn>,
-        trait_params: TypeParameterDeclaration,
+        trait_params: TypeParameterDefinition,
     },
     NoBody(ItemFnNoBody),
 }
@@ -127,7 +127,7 @@ impl FunctionItem {
 #[derivative(Debug)]
 struct FunctionDefinitionInner {
     ident: Ident,
-    generics: GenericParams,
+    generics: TypeParameters,
     is_test: bool,
     implementation: FunctionImplementation,
     fn_type: FnType,
@@ -186,7 +186,7 @@ impl FunctionDefinition {
         let bounds = Bounds::parse(context, fn_scope_path, &item.sig().generics)?;
         Ok(FunctionDefinition::new(
             item.sig().ident.clone(),
-            GenericParams::new(generics, bounds),
+            TypeParameters::new(generics, bounds),
             item.attrs().iter().any(|a| a.path().is_ident("test")),
             match item {
                 FunctionItemKind::Regular(item) => {
@@ -195,13 +195,13 @@ impl FunctionDefinition {
                 FunctionItemKind::TraitDefault { item, trait_params } => {
                     FunctionImplementation::TraitDefault {
                         item: item.clone(),
-                        trait_generics: GenericParams::from(trait_params.clone()),
+                        trait_generics: TypeParameters::from(trait_params.clone()),
                     }
                 }
                 FunctionItemKind::Associated { item, impl_params } => {
                     FunctionImplementation::Associated {
                         item: item.clone(),
-                        impl_generics: GenericParams::from(impl_params.clone()),
+                        impl_generics: TypeParameters::from(impl_params.clone()),
                     }
                 }
                 FunctionItemKind::NoBody(item) => {
@@ -220,7 +220,7 @@ impl FunctionDefinition {
 
     pub fn new(
         ident: Ident,
-        generics: GenericParams,
+        generics: TypeParameters,
         is_test: bool,
         implementation: FunctionImplementation,
         fn_type: FnType,
@@ -261,11 +261,11 @@ impl FunctionDefinition {
         ValueBox::new(FnValue(self.clone()))
     }
 
-    pub fn generics(&self) -> &GenericParams {
+    pub fn generics(&self) -> &TypeParameters {
         &self.0.generics
     }
 
-    pub fn impl_or_trait_generics(&self) -> Option<&GenericParams> {
+    pub fn impl_or_trait_generics(&self) -> Option<&TypeParameters> {
         match &self.0.implementation {
             FunctionImplementation::Associated { impl_generics, .. } => Some(impl_generics),
             FunctionImplementation::TraitDefault { trait_generics, .. } => Some(trait_generics),
@@ -387,20 +387,20 @@ pub enum FunctionImplementation {
     Associated {
         #[serde(with = "serde_rc")]
         item: Arc<syn::ImplItemFn>,
-        impl_generics: GenericParams,
+        impl_generics: TypeParameters,
     },
     TraitDefault {
         #[serde(with = "serde_rc")]
         item: Arc<syn::TraitItemFn>,
-        trait_generics: GenericParams,
+        trait_generics: TypeParameters,
     },
     VariantConstructor {
         variant: EnumVariantDefinition,
-        generics: GenericParams,
+        generics: TypeParameters,
     },
     StructConstructor {
         struct_: StructDefinition,
-        generics: GenericParams,
+        generics: TypeParameters,
     },
 }
 

@@ -3,8 +3,8 @@ use {
         Error, ErrorId, ScopePath,
         context::InterpreterContext,
         definitions::{
-            Bounds, ConstDefinition, GenericParams, ImplItemDefinition, MethodDefinition,
-            TypeParameter, as_mut_unwrap,
+            Bounds, ConstDefinition, TypeParameters, ImplItemDefinition, MethodDefinition,
+            TypeParameter, TypeParameterDefinition, as_mut_unwrap,
         },
         executor::{parse_visibility, syn_type_to_type},
         name_resolver::PathContext,
@@ -266,7 +266,7 @@ struct ResolvedTraitImplInner {
     /// Type parameters and bounds defined on the `impl` block,
     /// as well as current values substituted in this `ResolvedImpl` instance
     /// of the `impl`.
-    generics: GenericParams,
+    type_params: TypeParameters,
     items: Vec<ImplItemDefinition>,
     #[serde(with = "serde_rc")]
     syn_item: Arc<syn::ItemImpl>,
@@ -297,11 +297,11 @@ impl ResolvedInherentImpl {
     ) -> anyhow::Result<Self> {
         let type_params = context.scopes.get(impl_scope_path)?.type_params.clone();
         let bounds = Bounds::parse(context, impl_scope_path, &syn_item.generics)?;
-        let generics = GenericParams::new(type_params, bounds);
+        let type_params = TypeParameterDefinition::new(type_params, bounds);
 
         let mut inner = ResolvedTraitImplInner {
             self_type: self_type.clone(),
-            generics: generics.clone(),
+            type_params: type_params.clone().into(),
             items: Vec::new(),
             syn_item: syn_item.clone(),
         };
@@ -312,7 +312,7 @@ impl ResolvedInherentImpl {
                     match MethodDefinition::parse(
                         context,
                         impl_scope_path,
-                        inner.generics.bounds().clone(),
+                        type_params.clone(),
                         self_type,
                         Arc::new(item.clone()),
                     ) {
@@ -325,7 +325,7 @@ impl ResolvedInherentImpl {
                         context,
                         impl_scope_path,
                         self_type,
-                        generics.clone(),
+                        type_params.clone(),
                         item,
                     ) {
                         Ok(const_) => inner.items.push(ImplItemDefinition::Const(const_)),
@@ -352,11 +352,6 @@ impl ResolvedInherentImpl {
     }
 
     #[expect(dead_code)]
-    pub fn generics(&self) -> &GenericParams {
-        &self.0.generics
-    }
-
-    #[expect(dead_code)]
     pub fn items(&self) -> &[ImplItemDefinition] {
         &self.0.items
     }
@@ -380,11 +375,14 @@ impl ResolvedInherentImpl {
         context: &InterpreterContext,
         span: &Span,
     ) -> anyhow::Result<ResolvedInherentImpl> {
-        if mapping.is_empty() && self.0.generics.params().is_empty() {
+        if mapping.is_empty() && self.0.type_params.params().is_empty() {
             return Ok(self.clone());
         }
 
-        let generics = self.0.generics.substitute_params(mapping, context, span)?;
+        let type_params = self
+            .0
+            .type_params
+            .substitute_params(mapping, context, span)?;
 
         let mut items = Vec::new();
         for item in &self.0.items {
@@ -403,7 +401,7 @@ impl ResolvedInherentImpl {
 
         let inner = ResolvedTraitImplInner {
             self_type: self.0.self_type.substitute_params(mapping),
-            generics,
+            type_params,
             items,
             syn_item: self.0.syn_item.clone(),
         };

@@ -3,8 +3,8 @@ use {
         ScopePath,
         context::InterpreterContext,
         definitions::{
-            FunctionDefinition, TraitDefinition, TypeParameter, TypeParameterDeclaration,
-            bounds::Bounds, function::FunctionItemKind,
+            FunctionDefinition, TraitDefinition, TypeParameter, TypeParameterDefinition,
+            function::FunctionItemKind,
         },
         scope_path::ScopePathComponent,
         type_::Type,
@@ -71,16 +71,11 @@ impl MethodDefinition {
     pub fn parse(
         context: &InterpreterContext,
         impl_or_trait_scope_path: &ScopePath,
-        impl_or_trait_bounds: Bounds,
+        impl_or_trait_params: TypeParameterDefinition,
         self_type: &Type,
         item: impl Into<TraitFnItem>,
     ) -> anyhow::Result<Self> {
         let item = item.into();
-        let impl_or_trait_generics = context
-            .scopes
-            .get(impl_or_trait_scope_path)?
-            .type_params
-            .clone();
         let has_receiver_argument =
             matches!(item.sig().inputs.first(), Some(syn::FnArg::Receiver(_)));
         let fn_scope_path =
@@ -91,17 +86,11 @@ impl MethodDefinition {
             &match item {
                 TraitFnItem::Impl(item) => FunctionItemKind::Associated {
                     item,
-                    impl_params: TypeParameterDeclaration::new(
-                        impl_or_trait_generics,
-                        impl_or_trait_bounds,
-                    ),
+                    impl_params: impl_or_trait_params,
                 },
                 TraitFnItem::Default(item) => FunctionItemKind::TraitDefault {
                     item,
-                    trait_params: TypeParameterDeclaration::new(
-                        impl_or_trait_generics,
-                        impl_or_trait_bounds,
-                    ),
+                    trait_params: impl_or_trait_params,
                 },
             },
         )?;

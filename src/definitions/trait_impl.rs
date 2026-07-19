@@ -2,8 +2,9 @@ use {
     crate::{
         context::InterpreterContext,
         definitions::{
-            ConstDefinition, GenericParams, ImplItemDefinition, MethodDefinition, TraitDefinition,
-            TraitInstance, TraitPath, TypeParameter, as_mut_unwrap, bounds::Bounds,
+            ConstDefinition, TypeParameters, ImplItemDefinition, MethodDefinition, TraitDefinition,
+            TraitInstance, TraitPath, TypeParameter, TypeParameterDefinition, as_mut_unwrap,
+            bounds::Bounds,
         },
         executor::syn_type_to_type,
         name_resolver::{PathContext, resolve_path_as_trait},
@@ -400,7 +401,7 @@ struct ResolvedTraitImplInner {
     type_: Type,
     trait_instance: TraitInstance,
     trait_: TraitDefinition,
-    generics: GenericParams,
+    generics: TypeParameters,
     items: Vec<TraitImplItemDefinition>,
     #[serde(with = "serde_rc")]
     syn_item: Arc<syn::ItemImpl>,
@@ -430,9 +431,9 @@ impl ResolvedTraitImpl {
         self_type: &Type,
         syn_item: Arc<syn::ItemImpl>,
     ) -> anyhow::Result<Self> {
-        let generics = context.scopes.get(impl_scope_path)?.type_params.clone();
+        let type_params = context.scopes.get(impl_scope_path)?.type_params.clone();
         let bounds = Bounds::parse(context, impl_scope_path, &syn_item.generics)?;
-        let generics = GenericParams::new(generics, bounds);
+        let type_params = TypeParameterDefinition::new(type_params, bounds);
         let trait_parent_scope_path = trait_instance.trait_.trait_path().parent_scope_path.clone();
         let resolved_trait = context
             .scopes
@@ -451,7 +452,7 @@ impl ResolvedTraitImpl {
             type_: self_type.clone(),
             trait_instance: trait_instance.clone(),
             trait_: trait_definition,
-            generics: generics.clone(),
+            generics: type_params.clone().into(),
             items: Vec::new(),
             syn_item: syn_item.clone(),
         };
@@ -479,7 +480,7 @@ impl ResolvedTraitImpl {
                     match MethodDefinition::parse(
                         context,
                         impl_scope_path,
-                        inner.generics.bounds().clone(),
+                        type_params.clone(),
                         self_type,
                         Arc::new(item.clone()),
                     ) {
@@ -507,7 +508,7 @@ impl ResolvedTraitImpl {
                         context,
                         impl_scope_path,
                         self_type,
-                        generics.clone(),
+                        type_params.clone(),
                         item,
                     ) {
                         Ok(const_) => inner.items.push(TraitImplItemDefinition::Const(const_)),
@@ -572,7 +573,7 @@ impl ResolvedTraitImpl {
         &self.0.trait_instance
     }
 
-    pub fn generics(&self) -> &GenericParams {
+    pub fn generics(&self) -> &TypeParameters {
         &self.0.generics
     }
 
