@@ -6,8 +6,8 @@ use {
         builtins::BuiltinFn,
         context::InterpreterContext,
         definitions::{
-            EnumVariantDefinition, FieldsDefinitionKind, GenericTypeParameter, StructDefinition,
-            bounds::Bounds, generic_param::GenericParams,
+            EnumVariantDefinition, FieldsDefinitionKind, StructDefinition, TypeParameter,
+            TypeParameterDeclaration, bounds::Bounds, generic_param::GenericParams,
         },
         executor::{syn_return_type_to_type, syn_type_to_type},
         name_resolver::PathContext,
@@ -38,14 +38,12 @@ pub enum FunctionItemKind {
     Associated {
         #[serde(with = "serde_rc")]
         item: Arc<syn::ImplItemFn>,
-        impl_generics: Vec<GenericTypeParameter>,
-        impl_bounds: Bounds,
+        impl_params: TypeParameterDeclaration,
     },
     TraitDefault {
         #[serde(with = "serde_rc")]
         item: Arc<syn::TraitItemFn>,
-        trait_generics: Vec<GenericTypeParameter>,
-        trait_bounds: Bounds,
+        trait_params: TypeParameterDeclaration,
     },
     NoBody(ItemFnNoBody),
 }
@@ -74,7 +72,7 @@ impl FunctionItemKind {
 struct FunctionItemInner {
     fn_scope_path: ScopePath,
     item: FunctionItemKind,
-    generics: Vec<GenericTypeParameter>,
+    generics: Vec<TypeParameter>,
     #[serde(with = "serde_rc")]
     definition: Arc<Mutex<Option<FunctionDefinition>>>,
 }
@@ -95,7 +93,7 @@ impl PartialEq for FunctionItem {
 impl FunctionItem {
     pub fn new(
         fn_scope_path: ScopePath,
-        generics: Vec<GenericTypeParameter>,
+        generics: Vec<TypeParameter>,
         item: impl Into<FunctionItemKind>,
     ) -> Self {
         Self(Arc::new(FunctionItemInner {
@@ -194,25 +192,18 @@ impl FunctionDefinition {
                 FunctionItemKind::Regular(item) => {
                     FunctionImplementation::Regular(Arc::new(item.clone()))
                 }
-                FunctionItemKind::TraitDefault {
-                    item,
-                    trait_generics,
-                    trait_bounds,
-                } => FunctionImplementation::TraitDefault {
-                    item: item.clone(),
-                    trait_generics: GenericParams::new(
-                        trait_generics.clone(),
-                        trait_bounds.clone(),
-                    ),
-                },
-                FunctionItemKind::Associated {
-                    item,
-                    impl_generics,
-                    impl_bounds,
-                } => FunctionImplementation::Associated {
-                    item: item.clone(),
-                    impl_generics: GenericParams::new(impl_generics.clone(), impl_bounds.clone()),
-                },
+                FunctionItemKind::TraitDefault { item, trait_params } => {
+                    FunctionImplementation::TraitDefault {
+                        item: item.clone(),
+                        trait_generics: GenericParams::from(trait_params.clone()),
+                    }
+                }
+                FunctionItemKind::Associated { item, impl_params } => {
+                    FunctionImplementation::Associated {
+                        item: item.clone(),
+                        impl_generics: GenericParams::from(impl_params.clone()),
+                    }
+                }
                 FunctionItemKind::NoBody(item) => {
                     bail!(Error::new(
                         ErrorId::Unsupported,
@@ -294,7 +285,7 @@ impl FunctionDefinition {
 
     pub fn instantiate_impl(
         &self,
-        mapping: &IndexMap<GenericTypeParameter, Type>,
+        mapping: &IndexMap<TypeParameter, Type>,
         context: &InterpreterContext,
         span: &Span,
     ) -> anyhow::Result<FunctionDefinition> {
@@ -337,7 +328,7 @@ impl FunctionDefinition {
 
     pub fn instantiate(
         &self,
-        mapping: &IndexMap<GenericTypeParameter, Type>,
+        mapping: &IndexMap<TypeParameter, Type>,
         context: &InterpreterContext,
         span: &Span,
     ) -> anyhow::Result<FunctionDefinition> {

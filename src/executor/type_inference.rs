@@ -3,7 +3,7 @@ use {
         Error, ErrorId, ScopePath,
         binding::BindingFrames,
         context::InterpreterContext,
-        definitions::GenericTypeParameter,
+        definitions::TypeParameter,
         error::unsupported,
         name_resolver::{PathContext, resolve_path_as_type},
         type_::{Type, TypeHint},
@@ -155,8 +155,8 @@ pub struct InferencePoint {
 
 pub fn infer_generic_params(
     points: &[InferencePoint],
-) -> anyhow::Result<IndexMap<GenericTypeParameter, Type>> {
-    let mut inferred = IndexMap::<GenericTypeParameter, Type>::new();
+) -> anyhow::Result<IndexMap<TypeParameter, Type>> {
+    let mut inferred = IndexMap::<TypeParameter, Type>::new();
     for point in points {
         infer_generic_params_from_item(
             &point.expected_type,
@@ -173,7 +173,7 @@ fn infer_generic_params_from_item(
     expected: &Type,
     provided_span: &Span,
     provided: &Type,
-    out: &mut IndexMap<GenericTypeParameter, Type>,
+    out: &mut IndexMap<TypeParameter, Type>,
 ) -> anyhow::Result<()> {
     if expected == provided {
         return Ok(());
@@ -221,9 +221,9 @@ fn infer_generic_params_from_item(
 
 fn infer_generic_params_from_param_and_other(
     provided_span: &Span,
-    param: &GenericTypeParameter,
+    param: &TypeParameter,
     other: &Type,
-    out: &mut IndexMap<GenericTypeParameter, Type>,
+    out: &mut IndexMap<TypeParameter, Type>,
 ) -> anyhow::Result<()> {
     match out.entry(param.clone()) {
         indexmap::map::Entry::Vacant(entry) => {

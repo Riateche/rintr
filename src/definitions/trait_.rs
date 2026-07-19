@@ -2,8 +2,8 @@ use {
     crate::{
         context::InterpreterContext,
         definitions::{
-            ConstDefinition, GenericParams, GenericTypeParameter, MethodDefinition,
-            TraitImplItemDefinition, TraitImplItemKind, bounds::Bounds,
+            ConstDefinition, GenericParams, MethodDefinition, TraitImplItemDefinition,
+            TraitImplItemKind, TypeParameter, bounds::Bounds,
         },
         scope::ScopeKind,
         scope_path::{ScopePath, ScopePathComponent},
@@ -64,7 +64,7 @@ struct TraitItemInner {
     trait_path: TraitPath,
     syn_item: syn::ItemTrait,
     items: Vec<TraitItemItem>,
-    generics: Vec<GenericTypeParameter>,
+    generics: Vec<TypeParameter>,
     #[serde(with = "serde_rc")]
     definition: Arc<Mutex<Option<TraitDefinition>>>,
 }
@@ -102,7 +102,7 @@ impl TraitInstance {
         format!("trait `{}`", self)
     }
 
-    pub fn substitute_params(&self, mapping: &IndexMap<GenericTypeParameter, Type>) -> Self {
+    pub fn substitute_params(&self, mapping: &IndexMap<TypeParameter, Type>) -> Self {
         Self {
             trait_: self.trait_.clone(),
             arguments: self
@@ -129,7 +129,7 @@ impl Hash for TraitItem {
 impl TraitItem {
     pub fn new(
         trait_path: TraitPath,
-        generics: Vec<GenericTypeParameter>,
+        generics: Vec<TypeParameter>,
         syn_item: syn::ItemTrait,
     ) -> Self {
         let items = syn_item
@@ -174,7 +174,7 @@ impl TraitItem {
     }
 
     /// Trait's generic arguments excluding implicit `Self` parameter.
-    pub fn explicit_generics(&self) -> &[GenericTypeParameter] {
+    pub fn explicit_generics(&self) -> &[TypeParameter] {
         self.0.generics.get(1..).unwrap_or_else(|| {
             tracing::error!("empty generics in trait");
             &self.0.generics
@@ -182,7 +182,7 @@ impl TraitItem {
     }
 
     /// Trait's generic arguments including implicit `Self` parameter.
-    pub fn all_generics(&self) -> &[GenericTypeParameter] {
+    pub fn all_generics(&self) -> &[TypeParameter] {
         &self.0.generics
     }
 

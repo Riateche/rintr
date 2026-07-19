@@ -1,7 +1,7 @@
 use {
     crate::{
         PackageId,
-        definitions::GenericTypeParameter,
+        definitions::TypeParameter,
         package_id::LANGUAGE_PRELUDE_PACKAGE_ID,
         scope_path::{ScopePath, ScopePathComponent},
     },
@@ -44,7 +44,7 @@ pub enum Type {
     Ref { target: Box<Type> },
     RefMut { target: Box<Type> },
     DeferredDeref { target: Box<Type> },
-    GenericParameter(GenericTypeParameter),
+    GenericParameter(TypeParameter),
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize)]
@@ -201,7 +201,7 @@ impl Type {
             Type::Ref { target } | Type::RefMut { target } | Type::DeferredDeref { target } => {
                 target.owner_package()
             }
-            Type::GenericParameter(param) => param.parent_scope_path().package_id(),
+            Type::GenericParameter(param) => param.declaration_scope_path().package_id(),
         }
     }
 
@@ -242,7 +242,7 @@ impl Type {
         }
     }
 
-    pub fn substitute_params(&self, mapping: &IndexMap<GenericTypeParameter, Type>) -> Type {
+    pub fn substitute_params(&self, mapping: &IndexMap<TypeParameter, Type>) -> Type {
         match self {
             Type::Bool
             | Type::Char
@@ -451,7 +451,7 @@ impl FnType {
         &self.return_type
     }
 
-    pub fn substitute_params(&self, mapping: &IndexMap<GenericTypeParameter, Type>) -> Self {
+    pub fn substitute_params(&self, mapping: &IndexMap<TypeParameter, Type>) -> Self {
         Self {
             arguments: self
                 .arguments

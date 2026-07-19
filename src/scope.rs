@@ -1,7 +1,7 @@
 use {
     crate::{
         CORE_PACKAGE_ID,
-        definitions::GenericTypeParameter,
+        definitions::TypeParameter,
         import::{Imports, ResolvedGlobImport},
         namespace::{MacroNamespaceItem, Namespace, TypeNamespaceItem, ValueNamespaceItem},
         scope_path::{ScopePath, ScopePathComponent},
@@ -122,7 +122,7 @@ pub struct Scope {
     /// Generic parameters do not participate in type namespace
     /// (they cannot be imported or referred to by path, and they do not conflict with
     /// other type items with the same name), but they participate in name resolution.
-    pub type_params: Vec<GenericTypeParameter>,
+    pub type_params: Vec<TypeParameter>,
     pub value_namespace: Namespace<ValueNamespaceItem>,
     pub macro_namespace: Namespace<MacroNamespaceItem>,
     pub glob_imports: Vec<ResolvedGlobImport>,
@@ -165,7 +165,7 @@ impl Scope {
         }
     }
 
-    pub fn find_generic_param(&self, name: &Ident) -> Option<&GenericTypeParameter> {
+    pub fn find_generic_param(&self, name: &Ident) -> Option<&TypeParameter> {
         self.type_params.iter().find(|t| t.ident() == name)
     }
 }

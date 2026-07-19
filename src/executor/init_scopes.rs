@@ -3,8 +3,8 @@ use {
         Error, ErrorId,
         context::InterpreterContext,
         definitions::{
-            ConstItem, EnumItem, EnumVariantItem, EnumVariantValueItem, FunctionItem,
-            GenericTypeParameter, StaticItem, StructItem, StructValueItem, TraitItem, TraitPath,
+            ConstItem, EnumItem, EnumVariantItem, EnumVariantValueItem, FunctionItem, StaticItem,
+            StructItem, StructValueItem, TraitItem, TraitPath, TypeParameter,
         },
         import::{Import, ImportTargetPath, ResolveState, flatten_imports},
         name_resolver::{PathContext, resolve_path_as_module},
@@ -811,11 +811,11 @@ fn init_scopes_for_impl_item(
 fn register_generic_params(
     scope: &mut Scope,
     generics: &syn::Generics,
-) -> anyhow::Result<Vec<GenericTypeParameter>> {
+) -> anyhow::Result<Vec<TypeParameter>> {
     ensure!(scope.type_params.is_empty(), "scope already has generics");
     let mut output = Vec::new();
     if let Some(ScopePathComponent::Trait(ident)) = scope.path.last() {
-        let param = GenericTypeParameter::new(
+        let param = TypeParameter::new(
             scope.path.clone(),
             Ident::new("Self", ident.span().clone()),
             None,
@@ -829,7 +829,7 @@ fn register_generic_params(
                 // TODO: support lifetime params
             }
             syn::GenericParam::Type(type_param) => {
-                let param = GenericTypeParameter::new(
+                let param = TypeParameter::new(
                     scope.path.clone(),
                     type_param.ident.clone(),
                     type_param.default.clone(),

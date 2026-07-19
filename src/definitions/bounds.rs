@@ -2,7 +2,7 @@ use {
     crate::{
         Error, ErrorId, ScopePath,
         context::InterpreterContext,
-        definitions::{GenericTypeParameter, TraitInstance},
+        definitions::{TraitInstance, TypeParameter},
         executor::syn_type_to_type,
         name_resolver::{PathContext, resolve_path_as_trait},
         operators::WELL_KNOWN_TRAITS,
@@ -29,29 +29,6 @@ pub enum Bound {
     },
     // TODO: lifetime bound
 }
-
-// fn find_param(
-//     context: &InterpreterContext,
-//     scope_path: &ScopePath,
-//     ident: &Ident,
-// ) -> anyhow::Result<GenericTypeParameter> {
-//     let mut walker = context.scopes.walker(scope_path.clone());
-
-//     let scope = walker.current()?;
-//     if let Some(param) = scope.generics.iter().find(|g| g.ident() == ident) {
-//         return Ok(param.clone());
-//     }
-//     if scope.kind == ScopeKind::Function
-//         && walker.go_to_parent()
-//         && let scope = walker.current()?
-//         && scope.kind == ScopeKind::Impl
-//     {
-//         if let Some(param) = scope.generics.iter().find(|g| g.ident() == ident) {
-//             return Ok(param.clone());
-//         }
-//     }
-//     bail!("type parameter `{}` not found in scope", ident);
-// }
 
 impl Bound {
     pub fn parse(
@@ -164,7 +141,7 @@ impl Bounds {
 
     pub fn substitute_params(
         &self,
-        mapping: &IndexMap<GenericTypeParameter, Type>,
+        mapping: &IndexMap<TypeParameter, Type>,
         context: &InterpreterContext,
         call_site: &Span,
     ) -> anyhow::Result<Bounds> {

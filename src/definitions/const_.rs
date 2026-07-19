@@ -5,7 +5,7 @@ use {
         ScopePath,
         binding::BindingFrameKind,
         context::InterpreterContext,
-        definitions::{GenericParams, GenericTypeParameter},
+        definitions::{GenericParams, TypeParameter},
         executor::{ExpressionOutput, execute_expression, syn_type_to_type},
         name_resolver::PathContext,
         type_::{Type, TypeHint},
@@ -199,7 +199,7 @@ impl ConstDefinition {
 
     pub fn instantiate_impl(
         &self,
-        mapping: &IndexMap<GenericTypeParameter, Type>,
+        mapping: &IndexMap<TypeParameter, Type>,
         context: &InterpreterContext,
         span: &Span,
     ) -> anyhow::Result<ConstDefinition> {

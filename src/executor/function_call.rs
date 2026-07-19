@@ -3,7 +3,7 @@ use {
     crate::{
         binding::{Binding, BindingFrameKind},
         context::InterpreterContext,
-        definitions::{FunctionDefinition, FunctionImplementation, GenericTypeParameter},
+        definitions::{FunctionDefinition, FunctionImplementation, TypeParameter},
         error::{Error, ErrorId, unsupported},
         executor::{
             block::execute_block_inner,
@@ -25,7 +25,7 @@ use {
 pub fn call_function(
     context: &mut InterpreterContext,
     function: &FunctionDefinition,
-    generic_arguments: IndexMap<GenericTypeParameter, Type>,
+    generic_arguments: IndexMap<TypeParameter, Type>,
     arguments: Vec<(Cow<'_, Span>, ValueBox)>,
     span: &Span,
 ) -> anyhow::Result<ValueBox> {
