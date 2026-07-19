@@ -2,8 +2,8 @@ use {
     crate::{
         context::InterpreterContext,
         definitions::{
-            EnumVariantDefinition, FieldsDefinitionKind, TypeParameters, StructDefinition,
-            TypeParameterDefinition,
+            EnumVariantDefinition, FieldsDefinitionKind, StructDefinition, TypeParameterDefinition,
+            TypeParameters,
         },
         error::{Error, ErrorId, unsupported},
         executor::{

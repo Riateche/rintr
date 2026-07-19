@@ -575,3 +575,78 @@ fn generic_trait_impl_unsatisfied_impl_bound() {
     "
     );
 }
+
+#[test]
+fn generic_method_uses_trait_bound_referencing_impl_param() {
+    assert_output(
+        r#"
+        trait Tr {
+            fn f(self);
+        }
+        struct A<T>(T);
+        impl<T> A<T> {
+            fn x(self, value: T)
+            where
+                T: Tr,
+            {
+                value.f();
+            }
+        }
+
+        struct S;
+        impl Tr for S {
+            fn f(self) {
+                println!("{}", 1);
+            }
+        }
+        fn main() {
+            A(S).x(S);
+        }
+        "#,
+        "1",
+    );
+}
+
+#[test]
+fn generic_method_unsatisfied_trait_bound_referencing_impl_param() {
+    assert_error!(
+        r#"
+        trait Tr {
+            fn f(self);
+        }
+        struct A<T>(T);
+        impl<T> A<T> {
+            fn x(self, value: T)
+            where
+                T: Tr,
+            {
+                value.f();
+            }
+        }
+
+        struct S;
+        fn main() {
+            A(S).x(S);
+        }
+        "#,
+        @"
+    Error: no method `x` found for struct `crate::A<crate::S>` in the current scope
+        ╭─[ main.rs:16:10 ]
+        │
+     16 │     A(S).x(S);
+        │          ┬
+        │          ╰── unresolved name
+        │
+        ├─[ main.rs:16:10 ]
+        │
+      6 │     fn x(self, value: T)
+        │        ┬
+        │        ╰── method `x` is unavailable: the trait bound `crate::S: crate::Tr` is not satisfied
+        │
+      8 │         T: Tr,
+        │         ──┬──
+        │           ╰──── trait bound introduced here
+    ────╯
+    "
+    );
+}
