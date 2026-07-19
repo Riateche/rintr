@@ -127,6 +127,6 @@ fn bool_negate() {
             println!("{}", !a);
         }
         "#,
-        "true\n",
+        "true",
     );
 }

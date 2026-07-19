@@ -40,7 +40,10 @@ fn generic_fn() {
             println!("{}", oddness(()));
         }
         "#,
-        "5\n0\n0\n",
+        "
+        5
+        0
+        0",
     );
 }
 
@@ -63,7 +66,11 @@ fn generic_fn_two_same_args() {
             println!("{}", equalness(true, false));
         }
         "#,
-        "0\n5\n5\n0\n",
+        "
+        0
+        5
+        5
+        0",
     );
 }
 
@@ -142,7 +149,7 @@ fn generic_fn_infer_from_return_type() {
             println!("{}", four());
         }
         "#,
-        "4\n",
+        "4",
     );
 }
 
@@ -241,7 +248,10 @@ fn generic_method() {
             println!("{}", s.oddness(()));
         }
         "#,
-        "5\n0\n0\n",
+        "
+        5
+        0
+        0",
     );
 }
 
@@ -263,7 +273,7 @@ fn generic_struct() {
             println!("{}", S::new(1));
         }
         "#,
-        "S { value: 1 }\n",
+        "S { value: 1 }",
     );
 }
 
@@ -288,7 +298,11 @@ fn generic_enum_variant_doesnt_conflict_with_param() {
             println!("{}", E::<u32>::U);
         }
         "#,
-        "T(1)\nT(2)\nU\n",
+        "
+        T(1)
+        T(2)
+        U
+        ",
     );
 }
 
@@ -333,7 +347,10 @@ fn generic_fn_associated_fn() {
             println!("{}", oddness(()));
         }
         "#,
-        "3\n1\n()\n",
+        "
+        3
+        1
+        ()",
     );
 }
 
@@ -361,7 +378,7 @@ fn generic_method_uses_trait_bound() {
             A.x(S);
         }
         "#,
-        "1\n",
+        "1",
     );
 }
 
@@ -426,7 +443,7 @@ fn generic_method_uses_impl_bound() {
             A(S).x();
         }
         "#,
-        "1\n",
+        "1",
     );
 }
 
@@ -504,7 +521,7 @@ fn generic_trait_impl_uses_impl_bound() {
             A(S).f2();
         }
         "#,
-        "1\n",
+        "1",
     );
 }
 

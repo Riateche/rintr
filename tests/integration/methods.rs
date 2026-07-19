@@ -21,7 +21,7 @@ fn normal_method_call() {
             println!("{}", S.foo(2_u32));
         }
         "#,
-        "5\n",
+        "5",
     );
 }
 
@@ -40,7 +40,7 @@ fn fully_qualified_method_with_self() {
             println!("{}", S::foo(S(1), 2_u32));
         }
         "#,
-        "3\n",
+        "3",
     );
 }
 
@@ -209,6 +209,6 @@ fn associated_function() {
             println!("{}", s);
         }
         "#,
-        "S { value: 1 }\n",
+        "S { value: 1 }",
     );
 }

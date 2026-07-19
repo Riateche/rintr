@@ -9,6 +9,6 @@ fn option_some() {
             println!("{}", a);
         }
         "#,
-        "Some(1)\n",
+        "Some(1)",
     );
 }

@@ -29,7 +29,7 @@ fn trait_impl() {
             X::A.print();
         }
         "#,
-        "A\n",
+        "A",
     );
 }
 
@@ -98,7 +98,7 @@ fn trait_impl_in_scope_as_underscore() {
             X::A.print();
         }
         "#,
-        "A\n",
+        "A",
     );
 }
 
@@ -128,7 +128,7 @@ fn trait_impl_in_scope_as_underscore_reimport() {
             X::A.print();
         }
         "#,
-        "A\n",
+        "A",
     );
 }
 
@@ -158,7 +158,7 @@ fn trait_impl_in_scope_from_glob_import() {
             S.a();
         }
         "#,
-        "1\n",
+        "1",
     );
 }
 
@@ -191,7 +191,7 @@ fn trait_impl_in_scope_from_glob_import_of_underscore_import() {
             S.a();
         }
         "#,
-        "1\n",
+        "1",
     );
 }
 
@@ -252,7 +252,10 @@ fn generic_trait_impl() {
             X::A.print(2);
         }
         "#,
-        "A\n2\n",
+        "
+        A
+        2
+        ",
     );
 }
 
@@ -275,7 +278,7 @@ fn custom_add_impl() {
             println!("{}", S(2) + S(2));
         }
         "#,
-        "S(4)\n",
+        "S(4)",
     );
 }
 
@@ -308,7 +311,12 @@ fn custom_add_impl_dispatches_based_on_rhs_type() {
             println!("{}", S(2) + 3u32);
         }
         "#,
-        "10\nS(4)\n20\nS(5)\n",
+        "
+        10
+        S(4)
+        20
+        S(5)
+        ",
     );
 }
 
@@ -456,7 +464,10 @@ fn trait_associated_const() {
             println!("{}", <X as A>::C);
         }
         "#,
-        "2\n2\n",
+        "
+        2
+        2
+        ",
     );
 }
 
@@ -486,7 +497,11 @@ fn trait_impl_fully_qualified_call() {
             <X>::print(X::C);
         }
         "#,
-        "A\nB\nC\n",
+        "
+        A
+        B
+        C
+        ",
     );
 }
 
@@ -615,7 +630,7 @@ fn qself_generic_trait() {
             println!("{}", v);
         }
         "#,
-        "3\n",
+        "3",
     );
 }
 
@@ -727,7 +742,10 @@ fn trait_default_argument_self() {
             <S as mod1::Tr<()>>::x(());
         }
         "#,
-        "1\n2\n",
+        "
+        1
+        2
+        ",
     );
 }
 
@@ -759,7 +777,10 @@ fn trait_default_argument_in_trait_scope() {
             <S as mod1::Tr<()>>::x(());
         }
         "#,
-        "1\n2\n",
+        "
+        1
+        2
+        ",
     );
 }
 
@@ -782,7 +803,7 @@ fn call_default_trait_fn() {
             S.f();
         }
         "#,
-        "1\n",
+        "1",
     );
 }
 
@@ -805,7 +826,7 @@ fn call_default_trait_associated_fn() {
             S::f();
         }
         "#,
-        "1\n",
+        "1",
     );
 }
 
@@ -838,7 +859,16 @@ fn trait_const() {
             println!("{}", <() as Tr>::C);
         }
         "#,
-        "1\n2\n1\n2\n3\n1\n2\n3\n",
+        "
+        1
+        2
+        1
+        2
+        3
+        1
+        2
+        3
+        ",
     );
 }
 
@@ -869,7 +899,16 @@ fn trait_const_default() {
             println!("{}", <() as Tr>::C);
         }
         "#,
-        "1\n0\n1\n0\n3\n1\n0\n3\n",
+        "
+        1
+        0
+        1
+        0
+        3
+        1
+        0
+        3
+        ",
     );
 }
 
@@ -913,7 +952,16 @@ fn trait_const_default_with_self_type() {
             println!("{}", <() as Tr>::C);
         }
         "#,
-        "1\n0\n1\n0\n3\n1\n0\n3\n",
+        "
+        1
+        0
+        1
+        0
+        3
+        1
+        0
+        3
+        ",
     );
 }
 
@@ -934,6 +982,9 @@ fn trait_default_param_chain() {
             <u32 as Tr<u32, u32>>::a();
         }
         "#,
-        "1\n1\n",
+        "
+        1
+        1
+        ",
     );
 }

@@ -18,7 +18,13 @@ fn basic_loop() {
             }
         }
         "#,
-        "0\n1\n2\n3\n4\n",
+        "
+        0
+        1
+        2
+        3
+        4
+        ",
     );
 }
 
@@ -37,7 +43,11 @@ fn loop_break_no_labels() {
             }
         }
         "#,
-        "0\n1\n2\n",
+        "
+        0
+        1
+        2
+        ",
     );
 }
 
@@ -56,7 +66,11 @@ fn loop_break_same_label() {
             }
         }
         "#,
-        "0\n1\n2\n",
+        "
+        0
+        1
+        2
+        ",
     );
 }
 
@@ -75,7 +89,11 @@ fn loop_break_loop_label() {
             }
         }
         "#,
-        "0\n1\n2\n",
+        "
+        0
+        1
+        2
+        ",
     );
 }
 
@@ -91,7 +109,9 @@ fn loop_break_in_condition() {
             println!("{}", 3_u32);
         }
         "#,
-        "1\n3\n",
+        "
+        1
+        3",
     );
 }
 
@@ -134,7 +154,12 @@ fn loop_continue_no_labels() {
             }
         }
         "#,
-        "1\n2\n4\n5\n",
+        "
+        1
+        2
+        4
+        5
+        ",
     );
 }
 
@@ -153,7 +178,12 @@ fn loop_continue_same_label() {
             }
         }
         "#,
-        "1\n2\n4\n5\n",
+        "
+        1
+        2
+        4
+        5
+        ",
     );
 }
 
@@ -172,7 +202,12 @@ fn loop_continue_loop_label() {
             }
         }
         "#,
-        "1\n2\n4\n5\n",
+        "
+        1
+        2
+        4
+        5
+        ",
     );
 }
 
@@ -215,7 +250,10 @@ fn loop_return() {
             }
         }
         "#,
-        "1\n2\n",
+        "
+        1
+        2
+        ",
     );
 }
 
@@ -330,7 +368,20 @@ fn double_loop() {
             }
         }
         "#,
-        "0\n0\n0\n1\n0\n2\n1\n0\n1\n1\n1\n2\n",
+        "
+        0
+        0
+        0
+        1
+        0
+        2
+        1
+        0
+        1
+        1
+        1
+        2
+        ",
     );
 }
 
@@ -354,7 +405,16 @@ fn double_loop_break_one() {
             }
         }
         "#,
-        "0\n0\n1\n0\n1\n1\n1\n2\n",
+        "
+        0
+        0
+        1
+        0
+        1
+        1
+        1
+        2
+        ",
     );
 }
 
@@ -378,7 +438,16 @@ fn double_loop_break_one_all_labelled() {
             }
         }
         "#,
-        "0\n0\n1\n0\n1\n1\n1\n2\n",
+        "
+        0
+        0
+        1
+        0
+        1
+        1
+        1
+        2
+        ",
     );
 }
 
@@ -402,7 +471,10 @@ fn double_loop_break_both_all_labelled() {
             }
         }
         "#,
-        "0\n0\n",
+        "
+        0
+        0
+        ",
     );
 }
 
@@ -426,7 +498,10 @@ fn double_loop_break_both_one_labelled() {
             }
         }
         "#,
-        "0\n0\n",
+        "
+        0
+        0
+        ",
     );
 }
 
@@ -450,7 +525,10 @@ fn double_loop_return() {
             }
         }
         "#,
-        "0\n0\n",
+        "
+        0
+        0
+        ",
     );
 }
 

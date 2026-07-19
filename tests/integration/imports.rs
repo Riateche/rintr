@@ -23,7 +23,7 @@ fn simple_import() {
             bar(1_u32);
         }
         "#,
-        "1\n",
+        "1",
     );
 }
 
@@ -201,7 +201,7 @@ fn underscore_import_brings_trait_into_scope() {
             }
             "#,
         ),
-        "1\n"
+        "1"
     );
 }
 
@@ -223,7 +223,7 @@ fn complex_import() {
             baz(1_u32);
         }
         "#,
-        "1\n",
+        "1",
     );
 }
 
@@ -355,7 +355,10 @@ fn import_final_self() {
             foo2::bar(2_u32);
         }
         "#,
-        "1\n2\n",
+        "
+        1
+        2
+        ",
     );
 }
 
@@ -378,7 +381,10 @@ fn import_final_self_rename() {
             foo3::bar(2_u32);
         }
         "#,
-        "1\n2\n",
+        "
+        1
+        2
+        ",
     );
 }
 
@@ -694,7 +700,7 @@ fn glob_import() {
             bar(1);
         }
         "#,
-        "1\n",
+        "1",
     );
 }
 
@@ -718,7 +724,7 @@ fn glob_import_shadowed_by_other() {
             bar();
         }
         "#,
-        "2\n",
+        "2",
     );
 }
 
@@ -740,7 +746,7 @@ fn glob_import_non_ambiguous_duplicate() {
             x();
         }
         "#,
-        "1\n",
+        "1",
     );
 }
 
@@ -899,7 +905,7 @@ fn chain_glob_import() {
             println!("{}", b::S {});
         }
         "#,
-        "S\n",
+        "S",
     );
 }
 

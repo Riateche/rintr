@@ -68,8 +68,24 @@ fn execute_with_dependency(dep_source: &str, main_source: &str) -> anyhow::Resul
 
 #[track_caller]
 fn expect_output_with_dependency(dep_source: &str, main_source: &str, expected: &str) {
-    let output = execute_with_dependency(dep_source, main_source).expect("execution failed");
-    assert_eq!(output, expected, "output mismatch");
+    let actual = execute_with_dependency(dep_source, main_source).expect("execution failed");
+    let expected = strip_code_block(expected);
+    if actual != expected {
+        let dep_source = strip_code_block(dep_source);
+        let main_source = strip_code_block(main_source);
+        panic!(
+            "output mismatch!\n\
+            ---[ Dependency crate code ]---\n\
+            {dep_source}\n\
+            ---[ Main crate code ]---\n\
+            {main_source}\n\
+            ---[ Expected ]---\n\
+            {expected}\n\
+            ---[ Actual ]---\n\
+            {actual}\n\
+            ----------"
+        );
+    }
 }
 
 #[track_caller]
@@ -104,7 +120,7 @@ fn dependency_by_path() {
             dep1::fn1();
         }
         "#,
-        "42\n",
+        "42",
     );
 }
 
@@ -121,7 +137,7 @@ fn dependency_by_path_with_leading_colon() {
             ::dep1::fn1();
         }
         "#,
-        "42\n",
+        "42",
     );
 }
 
@@ -140,7 +156,7 @@ fn use_dependency() {
             fn1();
         }
         "#,
-        "42\n",
+        "42",
     );
 }
 
@@ -231,7 +247,11 @@ fn extern_crate_rename_at_root_visible_in_all_modules() {
             b::c::invoke();
         }
         "#,
-        "42\n42\n42\n",
+        "
+        42
+        42
+        42
+        ",
     );
 }
 
@@ -257,7 +277,7 @@ fn extern_crate_rename_at_root_importable_via_use_from_another_module() {
             a::invoke();
         }
         "#,
-        "42\n",
+        "42",
     );
 }
 
@@ -294,7 +314,11 @@ fn extern_crate_at_root_visible_in_all_modules() {
             b::c::invoke();
         }
         "#,
-        "42\n42\n42\n",
+        "
+        42
+        42
+        42
+        ",
     );
 }
 
@@ -320,7 +344,7 @@ fn extern_crate_at_root_importable_via_use_from_another_module() {
             a::invoke();
         }
         "#,
-        "42\n",
+        "42",
     );
 }
 
@@ -348,7 +372,7 @@ fn extern_crate_rename_in_module_visible_only_in_that_module() {
             a::invoke();
         }
         "#,
-        "42\n",
+        "42",
     );
 }
 
@@ -407,7 +431,7 @@ fn extern_crate_in_module_visible_only_in_that_module() {
             a::invoke();
         }
         "#,
-        "42\n",
+        "42",
     );
 }
 
@@ -433,7 +457,7 @@ fn extern_crate_in_module_dep_still_visible_outside_via_extern_prelude() {
             dep1::fn1();
         }
         "#,
-        "42\n",
+        "42",
     );
 }
 
@@ -667,7 +691,7 @@ fn extern_crate_self_as_alias() {
             me::helper();
         }
         "#,
-        "7\n",
+        "7",
     );
 }
 
@@ -791,7 +815,7 @@ fn crate_path_in_dependency_fn() {
             println!("{}", dep1::fn1());
         }
         "#,
-        "1\n",
+        "1",
     );
 }
 
@@ -816,6 +840,6 @@ fn crate_path_in_dependency_method() {
             println!("{}", dep1::S.fn1());
         }
         "#,
-        "1\n",
+        "1",
     );
 }

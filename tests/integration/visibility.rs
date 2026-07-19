@@ -2,7 +2,7 @@ use {
     crate::{
         assert_error,
         crates::execute_with_dependency_expecting_error,
-        runner::{assert_output, execute, execute_expecting_error},
+        runner::{assert_output, execute_expecting_error},
     },
     insta::assert_snapshot,
 };
@@ -251,12 +251,11 @@ fn invalid_visibility_pub_no_in_super_super() {
 const PRIVATE_VISIBILITIES: &[&str] = &["", "pub(in crate::a) ", "pub(in self) "];
 
 #[test]
-fn private() {
+fn visibility_private() {
     for vis in PRIVATE_VISIBILITIES {
         println!("checking {vis:?}");
-        assert_eq!(
-            execute(
-                &r#"
+        assert_output(
+            &r#"
                 mod a {
                     $visfn func() {
                         println!("{}", 1);
@@ -291,9 +290,15 @@ fn private() {
                     a::b2::test4();
                 }
                 "#
-                .replace("$vis", vis),
-            ),
-            "1\n1\n1\n1\n1\n1\n"
+            .replace("$vis", vis),
+            "
+            1
+            1
+            1
+            1
+            1
+            1
+            ",
         );
     }
 }
@@ -583,7 +588,12 @@ fn pub_crate_visible_within_crate() {
             m::item();
         }
         "#,
-        "1\n1\n1\n1\n",
+        "
+        1
+        1
+        1
+        1
+        ",
     );
 }
 
@@ -657,7 +667,12 @@ fn pub_super_visible_in_super_and_descendants() {
             a::other::from_sibling();
         }
         "#,
-        "1\n1\n1\n1\n",
+        "
+        1
+        1
+        1
+        1
+        ",
     );
 }
 
@@ -764,7 +779,12 @@ fn pub_in_module_visible_in_module_and_descendants() {
             a::d::from_sibling();
         }
         "#,
-        "1\n1\n1\n1\n",
+        "
+        1
+        1
+        1
+        1
+        ",
     );
 }
 

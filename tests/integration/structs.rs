@@ -19,7 +19,7 @@ fn struct_initializer() {
             println!("{}", car);
         }
         "#,
-        "Car { speed: 1, price: 2 }\n",
+        "Car { speed: 1, price: 2 }",
     );
 }
 
@@ -33,7 +33,7 @@ fn struct_initializer_tuple() {
             println!("{}", car);
         }
         "#,
-        "Car(1, 2)\n",
+        "Car(1, 2)",
     );
 }
 
@@ -47,7 +47,7 @@ fn struct_initializer_unit() {
             println!("{}", car);
         }
         "#,
-        "Car\n",
+        "Car",
     );
 }
 
@@ -169,7 +169,7 @@ fn struct_in_struct() {
             println!("{}", car);
         }
         "#,
-        "Car { speed: 1, price: 2, engine: Engine { horses: 3 } }\n",
+        "Car { speed: 1, price: 2, engine: Engine { horses: 3 } }",
     );
 }
 
@@ -191,7 +191,7 @@ fn struct_in_struct_reversed() {
             println!("{}", car);
         }
         "#,
-        "Car { speed: 1, price: 2, engine: Engine { horses: 3 } }\n",
+        "Car { speed: 1, price: 2, engine: Engine { horses: 3 } }",
     );
 }
 
@@ -218,6 +218,6 @@ fn struct_in_struct_module() {
             println!("{}", car);
         }
         "#,
-        "Car { speed: 1, price: 2, engine: Engine { horses: 3 } }\n",
+        "Car { speed: 1, price: 2, engine: Engine { horses: 3 } }",
     );
 }
