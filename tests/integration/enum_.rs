@@ -1,5 +1,8 @@
 use {
-    crate::runner::{assert_output, execute_expecting_error},
+    crate::{
+        assert_error,
+        runner::{assert_output, execute_expecting_error},
+    },
     insta::assert_snapshot,
 };
 
@@ -111,23 +114,22 @@ fn enum_const() {
 
 #[test]
 fn enum_const_is_not_method() {
-    assert_snapshot!(execute_expecting_error(
-    r#"
-    enum Operator {
-        Add,
-        Subtract,
-    }
+    assert_error!(
+        r#"
+        enum Operator {
+            Add,
+            Subtract,
+        }
 
-    impl Operator {
-        const X: u32 = 1;
-    }
+        impl Operator {
+            const X: u32 = 1;
+        }
 
-    fn main() {
-        println!("{}", Operator::Add.X());
-    }
-    "#),
-
-    @r#"
+        fn main() {
+            println!("{}", Operator::Add.X());
+        }
+        "#,
+        @r#"
     Error: no method `X` found for enum `crate::Operator` in the current scope
         ╭─[ main.rs:11:34 ]
         │
@@ -141,5 +143,6 @@ fn enum_const_is_not_method() {
         │           ┬
         │           ╰── this is not a method
     ────╯
-    "#);
+    "#
+    );
 }
