@@ -2,9 +2,8 @@ use {
     crate::{
         context::InterpreterContext,
         definitions::{
-            ConstDefinition, GenericParams, GenericTypeParameter, ImplItemDefinition,
-            MethodDefinition, TraitDefinition, TraitInstance, TraitPath, as_mut_unwrap,
-            bounds::Bounds,
+            ConstDefinition, GenericParams, ImplItemDefinition, MethodDefinition, TraitDefinition,
+            TraitInstance, TraitPath, TypeParameter, as_mut_unwrap, bounds::Bounds,
         },
         executor::syn_type_to_type,
         name_resolver::{PathContext, resolve_path_as_trait},
@@ -106,7 +105,7 @@ impl TraitImplItem {
 struct TraitImplInner {
     impl_scope_path: Option<ScopePath>,
     /// Type parameters declared in `impl<...>`.
-    type_params: Vec<GenericTypeParameter>,
+    type_params: Vec<TypeParameter>,
     /// Type on which the `impl` is defined.
     self_type: Type,
     /// Implemented trait and its generic parameters.
@@ -310,7 +309,7 @@ impl TraitImpl {
             .any(|m| &m.ident == ident && matches!(m.kind, TraitImplItemKind::Method { .. }))
     }
 
-    pub fn type_params(&self) -> &[GenericTypeParameter] {
+    pub fn type_params(&self) -> &[TypeParameter] {
         &self.0.type_params
     }
 
@@ -381,7 +380,7 @@ impl TraitImplItemDefinition {
 
     pub fn instantiate_impl(
         &self,
-        mapping: &IndexMap<GenericTypeParameter, Type>,
+        mapping: &IndexMap<TypeParameter, Type>,
         context: &InterpreterContext,
         span: &Span,
     ) -> anyhow::Result<Self> {
@@ -596,7 +595,7 @@ impl ResolvedTraitImpl {
     /// on the `impl`'s type parameters.
     pub fn instantiate(
         &self,
-        mapping: &IndexMap<GenericTypeParameter, Type>,
+        mapping: &IndexMap<TypeParameter, Type>,
         context: &InterpreterContext,
         span: &Span,
     ) -> anyhow::Result<ResolvedTraitImpl> {

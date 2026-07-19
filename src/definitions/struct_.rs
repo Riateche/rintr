@@ -4,8 +4,8 @@ use {
     crate::{
         context::InterpreterContext,
         definitions::{
-            FieldsDefinitionKind, FunctionDefinition, GenericParams, GenericTypeParameter,
-            bounds::Bounds, function::FunctionImplementation,
+            FieldsDefinitionKind, FunctionDefinition, GenericParams, TypeParameter,
+            TypeParameterDeclaration, bounds::Bounds, function::FunctionImplementation,
         },
         scope_path::ScopePath,
         type_::{FnType, StructType, Type, TypeHint},
@@ -24,7 +24,7 @@ use {
 #[derive(Debug, Serialize, Deserialize)]
 struct StructItemInner {
     struct_scope_path: ScopePath,
-    generics: Vec<GenericTypeParameter>,
+    generics: Vec<TypeParameter>,
     #[serde(with = "serde_rc")]
     item: Arc<syn::ItemStruct>,
     #[serde(with = "serde_rc")]
@@ -53,7 +53,7 @@ impl Hash for StructItem {
 impl StructItem {
     pub fn new(
         struct_scope_path: ScopePath,
-        generics: Vec<GenericTypeParameter>,
+        generics: Vec<TypeParameter>,
         item: Arc<syn::ItemStruct>,
         definition: Arc<Mutex<Option<StructDefinition>>>,
     ) -> Self {
@@ -69,7 +69,7 @@ impl StructItem {
         &self.0.struct_scope_path
     }
 
-    pub fn generics(&self) -> &[GenericTypeParameter] {
+    pub fn generics(&self) -> &[TypeParameter] {
         &self.0.generics
     }
 
@@ -94,8 +94,7 @@ struct StructDefinitionInner {
     struct_scope_path: ScopePath,
     ident: Ident,
     fields: FieldsDefinitionKind,
-    generics: Vec<GenericTypeParameter>,
-    bounds: Bounds,
+    type_params: TypeParameterDeclaration,
 }
 
 const _: () = const {
@@ -131,14 +130,16 @@ impl StructDefinition {
         context: &InterpreterContext,
         struct_scope_path: &ScopePath,
         item: &syn::ItemStruct,
-        generics: Vec<GenericTypeParameter>,
+        type_parameters: Vec<TypeParameter>,
     ) -> anyhow::Result<Self> {
         Ok(Self(Arc::new(StructDefinitionInner {
             struct_scope_path: struct_scope_path.clone(),
             ident: item.ident.clone(),
             fields: FieldsDefinitionKind::parse(context, struct_scope_path, &item.fields)?,
-            generics,
-            bounds: Bounds::parse(context, struct_scope_path, &item.generics)?,
+            type_params: TypeParameterDeclaration::new(
+                type_parameters,
+                Bounds::parse(context, struct_scope_path, &item.generics)?,
+            ),
         })))
     }
 
@@ -150,19 +151,16 @@ impl StructDefinition {
         &self.0.ident
     }
 
-    pub fn generics(&self) -> &[GenericTypeParameter] {
-        &self.0.generics
-    }
-
-    pub fn bounds(&self) -> &Bounds {
-        &self.0.bounds
+    pub fn type_params(&self) -> &TypeParameterDeclaration {
+        &self.0.type_params
     }
 
     pub fn as_type(&self) -> StructType {
         StructType::new(
             self.0.struct_scope_path.clone(),
             self.0
-                .generics
+                .type_params
+                .type_parameters()
                 .iter()
                 .cloned()
                 .map(Type::GenericParameter)
@@ -179,7 +177,8 @@ impl StructDefinition {
                     Type::Struct(StructType::new(
                         self.type_scope().clone(),
                         self.0
-                            .generics
+                            .type_params
+                            .type_parameters()
                             .iter()
                             .cloned()
                             .map(Type::GenericParameter)
@@ -187,7 +186,7 @@ impl StructDefinition {
                     )),
                 );
                 let definition = self.clone();
-                let params = GenericParams::new(self.0.generics.clone(), self.0.bounds.clone());
+                let params = GenericParams::from(self.0.type_params.clone());
                 let func = FunctionDefinition::new(
                     self.ident().clone(),
                     params.clone(),
@@ -203,12 +202,13 @@ impl StructDefinition {
             }
             FieldsDefinitionKind::Unit => {
                 let mut generics = None;
-                if !self.0.generics.is_empty() {
+                if !self.0.type_params.is_empty() {
                     match type_hint {
                         TypeHint::Exact(expected_type) | TypeHint::Likely(expected_type) => {
                             if let Type::Struct(expected_type) = expected_type {
                                 if expected_type.struct_scope_path() == &self.0.struct_scope_path
-                                    && expected_type.generics().len() == self.0.generics.len()
+                                    && expected_type.generics().len()
+                                        == self.0.type_params.type_parameters().len()
                                 {
                                     generics = Some(expected_type.generics().to_vec());
                                 }
@@ -217,14 +217,8 @@ impl StructDefinition {
                         TypeHint::Infer => {}
                     }
                 }
-                let generics = generics.unwrap_or_else(|| {
-                    self.0
-                        .generics
-                        .iter()
-                        .cloned()
-                        .map(Type::GenericParameter)
-                        .collect()
-                });
+                let generics = generics
+                    .unwrap_or_else(|| self.0.type_params.type_parameters_as_types().collect());
                 let value =
                     StructValue::new_validated(self.clone(), generics, FieldsValueKind::Unit);
                 Some(ValueBox::new(value))
@@ -244,7 +238,7 @@ struct StructValueItemInner {
     item: Arc<syn::ItemStruct>,
     #[serde(with = "serde_rc")]
     definition: Arc<Mutex<Option<StructDefinition>>>,
-    generics: Vec<GenericTypeParameter>,
+    generics: Vec<TypeParameter>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -261,7 +255,7 @@ impl StructValueItem {
         struct_scope_path: ScopePath,
         item: Arc<syn::ItemStruct>,
         definition: Arc<Mutex<Option<StructDefinition>>>,
-        generics: Vec<GenericTypeParameter>,
+        generics: Vec<TypeParameter>,
     ) -> Self {
         Self(Arc::new(StructValueItemInner {
             struct_scope_path,

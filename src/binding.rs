@@ -1,7 +1,5 @@
 use {
-    crate::{
-        definitions::GenericTypeParameter, scope_path::ScopePath, type_::Type, value::ValueBox,
-    },
+    crate::{definitions::TypeParameter, scope_path::ScopePath, type_::Type, value::ValueBox},
     anyhow::Context as _,
     indexmap::IndexMap,
     syn::Ident,
@@ -52,7 +50,7 @@ pub struct BindingFrame {
     kind: BindingFrameKind,
     scope_path: ScopePath,
     bindings: Vec<Binding>,
-    generics: IndexMap<GenericTypeParameter, Type>,
+    generics: IndexMap<TypeParameter, Type>,
     lifetime_extended_until_end_of_statement: Vec<ValueBox>,
 }
 
@@ -80,10 +78,10 @@ impl BindingFrame {
         self.bindings.push(binding);
     }
 
-    pub fn set_generics(&mut self, generics: IndexMap<GenericTypeParameter, Type>) {
+    pub fn set_generics(&mut self, generics: IndexMap<TypeParameter, Type>) {
         self.generics = generics;
     }
-    pub fn add_generic(&mut self, param: GenericTypeParameter, type_: Type) {
+    pub fn add_generic(&mut self, param: TypeParameter, type_: Type) {
         self.generics.insert(param, type_);
     }
 
@@ -99,7 +97,7 @@ impl BindingFrame {
         self.lifetime_extended_until_end_of_statement.clear();
     }
 
-    pub fn generics(&self) -> &IndexMap<GenericTypeParameter, Type> {
+    pub fn generics(&self) -> &IndexMap<TypeParameter, Type> {
         &self.generics
     }
 }

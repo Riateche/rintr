@@ -3,8 +3,8 @@ use {
         binding::{BindingFrameKind, BindingFrames},
         context::InterpreterContext,
         definitions::{
-            EnumItem, EnumVariantItem, EnumVariantValueItem, GenericTypeParameter,
-            ImplItemDefinition, StructItem, TraitInstance, TraitItem,
+            EnumItem, EnumVariantItem, EnumVariantValueItem, ImplItemDefinition, StructItem,
+            TraitInstance, TraitItem, TypeParameter,
         },
         error::{Error, ErrorId, unsupported},
         executor::{syn_type_to_type, syn_type_to_type_with_binding_frames},
@@ -1823,7 +1823,7 @@ fn parse_generic_args(
     original_scope_path: &ScopePath,
     arguments: &syn::PathArguments,
     item_scope: &ScopePath,
-    item_generics: &[GenericTypeParameter],
+    item_generics: &[TypeParameter],
     path_context: PathContext,
 ) -> anyhow::Result<Vec<Type>> {
     let arguments = match arguments {

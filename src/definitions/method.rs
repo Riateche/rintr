@@ -3,8 +3,8 @@ use {
         ScopePath,
         context::InterpreterContext,
         definitions::{
-            FunctionDefinition, GenericTypeParameter, TraitDefinition, bounds::Bounds,
-            function::FunctionItemKind,
+            FunctionDefinition, TraitDefinition, TypeParameter, TypeParameterDeclaration,
+            bounds::Bounds, function::FunctionItemKind,
         },
         scope_path::ScopePathComponent,
         type_::Type,
@@ -91,13 +91,17 @@ impl MethodDefinition {
             &match item {
                 TraitFnItem::Impl(item) => FunctionItemKind::Associated {
                     item,
-                    impl_generics: impl_or_trait_generics,
-                    impl_bounds: impl_or_trait_bounds,
+                    impl_params: TypeParameterDeclaration::new(
+                        impl_or_trait_generics,
+                        impl_or_trait_bounds,
+                    ),
                 },
                 TraitFnItem::Default(item) => FunctionItemKind::TraitDefault {
                     item,
-                    trait_generics: impl_or_trait_generics,
-                    trait_bounds: impl_or_trait_bounds,
+                    trait_params: TypeParameterDeclaration::new(
+                        impl_or_trait_generics,
+                        impl_or_trait_bounds,
+                    ),
                 },
             },
         )?;
@@ -111,7 +115,7 @@ impl MethodDefinition {
 
     pub fn instantiate_impl(
         &self,
-        mapping: &IndexMap<GenericTypeParameter, Type>,
+        mapping: &IndexMap<TypeParameter, Type>,
         context: &InterpreterContext,
         span: &Span,
     ) -> anyhow::Result<MethodDefinition> {
@@ -127,7 +131,7 @@ impl MethodDefinition {
     #[expect(dead_code)]
     pub fn instantiate(
         &self,
-        mapping: &IndexMap<GenericTypeParameter, Type>,
+        mapping: &IndexMap<TypeParameter, Type>,
         context: &InterpreterContext,
         span: &Span,
     ) -> anyhow::Result<MethodDefinition> {

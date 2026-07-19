@@ -3,8 +3,8 @@ use {
         Error, ErrorId, ScopePath,
         context::InterpreterContext,
         definitions::{
-            Bounds, ConstDefinition, GenericParams, GenericTypeParameter, ImplItemDefinition,
-            MethodDefinition, as_mut_unwrap,
+            Bounds, ConstDefinition, GenericParams, ImplItemDefinition, MethodDefinition,
+            TypeParameter, as_mut_unwrap,
         },
         executor::{parse_visibility, syn_type_to_type},
         name_resolver::PathContext,
@@ -116,7 +116,7 @@ pub enum InherentImplItemKind {
 struct InherentImplInner {
     impl_scope_path: Option<ScopePath>,
     /// Type parameters declared in `impl<...>`.
-    type_params: Vec<GenericTypeParameter>,
+    type_params: Vec<TypeParameter>,
     /// Type on which the `impl` is defined.
     self_type: Type,
     items: Vec<InherentImplItemInfo>,
@@ -254,7 +254,7 @@ impl InherentImpl {
             .any(|m| &m.ident == ident && matches!(m.kind, InherentImplItemKind::Method))
     }
 
-    pub fn type_params(&self) -> &[GenericTypeParameter] {
+    pub fn type_params(&self) -> &[TypeParameter] {
         &self.0.type_params
     }
 }
@@ -376,7 +376,7 @@ impl ResolvedInherentImpl {
     /// on the `impl`'s type parameters.
     pub fn instantiate(
         &self,
-        mapping: &IndexMap<GenericTypeParameter, Type>,
+        mapping: &IndexMap<TypeParameter, Type>,
         context: &InterpreterContext,
         span: &Span,
     ) -> anyhow::Result<ResolvedInherentImpl> {

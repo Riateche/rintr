@@ -3,8 +3,8 @@ use {
     crate::{
         context::InterpreterContext,
         definitions::{
-            FieldsDefinitionKind, FunctionDefinition, GenericParams, GenericTypeParameter,
-            bounds::Bounds, function::FunctionImplementation,
+            FieldsDefinitionKind, FunctionDefinition, GenericParams, TypeParameter, bounds::Bounds,
+            function::FunctionImplementation, generic_param::TypeParameterDeclaration,
         },
         scope_path::{EnumVariantPath, ScopePath, ScopePathComponent},
         type_::{EnumType, FnType, Type, TypeHint},
@@ -26,7 +26,7 @@ use {
 struct EnumItemInner {
     enum_scope_path: ScopePath,
     item: syn::ItemEnum,
-    generics: Vec<GenericTypeParameter>,
+    generics: Vec<TypeParameter>,
     #[serde(with = "serde_rc")]
     definition: Arc<Mutex<Option<EnumDefinition>>>,
 }
@@ -53,7 +53,7 @@ impl Hash for EnumItem {
 impl EnumItem {
     pub fn new(
         enum_scope_path: ScopePath,
-        generics: Vec<GenericTypeParameter>,
+        generics: Vec<TypeParameter>,
         item: syn::ItemEnum,
     ) -> Self {
         Self(Arc::new(EnumItemInner {
@@ -68,7 +68,7 @@ impl EnumItem {
         &self.0.enum_scope_path
     }
 
-    pub fn generics(&self) -> &[GenericTypeParameter] {
+    pub fn generics(&self) -> &[TypeParameter] {
         &self.0.generics
     }
 }
@@ -145,7 +145,7 @@ pub struct EnumVariantItem {
     pub path: EnumVariantPath,
     #[serde(with = "serde_rc")]
     pub item: Arc<syn::Variant>,
-    pub enum_generics: Vec<GenericTypeParameter>,
+    pub enum_generics: Vec<TypeParameter>,
     #[serde(with = "serde_rc")]
     pub enum_syn_generics: Arc<syn::Generics>,
     #[serde(with = "serde_rc")]
@@ -165,7 +165,7 @@ impl EnumVariantItem {
         path: EnumVariantPath,
         item: Arc<syn::Variant>,
         definition: Arc<Mutex<Option<EnumVariantDefinition>>>,
-        enum_generics: Vec<GenericTypeParameter>,
+        enum_generics: Vec<TypeParameter>,
         enum_syn_generics: Arc<syn::Generics>,
     ) -> Self {
         Self {
@@ -201,8 +201,7 @@ impl EnumVariantItem {
 pub struct EnumVariantDefinitionInner {
     enum_scope_path: ScopePath,
     ident: Ident,
-    enum_generics: Vec<GenericTypeParameter>,
-    enum_bounds: Bounds,
+    enum_params: TypeParameterDeclaration,
     fields: FieldsDefinitionKind,
 }
 
@@ -226,15 +225,14 @@ impl EnumVariantDefinition {
         context: &InterpreterContext,
         enum_scope_path: &ScopePath,
         item: &syn::Variant,
-        enum_generics: Vec<GenericTypeParameter>,
+        enum_params: Vec<TypeParameter>,
         enum_syn_generics: &syn::Generics,
     ) -> anyhow::Result<Self> {
         let enum_bounds = Bounds::parse(context, enum_scope_path, enum_syn_generics)?;
         Ok(Self(Arc::new(EnumVariantDefinitionInner {
             enum_scope_path: enum_scope_path.clone(),
             ident: item.ident.clone(),
-            enum_generics,
-            enum_bounds,
+            enum_params: TypeParameterDeclaration::new(enum_params, enum_bounds),
             fields: FieldsDefinitionKind::parse(context, enum_scope_path, &item.fields)?,
         })))
     }
@@ -251,19 +249,16 @@ impl EnumVariantDefinition {
         &self.0.enum_scope_path
     }
 
-    pub fn enum_generics(&self) -> &[GenericTypeParameter] {
-        &self.0.enum_generics
-    }
-
-    pub fn enum_bounds(&self) -> &Bounds {
-        &self.0.enum_bounds
+    pub fn enum_params(&self) -> &TypeParameterDeclaration {
+        &self.0.enum_params
     }
 
     pub fn as_type(&self) -> EnumType {
         EnumType::new(
             self.0.enum_scope_path.clone(),
             self.0
-                .enum_generics
+                .enum_params
+                .type_parameters()
                 .iter()
                 .cloned()
                 .map(Type::GenericParameter)
@@ -280,7 +275,8 @@ impl EnumVariantDefinition {
                     Type::Enum(EnumType::new(
                         self.0.enum_scope_path.clone(),
                         self.0
-                            .enum_generics
+                            .enum_params
+                            .type_parameters()
                             .iter()
                             .cloned()
                             .map(Type::GenericParameter)
@@ -288,8 +284,7 @@ impl EnumVariantDefinition {
                     )),
                 );
                 let variant_definition = self.clone();
-                let params =
-                    GenericParams::new(self.0.enum_generics.clone(), self.0.enum_bounds.clone());
+                let params = GenericParams::from(self.0.enum_params.clone());
                 let func = FunctionDefinition::new(
                     self.ident().clone(),
                     params.clone(),
@@ -305,12 +300,13 @@ impl EnumVariantDefinition {
             }
             FieldsDefinitionKind::Unit => {
                 let mut generics = None;
-                if !self.0.enum_generics.is_empty() {
+                if !self.0.enum_params.is_empty() {
                     match type_hint {
                         TypeHint::Exact(expected_type) | TypeHint::Likely(expected_type) => {
                             if let Type::Enum(expected_type) = expected_type {
                                 if expected_type.enum_scope_path() == &self.0.enum_scope_path
-                                    && expected_type.generics().len() == self.0.enum_generics.len()
+                                    && expected_type.generics().len()
+                                        == self.0.enum_params.type_parameters().len()
                                 {
                                     generics = Some(expected_type.generics().to_vec());
                                 }
@@ -319,14 +315,8 @@ impl EnumVariantDefinition {
                         TypeHint::Infer => {}
                     }
                 }
-                let generics = generics.unwrap_or_else(|| {
-                    self.0
-                        .enum_generics
-                        .iter()
-                        .cloned()
-                        .map(Type::GenericParameter)
-                        .collect()
-                });
+                let generics = generics
+                    .unwrap_or_else(|| self.0.enum_params.type_parameters_as_types().collect());
                 let value = EnumValue::new_validated(self.clone(), generics, FieldsValueKind::Unit);
                 Some(ValueBox::new(value))
             }
@@ -339,7 +329,7 @@ struct VariantValueItemInner {
     path: EnumVariantPath,
     #[serde(with = "serde_rc")]
     item: Arc<syn::Variant>,
-    enum_generics: Vec<GenericTypeParameter>,
+    enum_generics: Vec<TypeParameter>,
     #[serde(with = "serde_rc")]
     enum_syn_generics: Arc<syn::Generics>,
     #[serde(with = "serde_rc")]
@@ -360,7 +350,7 @@ impl EnumVariantValueItem {
         path: EnumVariantPath,
         item: Arc<syn::Variant>,
         definition: Arc<Mutex<Option<EnumVariantDefinition>>>,
-        enum_generics: Vec<GenericTypeParameter>,
+        enum_generics: Vec<TypeParameter>,
         enum_syn_generics: Arc<syn::Generics>,
     ) -> Self {
         Self(Arc::new(VariantValueItemInner {

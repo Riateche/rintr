@@ -2,8 +2,8 @@ use {
     crate::{
         context::InterpreterContext,
         definitions::{
-            Bounds, EnumVariantDefinition, FieldsDefinitionKind, GenericParams,
-            GenericTypeParameter, StructDefinition,
+            EnumVariantDefinition, FieldsDefinitionKind, GenericParams, StructDefinition,
+            TypeParameterDeclaration,
         },
         error::{Error, ErrorId, unsupported},
         executor::{
@@ -60,17 +60,10 @@ impl StructVariantOrUnionDefinition {
         }
     }
 
-    fn generics(&self) -> &[GenericTypeParameter] {
+    fn type_params(&self) -> &TypeParameterDeclaration {
         match self {
-            Self::Struct(definition) => definition.generics(),
-            Self::EnumVariant(definition) => definition.enum_generics(),
-        }
-    }
-
-    fn bounds(&self) -> &Bounds {
-        match self {
-            StructVariantOrUnionDefinition::Struct(definition) => definition.bounds(),
-            StructVariantOrUnionDefinition::EnumVariant(definition) => definition.enum_bounds(),
+            Self::Struct(definition) => definition.type_params(),
+            Self::EnumVariant(definition) => definition.enum_params(),
         }
     }
 
@@ -150,7 +143,7 @@ pub fn execute_struct_expression(
 
     let mut generics_mapping = IndexMap::new();
     let mut inference_points = Vec::new();
-    if !definition.generics().is_empty()
+    if !definition.type_params().is_empty()
         && let TypeHint::Exact(expected_type) | TypeHint::Likely(expected_type) = type_hint
     {
         inference_points.push(InferencePoint {
@@ -192,13 +185,13 @@ pub fn execute_struct_expression(
                             context,
                             scope_path,
                             &field.expr,
-                            &if definition.generics().is_empty() {
+                            &if definition.type_params().is_empty() {
                                 TypeHint::Exact(expected_field_type.clone())
                             } else {
                                 TypeHint::Likely(expected_field_type.clone())
                             }
                         )?);
-                        if definition.generics().is_empty() {
+                        if definition.type_params().is_empty() {
                             if value.type_() != &expected_field_type {
                                 bail!(Error::new(
                                     ErrorId::TypeMismatch,
@@ -301,13 +294,13 @@ pub fn execute_struct_expression(
                             context,
                             scope_path,
                             &field.expr,
-                            &if definition.generics().is_empty() {
+                            &if definition.type_params().is_empty() {
                                 TypeHint::Exact(expected_field_type.clone())
                             } else {
                                 TypeHint::Likely(expected_field_type.clone())
                             }
                         )?);
-                        if definition.generics().is_empty() {
+                        if definition.type_params().is_empty() {
                             if value.type_() != &expected_field_type {
                                 bail!(Error::new(
                                     ErrorId::TypeMismatch,
@@ -378,11 +371,14 @@ pub fn execute_struct_expression(
         }
     };
 
-    if !definition.generics().is_empty() {
+    if !definition.type_params().is_empty() {
         generics_mapping = infer_generic_params(&inference_points)?;
     }
-    let params = GenericParams::new(definition.generics().to_vec(), definition.bounds().clone())
-        .substitute_params(&generics_mapping, context, &expr.span())?;
+    let params = GenericParams::from(definition.type_params().clone()).substitute_params(
+        &generics_mapping,
+        context,
+        &expr.span(),
+    )?;
     let final_generics = params.values().to_vec();
 
     match definition {

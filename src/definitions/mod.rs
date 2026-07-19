@@ -21,6 +21,7 @@ use {
     serde::{Deserialize, Serialize},
     syn::Ident,
 };
+
 #[expect(unused_imports)]
 pub use {
     bounds::{Bound, Bounds},
@@ -30,7 +31,7 @@ pub use {
     },
     fields::{FieldDefinition, FieldsDefinitionKind},
     function::{FunctionDefinition, FunctionImplementation, FunctionItem},
-    generic_param::{GenericParams, GenericTypeParameter},
+    generic_param::{GenericParams, TypeParameter, TypeParameterDeclaration},
     impl_::{InherentImpl, ResolvedInherentImpl},
     method::MethodDefinition,
     static_::StaticItem,
@@ -58,7 +59,7 @@ impl ImplItem {
         }
     }
 
-    pub fn impl_generics(&self) -> &[GenericTypeParameter] {
+    pub fn impl_generics(&self) -> &[TypeParameter] {
         match self {
             ImplItem::Inherent(item) => item.impl_().type_params(),
             ImplItem::Trait(item) => item.trait_impl().type_params(),
@@ -123,7 +124,7 @@ impl ImplItemDefinition {
     #[expect(dead_code)]
     pub fn instantiate_impl(
         &self,
-        mapping: &IndexMap<GenericTypeParameter, Type>,
+        mapping: &IndexMap<TypeParameter, Type>,
         context: &InterpreterContext,
         span: &Span,
     ) -> anyhow::Result<Self> {

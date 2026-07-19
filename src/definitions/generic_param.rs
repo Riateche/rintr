@@ -17,25 +17,34 @@ use {
 };
 
 #[derive(Debug, PartialEq, Eq, Serialize, Deserialize)]
-struct GenericParamInner {
-    parent_scope_path: ScopePath,
+struct TypeParameterInner {
+    /// Scope in which the type parameter is declared. It can be any of:
+    /// struct, enum, impl, fn, trait.
+    declaration_scope_path: ScopePath,
     ident: Ident,
+    /// Default value provided at declaration, e.g. `trait Add<Rhs = Self>`.
     #[serde(with = "serde_rc")]
     default: Option<Arc<syn::Type>>,
 }
 
-/// Type namespace item corresponding to a generic type parameter.
+/// Generic type parameter, typically declared in the angle brackets (e.g. `impl<T>`).
 ///
-/// `GenericTypeParameter` represents any type parameter introduced in scope, such as
+/// `TypeParameter` represents any type parameter introduced in scope, such as
 /// `fn x<T>()`, `enum<T> {}`, `impl<T>`, etc. Type parameters cannot be used in
 /// imports.
+///
+/// Each trait has an implicit `Self` type parameter (also represented by a `TypeParameter` value).
 #[derive(Debug, Clone, Serialize, Deserialize)]
-pub struct GenericTypeParameter(#[serde(with = "serde_rc")] Arc<GenericParamInner>);
+pub struct TypeParameter(#[serde(with = "serde_rc")] Arc<TypeParameterInner>);
 
-impl GenericTypeParameter {
-    pub fn new(parent_scope_path: ScopePath, ident: Ident, default: Option<syn::Type>) -> Self {
-        Self(Arc::new(GenericParamInner {
-            parent_scope_path,
+impl TypeParameter {
+    pub fn new(
+        declaration_scope_path: ScopePath,
+        ident: Ident,
+        default: Option<syn::Type>,
+    ) -> Self {
+        Self(Arc::new(TypeParameterInner {
+            declaration_scope_path,
             ident,
             default: default.map(Arc::new),
         }))
@@ -45,8 +54,8 @@ impl GenericTypeParameter {
         &self.0.ident
     }
 
-    pub fn parent_scope_path(&self) -> &ScopePath {
-        &self.0.parent_scope_path
+    pub fn declaration_scope_path(&self) -> &ScopePath {
+        &self.0.declaration_scope_path
     }
 
     pub fn default(&self) -> Option<&Arc<syn::Type>> {
@@ -54,27 +63,61 @@ impl GenericTypeParameter {
     }
 }
 
-impl PartialEq for GenericTypeParameter {
+impl PartialEq for TypeParameter {
     fn eq(&self, other: &Self) -> bool {
         Arc::ptr_eq(&self.0, &other.0)
     }
 }
-impl Eq for GenericTypeParameter {}
-impl Hash for GenericTypeParameter {
+impl Eq for TypeParameter {}
+impl Hash for TypeParameter {
     fn hash<H: Hasher>(&self, state: &mut H) {
         Arc::as_ptr(&self.0).hash(state);
     }
 }
 
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct TypeParameterDeclaration {
+    type_parameters: Vec<TypeParameter>,
+    bounds: Bounds,
+}
+
+impl TypeParameterDeclaration {
+    pub fn new(type_parameters: Vec<TypeParameter>, bounds: Bounds) -> Self {
+        Self {
+            type_parameters,
+            bounds,
+        }
+    }
+
+    pub fn type_parameters(&self) -> &[TypeParameter] {
+        &self.type_parameters
+    }
+
+    pub fn type_parameters_as_types(&self) -> impl Iterator<Item = Type> + '_ {
+        self.type_parameters
+            .iter()
+            .map(|t| Type::GenericParameter(t.clone()))
+    }
+
+    #[expect(dead_code)]
+    pub fn bounds(&self) -> &Bounds {
+        &self.bounds
+    }
+
+    pub fn is_empty(&self) -> bool {
+        self.type_parameters.is_empty()
+    }
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct GenericParams {
-    params: Vec<GenericTypeParameter>,
+    params: Vec<TypeParameter>,
     values: Vec<Type>,
     bounds: Bounds,
 }
 
 impl GenericParams {
-    pub fn new(params: Vec<GenericTypeParameter>, bounds: Bounds) -> Self {
+    pub fn new(params: Vec<TypeParameter>, bounds: Bounds) -> Self {
         Self {
             values: Vec::new(),
             params,
@@ -90,7 +133,7 @@ impl GenericParams {
         self.params.len() == self.values.len() && self.values.iter().all(|v| !v.has_type_params())
     }
 
-    pub fn first_unset_param(&self) -> Option<&GenericTypeParameter> {
+    pub fn first_unset_param(&self) -> Option<&TypeParameter> {
         if self.params.len() != self.values.len() {
             return self.params.first();
         }
@@ -119,7 +162,7 @@ impl GenericParams {
         Ok(())
     }
 
-    pub fn params(&self) -> &[GenericTypeParameter] {
+    pub fn params(&self) -> &[TypeParameter] {
         &self.params
     }
 
@@ -133,7 +176,7 @@ impl GenericParams {
 
     pub fn substitute_params(
         &self,
-        mapping: &IndexMap<GenericTypeParameter, Type>,
+        mapping: &IndexMap<TypeParameter, Type>,
         context: &InterpreterContext,
         call_site: &Span,
     ) -> anyhow::Result<Self> {
@@ -154,5 +197,11 @@ impl GenericParams {
             values,
             bounds,
         })
+    }
+}
+
+impl From<TypeParameterDeclaration> for GenericParams {
+    fn from(value: TypeParameterDeclaration) -> Self {
+        Self::new(value.type_parameters, value.bounds)
     }
 }
