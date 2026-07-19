@@ -38,6 +38,25 @@ pub fn execute(code: &str) -> String {
     try_execute(code).expect("execution failed")
 }
 
+#[track_caller]
+pub fn assert_output(code: &str, stdout: &str) {
+    let code = strip_code_block(code);
+    let actual = execute(&code);
+    let expected = strip_code_block(stdout);
+    if actual != expected {
+        panic!(
+            "output mismatch!\n\
+            ---[ Code ]---\n\
+            {code}\n\
+            ---[ Expected ]---\n\
+            {expected}\n\
+            ---[ Actual ]---\n\
+            {actual}\n\
+            ----------"
+        );
+    }
+}
+
 /// Remove empty line from start/end (if any) and remove indentation
 /// (based on indentation of the first line).
 pub fn strip_code_block(code: &str) -> String {
