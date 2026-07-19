@@ -1,90 +1,89 @@
 use {
-    crate::runner::{execute, execute_expecting_error},
+    crate::{
+        assert_error,
+        runner::{assert_output, execute_expecting_error},
+    },
     insta::assert_snapshot,
 };
 
 #[test]
 fn generic_fn() {
-    assert_eq!(
-        execute(
-            r#"
-            trait IsOdd {
-                fn is_odd(self) -> bool;
-            }
+    assert_output(
+        r#"
+        trait IsOdd {
+            fn is_odd(self) -> bool;
+        }
 
-            impl IsOdd for u32 {
-                fn is_odd(self) -> bool {
-                    self % 2_u32 == 1_u32
-                }
+        impl IsOdd for u32 {
+            fn is_odd(self) -> bool {
+                self % 2_u32 == 1_u32
             }
+        }
 
-            impl IsOdd for () {
-                fn is_odd(self) -> bool {
-                    false
-                }
+        impl IsOdd for () {
+            fn is_odd(self) -> bool {
+                false
             }
+        }
 
-            fn oddness<T: IsOdd>(value: T) -> u32 {
-                if value.is_odd() {
-                    5
-                } else {
-                    0
-                }
+        fn oddness<T: IsOdd>(value: T) -> u32 {
+            if value.is_odd() {
+                5
+            } else {
+                0
             }
+        }
 
-            fn main() {
-                println!("{}", oddness(1_u32));
-                println!("{}", oddness(2_u32));
-                println!("{}", oddness(()));
-            }
-            "#,
-        ),
-        "5\n0\n0\n"
+        fn main() {
+            println!("{}", oddness(1_u32));
+            println!("{}", oddness(2_u32));
+            println!("{}", oddness(()));
+        }
+        "#,
+        "5\n0\n0\n",
     );
 }
 
 #[test]
 fn generic_fn_two_same_args() {
-    assert_eq!(
-        execute(
-            r#"
-            fn equalness<T: PartialEq>(a: T, b: T) -> u32 {
-                if a == b {
-                    5
-                } else {
-                    0
-                }
+    assert_output(
+        r#"
+        fn equalness<T: PartialEq>(a: T, b: T) -> u32 {
+            if a == b {
+                5
+            } else {
+                0
             }
+        }
 
-            fn main() {
-                println!("{}", equalness(1_u32, 3_u32));
-                println!("{}", equalness(3_u32, 3_u32));
-                println!("{}", equalness(true, true));
-                println!("{}", equalness(true, false));
-            }
-            "#,
-        ),
-        "0\n5\n5\n0\n"
+        fn main() {
+            println!("{}", equalness(1_u32, 3_u32));
+            println!("{}", equalness(3_u32, 3_u32));
+            println!("{}", equalness(true, true));
+            println!("{}", equalness(true, false));
+        }
+        "#,
+        "0\n5\n5\n0\n",
     );
 }
 
 #[test]
 fn generic_fn_two_same_args_type_mismatch() {
-    assert_snapshot!(execute_expecting_error(
-    r#"
-    fn equalness<T: PartialEq>(a: T, b: T) -> u32 {
-        if a == b {
-            5
-        } else {
-            0
+    assert_error!(
+        r#"
+        fn equalness<T: PartialEq>(a: T, b: T) -> u32 {
+            if a == b {
+                5
+            } else {
+                0
+            }
         }
-    }
 
-    fn main() {
-        println!("{}", equalness(1, true));
-    }
-    "#),
-    @r#"
+        fn main() {
+            println!("{}", equalness(1, true));
+        }
+        "#,
+        @r#"
     Error: type mismatch: expected i32, provided bool
         ╭─[ main.rs:10:33 ]
         │
@@ -98,15 +97,15 @@ fn generic_fn_two_same_args_type_mismatch() {
 
 #[test]
 fn generic_fn_cannot_infer_type() {
-    assert_snapshot!(execute_expecting_error(
-    r#"
-    fn x<T>() {}
+    assert_error!(
+        r#"
+        fn x<T>() {}
 
-    fn main() {
-        x();
-    }
-    "#),
-    @"
+        fn main() {
+            x();
+        }
+        "#,
+        @"
     Error: type annotation needed
        ╭─[ main.rs:4:5 ]
        │
@@ -127,39 +126,37 @@ fn generic_fn_cannot_infer_type() {
 #[test]
 #[ignore = "requires smarter inference"]
 fn generic_fn_infer_from_return_type() {
-    assert_eq!(
-        execute(
-            r#"
-            use core::ops::Add;
+    assert_output(
+        r#"
+        use core::ops::Add;
 
-            fn double<T: Add<Output = T> + Copy>(a: T) -> T {
-                a + a
-            }
+        fn double<T: Add<Output = T> + Copy>(a: T) -> T {
+            a + a
+        }
 
-            fn four() -> u32 {
-                double(2)
-            }
+        fn four() -> u32 {
+            double(2)
+        }
 
-            fn main() {
-                println!("{}", four());
-            }
-            "#,
-        ),
-        "4\n"
+        fn main() {
+            println!("{}", four());
+        }
+        "#,
+        "4\n",
     );
 }
 
 #[test]
 fn generic_fn_unsatisfied_bound() {
-    assert_snapshot!(execute_expecting_error(
-    r#"
-    fn x<T: Clone>(value: T) {}
-    struct S;
-    fn main() {
-        x(S);
-    }
-    "#),
-    @"
+    assert_error!(
+        r#"
+        fn x<T: Clone>(value: T) {}
+        struct S;
+        fn main() {
+            x(S);
+        }
+        "#,
+        @"
     Error: the trait bound `crate::S: core::clone::Clone` is not satisfied
        ╭─[ main.rs:4:5 ]
        │
@@ -179,15 +176,15 @@ fn generic_fn_unsatisfied_bound() {
 
 #[test]
 fn generic_fn_unsatisfied_bound_in_where() {
-    assert_snapshot!(execute_expecting_error(
-    r#"
-    fn x<T>(value: T) where T: Clone {}
-    struct S;
-    fn main() {
-        x(S);
-    }
-    "#),
-    @"
+    assert_error!(
+        r#"
+        fn x<T>(value: T) where T: Clone {}
+        struct S;
+        fn main() {
+            x(S);
+        }
+        "#,
+        @"
     Error: the trait bound `crate::S: core::clone::Clone` is not satisfied
        ╭─[ main.rs:4:5 ]
        │
@@ -207,197 +204,187 @@ fn generic_fn_unsatisfied_bound_in_where() {
 
 #[test]
 fn generic_method() {
-    assert_eq!(
-        execute(
-            r#"
-            trait IsOdd {
-                fn is_odd(self) -> bool;
-            }
+    assert_output(
+        r#"
+        trait IsOdd {
+            fn is_odd(self) -> bool;
+        }
 
-            impl IsOdd for u32 {
-                fn is_odd(self) -> bool {
-                    self % 2_u32 == 1_u32
+        impl IsOdd for u32 {
+            fn is_odd(self) -> bool {
+                self % 2_u32 == 1_u32
+            }
+        }
+
+        impl IsOdd for () {
+            fn is_odd(self) -> bool {
+                false
+            }
+        }
+
+        struct S;
+
+        impl S {
+            fn oddness<T: IsOdd>(&self, value: T) -> u32 {
+                if value.is_odd() {
+                    5
+                } else {
+                    0
                 }
             }
+        }
 
-            impl IsOdd for () {
-                fn is_odd(self) -> bool {
-                    false
-                }
-            }
-
-            struct S;
-
-            impl S {
-                fn oddness<T: IsOdd>(&self, value: T) -> u32 {
-                    if value.is_odd() {
-                        5
-                    } else {
-                        0
-                    }
-                }
-            }
-
-            fn main() {
-                let s = S;
-                println!("{}", s.oddness(1_u32));
-                println!("{}", s.oddness(2_u32));
-                println!("{}", s.oddness(()));
-            }
-            "#,
-        ),
-        "5\n0\n0\n"
+        fn main() {
+            let s = S;
+            println!("{}", s.oddness(1_u32));
+            println!("{}", s.oddness(2_u32));
+            println!("{}", s.oddness(()));
+        }
+        "#,
+        "5\n0\n0\n",
     );
 }
 
 #[test]
 fn generic_struct() {
-    assert_eq!(
-        execute(
-            r#"
-            struct S<T> {
-                value: T,
-            }
+    assert_output(
+        r#"
+        struct S<T> {
+            value: T,
+        }
 
-            impl<T> S<T> {
-                fn new(value: T) -> Self {
-                    Self { value }
-                }
+        impl<T> S<T> {
+            fn new(value: T) -> Self {
+                Self { value }
             }
+        }
 
-            fn main() {
-                println!("{}", S::new(1));
-            }
-            "#,
-        ),
-        "S { value: 1 }\n"
+        fn main() {
+            println!("{}", S::new(1));
+        }
+        "#,
+        "S { value: 1 }\n",
     );
 }
 
 #[test]
 fn generic_enum_variant_doesnt_conflict_with_param() {
-    assert_eq!(
-        execute(
-            r#"
-            enum E<T> {
-                T(T),
-                U,
-            }
+    assert_output(
+        r#"
+        enum E<T> {
+            T(T),
+            U,
+        }
 
-            impl<T> E<T> {
-                fn new(value: T) -> Self {
-                    Self::T(value)
-                }
+        impl<T> E<T> {
+            fn new(value: T) -> Self {
+                Self::T(value)
             }
+        }
 
-            fn main() {
-                println!("{}", E::new(1));
-                println!("{}", E::T(2));
-                println!("{}", E::<u32>::U);
-            }
-            "#,
-        ),
-        "T(1)\nT(2)\nU\n"
+        fn main() {
+            println!("{}", E::new(1));
+            println!("{}", E::T(2));
+            println!("{}", E::<u32>::U);
+        }
+        "#,
+        "T(1)\nT(2)\nU\n",
     );
 }
 
 #[test]
 fn generic_fn_associated_fn() {
-    assert_eq!(
-        execute(
-            r#"
-            trait IsOdd {
-                fn is_odd(self) -> bool;
-                fn first() -> Self;
-            }
+    assert_output(
+        r#"
+        trait IsOdd {
+            fn is_odd(self) -> bool;
+            fn first() -> Self;
+        }
 
-            impl IsOdd for u32 {
-                fn is_odd(self) -> bool {
-                    self % 2_u32 == 1_u32
-                }
-                fn first() -> Self {
-                    1
-                }
+        impl IsOdd for u32 {
+            fn is_odd(self) -> bool {
+                self % 2_u32 == 1_u32
             }
+            fn first() -> Self {
+                1
+            }
+        }
 
-            impl IsOdd for () {
-                fn is_odd(self) -> bool {
-                    false
-                }
-                fn first() -> () {
-                    ()
-                }
+        impl IsOdd for () {
+            fn is_odd(self) -> bool {
+                false
             }
+            fn first() -> () {
+                ()
+            }
+        }
 
-            fn oddness<T: IsOdd + Copy>(value: T) -> T {
-                if value.is_odd() {
-                    value
-                } else {
-                    T::first()
-                }
+        fn oddness<T: IsOdd + Copy>(value: T) -> T {
+            if value.is_odd() {
+                value
+            } else {
+                T::first()
             }
+        }
 
-            fn main() {
-                println!("{}", oddness(3_u32));
-                println!("{}", oddness(2_u32));
-                println!("{}", oddness(()));
-            }
-            "#,
-        ),
-        "3\n1\n()\n"
+        fn main() {
+            println!("{}", oddness(3_u32));
+            println!("{}", oddness(2_u32));
+            println!("{}", oddness(()));
+        }
+        "#,
+        "3\n1\n()\n",
     );
 }
 
 #[test]
 fn generic_method_uses_trait_bound() {
-    assert_eq!(
-        execute(
-            r#"
-            trait Tr {
-                fn f(self);
+    assert_output(
+        r#"
+        trait Tr {
+            fn f(self);
+        }
+        struct A;
+        impl A {
+            fn x<T: Tr>(self, value: T) {
+                value.f();
             }
-            struct A;
-            impl A {
-                fn x<T: Tr>(self, value: T) {
-                    value.f();
-                }
-            }
+        }
 
-            struct S;
-            impl Tr for S {
-                fn f(self) {
-                    println!("{}", 1);
-                }
+        struct S;
+        impl Tr for S {
+            fn f(self) {
+                println!("{}", 1);
             }
-            fn main() {
-                A.x(S);
-            }
-            "#,
-        ),
-        "1\n"
+        }
+        fn main() {
+            A.x(S);
+        }
+        "#,
+        "1\n",
     );
 }
 
 #[test]
 fn generic_method_unsatisfied_bound() {
-    assert_snapshot!(execute_expecting_error(
-    r#"
-    trait Tr {
-        fn f(self);
-    }
-    struct A;
-    impl A {
-        fn x<T: Tr>(self, value: T) {
-            value.f();
+    assert_error!(
+        r#"
+        trait Tr {
+            fn f(self);
         }
-    }
+        struct A;
+        impl A {
+            fn x<T: Tr>(self, value: T) {
+                value.f();
+            }
+        }
 
-    struct S;
-    fn main() {
-        A.x(S);
-    }
-    "#),
-    @"
+        struct S;
+        fn main() {
+            A.x(S);
+        }
+        "#,
+        @"
     Error: the trait bound `crate::S: crate::Tr` is not satisfied
         ╭─[ main.rs:13:5 ]
         │
@@ -417,54 +404,52 @@ fn generic_method_unsatisfied_bound() {
 
 #[test]
 fn generic_method_uses_impl_bound() {
-    assert_eq!(
-        execute(
-            r#"
-            trait Tr {
-                fn f(self);
+    assert_output(
+        r#"
+        trait Tr {
+            fn f(self);
+        }
+        struct A<T>(T);
+        impl<T: Tr> A<T> {
+            fn x(self) {
+                self.0.f();
             }
-            struct A<T>(T);
-            impl<T: Tr> A<T> {
-                fn x(self) {
-                    self.0.f();
-                }
-            }
+        }
 
-            struct S;
-            impl Tr for S {
-                fn f(self) {
-                    println!("{}", 1);
-                }
+        struct S;
+        impl Tr for S {
+            fn f(self) {
+                println!("{}", 1);
             }
-            fn main() {
-                A(S).x();
-            }
-            "#,
-        ),
-        "1\n"
+        }
+        fn main() {
+            A(S).x();
+        }
+        "#,
+        "1\n",
     );
 }
 
 #[test]
 fn generic_method_unsatisfied_impl_bound() {
-    assert_snapshot!(execute_expecting_error(
-    r#"
-    trait Tr {
-        fn f(self);
-    }
-    struct A<T>(T);
-    impl<T: Tr> A<T> {
-        fn x(self) {
-            self.0.f();
+    assert_error!(
+        r#"
+        trait Tr {
+            fn f(self);
         }
-    }
+        struct A<T>(T);
+        impl<T: Tr> A<T> {
+            fn x(self) {
+                self.0.f();
+            }
+        }
 
-    struct S;
-    fn main() {
-        A(S).x();
-    }
-    "#),
-    @"
+        struct S;
+        fn main() {
+            A(S).x();
+        }
+        "#,
+        @"
     Error: no method `x` found for struct `crate::A<crate::S>` in the current scope
         ╭─[ main.rs:13:10 ]
         │
@@ -490,69 +475,67 @@ fn generic_method_unsatisfied_impl_bound() {
 
 #[test]
 fn generic_trait_impl_uses_impl_bound() {
-    assert_eq!(
-        execute(
-            r#"
-            trait Tr {
-                fn f(self);
-            }
+    assert_output(
+        r#"
+        trait Tr {
+            fn f(self);
+        }
 
-            trait Tr2 {
-                fn f2(self);
-            }
+        trait Tr2 {
+            fn f2(self);
+        }
 
-            struct A<T>(T);
+        struct A<T>(T);
 
-            impl<T: Tr> Tr2 for A<T> {
-                fn f2(self) {
-                    self.0.f();
-                }
+        impl<T: Tr> Tr2 for A<T> {
+            fn f2(self) {
+                self.0.f();
             }
+        }
 
-            struct S;
-            impl Tr for S {
-                fn f(self) {
-                    println!("{}", 1);
-                }
+        struct S;
+        impl Tr for S {
+            fn f(self) {
+                println!("{}", 1);
             }
+        }
 
-            fn main() {
-                A(S).f2();
-            }
-            "#,
-        ),
-        "1\n"
+        fn main() {
+            A(S).f2();
+        }
+        "#,
+        "1\n",
     );
 }
 
 #[test]
 fn generic_trait_impl_unsatisfied_impl_bound() {
-    assert_snapshot!(execute_expecting_error(
-    r#"
-    trait Tr {
-        fn f(self);
-    }
-
-    trait Tr2 {
-        fn f2(self);
-    }
-
-    struct A<T>(T);
-
-
-    impl<T: Tr> Tr2 for A<T> {
-        fn f2(self) {
-            self.0.f();
+    assert_error!(
+        r#"
+        trait Tr {
+            fn f(self);
         }
-    }
 
-    struct S;
+        trait Tr2 {
+            fn f2(self);
+        }
 
-    fn main() {
-        A(S).f2();
-    }
-    "#),
-    @"
+        struct A<T>(T);
+
+
+        impl<T: Tr> Tr2 for A<T> {
+            fn f2(self) {
+                self.0.f();
+            }
+        }
+
+        struct S;
+
+        fn main() {
+            A(S).f2();
+        }
+        "#,
+        @"
     Error: no method `f2` found for struct `crate::A<crate::S>` in the current scope
         ╭─[ main.rs:21:10 ]
         │

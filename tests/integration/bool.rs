@@ -1,5 +1,8 @@
 use {
-    crate::runner::{execute, execute_expecting_error, execute_expecting_no_output},
+    crate::{
+        assert_error,
+        runner::{assert_output, execute, execute_expecting_error, execute_expecting_no_output},
+    },
     insta::assert_snapshot,
 };
 
@@ -63,7 +66,7 @@ fn unsupported_operations_with_bool_and_u32() {
 }
 
 #[test]
-fn boolean_eq_method() -> anyhow::Result<()> {
+fn boolean_eq_method() {
     execute_expecting_no_output(
         r#"
         fn main() {
@@ -73,33 +76,37 @@ fn boolean_eq_method() -> anyhow::Result<()> {
         }
         "#,
     );
+}
 
-    assert_snapshot!(execute_expecting_error(
-    r#"
-    fn main() {
-        let a = true;
-        let b = false;
-        assert_eq!(a.eq(&b), true);
-    }
-    "#),
-
-    @"
+#[test]
+fn boolean_eq_method_assertion_fails() {
+    assert_error!(
+        r#"
+        fn main() {
+            let a = true;
+            let b = false;
+            assert_eq!(a.eq(&b), true);
+        }
+        "#,
+        @"
     assertion failed: `(left == right)`
       left: `false`
      right: `true`
     "
     );
+}
 
-    assert_snapshot!(execute_expecting_error(
-    r#"
-    fn main() {
-        let a = true;
-        let b = false;
-        assert_eq!(a.eq(b), true);
-    }
-    "#),
-
-    @"
+#[test]
+fn boolean_eq_method_type_mismatch() {
+    assert_error!(
+        r#"
+        fn main() {
+            let a = true;
+            let b = false;
+            assert_eq!(a.eq(b), true);
+        }
+        "#,
+        @"
     Error: type mismatch: expected &bool, provided bool
        ╭─[ main.rs:4:21 ]
        │
@@ -107,22 +114,19 @@ fn boolean_eq_method() -> anyhow::Result<()> {
        │                     ┬
        │                     ╰── type mismatch
     ───╯
-    ");
-
-    Ok(())
+    "
+    );
 }
 
 #[test]
 fn bool_negate() {
-    assert_eq!(
-        execute(
-            r#"
-            fn main() {
-                let a = false;
-                println!("{}", !a);
-            }
-            "#,
-        ),
-        "true\n"
+    assert_output(
+        r#"
+        fn main() {
+            let a = false;
+            println!("{}", !a);
+        }
+        "#,
+        "true\n",
     );
 }
