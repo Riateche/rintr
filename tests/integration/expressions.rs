@@ -1,58 +1,62 @@
 use {
-    crate::runner::{execute, execute_expecting_error, try_execute_common},
+    crate::{
+        assert_error,
+        runner::{assert_output, execute_expecting_error, try_execute_common},
+    },
     insta::assert_snapshot,
 };
 
 #[test]
-fn if_expression() -> anyhow::Result<()> {
-    assert_eq!(
-        execute(
-            r#"
-            fn main() {
-                let a = true;
-                let r = if a {
-                    1_u32
-                } else {
-                    2_u32
-                };
-                println!("{}", r);
-            }
-            "#,
-        ),
-        "1\n"
+fn if_expression() {
+    assert_output(
+        r#"
+        fn main() {
+            let a = true;
+            let r = if a {
+                1_u32
+            } else {
+                2_u32
+            };
+            println!("{}", r);
+        }
+        "#,
+        "1",
     );
+}
 
-    assert_eq!(
-        execute(
-            r#"
-            fn main() {
-                let a = false;
-                let r = if a {
-                    1_u32
-                } else {
-                    2_u32
-                };
-                println!("{}", r);
-            }
-            "#,
-        ),
-        "2\n"
+#[test]
+fn if_expression2() {
+    assert_output(
+        r#"
+        fn main() {
+            let a = false;
+            let r = if a {
+                1_u32
+            } else {
+                2_u32
+            };
+            println!("{}", r);
+        }
+        "#,
+        "2",
     );
+}
 
-    assert_snapshot!(execute_expecting_error(
-    r#"
-    fn main() {
-        let a = 2_u32;
-        let r = if a {
-            1_u32
-        } else {
-            2_u32
-        };
-        println!("{}", r);
-    }
-    "#),
-
-    @"
+#[test]
+fn if_expression_condition_type_mismatch() {
+    assert_error!(
+        r#"
+        fn main() {
+            let a = 2_u32;
+            let r = if a {
+                1_u32
+            } else {
+                2_u32
+            };
+            println!("{}", r);
+        }
+        "#,
+        @"
     Error: type mismatch: expected bool, provided u32
        ╭─[ main.rs:3:16 ]
        │
@@ -61,19 +65,21 @@ fn if_expression() -> anyhow::Result<()> {
        │                ╰── type mismatch
     ───╯
     ");
+}
 
-    assert_snapshot!(execute_expecting_error(
-    r#"
-    fn main() {
-        let a = true;
-        let r = if a {
-            1_u32
-        };
-        println!("{}", r);
-    }
-    "#),
-
-    @"
+#[test]
+fn if_expression_disallows_non_unit_value_without_else() {
+    assert_error!(
+        r#"
+        fn main() {
+            let a = true;
+            let r = if a {
+                1_u32
+            };
+            println!("{}", r);
+        }
+        "#,
+        @"
     Error: type mismatch: expected (), provided u32
        ╭─[ main.rs:4:9 ]
        │
@@ -82,27 +88,27 @@ fn if_expression() -> anyhow::Result<()> {
        │           ╰──── type mismatch
     ───╯
     ");
+}
 
-    assert_eq!(
-        execute(
-            r#"
-            fn main() {
-                let a = false;
-                let b = false;
-                let r = if a {
-                    1_u32
-                } else if b {
-                    2_u32
-                } else {
-                    3_u32
-                };
-                println!("{}", r);
-            }
-            "#,
-        ),
-        "3\n"
+#[test]
+fn if_else_if_else() {
+    assert_output(
+        r#"
+        fn main() {
+            let a = false;
+            let b = false;
+            let r = if a {
+                1_u32
+            } else if b {
+                2_u32
+            } else {
+                3_u32
+            };
+            println!("{}", r);
+        }
+        "#,
+        "3",
     );
-    Ok(())
 }
 
 const OVERFLOW_ADD: &str = r#"
@@ -123,95 +129,89 @@ const OVERFLOW_SUB: &str = r#"
     }
     "#;
 
-fn run_with_overflow_checks(code: &str, enabled: bool) -> anyhow::Result<String> {
-    try_execute_common("main.rs", code, enabled, false, true)
+fn run_with_overflow_checks(code: &str, enabled: bool) -> String {
+    try_execute_common("main.rs", code, enabled, false, true).unwrap()
 }
 
 #[test]
 #[should_panic(expected = "attempt to add with overflow")]
 fn addition_with_overflow_checks() {
-    run_with_overflow_checks(OVERFLOW_ADD, true).unwrap();
+    run_with_overflow_checks(OVERFLOW_ADD, true);
 }
 
 #[test]
-fn addition_without_overflow_checks() -> anyhow::Result<()> {
-    let stdout = run_with_overflow_checks(OVERFLOW_ADD, false)?;
+fn addition_without_overflow_checks() {
+    let stdout = run_with_overflow_checks(OVERFLOW_ADD, false);
     assert_eq!(stdout, "0\n");
-    Ok(())
 }
 
 #[test]
 #[should_panic(expected = "attempt to subtract with overflow")]
 fn subtraction_with_overflow_checks() {
-    run_with_overflow_checks(OVERFLOW_SUB, true).unwrap();
+    run_with_overflow_checks(OVERFLOW_SUB, true);
 }
 
 #[test]
-fn subtraction_without_overflow_checks() -> anyhow::Result<()> {
-    let stdout = run_with_overflow_checks(OVERFLOW_SUB, false)?;
+fn subtraction_without_overflow_checks() {
+    let stdout = run_with_overflow_checks(OVERFLOW_SUB, false);
     assert_eq!(stdout, "4294967295\n"); // 2^32 - 1
-    Ok(())
 }
 
 #[test]
 fn const_in_module() {
-    assert_eq!(
-        execute(
-            r#"
-            const A: u32 = 1;
-            fn main() {
-                println!("{}", A);
-            }
-            "#,
-        ),
-        "1\n"
+    assert_output(
+        r#"
+        const A: u32 = 1;
+        fn main() {
+            println!("{}", A);
+        }
+        "#,
+        "1",
     );
 }
 
 #[test]
 fn const_assertions() {
-    assert_eq!(
-        execute(
-            r#"
-            const _: () = assert!(1 == 1);
+    assert_output(
+        r#"
+        const _: () = assert!(1 == 1);
 
-            const _: () = assert!(2 == 2);
+        const _: () = assert!(2 == 2);
 
-            fn main() {
-            }
-            "#,
-        ),
-        ""
+        fn main() {
+            println!("{}", 1);
+        }
+        "#,
+        "1",
     );
 }
 
 #[test]
 fn const_assertion_fails() {
-    assert_snapshot!(execute_expecting_error(
-    r#"
-    const A: () = assert!(1 == 2);
-    fn main() {
-        A;
-    }
-    "#),
-
-    @"assertion failed");
+    assert_error!(
+        r#"
+        const A: () = assert!(1 == 2);
+        fn main() {
+            A;
+        }
+        "#,
+        @"assertion failed"
+    );
 }
 
 #[test]
 fn unnamed_const_forbidden_in_impl() {
-    assert_snapshot!(execute_expecting_error(
-    r#"
-    struct S;
-    impl S {
-        const _: () = assert!(2 == 2);
-    }
+    assert_error!(
+        r#"
+        struct S;
+        impl S {
+            const _: () = assert!(2 == 2);
+        }
 
-    fn main() {
-    }
-    "#),
-
-    @"
+        fn main() {
+        }
+        "#,
+        @"
     Error: `const` items in this context need a name
        ╭─[ main.rs:3:11 ]
        │
@@ -224,18 +224,17 @@ fn unnamed_const_forbidden_in_impl() {
 
 #[test]
 fn const_assertions_not_evaluated_in_impl() {
-    assert_eq!(
-        execute(
-            r#"
-            struct S;
-            impl S {
-                const A: () = assert!(1 == 2);
-            }
+    assert_output(
+        r#"
+        struct S;
+        impl S {
+            const A: () = assert!(1 == 2);
+        }
 
-            fn main() {
-            }
-            "#,
-        ),
-        ""
+        fn main() {
+            println!("{}", 1);
+        }
+        "#,
+        "1",
     );
 }

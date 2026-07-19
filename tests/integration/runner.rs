@@ -121,6 +121,13 @@ pub fn execute_expecting_error(code: &str) -> String {
     }
 }
 
+#[macro_export]
+macro_rules! assert_error {
+    ($code:literal, @$snapshot:literal) => {
+        assert_snapshot!(execute_expecting_error($code), @$snapshot);
+    };
+}
+
 pub fn execute_file(path: impl AsRef<Path>) -> anyhow::Result<String> {
     let content = fs_err::read_to_string(path.as_ref())?;
     try_execute_common(
