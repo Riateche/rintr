@@ -2,10 +2,7 @@ use insta::assert_snapshot;
 
 use crate::{
     assert_error,
-    runner::{
-        assert_output, execute, execute_expecting_error, execute_expecting_no_output,
-        strip_code_block,
-    },
+    runner::{assert_output, execute, execute_expecting_error, strip_code_block},
 };
 
 #[test]
@@ -125,7 +122,7 @@ fn invalid_recursive_import() {
 
 #[test]
 fn underscore_imports() {
-    execute_expecting_no_output(
+    assert_output(
         r#"
         pub mod m {
             pub trait A {}
@@ -133,14 +130,17 @@ fn underscore_imports() {
         }
         pub use m::A as _;
         pub use m::B as _;
-        fn main() {}
+        fn main() {
+            println!("{}", 1);
+        }
         "#,
+        "1",
     );
 }
 
 #[test]
 fn useless_underscore_imports() {
-    execute_expecting_no_output(
+    assert_output(
         r#"
         pub mod m {
             pub struct A {}
@@ -148,8 +148,11 @@ fn useless_underscore_imports() {
         }
         pub use m::A as _;
         pub use m::B as _;
-        fn main() {}
+        fn main() {
+            println!("{}", 1);
+        }
         "#,
+        "1",
     );
 }
 
@@ -229,7 +232,7 @@ fn complex_import() {
 
 #[test]
 fn import_type_and_value_same_name() {
-    execute_expecting_no_output(
+    assert_output(
         r#"
         mod mod1 {
         }
@@ -241,14 +244,16 @@ fn import_type_and_value_same_name() {
             use crate::mod2::mod1;
         }
         fn main() {
+            println!("{}", 1);
         }
         "#,
+        "1",
     );
 }
 
 #[test]
 fn visible_value_invisible_type_import_does_not_conflict_with_other() {
-    execute_expecting_no_output(
+    assert_output(
         r#"
         pub mod m {
             mod a {}
@@ -261,8 +266,10 @@ fn visible_value_invisible_type_import_does_not_conflict_with_other() {
 
         fn main() {
             a();
+            println!("{}", 1);
         }
         "#,
+        "1",
     );
 }
 
@@ -912,10 +919,11 @@ fn chain_glob_import() {
 #[test]
 fn circular_glob_imports() {
     // Taken from the "One Language, Two IDE Engines" talk by Lukas Wirth & Vlad Beskrovny
-    execute_expecting_no_output(
+    assert_output(
         r#"
         fn main() {
             bar::blue();
+            println!("{}", 1);
         }
 
         pub mod foo {
@@ -929,5 +937,6 @@ fn circular_glob_imports() {
             pub fn red() {}
         }
         "#,
+        "1",
     );
 }

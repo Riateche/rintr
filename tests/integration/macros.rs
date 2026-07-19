@@ -6,7 +6,7 @@
 use {
     crate::{
         assert_error,
-        runner::{execute_expecting_error, execute_expecting_no_output},
+        runner::{assert_output, execute_expecting_error},
     },
     insta::assert_snapshot,
 };
@@ -21,14 +21,17 @@ use {
 #[test]
 fn pub_nightly_macro_imported_with_use() {
     // `pub macro` is visible outside its defining module via its module path.
-    execute_expecting_no_output(
+    assert_output(
         r#"
         mod m {
             pub macro foo { () => {} }
         }
         use m::foo;
-        fn main() {}
+        fn main() {
+            println!("{}", 1);
+        }
         "#,
+        "1",
     );
 }
 
@@ -36,7 +39,7 @@ fn pub_nightly_macro_imported_with_use() {
 fn pub_nightly_macro_re_exported_with_pub_use() {
     // The use statement's visibility modifier promotes the import so that
     // downstream modules can pull it from the re-exporter.
-    execute_expecting_no_output(
+    assert_output(
         r#"
         mod m {
             pub macro foo { () => {} }
@@ -45,8 +48,11 @@ fn pub_nightly_macro_re_exported_with_pub_use() {
             pub use crate::m::foo;
         }
         use n::foo;
-        fn main() {}
+        fn main() {
+            println!("{}", 1);
+        }
         "#,
+        "1",
     );
 }
 
@@ -54,7 +60,7 @@ fn pub_nightly_macro_re_exported_with_pub_use() {
 fn pub_nightly_macro_imported_with_pub_crate_use() {
     // `pub(crate) use` lets unrelated modules inside the same crate pick the
     // re-exported macro up.
-    execute_expecting_no_output(
+    assert_output(
         r#"
         mod m {
             pub macro foo { () => {} }
@@ -65,8 +71,11 @@ fn pub_nightly_macro_imported_with_pub_crate_use() {
         mod o {
             use crate::n::foo;
         }
-        fn main() {}
+        fn main() {
+            println!("{}", 1);
+        }
         "#,
+        "1",
     );
 }
 
@@ -134,7 +143,7 @@ fn private_use_of_nightly_macro_not_visible_from_other_modules() {
 fn macro_rules_with_macro_export_visible_at_crate_root() {
     // `#[macro_export]` already registers the macro at the crate root, so the
     // `use` lives elsewhere and pulls it via the crate-root path.
-    execute_expecting_no_output(
+    assert_output(
         r#"
         mod m {
             #[macro_export]
@@ -143,8 +152,11 @@ fn macro_rules_with_macro_export_visible_at_crate_root() {
         mod n {
             use crate::foo;
         }
-        fn main() {}
+        fn main() {
+            println!("{}", 1);
+        }
         "#,
+        "1",
     );
 }
 
@@ -153,7 +165,7 @@ fn macro_rules_with_macro_export_imported_in_another_module() {
     // Define the macro in `definition` and successfully `use` it from an
     // unrelated module `importer` via the crate-root path that
     // `#[macro_export]` exposes.
-    execute_expecting_no_output(
+    assert_output(
         r#"
         mod definition {
             #[macro_export]
@@ -162,15 +174,18 @@ fn macro_rules_with_macro_export_imported_in_another_module() {
         mod importer {
             use crate::shared;
         }
-        fn main() {}
+        fn main() {
+            println!("{}", 1);
+        }
         "#,
+        "1",
     );
 }
 
 #[test]
 fn macro_rules_with_macro_export_can_be_re_exported() {
     // Re-export via `pub use` from another module, then consume the re-export.
-    execute_expecting_no_output(
+    assert_output(
         r#"
         mod m {
             #[macro_export]
@@ -182,8 +197,11 @@ fn macro_rules_with_macro_export_can_be_re_exported() {
         mod o {
             use crate::n::foo;
         }
-        fn main() {}
+        fn main() {
+            println!("{}", 1);
+        }
         "#,
+        "1",
     );
 }
 
@@ -237,7 +255,7 @@ fn macro_rules_with_macro_export_not_importable_via_defining_module() {
 #[test]
 fn macro_rules_import() {
     // Importing a `macro_rules!` item into another module.
-    execute_expecting_no_output(
+    assert_output(
         r#"
         mod m {
             #[macro_export]
@@ -246,8 +264,11 @@ fn macro_rules_import() {
         mod n {
             use crate::foo;
         }
-        fn main() {}
+        fn main() {
+            println!("{}", 1);
+        }
         "#,
+        "1",
     );
 }
 
@@ -255,14 +276,17 @@ fn macro_rules_import() {
 fn macro_rules_self_import_does_not_conflict() {
     // Importing a `macro_rules!` item back into the same scope where it was
     // defined must not produce a duplicate-name error.
-    execute_expecting_no_output(
+    assert_output(
         r#"
         mod m {
             #[macro_export]
             macro_rules! foo { () => {} }
             pub use crate::foo;
         }
-        fn main() {}
+        fn main() {
+            println!("{}", 1);
+        }
         "#,
+        "1",
     );
 }

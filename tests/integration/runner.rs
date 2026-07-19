@@ -101,15 +101,6 @@ pub fn try_execute(code: &str) -> anyhow::Result<String> {
 }
 
 #[track_caller]
-pub fn execute_expecting_no_output(code: &str) {
-    let output = try_execute(code).expect("execution failed");
-    assert!(
-        output.is_empty(),
-        "expected empty output, actual output:\n{output}"
-    );
-}
-
-#[track_caller]
 pub fn execute_expecting_error(code: &str) -> String {
     match try_execute(code) {
         Ok(stdout) => panic!(

@@ -1,7 +1,7 @@
 use {
     crate::{
         assert_error,
-        runner::{assert_output, execute_expecting_error, execute_expecting_no_output},
+        runner::{assert_output, execute_expecting_error},
     },
     insta::assert_snapshot,
 };
@@ -46,7 +46,7 @@ fn resolves_type_from_crate_root() {
 
 #[test]
 fn resolves_types_with_keywords() {
-    execute_expecting_no_output(
+    assert_output(
         r#"
         mod mod1 {
             pub enum X { A, B }
@@ -61,8 +61,11 @@ fn resolves_types_with_keywords() {
             }
         }
 
-        fn main() {}
+        fn main() {
+            println!("{}", 1);
+        }
         "#,
+        "1",
     );
 }
 

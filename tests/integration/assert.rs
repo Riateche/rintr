@@ -1,22 +1,26 @@
-use crate::runner::{execute, execute_expecting_no_output};
+use crate::runner::{assert_output, execute};
 
 #[test]
 fn assert_success() {
-    execute_expecting_no_output(
+    assert_output(
         r#"
         fn main() {
             assert!(true);
+            println!("{}", 1);
         }
         "#,
+        "1",
     );
 
-    execute_expecting_no_output(
+    assert_output(
         r#"
         fn main() {
             let a = true;
             assert!(a);
+            println!("{}", 1);
         }
         "#,
+        "1",
     );
 }
 
