@@ -1,10 +1,11 @@
 use {
     crate::{
+        Error, ErrorId,
         context::InterpreterContext,
         definitions::{
-            ConstDefinition, ImplItemDefinition, MethodDefinition, TraitDefinition, TraitInstance,
-            TraitPath, TypeParameter, TypeParameterDefinition, TypeParameters, as_mut_unwrap,
-            bounds::Bounds,
+            ConstDefinition, ImplItemDefinition, ImplItemDefinitionOrError, MethodDefinition,
+            TraitDefinition, TraitInstance, TraitPath, TypeParameter, TypeParameterDefinition,
+            TypeParameters, as_mut_unwrap, bounds::Bounds,
         },
         executor::syn_type_to_type,
         name_resolver::{PathContext, resolve_path_as_trait},
@@ -337,7 +338,7 @@ struct ResolvedTraitImplInner {
     trait_instance: TraitInstance,
     trait_: TraitDefinition,
     generics: TypeParameters,
-    items: Vec<ImplItemDefinition>,
+    items: Vec<ImplItemDefinitionOrError>,
     #[serde(with = "serde_rc")]
     syn_item: Arc<syn::ItemImpl>,
 }
@@ -419,8 +420,14 @@ impl ResolvedTraitImpl {
                         self_type,
                         Arc::new(item.clone()),
                     ) {
-                        Ok(method) => inner.items.push(ImplItemDefinition::Method(method)),
-                        Err(error) => tracing::trace!(?error, "failed to parse trait impl method"),
+                        Ok(method) => inner.items.push(ImplItemDefinition::Method(method).into()),
+                        Err(error) => {
+                            tracing::trace!(?error, "failed to parse trait impl method");
+                            inner.items.push(ImplItemDefinitionOrError::Error(
+                                item.sig.ident.clone(),
+                                Error::from_anyhow(error, ErrorId::SyntaxError, &item.sig.ident),
+                            ));
+                        }
                     }
                 }
                 syn::ImplItem::Const(item) => {
@@ -446,8 +453,14 @@ impl ResolvedTraitImpl {
                         type_params.clone(),
                         item,
                     ) {
-                        Ok(const_) => inner.items.push(ImplItemDefinition::Const(const_)),
-                        Err(error) => tracing::trace!(?error, "failed to parse trait impl const"),
+                        Ok(const_) => inner.items.push(ImplItemDefinition::Const(const_).into()),
+                        Err(error) => {
+                            tracing::trace!(?error, "failed to parse impl const");
+                            inner.items.push(ImplItemDefinitionOrError::Error(
+                                item.ident.clone(),
+                                Error::from_anyhow(error, ErrorId::SyntaxError, &item.ident),
+                            ));
+                        }
                     }
                 }
                 // Other items are not supported for traits yet
@@ -478,8 +491,13 @@ impl ResolvedTraitImpl {
                     .iter()
                     .find(|i| *i.ident() == item.ident)
                     .context("missing default item in trait definition")?;
-                let item = item.instantiate_impl(&mapping, context, &syn_item.impl_token.span)?;
-                inner.items.push(item);
+                match item.instantiate_impl(&mapping, context, &syn_item.impl_token.span) {
+                    Ok(item) => inner.items.push(item.into()),
+                    Err(err) => inner.items.push(ImplItemDefinitionOrError::Error(
+                        item.ident().clone(),
+                        Error::from_anyhow(err, ErrorId::SyntaxError, item.ident()),
+                    )),
+                };
             } else {
                 missing_items.push(item);
             }
@@ -512,16 +530,13 @@ impl ResolvedTraitImpl {
         &self.0.generics
     }
 
-    pub fn items(&self) -> &[ImplItemDefinition] {
-        &self.0.items
-    }
-
     pub fn item(&self, ident: &Ident) -> anyhow::Result<&ImplItemDefinition> {
         self.0
             .items
             .iter()
             .find(|item| item.ident() == ident)
-            .context("item not found by name in trait impl")
+            .context("item not found by name in trait impl")?
+            .to_result()
     }
 
     /// Create a clone of this `impl` with all types within
@@ -543,17 +558,30 @@ impl ResolvedTraitImpl {
 
         let mut items = Vec::new();
         for item in &self.0.items {
-            match item {
-                ImplItemDefinition::Method(method) => {
-                    items.push(ImplItemDefinition::Method(
-                        method.instantiate_impl(mapping, context, span)?,
-                    ));
-                }
-                ImplItemDefinition::Const(const_) => {
-                    // TODO: do consts need instantiation?
-                    items.push(ImplItemDefinition::Const(const_.clone()));
-                }
-            }
+            let new_item: ImplItemDefinitionOrError = match item {
+                ImplItemDefinitionOrError::Definition(item) => match item {
+                    ImplItemDefinition::Method(method) => {
+                        match method.instantiate_impl(mapping, context, span) {
+                            Ok(new_method) => ImplItemDefinition::Method(new_method).into(),
+                            Err(err) => ImplItemDefinitionOrError::Error(
+                                method.ident().clone(),
+                                Error::from_anyhow(err, ErrorId::SyntaxError, &method.ident()),
+                            ),
+                        }
+                    }
+                    ImplItemDefinition::Const(const_) => {
+                        match const_.instantiate_impl(mapping, context, span) {
+                            Ok(new_const) => ImplItemDefinition::Const(new_const).into(),
+                            Err(err) => ImplItemDefinitionOrError::Error(
+                                const_.ident().clone(),
+                                Error::from_anyhow(err, ErrorId::SyntaxError, &const_.ident()),
+                            ),
+                        }
+                    }
+                },
+                ImplItemDefinitionOrError::Error(..) => item.clone(),
+            };
+            items.push(new_item);
         }
 
         let inner = ResolvedTraitImplInner {
@@ -567,7 +595,6 @@ impl ResolvedTraitImpl {
         Ok(Self(Arc::new(inner)))
     }
 
-    #[expect(dead_code)]
     pub fn method(&self, ident: &Ident) -> anyhow::Result<&MethodDefinition> {
         self.item(ident)?
             .as_method()
@@ -587,6 +614,7 @@ impl ResolvedTraitImpl {
                     this.trait_.syn_item().ident
                 )
             })?
+            .to_result_mut()?
             .as_method_mut()
             .with_context(|| {
                 format!(
