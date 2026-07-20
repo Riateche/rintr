@@ -12,7 +12,7 @@ use {
     },
     anyhow::{Context, bail},
     indexmap::IndexMap,
-    syn::{BinOp, ExprBinary, spanned::Spanned},
+    syn::{BinOp, ExprBinary, Ident, spanned::Spanned},
 };
 
 pub fn execute_binary_expression(
@@ -155,10 +155,7 @@ pub fn execute_binary_expression(
     // before adding it to `package.trait_impls`. It's not implemented right now though.
     let method = trait_impl
         .resolved(context)?
-        .items()
-        .iter()
-        .filter_map(|item| item.as_method())
-        .find(|m| m.ident() == method_name)
+        .method(&Ident::new(method_name, expr.span().clone().into_owned()))
         .with_context(|| {
             format!(
                 "missing method {:?} in well known trait {:?}",

@@ -13,7 +13,7 @@ use {
     },
     anyhow::{Context, bail},
     indexmap::IndexMap,
-    syn::{ExprUnary, spanned::Spanned},
+    syn::{ExprUnary, Ident, spanned::Spanned},
 };
 
 pub fn execute_unary_expression(
@@ -76,10 +76,7 @@ pub fn execute_unary_expression(
     // Missing method here is an internal error because normally we'll validate the impl
     // before adding it to `package.trait_impls`. It's not implemented right now though.
     let method = trait_impl
-        .items()
-        .iter()
-        .filter_map(|item| item.as_method())
-        .find(|m| m.ident() == method_name)
+        .method(&Ident::new(method_name, expr.span().clone().into_owned()))
         .with_context(|| {
             format!(
                 "missing method {:?} in well known trait {:?}",
