@@ -4,7 +4,7 @@ use {
         context::InterpreterContext,
         definitions::{
             ImplItem, ImplItemDefinition, InherentImpl, ResolvedTraitImpl, TraitImpl,
-            TraitImplItemDefinition, TraitInstance, TraitItem, TraitPath,
+            TraitInstance, TraitItem, TraitPath,
         },
         error::{Error, ErrorId, unsupported},
         executor::{InferencePoint, infer_generic_params},
@@ -375,8 +375,8 @@ impl Scopes {
                     .item(item.ident())?
                     .clone();
                 match item {
-                    TraitImplItemDefinition::Method(item) => ImplItemDefinition::Method(item),
-                    TraitImplItemDefinition::Const(item) => ImplItemDefinition::Const(item),
+                    ImplItemDefinition::Method(item) => ImplItemDefinition::Method(item),
+                    ImplItemDefinition::Const(item) => ImplItemDefinition::Const(item),
                 }
             }
         };

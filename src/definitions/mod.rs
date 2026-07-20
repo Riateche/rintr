@@ -38,8 +38,7 @@ pub use {
     struct_::{StructDefinition, StructItem, StructValueItem},
     trait_::{TraitDefinition, TraitInstance, TraitItem, TraitPath},
     trait_impl::{
-        ResolvedTraitImpl, TraitImpl, TraitImplItem, TraitImplItemDefinition, TraitImplItemInfo,
-        TraitImplItemKind,
+        ResolvedTraitImpl, TraitImpl, TraitImplItem, TraitImplItemInfo, TraitImplItemKind,
     },
 };
 
@@ -74,10 +73,39 @@ impl ImplItem {
             },
             ImplItem::Trait(item) => {
                 match item.trait_impl().resolved(context)?.item(item.ident())? {
-                    TraitImplItemDefinition::Method(item) => Ok(item.clone().into()),
-                    TraitImplItemDefinition::Const(item) => Ok(item.clone().into()),
+                    ImplItemDefinition::Method(item) => Ok(item.clone().into()),
+                    ImplItemDefinition::Const(item) => Ok(item.clone().into()),
                 }
             }
+        }
+    }
+}
+
+#[derive(Debug, Clone, From, Serialize, Deserialize)]
+pub enum ImplItemDefinitionOrError {
+    Definition(ImplItemDefinition),
+    Error(Ident, crate::Error),
+}
+
+impl ImplItemDefinitionOrError {
+    pub fn ident(&self) -> &Ident {
+        match self {
+            ImplItemDefinitionOrError::Definition(item) => item.ident(),
+            ImplItemDefinitionOrError::Error(ident, _error) => ident,
+        }
+    }
+
+    pub fn to_result(&self) -> Result<&ImplItemDefinition, anyhow::Error> {
+        match self {
+            ImplItemDefinitionOrError::Definition(item) => Ok(item),
+            ImplItemDefinitionOrError::Error(_ident, error) => Err(error.clone().into()),
+        }
+    }
+
+    pub fn to_result_mut(&mut self) -> Result<&mut ImplItemDefinition, anyhow::Error> {
+        match self {
+            ImplItemDefinitionOrError::Definition(item) => Ok(item),
+            ImplItemDefinitionOrError::Error(_ident, error) => Err(error.clone().into()),
         }
     }
 }
@@ -87,6 +115,7 @@ impl ImplItem {
 pub enum ImplItemDefinition {
     Method(MethodDefinition),
     Const(ConstDefinition),
+    // TODO: Type (for trait impls only)
 }
 
 impl ImplItemDefinition {
@@ -121,7 +150,6 @@ impl ImplItemDefinition {
         matches!(self, Self::Method(..))
     }
 
-    #[expect(dead_code)]
     pub fn instantiate_impl(
         &self,
         mapping: &IndexMap<TypeParameter, Type>,

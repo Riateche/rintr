@@ -3,8 +3,9 @@ use {
         Error, ErrorId, ScopePath,
         context::InterpreterContext,
         definitions::{
-            Bounds, ConstDefinition, ImplItemDefinition, MethodDefinition, TypeParameter,
-            TypeParameterDefinition, TypeParameters, as_mut_unwrap,
+            Bounds, ConstDefinition, ImplItemDefinition, ImplItemDefinitionOrError,
+            MethodDefinition, TypeParameter, TypeParameterDefinition, TypeParameters,
+            as_mut_unwrap,
         },
         executor::{parse_visibility, syn_type_to_type},
         name_resolver::PathContext,
@@ -12,7 +13,6 @@ use {
         type_::Type,
     },
     anyhow::Context,
-    derive_more::From,
     indexmap::IndexMap,
     parking_lot::{MappedMutexGuard, Mutex, MutexGuard},
     proc_macro2::Span,
@@ -260,37 +260,8 @@ impl InherentImpl {
     }
 }
 
-#[derive(Debug, Clone, From, Serialize, Deserialize)]
-pub enum ImplItemDefinitionOrError {
-    Definition(ImplItemDefinition),
-    Error(Ident, Error),
-}
-
-impl ImplItemDefinitionOrError {
-    pub fn ident(&self) -> &Ident {
-        match self {
-            ImplItemDefinitionOrError::Definition(item) => item.ident(),
-            ImplItemDefinitionOrError::Error(ident, _error) => ident,
-        }
-    }
-
-    pub fn to_result(&self) -> Result<&ImplItemDefinition, anyhow::Error> {
-        match self {
-            ImplItemDefinitionOrError::Definition(item) => Ok(item),
-            ImplItemDefinitionOrError::Error(_ident, error) => Err(error.clone().into()),
-        }
-    }
-
-    pub fn to_result_mut(&mut self) -> Result<&mut ImplItemDefinition, anyhow::Error> {
-        match self {
-            ImplItemDefinitionOrError::Definition(item) => Ok(item),
-            ImplItemDefinitionOrError::Error(_ident, error) => Err(error.clone().into()),
-        }
-    }
-}
-
 #[derive(Debug, Clone, Serialize, Deserialize)]
-struct ResolvedTraitImplInner {
+struct ResolvedInherentImplInner {
     /// Type on which the `impl` is defined.
     self_type: Type,
     /// Type parameters and bounds defined on the `impl` block,
@@ -304,7 +275,7 @@ struct ResolvedTraitImplInner {
 
 /// An inherent impl block with resolved types (not a trait impl).
 #[derive(Debug, Clone, Serialize, Deserialize)]
-pub struct ResolvedInherentImpl(#[serde(with = "serde_rc")] Arc<ResolvedTraitImplInner>);
+pub struct ResolvedInherentImpl(#[serde(with = "serde_rc")] Arc<ResolvedInherentImplInner>);
 
 impl PartialEq for ResolvedInherentImpl {
     fn eq(&self, other: &Self) -> bool {
@@ -329,7 +300,7 @@ impl ResolvedInherentImpl {
         let bounds = Bounds::parse(context, impl_scope_path, &syn_item.generics)?;
         let type_params = TypeParameterDefinition::new(type_params, bounds);
 
-        let mut inner = ResolvedTraitImplInner {
+        let mut inner = ResolvedInherentImplInner {
             self_type: self_type.clone(),
             type_params: type_params.clone().into(),
             items: Vec::new(),
@@ -450,7 +421,7 @@ impl ResolvedInherentImpl {
             items.push(new_item);
         }
 
-        let inner = ResolvedTraitImplInner {
+        let inner = ResolvedInherentImplInner {
             self_type: self.0.self_type.substitute_params(mapping),
             type_params,
             items,
