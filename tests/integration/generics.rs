@@ -650,3 +650,33 @@ fn generic_method_unsatisfied_trait_bound_referencing_impl_param() {
     "
     );
 }
+
+#[test]
+fn generic_method_called_even_though_another_method_has_unsatisfied_bound() {
+    assert_output(
+        r#"
+        trait Tr {
+            fn f(self);
+        }
+        struct A<T>(T);
+        impl<T> A<T> {
+            fn x(self, value: T)
+            where
+                T: Tr,
+            {
+                value.f();
+            }
+
+            fn y(self) {
+                println!("{}", 2);
+            }
+        }
+
+        struct S;
+        fn main() {
+            A(S).y();
+        }
+        "#,
+        "2",
+    );
+}
