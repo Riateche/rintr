@@ -1007,7 +1007,7 @@ fn lookup_segment_in_scope(
                                 .item(&ctx.segment.ident)
                                 .context("missing expected item")?;
                             return Ok(Some(ResolvedPath::ValueNamespaceItem(
-                                ResolvedValueNamespaceItem::ImplItem(item.clone().into()),
+                                ResolvedValueNamespaceItem::ImplItem(item.clone()),
                             )));
                         } else {
                             bail!(unsupported(ctx.path, "path to trait item"));

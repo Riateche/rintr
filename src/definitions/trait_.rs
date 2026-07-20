@@ -2,7 +2,7 @@ use {
     crate::{
         context::InterpreterContext,
         definitions::{
-            ConstDefinition, MethodDefinition, TraitImplItemDefinition, TraitImplItemKind,
+            ConstDefinition, ImplItemDefinition, MethodDefinition, TraitImplItemKind,
             TypeParameter, TypeParameterDefinition, bounds::Bounds,
         },
         scope::ScopeKind,
@@ -288,7 +288,7 @@ impl From<TraitPath> for ScopePath {
 // TODO: remove?
 #[derive(Debug, Serialize, Deserialize)]
 struct TraitDefinitionInner {
-    default_items: Vec<TraitImplItemDefinition>,
+    default_items: Vec<ImplItemDefinition>,
     #[serde(with = "serde_rc")]
     syn_item: Arc<syn::ItemTrait>,
     trait_item: TraitItem,
@@ -340,7 +340,7 @@ impl TraitDefinition {
                             type_params.clone(),
                             item,
                         )?;
-                        default_items.push(TraitImplItemDefinition::Const(const_));
+                        default_items.push(ImplItemDefinition::Const(const_));
                     }
                 }
                 syn::TraitItem::Fn(item) => {
@@ -352,7 +352,7 @@ impl TraitDefinition {
                             &self_type,
                             Arc::new(item.clone()),
                         )?;
-                        default_items.push(TraitImplItemDefinition::Method(method));
+                        default_items.push(ImplItemDefinition::Method(method));
                     }
                 }
                 syn::TraitItem::Type(_)
@@ -373,7 +373,7 @@ impl TraitDefinition {
         &self.0.syn_item
     }
 
-    pub fn default_items(&self) -> &[TraitImplItemDefinition] {
+    pub fn default_items(&self) -> &[ImplItemDefinition] {
         &self.0.default_items
     }
 }

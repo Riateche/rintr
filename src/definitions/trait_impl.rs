@@ -332,77 +332,12 @@ impl Hash for TraitImpl {
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
-pub enum TraitImplItemDefinition {
-    Method(MethodDefinition),
-    Const(ConstDefinition),
-    // TODO: Type
-}
-
-impl From<TraitImplItemDefinition> for ImplItemDefinition {
-    fn from(value: TraitImplItemDefinition) -> Self {
-        match value {
-            TraitImplItemDefinition::Method(item) => Self::Method(item),
-            TraitImplItemDefinition::Const(item) => Self::Const(item),
-        }
-    }
-}
-
-impl TraitImplItemDefinition {
-    pub fn as_method(&self) -> Option<&MethodDefinition> {
-        if let Self::Method(v) = self {
-            Some(v)
-        } else {
-            None
-        }
-    }
-
-    pub fn as_method_mut(&mut self) -> Option<&mut MethodDefinition> {
-        if let Self::Method(v) = self {
-            Some(v)
-        } else {
-            None
-        }
-    }
-
-    pub fn ident(&self) -> &Ident {
-        match self {
-            TraitImplItemDefinition::Method(item) => item.ident(),
-            TraitImplItemDefinition::Const(item) => item.ident(),
-        }
-    }
-
-    #[expect(dead_code)]
-    pub fn description_for_error(&self) -> String {
-        match self {
-            TraitImplItemDefinition::Method(item) => format!("method `{}`", item.ident()),
-            TraitImplItemDefinition::Const(item) => format!("const `{}`", item.ident()),
-        }
-    }
-
-    pub fn instantiate_impl(
-        &self,
-        mapping: &IndexMap<TypeParameter, Type>,
-        context: &InterpreterContext,
-        span: &Span,
-    ) -> anyhow::Result<Self> {
-        match self {
-            Self::Method(definition) => Ok(Self::Method(
-                definition.instantiate_impl(mapping, context, span)?,
-            )),
-            Self::Const(definition) => Ok(Self::Const(
-                definition.instantiate_impl(mapping, context, span)?,
-            )),
-        }
-    }
-}
-
-#[derive(Debug, Clone, Serialize, Deserialize)]
 struct ResolvedTraitImplInner {
     type_: Type,
     trait_instance: TraitInstance,
     trait_: TraitDefinition,
     generics: TypeParameters,
-    items: Vec<TraitImplItemDefinition>,
+    items: Vec<ImplItemDefinition>,
     #[serde(with = "serde_rc")]
     syn_item: Arc<syn::ItemImpl>,
 }
@@ -484,7 +419,7 @@ impl ResolvedTraitImpl {
                         self_type,
                         Arc::new(item.clone()),
                     ) {
-                        Ok(method) => inner.items.push(TraitImplItemDefinition::Method(method)),
+                        Ok(method) => inner.items.push(ImplItemDefinition::Method(method)),
                         Err(error) => tracing::trace!(?error, "failed to parse trait impl method"),
                     }
                 }
@@ -511,7 +446,7 @@ impl ResolvedTraitImpl {
                         type_params.clone(),
                         item,
                     ) {
-                        Ok(const_) => inner.items.push(TraitImplItemDefinition::Const(const_)),
+                        Ok(const_) => inner.items.push(ImplItemDefinition::Const(const_)),
                         Err(error) => tracing::trace!(?error, "failed to parse trait impl const"),
                     }
                 }
@@ -577,11 +512,11 @@ impl ResolvedTraitImpl {
         &self.0.generics
     }
 
-    pub fn items(&self) -> &[TraitImplItemDefinition] {
+    pub fn items(&self) -> &[ImplItemDefinition] {
         &self.0.items
     }
 
-    pub fn item(&self, ident: &Ident) -> anyhow::Result<&TraitImplItemDefinition> {
+    pub fn item(&self, ident: &Ident) -> anyhow::Result<&ImplItemDefinition> {
         self.0
             .items
             .iter()
@@ -609,14 +544,14 @@ impl ResolvedTraitImpl {
         let mut items = Vec::new();
         for item in &self.0.items {
             match item {
-                TraitImplItemDefinition::Method(method) => {
-                    items.push(TraitImplItemDefinition::Method(
+                ImplItemDefinition::Method(method) => {
+                    items.push(ImplItemDefinition::Method(
                         method.instantiate_impl(mapping, context, span)?,
                     ));
                 }
-                TraitImplItemDefinition::Const(const_) => {
+                ImplItemDefinition::Const(const_) => {
                     // TODO: do consts need instantiation?
-                    items.push(TraitImplItemDefinition::Const(const_.clone()));
+                    items.push(ImplItemDefinition::Const(const_.clone()));
                 }
             }
         }
