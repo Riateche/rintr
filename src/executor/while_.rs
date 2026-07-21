@@ -91,7 +91,7 @@ pub fn execute_while_iteration(
         context,
         new_scope_path,
         &expr_while.cond,
-        &TypeHint::Exact(Type::Bool),
+        &TypeHint::Exact(Type::BOOL),
     )?;
 
     let condition_value = match condition_value {

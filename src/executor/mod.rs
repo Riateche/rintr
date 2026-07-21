@@ -93,7 +93,7 @@ fn bool_value(value: &ValueBox, span: &impl Spanned) -> anyhow::Result<bool> {
                 span,
                 format!(
                     "type mismatch: expected {}, provided {}",
-                    Type::Bool,
+                    Type::BOOL,
                     value.type_()
                 ),
                 "type mismatch",

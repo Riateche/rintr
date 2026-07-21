@@ -87,7 +87,7 @@ pub fn execute_macro(
             context,
             scope_path,
             &args[0],
-            &TypeHint::Exact(Type::Bool)
+            &TypeHint::Exact(Type::BOOL)
         )?);
         let value = value
             .with(&args[0], |v| v.downcast_ref::<bool>().copied())?

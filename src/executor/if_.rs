@@ -28,7 +28,7 @@ fn execute_if_then(
         context,
         if_then_scope_path,
         &expr_if.cond,
-        &TypeHint::Exact(Type::Bool)
+        &TypeHint::Exact(Type::BOOL)
     )?);
     *condition_value = bool_value(&condition, &expr_if.cond)?;
     if !*condition_value {

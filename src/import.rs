@@ -576,30 +576,11 @@ fn resolve_import(
                     ResolvedImportPath::MacroNamespaceItem(item)
                 }
                 ResolvedPath::Type(type_) => match type_ {
-                    Type::Bool
-                    | Type::Char
-                    | Type::I8
-                    | Type::I16
-                    | Type::I32
-                    | Type::I64
-                    | Type::I128
-                    | Type::U8
-                    | Type::U16
-                    | Type::U32
-                    | Type::U64
-                    | Type::U128
-                    | Type::ISize
-                    | Type::USize
-                    | Type::F32
-                    | Type::F64
-                    | Type::UnstableF128
-                    | Type::UnstableF16
-                    | Type::Str
-                    | Type::Never
-                    | Type::Unit => ResolvedImportPath::TypeNamespaceItem(
-                        TypeNamespaceItemKind::PrimitiveType(type_),
-                    ),
-
+                    Type::Numeric(_) | Type::Str | Type::Never | Type::Unit => {
+                        ResolvedImportPath::TypeNamespaceItem(TypeNamespaceItemKind::PrimitiveType(
+                            type_,
+                        ))
+                    }
                     Type::Slice { .. }
                     | Type::Enum(..)
                     | Type::Struct(..)

@@ -16,10 +16,10 @@ impl TypeToConstRintrType for () {
     const RINTR_TYPE: Type = Type::Unit;
 }
 impl TypeToConstRintrType for bool {
-    const RINTR_TYPE: Type = Type::Bool;
+    const RINTR_TYPE: Type = Type::BOOL;
 }
 impl TypeToConstRintrType for char {
-    const RINTR_TYPE: Type = Type::Char;
+    const RINTR_TYPE: Type = Type::CHAR;
 }
 
 impl TypeToConstRintrType for f32 {
@@ -45,7 +45,7 @@ impl TypeToConstRintrType for i128 {
     const RINTR_TYPE: Type = Type::I128;
 }
 impl TypeToConstRintrType for isize {
-    const RINTR_TYPE: Type = Type::ISize;
+    const RINTR_TYPE: Type = Type::ISIZE;
 }
 impl TypeToConstRintrType for u8 {
     const RINTR_TYPE: Type = Type::U8;
@@ -63,7 +63,7 @@ impl TypeToConstRintrType for u128 {
     const RINTR_TYPE: Type = Type::U128;
 }
 impl TypeToConstRintrType for usize {
-    const RINTR_TYPE: Type = Type::USize;
+    const RINTR_TYPE: Type = Type::USIZE;
 }
 
 macro_rules! impl_primitive_value {

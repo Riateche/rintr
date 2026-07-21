@@ -30,7 +30,7 @@ pub fn execute_binary_expression(
                 context,
                 scope_path,
                 &expr.left,
-                &TypeHint::Exact(Type::Bool)
+                &TypeHint::Exact(Type::BOOL)
             )?);
             let left = bool_value(&left, &expr.left)?;
             if !left {
@@ -40,7 +40,7 @@ pub fn execute_binary_expression(
                 context,
                 scope_path,
                 &expr.right,
-                &TypeHint::Exact(Type::Bool)
+                &TypeHint::Exact(Type::BOOL)
             )?);
             let right = bool_value(&right, &expr.right)?;
             return Ok(ExpressionOutput::Value(ValueBox::new(right)));
@@ -50,7 +50,7 @@ pub fn execute_binary_expression(
                 context,
                 scope_path,
                 &expr.left,
-                &TypeHint::Exact(Type::Bool)
+                &TypeHint::Exact(Type::BOOL)
             )?);
             let left = bool_value(&left, &expr.left)?;
             if left {
@@ -60,7 +60,7 @@ pub fn execute_binary_expression(
                 context,
                 scope_path,
                 &expr.right,
-                &TypeHint::Exact(Type::Bool)
+                &TypeHint::Exact(Type::BOOL)
             )?);
             let right = bool_value(&right, &expr.right)?;
             return Ok(ExpressionOutput::Value(ValueBox::new(right)));
