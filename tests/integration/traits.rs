@@ -988,3 +988,84 @@ fn trait_default_param_chain() {
         ",
     );
 }
+
+#[test]
+fn trait_blanket_impl() {
+    assert_output(
+        r#"
+        trait Tr1 {
+            fn f1(self) -> u32;
+        }
+        trait Tr2 {
+            fn f2(self) -> u32;
+        }
+        impl<T: Tr1> Tr2 for T {
+            fn f2(self) -> u32 {
+                self.f1() * 2u32
+            }
+        }
+
+        struct S(u32);
+        impl Tr1 for S {
+            fn f1(self) -> u32 {
+                self.0
+            }
+        }
+
+        fn main() {
+            println!("{}", S(3).f1());
+            println!("{}", S(3).f2());
+        }
+        "#,
+        "
+        3
+        6
+        ",
+    );
+}
+
+#[test]
+fn trait_blanket_impl_unsatisfied_bound() {
+    assert_error!(
+        r#"
+        trait Tr1 {
+            fn f1(self) -> u32;
+        }
+        trait Tr2 {
+            fn f2(self) -> u32;
+        }
+        impl<T: Tr1> Tr2 for T {
+            fn f2(self) -> u32 {
+                self.f1() * 2u32
+            }
+        }
+
+        struct S(u32);
+
+        fn main() {
+            println!("{}", S(3).f2());
+        }
+        "#,
+        @r#"
+    Error: no method `f2` found for struct `crate::S` in the current scope
+        ╭─[ main.rs:16:25 ]
+        │
+     16 │     println!("{}", S(3).f2());
+        │                         ─┬
+        │                          ╰── unresolved name
+        │
+        ├─[ main.rs:16:25 ]
+        │
+      8 │     fn f2(self) -> u32 {
+        │        ─┬
+        │         ╰── method `f2` from trait `crate::Tr2` is unavailable: the trait bound `crate::S: crate::Tr1` is not satisfied
+        │
+        ├─[ main.rs:16:25 ]
+        │
+      7 │ impl<T: Tr1> Tr2 for T {
+        │      ───┬──
+        │         ╰──── trait bound introduced here
+    ────╯
+    "#
+    );
+}

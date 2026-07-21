@@ -14,7 +14,7 @@ use {
         scope::Scope,
         scope_path::{ScopePath, ScopePathComponent},
         scope_walker::ScopeWalker,
-        type_::Type,
+        type_::{SEARCHABLE_PLACEHOLDER, Type},
     },
     anyhow::{Context, bail, ensure, format_err},
     indexmap::IndexMap,
@@ -488,6 +488,7 @@ impl Scopes {
                     .trait_impls()
                     .get(&self_type_as_searchable)
                     .into_iter()
+                    .chain(package.trait_impls().get(&*SEARCHABLE_PLACEHOLDER))
                     .flatten()
                     .flat_map(|impl_| impl_.item(ident));
                 for item in items {
@@ -525,7 +526,11 @@ impl Scopes {
                                 diagnostics.add_details_from(
                                     &err,
                                     item.ident(),
-                                    format!("{} is unavailable", item.description_for_error()),
+                                    format!(
+                                        "{} from {} is unavailable",
+                                        item.description_for_error(),
+                                        item.trait_impl().trait_instance().description_for_error()
+                                    ),
                                 );
                             }
                         }

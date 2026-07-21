@@ -8,7 +8,7 @@ use {
     indexmap::IndexMap,
     proc_macro2::Span,
     serde::{Deserialize, Serialize},
-    std::fmt,
+    std::{fmt, sync::LazyLock},
     syn::Ident,
 };
 
@@ -47,6 +47,14 @@ pub enum Type {
     GenericParameter(TypeParameter),
 }
 
+pub static SEARCHABLE_PLACEHOLDER: LazyLock<Type> = LazyLock::new(|| {
+    Type::GenericParameter(TypeParameter::new(
+        LANGUAGE_PRELUDE_PACKAGE_ID.root_scope_path(),
+        Ident::new("__", Span::call_site()),
+        None,
+    ))
+});
+
 #[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize)]
 pub struct EnumType {
     enum_scope_path: ScopePath,
@@ -72,7 +80,11 @@ impl EnumType {
     pub fn to_searchable(&self) -> Self {
         Self {
             enum_scope_path: self.enum_scope_path.clone(),
-            generics: self.generics.iter().map(|_| Type::Unit).collect(),
+            generics: self
+                .generics
+                .iter()
+                .map(|_| SEARCHABLE_PLACEHOLDER.clone())
+                .collect(),
         }
     }
 }
@@ -112,7 +124,11 @@ impl StructType {
     pub fn to_searchable(&self) -> Self {
         Self {
             struct_scope_path: self.struct_scope_path.clone(),
-            generics: self.generics.iter().map(|_| Type::Unit).collect(),
+            generics: self
+                .generics
+                .iter()
+                .map(|_| SEARCHABLE_PLACEHOLDER.clone())
+                .collect(),
         }
     }
 }
@@ -158,7 +174,6 @@ impl Type {
             Type::UnstableF128 => lang_type_scope("f128"),
             Type::UnstableF16 => lang_type_scope("f16"),
             Type::Str => lang_type_scope("str"),
-            // TODO: add scope for it?
             Type::GenericParameter(_) => return None,
             Type::Never
             | Type::Unit
@@ -336,7 +351,7 @@ impl Type {
             Type::DeferredDeref { target } => Type::DeferredDeref {
                 target: Box::new(target.to_searchable()),
             },
-            Type::GenericParameter(_) => Type::Unit,
+            Type::GenericParameter(_) => SEARCHABLE_PLACEHOLDER.clone(),
         }
     }
 
