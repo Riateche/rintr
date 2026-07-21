@@ -564,7 +564,7 @@ fn generic_trait_impl_unsatisfied_impl_bound() {
         │
      13 │     fn f2(self) {
         │        ─┬
-        │         ╰── method `f2` is unavailable: the trait bound `crate::S: crate::Tr` is not satisfied
+        │         ╰── method `f2` from trait `crate::Tr2` is unavailable: the trait bound `crate::S: crate::Tr` is not satisfied
         │
         ├─[ main.rs:21:10 ]
         │
