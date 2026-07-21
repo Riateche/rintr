@@ -1,9 +1,10 @@
 use {
     crate::{
         error::{Error, ErrorId, unsupported},
-        type_::{Type, TypeHint},
+        type_::{FloatType, IntegerType, NumericType, Type, TypeHint},
         value::{Value, ValueBox},
     },
+    anyhow::bail,
     std::{fmt::Display, str::FromStr},
     syn::ExprLit,
 };
@@ -64,18 +65,20 @@ pub fn handle_literal_expression(expr: &ExprLit, type_hint: &TypeHint) -> anyhow
             "usize" => handle_int_literal::<usize>(lit_int),
             "" => match type_hint {
                 TypeHint::Exact(type_) | TypeHint::Likely(type_) => match type_ {
-                    Type::I8 => handle_int_literal::<i8>(lit_int),
-                    Type::I16 => handle_int_literal::<i16>(lit_int),
-                    Type::I32 => handle_int_literal::<i32>(lit_int),
-                    Type::I64 => handle_int_literal::<i64>(lit_int),
-                    Type::I128 => handle_int_literal::<i128>(lit_int),
-                    Type::U8 => handle_int_literal::<u8>(lit_int),
-                    Type::U16 => handle_int_literal::<u16>(lit_int),
-                    Type::U32 => handle_int_literal::<u32>(lit_int),
-                    Type::U64 => handle_int_literal::<u64>(lit_int),
-                    Type::U128 => handle_int_literal::<u128>(lit_int),
-                    Type::ISize => handle_int_literal::<isize>(lit_int),
-                    Type::USize => handle_int_literal::<usize>(lit_int),
+                    Type::Numeric(NumericType::Integer(type_)) => match type_ {
+                        IntegerType::I8 => handle_int_literal::<i8>(lit_int),
+                        IntegerType::I16 => handle_int_literal::<i16>(lit_int),
+                        IntegerType::I32 => handle_int_literal::<i32>(lit_int),
+                        IntegerType::I64 => handle_int_literal::<i64>(lit_int),
+                        IntegerType::I128 => handle_int_literal::<i128>(lit_int),
+                        IntegerType::U8 => handle_int_literal::<u8>(lit_int),
+                        IntegerType::U16 => handle_int_literal::<u16>(lit_int),
+                        IntegerType::U32 => handle_int_literal::<u32>(lit_int),
+                        IntegerType::U64 => handle_int_literal::<u64>(lit_int),
+                        IntegerType::U128 => handle_int_literal::<u128>(lit_int),
+                        IntegerType::ISize => handle_int_literal::<isize>(lit_int),
+                        IntegerType::USize => handle_int_literal::<usize>(lit_int),
+                    },
                     _ => handle_int_literal::<i32>(lit_int),
                 },
                 TypeHint::Infer => handle_int_literal::<i32>(lit_int),
@@ -93,8 +96,13 @@ pub fn handle_literal_expression(expr: &ExprLit, type_hint: &TypeHint) -> anyhow
             "f64" => handle_float_literal::<f64>(lit_float),
             "" => match type_hint {
                 TypeHint::Exact(type_) | TypeHint::Likely(type_) => match type_ {
-                    Type::F32 => handle_float_literal::<f32>(lit_float),
-                    Type::F64 => handle_float_literal::<f64>(lit_float),
+                    Type::Numeric(NumericType::Float(type_)) => match type_ {
+                        FloatType::F32 => handle_float_literal::<f32>(lit_float),
+                        FloatType::F64 => handle_float_literal::<f64>(lit_float),
+                        FloatType::F16 | FloatType::F128 => {
+                            bail!(unsupported(lit_float, "unstable float type"));
+                        }
+                    },
                     _ => handle_float_literal::<f64>(lit_float),
                 },
                 TypeHint::Infer => handle_float_literal::<f64>(lit_float),
