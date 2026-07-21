@@ -1,6 +1,14 @@
+mod enum_;
+mod function;
 mod numeric;
+mod struct_;
 
-pub use self::numeric::{FloatType, IntegerType, NumericType};
+pub use self::{
+    enum_::EnumType,
+    function::FnType,
+    numeric::{FloatType, IntegerType, NumericType},
+    struct_::StructType,
+};
 
 use {
     crate::{
@@ -11,7 +19,6 @@ use {
     },
     derive_more::From,
     indexmap::IndexMap,
-    itertools::Itertools,
     proc_macro2::Span,
     serde::{Deserialize, Serialize},
     std::{fmt, sync::LazyLock},
@@ -54,94 +61,6 @@ pub static SEARCHABLE_PLACEHOLDER: LazyLock<Type> = LazyLock::new(|| {
     ))
 });
 
-#[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize)]
-pub struct EnumType {
-    enum_scope_path: ScopePath,
-    generics: Vec<Type>,
-}
-
-impl EnumType {
-    pub fn new(enum_scope_path: ScopePath, generics: Vec<Type>) -> Self {
-        Self {
-            enum_scope_path,
-            generics,
-        }
-    }
-
-    pub fn enum_scope_path(&self) -> &ScopePath {
-        &self.enum_scope_path
-    }
-
-    pub fn generics(&self) -> &[Type] {
-        &self.generics
-    }
-
-    pub fn to_searchable(&self) -> Self {
-        Self {
-            enum_scope_path: self.enum_scope_path.clone(),
-            generics: self
-                .generics
-                .iter()
-                .map(|_| SEARCHABLE_PLACEHOLDER.clone())
-                .collect(),
-        }
-    }
-}
-
-impl fmt::Display for EnumType {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        write!(f, "{}", self.enum_scope_path)?;
-        if !self.generics.is_empty() {
-            write!(f, "<{}>", self.generics.iter().format(", "))?;
-        }
-        Ok(())
-    }
-}
-
-#[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize)]
-pub struct StructType {
-    struct_scope_path: ScopePath,
-    generics: Vec<Type>,
-}
-
-impl StructType {
-    pub fn new(struct_scope_path: ScopePath, generics: Vec<Type>) -> Self {
-        Self {
-            struct_scope_path,
-            generics,
-        }
-    }
-
-    pub fn struct_scope_path(&self) -> &ScopePath {
-        &self.struct_scope_path
-    }
-
-    pub fn generics(&self) -> &[Type] {
-        &self.generics
-    }
-
-    pub fn to_searchable(&self) -> Self {
-        Self {
-            struct_scope_path: self.struct_scope_path.clone(),
-            generics: self
-                .generics
-                .iter()
-                .map(|_| SEARCHABLE_PLACEHOLDER.clone())
-                .collect(),
-        }
-    }
-}
-
-impl fmt::Display for StructType {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        write!(f, "{}", self.struct_scope_path)?;
-        if !self.generics.is_empty() {
-            write!(f, "<{}>", self.generics.iter().format(", "))?;
-        }
-        Ok(())
-    }
-}
-
 impl Type {
     pub const BOOL: Type = Type::Numeric(NumericType::Bool);
     pub const CHAR: Type = Type::Numeric(NumericType::Char);
@@ -173,8 +92,8 @@ impl Type {
 
     pub fn type_scope_path(&self) -> Option<ScopePath> {
         let scope = match self {
-            Type::Enum(t) => t.enum_scope_path.clone(),
-            Type::Struct(t) => t.struct_scope_path.clone(),
+            Type::Enum(t) => t.enum_scope_path().clone(),
+            Type::Struct(t) => t.struct_scope_path().clone(),
             Type::Numeric(type_) => match type_ {
                 NumericType::Bool => lang_type_scope("bool"),
                 NumericType::Char => lang_type_scope("char"),
@@ -220,8 +139,8 @@ impl Type {
             | Type::Slice { .. }
             | Type::Fn(_)
             | Type::Unit => &LANGUAGE_PRELUDE_PACKAGE_ID,
-            Type::Enum(t) => t.enum_scope_path.package_id(),
-            Type::Struct(t) => t.struct_scope_path.package_id(),
+            Type::Enum(t) => t.enum_scope_path().package_id(),
+            Type::Struct(t) => t.struct_scope_path().package_id(),
             Type::Ref { target } | Type::RefMut { target } | Type::DeferredDeref { target } => {
                 target.owner_package()
             }
@@ -252,22 +171,20 @@ impl Type {
             Type::Slice { item } => Type::Slice {
                 item: Box::new(item.substitute_params(mapping)),
             },
-            Type::Enum(t) => Type::Enum(EnumType {
-                enum_scope_path: t.enum_scope_path.clone(),
-                generics: t
-                    .generics
+            Type::Enum(t) => Type::Enum(EnumType::new(
+                t.enum_scope_path().clone(),
+                t.generics()
                     .iter()
                     .map(|g| g.substitute_params(mapping))
                     .collect(),
-            }),
-            Type::Struct(t) => Type::Struct(StructType {
-                struct_scope_path: t.struct_scope_path.clone(),
-                generics: t
-                    .generics
+            )),
+            Type::Struct(t) => Type::Struct(StructType::new(
+                t.struct_scope_path().clone(),
+                t.generics()
                     .iter()
                     .map(|g| g.substitute_params(mapping))
                     .collect(),
-            }),
+            )),
             Type::Fn(fn_type) => Type::Fn(Box::new(fn_type.substitute_params(mapping))),
             Type::Ref { target } => Type::Ref {
                 target: Box::new(target.substitute_params(mapping)),
@@ -408,66 +325,6 @@ impl fmt::Display for Type {
     }
 }
 
-#[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize)]
-pub struct FnType {
-    arguments: Vec<Type>,
-    return_type: Type,
-}
-
-impl FnType {
-    pub fn new(arguments: Vec<Type>, return_type: Type) -> Self {
-        Self {
-            arguments,
-            return_type,
-        }
-    }
-
-    pub fn arguments(&self) -> &[Type] {
-        &self.arguments
-    }
-
-    pub fn return_type(&self) -> &Type {
-        &self.return_type
-    }
-
-    pub fn substitute_params(&self, mapping: &IndexMap<TypeParameter, Type>) -> Self {
-        Self {
-            arguments: self
-                .arguments
-                .iter()
-                .map(|arg| arg.substitute_params(mapping))
-                .collect(),
-            return_type: self.return_type.substitute_params(mapping),
-        }
-    }
-
-    pub fn to_searchable(&self) -> Self {
-        Self {
-            arguments: self
-                .arguments
-                .iter()
-                .map(|arg| arg.to_searchable())
-                .collect(),
-            return_type: self.return_type.to_searchable(),
-        }
-    }
-}
-
-impl fmt::Display for FnType {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        if self.return_type == Type::Unit {
-            write!(f, "fn({})", self.arguments.iter().format(", "))
-        } else {
-            write!(
-                f,
-                "fn({}) -> {}",
-                self.arguments.iter().format(", "),
-                self.return_type
-            )
-        }
-    }
-}
-
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum TypeHint {
     Exact(Type),
@@ -488,25 +345,5 @@ impl TypeHint {
             },
             TypeHint::Infer => TypeHint::Infer,
         }
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn format_fn_type() {
-        let fn_type = FnType {
-            arguments: vec![Type::U32, Type::BOOL],
-            return_type: Type::Unit,
-        };
-        assert_eq!(fn_type.to_string(), "fn(u32, bool)");
-
-        let fn_type = FnType {
-            arguments: vec![Type::BOOL],
-            return_type: Type::U32,
-        };
-        assert_eq!(fn_type.to_string(), "fn(bool) -> u32");
     }
 }

@@ -1,0 +1,53 @@
+use {
+    crate::{
+        ScopePath,
+        type_::{SEARCHABLE_PLACEHOLDER, Type},
+    },
+    itertools::Itertools,
+    serde::{Deserialize, Serialize},
+    std::fmt,
+};
+
+#[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize)]
+pub struct StructType {
+    struct_scope_path: ScopePath,
+    generics: Vec<Type>,
+}
+
+impl StructType {
+    pub fn new(struct_scope_path: ScopePath, generics: Vec<Type>) -> Self {
+        Self {
+            struct_scope_path,
+            generics,
+        }
+    }
+
+    pub fn struct_scope_path(&self) -> &ScopePath {
+        &self.struct_scope_path
+    }
+
+    pub fn generics(&self) -> &[Type] {
+        &self.generics
+    }
+
+    pub fn to_searchable(&self) -> Self {
+        Self {
+            struct_scope_path: self.struct_scope_path.clone(),
+            generics: self
+                .generics
+                .iter()
+                .map(|_| SEARCHABLE_PLACEHOLDER.clone())
+                .collect(),
+        }
+    }
+}
+
+impl fmt::Display for StructType {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        write!(f, "{}", self.struct_scope_path)?;
+        if !self.generics.is_empty() {
+            write!(f, "<{}>", self.generics.iter().format(", "))?;
+        }
+        Ok(())
+    }
+}
