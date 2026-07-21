@@ -45,7 +45,10 @@ pub fn execute_block_inner(
                             .add_binding(Binding::new(pat_ident.ident.clone(), value));
                     }
                     pat => {
-                        bail!(unsupported(pat, "non-ident binding pattern"));
+                        bail!(unsupported(
+                            pat,
+                            format!("non-ident binding pattern: {:?}", local.pat)
+                        ));
                     }
                 }
                 ValueBox::new(())

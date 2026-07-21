@@ -728,6 +728,9 @@ pub fn override_builtins(
     override_fn(context, "core::intrinsics::size_of", |_args| {
         Ok(ValueBox::new(1_usize))
     })?;
+    override_fn(context, "core::intrinsics::align_of", |_args| {
+        Ok(ValueBox::new(1_usize))
+    })?;
 
     Ok(())
 }

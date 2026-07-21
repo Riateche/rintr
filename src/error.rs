@@ -274,7 +274,7 @@ impl Debug for Error {
 
 impl std::error::Error for Error {}
 
-pub fn unsupported(span: &impl Spanned, what: &str) -> Error {
+pub fn unsupported(span: &impl Spanned, what: impl Display) -> Error {
     Error::new(
         ErrorId::Unsupported,
         span,
