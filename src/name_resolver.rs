@@ -38,13 +38,14 @@ pub enum PathContext {
 pub fn resolve_path_as_enum_variant(
     context: &InterpreterContext,
     from_scope_path: &ScopePath,
+    qself: Option<&syn::QSelf>,
     path: &syn::Path,
     path_context: PathContext,
 ) -> anyhow::Result<EnumVariantPath> {
     let resolved = resolve_path(
         context,
         from_scope_path,
-        None,
+        qself,
         path,
         NamespaceKind::Type,
         path_context,
