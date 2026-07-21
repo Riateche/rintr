@@ -1,12 +1,16 @@
 use {
     crate::{
-        binding::{Binding, BindingFrameKind},
+        Error, ErrorId,
+        binding::BindingFrameKind,
         context::InterpreterContext,
         error::unsupported,
-        executor::{ExpressionOutput, check_type, execute_expression, macro_::execute_macro},
+        executor::{
+            ExpressionOutput, check_type, execute_expression, macro_::execute_macro,
+            match_::try_match,
+        },
         pass_control_flow,
         scope_path::{ScopePath, ScopePathComponent},
-        type_::TypeHint,
+        type_::{Type, TypeHint},
         value::ValueBox,
     },
     anyhow::bail,
@@ -27,27 +31,43 @@ pub fn execute_block_inner(
         let is_last = iter.peek().is_none();
         let value = match stmt {
             syn::Stmt::Local(local) => {
-                match &local.pat {
-                    syn::Pat::Ident(pat_ident) => {
-                        let init = local
-                            .init
-                            .as_ref()
-                            .ok_or_else(|| unsupported(local, "non-initialized binding"))?;
-                        let value = pass_control_flow!(execute_expression(
+                let init = local
+                    .init
+                    .as_ref()
+                    .ok_or_else(|| unsupported(local, "non-initialized binding"))?;
+                let init_value = pass_control_flow!(execute_expression(
+                    context,
+                    scope_path,
+                    &init.expr,
+                    &TypeHint::Infer
+                )?);
+                match try_match(context, scope_path, &init_value, &init.expr, &local.pat)? {
+                    Some(vars) => {
+                        context.binding_frames.last_mut()?.add_bindings(vars);
+                    }
+                    None => {
+                        let (_else, diverge) = init.diverge.as_ref().ok_or_else(|| {
+                            Error::new(
+                                ErrorId::NonExhaustivePatterns,
+                                &local.pat,
+                                "refutable pattern in local binding",
+                                "provided value did not match the pattern",
+                            )
+                        })?;
+                        let non_diverged_value = pass_control_flow!(execute_expression(
                             context,
                             scope_path,
-                            &init.expr,
-                            &TypeHint::Infer
+                            diverge,
+                            &TypeHint::Exact(Type::Never)
                         )?);
-                        context
-                            .binding_frames
-                            .last_mut()?
-                            .add_binding(Binding::new(pat_ident.ident.clone(), value));
-                    }
-                    pat => {
-                        bail!(unsupported(
-                            pat,
-                            format!("non-ident binding pattern: {:?}", local.pat)
+                        bail!(Error::new(
+                            ErrorId::NonDivergingElse,
+                            &local.pat,
+                            "`else` clause of `let...else` does not diverge",
+                            format!(
+                                "expected `!`, found {}",
+                                non_diverged_value.type_().description_for_error()
+                            ),
                         ));
                     }
                 }

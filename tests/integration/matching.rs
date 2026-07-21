@@ -39,3 +39,43 @@ fn matching_on_enum() {
         ",
     );
 }
+
+#[test]
+fn let_else_on_enum() {
+    assert_output(
+        r#"
+        enum E {
+            A,
+            B(u32),
+            C { f: u32 },
+        }
+        fn f(value: E) {
+            let E::B(v) = value else {
+                println!("{}", 10);
+                return;
+            };
+            println!("{}", v);
+        }
+        fn g(value: E) {
+            let E::C { f } = value else {
+                println!("{}", 20);
+                return;
+            };
+            println!("{}", f);
+        }
+
+        fn main() {
+            f(E::A);
+            f(E::B(1));
+            g(E::A);
+            g(E::C { f: 2 });
+        }
+        "#,
+        "
+        10
+        1
+        20
+        2
+        ",
+    );
+}

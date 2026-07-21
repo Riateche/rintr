@@ -78,6 +78,14 @@ impl BindingFrame {
         self.bindings.push(binding);
     }
 
+    pub fn add_bindings(&mut self, bindings: impl IntoIterator<Item = (Ident, ValueBox)>) {
+        self.bindings.extend(
+            bindings
+                .into_iter()
+                .map(|(ident, value)| Binding::new(ident, value)),
+        );
+    }
+
     pub fn set_generics(&mut self, generics: IndexMap<TypeParameter, Type>) {
         self.generics = generics;
     }
