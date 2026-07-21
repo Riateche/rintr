@@ -1218,8 +1218,9 @@ fn resolve_regular_segment(
 }
 
 fn lookup_type_parameter_in_binding_frame<'a>(ctx: SegmentContext<'a>) -> Option<&'a Type> {
-    let binding_frames_allowed =
-        ctx.binding_frames.is_some() || ctx.final_namespace == NamespaceKind::Value;
+    let binding_frames_allowed = ctx.binding_frames.is_some()
+        || ctx.final_namespace == NamespaceKind::Value
+        || ctx.path_context == PathContext::Expression;
     if !ctx.is_first_segment
         || ctx.segment_namespace != NamespaceKind::Type
         || !binding_frames_allowed
@@ -1676,42 +1677,24 @@ fn resolve_path_inner(args: ResolvePathInnerArgs) -> anyhow::Result<ResolvedPath
             resolved = match &resolved {
                 ResolvedPath::TypeNamespaceItem(item) => match item {
                     TypeNamespaceItemKind::Enum(item) => {
-                        let new_args = parse_generic_args(
-                            context,
-                            original_scope_path,
-                            &ctx.segment.arguments,
-                            item.enum_scope_path(),
-                            item.generics(),
-                            args.path_context,
-                        )?;
+                        let new_args =
+                            parse_generic_args(&ctx, item.enum_scope_path(), item.generics())?;
                         ResolvedPath::Type(Type::Enum(EnumType::new(
                             item.enum_scope_path().clone(),
                             new_args,
                         )))
                     }
                     TypeNamespaceItemKind::EnumVariant(item) => {
-                        let arguments = parse_generic_args(
-                            context,
-                            original_scope_path,
-                            &ctx.segment.arguments,
-                            &item.path.enum_scope,
-                            &item.enum_generics,
-                            path_context,
-                        )?;
+                        let arguments =
+                            parse_generic_args(&ctx, &item.path.enum_scope, &item.enum_generics)?;
                         ResolvedPath::EnumVariant(ResolvedEnumVariantItem {
                             item: item.clone(),
                             type_: EnumType::new(item.path.enum_scope.clone(), arguments),
                         })
                     }
                     TypeNamespaceItemKind::Struct(item) => {
-                        let new_args = parse_generic_args(
-                            context,
-                            original_scope_path,
-                            &ctx.segment.arguments,
-                            item.struct_scope_path(),
-                            item.generics(),
-                            args.path_context,
-                        )?;
+                        let new_args =
+                            parse_generic_args(&ctx, item.struct_scope_path(), item.generics())?;
                         ResolvedPath::Type(Type::Struct(StructType::new(
                             item.struct_scope_path().clone(),
                             new_args,
@@ -1730,12 +1713,9 @@ fn resolve_path_inner(args: ResolvePathInnerArgs) -> anyhow::Result<ResolvedPath
                     }
                     TypeNamespaceItemKind::Trait(item) => {
                         let arguments = parse_generic_args(
-                            context,
-                            original_scope_path,
-                            &ctx.segment.arguments,
+                            &ctx,
                             &item.trait_path().clone().into(),
                             item.explicit_generics(),
-                            args.path_context,
                         )?;
                         ResolvedPath::Trait(TraitInstance {
                             trait_: item.clone(),
@@ -1755,14 +1735,8 @@ fn resolve_path_inner(args: ResolvePathInnerArgs) -> anyhow::Result<ResolvedPath
                     // because there are no default params.
                     // TODO: add scope path to type parameter maybe?
                     let item_scope_path = item.scope_path().unwrap_or(ctx.original_scope_path);
-                    let arguments = parse_generic_args(
-                        context,
-                        original_scope_path,
-                        &ctx.segment.arguments,
-                        item_scope_path,
-                        params.type_parameters(),
-                        path_context,
-                    )?;
+                    let arguments =
+                        parse_generic_args(&ctx, item_scope_path, params.type_parameters())?;
 
                     match item {
                         ValueNamespaceItemKind::Function(item) => {
@@ -1800,14 +1774,11 @@ fn resolve_path_inner(args: ResolvePathInnerArgs) -> anyhow::Result<ResolvedPath
                         .map(|method| method.as_function().generics().params())
                         .unwrap_or_default();
                     let arguments = parse_generic_args(
-                        context,
-                        original_scope_path,
-                        &ctx.segment.arguments,
+                        &ctx,
                         item.as_method()
                             .map(|method| method.as_function().fn_scope_path())
                             .unwrap_or(ctx.original_scope_path),
                         params,
-                        path_context,
                     )?;
 
                     match item {
@@ -1941,14 +1912,11 @@ fn resolve_path_inner(args: ResolvePathInnerArgs) -> anyhow::Result<ResolvedPath
 }
 
 fn parse_generic_args(
-    context: &InterpreterContext,
-    original_scope_path: &ScopePath,
-    arguments: &syn::PathArguments,
+    ctx: &SegmentContext,
     item_scope: &ScopePath,
     item_generics: &[TypeParameter],
-    path_context: PathContext,
 ) -> anyhow::Result<Vec<Type>> {
-    let arguments = match arguments {
+    let arguments = match &ctx.segment.arguments {
         syn::PathArguments::None => bail!("unexpected empty generics"),
         syn::PathArguments::AngleBracketed(arguments) => arguments,
         syn::PathArguments::Parenthesized(_) => bail!("unexpected parenthesized generics"),
@@ -1991,14 +1959,21 @@ fn parse_generic_args(
     for zipped in type_arguments.iter().zip_longest(item_generics) {
         let param_value = match zipped {
             EitherOrBoth::Both(arg, _) | EitherOrBoth::Left(arg) => {
-                syn_type_to_type(context, original_scope_path, arg, path_context)?
+                syn_type_to_type_with_binding_frames(
+                    ctx.interpreter,
+                    ctx.original_scope_path,
+                    arg,
+                    ctx.binding_frames,
+                    ctx.path_context,
+                )?
             }
-            EitherOrBoth::Right(param) => syn_type_to_type(
-                context,
+            EitherOrBoth::Right(param) => syn_type_to_type_with_binding_frames(
+                ctx.interpreter,
                 item_scope,
                 param
                     .default()
                     .context("expected param with default value")?,
+                ctx.binding_frames,
                 PathContext::Declaration,
             )?,
         };

@@ -2,12 +2,11 @@
 
 use {
     crate::{
-        Error, ErrorId,
         builtins::BuiltinFn,
         context::InterpreterContext,
         definitions::{
             EnumVariantDefinition, FieldsDefinitionKind, StructDefinition, TypeParameter,
-            TypeParameterDefinition, bounds::Bounds, generic_param::TypeParameters,
+            TypeParameterDefinition, as_mut_unwrap, bounds::Bounds, generic_param::TypeParameters,
         },
         executor::{syn_return_type_to_type, syn_type_to_type},
         name_resolver::PathContext,
@@ -19,7 +18,7 @@ use {
     derivative::Derivative,
     derive_more::From,
     indexmap::IndexMap,
-    parking_lot::Mutex,
+    parking_lot::{MappedMutexGuard, Mutex, MutexGuard},
     proc_macro2::Span,
     serde::{Deserialize, Serialize},
     std::{
@@ -113,13 +112,21 @@ impl FunctionItem {
     }
 
     pub fn definition(&self, context: &InterpreterContext) -> anyhow::Result<FunctionDefinition> {
+        let lock = self.definition_mut(context)?;
+        Ok(lock.clone())
+    }
+
+    pub fn definition_mut(
+        &self,
+        context: &InterpreterContext,
+    ) -> anyhow::Result<MappedMutexGuard<'_, FunctionDefinition>> {
         let mut lock = self.0.definition.lock();
-        if let Some(value) = &*lock {
-            return Ok(value.clone());
+        if lock.is_some() {
+            return Ok(MutexGuard::map(lock, as_mut_unwrap));
         }
         let definition = FunctionDefinition::parse(context, &self.0.fn_scope_path, &self.0.item)?;
-        *lock = Some(definition.clone());
-        Ok(definition)
+        *lock = Some(definition);
+        Ok(MutexGuard::map(lock, as_mut_unwrap))
     }
 }
 
@@ -205,12 +212,7 @@ impl FunctionDefinition {
                     }
                 }
                 FunctionItemKind::NoBody(item) => {
-                    bail!(Error::new(
-                        ErrorId::Unsupported,
-                        &item.sig,
-                        format!("unsupported function: {}", fn_scope_path),
-                        "cannot call function without body",
-                    ));
+                    FunctionImplementation::NoBody(Arc::new(item.clone()))
                 }
             },
             FnType::new(arguments, return_type),
@@ -271,7 +273,8 @@ impl FunctionDefinition {
             FunctionImplementation::TraitDefault { trait_generics, .. } => Some(trait_generics),
             FunctionImplementation::Regular(_)
             | FunctionImplementation::VariantConstructor { .. }
-            | FunctionImplementation::StructConstructor { .. } => None,
+            | FunctionImplementation::StructConstructor { .. }
+            | FunctionImplementation::NoBody(_) => None,
         }
     }
 
@@ -316,7 +319,8 @@ impl FunctionDefinition {
                 }
                 FunctionImplementation::Regular(_)
                 | FunctionImplementation::VariantConstructor { .. }
-                | FunctionImplementation::StructConstructor { .. } => self.0.implementation.clone(),
+                | FunctionImplementation::StructConstructor { .. }
+                | FunctionImplementation::NoBody(_) => self.0.implementation.clone(),
             },
             fn_type: self.0.fn_type.substitute_params(mapping),
             fn_scope_path: self.0.fn_scope_path.clone(),
@@ -371,6 +375,9 @@ impl FunctionDefinition {
                         generics: new_generics,
                     }
                 }
+                FunctionImplementation::NoBody(item) => {
+                    FunctionImplementation::NoBody(item.clone())
+                }
             },
             fn_type: self.0.fn_type.substitute_params(mapping),
             fn_scope_path: self.0.fn_scope_path.clone(),
@@ -402,15 +409,16 @@ pub enum FunctionImplementation {
         struct_: StructDefinition,
         generics: TypeParameters,
     },
+    NoBody(#[serde(with = "serde_rc")] Arc<ItemFnNoBody>),
 }
 
 impl FunctionImplementation {
-    #[expect(dead_code)]
     pub fn signature(&self) -> Option<&syn::Signature> {
         match self {
             FunctionImplementation::Regular(item) => Some(&item.sig),
             FunctionImplementation::Associated { item, .. } => Some(&item.sig),
             FunctionImplementation::TraitDefault { item, .. } => Some(&item.sig),
+            FunctionImplementation::NoBody(item) => Some(&item.sig),
             FunctionImplementation::VariantConstructor { .. }
             | FunctionImplementation::StructConstructor { .. } => None,
         }
@@ -418,24 +426,17 @@ impl FunctionImplementation {
 
     pub fn arg_span(&self, index: usize) -> anyhow::Result<Cow<'_, Span>> {
         let span = match self {
-            FunctionImplementation::Regular(item) => item
-                .sig
+            FunctionImplementation::Regular(_)
+            | FunctionImplementation::Associated { .. }
+            | FunctionImplementation::TraitDefault { .. }
+            | FunctionImplementation::NoBody(_) => self
+                .signature()
+                .context("unexpected lack of signature")?
                 .inputs
                 .get(index)
                 .context("invalid argument index")?
-                .span(),
-            FunctionImplementation::Associated { item, .. } => item
-                .sig
-                .inputs
-                .get(index)
-                .context("invalid argument index")?
-                .span(),
-            FunctionImplementation::TraitDefault { item, .. } => item
-                .sig
-                .inputs
-                .get(index)
-                .context("invalid argument index")?
-                .span(),
+                .span()
+                .clone(),
             FunctionImplementation::VariantConstructor { variant, .. } => {
                 let FieldsDefinitionKind::Unnamed(args) = variant.fields() else {
                     bail!("expected unnamed args");
@@ -454,18 +455,16 @@ impl FunctionImplementation {
 
     pub fn return_type_span(&self) -> Cow<'_, Span> {
         match self {
-            FunctionImplementation::Regular(item) => match &item.sig.output {
-                syn::ReturnType::Default => Cow::Borrowed(item.sig.ident.span()),
-                syn::ReturnType::Type(_, type_) => type_.span(),
-            },
-            FunctionImplementation::Associated { item, .. } => match &item.sig.output {
-                syn::ReturnType::Default => Cow::Borrowed(item.sig.ident.span()),
-                syn::ReturnType::Type(_, type_) => type_.span(),
-            },
-            FunctionImplementation::TraitDefault { item, .. } => match &item.sig.output {
-                syn::ReturnType::Default => Cow::Borrowed(item.sig.ident.span()),
-                syn::ReturnType::Type(_, type_) => type_.span(),
-            },
+            FunctionImplementation::Regular(_)
+            | FunctionImplementation::Associated { .. }
+            | FunctionImplementation::TraitDefault { .. }
+            | FunctionImplementation::NoBody(_) => {
+                let sig = self.signature().expect("unexpected lack of signature");
+                match &sig.output {
+                    syn::ReturnType::Default => Cow::Borrowed(sig.ident.span()),
+                    syn::ReturnType::Type(_, type_) => type_.span(),
+                }
+            }
             FunctionImplementation::VariantConstructor { variant, .. } => {
                 Cow::Borrowed(variant.ident().span())
             }
@@ -477,9 +476,10 @@ impl FunctionImplementation {
 
     pub fn ident_span(&self) -> Cow<'_, Span> {
         match self {
-            FunctionImplementation::Regular(item_fn) => item_fn.sig.inputs.span(),
+            FunctionImplementation::Regular(item) => item.sig.inputs.span(),
             FunctionImplementation::Associated { item, .. } => item.sig.inputs.span(),
             FunctionImplementation::TraitDefault { item, .. } => item.sig.inputs.span(),
+            FunctionImplementation::NoBody(item) => item.sig.inputs.span(),
             FunctionImplementation::VariantConstructor { variant, .. } => {
                 Cow::Borrowed(variant.ident().span())
             }
