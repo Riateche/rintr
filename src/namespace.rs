@@ -1,9 +1,10 @@
 use {
     crate::{
         PackageId,
+        context::InterpreterContext,
         definitions::{
             ConstItem, EnumItem, EnumVariantItem, EnumVariantValueItem, FunctionItem, StaticItem,
-            StructItem, StructValueItem, TraitItem,
+            StructItem, StructValueItem, TraitItem, TypeParameterDefinition,
         },
         error::{Error, ErrorId},
         scope_path::ScopePath,
@@ -192,6 +193,35 @@ impl ValueNamespaceItemKind {
             Some(v)
         } else {
             None
+        }
+    }
+
+    pub fn type_params(
+        &self,
+        context: &InterpreterContext,
+    ) -> anyhow::Result<TypeParameterDefinition> {
+        match self {
+            ValueNamespaceItemKind::Function(item) => {
+                Ok(item.definition(context)?.generics().clone().into())
+            }
+            ValueNamespaceItemKind::Struct(item) => {
+                Ok(item.definition(context)?.type_params().clone())
+            }
+            ValueNamespaceItemKind::Variant(item) => {
+                Ok(item.definition(context)?.enum_params().clone())
+            }
+            ValueNamespaceItemKind::Const(_) | ValueNamespaceItemKind::Static(_) => {
+                Ok(TypeParameterDefinition::empty())
+            }
+        }
+    }
+
+    pub fn scope_path(&self) -> Option<&ScopePath> {
+        match self {
+            ValueNamespaceItemKind::Function(item) => Some(item.fn_scope_path()),
+            ValueNamespaceItemKind::Struct(item) => Some(item.struct_scope_path()),
+            ValueNamespaceItemKind::Variant(item) => Some(&item.path().enum_scope),
+            ValueNamespaceItemKind::Const(_) | ValueNamespaceItemKind::Static(_) => None,
         }
     }
 }

@@ -99,7 +99,7 @@ pub fn syn_type_to_type_with_binding_frames(
             }
         }
         syn::Type::Never(_) => Ok(Type::Never),
-        _ => Err(unsupported(type_, "type").into()),
+        _ => Err(unsupported(type_, "type {type_:?}").into()),
     }
 }
 

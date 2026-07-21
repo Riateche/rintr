@@ -166,7 +166,9 @@ pub fn execute_expression(
                 Err(unsupported(expr_tuple, "tuple expression").into())
             }
         }
-        Expr::Unsafe(expr_unsafe) => Err(unsupported(expr_unsafe, "unsafe block").into()),
+        Expr::Unsafe(expr_unsafe) => {
+            execute_block(context, scope_path, &expr_unsafe.block, type_hint)
+        }
         Expr::Verbatim(token_stream) => {
             Err(unsupported(token_stream, "verbatim expression").into())
         }

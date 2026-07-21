@@ -93,6 +93,10 @@ impl TypeParameterDefinition {
         }
     }
 
+    pub fn empty() -> Self {
+        Self::new(Vec::new(), Bounds::empty())
+    }
+
     pub fn type_parameters(&self) -> &[TypeParameter] {
         &self.type_parameters
     }
@@ -219,5 +223,11 @@ impl TypeParameters {
 impl From<TypeParameterDefinition> for TypeParameters {
     fn from(value: TypeParameterDefinition) -> Self {
         Self::new(value.type_parameters, value.bounds)
+    }
+}
+
+impl From<TypeParameters> for TypeParameterDefinition {
+    fn from(value: TypeParameters) -> Self {
+        Self::new(value.params, value.bounds)
     }
 }

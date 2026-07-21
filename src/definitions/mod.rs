@@ -111,7 +111,7 @@ impl ImplItemDefinitionOrError {
 }
 
 /// Item of an impl block (with resolved types).
-#[derive(Debug, Clone, Serialize, Deserialize, From)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, From)]
 pub enum ImplItemDefinition {
     Method(MethodDefinition),
     Const(ConstDefinition),
