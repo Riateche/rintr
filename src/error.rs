@@ -87,6 +87,7 @@ pub enum ErrorId {
     ConflictingTraitImpl,
     PatternMismatch,
     InvalidPattern,
+    NonDivergingElse,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]

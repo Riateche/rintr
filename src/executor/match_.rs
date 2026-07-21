@@ -1,7 +1,7 @@
 use {
     crate::{
         Error, ErrorId,
-        binding::{Binding, BindingFrameKind},
+        binding::BindingFrameKind,
         context::InterpreterContext,
         error::unsupported,
         executor::{ExpressionOutput, execute_expression, missing_fields_error_text},
@@ -37,9 +37,7 @@ pub fn execute_match_expression(
             let binding_frame = context
                 .binding_frames
                 .push_frame(BindingFrameKind::Block, new_scope_path.clone());
-            for (var, value) in vars {
-                binding_frame.add_binding(Binding::new(var, value));
-            }
+            binding_frame.add_bindings(vars);
             let output = execute_expression(context, scope_path, &arm.body, type_hint);
             context.binding_frames.pop_frame()?;
             return output;
