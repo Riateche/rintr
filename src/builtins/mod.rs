@@ -2,9 +2,10 @@
 
 use {
     crate::{
-        CORE_PACKAGE_ID,
+        ALLOC_PACKAGE_ID, CORE_PACKAGE_ID, PackageId, STD_PACKAGE_ID,
         context::InterpreterContext,
         definitions::TraitPath,
+        name_resolver::{PathContext, resolve_path_as_module},
         operators::WELL_KNOWN_TRAITS,
         package::Package,
         package_config::PackageConfig,
@@ -13,7 +14,7 @@ use {
         type_::Type,
         value::{RefValue, TypeToConstRintrType, Value, ValueBox},
     },
-    anyhow::bail,
+    anyhow::{Context, bail, ensure},
     itertools::Itertools,
     proc_macro2::Span,
     std::{
@@ -537,6 +538,49 @@ impl TraitImplOverride {
     }
 }
 
+fn override_fn(
+    context: &mut InterpreterContext,
+    path: &str,
+    f: impl Fn(&[(Cow<'_, Span>, ValueBox)]) -> anyhow::Result<ValueBox> + Send + Sync + 'static,
+) -> anyhow::Result<()> {
+    let mut syn_path = syn::parse_str::<syn::Path>(path)?;
+    ensure!(
+        syn_path.segments.len() >= 2,
+        "expected at least 2 path segments"
+    );
+    let package_id: &PackageId = match syn_path.segments[0].ident.to_string().as_str() {
+        "core" => &CORE_PACKAGE_ID,
+        "alloc" => &ALLOC_PACKAGE_ID,
+        "std" => &STD_PACKAGE_ID,
+        _ => bail!("invalid path"),
+    };
+    let last = syn_path.segments.pop().context("empty path")?;
+
+    let parent_scope_path = resolve_path_as_module(
+        context,
+        &package_id.root_scope_path(),
+        &syn_path,
+        PathContext::Declaration,
+    )?;
+    let fn_item = context
+        .scopes
+        .get_mut(&parent_scope_path)?
+        .value_namespace
+        .get_mut(&last.value().ident)
+        .context("invalid fn path: item not found")?
+        .kind
+        .as_function_mut()
+        .context("invalid fn path: not a function")?
+        .clone();
+    let mut fn_definition = fn_item.definition_mut(context)?;
+    fn_definition.set_builtin(Some(Arc::new(f)));
+    tracing::trace!(
+        "successfully overriden function `{}`",
+        fn_definition.fn_scope_path()
+    );
+    Ok(())
+}
+
 /// Insert overrides into existing function items in the context.
 ///
 /// This causes the interpreter to call native functions internally,
@@ -680,6 +724,10 @@ pub fn override_builtins(
             bail!("trait impls not found for {self_type}: {missing}");
         }
     }
+
+    override_fn(context, "core::intrinsics::size_of", |_args| {
+        Ok(ValueBox::new(1_usize))
+    })?;
 
     Ok(())
 }

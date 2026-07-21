@@ -1069,3 +1069,43 @@ fn trait_blanket_impl_unsatisfied_bound() {
     "#
     );
 }
+
+#[test]
+fn self_type_in_trait_const() {
+    assert_output(
+        r#"
+        trait Tr {
+            const C: Self;
+        }
+        struct S;
+        impl Tr for S {
+            const C: Self = S;
+        }
+        fn main() {
+            println!("{}", S::C);
+        }
+        "#,
+        "S",
+    );
+}
+
+#[test]
+fn self_type_in_trait_const_default() {
+    assert_output(
+        r#"
+        const fn f<T>() -> u32 {
+            1
+        }
+        trait Tr: Sized {
+            const C: u32 = f::<Self>();
+        }
+        struct S;
+        impl Tr for S {
+        }
+        fn main() {
+            println!("{}", S::C);
+        }
+        "#,
+        "1",
+    );
+}

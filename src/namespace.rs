@@ -196,6 +196,14 @@ impl ValueNamespaceItemKind {
         }
     }
 
+    pub fn as_function_mut(&mut self) -> Option<&mut FunctionItem> {
+        if let Self::Function(v) = self {
+            Some(v)
+        } else {
+            None
+        }
+    }
+
     pub fn type_params(
         &self,
         context: &InterpreterContext,
@@ -276,6 +284,10 @@ impl<ItemType> Namespace<ItemType> {
 
     pub fn get(&self, ident: &Ident) -> Option<&ItemType> {
         self.items.get(ident)
+    }
+
+    pub fn get_mut(&mut self, ident: &Ident) -> Option<&mut ItemType> {
+        self.items.get_mut(ident)
     }
 
     pub fn remove(&mut self, ident: &Ident) -> anyhow::Result<()> {

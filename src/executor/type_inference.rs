@@ -59,6 +59,7 @@ pub fn syn_type_to_type_with_binding_frames(
             if let Some(qself) = &path.qself {
                 bail!(unsupported(qself, "qualified type path"));
             }
+
             resolve_path_as_type(
                 context,
                 scope_path,

@@ -188,6 +188,17 @@ pub fn call_function(
             );
             Ok(ValueBox::new(value))
         }
+        FunctionImplementation::NoBody(item) => {
+            bail!(Error::new(
+                ErrorId::Unsupported,
+                &item.sig,
+                format!(
+                    "unsupported intrinsic function: `{}`",
+                    function.fn_scope_path()
+                ),
+                "cannot call a function without a body",
+            ));
+        }
     }
 }
 
