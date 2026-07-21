@@ -87,7 +87,7 @@ pub fn execute_method_call(
         }
         _ => bail!(unsupported(
             &expr_call.receiver,
-            &format!(
+            format!(
                 "receiver type: declared `{}`, actual `{}`",
                 receiver_type,
                 receiver.type_()

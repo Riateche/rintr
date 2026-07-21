@@ -98,7 +98,7 @@ pub fn execute_macro(
             .path
             .get_ident()
             .map_or_else(|| "?".to_string(), |i| i.to_string());
-        bail!(unsupported(&mac.path, &format!("macro `{name}`")));
+        bail!(unsupported(&mac.path, format!("macro `{name}`")));
     }
     check_type(ValueBox::new(()), type_hint, mac).map(ExpressionOutput::Value)
 }
