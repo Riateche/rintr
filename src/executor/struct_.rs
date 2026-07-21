@@ -7,7 +7,7 @@ use {
         },
         error::{Error, ErrorId, unsupported},
         executor::{
-            ExpressionOutput, execute_expression,
+            ExpressionOutput, execute_expression, missing_fields_error_text,
             type_inference::{InferencePoint, infer_generic_params},
         },
         name_resolver::{
@@ -22,26 +22,9 @@ use {
     cadd::convert::IntoType,
     indexmap::IndexMap,
     itertools::Itertools,
-    std::{collections::HashMap, fmt::Display},
+    std::collections::HashMap,
     syn::{ExprStruct, spanned::Spanned},
 };
-
-fn missing_fields_error_text<T: Display>(missing: &[T]) -> String {
-    if missing.len() > 3 {
-        let first_three = format!("`{}`", missing[..3].iter().format(", "));
-        format!(
-            "fields {} and {} other field{}",
-            first_three,
-            missing.len() - 3,
-            (missing.len() - 3) > 1
-        )
-    } else if missing.len() > 1 {
-        let except_last = format!("`{}`", missing[..missing.len() - 1].iter().format(", "));
-        format!("fields {} and {}", except_last, missing.last().unwrap())
-    } else {
-        format!("field `{}`", missing[0])
-    }
-}
 
 enum StructVariantOrUnionDefinition {
     Struct(StructDefinition),
@@ -163,8 +146,7 @@ pub fn execute_struct_expression(
             for field in &expr.fields {
                 match &field.member {
                     syn::Member::Named(ident) => {
-                        let ident_str = ident.to_string();
-                        let Some(field_definition) = field_definitions.get(&ident_str) else {
+                        let Some(field_definition) = field_definitions.get(ident) else {
                             bail!(Error::new(
                                 ErrorId::NoSuchField,
                                 ident,
@@ -211,7 +193,11 @@ pub fn execute_struct_expression(
                                 span: field.expr.span().clone().into_owned(),
                             });
                         }
-                        let old = values.insert(ident_str, value);
+                        let canonical_ident = field_definition
+                            .ident()
+                            .context("missing ident in named field")?
+                            .clone();
+                        let old = values.insert(canonical_ident, value);
                         if old.is_some() {
                             bail!(Error::new(
                                 ErrorId::DuplicateField,

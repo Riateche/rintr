@@ -36,7 +36,7 @@ pub fn execute_field_access(
 
     let field_value = match &expr.member {
         syn::Member::Named(ident) => match base.fields() {
-            FieldsValueKind::Named(fields) => fields.get(&ident.to_string()),
+            FieldsValueKind::Named(fields) => fields.get(ident),
             FieldsValueKind::Unnamed(_) | FieldsValueKind::Unit => None,
         },
         syn::Member::Unnamed(index) => match base.fields() {

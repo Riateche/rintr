@@ -18,7 +18,7 @@ use {
 pub enum FieldsDefinitionKind {
     Named {
         by_declaration_order: Vec<FieldDefinition>,
-        by_name: IndexMap<String, FieldDefinition>,
+        by_name: IndexMap<Ident, FieldDefinition>,
     },
     Unnamed(Vec<FieldDefinition>),
     Unit,
@@ -42,7 +42,12 @@ impl FieldsDefinitionKind {
 
                 let by_name = by_declaration_order
                     .iter()
-                    .map(|f| (f.ident.as_ref().unwrap().to_string(), f.clone()))
+                    .map(|f| {
+                        (
+                            f.ident.clone().expect("missing ident in named field"),
+                            f.clone(),
+                        )
+                    })
                     .collect();
                 Ok(Self::Named {
                     by_declaration_order,
@@ -58,6 +63,32 @@ impl FieldsDefinitionKind {
             )),
             syn::Fields::Unit => Ok(Self::Unit),
         }
+    }
+
+    /// Returns `true` if the fields definition kind is [`Unit`].
+    ///
+    /// [`Unit`]: FieldsDefinitionKind::Unit
+    #[must_use]
+    pub fn is_unit(&self) -> bool {
+        matches!(self, Self::Unit)
+    }
+
+    /// Returns `true` if the fields definition kind is [`Unnamed`].
+    ///
+    /// [`Unnamed`]: FieldsDefinitionKind::Unnamed
+    #[must_use]
+    #[expect(dead_code)]
+    pub fn is_unnamed(&self) -> bool {
+        matches!(self, Self::Unnamed(..))
+    }
+
+    /// Returns `true` if the fields definition kind is [`Named`].
+    ///
+    /// [`Named`]: FieldsDefinitionKind::Named
+    #[must_use]
+    #[expect(dead_code)]
+    pub fn is_named(&self) -> bool {
+        matches!(self, Self::Named { .. })
     }
 }
 

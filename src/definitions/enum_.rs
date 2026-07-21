@@ -238,6 +238,15 @@ impl EnumVariantDefinition {
         })))
     }
 
+    pub fn description_for_error(&self) -> String {
+        let text = match &self.0.fields {
+            FieldsDefinitionKind::Named { .. } => "struct variant",
+            FieldsDefinitionKind::Unnamed(_) => "tuple variant",
+            FieldsDefinitionKind::Unit => "unit variant",
+        };
+        format!("{} `{}::{}`", text, self.0.enum_scope_path, self.0.ident)
+    }
+
     pub fn fields(&self) -> &FieldsDefinitionKind {
         &self.0.fields
     }

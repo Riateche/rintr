@@ -81,6 +81,8 @@ use {
         type_::{Type, TypeHint},
         value::ValueBox,
     },
+    itertools::Itertools,
+    std::fmt::Display,
     syn::{Expr, spanned::Spanned},
 };
 
@@ -179,4 +181,21 @@ pub fn execute_expression(
         other => Err(unsupported(other, "unknown expression kind").into()),
     };
     result?.check_type(type_hint, expr)
+}
+
+fn missing_fields_error_text<T: Display>(missing: &[T]) -> String {
+    if missing.len() > 3 {
+        let first_three = format!("`{}`", missing[..3].iter().format(", "));
+        format!(
+            "fields {} and {} other field{}",
+            first_three,
+            missing.len() - 3,
+            (missing.len() - 3) > 1
+        )
+    } else if missing.len() > 1 {
+        let except_last = format!("`{}`", missing[..missing.len() - 1].iter().format(", "));
+        format!("fields {} and {}", except_last, missing.last().unwrap())
+    } else {
+        format!("field `{}`", missing[0])
+    }
 }
