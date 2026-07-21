@@ -680,3 +680,173 @@ fn generic_method_called_even_though_another_method_has_unsatisfied_bound() {
         "2",
     );
 }
+
+#[test]
+fn generic_fn_turbofish() {
+    assert_output(
+        r#"
+        trait Tr1 {
+            fn f1(self) -> u32;
+        }
+        fn f2<T: Tr1>(value: T) -> u32 {
+            value.f1() * 2u32
+        }
+
+        struct S(u32);
+        impl Tr1 for S {
+            fn f1(self) -> u32 {
+                self.0
+            }
+        }
+
+        fn main() {
+            println!("{}", f2(S(3)));
+            println!("{}", f2::<S>(S(3)));
+            //println!("{}", f2::<_>(S(3)));
+        }
+        "#,
+        "
+        6
+        6
+        ",
+    );
+}
+
+#[test]
+fn generic_struct_value_turbofish() {
+    assert_output(
+        r#"
+        struct S<T>(T);
+        struct S2<T> { value: T }
+
+        fn main() {
+            println!("{}", S::<()>(()));
+            println!("{}", S::<u32>(1));
+            println!("{}", S2::<()> { value: () });
+            println!("{}", S2::<u32> { value: 1 });
+        }
+        "#,
+        "
+        S(())
+        S(1)
+        S2 { value: () }
+        S2 { value: 1 }
+        ",
+    );
+}
+
+#[test]
+fn generic_enum_value_turbofish() {
+    assert_output(
+        r#"
+        enum E<T> {
+            T(T),
+            U,
+            V { f: u32 },
+        }
+
+        fn main() {
+            println!("{}", E::<()>::T(()));
+            println!("{}", E::<u32>::T(1));
+            println!("{}", E::<()>::U);
+            println!("{}", E::<u32>::U);
+            println!("{}", E::<()>::V { f: 2 });
+            println!("{}", E::<u32>::V { f: 2 });
+
+            println!("{}", E::T::<()>(()));
+            println!("{}", E::T::<u32>(1));
+            println!("{}", E::U::<()>);
+            println!("{}", E::U::<u32>);
+            println!("{}", E::V::<()> { f: 2 });
+            println!("{}", E::V::<u32> { f: 2 });
+        }
+
+        "#,
+        "
+        T(())
+        T(1)
+        U
+        U
+        V { f: 2 }
+        V { f: 2 }
+        T(())
+        T(1)
+        U
+        U
+        V { f: 2 }
+        V { f: 2 }
+        ",
+    );
+}
+
+#[test]
+fn generic_method_turbofish() {
+    assert_output(
+        r#"
+        struct S(u32);
+        trait Tr {
+            fn f(self) -> u32;
+        }
+        impl Tr for u32 {
+            fn f(self) -> u32 {
+                self * 2u32
+            }
+        }
+        impl Tr for () {
+            fn f(self) -> u32 {
+                0
+            }
+        }
+        impl S {
+            fn g<T: Tr>(self, value: T) -> u32 {
+                self.0 + value.f()
+            }
+        }
+
+        fn main() {
+            println!("{}", S(1).g(2u32));
+            println!("{}", S(1).g(()));
+
+            println!("{}", S(1).g::<u32>(2u32));
+            println!("{}", S(1).g::<()>(()));
+
+            println!("{}", S::g::<u32>(S(1), 2u32));
+            println!("{}", S::g::<()>(S(1), ()));
+        }
+        "#,
+        "
+        5
+        1
+        5
+        1
+        5
+        1
+        ",
+    );
+}
+
+#[test]
+fn turbofish_on_self_type_not_allowed() {
+    assert_error!(
+        r#"
+        struct S<T>(T);
+        impl<T> S<T> {
+            fn f(self) {
+                let x = Self::<()>(());
+            }
+        }
+
+        fn main() {
+            S(1).f();
+        }
+        "#,
+        @"
+    Error: type arguments are not allowed on self constructor
+       ╭─[ main.rs:4:21 ]
+       │
+     4 │         let x = Self::<()>(());
+       │                     ───┬──
+       │                        ╰──── not allowed on self constructor
+    ───╯
+    ");
+}

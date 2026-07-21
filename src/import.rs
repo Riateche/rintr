@@ -3,9 +3,7 @@ use {
         Error, ErrorId,
         context::InterpreterContext,
         error::Errors,
-        name_resolver::{
-            PathContext, ResolvedImportPath, ResolvedPath, ResolvedValueNamespaceItem, resolve_path,
-        },
+        name_resolver::{PathContext, ResolvedImportPath, ResolvedPath, resolve_path},
         namespace::{
             MacroNamespaceItem, NamespaceKind, TypeNamespaceItem, TypeNamespaceItemKind,
             ValueNamespaceItem, Visibility,
@@ -565,17 +563,15 @@ fn resolve_import(
                 ResolvedPath::TypeNamespaceItem(item) => {
                     ResolvedImportPath::TypeNamespaceItem(item)
                 }
-                ResolvedPath::ValueNamespaceItem(item) => match item {
-                    ResolvedValueNamespaceItem::Item(item) => {
-                        ResolvedImportPath::ValueNamespaceItem(item)
-                    }
-                    ResolvedValueNamespaceItem::SelfValue(_) => {
-                        bail!("`Self` cannot be used in imports");
-                    }
-                    ResolvedValueNamespaceItem::ImplItem(_) => {
-                        bail!("impl items cannot be used in imports")
-                    }
-                },
+                ResolvedPath::ValueNamespaceItem(item) => {
+                    ResolvedImportPath::ValueNamespaceItem(item)
+                }
+                ResolvedPath::SelfValue(_) => {
+                    bail!("`Self` cannot be used in imports");
+                }
+                ResolvedPath::ImplItem(_) => {
+                    bail!("impl items cannot be used in imports")
+                }
                 ResolvedPath::MacroNamespaceItem(item) => {
                     ResolvedImportPath::MacroNamespaceItem(item)
                 }
@@ -621,6 +617,9 @@ fn resolve_import(
                 }
                 ResolvedPath::EnumVariantValue(_) => {
                     bail!("unexpected resolution of enum variant value in import")
+                }
+                ResolvedPath::Function(_) => {
+                    bail!("unexpected resolution of function in import")
                 }
             };
             Ok(ResolveState::Resolved(converted))

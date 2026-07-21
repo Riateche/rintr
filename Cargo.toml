@@ -51,6 +51,7 @@ collapsible_match = "allow"
 iter_over_hash_type = "warn"
 print_stdout = "warn"
 dbg_macro = "warn"
+todo = "warn"
 
 [workspace]
 resolver = "2"

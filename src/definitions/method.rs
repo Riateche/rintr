@@ -117,7 +117,6 @@ impl MethodDefinition {
         Ok(MethodDefinition(Arc::new(inner)))
     }
 
-    #[expect(dead_code)]
     pub fn instantiate(
         &self,
         mapping: &IndexMap<TypeParameter, Type>,
