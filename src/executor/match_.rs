@@ -1,17 +1,21 @@
 use {
     crate::{
         Error, ErrorId,
+        binding::{Binding, BindingFrameKind},
         context::InterpreterContext,
         error::unsupported,
-        executor::{ExpressionOutput, execute_expression},
+        executor::{ExpressionOutput, execute_expression, missing_fields_error_text},
         name_resolver::{PathContext, resolve_path_as_enum_variant},
         pass_control_flow,
-        scope_path::ScopePath,
+        scope_path::{ScopePath, ScopePathComponent},
         type_::{Type, TypeHint},
-        value::{EnumValue, ValueBox},
+        value::{EnumValue, FieldsValueKind, ValueBox},
     },
     anyhow::bail,
+    cadd::convert::{IntoType, SaturatingInto},
     indexmap::IndexMap,
+    proc_macro2::Span,
+    std::collections::{HashMap, hash_map},
     syn::{ExprMatch, Ident, spanned::Spanned},
 };
 
@@ -28,9 +32,17 @@ pub fn execute_match_expression(
         &TypeHint::Infer
     )?);
     for arm in &expr_match.arms {
-        let matched = try_match(context, scope_path, &value, &expr_match.expr, &arm.pat)?.is_some();
-        if matched {
-            return execute_expression(context, scope_path, &arm.body, type_hint);
+        if let Some(vars) = try_match(context, scope_path, &value, &expr_match.expr, &arm.pat)? {
+            let new_scope_path = scope_path.join(ScopePathComponent::match_arm(arm));
+            let binding_frame = context
+                .binding_frames
+                .push_frame(BindingFrameKind::Block, new_scope_path.clone());
+            for (var, value) in vars {
+                binding_frame.add_binding(Binding::new(var, value));
+            }
+            let output = execute_expression(context, scope_path, &arm.body, type_hint);
+            context.binding_frames.pop_frame()?;
+            return output;
         }
     }
     Err(Error::new(
@@ -49,14 +61,11 @@ pub fn try_match(
     value_span: &impl Spanned,
     pattern: &syn::Pat,
 ) -> anyhow::Result<Option<IndexMap<Ident, ValueBox>>> {
-    //let mut vars = IndexMap::default();
+    let mut vars = IndexMap::default();
     let value_type = value.type_();
     match pattern {
         syn::Pat::Wild(_) => Ok(Some(IndexMap::new())),
         syn::Pat::Path(pattern) => {
-            if let Some(qself) = &pattern.qself {
-                bail!(unsupported(qself, "qself"));
-            }
             // TODO: resolve to any pattern, not just enum variants.
             let enum_variant = resolve_path_as_enum_variant(
                 context,
@@ -79,20 +88,293 @@ pub fn try_match(
                     "type mismatch",
                 ));
             }
-            let matches = value.with(value_span, |value| {
-                value.downcast_ref::<EnumValue>().is_some_and(|e| {
-                    e.variant_definition().enum_scope_path() == &enum_variant.enum_scope
-                        && e.variant_definition().ident() == &enum_variant.variant
-                })
-            })?;
-            if matches {
+            let value = value.try_read(value_span)?;
+            if let Some(value) = value.downcast_ref::<EnumValue>() {
+                if value.variant_definition().enum_scope_path() != &enum_variant.enum_scope {
+                    bail!("value stored in type doesn't match value returned by type_()");
+                }
+                if value.variant_definition().ident() != &enum_variant.variant {
+                    return Ok(None);
+                }
+                if !value.variant_definition().fields().is_unit() {
+                    bail!(Error::new(
+                        ErrorId::PatternMismatch,
+                        &pattern.path,
+                        format!(
+                            "expected unit struct, unit variant or constant, found {}",
+                            value.variant_definition().description_for_error(),
+                        ),
+                        "pattern mismatch",
+                    ));
+                }
                 Ok(Some(IndexMap::new()))
             } else {
-                Ok(None)
+                bail!(Error::new(
+                    ErrorId::TypeMismatch,
+                    value_span,
+                    format!(
+                        "type mismatch: expected enum `{}`, provided enum `{}`",
+                        enum_variant.enum_scope, value_type
+                    ),
+                    "type mismatch",
+                ));
             }
         }
+        syn::Pat::TupleStruct(pattern) => {
+            // TODO: resolve to any pattern, not just enum variants.
+            let enum_variant = resolve_path_as_enum_variant(
+                context,
+                scope_path,
+                pattern.qself.as_ref(),
+                &pattern.path,
+                PathContext::Expression,
+            )?;
+            let Type::Enum(value_type) = value_type else {
+                bail!(unsupported(&pattern, "matching on non-enum"));
+            };
+            if value_type.enum_scope_path() != &enum_variant.enum_scope {
+                bail!(Error::new(
+                    ErrorId::TypeMismatch,
+                    value_span,
+                    format!(
+                        "type mismatch: expected enum `{}`, provided enum `{}`",
+                        enum_variant.enum_scope, value_type
+                    ),
+                    "type mismatch",
+                ));
+            }
+            let value = value.try_read(value_span)?;
+            if let Some(value) = value.downcast_ref::<EnumValue>() {
+                if value.variant_definition().enum_scope_path() != &enum_variant.enum_scope {
+                    bail!("value stored in type doesn't match value returned by type_()");
+                }
+                if value.variant_definition().ident() != &enum_variant.variant {
+                    return Ok(None);
+                };
+                let FieldsValueKind::Unnamed(fields) = value.fields() else {
+                    bail!(Error::new(
+                        ErrorId::PatternMismatch,
+                        &pattern.path,
+                        format!(
+                            "expected tuple struct or tuple variant, found {}",
+                            value.variant_definition().description_for_error(),
+                        ),
+                        "pattern mismatch",
+                    ));
+                };
+                let mut fields_iter = fields.iter();
+                let mut rest = None;
+                let num_real_fields = pattern
+                    .elems
+                    .iter()
+                    .filter(|v| !matches!(v, syn::Pat::Rest(_)))
+                    .count();
+                for elem in &pattern.elems {
+                    if matches!(elem, syn::Pat::Rest(_)) {
+                        if let Some(old_span) = &rest {
+                            bail!(
+                                Error::new(
+                                    ErrorId::InvalidPattern,
+                                    value_span,
+                                    "`..` can only be used once per tuple struct pattern",
+                                    "duplicate item",
+                                )
+                                .with_detail(old_span, "previously used here")
+                            );
+                        }
+                        rest = Some(elem.span().clone().into_owned());
+                        continue;
+                    }
+                    let value = fields_iter.next().ok_or_else(|| {
+                        Error::new(
+                            ErrorId::InvalidPattern,
+                            pattern,
+                            format!(
+                                "this pattern has {} fields, \
+                                but the corresponding {} has {} fields",
+                                num_real_fields,
+                                value.variant_definition().description_for_error(),
+                                fields.len()
+                            ),
+                            "too many fields",
+                        )
+                    })?;
+                    match try_match(context, scope_path, value, value_span, elem)? {
+                        Some(new_vars) => vars.extend(new_vars),
+                        None => return Ok(None),
+                    }
+                }
+                if fields_iter.next().is_some() {
+                    bail!(Error::new(
+                        ErrorId::InvalidPattern,
+                        pattern,
+                        format!(
+                            "this pattern has {} fields, \
+                                but the corresponding {} has {} fields",
+                            num_real_fields,
+                            value.variant_definition().description_for_error(),
+                            fields.len()
+                        ),
+                        "not enough fields",
+                    ));
+                }
+
+                Ok(Some(vars))
+            } else {
+                bail!(Error::new(
+                    ErrorId::TypeMismatch,
+                    value_span,
+                    format!(
+                        "type mismatch: expected enum `{}`, provided enum `{}`",
+                        enum_variant.enum_scope, value_type
+                    ),
+                    "type mismatch",
+                ));
+            }
+        }
+        syn::Pat::Struct(pattern) => {
+            // TODO: resolve to any pattern, not just enum variants.
+            let enum_variant = resolve_path_as_enum_variant(
+                context,
+                scope_path,
+                pattern.qself.as_ref(),
+                &pattern.path,
+                PathContext::Expression,
+            )?;
+            let Type::Enum(value_type) = value_type else {
+                bail!(unsupported(&pattern, "matching on non-enum"));
+            };
+            if value_type.enum_scope_path() != &enum_variant.enum_scope {
+                bail!(Error::new(
+                    ErrorId::TypeMismatch,
+                    value_span,
+                    format!(
+                        "type mismatch: expected enum `{}`, provided enum `{}`",
+                        enum_variant.enum_scope, value_type
+                    ),
+                    "type mismatch",
+                ));
+            }
+            let value = value.try_read(value_span)?;
+            if let Some(value) = value.downcast_ref::<EnumValue>() {
+                if value.variant_definition().enum_scope_path() != &enum_variant.enum_scope {
+                    bail!("value stored in type doesn't match value returned by type_()");
+                }
+                if value.variant_definition().ident() != &enum_variant.variant {
+                    return Ok(None);
+                };
+
+                let mut seen_fields = HashMap::new();
+                for field_pattern in &pattern.fields {
+                    match seen_fields.entry(field_pattern.member.clone()) {
+                        hash_map::Entry::Occupied(entry) => {
+                            let field_text = match &field_pattern.member {
+                                syn::Member::Named(ident) => ident.to_string(),
+                                syn::Member::Unnamed(index) => index.index.to_string(),
+                            };
+                            bail!(
+                                Error::new(
+                                    ErrorId::InvalidPattern,
+                                    &field_pattern.member,
+                                    format!("duplicate field `{}` in pattern", field_text),
+                                    "duplicate field",
+                                )
+                                .with_detail(entry.get(), "previously used here")
+                            );
+                        }
+                        hash_map::Entry::Vacant(entry) => {
+                            entry.insert(field_pattern.member.span().clone().into_owned());
+                        }
+                    }
+                    let field_value = match &field_pattern.member {
+                        syn::Member::Named(ident) => {
+                            value.fields().as_named().and_then(|v| v.get(ident))
+                        }
+                        syn::Member::Unnamed(index) => {
+                            let index = index.index.cinto_type::<usize>()?;
+                            value.fields().as_unnamed().and_then(|v| v.get(index))
+                        }
+                    };
+                    let field_value = field_value.ok_or_else(|| {
+                        let field_text = match &field_pattern.member {
+                            syn::Member::Named(ident) => ident.to_string(),
+                            syn::Member::Unnamed(index) => index.index.to_string(),
+                        };
+                        Error::new(
+                            ErrorId::UnresolvedName,
+                            pattern,
+                            format!(
+                                "no field `{}` on {}",
+                                field_text,
+                                value.variant_definition().description_for_error(),
+                            ),
+                            "no such field",
+                        )
+                    })?;
+
+                    match try_match(
+                        context,
+                        scope_path,
+                        field_value,
+                        value_span,
+                        &field_pattern.pat,
+                    )? {
+                        Some(new_vars) => vars.extend(new_vars),
+                        None => return Ok(None),
+                    }
+                }
+
+                if seen_fields.len() != value.fields().count() {
+                    let missing = match value.fields() {
+                        FieldsValueKind::Named(items) => items
+                            .keys()
+                            .filter(|&ident| {
+                                !seen_fields.contains_key(&syn::Member::Named(ident.clone()))
+                            })
+                            .map(|ident| ident.to_string())
+                            .collect(),
+                        FieldsValueKind::Unnamed(items) => (0..items.len())
+                            .filter(|&index| {
+                                !seen_fields.contains_key(&syn::Member::Unnamed(syn::Index {
+                                    index: index.saturating_into(),
+                                    span: Span::call_site(),
+                                }))
+                            })
+                            .map(|index| index.to_string())
+                            .collect(),
+                        FieldsValueKind::Unit => Vec::new(),
+                    };
+
+                    bail!(Error::new(
+                        ErrorId::MissingField,
+                        pattern,
+                        format!(
+                            "missing {} in pattern for {}",
+                            missing_fields_error_text(&missing),
+                            value.variant_definition().description_for_error(),
+                        ),
+                        "missing fields",
+                    ));
+                }
+
+                Ok(Some(vars))
+            } else {
+                bail!(Error::new(
+                    ErrorId::TypeMismatch,
+                    value_span,
+                    format!(
+                        "type mismatch: expected enum `{}`, provided enum `{}`",
+                        enum_variant.enum_scope, value_type
+                    ),
+                    "type mismatch",
+                ));
+            }
+        }
+        syn::Pat::Ident(pat_ident) => {
+            vars.insert(pat_ident.ident.clone(), value.clone_handle());
+            Ok(Some(vars))
+        }
         // syn::Pat::Const(expr_const) => todo!(),
-        // syn::Pat::Ident(pat_ident) => todo!(),
         // syn::Pat::Lit(expr_lit) => todo!(),
         // syn::Pat::Macro(expr_macro) => todo!(),
         // syn::Pat::Or(pat_or) => todo!(),

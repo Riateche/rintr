@@ -85,6 +85,8 @@ pub enum ErrorId {
     MissingTraitImpl,
     TraitBoundNotSatisfied,
     ConflictingTraitImpl,
+    PatternMismatch,
+    InvalidPattern,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]

@@ -32,7 +32,6 @@ impl EnumValue {
         &self.variant_definition
     }
 
-    #[expect(dead_code)]
     pub fn fields(&self) -> &FieldsValueKind {
         &self.fields
     }
@@ -72,7 +71,7 @@ impl Display for DisplayFormatter<'_> {
                         warn!(value = ?self.0, "missing field name in named fields");
                         return write!(f, "<error>");
                     };
-                    let Some(value) = fields.get(&ident.to_string()) else {
+                    let Some(value) = fields.get(ident) else {
                         warn!(value = ?self.0, "missing field");
                         return write!(f, "<error>");
                     };
