@@ -1,9 +1,6 @@
-use {
-    crate::{
-        assert_error,
-        runner::{assert_output, execute, execute_expecting_error},
-    },
-    insta::assert_snapshot,
+use crate::{
+    assert_error,
+    runner::{assert_output, execute, execute_expecting_error},
 };
 
 fn binary_op_program(arg1: &str, op: &str, arg2: &str) -> String {

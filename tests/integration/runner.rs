@@ -120,7 +120,7 @@ pub fn execute_expecting_error(code: &str) -> String {
 #[macro_export]
 macro_rules! assert_error {
     ($code:literal, @$snapshot:literal) => {
-        assert_snapshot!(execute_expecting_error($code), @$snapshot);
+        $crate::assert_snapshot!($crate::runner::execute_expecting_error($code), @$snapshot);
     };
 }
 

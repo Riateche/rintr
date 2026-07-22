@@ -189,7 +189,7 @@ impl Bounds {
                         } else if let Some(trait_impl) = context.scopes.trait_impl(
                             context,
                             &new_type,
-                            &new_trait_instance,
+                            (&new_trait_instance).into(),
                             call_site,
                             None,
                         )? {

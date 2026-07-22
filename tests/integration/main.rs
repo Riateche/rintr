@@ -1,7 +1,7 @@
 #![allow(clippy::print_stdout)]
 #![recursion_limit = "256"]
 
-use {crate::runner::execute_expecting_error, insta::assert_snapshot};
+use insta::assert_snapshot;
 
 mod alloc;
 mod assert;
@@ -20,6 +20,7 @@ mod loops;
 mod macros;
 mod matching;
 mod methods;
+mod operators;
 mod option;
 mod paths;
 mod plus;

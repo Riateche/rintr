@@ -1,7 +1,7 @@
 use {
     crate::{
         context::InterpreterContext,
-        definitions::TraitInstance,
+        definitions::{TraitInstance, TraitPath},
         error::{Error, ErrorId, unsupported},
         executor::{ExpressionOutput, bool_value, call_function, execute_expression},
         operators::WELL_KNOWN_TRAITS,
@@ -12,6 +12,7 @@ use {
     },
     anyhow::{Context, bail},
     indexmap::IndexMap,
+    proc_macro2::Span,
     syn::{BinOp, ExprBinary, Ident, spanned::Spanned},
 };
 
@@ -74,13 +75,6 @@ pub fn execute_binary_expression(
         &expr.left,
         &TypeHint::Infer
     )?);
-    let right = pass_control_flow!(execute_expression(
-        context,
-        scope_path,
-        &expr.right,
-        &TypeHint::Infer
-    )?);
-    let right_type = right.type_().clone();
     let traits = &WELL_KNOWN_TRAITS;
     let (trait_path, method_name, take_ref) = match expr.op {
         BinOp::Add(_) => (&traits.add, "add", false),
@@ -117,8 +111,18 @@ pub fn execute_binary_expression(
         }
     };
     let trait_path = trait_path.clone();
-
     let self_type = left.type_().clone();
+    let right_type_hint =
+        right_operand_type_hint(context, &self_type, &trait_path, take_ref, &expr.span())?;
+
+    let right = pass_control_flow!(execute_expression(
+        context,
+        scope_path,
+        &expr.right,
+        &right_type_hint
+    )?);
+    let right_type = right.type_().clone();
+
     let left_arg_value = if take_ref {
         ValueBox::new(RefValue::new(&expr.left, &left)?)
     } else {
@@ -176,4 +180,27 @@ pub fn execute_binary_expression(
         &expr.span(),
     )
     .map(ExpressionOutput::Value)
+}
+
+fn right_operand_type_hint(
+    context: &InterpreterContext,
+    left_type: &Type,
+    trait_path: &TraitPath,
+    _take_ref: bool, // TODO: handle refs
+    call_site: &Span,
+) -> anyhow::Result<TypeHint> {
+    let impls =
+        context
+            .scopes
+            .trait_impls(context, left_type, trait_path.into(), call_site, None)?;
+    if impls.len() == 1 {
+        let arg_type = impls[0]
+            .trait_instance()
+            .arguments
+            .first()
+            .context("missing generic arg in binary operator trait")?;
+        Ok(TypeHint::Likely(arg_type.clone()))
+    } else {
+        Ok(TypeHint::Infer)
+    }
 }

@@ -3,13 +3,7 @@
 //! Note: calling macros is not supported yet — these tests only exercise
 //! definition + import (name resolution).
 
-use {
-    crate::{
-        assert_error,
-        runner::{assert_output, execute_expecting_error},
-    },
-    insta::assert_snapshot,
-};
+use crate::{assert_error, runner::assert_output};
 
 // =========================================================================
 // Nightly `macro` items (`[pub] macro name { ... }`)
