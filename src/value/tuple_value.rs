@@ -1,0 +1,29 @@
+use {
+    crate::{
+        type_::{TupleType, Type},
+        value::{Value, ValueBox},
+    },
+    itertools::Itertools,
+};
+
+#[derive(Debug)]
+pub struct TupleValue(Vec<ValueBox>);
+
+impl Value for TupleValue {
+    fn type_(&self) -> Type {
+        Type::Tuple(TupleType::new(
+            self.0.iter().map(|v| v.type_().clone()).collect(),
+        ))
+    }
+
+    fn display(&self) -> String {
+        format!(
+            "({}{})",
+            self.0
+                .iter()
+                .map(|v| v.display().unwrap_or_else(|_| "<error>".into()))
+                .format(", "),
+            if self.0.len() == 1 { "," } else { "" },
+        )
+    }
+}
