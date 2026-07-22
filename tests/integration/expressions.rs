@@ -1,9 +1,6 @@
-use {
-    crate::{
-        assert_error,
-        runner::{assert_output, execute_expecting_error, try_execute_common},
-    },
-    insta::assert_snapshot,
+use crate::{
+    assert_error,
+    runner::{assert_output, try_execute_common},
 };
 
 #[test]

@@ -1013,7 +1013,7 @@ fn lookup_segment_in_scope(
                                 .trait_impl(
                                     ctx.interpreter,
                                     qself_type,
-                                    &trait_instance,
+                                    (&trait_instance).into(),
                                     &ctx.segment.span(),
                                     diagnostics.as_deref_mut(),
                                 )?

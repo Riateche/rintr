@@ -17,9 +17,10 @@ use {
         type_::{SEARCHABLE_PLACEHOLDER, Type},
     },
     anyhow::{Context, bail, ensure, format_err},
+    derive_more::From,
     indexmap::IndexMap,
     proc_macro2::Span,
-    std::collections::BTreeMap,
+    std::{collections::BTreeMap, fmt::Display},
     syn::{Ident, spanned::Spanned},
 };
 
@@ -553,12 +554,12 @@ impl Scopes {
         &self,
         ctx: &InterpreterContext,
         type_: &Type,
-        trait_: &TraitInstance,
+        trait_: TraitRequest<'_>,
         trait_impl: &TraitImpl,
         call_site: &Span,
     ) -> anyhow::Result<ResolvedTraitImpl> {
         let trait_impl = trait_impl.resolved(ctx)?;
-        if trait_impl.type_() == type_ && trait_impl.trait_instance() == trait_ {
+        if trait_impl.type_() == type_ && trait_.matches(trait_impl.trait_instance()) {
             return Ok(trait_impl);
         }
 
@@ -583,38 +584,40 @@ impl Scopes {
             provided_type: trait_impl.type_().clone(),
             span: call_site.clone(),
         }];
-        for (expected, provided) in trait_
-            .arguments
-            .iter()
-            .zip(&trait_impl.trait_instance().arguments)
-        {
-            points.push(InferencePoint {
-                expected_type: expected.clone(),
-                provided_type: provided.clone(),
-                span: call_site.clone(),
-            });
+        if let TraitRequest::Instance(trait_) = trait_ {
+            for (expected, provided) in trait_
+                .arguments
+                .iter()
+                .zip(&trait_impl.trait_instance().arguments)
+            {
+                points.push(InferencePoint {
+                    expected_type: expected.clone(),
+                    provided_type: provided.clone(),
+                    span: call_site.clone(),
+                });
+            }
         }
         let mapping = infer_generic_params(&points).map_err(|_err| {
             format_err!("this `impl` is not applicable (cannot infer generic params)")
         })?;
         let trait_impl = trait_impl.instantiate(&mapping, ctx, call_site)?;
-        if trait_impl.type_() == type_ && trait_impl.trait_instance() == trait_ {
+        if trait_impl.type_() == type_ && trait_.matches(trait_impl.trait_instance()) {
             Ok(trait_impl)
         } else {
             bail!("this `impl` is not applicable (type mismatch after instantiate)");
         }
     }
 
-    pub fn trait_impl(
+    pub fn trait_impls(
         &self,
         ctx: &InterpreterContext,
         type_: &Type,
-        trait_: &TraitInstance,
+        trait_: TraitRequest<'_>,
         call_site: &Span,
         mut diagnostics: Option<&mut Error>,
-    ) -> anyhow::Result<Option<ResolvedTraitImpl>> {
+    ) -> anyhow::Result<Vec<ResolvedTraitImpl>> {
         let mut package_ids = vec![type_.owner_package()];
-        let trait_package_id = trait_.trait_.trait_path().parent_scope_path.package_id();
+        let trait_package_id = trait_.trait_path().parent_scope_path.package_id();
         if type_.owner_package() != trait_package_id {
             package_ids.push(trait_package_id);
         }
@@ -629,7 +632,7 @@ impl Scopes {
                 .get(&type_.to_searchable())
                 .into_iter()
                 .flatten()
-                .filter(|impl_| impl_.trait_instance().trait_ == trait_.trait_)
+                .filter(|impl_| impl_.trait_instance().trait_.trait_path() == trait_.trait_path())
             {
                 match self.check_trait_impl(ctx, type_, trait_, impl_, call_site) {
                     Ok(item) => {
@@ -649,7 +652,18 @@ impl Scopes {
                 }
             }
         }
+        Ok(candidates)
+    }
 
+    pub fn trait_impl(
+        &self,
+        ctx: &InterpreterContext,
+        type_: &Type,
+        trait_: TraitRequest<'_>,
+        call_site: &Span,
+        diagnostics: Option<&mut Error>,
+    ) -> anyhow::Result<Option<ResolvedTraitImpl>> {
+        let candidates = self.trait_impls(ctx, type_, trait_, call_site, diagnostics)?;
         if candidates.len() > 1 {
             let mut error = Error::new_empty(
                 ErrorId::ConflictingTraitImpl,
@@ -670,7 +684,7 @@ impl Scopes {
         Ok(candidates.into_iter().next())
     }
 
-    pub fn trait_impls<'a>(
+    pub fn trait_impls_for_type<'a>(
         &'a self,
         package_id: &PackageId,
         type_: &Type,
@@ -707,4 +721,35 @@ pub struct AssociatedItemQuery<'a> {
     pub only_in_scope: bool,
     pub from_scope_path: &'a ScopePath,
     pub diagnostics: Option<&'a mut Error>,
+}
+
+#[derive(Debug, Clone, Copy, From)]
+pub enum TraitRequest<'a> {
+    Instance(&'a TraitInstance),
+    Path(&'a TraitPath),
+}
+
+impl<'a> TraitRequest<'a> {
+    fn trait_path(self) -> &'a TraitPath {
+        match self {
+            TraitRequest::Instance(trait_instance) => trait_instance.trait_.trait_path(),
+            TraitRequest::Path(trait_path) => trait_path,
+        }
+    }
+
+    fn matches(self, instance: &TraitInstance) -> bool {
+        match self {
+            TraitRequest::Instance(trait_instance) => trait_instance == instance,
+            TraitRequest::Path(trait_path) => trait_path == instance.trait_.trait_path(),
+        }
+    }
+}
+
+impl Display for TraitRequest<'_> {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            TraitRequest::Instance(trait_instance) => write!(f, "{}", trait_instance),
+            TraitRequest::Path(trait_path) => write!(f, "{}", trait_path),
+        }
+    }
 }

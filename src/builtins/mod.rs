@@ -741,7 +741,9 @@ pub fn override_builtins(
 
     #[allow(clippy::iter_over_hash_type, reason = "order doesn't matter")]
     for (self_type, mut overrides) in overrides_map {
-        let impls = context.scopes.trait_impls(&CORE_PACKAGE_ID, &self_type)?;
+        let impls = context
+            .scopes
+            .trait_impls_for_type(&CORE_PACKAGE_ID, &self_type)?;
         for impl_ in impls {
             if let Some(override_) = overrides.remove(&(
                 impl_.trait_path().clone(),

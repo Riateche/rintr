@@ -53,7 +53,7 @@ pub fn execute_unary_expression(
     for package in possible_packages {
         if let Some(v) = context
             .scopes
-            .trait_impls(package, source_expr.type_())?
+            .trait_impls_for_type(package, source_expr.type_())?
             .find(|impl_| impl_.trait_path() == &trait_path)
         {
             trait_impl = Some(v);
