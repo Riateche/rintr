@@ -175,7 +175,7 @@ impl Bounds {
                         let new_trait_instance = trait_instance.substitute_params(mapping);
                         // TODO: replace with proper tuple support
                         if new_trait_instance.trait_.trait_path() == &WELL_KNOWN_TRAITS.copy
-                            && new_type == Type::Unit
+                            && new_type == Type::UNIT
                         {
                             continue;
                         }

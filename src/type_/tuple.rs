@@ -11,6 +11,8 @@ use {
 pub struct TupleType(Vec<Type>);
 
 impl TupleType {
+    pub const UNIT: Self = Self(Vec::new());
+
     pub fn new(fields: Vec<Type>) -> Self {
         Self(fields)
     }

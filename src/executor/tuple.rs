@@ -14,7 +14,7 @@ pub fn execute_tuple_expression(
     type_hint: &TypeHint,
 ) -> anyhow::Result<ExpressionOutput> {
     if expr.elems.is_empty() {
-        return Ok(ExpressionOutput::Value(ValueBox::new(())));
+        return Ok(ExpressionOutput::Value(ValueBox::unit()));
     }
     let mut fields = Vec::new();
     for (index, elem) in expr.elems.iter().enumerate() {

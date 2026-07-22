@@ -5,7 +5,7 @@ use {
         pass_control_flow,
         scope_path::ScopePath,
         type_::TypeHint,
-        value::{DeferredDeref, ValueBox},
+        value::DeferredDeref,
     },
     syn::ExprAssign,
 };
@@ -41,5 +41,5 @@ pub fn execute_assign_expression(
         *left = right;
     }
 
-    Ok(ExpressionOutput::Value(ValueBox::new(())))
+    Ok(ExpressionOutput::unit())
 }

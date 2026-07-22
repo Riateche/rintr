@@ -196,7 +196,7 @@ impl Interpreter {
                 "not allowed",
             ));
         }
-        if main_function.fn_type().return_type() != &Type::Unit {
+        if main_function.fn_type().return_type() != &Type::UNIT {
             let span = main_function.implementation().return_type_span();
             // TODO: allow and handle types that implement `std::process::Termination`.
             bail!(unsupported(&span, "non-unit return type"));
@@ -242,7 +242,7 @@ impl Interpreter {
                     "not allowed",
                 ));
             }
-            if test_fn.fn_type().return_type() != &Type::Unit {
+            if test_fn.fn_type().return_type() != &Type::UNIT {
                 let span = test_fn.implementation().ident_span();
                 // TODO: allow and handle types that implement `std::process::Termination`.
                 bail!(unsupported(&span, "non-unit return type"));

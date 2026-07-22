@@ -576,7 +576,7 @@ fn resolve_import(
                     ResolvedImportPath::MacroNamespaceItem(item)
                 }
                 ResolvedPath::Type(type_) => match type_ {
-                    Type::Numeric(_) | Type::Str | Type::Never | Type::Unit => {
+                    Type::Numeric(_) | Type::Str | Type::Never => {
                         ResolvedImportPath::TypeNamespaceItem(TypeNamespaceItemKind::PrimitiveType(
                             type_,
                         ))

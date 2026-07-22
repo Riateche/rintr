@@ -176,7 +176,7 @@ pub fn call_function(
                     Err(request.continue_outside_loop_error().into())
                 }
                 ExpressionOutput::Return(request) => check_type(
-                    request.value.unwrap_or_else(|| ValueBox::new(())),
+                    request.value.unwrap_or_else(ValueBox::unit),
                     &TypeHint::Exact(function.fn_type().return_type().clone()),
                     &request.span,
                 ),

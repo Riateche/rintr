@@ -10,6 +10,8 @@ use {
 pub struct TupleValue(Vec<ValueBox>);
 
 impl TupleValue {
+    pub const UNIT: Self = Self(Vec::new());
+
     pub fn new(fields: Vec<ValueBox>) -> Self {
         Self(fields)
     }
