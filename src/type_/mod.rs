@@ -2,12 +2,14 @@ mod enum_;
 mod function;
 mod numeric;
 mod struct_;
+mod tuple;
 
 pub use self::{
     enum_::EnumType,
     function::FnType,
     numeric::{FloatType, IntegerType, NumericType},
     struct_::StructType,
+    tuple::TupleType,
 };
 
 use {
@@ -34,6 +36,7 @@ pub enum Type {
     Slice {
         item: Box<Type>,
     },
+    Tuple(TupleType),
     Unit,
     Enum(EnumType),
     Struct(StructType),
@@ -121,6 +124,7 @@ impl Type {
             Type::Str => lang_type_scope("str"),
             Type::GenericParameter(_) => return None,
             Type::Never
+            | Type::Tuple(_)
             | Type::Unit
             | Type::Slice { .. }
             | Type::Fn(_)
@@ -134,6 +138,7 @@ impl Type {
     pub fn owner_package(&self) -> &PackageId {
         match self {
             Type::Numeric(_)
+            | Type::Tuple(_)
             | Type::Str
             | Type::Never
             | Type::Slice { .. }
@@ -151,6 +156,7 @@ impl Type {
     pub fn has_type_params(&self) -> bool {
         match self {
             Type::Numeric(_) | Type::Str | Type::Never | Type::Unit => false,
+            Type::Tuple(t) => t.has_type_params(),
             Type::Slice { item } => item.has_type_params(),
             Type::Enum(enum_type) => enum_type.generics().iter().any(|g| g.has_type_params()),
             Type::Struct(struct_type) => struct_type.generics().iter().any(|g| g.has_type_params()),
@@ -171,6 +177,7 @@ impl Type {
             Type::Slice { item } => Type::Slice {
                 item: Box::new(item.substitute_params(mapping)),
             },
+            Type::Tuple(t) => Type::Tuple(t.substitute_params(mapping)),
             Type::Enum(t) => Type::Enum(EnumType::new(
                 t.enum_scope_path().clone(),
                 t.generics()
@@ -204,6 +211,7 @@ impl Type {
             Type::Numeric(_) => self.clone(),
             Type::Str => Type::Str,
             Type::Never => Type::Never,
+            Type::Tuple(t) => Type::Tuple(t.to_searchable()),
             Type::Unit => Type::Unit,
             Type::Slice { item } => Type::Slice {
                 item: Box::new(item.to_searchable()),
@@ -264,6 +272,7 @@ impl Type {
             Type::Str => "primitive type `str`".into(),
             Type::Never => "primitive type `!`".into(),
             Type::Slice { item } => format!("type `[{}]`", item),
+            Type::Tuple(t) => t.description_for_error(),
             Type::Unit => "type `()`".into(),
             Type::Enum(enum_type) => format!("enum `{}`", enum_type),
             Type::Struct(struct_type) => format!("struct `{}`", struct_type),
@@ -293,6 +302,7 @@ fn lang_type_scope(name: &str) -> ScopePath {
 impl fmt::Display for Type {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
+            Type::Tuple(t) => write!(f, "{t}"),
             Type::Unit => write!(f, "()"),
             Type::Enum(t) => write!(f, "{t}"),
             Type::Struct(t) => write!(f, "{t}"),
