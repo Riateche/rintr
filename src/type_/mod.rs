@@ -274,6 +274,14 @@ impl Type {
             Type::GenericParameter(param) => format!("type parameter `{}`", param.ident()),
         }
     }
+
+    pub fn as_numeric(&self) -> Option<&NumericType> {
+        if let Self::Numeric(v) = self {
+            Some(v)
+        } else {
+            None
+        }
+    }
 }
 
 fn lang_type_scope(name: &str) -> ScopePath {

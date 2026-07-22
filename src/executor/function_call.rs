@@ -2,6 +2,7 @@ use {
     super::ExpressionOutput,
     crate::{
         binding::{Binding, BindingFrameKind},
+        builtins::{BuiltinFunctionArgument, BuiltinFunctionInput},
         context::InterpreterContext,
         definitions::{FunctionDefinition, FunctionImplementation, TypeParameter},
         error::{Error, ErrorId, unsupported},
@@ -29,6 +30,11 @@ pub fn call_function(
     arguments: Vec<(Cow<'_, Span>, ValueBox)>,
     span: &Span,
 ) -> anyhow::Result<ValueBox> {
+    tracing::trace!(
+        "call fn {} ({})",
+        function.ident(),
+        function.fn_scope_path()
+    );
     let function = function.instantiate_impl(&generic_arguments, context, span)?;
     let function = function.instantiate(&generic_arguments, context, span)?;
     if let Some(generics) = function.impl_or_trait_generics() {
@@ -90,7 +96,15 @@ pub fn call_function(
     }
 
     if let Some(builtin) = function.builtin() {
-        return builtin(&arguments);
+        let input = BuiltinFunctionInput {
+            generic_arguments: function.generics().values(),
+            arguments: arguments
+                .into_iter()
+                .map(|(span, value)| BuiltinFunctionArgument { span, value })
+                .collect(),
+            call_span: span,
+        };
+        return builtin(input);
     }
 
     match function.implementation() {
