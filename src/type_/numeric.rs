@@ -8,6 +8,16 @@ pub enum NumericType {
     Float(FloatType),
 }
 
+impl NumericType {
+    pub fn as_integer(&self) -> Option<&IntegerType> {
+        if let Self::Integer(v) = self {
+            Some(v)
+        } else {
+            None
+        }
+    }
+}
+
 #[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize)]
 pub enum IntegerType {
     I8,

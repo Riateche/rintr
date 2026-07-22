@@ -2,7 +2,7 @@
 
 use {
     crate::{
-        ALLOC_PACKAGE_ID, CORE_PACKAGE_ID, PackageId, STD_PACKAGE_ID,
+        ALLOC_PACKAGE_ID, CORE_PACKAGE_ID, Error, ErrorId, PackageId, STD_PACKAGE_ID,
         context::InterpreterContext,
         definitions::TraitPath,
         name_resolver::{PathContext, resolve_path_as_module},
@@ -11,7 +11,7 @@ use {
         package_config::PackageConfig,
         package_id::LANGUAGE_PRELUDE_PACKAGE_ID,
         scope_path::{ScopePath, ScopePathComponent},
-        type_::Type,
+        type_::{IntegerType, Type},
         value::{RefValue, TypeToConstRintrType, Value, ValueBox},
     },
     anyhow::{Context, bail, ensure},
@@ -26,8 +26,41 @@ use {
     syn::Ident,
 };
 
+#[derive(Debug)]
+pub struct BuiltinFunctionArgument<'a> {
+    pub span: Cow<'a, Span>,
+    pub value: ValueBox,
+}
+
+#[derive(Debug)]
+pub struct BuiltinFunctionInput<'a> {
+    pub generic_arguments: &'a [Type],
+    pub arguments: Vec<BuiltinFunctionArgument<'a>>,
+    pub call_span: &'a Span,
+}
+
+impl<'a> BuiltinFunctionInput<'a> {
+    pub fn ensure_arg_count(&self, generics: usize, args: usize) -> anyhow::Result<()> {
+        // Function call normally checks for argument count before the function's
+        // implementation is called, so failing here is an internal error.
+        ensure!(
+            self.generic_arguments.len() == generics,
+            "invalid number of generic arguments: expected {}, provided {}",
+            generics,
+            self.generic_arguments.len()
+        );
+        ensure!(
+            self.arguments.len() == args,
+            "invalid number of generic arguments: expected {}, provided {}",
+            args,
+            self.arguments.len()
+        );
+        Ok(())
+    }
+}
+
 pub type BuiltinFn =
-    Arc<dyn Fn(&[(Cow<'_, Span>, ValueBox)]) -> anyhow::Result<ValueBox> + Send + Sync>;
+    Arc<dyn Fn(BuiltinFunctionInput<'_>) -> anyhow::Result<ValueBox> + Send + Sync>;
 
 /// Create a built-in function with signature `fn(T1) -> T2`.
 fn builtin_unary_fn<T1, T2, F>(f: F) -> BuiltinFn
@@ -36,10 +69,10 @@ where
     T2: Value,
     F: Fn(&T1) -> T2 + Send + Sync + 'static,
 {
-    Arc::new(move |args| {
-        assert_eq!(args.len(), 1);
-        let (span1, arg1) = &args[0];
-        let arg1 = arg1.try_read(span1)?;
+    Arc::new(move |input| {
+        input.ensure_arg_count(0, 1)?;
+        let arg1 = &input.arguments[0];
+        let arg1 = arg1.value.try_read(&arg1.span)?;
         let arg1 = arg1.downcast_ref::<T1>().expect("value type mismatch");
         Ok(ValueBox::new(f(arg1)))
     })
@@ -52,14 +85,14 @@ where
     T2: Value,
     F: Fn(&T1) -> T2 + Send + Sync + 'static,
 {
-    Arc::new(move |args| {
-        assert_eq!(args.len(), 1);
-        let (span1, arg1) = &args[0];
-        let arg1 = arg1.try_read(span1)?;
-        let arg1 = arg1
+    Arc::new(move |input| {
+        input.ensure_arg_count(0, 1)?;
+        let arg1 = &input.arguments[0];
+        let arg1_value = arg1.value.try_read(&arg1.span)?;
+        let arg1_value = arg1_value
             .downcast_ref::<RefValue>()
             .expect("value type mismatch");
-        let arg1_target = arg1.target(span1)?;
+        let arg1_target = arg1_value.target(&arg1.span)?;
         let arg1_target = arg1_target
             .downcast_ref::<T1>()
             .expect("value type mismatch");
@@ -75,13 +108,14 @@ where
     T3: Value,
     F: Fn(&T1, &T2) -> T3 + Send + Sync + 'static,
 {
-    Arc::new(move |args| {
-        assert_eq!(args.len(), 2);
-        let (span1, arg1) = &args[0];
-        let (span2, arg2) = &args[1];
-        let arg1 = arg1.try_read(span1)?;
+    Arc::new(move |input| {
+        input.ensure_arg_count(0, 2)?;
+        let arg1 = &input.arguments[0];
+        let arg1 = arg1.value.try_read(&arg1.span)?;
         let arg1 = arg1.downcast_ref::<T1>().expect("value type mismatch");
-        let arg2 = arg2.try_read(span2)?;
+
+        let arg2 = &input.arguments[1];
+        let arg2 = arg2.value.try_read(&arg2.span)?;
         let arg2 = arg2.downcast_ref::<T2>().expect("value type mismatch");
         Ok(ValueBox::new(f(arg1, arg2)))
     })
@@ -95,26 +129,29 @@ where
     T3: Value,
     F: Fn(&T1, &T2) -> T3 + Send + Sync + 'static,
 {
-    Arc::new(move |args| {
-        assert_eq!(args.len(), 2);
-        let (span1, arg1) = &args[0];
-        let (span2, arg2) = &args[1];
-        let arg1 = arg1.try_read(span1)?;
-        let arg1 = arg1
+    Arc::new(move |input| {
+        input.ensure_arg_count(0, 2)?;
+
+        let arg1 = &input.arguments[0];
+        let arg1_value = arg1.value.try_read(&arg1.span)?;
+        let arg1_value = arg1_value
             .downcast_ref::<RefValue>()
             .expect("value type mismatch");
-        let arg1_target = arg1.target(span1)?;
+        let arg1_target = arg1_value.target(&arg1.span)?;
         let arg1_target = arg1_target
             .downcast_ref::<T1>()
             .expect("value type mismatch");
-        let arg2 = arg2.try_read(span1)?;
-        let arg2 = arg2
+
+        let arg2 = &input.arguments[1];
+        let arg2_value = arg2.value.try_read(&arg2.span)?;
+        let arg2_value = arg2_value
             .downcast_ref::<RefValue>()
             .expect("value type mismatch");
-        let arg2_target = arg2.target(span2)?;
+        let arg2_target = arg2_value.target(&arg2.span)?;
         let arg2_target = arg2_target
             .downcast_ref::<T2>()
             .expect("value type mismatch");
+
         Ok(ValueBox::new(f(arg1_target, arg2_target)))
     })
 }
@@ -541,7 +578,7 @@ impl TraitImplOverride {
 fn override_fn(
     context: &mut InterpreterContext,
     path: &str,
-    f: impl Fn(&[(Cow<'_, Span>, ValueBox)]) -> anyhow::Result<ValueBox> + Send + Sync + 'static,
+    f: impl Fn(BuiltinFunctionInput<'_>) -> anyhow::Result<ValueBox> + Send + Sync + 'static,
 ) -> anyhow::Result<()> {
     let mut syn_path = syn::parse_str::<syn::Path>(path)?;
     ensure!(
@@ -731,6 +768,7 @@ pub fn override_builtins(
     override_fn(context, "core::intrinsics::align_of", |_args| {
         Ok(ValueBox::new(1_usize))
     })?;
+    override_fn(context, "core::intrinsics::ctpop", ctpop)?;
 
     Ok(())
 }
@@ -764,4 +802,80 @@ pub fn register_language_prelude(context: &mut InterpreterContext) -> anyhow::Re
     }
 
     Ok(())
+}
+
+fn ctpop(input: BuiltinFunctionInput<'_>) -> anyhow::Result<ValueBox> {
+    input.ensure_arg_count(1, 1)?;
+    let type_ = &input.generic_arguments[0];
+    let type_ = type_
+        .as_numeric()
+        .and_then(|t| t.as_integer())
+        .ok_or_else(|| {
+            Error::new(
+                ErrorId::InvalidMonomorphization,
+                input.call_span,
+                format!(
+                    "invalid monomorphization of `ctpop` intrinsic: \
+                    expected basic integer type, found {}",
+                    type_.description_for_error()
+                ),
+                "invalid generic argument",
+            )
+        })?;
+
+    let arg1 = &input.arguments[0];
+    let arg1 = arg1.value.try_read(&arg1.span)?;
+
+    let output: u32 = match type_ {
+        IntegerType::I8 => arg1
+            .downcast_ref::<i8>()
+            .context("type mismatch")?
+            .count_ones(),
+        IntegerType::I16 => arg1
+            .downcast_ref::<i16>()
+            .context("type mismatch")?
+            .count_ones(),
+        IntegerType::I32 => arg1
+            .downcast_ref::<i32>()
+            .context("type mismatch")?
+            .count_ones(),
+        IntegerType::I64 => arg1
+            .downcast_ref::<i64>()
+            .context("type mismatch")?
+            .count_ones(),
+        IntegerType::I128 => arg1
+            .downcast_ref::<i128>()
+            .context("type mismatch")?
+            .count_ones(),
+        IntegerType::U8 => arg1
+            .downcast_ref::<u8>()
+            .context("type mismatch")?
+            .count_ones(),
+        IntegerType::U16 => arg1
+            .downcast_ref::<u16>()
+            .context("type mismatch")?
+            .count_ones(),
+        IntegerType::U32 => arg1
+            .downcast_ref::<u32>()
+            .context("type mismatch")?
+            .count_ones(),
+        IntegerType::U64 => arg1
+            .downcast_ref::<u64>()
+            .context("type mismatch")?
+            .count_ones(),
+        IntegerType::U128 => arg1
+            .downcast_ref::<u128>()
+            .context("type mismatch")?
+            .count_ones(),
+        IntegerType::ISize => arg1
+            .downcast_ref::<isize>()
+            .context("type mismatch")?
+            .count_ones(),
+        IntegerType::USize => arg1
+            .downcast_ref::<usize>()
+            .context("type mismatch")?
+            .count_ones(),
+    };
+
+    Ok(ValueBox::new(output))
 }
