@@ -291,6 +291,14 @@ impl Type {
             None
         }
     }
+
+    pub fn as_tuple(&self) -> Option<&TupleType> {
+        if let Self::Tuple(v) = self {
+            Some(v)
+        } else {
+            None
+        }
+    }
 }
 
 fn lang_type_scope(name: &str) -> ScopePath {
@@ -362,6 +370,15 @@ impl TypeHint {
                 None => TypeHint::Infer,
             },
             TypeHint::Infer => TypeHint::Infer,
+        }
+    }
+
+    #[allow(dead_code)]
+    pub fn as_type(&self) -> Option<&Type> {
+        match self {
+            TypeHint::Exact(t) => Some(t),
+            TypeHint::Likely(t) => Some(t),
+            TypeHint::Infer => None,
         }
     }
 }

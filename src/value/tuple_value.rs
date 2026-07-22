@@ -9,6 +9,16 @@ use {
 #[derive(Debug)]
 pub struct TupleValue(Vec<ValueBox>);
 
+impl TupleValue {
+    pub fn new(fields: Vec<ValueBox>) -> Self {
+        Self(fields)
+    }
+
+    pub fn fields(&self) -> &[ValueBox] {
+        &self.0
+    }
+}
+
 impl Value for TupleValue {
     fn type_(&self) -> Type {
         Type::Tuple(TupleType::new(

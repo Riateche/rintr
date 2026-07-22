@@ -37,6 +37,7 @@ mod reference;
 mod register_impls;
 mod return_;
 mod struct_;
+mod tuple;
 mod type_inference;
 mod unary;
 mod while_;
@@ -73,6 +74,7 @@ use {
             reference::execute_reference_expression,
             return_::execute_return_expression,
             struct_::execute_struct_expression,
+            tuple::execute_tuple_expression,
             type_inference::check_type,
             unary::execute_unary_expression,
             while_::execute_while_expression,
@@ -162,11 +164,7 @@ pub fn execute_expression(
         Expr::Try(expr_try) => Err(unsupported(expr_try, "try `?` expression").into()),
         Expr::TryBlock(expr_try_block) => Err(unsupported(expr_try_block, "try block").into()),
         Expr::Tuple(expr_tuple) => {
-            if expr_tuple.elems.is_empty() {
-                Ok(ExpressionOutput::Value(ValueBox::new(())))
-            } else {
-                Err(unsupported(expr_tuple, "tuple expression").into())
-            }
+            execute_tuple_expression(context, scope_path, expr_tuple, type_hint)
         }
         Expr::Unsafe(expr_unsafe) => {
             execute_block(context, scope_path, &expr_unsafe.block, type_hint)
@@ -197,5 +195,12 @@ fn missing_fields_error_text<T: Display>(missing: &[T]) -> String {
         format!("fields {} and {}", except_last, missing.last().unwrap())
     } else {
         format!("field `{}`", missing[0])
+    }
+}
+
+fn member_text(member: &syn::Member) -> String {
+    match member {
+        syn::Member::Named(ident) => ident.to_string(),
+        syn::Member::Unnamed(index) => index.index.to_string(),
     }
 }
