@@ -582,6 +582,7 @@ fn resolve_import(
                         ))
                     }
                     Type::Slice { .. }
+                    | Type::Tuple(_)
                     | Type::Enum(..)
                     | Type::Struct(..)
                     | Type::Fn(..)

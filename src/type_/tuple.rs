@@ -1,0 +1,53 @@
+use {
+    crate::{definitions::TypeParameter, type_::Type},
+    derive_more::From,
+    indexmap::IndexMap,
+    itertools::Itertools,
+    serde::{Deserialize, Serialize},
+    std::fmt,
+};
+
+#[derive(Debug, Clone, PartialEq, Eq, Hash, From, Serialize, Deserialize)]
+pub struct TupleType(Vec<Type>);
+
+impl TupleType {
+    pub fn new(fields: Vec<Type>) -> Self {
+        Self(fields)
+    }
+
+    pub fn fields(&self) -> &[Type] {
+        &self.0
+    }
+
+    pub fn has_type_params(&self) -> bool {
+        self.0.iter().any(|t| t.has_type_params())
+    }
+
+    pub fn substitute_params(&self, mapping: &IndexMap<TypeParameter, Type>) -> TupleType {
+        TupleType(
+            self.0
+                .iter()
+                .map(|t| t.substitute_params(mapping))
+                .collect(),
+        )
+    }
+
+    pub fn to_searchable(&self) -> Self {
+        TupleType(self.0.iter().map(|t| t.to_searchable()).collect())
+    }
+
+    pub fn description_for_error(&self) -> String {
+        format!("tuple `{}`", self)
+    }
+}
+
+impl fmt::Display for TupleType {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        write!(
+            f,
+            "({}{})",
+            self.0.iter().format(", "),
+            if self.0.len() == 1 { "," } else { "" },
+        )
+    }
+}
