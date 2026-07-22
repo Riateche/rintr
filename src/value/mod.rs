@@ -4,6 +4,7 @@ mod fields_value;
 mod primitive_value;
 mod ref_value;
 mod struct_value;
+mod tuple_value;
 mod value_box;
 
 pub use {
@@ -12,6 +13,7 @@ pub use {
     fields_value::FieldsValueKind,
     ref_value::{RefMutValue, RefValue},
     struct_value::StructValue,
+    tuple_value::TupleValue,
     value_box::ValueBox,
 };
 
