@@ -37,7 +37,6 @@ pub enum Type {
         item: Box<Type>,
     },
     Tuple(TupleType),
-    Unit,
     Enum(EnumType),
     Struct(StructType),
     Fn(Box<FnType>),
@@ -65,6 +64,7 @@ pub static SEARCHABLE_PLACEHOLDER: LazyLock<Type> = LazyLock::new(|| {
 });
 
 impl Type {
+    pub const UNIT: Type = Type::Tuple(TupleType::UNIT);
     pub const BOOL: Type = Type::Numeric(NumericType::Bool);
     pub const CHAR: Type = Type::Numeric(NumericType::Char);
 
@@ -125,7 +125,6 @@ impl Type {
             Type::GenericParameter(_) => return None,
             Type::Never
             | Type::Tuple(_)
-            | Type::Unit
             | Type::Slice { .. }
             | Type::Fn(_)
             | Type::Ref { .. }
@@ -142,8 +141,7 @@ impl Type {
             | Type::Str
             | Type::Never
             | Type::Slice { .. }
-            | Type::Fn(_)
-            | Type::Unit => &LANGUAGE_PRELUDE_PACKAGE_ID,
+            | Type::Fn(_) => &LANGUAGE_PRELUDE_PACKAGE_ID,
             Type::Enum(t) => t.enum_scope_path().package_id(),
             Type::Struct(t) => t.struct_scope_path().package_id(),
             Type::Ref { target } | Type::RefMut { target } | Type::DeferredDeref { target } => {
@@ -155,7 +153,7 @@ impl Type {
 
     pub fn has_type_params(&self) -> bool {
         match self {
-            Type::Numeric(_) | Type::Str | Type::Never | Type::Unit => false,
+            Type::Numeric(_) | Type::Str | Type::Never => false,
             Type::Tuple(t) => t.has_type_params(),
             Type::Slice { item } => item.has_type_params(),
             Type::Enum(enum_type) => enum_type.generics().iter().any(|g| g.has_type_params()),
@@ -173,7 +171,7 @@ impl Type {
 
     pub fn substitute_params(&self, mapping: &IndexMap<TypeParameter, Type>) -> Type {
         match self {
-            Type::Numeric(_) | Type::Str | Type::Never | Type::Unit => self.clone(),
+            Type::Numeric(_) | Type::Str | Type::Never => self.clone(),
             Type::Slice { item } => Type::Slice {
                 item: Box::new(item.substitute_params(mapping)),
             },
@@ -212,7 +210,6 @@ impl Type {
             Type::Str => Type::Str,
             Type::Never => Type::Never,
             Type::Tuple(t) => Type::Tuple(t.to_searchable()),
-            Type::Unit => Type::Unit,
             Type::Slice { item } => Type::Slice {
                 item: Box::new(item.to_searchable()),
             },
@@ -273,7 +270,6 @@ impl Type {
             Type::Never => "primitive type `!`".into(),
             Type::Slice { item } => format!("type `[{}]`", item),
             Type::Tuple(t) => t.description_for_error(),
-            Type::Unit => "type `()`".into(),
             Type::Enum(enum_type) => format!("enum `{}`", enum_type),
             Type::Struct(struct_type) => format!("struct `{}`", struct_type),
             Type::Fn(fn_type) => format!("type `{}`", fn_type),
@@ -311,7 +307,6 @@ impl fmt::Display for Type {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
             Type::Tuple(t) => write!(f, "{t}"),
-            Type::Unit => write!(f, "()"),
             Type::Enum(t) => write!(f, "{t}"),
             Type::Struct(t) => write!(f, "{t}"),
             Type::Fn(fn_type) => write!(f, "{fn_type}"),

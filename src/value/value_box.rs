@@ -6,7 +6,7 @@ use {
             PerwLockWritePermit,
         },
         type_::Type,
-        value::Value,
+        value::{TupleValue, Value},
     },
     std::{fmt::Debug, sync::Arc},
     syn::spanned::Spanned,
@@ -38,6 +38,10 @@ impl ValueBox {
             type_: value.type_(),
             value: PerwLock::new(Box::new(value)),
         }))
+    }
+
+    pub fn unit() -> Self {
+        Self::new(TupleValue::UNIT)
     }
 
     pub fn type_(&self) -> &Type {

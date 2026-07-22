@@ -32,11 +32,11 @@ fn execute_if_then(
     )?);
     *condition_value = bool_value(&condition, &expr_if.cond)?;
     if !*condition_value {
-        return Ok(ExpressionOutput::Value(ValueBox::new(())));
+        return Ok(ExpressionOutput::Value(ValueBox::unit()));
     }
 
     let new_type_hint = if expr_if.else_branch.is_none() {
-        TypeHint::Exact(Type::Unit)
+        TypeHint::Exact(Type::UNIT)
     } else {
         type_hint.clone()
     };
@@ -97,7 +97,7 @@ pub fn execute_if_expression(
             }
         }
     } else {
-        ValueBox::new(())
+        ValueBox::unit()
     };
     check_type(value, type_hint, expr_if).map(ExpressionOutput::Value)
 }

@@ -88,6 +88,10 @@ macro_rules! pass_control_flow {
 }
 
 impl ExpressionOutput {
+    pub fn unit() -> Self {
+        Self::Value(ValueBox::unit())
+    }
+
     pub fn check_type(self, type_hint: &TypeHint, expr: &impl Spanned) -> anyhow::Result<Self> {
         match self {
             ExpressionOutput::Value(value) => {

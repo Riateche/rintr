@@ -3,18 +3,6 @@ use crate::{
     value::{TypeToConstRintrType, Value},
 };
 
-impl Value for () {
-    fn type_(&self) -> Type {
-        Type::Unit
-    }
-
-    fn display(&self) -> String {
-        "()".to_string()
-    }
-}
-impl TypeToConstRintrType for () {
-    const RINTR_TYPE: Type = Type::Unit;
-}
 impl TypeToConstRintrType for bool {
     const RINTR_TYPE: Type = Type::BOOL;
 }

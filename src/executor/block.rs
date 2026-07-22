@@ -71,7 +71,7 @@ pub fn execute_block_inner(
                         ));
                     }
                 }
-                ValueBox::new(())
+                ValueBox::unit()
             }
             syn::Stmt::Expr(expr, semi) => {
                 let value = pass_control_flow!(execute_expression(
@@ -87,7 +87,7 @@ pub fn execute_block_inner(
                 if semi.is_none() {
                     value
                 } else {
-                    ValueBox::new(())
+                    ValueBox::unit()
                 }
             }
             syn::Stmt::Macro(stmt_macro) => {
@@ -104,11 +104,11 @@ pub fn execute_block_inner(
                 if stmt_macro.semi_token.is_none() {
                     value
                 } else {
-                    ValueBox::new(())
+                    ValueBox::unit()
                 }
             }
             // Handled in `register_items`.
-            syn::Stmt::Item(_) => ValueBox::new(()),
+            syn::Stmt::Item(_) => ValueBox::unit(),
         };
         // We could exit early and skip this, but in that case
         // the binding frame should be immediately destroyed by the caller.
@@ -118,7 +118,7 @@ pub fn execute_block_inner(
         }
     }
     // Only reachable if the block is empty.
-    check_type(ValueBox::new(()), type_hint, block).map(ExpressionOutput::Value)
+    check_type(ValueBox::unit(), type_hint, block).map(ExpressionOutput::Value)
 }
 
 pub fn execute_block(

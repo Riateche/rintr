@@ -53,7 +53,7 @@ impl FnType {
 
 impl fmt::Display for FnType {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        if self.return_type == Type::Unit {
+        if self.return_type == Type::UNIT {
             write!(f, "fn({})", self.arguments.iter().format(", "))
         } else {
             write!(
@@ -74,7 +74,7 @@ mod tests {
     fn format_fn_type() {
         let fn_type = FnType {
             arguments: vec![Type::U32, Type::BOOL],
-            return_type: Type::Unit,
+            return_type: Type::UNIT,
         };
         assert_eq!(fn_type.to_string(), "fn(u32, bool)");
 

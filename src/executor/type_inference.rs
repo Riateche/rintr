@@ -80,7 +80,7 @@ pub fn syn_type_to_type_with_binding_frames(
                 item: Box::new(item),
             })
         }
-        syn::Type::Tuple(tuple) if tuple.elems.is_empty() => Ok(Type::Unit),
+        syn::Type::Tuple(tuple) if tuple.elems.is_empty() => Ok(Type::UNIT),
         syn::Type::Reference(reference) => {
             let target = syn_type_to_type_with_binding_frames(
                 context,
@@ -110,7 +110,7 @@ pub fn syn_return_type_to_type(
     output: &syn::ReturnType,
 ) -> anyhow::Result<Type> {
     match output {
-        syn::ReturnType::Default => Ok(Type::Unit),
+        syn::ReturnType::Default => Ok(Type::UNIT),
         syn::ReturnType::Type(_, ty) => {
             syn_type_to_type(context, scope_path, ty, PathContext::Declaration)
         }
