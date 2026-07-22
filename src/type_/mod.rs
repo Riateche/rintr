@@ -295,6 +295,14 @@ impl Type {
             None
         }
     }
+
+    /// Returns `true` if the type is [`Tuple`].
+    ///
+    /// [`Tuple`]: Type::Tuple
+    #[must_use]
+    pub fn is_tuple(&self) -> bool {
+        matches!(self, Self::Tuple(..))
+    }
 }
 
 fn lang_type_scope(name: &str) -> ScopePath {

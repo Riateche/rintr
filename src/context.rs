@@ -42,6 +42,12 @@ pub struct InterpreterContext {
     pub stdout: Vec<u8>,
 }
 
+impl std::fmt::Debug for InterpreterContext {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("InterpreterContext").finish_non_exhaustive()
+    }
+}
+
 fn init_config_dir() -> anyhow::Result<PathBuf> {
     let dir = dirs::cache_dir()
         .context("failed to determine cache dir location")?

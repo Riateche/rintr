@@ -179,6 +179,27 @@ impl Bounds {
                         {
                             continue;
                         }
+
+                        if new_trait_instance.trait_.trait_path() == &WELL_KNOWN_TRAITS.tuple
+                            && new_type.is_tuple()
+                        {
+                            continue;
+                        }
+                        if new_trait_instance.trait_.trait_path() == &WELL_KNOWN_TRAITS.fn_once
+                            && let Type::Fn(type_) = &new_type
+                            && new_trait_instance.arguments.len() == 1
+                            && let Some(trait_fn_args) = new_trait_instance.arguments[0].as_tuple()
+                            && type_.arguments().len() == trait_fn_args.fields().len()
+                            && type_
+                                .arguments()
+                                .iter()
+                                .zip(trait_fn_args.fields())
+                                .all(|(type_arg, trait_arg)| type_arg == trait_arg)
+                        {
+                            // TODO: check FnOnce/Fn/FnMut calling requirements,
+                            // check return type
+                            continue;
+                        }
                         if new_type.has_type_params()
                             || new_trait_instance
                                 .arguments
@@ -201,7 +222,7 @@ impl Bounds {
                                     call_site,
                                     format!(
                                         "the trait bound `{}: {}` is not satisfied",
-                                        new_type, trait_instance
+                                        new_type, new_trait_instance
                                     ),
                                     "unsatisfied trait bound"
                                 )

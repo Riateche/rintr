@@ -60,6 +60,8 @@ pub struct WellKnownTraits {
 
     pub clone: TraitPath,
     pub copy: TraitPath,
+
+    pub tuple: TraitPath,
 }
 
 impl WellKnownTraits {
@@ -81,9 +83,9 @@ impl WellKnownTraits {
             div: trait_("core::ops::arith::Div"),
             div_assign: trait_("core::ops::DivAssign"),
             drop: trait_("core::ops::Drop"),
-            fn_: trait_("core::ops::Fn"),
-            fn_mut: trait_("core::ops::FnMut"),
-            fn_once: trait_("core::ops::FnOnce"),
+            fn_: trait_("core::ops::function::Fn"),
+            fn_mut: trait_("core::ops::function::FnMut"),
+            fn_once: trait_("core::ops::function::FnOnce"),
             index: trait_("core::ops::Index"),
             index_mut: trait_("core::ops::IndexMut"),
             mul: trait_("core::ops::arith::Mul"),
@@ -105,6 +107,8 @@ impl WellKnownTraits {
 
             clone: trait_("core::clone::Clone"),
             copy: trait_("core::marker::Copy"),
+
+            tuple: trait_("core::marker::Tuple"),
         }
     }
 }
