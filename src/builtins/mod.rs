@@ -5,6 +5,7 @@ use {
         ALLOC_PACKAGE_ID, CORE_PACKAGE_ID, Error, ErrorId, PackageId, STD_PACKAGE_ID,
         context::InterpreterContext,
         definitions::TraitPath,
+        executor::call_function,
         name_resolver::{PathContext, resolve_path_as_module},
         operators::WELL_KNOWN_TRAITS,
         package::Package,
@@ -12,7 +13,7 @@ use {
         package_id::LANGUAGE_PRELUDE_PACKAGE_ID,
         scope_path::{ScopePath, ScopePathComponent},
         type_::{IntegerType, Type},
-        value::{RefValue, TypeToConstRintrType, Value, ValueBox},
+        value::{FnValue, RefValue, TupleValue, TypeToConstRintrType, Value, ValueBox},
     },
     anyhow::{Context, bail, ensure},
     itertools::Itertools,
@@ -37,6 +38,7 @@ pub struct BuiltinFunctionInput<'a> {
     pub generic_arguments: &'a [Type],
     pub arguments: Vec<BuiltinFunctionArgument<'a>>,
     pub call_span: &'a Span,
+    pub context: &'a mut InterpreterContext,
 }
 
 impl<'a> BuiltinFunctionInput<'a> {
@@ -771,6 +773,11 @@ pub fn override_builtins(
         Ok(ValueBox::new(1_usize))
     })?;
     override_fn(context, "core::intrinsics::ctpop", ctpop)?;
+    override_fn(
+        context,
+        "core::intrinsics::const_eval_select",
+        const_eval_select,
+    )?;
 
     Ok(())
 }
@@ -880,4 +887,38 @@ fn ctpop(input: BuiltinFunctionInput<'_>) -> anyhow::Result<ValueBox> {
     };
 
     Ok(ValueBox::new(output))
+}
+
+fn const_eval_select(input: BuiltinFunctionInput<'_>) -> anyhow::Result<ValueBox> {
+    input.ensure_arg_count(4, 3)?;
+    let args = &input.arguments[0];
+    let _called_in_const = &input.arguments[1];
+    let called_at_rt = &input.arguments[2];
+
+    let args_value = args.value.try_read(&args.span)?;
+    let args_value = args_value
+        .downcast_ref::<TupleValue>()
+        .context("value type mismatch: args is not tuple")?;
+
+    let called_at_rt = called_at_rt.value.try_read(&called_at_rt.span)?;
+    let called_at_rt = called_at_rt
+        .downcast_ref::<FnValue>()
+        .context("value type mismatch: called_at_rt is not fn")?;
+    ensure!(
+        args_value.fields().len() == called_at_rt.0.fn_type().arguments().len(),
+        "const_eval_select arg count mismatch"
+    );
+
+    call_function(
+        input.context,
+        &called_at_rt.0,
+        Default::default(),
+        // TODO: find a way to pass by value
+        args_value
+            .fields()
+            .iter()
+            .map(|value| (args.span.clone(), value.clone_handle()))
+            .collect(),
+        input.call_span,
+    )
 }

@@ -19,6 +19,11 @@ impl TupleValue {
     pub fn fields(&self) -> &[ValueBox] {
         &self.0
     }
+
+    #[expect(dead_code)]
+    pub fn into_fields(self) -> Vec<ValueBox> {
+        self.0
+    }
 }
 
 impl Value for TupleValue {

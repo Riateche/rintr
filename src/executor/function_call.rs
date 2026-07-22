@@ -103,6 +103,7 @@ pub fn call_function(
                 .map(|(span, value)| BuiltinFunctionArgument { span, value })
                 .collect(),
             call_span: span,
+            context,
         };
         return builtin(input);
     }
