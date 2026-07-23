@@ -22,6 +22,15 @@ impl NumericType {
         }
     }
 
+    pub fn byte_size(&self) -> Option<usize> {
+        match self {
+            NumericType::Bool => Some(size_of::<bool>()),
+            NumericType::Char => Some(size_of::<char>()),
+            NumericType::Integer(type_) => type_.byte_size(),
+            NumericType::Float(type_) => type_.byte_size(),
+        }
+    }
+
     pub fn value_from_bytes(&self, span: &Span, bytes: &[u8]) -> anyhow::Result<Box<dyn Value>> {
         match self {
             NumericType::Bool => {
@@ -61,6 +70,23 @@ pub enum IntegerType {
 }
 
 impl IntegerType {
+    pub fn byte_size(&self) -> Option<usize> {
+        match self {
+            IntegerType::I8 => Some(size_of::<i8>()),
+            IntegerType::I16 => Some(size_of::<i16>()),
+            IntegerType::I32 => Some(size_of::<i32>()),
+            IntegerType::I64 => Some(size_of::<i64>()),
+            IntegerType::I128 => Some(size_of::<i128>()),
+            IntegerType::U8 => Some(size_of::<u8>()),
+            IntegerType::U16 => Some(size_of::<u16>()),
+            IntegerType::U32 => Some(size_of::<u32>()),
+            IntegerType::U64 => Some(size_of::<u64>()),
+            IntegerType::U128 => Some(size_of::<u128>()),
+            IntegerType::ISize => Some(size_of::<isize>()),
+            IntegerType::USize => Some(size_of::<usize>()),
+        }
+    }
+
     pub fn value_from_bytes(&self, _span: &Span, bytes: &[u8]) -> anyhow::Result<Box<dyn Value>> {
         match self {
             IntegerType::I8 => Ok(Box::new(i8::from_ne_bytes(
@@ -109,4 +135,15 @@ pub enum FloatType {
     F32,
     F64,
     F128,
+}
+
+impl FloatType {
+    pub fn byte_size(&self) -> Option<usize> {
+        match self {
+            FloatType::F16 => Some(2),
+            FloatType::F32 => Some(size_of::<f32>()),
+            FloatType::F64 => Some(size_of::<f64>()),
+            FloatType::F128 => Some(16),
+        }
+    }
 }

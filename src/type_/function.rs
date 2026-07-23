@@ -49,6 +49,10 @@ impl FnType {
             return_type: self.return_type.to_searchable(),
         }
     }
+
+    pub fn byte_size(&self) -> Option<usize> {
+        Some(size_of::<usize>())
+    }
 }
 
 impl fmt::Display for FnType {
