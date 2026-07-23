@@ -41,6 +41,14 @@ impl TupleType {
     pub fn description_for_error(&self) -> String {
         format!("tuple `{}`", self)
     }
+
+    pub fn byte_size(&self) -> Option<usize> {
+        let mut sum = 0;
+        for field in &self.0 {
+            sum += field.byte_size()?;
+        }
+        Some(sum)
+    }
 }
 
 impl fmt::Display for TupleType {

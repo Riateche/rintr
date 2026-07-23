@@ -926,7 +926,19 @@ fn const_eval_select(input: BuiltinFunctionInput<'_>) -> anyhow::Result<ValueBox
 
 fn transmute(input: BuiltinFunctionInput<'_>) -> anyhow::Result<ValueBox> {
     input.ensure_arg_count(2, 1)?;
-    // TODO: check byte size
+    let src_type = &input.generic_arguments[0];
+    let dst_type = &input.generic_arguments[1];
+    let src_size = src_type
+        .byte_size()
+        .with_context(|| format!("unsized type: {}", src_type.description_for_error()))?;
+    let dst_size = dst_type
+        .byte_size()
+        .with_context(|| format!("unsized type: {}", dst_type.description_for_error()))?;
+    if src_size != dst_size {
+        bail!(
+            "invalid transmute from `{src_type}` ({src_size} bytes) to `{dst_type}` ({dst_size} bytes)"
+        );
+    }
     let arg = &input.arguments[0];
     let bytes = arg.value.with(&arg.span, |v| v.to_bytes(&arg.span))??;
     let value = input.generic_arguments[1].value_from_bytes(input.call_span, &bytes)?;

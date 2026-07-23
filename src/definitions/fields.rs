@@ -90,6 +90,28 @@ impl FieldsDefinitionKind {
     pub fn is_named(&self) -> bool {
         matches!(self, Self::Named { .. })
     }
+
+    #[expect(dead_code)]
+    pub fn byte_size(&self) -> Option<usize> {
+        let mut sum = 0;
+        match self {
+            FieldsDefinitionKind::Named {
+                by_declaration_order,
+                ..
+            } => {
+                for field in by_declaration_order {
+                    sum += field.type_.byte_size()?;
+                }
+            }
+            FieldsDefinitionKind::Unnamed(fields) => {
+                for field in fields {
+                    sum += field.type_.byte_size()?;
+                }
+            }
+            FieldsDefinitionKind::Unit => {}
+        }
+        Some(sum)
+    }
 }
 
 /// Fields of a struct or enum variant, with resolved types.

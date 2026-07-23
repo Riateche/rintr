@@ -307,6 +307,23 @@ impl Type {
         matches!(self, Self::Tuple(..))
     }
 
+    pub fn byte_size(&self) -> Option<usize> {
+        match self {
+            Type::Numeric(type_) => type_.byte_size(),
+            Type::Str => None,
+            Type::Never => Some(0),
+            Type::Slice { .. } => None,
+            Type::Tuple(type_) => type_.byte_size(),
+            Type::Enum(_type_) => None,   // TODO
+            Type::Struct(_type_) => None, // TODO
+            Type::Fn(fn_type) => fn_type.byte_size(),
+            Type::Ref { .. } => None,           // TODO
+            Type::RefMut { .. } => None,        // TODO
+            Type::DeferredDeref { .. } => None, // TODO
+            Type::GenericParameter(_) => None,
+        }
+    }
+
     pub fn value_from_bytes(&self, span: &Span, bytes: &[u8]) -> anyhow::Result<Box<dyn Value>> {
         match self {
             Type::Numeric(type_) => type_.value_from_bytes(span, bytes),
