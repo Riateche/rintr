@@ -91,8 +91,7 @@ impl FieldsDefinitionKind {
         matches!(self, Self::Named { .. })
     }
 
-    #[expect(dead_code)]
-    pub fn byte_size(&self) -> Option<usize> {
+    pub fn byte_size(&self, context: &InterpreterContext) -> anyhow::Result<Option<usize>> {
         let mut sum = 0;
         match self {
             FieldsDefinitionKind::Named {
@@ -100,17 +99,23 @@ impl FieldsDefinitionKind {
                 ..
             } => {
                 for field in by_declaration_order {
-                    sum += field.type_.byte_size()?;
+                    let Some(field_size) = field.type_.byte_size(context)? else {
+                        return Ok(None);
+                    };
+                    sum += field_size;
                 }
             }
             FieldsDefinitionKind::Unnamed(fields) => {
                 for field in fields {
-                    sum += field.type_.byte_size()?;
+                    let Some(field_size) = field.type_.byte_size(context)? else {
+                        return Ok(None);
+                    };
+                    sum += field_size;
                 }
             }
             FieldsDefinitionKind::Unit => {}
         }
-        Some(sum)
+        Ok(Some(sum))
     }
 }
 

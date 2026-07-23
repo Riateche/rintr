@@ -1,6 +1,7 @@
 use {
     crate::{
         ScopePath,
+        context::InterpreterContext,
         type_::{SEARCHABLE_PLACEHOLDER, Type},
     },
     itertools::Itertools,
@@ -39,6 +40,14 @@ impl StructType {
                 .map(|_| SEARCHABLE_PLACEHOLDER.clone())
                 .collect(),
         }
+    }
+
+    pub fn byte_size(&self, context: &InterpreterContext) -> anyhow::Result<Option<usize>> {
+        let definition = context
+            .scopes
+            .struct_item(&self.struct_scope_path)?
+            .definition(context)?;
+        definition.fields().byte_size(context)
     }
 }
 
