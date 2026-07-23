@@ -316,12 +316,12 @@ impl Type {
 
     pub fn byte_size(&self, context: &InterpreterContext) -> anyhow::Result<Option<usize>> {
         match self {
-            Type::Numeric(type_) => Ok(type_.byte_size()),
+            Type::Numeric(type_) => Ok(Some(type_.byte_size())),
             Type::Str => Ok(None),
             Type::Never => Ok(Some(0)),
             Type::Slice { .. } => Ok(None),
             Type::Tuple(type_) => type_.byte_size(context),
-            Type::Enum(_type_) => bail!("unsupported enum byte repr"),
+            Type::Enum(type_) => type_.byte_size(context),
             Type::Struct(type_) => type_.byte_size(context),
             Type::Fn(fn_type) => Ok(fn_type.byte_size()),
             Type::Ref { .. } => bail!("unsupported Ref byte repr"),
