@@ -3,8 +3,8 @@ use {
         CORE_PACKAGE_ID,
         context::InterpreterContext,
         definitions::{
-            ImplItem, ImplItemDefinition, InherentImpl, ResolvedTraitImpl, TraitImpl,
-            TraitInstance, TraitItem, TraitPath,
+            EnumItem, ImplItem, ImplItemDefinition, InherentImpl, ResolvedTraitImpl, StructItem,
+            TraitImpl, TraitInstance, TraitItem, TraitPath,
         },
         error::{Error, ErrorId, unsupported},
         executor::{InferencePoint, infer_generic_params},
@@ -710,6 +710,34 @@ impl Scopes {
                 .unwrap_or(&[])
                 .iter()
         })
+    }
+
+    pub fn struct_item(&self, struct_scope_path: &ScopePath) -> anyhow::Result<&StructItem> {
+        let Some((parent_path, ScopePathComponent::Type(ident))) = struct_scope_path.split_last()
+        else {
+            bail!("invalid struct path");
+        };
+        self.get(&parent_path)?
+            .type_namespace
+            .get(&ident)
+            .context("invalid struct path (not found)")?
+            .kind
+            .as_struct()
+            .context("invalid struct path (not a struct)")
+    }
+
+    pub fn enum_item(&self, enum_scope_path: &ScopePath) -> anyhow::Result<&EnumItem> {
+        let Some((parent_path, ScopePathComponent::Type(ident))) = enum_scope_path.split_last()
+        else {
+            bail!("invalid enum path");
+        };
+        self.get(&parent_path)?
+            .type_namespace
+            .get(&ident)
+            .context("invalid enum path (not found)")?
+            .kind
+            .as_enum()
+            .context("invalid enum path (not an enum)")
     }
 }
 

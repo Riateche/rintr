@@ -14,7 +14,7 @@ use {
             PathContext, StructVariantOrUnion, resolve_path_as_struct_variant_or_union,
         },
         pass_control_flow,
-        scope_path::{ScopePath, ScopePathComponent},
+        scope_path::ScopePath,
         type_::{Type, TypeHint},
         value::{EnumValue, FieldsValueKind, StructValue, ValueBox},
     },
@@ -91,25 +91,12 @@ pub fn execute_struct_expression(
         PathContext::Expression,
     )?;
     let definition = match resolved {
-        StructVariantOrUnion::Struct(type_) => {
-            let Some((parent_scope_path, ScopePathComponent::Type(ident))) =
-                type_.struct_scope_path().split_last()
-            else {
-                bail!("invalid struct path: {type_:?}");
-            };
-            StructVariantOrUnionDefinition::Struct(
-                context
-                    .scopes
-                    .get(&parent_scope_path)?
-                    .type_namespace
-                    .get(&ident)
-                    .context("missing struct item")?
-                    .kind
-                    .as_struct()
-                    .context("expected struct item")?
-                    .definition(context)?,
-            )
-        }
+        StructVariantOrUnion::Struct(type_) => StructVariantOrUnionDefinition::Struct(
+            context
+                .scopes
+                .struct_item(type_.struct_scope_path())?
+                .definition(context)?,
+        ),
         StructVariantOrUnion::EnumVariant(variant) => StructVariantOrUnionDefinition::EnumVariant(
             context
                 .scopes
