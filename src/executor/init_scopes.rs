@@ -146,21 +146,20 @@ fn init_scopes_for_item(
             let enum_scope = context.scopes.get_mut(&enum_scope_path)?;
             for variant in &item.variants {
                 let arc_variant = Arc::new(variant.clone());
-                let variant_definition_slot = Arc::new(Mutex::new(None));
+                let item = EnumVariantItem::new(
+                    EnumVariantPath {
+                        enum_scope: enum_scope_path.clone(),
+                        variant: variant.ident.clone(),
+                    },
+                    arc_variant.clone(),
+                    generics.clone(),
+                    syn_generics.clone(),
+                );
                 enum_scope.type_namespace.add(
                     &variant.ident,
                     TypeNamespaceItem {
                         visibility: Visibility::Public,
-                        kind: TypeNamespaceItemKind::EnumVariant(EnumVariantItem::new(
-                            EnumVariantPath {
-                                enum_scope: enum_scope_path.clone(),
-                                variant: variant.ident.clone(),
-                            },
-                            arc_variant.clone(),
-                            variant_definition_slot.clone(),
-                            generics.clone(),
-                            syn_generics.clone(),
-                        )),
+                        kind: TypeNamespaceItemKind::EnumVariant(item.clone()),
                     },
                 )?;
                 match &variant.fields {
@@ -171,14 +170,7 @@ fn init_scopes_for_item(
                             ValueNamespaceItem {
                                 visibility: Visibility::Public,
                                 kind: ValueNamespaceItemKind::Variant(EnumVariantValueItem::new(
-                                    EnumVariantPath {
-                                        enum_scope: enum_scope_path.clone(),
-                                        variant: variant.ident.clone(),
-                                    },
-                                    arc_variant,
-                                    variant_definition_slot,
-                                    generics.clone(),
-                                    syn_generics.clone(),
+                                    item,
                                 )),
                             },
                         )?;

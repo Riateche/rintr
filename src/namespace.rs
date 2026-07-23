@@ -89,7 +89,8 @@ impl TypeNamespaceItemKind {
             TypeNamespaceItemKind::EnumVariant(item) => {
                 format!(
                     "enum variant `{}::{}`",
-                    item.path.enum_scope, item.path.variant
+                    item.path().enum_scope,
+                    item.path().variant
                 )
             }
             TypeNamespaceItemKind::ExternCrate(target) => {
