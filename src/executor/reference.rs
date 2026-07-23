@@ -1,7 +1,6 @@
 use {
     crate::{
-        context::InterpreterContext,
-        executor::{ExpressionOutput, execute_expression},
+        executor::{ExecutionContext, ExpressionOutput, execute_expression},
         pass_control_flow,
         scope_path::ScopePath,
         type_::{Type, TypeHint},
@@ -11,7 +10,7 @@ use {
 };
 
 pub fn execute_reference_expression(
-    context: &mut InterpreterContext,
+    mut context: ExecutionContext<'_, '_>,
     scope_path: &ScopePath,
     expr: &ExprReference,
     type_hint: &TypeHint,
@@ -21,7 +20,7 @@ pub fn execute_reference_expression(
         _ => None,
     });
     let target = pass_control_flow!(execute_expression(
-        context,
+        context.reborrow(),
         scope_path,
         &expr.expr,
         expected_target_type

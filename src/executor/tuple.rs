@@ -1,14 +1,13 @@
 use crate::{
     ScopePath,
-    context::InterpreterContext,
-    executor::{ExpressionOutput, execute_expression},
+    executor::{ExecutionContext, ExpressionOutput, execute_expression},
     pass_control_flow,
     type_::TypeHint,
     value::{TupleValue, ValueBox},
 };
 
 pub fn execute_tuple_expression(
-    context: &mut InterpreterContext,
+    mut context: ExecutionContext<'_, '_>,
     scope_path: &ScopePath,
     expr: &syn::ExprTuple,
     type_hint: &TypeHint,
@@ -25,7 +24,7 @@ pub fn execute_tuple_expression(
                 .cloned()
         });
         let value = pass_control_flow!(execute_expression(
-            context,
+            context.reborrow(),
             scope_path,
             elem,
             &elem_type_hint,

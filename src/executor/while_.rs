@@ -2,9 +2,8 @@ use {
     crate::{
         Error, ErrorId, ScopePath,
         binding::BindingFrameKind,
-        context::InterpreterContext,
         executor::{
-            ExpressionOutput,
+            ExecutionContext, ExpressionOutput,
             block::execute_block_inner,
             bool_value, check_type,
             control_flow::{BreakRequest, Label},
@@ -19,7 +18,7 @@ use {
 };
 
 pub fn execute_while_expression(
-    context: &mut InterpreterContext,
+    mut context: ExecutionContext<'_, '_>,
     scope_path: &ScopePath,
     expr_while: &syn::ExprWhile,
     type_hint: &TypeHint,
@@ -34,7 +33,8 @@ pub fn execute_while_expression(
             .binding_frames
             .push_frame(BindingFrameKind::Block, new_scope_path.clone());
 
-        let result = execute_while_iteration(context, &new_scope_path, expr_while, type_hint);
+        let result =
+            execute_while_iteration(context.reborrow(), &new_scope_path, expr_while, type_hint);
         context.binding_frames.pop_frame()?;
         match result? {
             ExpressionOutput::Value(value) => {
@@ -82,13 +82,13 @@ pub fn execute_while_expression(
 }
 
 pub fn execute_while_iteration(
-    context: &mut InterpreterContext,
+    mut context: ExecutionContext<'_, '_>,
     new_scope_path: &ScopePath,
     expr_while: &syn::ExprWhile,
     type_hint: &TypeHint,
 ) -> anyhow::Result<ExpressionOutput> {
     let condition_value = execute_expression(
-        context,
+        context.reborrow(),
         new_scope_path,
         &expr_while.cond,
         &TypeHint::Exact(Type::BOOL),

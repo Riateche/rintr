@@ -1,7 +1,6 @@
 use {
     crate::{
-        context::InterpreterContext,
-        executor::{ExpressionOutput, execute_expression},
+        executor::{ExecutionContext, ExpressionOutput, execute_expression},
         pass_control_flow,
         scope_path::ScopePath,
         type_::TypeHint,
@@ -11,14 +10,14 @@ use {
 };
 
 pub fn execute_assign_expression(
-    context: &mut InterpreterContext,
+    mut context: ExecutionContext<'_, '_>,
     scope_path: &ScopePath,
     expr: &ExprAssign,
 ) -> anyhow::Result<ExpressionOutput> {
     // Right side is evaluated before left side.
     // TODO: determine type of `left` and provide it as type hint for `right`.
     let right = pass_control_flow!(execute_expression(
-        context,
+        context.reborrow(),
         scope_path,
         &expr.right,
         &TypeHint::Infer

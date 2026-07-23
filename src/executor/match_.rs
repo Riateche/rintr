@@ -2,9 +2,10 @@ use {
     crate::{
         Error, ErrorId,
         binding::BindingFrameKind,
-        context::InterpreterContext,
         error::unsupported,
-        executor::{ExpressionOutput, execute_expression, missing_fields_error_text},
+        executor::{
+            ExecutionContext, ExpressionOutput, execute_expression, missing_fields_error_text,
+        },
         name_resolver::{PathContext, resolve_path_as_enum_variant},
         pass_control_flow,
         scope_path::{ScopePath, ScopePathComponent},
@@ -20,25 +21,31 @@ use {
 };
 
 pub fn execute_match_expression(
-    context: &mut InterpreterContext,
+    mut context: ExecutionContext<'_, '_>,
     scope_path: &ScopePath,
     expr_match: &ExprMatch,
     type_hint: &TypeHint,
 ) -> anyhow::Result<ExpressionOutput> {
     let value = pass_control_flow!(execute_expression(
-        context,
+        context.reborrow(),
         scope_path,
         &expr_match.expr,
         &TypeHint::Infer
     )?);
     for arm in &expr_match.arms {
-        if let Some(vars) = try_match(context, scope_path, &value, &expr_match.expr, &arm.pat)? {
+        if let Some(vars) = try_match(
+            context.reborrow(),
+            scope_path,
+            &value,
+            &expr_match.expr,
+            &arm.pat,
+        )? {
             let new_scope_path = scope_path.join(ScopePathComponent::match_arm(arm));
             let binding_frame = context
                 .binding_frames
                 .push_frame(BindingFrameKind::Block, new_scope_path.clone());
             binding_frame.add_bindings(vars);
-            let output = execute_expression(context, scope_path, &arm.body, type_hint);
+            let output = execute_expression(context.reborrow(), scope_path, &arm.body, type_hint);
             context.binding_frames.pop_frame()?;
             return output;
         }
@@ -53,7 +60,7 @@ pub fn execute_match_expression(
 }
 
 pub fn try_match(
-    context: &mut InterpreterContext,
+    mut context: ExecutionContext<'_, '_>,
     scope_path: &ScopePath,
     value: &ValueBox,
     value_span: &impl Spanned,
@@ -66,7 +73,8 @@ pub fn try_match(
         syn::Pat::Path(pattern) => {
             // TODO: resolve to any pattern, not just enum variants.
             let enum_variant = resolve_path_as_enum_variant(
-                context,
+                context.interpreter,
+                context.binding_frames,
                 scope_path,
                 pattern.qself.as_ref(),
                 &pattern.path,
@@ -121,7 +129,8 @@ pub fn try_match(
         syn::Pat::TupleStruct(pattern) => {
             // TODO: resolve to any pattern, not just enum variants.
             let enum_variant = resolve_path_as_enum_variant(
-                context,
+                context.interpreter,
+                context.binding_frames,
                 scope_path,
                 pattern.qself.as_ref(),
                 &pattern.path,
@@ -197,7 +206,7 @@ pub fn try_match(
                             "too many fields",
                         )
                     })?;
-                    match try_match(context, scope_path, value, value_span, elem)? {
+                    match try_match(context.reborrow(), scope_path, value, value_span, elem)? {
                         Some(new_vars) => vars.extend(new_vars),
                         None => return Ok(None),
                     }
@@ -233,7 +242,8 @@ pub fn try_match(
         syn::Pat::Struct(pattern) => {
             // TODO: resolve to any pattern, not just enum variants.
             let enum_variant = resolve_path_as_enum_variant(
-                context,
+                context.interpreter,
+                context.binding_frames,
                 scope_path,
                 pattern.qself.as_ref(),
                 &pattern.path,
@@ -311,7 +321,7 @@ pub fn try_match(
                     })?;
 
                     match try_match(
-                        context,
+                        context.reborrow(),
                         scope_path,
                         field_value,
                         value_span,

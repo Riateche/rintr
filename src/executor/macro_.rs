@@ -1,8 +1,7 @@
 use {
     crate::{
-        context::InterpreterContext,
         error::unsupported,
-        executor::{ExpressionOutput, check_type, execute_expression},
+        executor::{ExecutionContext, ExpressionOutput, check_type, execute_expression},
         pass_control_flow,
         scope_path::ScopePath,
         type_::{Type, TypeHint},
@@ -13,7 +12,7 @@ use {
 };
 
 pub fn execute_macro(
-    context: &mut InterpreterContext,
+    mut context: ExecutionContext<'_, '_>,
     scope_path: &ScopePath,
     mac: &Macro,
     type_hint: &TypeHint,
@@ -47,27 +46,27 @@ pub fn execute_macro(
             ));
         }
         let value = pass_control_flow!(execute_expression(
-            context,
+            context.reborrow(),
             scope_path,
             &args[1],
             &TypeHint::Infer
         )?);
         let mut output = value.display()?;
         output.push('\n');
-        context.print_to_stdout(output)?;
+        context.interpreter.print_to_stdout(output)?;
     } else if mac.path.is_ident("assert_eq") {
         let args = mac.parse_body_with(
             syn::punctuated::Punctuated::<Expr, syn::Token![,]>::parse_terminated,
         )?;
         ensure!(args.len() == 2, "assert_eq! takes 2 arguments");
         let left = pass_control_flow!(execute_expression(
-            context,
+            context.reborrow(),
             scope_path,
             &args[0],
             &TypeHint::Infer
         )?);
         let right = pass_control_flow!(execute_expression(
-            context,
+            context.reborrow(),
             scope_path,
             &args[1],
             &TypeHint::Likely(left.type_().clone())
@@ -84,7 +83,7 @@ pub fn execute_macro(
         )?;
         ensure!(args.len() == 1, "assert! takes 1 argument");
         let value = pass_control_flow!(execute_expression(
-            context,
+            context.reborrow(),
             scope_path,
             &args[0],
             &TypeHint::Exact(Type::BOOL)

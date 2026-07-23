@@ -1,13 +1,13 @@
 use {
     crate::{
-        context::InterpreterContext, name_resolver::resolve_path_as_value, scope_path::ScopePath,
+        executor::ExecutionContext, name_resolver::resolve_path_as_value, scope_path::ScopePath,
         type_::TypeHint, value::ValueBox,
     },
     syn::ExprPath,
 };
 
 pub fn execute_path_expression(
-    context: &mut InterpreterContext,
+    context: ExecutionContext<'_, '_>,
     scope_path: &ScopePath,
     expr_path: &ExprPath,
     type_hint: &TypeHint,

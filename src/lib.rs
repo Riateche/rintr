@@ -40,8 +40,13 @@ pub use crate::{
 
 use {
     crate::{
-        builtins::override_builtins, error::unsupported, executor::call_function,
-        namespace::ValueNamespaceItemKind, package::Package, type_::Type,
+        binding::BindingFrames,
+        builtins::override_builtins,
+        error::unsupported,
+        executor::{ExecutionContext, call_function},
+        namespace::ValueNamespaceItemKind,
+        package::Package,
+        type_::Type,
     },
     anyhow::bail,
     indexmap::IndexMap,
@@ -75,12 +80,16 @@ impl Interpreter {
         self.context.capture_stdout = value;
     }
 
-    pub fn stdout(&self) -> &[u8] {
-        &self.context.stdout
+    pub fn stdout(&self) -> Vec<u8> {
+        let mut buf = Vec::new();
+        while let Ok(chunk) = self.context.stdout_receiver.try_recv() {
+            buf.extend(chunk);
+        }
+        buf
     }
 
     pub fn clear_stdout_buffer(&mut self) {
-        self.context.stdout.clear();
+        let _ = self.stdout();
     }
 
     pub fn has_package(&self, id: &PackageId) -> bool {
@@ -201,13 +210,19 @@ impl Interpreter {
             // TODO: allow and handle types that implement `std::process::Termination`.
             bail!(unsupported(&span, "non-unit return type"));
         }
+        let mut binding_frames = BindingFrames::new();
+        let mut execution_context = ExecutionContext {
+            interpreter: &self.context,
+            binding_frames: &mut binding_frames,
+        };
         call_function(
-            &mut self.context,
+            execution_context.reborrow(),
             &main_function,
             IndexMap::new(),
             Vec::new(),
             main_function.ident().span(),
         )?;
+        binding_frames.close()?;
         Ok(())
     }
 
@@ -251,8 +266,13 @@ impl Interpreter {
             self.context.print_to_stdout(format!("test {name} ... "))?;
             stdout().flush()?;
 
+            let mut binding_frames = BindingFrames::new();
+            let mut execution_context = ExecutionContext {
+                interpreter: &self.context,
+                binding_frames: &mut binding_frames,
+            };
             match call_function(
-                &mut self.context,
+                execution_context.reborrow(),
                 test_fn,
                 IndexMap::new(),
                 Vec::new(),
@@ -267,6 +287,7 @@ impl Interpreter {
                     failures.push((name, e));
                 }
             }
+            binding_frames.close()?;
         }
 
         let failed = failures.len();

@@ -51,6 +51,7 @@ impl Bound {
                     ensure!(bound.lifetimes.is_none(), "unsupported for<> trait bound");
                     let trait_ = resolve_path_as_trait(
                         context,
+                        None,
                         scope_path,
                         &bound.path,
                         &type_,

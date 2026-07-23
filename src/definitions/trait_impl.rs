@@ -145,6 +145,7 @@ impl TraitImpl {
         }
         let trait_instance = resolve_path_as_trait(
             context,
+            None,
             impl_scope_path,
             trait_path,
             &self_type,

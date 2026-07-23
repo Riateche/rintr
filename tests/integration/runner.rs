@@ -167,7 +167,7 @@ pub fn try_execute_common(
         false,
     )?;
     interpreter.execute_entry_point()?;
-    Ok(str::from_utf8(interpreter.stdout())?.into())
+    Ok(String::from_utf8(interpreter.stdout())?)
 }
 
 #[track_caller]

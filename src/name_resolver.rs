@@ -7,7 +7,7 @@ use {
             ImplItemDefinition, StructItem, TraitInstance, TraitItem, TypeParameter,
         },
         error::{Error, ErrorId, unsupported},
-        executor::{syn_type_to_type, syn_type_to_type_with_binding_frames},
+        executor::{ExecutionContext, syn_type_to_type, syn_type_to_type_with_binding_frames},
         namespace::{
             MacroNamespaceItem, NamespaceKind, TypeNamespaceItemKind, ValueNamespaceItemKind,
         },
@@ -37,6 +37,7 @@ pub enum PathContext {
 
 pub fn resolve_path_as_enum_variant(
     context: &InterpreterContext,
+    binding_frames: &BindingFrames,
     from_scope_path: &ScopePath,
     qself: Option<&syn::QSelf>,
     path: &syn::Path,
@@ -44,6 +45,7 @@ pub fn resolve_path_as_enum_variant(
 ) -> anyhow::Result<EnumVariantPath> {
     let resolved = resolve_path(
         context,
+        Some(binding_frames),
         from_scope_path,
         qself,
         path,
@@ -190,17 +192,19 @@ fn resolve_path_as_type_inner(
     path_context: PathContext,
     diagnostics: Option<&mut Error>,
 ) -> anyhow::Result<Type> {
-    let resolved = resolve_path_inner(ResolvePathInnerArgs {
-        context,
-        original_scope_path: from_scope_path,
-        qself: None,
-        path,
-        namespace: NamespaceKind::Type,
-        path_context,
+    let resolved = resolve_path_inner(
+        ResolvePathInnerArgs {
+            context,
+            original_scope_path: from_scope_path,
+            qself: None,
+            path,
+            namespace: NamespaceKind::Type,
+            path_context,
+            binding_frames,
+            diagnostics,
+        },
         stage,
-        binding_frames,
-        diagnostics,
-    })?;
+    )?;
     match resolved {
         ResolvedPath::TypeNamespaceItem(resolved) => match resolved {
             TypeNamespaceItemKind::Enum(item) => Ok(Type::Enum(enum_to_type(context, &item)?)),
@@ -243,6 +247,7 @@ pub fn resolve_path_as_module(
 ) -> anyhow::Result<ScopePath> {
     let resolved = resolve_path(
         context,
+        None,
         from_scope_path,
         None,
         path,
@@ -281,12 +286,14 @@ pub enum StructVariantOrUnion {
 
 pub fn resolve_path_as_struct_variant_or_union(
     context: &InterpreterContext,
+    binding_frames: &BindingFrames,
     from_scope_path: &ScopePath,
     path: &syn::Path,
     path_context: PathContext,
 ) -> anyhow::Result<StructVariantOrUnion> {
     let resolved = resolve_path(
         context,
+        Some(binding_frames),
         from_scope_path,
         None,
         path,
@@ -338,6 +345,7 @@ pub fn resolve_path_as_struct_variant_or_union(
 
 pub fn resolve_path_as_trait(
     context: &InterpreterContext,
+    binding_frames: Option<&BindingFrames>,
     from_scope_path: &ScopePath,
     path: &syn::Path,
     self_type: &Type,
@@ -345,6 +353,7 @@ pub fn resolve_path_as_trait(
 ) -> anyhow::Result<TraitInstance> {
     let resolved = resolve_path(
         context,
+        binding_frames,
         from_scope_path,
         None,
         path,
@@ -376,7 +385,7 @@ pub fn resolve_path_as_trait(
 }
 
 pub fn resolve_path_as_value(
-    context: &mut InterpreterContext,
+    mut context: ExecutionContext<'_, '_>,
     from_scope_path: &ScopePath,
     qself: Option<&syn::QSelf>,
     path: &syn::Path,
@@ -409,7 +418,8 @@ pub fn resolve_path_as_value(
     }
 
     let resolved = resolve_path(
-        context,
+        context.interpreter,
+        Some(context.binding_frames),
         from_scope_path,
         qself,
         path,
@@ -418,26 +428,30 @@ pub fn resolve_path_as_value(
     )?;
     match resolved {
         ResolvedPath::ValueNamespaceItem(item) => match item {
-            ValueNamespaceItemKind::Function(item) => Ok(item.definition(context)?.as_value()),
+            ValueNamespaceItemKind::Function(item) => {
+                Ok(item.definition(context.interpreter)?.as_value())
+            }
             ValueNamespaceItemKind::Struct(item) => {
                 let value = item
-                    .definition(context)?
+                    .definition(context.interpreter)?
                     .as_value(type_hint)
                     .context("invalid value namespace item for struct")?;
                 Ok(value)
             }
             ValueNamespaceItemKind::Variant(item) => item
-                .definition(context)?
+                .definition(context.interpreter)?
                 .as_value(type_hint)
                 .context("invalid value namespace item for variant"),
-            ValueNamespaceItemKind::Const(item) => {
-                item.definition(context)?.evaluate(context, &path.span())
-            }
+            ValueNamespaceItemKind::Const(item) => item
+                .definition(context.interpreter)?
+                .evaluate(context.reborrow(), &path.span()),
             ValueNamespaceItemKind::Static(_) => Err(unsupported(path, "static item").into()),
         },
         ResolvedPath::ImplItem(item) => match item {
             ImplItemDefinition::Method(definition) => Ok(definition.as_value()),
-            ImplItemDefinition::Const(definition) => definition.evaluate(context, &path.span()),
+            ImplItemDefinition::Const(definition) => {
+                definition.evaluate(context.reborrow(), &path.span())
+            }
         },
         ResolvedPath::SelfValue(value) => {
             Ok(Arc::into_inner(value.0).expect("ResolvedPath::SelfValue Arc::into_inner failed"))
@@ -445,9 +459,10 @@ pub fn resolve_path_as_value(
         ResolvedPath::Function(value) => Ok(value.as_value()),
         ResolvedPath::Type(type_) => match type_ {
             Type::Struct(type_) => context
+                .interpreter
                 .scopes
                 .struct_item(type_.struct_scope_path())?
-                .definition(context)?
+                .definition(context.interpreter)?
                 .as_value(type_hint)
                 .context("requested resolve path as value, got non-value struct"),
             _ => bail!("requested resolve path as value, got {type_:?}"),
@@ -460,7 +475,7 @@ pub fn resolve_path_as_value(
         }
         ResolvedPath::EnumVariantValue(variant) => variant
             .item
-            .definition(context)?
+            .definition(context.interpreter)?
             .as_value(&TypeHint::Exact(Type::Enum(variant.type_.clone())))
             .context("failed to create value from ResolvedEnumVariantValueItem"),
     }
@@ -1204,9 +1219,7 @@ fn lookup_type_parameter_in_binding_frame<'a>(ctx: SegmentContext<'a>) -> Option
     }
     let ident = &ctx.segment.ident;
 
-    let binding_frames = ctx
-        .binding_frames
-        .unwrap_or(&ctx.interpreter.binding_frames);
+    let binding_frames = ctx.binding_frames?;
 
     // Start searching from the most recent frame.
     let mut frames = binding_frames.iter().rev();
@@ -1366,72 +1379,50 @@ fn resolve_self_type_segment(ctx: SegmentContext<'_>) -> anyhow::Result<Resolved
 
 pub fn resolve_path(
     context: &InterpreterContext,
+    binding_frames: Option<&BindingFrames>,
     original_scope_path: &ScopePath,
     qself: Option<&syn::QSelf>,
     path: &syn::Path,
     namespace: NamespaceKind,
     path_context: PathContext,
 ) -> anyhow::Result<ResolvedPath> {
-    match resolve_path_inner2(
+    match resolve_path_inner2(ResolvePathInnerArgs {
         context,
         original_scope_path,
         qself,
         path,
         namespace,
         path_context,
-        None,
-    ) {
+        binding_frames,
+        diagnostics: None,
+    }) {
         Ok(value) => Ok(value),
         Err(err) => {
             let mut error = Error::from_anyhow(err, ErrorId::UnresolvedName, &path.span());
-            let r = resolve_path_inner2(
+            let r = resolve_path_inner2(ResolvePathInnerArgs {
                 context,
                 original_scope_path,
                 qself,
                 path,
                 namespace,
                 path_context,
-                Some(&mut error),
-            );
+                binding_frames,
+                diagnostics: Some(&mut error),
+            });
             ensure!(r.is_err(), "unexpected success on diagnostics run");
             Err(error.into())
         }
     }
 }
 
-fn resolve_path_inner2(
-    context: &InterpreterContext,
-    original_scope_path: &ScopePath,
-    qself: Option<&syn::QSelf>,
-    path: &syn::Path,
-    namespace: NamespaceKind,
-    path_context: PathContext,
-    mut diagnostics: Option<&mut Error>,
-) -> anyhow::Result<ResolvedPath> {
-    let result = resolve_path_inner(ResolvePathInnerArgs {
-        context,
-        original_scope_path,
-        qself,
-        path,
-        namespace,
-        path_context,
-        stage: ResolveStage::Normal,
-        binding_frames: None,
-        diagnostics: diagnostics.as_deref_mut(),
-    });
+fn resolve_path_inner2(mut args: ResolvePathInnerArgs<'_>) -> anyhow::Result<ResolvedPath> {
+    let result = resolve_path_inner(args.reborrow(), ResolveStage::Normal);
 
-    if result.is_err() && qself.is_none() && use_lang_prelude_fallback(path, namespace) {
-        return resolve_path_inner(ResolvePathInnerArgs {
-            context,
-            original_scope_path,
-            qself: None,
-            path,
-            namespace,
-            path_context,
-            stage: ResolveStage::LangPreludeFallback,
-            binding_frames: None,
-            diagnostics,
-        });
+    if result.is_err()
+        && args.qself.is_none()
+        && use_lang_prelude_fallback(args.path, args.namespace)
+    {
+        return resolve_path_inner(args, ResolveStage::LangPreludeFallback);
     }
 
     result
@@ -1443,6 +1434,7 @@ enum ResolveStage {
     LangPreludeFallback,
 }
 
+#[derive(Debug)]
 struct ResolvePathInnerArgs<'a> {
     context: &'a InterpreterContext,
     original_scope_path: &'a ScopePath,
@@ -1450,9 +1442,23 @@ struct ResolvePathInnerArgs<'a> {
     path: &'a syn::Path,
     namespace: NamespaceKind,
     path_context: PathContext,
-    stage: ResolveStage,
     binding_frames: Option<&'a BindingFrames>,
     diagnostics: Option<&'a mut Error>,
+}
+
+impl<'a> ResolvePathInnerArgs<'a> {
+    fn reborrow(&mut self) -> ResolvePathInnerArgs<'_> {
+        ResolvePathInnerArgs {
+            context: self.context,
+            original_scope_path: self.original_scope_path,
+            qself: self.qself,
+            path: self.path,
+            namespace: self.namespace,
+            path_context: self.path_context,
+            binding_frames: self.binding_frames,
+            diagnostics: self.diagnostics.as_deref_mut(),
+        }
+    }
 }
 
 #[derive(Debug, Clone)]
@@ -1472,7 +1478,10 @@ impl ResolutionPos {
     }
 }
 
-fn resolve_path_inner(args: ResolvePathInnerArgs) -> anyhow::Result<ResolvedPath> {
+fn resolve_path_inner(
+    args: ResolvePathInnerArgs,
+    stage: ResolveStage,
+) -> anyhow::Result<ResolvedPath> {
     let ResolvePathInnerArgs {
         context,
         original_scope_path,
@@ -1480,7 +1489,6 @@ fn resolve_path_inner(args: ResolvePathInnerArgs) -> anyhow::Result<ResolvedPath
         path,
         namespace,
         path_context,
-        stage,
         binding_frames,
         mut diagnostics,
     } = args;
@@ -1517,6 +1525,7 @@ fn resolve_path_inner(args: ResolvePathInnerArgs) -> anyhow::Result<ResolvedPath
             };
             let trait_ = resolve_path_as_trait(
                 context,
+                binding_frames,
                 original_scope_path,
                 &trait_path,
                 &qself_type,
@@ -1652,7 +1661,7 @@ fn resolve_path_inner(args: ResolvePathInnerArgs) -> anyhow::Result<ResolvedPath
                         let arguments = parse_generic_args(
                             &ctx,
                             &item.path().enum_scope,
-                            &item.enum_generics(),
+                            item.enum_generics(),
                         )?;
                         ResolvedPath::EnumVariant(ResolvedEnumVariantItem {
                             item: item.clone(),
