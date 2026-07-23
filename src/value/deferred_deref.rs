@@ -6,6 +6,8 @@ use {
         type_::Type,
         value::{RefMutValue, RefValue, Value, ValueBox},
     },
+    anyhow::bail,
+    proc_macro2::Span,
     std::fmt::Debug,
     syn::spanned::Spanned,
 };
@@ -73,6 +75,10 @@ impl Value for DeferredDeref {
         Type::DeferredDeref {
             target: Box::new(self.source.type_().clone()),
         }
+    }
+
+    fn to_bytes(&self, span: &Span) -> anyhow::Result<Vec<u8>> {
+        bail!(unsupported(span, "deferred deref byte representation"));
     }
 
     fn display(&self) -> String {

@@ -1,11 +1,13 @@
 use {
     crate::{
-        error::Error,
+        error::{Error, unsupported},
         perwlock::{PerwLockError, PerwLockReadPermit, PerwLockWritePermit},
         type_::Type,
         value::{Value, ValueBox},
     },
+    anyhow::bail,
     parking_lot::{ArcRwLockReadGuard, ArcRwLockWriteGuard, RawRwLock},
+    proc_macro2::Span,
     std::fmt::Debug,
     syn::spanned::Spanned,
 };
@@ -37,6 +39,10 @@ impl Value for RefValue {
         Type::Ref {
             target: Box::new(self.target_type.clone()),
         }
+    }
+
+    fn to_bytes(&self, span: &Span) -> anyhow::Result<Vec<u8>> {
+        bail!(unsupported(span, "ref byte representation"));
     }
 
     fn display(&self) -> String {
@@ -78,6 +84,10 @@ impl Value for RefMutValue {
         Type::RefMut {
             target: Box::new(self.target_type.clone()),
         }
+    }
+
+    fn to_bytes(&self, span: &Span) -> anyhow::Result<Vec<u8>> {
+        bail!(unsupported(span, "ref byte representation"));
     }
 
     fn display(&self) -> String {
