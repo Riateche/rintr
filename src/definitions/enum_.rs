@@ -1,15 +1,15 @@
 //! `enum` types.
 use {
     crate::{
-        binding::BindingFrameKind,
+        binding::{BindingFrameKind, BindingFrames},
         context::InterpreterContext,
         definitions::{
             FieldsDefinitionKind, FunctionDefinition, TypeParameter, TypeParameters,
             bounds::Bounds, function::FunctionImplementation,
             generic_param::TypeParameterDefinition,
         },
-        executor::{ExpressionOutput, execute_expression},
-        scope_path::{EnumVariantPath, ScopePath, ScopePathComponent},
+        executor::{ExecutionContext, ExpressionOutput, execute_expression},
+        scope_path::{EnumVariantPath, ScopePath},
         type_::{EnumType, FnType, IntegerType, Type, TypeHint},
         value::{EnumValue, FieldsValueKind, FnValue, ValueBox},
     },
@@ -198,22 +198,24 @@ impl EnumDefinition {
         &self.0.ident
     }
 
+    #[expect(dead_code)]
     pub fn discriminant_type(&self) -> IntegerType {
         self.0.discriminant_type
     }
 
+    #[expect(dead_code)]
     pub fn type_params(&self) -> &TypeParameterDefinition {
         &self.0.type_params
     }
 
+    #[expect(dead_code)]
     pub fn variants(&self) -> &IndexMap<Ident, EnumVariantDefinition> {
         &self.0.variants
     }
 
-    pub fn type_scope(&self) -> ScopePath {
-        self.0
-            .enum_scope_path
-            .join(ScopePathComponent::Type(self.0.ident.clone()))
+    #[expect(dead_code)]
+    pub fn enum_scope_path(&self) -> &ScopePath {
+        &self.0.enum_scope_path
     }
 
     pub fn variant(&self, ident: &Ident) -> anyhow::Result<&EnumVariantDefinition> {
@@ -501,14 +503,17 @@ fn parse_discriminant_repr(
 
     let type_hint = TypeHint::Exact(discriminant_type.into());
 
-    context
-        .binding_frames
-        .push_frame(BindingFrameKind::Const, enum_scope_path.clone());
+    let mut binding_frames = BindingFrames::new();
+    binding_frames.push_frame(BindingFrameKind::Const, enum_scope_path.clone());
+    let execution_context = ExecutionContext {
+        interpreter: context,
+        binding_frames: &mut binding_frames,
+    };
     // Using generics in discriminant values is forbidden,
     // so we don't need to add them to the frame.
     // (We can do it later to improve error message.)
-    let value = execute_expression(context, enum_scope_path, expr, &type_hint);
-    context.binding_frames.pop_frame()?;
+    let value = execute_expression(execution_context, enum_scope_path, expr, &type_hint);
+    binding_frames.pop_frame()?;
     let value = match value? {
         ExpressionOutput::Value(value) => value,
         ExpressionOutput::Break(request) => bail!(request.break_outside_loop_error()),
@@ -518,17 +523,17 @@ fn parse_discriminant_repr(
     let value = value.try_read(expr)?;
     let value = match discriminant_type {
         IntegerType::I8 => (*value.downcast_ref::<i8>().context("type mismatch")?).into(),
-        IntegerType::I16 => todo!(),
-        IntegerType::I32 => todo!(),
-        IntegerType::I64 => todo!(),
-        IntegerType::I128 => todo!(),
-        IntegerType::U8 => todo!(),
-        IntegerType::U16 => todo!(),
-        IntegerType::U32 => todo!(),
-        IntegerType::U64 => todo!(),
-        IntegerType::U128 => todo!(),
-        IntegerType::ISize => todo!(),
-        IntegerType::USize => todo!(),
+        IntegerType::I16 => (*value.downcast_ref::<i16>().context("type mismatch")?).into(),
+        IntegerType::I32 => (*value.downcast_ref::<i32>().context("type mismatch")?).into(),
+        IntegerType::I64 => (*value.downcast_ref::<i64>().context("type mismatch")?).into(),
+        IntegerType::I128 => (*value.downcast_ref::<i128>().context("type mismatch")?).into(),
+        IntegerType::U8 => (*value.downcast_ref::<u8>().context("type mismatch")?).into(),
+        IntegerType::U16 => (*value.downcast_ref::<u16>().context("type mismatch")?).into(),
+        IntegerType::U32 => (*value.downcast_ref::<u32>().context("type mismatch")?).into(),
+        IntegerType::U64 => (*value.downcast_ref::<u64>().context("type mismatch")?).into(),
+        IntegerType::U128 => (*value.downcast_ref::<u128>().context("type mismatch")?).into(),
+        IntegerType::ISize => (*value.downcast_ref::<isize>().context("type mismatch")?).into(),
+        IntegerType::USize => (*value.downcast_ref::<usize>().context("type mismatch")?).into(),
     };
 
     Ok(value)
@@ -543,7 +548,7 @@ impl EnumVariantValueItem {
     }
 
     pub fn path(&self) -> &EnumVariantPath {
-        &self.0.path()
+        self.0.path()
     }
 
     pub fn definition(

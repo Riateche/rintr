@@ -56,6 +56,7 @@ pub use {
 
 use {
     crate::{
+        binding::BindingFrames,
         context::InterpreterContext,
         error::{Error, ErrorId, unsupported},
         executor::{
@@ -106,8 +107,23 @@ fn bool_value(value: &ValueBox, span: &impl Spanned) -> anyhow::Result<bool> {
         })
 }
 
+#[derive(Debug)]
+pub struct ExecutionContext<'a, 'b> {
+    pub interpreter: &'a InterpreterContext,
+    pub binding_frames: &'b mut BindingFrames,
+}
+
+impl<'a, 'b> ExecutionContext<'a, 'b> {
+    pub fn reborrow(&mut self) -> ExecutionContext<'_, '_> {
+        ExecutionContext {
+            interpreter: self.interpreter,
+            binding_frames: self.binding_frames,
+        }
+    }
+}
+
 pub fn execute_expression(
-    context: &mut InterpreterContext,
+    context: ExecutionContext<'_, '_>,
     scope_path: &ScopePath,
     expr: &Expr,
     type_hint: &TypeHint,

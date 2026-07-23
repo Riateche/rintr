@@ -1,8 +1,9 @@
 use {
     crate::{
         ScopePath,
-        context::InterpreterContext,
-        executor::{ExpressionOutput, control_flow::ReturnRequest, execute_expression},
+        executor::{
+            ExecutionContext, ExpressionOutput, control_flow::ReturnRequest, execute_expression,
+        },
         pass_control_flow,
         type_::TypeHint,
     },
@@ -10,7 +11,7 @@ use {
 };
 
 pub fn execute_return_expression(
-    context: &mut InterpreterContext,
+    context: ExecutionContext<'_, '_>,
     scope_path: &ScopePath,
     expr_return: &syn::ExprReturn,
 ) -> anyhow::Result<ExpressionOutput> {

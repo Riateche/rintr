@@ -4,7 +4,7 @@ use {
         definitions::{ImplItemDefinition, MethodDefinition},
         error::{Error, ErrorId, unsupported},
         executor::{
-            ExpressionOutput, execute_expression,
+            ExecutionContext, ExpressionOutput, execute_expression,
             function_call::{ExecuteFunctionCallInput, execute_function_or_method_call},
         },
         pass_control_flow,
@@ -18,20 +18,20 @@ use {
 };
 
 pub fn execute_method_call(
-    context: &mut InterpreterContext,
+    mut context: ExecutionContext<'_, '_>,
     scope_path: &ScopePath,
     expr_call: &ExprMethodCall,
     type_hint: &TypeHint,
 ) -> anyhow::Result<ExpressionOutput> {
     let receiver = pass_control_flow!(execute_expression(
-        context,
+        context.reborrow(),
         scope_path,
         &expr_call.receiver,
         &TypeHint::Infer
     )?);
 
     let Some(method) = find_matching_method(
-        context,
+        context.interpreter,
         scope_path,
         receiver.type_().clone(),
         &expr_call.method,
@@ -49,7 +49,7 @@ pub fn execute_method_call(
             "unresolved name",
         );
         let second_output = find_matching_method(
-            context,
+            context.interpreter,
             scope_path,
             receiver.type_().clone(),
             &expr_call.method,
@@ -110,7 +110,7 @@ pub fn execute_method_call(
 }
 
 pub fn find_matching_method(
-    context: &mut InterpreterContext,
+    context: &InterpreterContext,
     from_scope_path: &ScopePath,
     receiver_type: Type,
     method_name: &Ident,

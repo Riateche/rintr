@@ -1,13 +1,12 @@
 use {
     crate::{
-        context::InterpreterContext,
         definitions::{
             EnumVariantDefinition, FieldsDefinitionKind, StructDefinition, TypeParameterDefinition,
             TypeParameters,
         },
         error::{Error, ErrorId, unsupported},
         executor::{
-            ExpressionOutput, execute_expression, missing_fields_error_text,
+            ExecutionContext, ExpressionOutput, execute_expression, missing_fields_error_text,
             type_inference::{InferencePoint, infer_generic_params},
         },
         name_resolver::{
@@ -76,7 +75,7 @@ impl StructVariantOrUnionDefinition {
 }
 
 pub fn execute_struct_expression(
-    context: &mut InterpreterContext,
+    mut context: ExecutionContext<'_, '_>,
     scope_path: &ScopePath,
     expr: &ExprStruct,
     type_hint: &TypeHint,
@@ -85,7 +84,8 @@ pub fn execute_struct_expression(
         bail!(unsupported(qself, "qualified type path"));
     }
     let resolved = resolve_path_as_struct_variant_or_union(
-        context,
+        context.interpreter,
+        context.binding_frames,
         scope_path,
         &expr.path,
         PathContext::Expression,
@@ -93,12 +93,14 @@ pub fn execute_struct_expression(
     let definition = match resolved {
         StructVariantOrUnion::Struct(type_) => StructVariantOrUnionDefinition::Struct(
             context
+                .interpreter
                 .scopes
                 .struct_item(type_.struct_scope_path())?
-                .definition(context)?,
+                .definition(context.interpreter)?,
         ),
         StructVariantOrUnion::EnumVariant(variant) => StructVariantOrUnionDefinition::EnumVariant(
             context
+                .interpreter
                 .scopes
                 .get(&variant.item.path().enum_scope)?
                 .type_namespace
@@ -107,7 +109,7 @@ pub fn execute_struct_expression(
                 .kind
                 .as_enum_variant()
                 .context("expected enum variant definition")?
-                .definition(context)?,
+                .definition(context.interpreter)?,
         ),
     };
 
@@ -151,7 +153,7 @@ pub fn execute_struct_expression(
                             .substitute_params(&generics_mapping);
 
                         let value = pass_control_flow!(execute_expression(
-                            context,
+                            context.reborrow(),
                             scope_path,
                             &field.expr,
                             &if definition.type_params().is_empty() {
@@ -264,7 +266,7 @@ pub fn execute_struct_expression(
                             .type_()
                             .substitute_params(&generics_mapping);
                         let value = pass_control_flow!(execute_expression(
-                            context,
+                            context.reborrow(),
                             scope_path,
                             &field.expr,
                             &if definition.type_params().is_empty() {
@@ -349,7 +351,7 @@ pub fn execute_struct_expression(
     }
     let params = TypeParameters::from(definition.type_params().clone()).substitute_params(
         &generics_mapping,
-        context,
+        context.interpreter,
         &expr.span(),
     )?;
     let final_generics = params.values().to_vec();

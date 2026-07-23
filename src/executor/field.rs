@@ -1,8 +1,7 @@
 use {
     crate::{
         Error, ErrorId, ScopePath,
-        context::InterpreterContext,
-        executor::{ExpressionOutput, execute_expression, member_text},
+        executor::{ExecutionContext, ExpressionOutput, execute_expression, member_text},
         pass_control_flow,
         type_::TypeHint,
         value::{FieldsValueKind, StructValue, TupleValue},
@@ -12,7 +11,7 @@ use {
 };
 
 pub fn execute_field_access(
-    context: &mut InterpreterContext,
+    context: ExecutionContext<'_, '_>,
     scope_path: &ScopePath,
     expr: &syn::ExprField,
     _type_hint: &TypeHint,

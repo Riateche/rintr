@@ -2,11 +2,10 @@ use {
     crate::{
         Error, ErrorId,
         binding::BindingFrameKind,
-        context::InterpreterContext,
         error::unsupported,
         executor::{
-            ExpressionOutput, check_type, execute_expression, macro_::execute_macro,
-            match_::try_match,
+            ExecutionContext, ExpressionOutput, check_type, execute_expression,
+            macro_::execute_macro, match_::try_match,
         },
         pass_control_flow,
         scope_path::{ScopePath, ScopePathComponent},
@@ -21,7 +20,7 @@ use {
 /// Assumes that the new binding frame for this block has already been added
 /// and that scope path corresponds to this block.
 pub fn execute_block_inner(
-    context: &mut InterpreterContext,
+    mut context: ExecutionContext<'_, '_>,
     scope_path: &ScopePath,
     block: &Block,
     type_hint: &TypeHint,
@@ -36,12 +35,18 @@ pub fn execute_block_inner(
                     .as_ref()
                     .ok_or_else(|| unsupported(local, "non-initialized binding"))?;
                 let init_value = pass_control_flow!(execute_expression(
-                    context,
+                    context.reborrow(),
                     scope_path,
                     &init.expr,
                     &TypeHint::Infer
                 )?);
-                match try_match(context, scope_path, &init_value, &init.expr, &local.pat)? {
+                match try_match(
+                    context.reborrow(),
+                    scope_path,
+                    &init_value,
+                    &init.expr,
+                    &local.pat,
+                )? {
                     Some(vars) => {
                         context.binding_frames.last_mut()?.add_bindings(vars);
                     }
@@ -55,7 +60,7 @@ pub fn execute_block_inner(
                             )
                         })?;
                         let non_diverged_value = pass_control_flow!(execute_expression(
-                            context,
+                            context.reborrow(),
                             scope_path,
                             diverge,
                             &TypeHint::Exact(Type::Never)
@@ -75,7 +80,7 @@ pub fn execute_block_inner(
             }
             syn::Stmt::Expr(expr, semi) => {
                 let value = pass_control_flow!(execute_expression(
-                    context,
+                    context.reborrow(),
                     scope_path,
                     expr,
                     if is_last && semi.is_none() {
@@ -92,7 +97,7 @@ pub fn execute_block_inner(
             }
             syn::Stmt::Macro(stmt_macro) => {
                 let value = pass_control_flow!(execute_macro(
-                    context,
+                    context.reborrow(),
                     scope_path,
                     &stmt_macro.mac,
                     if is_last && stmt_macro.semi_token.is_none() {
@@ -122,7 +127,7 @@ pub fn execute_block_inner(
 }
 
 pub fn execute_block(
-    context: &mut InterpreterContext,
+    mut context: ExecutionContext<'_, '_>,
     scope_path: &ScopePath,
     block: &Block,
     type_hint: &TypeHint,
@@ -132,13 +137,13 @@ pub fn execute_block(
     context
         .binding_frames
         .push_frame(BindingFrameKind::Block, new_scope_path.clone());
-    let result = execute_block_inner(context, &new_scope_path, block, type_hint);
+    let result = execute_block_inner(context.reborrow(), &new_scope_path, block, type_hint);
     context.binding_frames.pop_frame()?;
     result
 }
 
 pub fn execute_block_expression(
-    context: &mut InterpreterContext,
+    context: ExecutionContext<'_, '_>,
     scope_path: &ScopePath,
     expr_block: &ExprBlock,
     type_hint: &TypeHint,

@@ -1,9 +1,8 @@
 use {
     crate::{
         CORE_PACKAGE_ID,
-        context::InterpreterContext,
         error::{Error, ErrorId, unsupported},
-        executor::{ExpressionOutput, call_function, execute_expression},
+        executor::{ExecutionContext, ExpressionOutput, call_function, execute_expression},
         operators::WELL_KNOWN_TRAITS,
         package_id::LANGUAGE_PRELUDE_PACKAGE_ID,
         pass_control_flow,
@@ -17,12 +16,12 @@ use {
 };
 
 pub fn execute_unary_expression(
-    context: &mut InterpreterContext,
+    mut context: ExecutionContext<'_, '_>,
     scope_path: &ScopePath,
     expr: &ExprUnary,
 ) -> anyhow::Result<ExpressionOutput> {
     let source_expr = pass_control_flow!(execute_expression(
-        context,
+        context.reborrow(),
         scope_path,
         &expr.expr,
         &TypeHint::Infer
@@ -52,6 +51,7 @@ pub fn execute_unary_expression(
     let mut trait_impl = None;
     for package in possible_packages {
         if let Some(v) = context
+            .interpreter
             .scopes
             .trait_impls_for_type(package, source_expr.type_())?
             .find(|impl_| impl_.trait_path() == &trait_path)
@@ -72,7 +72,7 @@ pub fn execute_unary_expression(
             "unsupported operator",
         )
     })?;
-    let trait_impl = trait_impl.resolved(context)?;
+    let trait_impl = trait_impl.resolved(context.interpreter)?;
     // Missing method here is an internal error because normally we'll validate the impl
     // before adding it to `package.trait_impls`. It's not implemented right now though.
     let method = trait_impl

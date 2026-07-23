@@ -3,7 +3,9 @@ use {
         context::InterpreterContext,
         definitions::{TraitInstance, TraitPath},
         error::{Error, ErrorId, unsupported},
-        executor::{ExpressionOutput, bool_value, call_function, execute_expression},
+        executor::{
+            ExecutionContext, ExpressionOutput, bool_value, call_function, execute_expression,
+        },
         operators::WELL_KNOWN_TRAITS,
         pass_control_flow,
         scope_path::ScopePath,
@@ -17,7 +19,7 @@ use {
 };
 
 pub fn execute_binary_expression(
-    context: &mut InterpreterContext,
+    mut context: ExecutionContext<'_, '_>,
     scope_path: &ScopePath,
     expr: &ExprBinary,
 ) -> anyhow::Result<ExpressionOutput> {
@@ -28,7 +30,7 @@ pub fn execute_binary_expression(
     match expr.op {
         BinOp::And(_) => {
             let left = pass_control_flow!(execute_expression(
-                context,
+                context.reborrow(),
                 scope_path,
                 &expr.left,
                 &TypeHint::Exact(Type::BOOL)
@@ -38,7 +40,7 @@ pub fn execute_binary_expression(
                 return Ok(ExpressionOutput::Value(ValueBox::new(false)));
             }
             let right = pass_control_flow!(execute_expression(
-                context,
+                context.reborrow(),
                 scope_path,
                 &expr.right,
                 &TypeHint::Exact(Type::BOOL)
@@ -48,7 +50,7 @@ pub fn execute_binary_expression(
         }
         BinOp::Or(_) => {
             let left = pass_control_flow!(execute_expression(
-                context,
+                context.reborrow(),
                 scope_path,
                 &expr.left,
                 &TypeHint::Exact(Type::BOOL)
@@ -58,7 +60,7 @@ pub fn execute_binary_expression(
                 return Ok(ExpressionOutput::Value(ValueBox::new(true)));
             }
             let right = pass_control_flow!(execute_expression(
-                context,
+                context.reborrow(),
                 scope_path,
                 &expr.right,
                 &TypeHint::Exact(Type::BOOL)
@@ -70,7 +72,7 @@ pub fn execute_binary_expression(
     }
 
     let left = pass_control_flow!(execute_expression(
-        context,
+        context.reborrow(),
         scope_path,
         &expr.left,
         &TypeHint::Infer
@@ -112,11 +114,16 @@ pub fn execute_binary_expression(
     };
     let trait_path = trait_path.clone();
     let self_type = left.type_().clone();
-    let right_type_hint =
-        right_operand_type_hint(context, &self_type, &trait_path, take_ref, &expr.span())?;
+    let right_type_hint = right_operand_type_hint(
+        context.interpreter,
+        &self_type,
+        &trait_path,
+        take_ref,
+        &expr.span(),
+    )?;
 
     let right = pass_control_flow!(execute_expression(
-        context,
+        context.reborrow(),
         scope_path,
         &expr.right,
         &right_type_hint
@@ -136,10 +143,11 @@ pub fn execute_binary_expression(
     };
 
     let trait_instance = TraitInstance {
-        trait_: context.scopes.trait_item(&trait_path)?.clone(),
+        trait_: context.interpreter.scopes.trait_item(&trait_path)?.clone(),
         arguments: vec![right_type],
     };
     let trait_impl = context
+        .interpreter
         .scopes
         .all_trait_impls(&self_type)
         .find(|impl_| impl_.trait_instance() == &trait_instance);
@@ -158,7 +166,7 @@ pub fn execute_binary_expression(
     // Missing method here is an internal error because normally we'll validate the impl
     // before adding it to `package.trait_impls`. It's not implemented right now though.
     let method = trait_impl
-        .resolved(context)?
+        .resolved(context.interpreter)?
         .method(&Ident::new(method_name, expr.span().clone().into_owned()))
         .with_context(|| {
             format!(

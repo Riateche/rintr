@@ -5,7 +5,7 @@ use {
         ALLOC_PACKAGE_ID, CORE_PACKAGE_ID, Error, ErrorId, PackageId, STD_PACKAGE_ID,
         context::InterpreterContext,
         definitions::TraitPath,
-        executor::call_function,
+        executor::{ExecutionContext, call_function},
         name_resolver::{PathContext, resolve_path_as_module},
         operators::WELL_KNOWN_TRAITS,
         package::Package,
@@ -34,14 +34,14 @@ pub struct BuiltinFunctionArgument<'a> {
 }
 
 #[derive(Debug)]
-pub struct BuiltinFunctionInput<'a> {
+pub struct BuiltinFunctionInput<'a, 'b> {
     pub generic_arguments: &'a [Type],
     pub arguments: Vec<BuiltinFunctionArgument<'a>>,
     pub call_span: &'a Span,
-    pub context: &'a mut InterpreterContext,
+    pub context: ExecutionContext<'a, 'b>,
 }
 
-impl<'a> BuiltinFunctionInput<'a> {
+impl<'a, 'b> BuiltinFunctionInput<'a, 'b> {
     pub fn ensure_arg_count(&self, generics: usize, args: usize) -> anyhow::Result<()> {
         // Function call normally checks for argument count before the function's
         // implementation is called, so failing here is an internal error.
@@ -62,7 +62,7 @@ impl<'a> BuiltinFunctionInput<'a> {
 }
 
 pub type BuiltinFn =
-    Arc<dyn Fn(BuiltinFunctionInput<'_>) -> anyhow::Result<ValueBox> + Send + Sync>;
+    Arc<dyn Fn(BuiltinFunctionInput<'_, '_>) -> anyhow::Result<ValueBox> + Send + Sync>;
 
 /// Create a built-in function with signature `fn(T1) -> T2`.
 fn builtin_unary_fn<T1, T2, F>(f: F) -> BuiltinFn
@@ -580,7 +580,7 @@ impl TraitImplOverride {
 fn override_fn(
     context: &mut InterpreterContext,
     path: &str,
-    f: impl Fn(BuiltinFunctionInput<'_>) -> anyhow::Result<ValueBox> + Send + Sync + 'static,
+    f: impl Fn(BuiltinFunctionInput<'_, '_>) -> anyhow::Result<ValueBox> + Send + Sync + 'static,
 ) -> anyhow::Result<()> {
     let mut syn_path = syn::parse_str::<syn::Path>(path)?;
     ensure!(
@@ -814,7 +814,7 @@ pub fn register_language_prelude(context: &mut InterpreterContext) -> anyhow::Re
     Ok(())
 }
 
-fn ctpop(input: BuiltinFunctionInput<'_>) -> anyhow::Result<ValueBox> {
+fn ctpop(input: BuiltinFunctionInput<'_, '_>) -> anyhow::Result<ValueBox> {
     input.ensure_arg_count(1, 1)?;
     let type_ = &input.generic_arguments[0];
     let type_ = type_
@@ -890,7 +890,7 @@ fn ctpop(input: BuiltinFunctionInput<'_>) -> anyhow::Result<ValueBox> {
     Ok(ValueBox::new(output))
 }
 
-fn const_eval_select(input: BuiltinFunctionInput<'_>) -> anyhow::Result<ValueBox> {
+fn const_eval_select(input: BuiltinFunctionInput<'_, '_>) -> anyhow::Result<ValueBox> {
     input.ensure_arg_count(4, 3)?;
     let args = &input.arguments[0];
     let _called_in_const = &input.arguments[1];
@@ -924,15 +924,15 @@ fn const_eval_select(input: BuiltinFunctionInput<'_>) -> anyhow::Result<ValueBox
     )
 }
 
-fn transmute(input: BuiltinFunctionInput<'_>) -> anyhow::Result<ValueBox> {
+fn transmute(input: BuiltinFunctionInput<'_, '_>) -> anyhow::Result<ValueBox> {
     input.ensure_arg_count(2, 1)?;
     let src_type = &input.generic_arguments[0];
     let dst_type = &input.generic_arguments[1];
     let src_size = src_type
-        .byte_size(input.context)?
+        .byte_size(input.context.interpreter)?
         .with_context(|| format!("unsized type: {}", src_type.description_for_error()))?;
     let dst_size = dst_type
-        .byte_size(input.context)?
+        .byte_size(input.context.interpreter)?
         .with_context(|| format!("unsized type: {}", dst_type.description_for_error()))?;
     if src_size != dst_size {
         bail!(

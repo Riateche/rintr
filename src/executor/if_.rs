@@ -1,10 +1,9 @@
 use {
     crate::{
         binding::BindingFrameKind,
-        context::InterpreterContext,
         error::{Error, ErrorId},
         executor::{
-            ExpressionOutput,
+            ExecutionContext, ExpressionOutput,
             block::{execute_block, execute_block_inner},
             bool_value, check_type, execute_expression,
         },
@@ -18,14 +17,14 @@ use {
 };
 
 fn execute_if_then(
-    context: &mut InterpreterContext,
+    mut context: ExecutionContext<'_, '_>,
     if_then_scope_path: &ScopePath,
     expr_if: &ExprIf,
     type_hint: &TypeHint,
     condition_value: &mut bool,
 ) -> anyhow::Result<ExpressionOutput> {
     let condition = pass_control_flow!(execute_expression(
-        context,
+        context.reborrow(),
         if_then_scope_path,
         &expr_if.cond,
         &TypeHint::Exact(Type::BOOL)
@@ -51,7 +50,7 @@ fn execute_if_then(
 }
 
 pub fn execute_if_expression(
-    context: &mut InterpreterContext,
+    mut context: ExecutionContext<'_, '_>,
     scope_path: &ScopePath,
     expr_if: &ExprIf,
     type_hint: &TypeHint,
@@ -62,7 +61,7 @@ pub fn execute_if_expression(
         .binding_frames
         .push_frame(BindingFrameKind::Block, if_then_scope_path.clone());
     let if_then_output = execute_if_then(
-        context,
+        context.reborrow(),
         &if_then_scope_path,
         expr_if,
         type_hint,

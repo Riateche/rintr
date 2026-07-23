@@ -144,4 +144,11 @@ impl BindingFrames {
     pub fn iter(&self) -> impl DoubleEndedIterator<Item = &BindingFrame> {
         self.0.iter()
     }
+
+    pub fn close(&self) -> anyhow::Result<()> {
+        if !self.0.is_empty() {
+            anyhow::bail!("found leftover binding frames: {:?}", self.0);
+        }
+        Ok(())
+    }
 }

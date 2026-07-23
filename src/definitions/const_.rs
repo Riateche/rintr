@@ -6,7 +6,7 @@ use {
         binding::BindingFrameKind,
         context::InterpreterContext,
         definitions::{TypeParameter, TypeParameterDefinition, TypeParameters},
-        executor::{ExpressionOutput, execute_expression, syn_type_to_type},
+        executor::{ExecutionContext, ExpressionOutput, execute_expression, syn_type_to_type},
         name_resolver::PathContext,
         type_::{Type, TypeHint},
         value::ValueBox,
@@ -223,7 +223,7 @@ impl ConstDefinition {
 
     pub fn evaluate(
         &self,
-        context: &mut InterpreterContext,
+        mut context: ExecutionContext<'_, '_>,
         span: &Span,
     ) -> anyhow::Result<ValueBox> {
         let frame = context
@@ -238,7 +238,7 @@ impl ConstDefinition {
         }
 
         let value = execute_expression(
-            context,
+            context.reborrow(),
             &self.0.parent_scope_path,
             &self.0.expr,
             &TypeHint::Exact(self.0.type_.clone()),

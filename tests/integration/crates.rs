@@ -63,7 +63,7 @@ fn execute_with_dependency(dep_source: &str, main_source: &str) -> anyhow::Resul
     )?;
 
     interpreter.execute_entry_point()?;
-    Ok(str::from_utf8(interpreter.stdout())?.to_owned())
+    Ok(String::from_utf8(interpreter.stdout())?)
 }
 
 #[track_caller]

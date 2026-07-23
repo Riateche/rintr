@@ -529,6 +529,7 @@ fn resolve_import(
 ) -> anyhow::Result<ResolveState> {
     match resolve_path(
         context,
+        None,
         import_scope_path,
         None,
         &target.to_syn_path(),

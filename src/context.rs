@@ -1,7 +1,6 @@
 use {
     crate::{
         ALLOC_PACKAGE_ID, CORE_PACKAGE_ID, Error, ErrorId,
-        binding::BindingFrames,
         builder::InterpreterConfig,
         builtins::{override_builtins, register_language_prelude},
         executor::{init_scopes_for_items, register_impls},
@@ -23,6 +22,7 @@ use {
         hash::{BuildHasher, Hash},
         io::{BufWriter, Write, stdout},
         path::{Path, PathBuf},
+        sync::mpsc,
     },
     syn::Ident,
     tracing::{error, info, warn},
@@ -30,7 +30,6 @@ use {
 
 pub struct InterpreterContext {
     pub scopes: Scopes,
-    pub binding_frames: BindingFrames,
     #[expect(dead_code, reason = "may be useful later")]
     pub package_id: PackageId,
 
@@ -39,7 +38,8 @@ pub struct InterpreterContext {
 
     pub cache_dir: Option<PathBuf>,
 
-    pub stdout: Vec<u8>,
+    pub stdout_sender: mpsc::SyncSender<Vec<u8>>,
+    pub stdout_receiver: mpsc::Receiver<Vec<u8>>,
 }
 
 impl std::fmt::Debug for InterpreterContext {
@@ -70,14 +70,15 @@ impl InterpreterContext {
             None
         };
 
+        let (stdout_sender, stdout_receiver) = mpsc::sync_channel(100);
         let mut context = InterpreterContext {
-            binding_frames: BindingFrames::new(),
             scopes: Scopes::new(),
             package_id: DEFAULT_PACKAGE_ID.clone(),
             capture_stdout: config.capture_stdout,
             overflow_checks: config.overflow_checks,
             cache_dir: cache_dir.clone(),
-            stdout: Vec::new(),
+            stdout_sender,
+            stdout_receiver,
         };
 
         register_language_prelude(&mut context)?;
@@ -201,9 +202,9 @@ impl InterpreterContext {
         Ok(())
     }
 
-    pub fn print_to_stdout(&mut self, data: impl AsRef<[u8]>) -> anyhow::Result<()> {
+    pub fn print_to_stdout(&self, data: impl AsRef<[u8]>) -> anyhow::Result<()> {
         if self.capture_stdout {
-            self.stdout.extend_from_slice(data.as_ref());
+            self.stdout_sender.send(data.as_ref().to_vec())?;
         } else {
             stdout().write_all(data.as_ref())?;
             stdout().flush()?;

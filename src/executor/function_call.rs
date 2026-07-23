@@ -3,10 +3,10 @@ use {
     crate::{
         binding::{Binding, BindingFrameKind},
         builtins::{BuiltinFunctionArgument, BuiltinFunctionInput},
-        context::InterpreterContext,
         definitions::{FunctionDefinition, FunctionImplementation, TypeParameter},
         error::{Error, ErrorId, unsupported},
         executor::{
+            ExecutionContext,
             block::execute_block_inner,
             check_type, execute_expression,
             type_inference::{InferencePoint, infer_generic_params},
@@ -24,7 +24,7 @@ use {
 };
 
 pub fn call_function(
-    context: &mut InterpreterContext,
+    mut context: ExecutionContext<'_, '_>,
     function: &FunctionDefinition,
     generic_arguments: IndexMap<TypeParameter, Type>,
     arguments: Vec<(Cow<'_, Span>, ValueBox)>,
@@ -35,8 +35,8 @@ pub fn call_function(
         function.ident(),
         function.fn_scope_path()
     );
-    let function = function.instantiate_impl(&generic_arguments, context, span)?;
-    let function = function.instantiate(&generic_arguments, context, span)?;
+    let function = function.instantiate_impl(&generic_arguments, context.interpreter, span)?;
+    let function = function.instantiate(&generic_arguments, context.interpreter, span)?;
     if let Some(generics) = function.impl_or_trait_generics() {
         generics.ensure_all_set(span)?;
     }
@@ -103,7 +103,7 @@ pub fn call_function(
                 .map(|(span, value)| BuiltinFunctionArgument { span, value })
                 .collect(),
             call_span: span,
-            context,
+            context: context.reborrow(),
         };
         return builtin(input);
     }
@@ -163,7 +163,7 @@ pub fn call_function(
             }
 
             let result = execute_block_inner(
-                context,
+                context.reborrow(),
                 function.fn_scope_path(),
                 block,
                 &TypeHint::Exact(function.fn_type().return_type().clone()),
@@ -218,13 +218,13 @@ pub fn call_function(
 }
 
 pub fn execute_function_call(
-    context: &mut InterpreterContext,
+    mut context: ExecutionContext<'_, '_>,
     scope_path: &ScopePath,
     expr_call: &ExprCall,
     type_hint: &TypeHint,
 ) -> anyhow::Result<ExpressionOutput> {
     let callable = pass_control_flow!(execute_expression(
-        context,
+        context.reborrow(),
         scope_path,
         &expr_call.func,
         &TypeHint::Infer
@@ -282,7 +282,7 @@ pub struct ExecuteFunctionCallInput<'a> {
 }
 
 pub fn execute_function_or_method_call(
-    context: &mut InterpreterContext,
+    mut context: ExecutionContext<'_, '_>,
     input: ExecuteFunctionCallInput<'_>,
 ) -> anyhow::Result<ExpressionOutput> {
     let ExecuteFunctionCallInput {
@@ -327,7 +327,7 @@ pub fn execute_function_or_method_call(
 
     for (provided_arg, expected_arg_type) in args.iter().zip(non_receiver_arg_types) {
         let value = pass_control_flow!(execute_expression(
-            context,
+            context.reborrow(),
             scope_path,
             provided_arg,
             &if !has_generics {
