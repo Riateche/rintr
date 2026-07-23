@@ -1,6 +1,7 @@
 use {
     crate::{
         ScopePath,
+        context::InterpreterContext,
         type_::{SEARCHABLE_PLACEHOLDER, Type},
     },
     itertools::Itertools,
@@ -39,6 +40,14 @@ impl EnumType {
                 .map(|_| SEARCHABLE_PLACEHOLDER.clone())
                 .collect(),
         }
+    }
+
+    pub fn byte_size(&self, context: &InterpreterContext) -> anyhow::Result<Option<usize>> {
+        let enum_definition = context
+            .scopes
+            .enum_item(&self.enum_scope_path)?
+            .definition(context)?;
+        enum_definition.byte_size(context)
     }
 }
 

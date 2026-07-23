@@ -507,11 +507,10 @@ impl TraitImplOverride {
 
     /// Override the type's `Shl<Self>` implementation, using either `checked` or
     /// `warpping` variant, determined by `overflow_checks` value.
-    #[expect(dead_code)]
     fn shl_alt<T>(
         overflow_checks: bool,
-        checked: impl Fn(T, u32) -> Option<T> + Copy + Send + Sync + 'static,
-        wrapping: impl Fn(T, u32) -> T + Copy + Send + Sync + 'static,
+        checked: impl Fn(T, T) -> Option<T> + Copy + Send + Sync + 'static,
+        wrapping: impl Fn(T, T) -> T + Copy + Send + Sync + 'static,
     ) -> Self
     where
         T: Value + TypeToConstRintrType + Copy,
@@ -520,11 +519,11 @@ impl TraitImplOverride {
         let trait_args = vec![T::RINTR_TYPE];
         let method = "shl";
         if overflow_checks {
-            Self::binary(trait_, trait_args, method, move |a: &T, b: &u32| {
+            Self::binary(trait_, trait_args, method, move |a: &T, b: &T| {
                 checked(*a, *b).expect("attempt to shift left with overflow")
             })
         } else {
-            Self::binary(trait_, trait_args, method, move |a: &T, b: &u32| {
+            Self::binary(trait_, trait_args, method, move |a: &T, b: &T| {
                 wrapping(*a, *b)
             })
         }
@@ -532,11 +531,10 @@ impl TraitImplOverride {
 
     /// Override the type's `Shr<Self>` implementation, using either `checked` or
     /// `warpping` variant, determined by `overflow_checks` value.
-    #[expect(dead_code)]
     fn shr_alt<T>(
         overflow_checks: bool,
-        checked: impl Fn(T, u32) -> Option<T> + Copy + Send + Sync + 'static,
-        wrapping: impl Fn(T, u32) -> T + Copy + Send + Sync + 'static,
+        checked: impl Fn(T, T) -> Option<T> + Copy + Send + Sync + 'static,
+        wrapping: impl Fn(T, T) -> T + Copy + Send + Sync + 'static,
     ) -> Self
     where
         T: Value + TypeToConstRintrType + Copy,
@@ -545,11 +543,11 @@ impl TraitImplOverride {
         let trait_args = vec![T::RINTR_TYPE];
         let method = "shr";
         if overflow_checks {
-            Self::binary(trait_, trait_args, method, move |a: &T, b: &u32| {
+            Self::binary(trait_, trait_args, method, move |a: &T, b: &T| {
                 checked(*a, *b).expect("attempt to shift right with overflow")
             })
         } else {
-            Self::binary(trait_, trait_args, method, move |a: &T, b: &u32| {
+            Self::binary(trait_, trait_args, method, move |a: &T, b: &T| {
                 wrapping(*a, *b)
             })
         }
@@ -669,17 +667,16 @@ pub fn override_builtins(
                     <$ty>::checked_rem,
                     <$ty>::wrapping_rem,
                 ),
-                // TODO: re-enable after supporting generic traits
-                // TraitImplOverride::shl_alt(
-                //     overflow_checks,
-                //     <$ty>::checked_shl,
-                //     <$ty>::wrapping_shl,
-                // ),
-                // TraitImplOverride::shr_alt(
-                //     overflow_checks,
-                //     <$ty>::checked_shr,
-                //     <$ty>::wrapping_shr,
-                // ),
+                TraitImplOverride::shl_alt(
+                    overflow_checks,
+                    |a, b| u32::try_from(b).ok().and_then(|b| <$ty>::checked_shl(a, b)),
+                    |a, b| <$ty>::wrapping_shl(a, b as u32),
+                ),
+                TraitImplOverride::shr_alt(
+                    overflow_checks,
+                    |a, b| u32::try_from(b).ok().and_then(|b| <$ty>::checked_shr(a, b)),
+                    |a, b| <$ty>::wrapping_shr(a, b as u32),
+                ),
             ]
             .into_iter()
         };
@@ -761,8 +758,16 @@ pub fn override_builtins(
             }
         }
         if !overrides.is_empty() {
-            let missing = overrides.keys().map(|(path, _args)| &path.ident).join(", ");
-            bail!("trait impls not found for {self_type}: {missing}");
+            let existing = context
+                .scopes
+                .trait_impls_for_type(&CORE_PACKAGE_ID, &self_type)?
+                .map(|impl_| format!("`{}`", impl_.trait_instance()))
+                .join(", ");
+            let missing = overrides
+                .keys()
+                .map(|(path, args)| format!("`{}<{}>`", path, args.iter().format(", ")))
+                .join(", ");
+            bail!("trait impls not found for `{self_type}`: {missing}\nexisting impls: {existing}");
         }
     }
 

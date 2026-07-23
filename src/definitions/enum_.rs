@@ -139,6 +139,7 @@ struct EnumDefinitionInner {
     enum_scope_path: ScopePath,
     ident: Ident,
     discriminant_type: IntegerType,
+    repr_discriminant_type: Option<IntegerType>,
     type_params: TypeParameterDefinition,
     // Use `IndexMap` to preserve declaration order.
     variants: IndexMap<Ident, EnumVariantDefinition>,
@@ -166,8 +167,8 @@ impl EnumDefinition {
         enum_scope_path: &ScopePath,
         item: &EnumItem,
     ) -> anyhow::Result<Self> {
-        let repr = parse_repr(&item.0.syn_item.attrs)?;
-        let discriminant_type = repr.unwrap_or(IntegerType::ISize);
+        let repr_discriminant_type = parse_repr(&item.0.syn_item.attrs)?;
+        let discriminant_type = repr_discriminant_type.unwrap_or(IntegerType::ISize);
         let bounds = Bounds::parse(context, enum_scope_path, &item.0.syn_item.generics)?;
         let type_params = TypeParameterDefinition::new(item.type_params().to_vec(), bounds);
         let mut variants = IndexMap::default();
@@ -188,6 +189,7 @@ impl EnumDefinition {
         Ok(Self(Arc::new(EnumDefinitionInner {
             enum_scope_path: enum_scope_path.clone(),
             ident: item.0.syn_item.ident.clone(),
+            repr_discriminant_type,
             discriminant_type,
             type_params,
             variants,
@@ -201,6 +203,28 @@ impl EnumDefinition {
     #[expect(dead_code)]
     pub fn discriminant_type(&self) -> IntegerType {
         self.0.discriminant_type
+    }
+
+    pub fn byte_size(&self, context: &InterpreterContext) -> anyhow::Result<Option<usize>> {
+        if self.0.variants.is_empty() {
+            return Ok(Some(0));
+        }
+        let mut variant_sizes = Vec::new();
+        for variant in self.0.variants.values() {
+            let Some(size) = variant.fields().byte_size(context)? else {
+                return Ok(None);
+            };
+            variant_sizes.push(size);
+        }
+        let max_variant_size = *variant_sizes.iter().max().expect("verified len above");
+        let has_discriminant_bytes =
+            self.0.repr_discriminant_type.is_some() || self.0.variants.len() > 1;
+        let size = if has_discriminant_bytes {
+            max_variant_size + self.0.discriminant_type.byte_size()
+        } else {
+            max_variant_size
+        };
+        Ok(Some(size))
     }
 
     #[expect(dead_code)]

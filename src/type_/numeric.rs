@@ -23,10 +23,10 @@ impl NumericType {
         }
     }
 
-    pub fn byte_size(&self) -> Option<usize> {
+    pub fn byte_size(&self) -> usize {
         match self {
-            NumericType::Bool => Some(size_of::<bool>()),
-            NumericType::Char => Some(size_of::<char>()),
+            NumericType::Bool => size_of::<bool>(),
+            NumericType::Char => size_of::<char>(),
             NumericType::Integer(type_) => type_.byte_size(),
             NumericType::Float(type_) => type_.byte_size(),
         }
@@ -71,20 +71,20 @@ pub enum IntegerType {
 }
 
 impl IntegerType {
-    pub fn byte_size(&self) -> Option<usize> {
+    pub fn byte_size(&self) -> usize {
         match self {
-            IntegerType::I8 => Some(size_of::<i8>()),
-            IntegerType::I16 => Some(size_of::<i16>()),
-            IntegerType::I32 => Some(size_of::<i32>()),
-            IntegerType::I64 => Some(size_of::<i64>()),
-            IntegerType::I128 => Some(size_of::<i128>()),
-            IntegerType::U8 => Some(size_of::<u8>()),
-            IntegerType::U16 => Some(size_of::<u16>()),
-            IntegerType::U32 => Some(size_of::<u32>()),
-            IntegerType::U64 => Some(size_of::<u64>()),
-            IntegerType::U128 => Some(size_of::<u128>()),
-            IntegerType::ISize => Some(size_of::<isize>()),
-            IntegerType::USize => Some(size_of::<usize>()),
+            IntegerType::I8 => size_of::<i8>(),
+            IntegerType::I16 => size_of::<i16>(),
+            IntegerType::I32 => size_of::<i32>(),
+            IntegerType::I64 => size_of::<i64>(),
+            IntegerType::I128 => size_of::<i128>(),
+            IntegerType::U8 => size_of::<u8>(),
+            IntegerType::U16 => size_of::<u16>(),
+            IntegerType::U32 => size_of::<u32>(),
+            IntegerType::U64 => size_of::<u64>(),
+            IntegerType::U128 => size_of::<u128>(),
+            IntegerType::ISize => size_of::<isize>(),
+            IntegerType::USize => size_of::<usize>(),
         }
     }
 
@@ -139,12 +139,12 @@ pub enum FloatType {
 }
 
 impl FloatType {
-    pub fn byte_size(&self) -> Option<usize> {
+    pub fn byte_size(&self) -> usize {
         match self {
-            FloatType::F16 => Some(2),
-            FloatType::F32 => Some(size_of::<f32>()),
-            FloatType::F64 => Some(size_of::<f64>()),
-            FloatType::F128 => Some(16),
+            FloatType::F16 => 2,
+            FloatType::F32 => size_of::<f32>(),
+            FloatType::F64 => size_of::<f64>(),
+            FloatType::F128 => 16,
         }
     }
 }
