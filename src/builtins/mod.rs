@@ -929,10 +929,10 @@ fn transmute(input: BuiltinFunctionInput<'_>) -> anyhow::Result<ValueBox> {
     let src_type = &input.generic_arguments[0];
     let dst_type = &input.generic_arguments[1];
     let src_size = src_type
-        .byte_size()
+        .byte_size(input.context)?
         .with_context(|| format!("unsized type: {}", src_type.description_for_error()))?;
     let dst_size = dst_type
-        .byte_size()
+        .byte_size(input.context)?
         .with_context(|| format!("unsized type: {}", dst_type.description_for_error()))?;
     if src_size != dst_size {
         bail!(

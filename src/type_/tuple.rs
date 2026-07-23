@@ -1,5 +1,5 @@
 use {
-    crate::{definitions::TypeParameter, type_::Type},
+    crate::{context::InterpreterContext, definitions::TypeParameter, type_::Type},
     derive_more::From,
     indexmap::IndexMap,
     itertools::Itertools,
@@ -42,12 +42,15 @@ impl TupleType {
         format!("tuple `{}`", self)
     }
 
-    pub fn byte_size(&self) -> Option<usize> {
+    pub fn byte_size(&self, context: &InterpreterContext) -> anyhow::Result<Option<usize>> {
         let mut sum = 0;
         for field in &self.0 {
-            sum += field.byte_size()?;
+            let Some(field_size) = field.byte_size(context)? else {
+                return Ok(None);
+            };
+            sum += field_size;
         }
-        Some(sum)
+        Ok(Some(sum))
     }
 }
 

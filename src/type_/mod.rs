@@ -15,6 +15,7 @@ pub use self::{
 use {
     crate::{
         PackageId,
+        context::InterpreterContext,
         definitions::TypeParameter,
         error::unsupported,
         package_id::LANGUAGE_PRELUDE_PACKAGE_ID,
@@ -307,20 +308,20 @@ impl Type {
         matches!(self, Self::Tuple(..))
     }
 
-    pub fn byte_size(&self) -> Option<usize> {
+    pub fn byte_size(&self, context: &InterpreterContext) -> anyhow::Result<Option<usize>> {
         match self {
-            Type::Numeric(type_) => type_.byte_size(),
-            Type::Str => None,
-            Type::Never => Some(0),
-            Type::Slice { .. } => None,
-            Type::Tuple(type_) => type_.byte_size(),
-            Type::Enum(_type_) => None,   // TODO
-            Type::Struct(_type_) => None, // TODO
-            Type::Fn(fn_type) => fn_type.byte_size(),
-            Type::Ref { .. } => None,           // TODO
-            Type::RefMut { .. } => None,        // TODO
-            Type::DeferredDeref { .. } => None, // TODO
-            Type::GenericParameter(_) => None,
+            Type::Numeric(type_) => Ok(type_.byte_size()),
+            Type::Str => Ok(None),
+            Type::Never => Ok(Some(0)),
+            Type::Slice { .. } => Ok(None),
+            Type::Tuple(type_) => type_.byte_size(context),
+            Type::Enum(_type_) => bail!("unsupported enum byte repr"),
+            Type::Struct(type_) => type_.byte_size(context),
+            Type::Fn(fn_type) => Ok(fn_type.byte_size()),
+            Type::Ref { .. } => bail!("unsupported Ref byte repr"),
+            Type::RefMut { .. } => bail!("unsupported RefMut byte repr"),
+            Type::DeferredDeref { .. } => bail!("unsupported DeferredDeref byte repr"),
+            Type::GenericParameter(_) => Ok(None),
         }
     }
 
