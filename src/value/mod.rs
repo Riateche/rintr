@@ -18,12 +18,15 @@ pub use {
 };
 
 use {
-    crate::{definitions::FunctionDefinition, type_::Type},
+    crate::{definitions::FunctionDefinition, error::unsupported, type_::Type},
+    anyhow::bail,
+    proc_macro2::Span,
     std::{any::Any, fmt::Debug},
 };
 
 pub trait Value: Any + Debug + Send + Sync {
     fn type_(&self) -> Type;
+    fn to_bytes(&self, span: &Span) -> anyhow::Result<Vec<u8>>;
 
     // TODO: replace with proper Display dispatch.
     fn display(&self) -> String;
@@ -57,6 +60,10 @@ pub struct FnValue(pub FunctionDefinition);
 impl Value for FnValue {
     fn type_(&self) -> Type {
         Type::Fn(Box::new(self.0.fn_type().clone()))
+    }
+
+    fn to_bytes(&self, span: &Span) -> anyhow::Result<Vec<u8>> {
+        bail!(unsupported(span, "fn byte representation"));
     }
 
     fn display(&self) -> String {

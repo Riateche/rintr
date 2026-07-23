@@ -1,6 +1,9 @@
-use crate::{
-    type_::Type,
-    value::{TypeToConstRintrType, Value},
+use {
+    crate::{
+        type_::Type,
+        value::{TypeToConstRintrType, Value},
+    },
+    proc_macro2::Span,
 };
 
 impl TypeToConstRintrType for bool {
@@ -61,6 +64,10 @@ macro_rules! impl_primitive_value {
                 Self::RINTR_TYPE
             }
 
+            fn to_bytes(&self, _span: &Span) -> anyhow::Result<Vec<u8>> {
+                Ok(self.to_ne_bytes().into())
+            }
+
             fn display(&self) -> String {
                 self.to_string()
             }
@@ -68,8 +75,33 @@ macro_rules! impl_primitive_value {
     };
 }
 
-impl_primitive_value!(bool);
-impl_primitive_value!(char);
+impl Value for bool {
+    fn type_(&self) -> Type {
+        Self::RINTR_TYPE
+    }
+
+    fn to_bytes(&self, _span: &Span) -> anyhow::Result<Vec<u8>> {
+        Ok(vec![u8::from(*self)])
+    }
+
+    fn display(&self) -> String {
+        self.to_string()
+    }
+}
+
+impl Value for char {
+    fn type_(&self) -> Type {
+        Self::RINTR_TYPE
+    }
+
+    fn to_bytes(&self, _span: &Span) -> anyhow::Result<Vec<u8>> {
+        Ok(u32::from(*self).to_ne_bytes().into())
+    }
+
+    fn display(&self) -> String {
+        self.to_string()
+    }
+}
 impl_primitive_value!(u8);
 impl_primitive_value!(u16);
 impl_primitive_value!(u32);

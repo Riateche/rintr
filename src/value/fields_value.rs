@@ -1,5 +1,7 @@
 use {
-    crate::value::ValueBox,
+    crate::{definitions::FieldsDefinitionKind, value::ValueBox},
+    anyhow::{Context, bail},
+    proc_macro2::Span,
     std::{
         collections::HashMap,
         fmt::{Debug, Formatter},
@@ -38,6 +40,41 @@ impl FieldsValueKind {
             FieldsValueKind::Unnamed(items) => items.len(),
             FieldsValueKind::Unit => 0,
         }
+    }
+
+    pub fn to_bytes(
+        &self,
+        definition: &FieldsDefinitionKind,
+        span: &Span,
+        out: &mut Vec<u8>,
+    ) -> anyhow::Result<()> {
+        match self {
+            FieldsValueKind::Named(items) => {
+                let FieldsDefinitionKind::Named {
+                    by_declaration_order,
+                    ..
+                } = definition
+                else {
+                    bail!("field definition/value kind mismatch");
+                };
+                for field in by_declaration_order {
+                    let ident = field.ident().context("missing ident in named field")?;
+                    let item = items
+                        .get(ident)
+                        .context("missing field in FieldsValueKind")?;
+                    let bytes = item.with(span, |item| item.to_bytes(span))??;
+                    out.extend(bytes);
+                }
+            }
+            FieldsValueKind::Unnamed(items) => {
+                for item in items {
+                    let bytes = item.with(span, |item| item.to_bytes(span))??;
+                    out.extend(bytes);
+                }
+            }
+            FieldsValueKind::Unit => {}
+        }
+        Ok(())
     }
 }
 

@@ -4,6 +4,7 @@ use {
         type_::{StructType, Type},
         value::{FieldsValueKind, Value, fields_value::DebugFieldFormatter},
     },
+    proc_macro2::Span,
     std::fmt::{Debug, Display, Formatter},
     tracing::warn,
 };
@@ -40,6 +41,12 @@ impl Value for StructValue {
             self.type_.type_scope().clone(),
             self.generics.clone(),
         ))
+    }
+
+    fn to_bytes(&self, span: &Span) -> anyhow::Result<Vec<u8>> {
+        let mut buf = Vec::new();
+        self.fields.to_bytes(self.type_.fields(), span, &mut buf)?;
+        Ok(buf)
     }
 
     fn display(&self) -> String {

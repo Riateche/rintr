@@ -16,9 +16,12 @@ use {
     crate::{
         PackageId,
         definitions::TypeParameter,
+        error::unsupported,
         package_id::LANGUAGE_PRELUDE_PACKAGE_ID,
         scope_path::{ScopePath, ScopePathComponent},
+        value::Value,
     },
+    anyhow::bail,
     derive_more::From,
     indexmap::IndexMap,
     proc_macro2::Span,
@@ -302,6 +305,27 @@ impl Type {
     #[must_use]
     pub fn is_tuple(&self) -> bool {
         matches!(self, Self::Tuple(..))
+    }
+
+    pub fn value_from_bytes(&self, span: &Span, bytes: &[u8]) -> anyhow::Result<Box<dyn Value>> {
+        match self {
+            Type::Numeric(type_) => type_.value_from_bytes(span, bytes),
+            Type::Str => bail!(unsupported(span, "Str from bytes")),
+            Type::Never => bail!(unsupported(span, "Never from bytes")),
+            Type::Slice { item: _ } => bail!(unsupported(span, "Slice from bytes")),
+            Type::Tuple(_type_) => bail!(unsupported(span, "Tuple from bytes")),
+            Type::Enum(_type_) => bail!(unsupported(span, "Enum from bytes")),
+            Type::Struct(_type_) => bail!(unsupported(span, "Struct from bytes")),
+            Type::Fn(_type_) => bail!(unsupported(span, "Fn from bytes")),
+            Type::Ref { target: _ } => bail!(unsupported(span, "Ref from bytes")),
+            Type::RefMut { target: _ } => bail!(unsupported(span, "RefMut from bytes")),
+            Type::DeferredDeref { target: _ } => {
+                bail!(unsupported(span, "DeferredDeref from bytes"))
+            }
+            Type::GenericParameter(_param) => {
+                bail!(unsupported(span, "GenericParameter from bytes"))
+            }
+        }
     }
 }
 

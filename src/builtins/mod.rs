@@ -778,6 +778,7 @@ pub fn override_builtins(
         "core::intrinsics::const_eval_select",
         const_eval_select,
     )?;
+    override_fn(context, "core::intrinsics::transmute", transmute)?;
 
     Ok(())
 }
@@ -921,4 +922,13 @@ fn const_eval_select(input: BuiltinFunctionInput<'_>) -> anyhow::Result<ValueBox
             .collect(),
         input.call_span,
     )
+}
+
+fn transmute(input: BuiltinFunctionInput<'_>) -> anyhow::Result<ValueBox> {
+    input.ensure_arg_count(2, 1)?;
+    // TODO: check byte size
+    let arg = &input.arguments[0];
+    let bytes = arg.value.with(&arg.span, |v| v.to_bytes(&arg.span))??;
+    let value = input.generic_arguments[1].value_from_bytes(input.call_span, &bytes)?;
+    Ok(ValueBox::from_boxed(value))
 }

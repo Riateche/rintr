@@ -33,11 +33,15 @@ impl Debug for ValueBox {
 }
 
 impl ValueBox {
-    pub fn new<T: Value>(value: T) -> Self {
+    pub fn from_boxed(value: Box<dyn Value>) -> Self {
         Self(Arc::new(ValueBoxInner {
             type_: value.type_(),
-            value: PerwLock::new(Box::new(value)),
+            value: PerwLock::new(value),
         }))
+    }
+
+    pub fn new<T: Value>(value: T) -> Self {
+        Self::from_boxed(Box::new(value))
     }
 
     pub fn unit() -> Self {

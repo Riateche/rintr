@@ -1,9 +1,12 @@
 use {
     crate::{
         definitions::{EnumVariantDefinition, FieldsDefinitionKind},
+        error::unsupported,
         type_::{EnumType, Type},
         value::{FieldsValueKind, Value, fields_value::DebugFieldFormatter},
     },
+    anyhow::bail,
+    proc_macro2::Span,
     std::fmt::{Debug, Display, Formatter},
     tracing::warn,
 };
@@ -43,6 +46,10 @@ impl Value for EnumValue {
             self.variant_definition.enum_scope_path().clone(),
             self.enum_generics.clone(),
         ))
+    }
+
+    fn to_bytes(&self, span: &Span) -> anyhow::Result<Vec<u8>> {
+        bail!(unsupported(span, "enum byte representation"));
     }
 
     fn display(&self) -> String {

@@ -4,6 +4,7 @@ use {
         value::{Value, ValueBox},
     },
     itertools::Itertools,
+    proc_macro2::Span,
 };
 
 #[derive(Debug)]
@@ -31,6 +32,14 @@ impl Value for TupleValue {
         Type::Tuple(TupleType::new(
             self.0.iter().map(|v| v.type_().clone()).collect(),
         ))
+    }
+
+    fn to_bytes(&self, span: &Span) -> anyhow::Result<Vec<u8>> {
+        let mut buf = Vec::new();
+        for field in &self.0 {
+            buf.extend(field.with(span, |f| f.to_bytes(span))??);
+        }
+        Ok(buf)
     }
 
     fn display(&self) -> String {
