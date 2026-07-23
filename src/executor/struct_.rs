@@ -100,9 +100,9 @@ pub fn execute_struct_expression(
         StructVariantOrUnion::EnumVariant(variant) => StructVariantOrUnionDefinition::EnumVariant(
             context
                 .scopes
-                .get(&variant.item.path.enum_scope)?
+                .get(&variant.item.path().enum_scope)?
                 .type_namespace
-                .get(&variant.item.path.variant)
+                .get(&variant.item.path().variant)
                 .context("missing enum variant definition")?
                 .kind
                 .as_enum_variant()

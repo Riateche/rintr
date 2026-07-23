@@ -1,21 +1,25 @@
 //! `enum` types.
 use {
     crate::{
+        binding::BindingFrameKind,
         context::InterpreterContext,
         definitions::{
             FieldsDefinitionKind, FunctionDefinition, TypeParameter, TypeParameters,
             bounds::Bounds, function::FunctionImplementation,
             generic_param::TypeParameterDefinition,
         },
+        executor::{ExpressionOutput, execute_expression},
         scope_path::{EnumVariantPath, ScopePath, ScopePathComponent},
-        type_::{EnumType, FnType, Type, TypeHint},
+        type_::{EnumType, FnType, IntegerType, Type, TypeHint},
         value::{EnumValue, FieldsValueKind, FnValue, ValueBox},
     },
-    itertools::Itertools,
+    anyhow::{Context, bail},
+    cadd::ops::Cadd,
+    derive_more::From,
+    indexmap::IndexMap,
     parking_lot::Mutex,
     serde::{Deserialize, Serialize},
     std::{
-        collections::HashMap,
         fmt::Display,
         hash::{Hash, Hasher},
         sync::Arc,
@@ -26,8 +30,8 @@ use {
 #[derive(Debug, Serialize, Deserialize)]
 struct EnumItemInner {
     enum_scope_path: ScopePath,
-    item: syn::ItemEnum,
-    generics: Vec<TypeParameter>,
+    syn_item: syn::ItemEnum,
+    type_params: Vec<TypeParameter>,
     #[serde(with = "serde_rc")]
     definition: Arc<Mutex<Option<EnumDefinition>>>,
 }
@@ -59,8 +63,8 @@ impl EnumItem {
     ) -> Self {
         Self(Arc::new(EnumItemInner {
             enum_scope_path,
-            item,
-            generics,
+            type_params: generics,
+            syn_item: item,
             definition: Arc::new(Mutex::new(None)),
         }))
     }
@@ -69,17 +73,75 @@ impl EnumItem {
         &self.0.enum_scope_path
     }
 
-    pub fn generics(&self) -> &[TypeParameter] {
-        &self.0.generics
+    pub fn type_params(&self) -> &[TypeParameter] {
+        &self.0.type_params
     }
+
+    pub fn definition(&self, context: &InterpreterContext) -> anyhow::Result<EnumDefinition> {
+        let mut lock = self.0.definition.lock();
+        if let Some(value) = &*lock {
+            return Ok(value.clone());
+        }
+        let definition = EnumDefinition::parse(context, &self.0.enum_scope_path, self)?;
+        *lock = Some(definition.clone());
+        Ok(definition)
+    }
+}
+
+fn parse_repr(attrs: &[syn::Attribute]) -> anyhow::Result<Option<IntegerType>> {
+    let mut repr_type = None;
+    for attr in attrs {
+        if attr.path().is_ident("repr") {
+            attr.parse_nested_meta(|meta| {
+                let mut new_repr_type = None;
+                if meta.path.is_ident("i8") {
+                    new_repr_type = Some(IntegerType::I8);
+                } else if meta.path.is_ident("i16") {
+                    new_repr_type = Some(IntegerType::I16);
+                } else if meta.path.is_ident("i32") {
+                    new_repr_type = Some(IntegerType::I32);
+                } else if meta.path.is_ident("i64") {
+                    new_repr_type = Some(IntegerType::I64);
+                } else if meta.path.is_ident("i128") {
+                    new_repr_type = Some(IntegerType::I128);
+                } else if meta.path.is_ident("u8") {
+                    new_repr_type = Some(IntegerType::U8);
+                } else if meta.path.is_ident("u16") {
+                    new_repr_type = Some(IntegerType::U16);
+                } else if meta.path.is_ident("u32") {
+                    new_repr_type = Some(IntegerType::U32);
+                } else if meta.path.is_ident("u64") {
+                    new_repr_type = Some(IntegerType::U64);
+                } else if meta.path.is_ident("u128") {
+                    new_repr_type = Some(IntegerType::U128);
+                } else if meta.path.is_ident("isize") {
+                    new_repr_type = Some(IntegerType::ISize);
+                } else if meta.path.is_ident("usize") {
+                    new_repr_type = Some(IntegerType::USize);
+                }
+
+                if let Some(new_repr_type) = new_repr_type {
+                    if repr_type.is_some() {
+                        return Err(meta.error("conflicting representation hints"));
+                    }
+                    repr_type = Some(new_repr_type);
+                }
+
+                Ok(())
+            })?;
+        }
+    }
+    Ok(repr_type)
 }
 
 #[derive(Debug, Serialize, Deserialize)]
 struct EnumDefinitionInner {
-    parent_scope: ScopePath,
+    enum_scope_path: ScopePath,
     ident: Ident,
-    variants_by_declaration_order: Vec<Ident>,
-    variants_by_name: HashMap<String, Ident>,
+    discriminant_type: IntegerType,
+    type_params: TypeParameterDefinition,
+    // Use `IndexMap` to preserve declaration order.
+    variants: IndexMap<Ident, EnumVariantDefinition>,
 }
 
 /// `enum` item with resolved types.
@@ -98,21 +160,37 @@ impl Hash for EnumDefinition {
     }
 }
 
-#[expect(dead_code)]
 impl EnumDefinition {
-    pub fn parse(scope_path: &ScopePath, item: &syn::ItemEnum) -> anyhow::Result<Self> {
-        // TODO: it's more correct to use the enum's scope, but it doesn't exist during parsing.
-        let variants_by_declaration_order =
-            item.variants.iter().map(|v| v.ident.clone()).collect_vec();
+    pub fn parse(
+        context: &InterpreterContext,
+        enum_scope_path: &ScopePath,
+        item: &EnumItem,
+    ) -> anyhow::Result<Self> {
+        let repr = parse_repr(&item.0.syn_item.attrs)?;
+        let discriminant_type = repr.unwrap_or(IntegerType::ISize);
+        let bounds = Bounds::parse(context, enum_scope_path, &item.0.syn_item.generics)?;
+        let type_params = TypeParameterDefinition::new(item.type_params().to_vec(), bounds);
+        let mut variants = IndexMap::default();
+        let mut previous_discriminant_value = None;
+        for variant_item in &item.0.syn_item.variants {
+            let definition = EnumVariantDefinition::parse(
+                context,
+                enum_scope_path,
+                variant_item,
+                type_params.clone(),
+                discriminant_type,
+                previous_discriminant_value,
+            )?;
+            previous_discriminant_value = Some(definition.0.discriminant);
+            variants.insert(variant_item.ident.clone(), definition);
+        }
 
         Ok(Self(Arc::new(EnumDefinitionInner {
-            parent_scope: scope_path.clone(),
-            ident: item.ident.clone(),
-            variants_by_name: variants_by_declaration_order
-                .iter()
-                .map(|v| (v.to_string(), v.clone()))
-                .collect(),
-            variants_by_declaration_order,
+            enum_scope_path: enum_scope_path.clone(),
+            ident: item.0.syn_item.ident.clone(),
+            discriminant_type,
+            type_params,
+            variants,
         })))
     }
 
@@ -120,18 +198,29 @@ impl EnumDefinition {
         &self.0.ident
     }
 
-    pub fn variants_by_name(&self) -> &HashMap<String, Ident> {
-        &self.0.variants_by_name
+    pub fn discriminant_type(&self) -> IntegerType {
+        self.0.discriminant_type
     }
 
-    pub fn variants_by_declaration_order(&self) -> &[Ident] {
-        &self.0.variants_by_declaration_order
+    pub fn type_params(&self) -> &TypeParameterDefinition {
+        &self.0.type_params
+    }
+
+    pub fn variants(&self) -> &IndexMap<Ident, EnumVariantDefinition> {
+        &self.0.variants
     }
 
     pub fn type_scope(&self) -> ScopePath {
         self.0
-            .parent_scope
+            .enum_scope_path
             .join(ScopePathComponent::Type(self.0.ident.clone()))
+    }
+
+    pub fn variant(&self, ident: &Ident) -> anyhow::Result<&EnumVariantDefinition> {
+        self.0
+            .variants
+            .get(ident)
+            .context("variant not found in enum")
     }
 }
 
@@ -141,23 +230,22 @@ impl Display for EnumDefinition {
     }
 }
 
-#[derive(Debug, Clone, Serialize, Deserialize)]
-pub struct EnumVariantItem {
-    pub path: EnumVariantPath,
+#[derive(Debug, Serialize, Deserialize)]
+struct EnumVariantItemInner {
+    path: EnumVariantPath,
     #[serde(with = "serde_rc")]
-    pub item: Arc<syn::Variant>,
-    pub enum_generics: Vec<TypeParameter>,
+    item: Arc<syn::Variant>,
+    enum_generics: Vec<TypeParameter>,
     #[serde(with = "serde_rc")]
-    pub enum_syn_generics: Arc<syn::Generics>,
-    #[serde(with = "serde_rc")]
-    pub definition: Arc<Mutex<Option<EnumVariantDefinition>>>,
+    enum_syn_generics: Arc<syn::Generics>,
 }
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct EnumVariantItem(#[serde(with = "serde_rc")] Arc<EnumVariantItemInner>);
 
 impl PartialEq for EnumVariantItem {
     fn eq(&self, other: &Self) -> bool {
-        self.path == other.path
-            && self.item == other.item
-            && Arc::ptr_eq(&self.definition, &other.definition)
+        Arc::ptr_eq(&self.0, &other.0)
     }
 }
 
@@ -165,36 +253,90 @@ impl EnumVariantItem {
     pub fn new(
         path: EnumVariantPath,
         item: Arc<syn::Variant>,
-        definition: Arc<Mutex<Option<EnumVariantDefinition>>>,
         enum_generics: Vec<TypeParameter>,
         enum_syn_generics: Arc<syn::Generics>,
     ) -> Self {
-        Self {
+        Self(Arc::new(EnumVariantItemInner {
             path,
             item,
-            definition,
             enum_generics,
             enum_syn_generics,
-        }
+        }))
+    }
+
+    pub fn path(&self) -> &EnumVariantPath {
+        &self.0.path
+    }
+
+    pub fn ident(&self) -> &Ident {
+        &self.0.item.ident
+    }
+
+    pub fn enum_generics(&self) -> &[TypeParameter] {
+        &self.0.enum_generics
     }
 
     pub fn definition(
         &self,
         context: &InterpreterContext,
     ) -> anyhow::Result<EnumVariantDefinition> {
-        let mut lock = self.definition.lock();
-        if let Some(value) = &*lock {
-            return Ok(value.clone());
+        let item = context.scopes.enum_item(&self.0.path.enum_scope)?.clone();
+        item.definition(context)?
+            .variant(&self.0.path.variant)
+            .cloned()
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, From, Serialize, Deserialize)]
+pub enum EnumVariantDiscriminantValue {
+    I8(i8),
+    I16(i16),
+    I32(i32),
+    I64(i64),
+    I128(i128),
+    U8(u8),
+    U16(u16),
+    U32(u32),
+    U64(u64),
+    U128(u128),
+    ISize(isize),
+    USize(usize),
+}
+
+impl EnumVariantDiscriminantValue {
+    pub fn zero(type_: IntegerType) -> Self {
+        match type_ {
+            IntegerType::I8 => Self::I8(0),
+            IntegerType::I16 => Self::I16(0),
+            IntegerType::I32 => Self::I32(0),
+            IntegerType::I64 => Self::I64(0),
+            IntegerType::I128 => Self::I128(0),
+            IntegerType::U8 => Self::U8(0),
+            IntegerType::U16 => Self::U16(0),
+            IntegerType::U32 => Self::U32(0),
+            IntegerType::U64 => Self::U64(0),
+            IntegerType::U128 => Self::U128(0),
+            IntegerType::ISize => Self::ISize(0),
+            IntegerType::USize => Self::USize(0),
         }
-        let definition = EnumVariantDefinition::parse(
-            context,
-            &self.path.enum_scope,
-            &self.item,
-            self.enum_generics.clone(),
-            &self.enum_syn_generics,
-        )?;
-        *lock = Some(definition.clone());
-        Ok(definition)
+    }
+
+    pub fn next(self) -> anyhow::Result<Self> {
+        let value = match self {
+            Self::I8(value) => Self::I8(value.cadd(1)?),
+            Self::I16(value) => Self::I16(value.cadd(1)?),
+            Self::I32(value) => Self::I32(value.cadd(1)?),
+            Self::I64(value) => Self::I64(value.cadd(1)?),
+            Self::I128(value) => Self::I128(value.cadd(1)?),
+            Self::U8(value) => Self::U8(value.cadd(1)?),
+            Self::U16(value) => Self::U16(value.cadd(1)?),
+            Self::U32(value) => Self::U32(value.cadd(1)?),
+            Self::U64(value) => Self::U64(value.cadd(1)?),
+            Self::U128(value) => Self::U128(value.cadd(1)?),
+            Self::ISize(value) => Self::ISize(value.cadd(1)?),
+            Self::USize(value) => Self::USize(value.cadd(1)?),
+        };
+        Ok(value)
     }
 }
 
@@ -202,6 +344,7 @@ impl EnumVariantItem {
 pub struct EnumVariantDefinitionInner {
     enum_scope_path: ScopePath,
     ident: Ident,
+    discriminant: EnumVariantDiscriminantValue,
     enum_params: TypeParameterDefinition,
     fields: FieldsDefinitionKind,
 }
@@ -226,15 +369,22 @@ impl EnumVariantDefinition {
         context: &InterpreterContext,
         enum_scope_path: &ScopePath,
         item: &syn::Variant,
-        enum_params: Vec<TypeParameter>,
-        enum_syn_generics: &syn::Generics,
+        enum_params: TypeParameterDefinition,
+        discriminant_type: IntegerType,
+        previous_discriminant_value: Option<EnumVariantDiscriminantValue>,
     ) -> anyhow::Result<Self> {
-        let enum_bounds = Bounds::parse(context, enum_scope_path, enum_syn_generics)?;
         Ok(Self(Arc::new(EnumVariantDefinitionInner {
             enum_scope_path: enum_scope_path.clone(),
             ident: item.ident.clone(),
-            enum_params: TypeParameterDefinition::new(enum_params, enum_bounds),
+            enum_params,
             fields: FieldsDefinitionKind::parse(context, enum_scope_path, &item.fields)?,
+            discriminant: parse_discriminant_repr(
+                context,
+                enum_scope_path,
+                item,
+                discriminant_type,
+                previous_discriminant_value,
+            )?,
         })))
     }
 
@@ -334,64 +484,72 @@ impl EnumVariantDefinition {
     }
 }
 
-#[derive(Debug, Serialize, Deserialize)]
-struct VariantValueItemInner {
-    path: EnumVariantPath,
-    #[serde(with = "serde_rc")]
-    item: Arc<syn::Variant>,
-    enum_generics: Vec<TypeParameter>,
-    #[serde(with = "serde_rc")]
-    enum_syn_generics: Arc<syn::Generics>,
-    #[serde(with = "serde_rc")]
-    definition: Arc<Mutex<Option<EnumVariantDefinition>>>,
+fn parse_discriminant_repr(
+    context: &InterpreterContext,
+    enum_scope_path: &ScopePath,
+    item: &syn::Variant,
+    discriminant_type: IntegerType,
+    previous: Option<EnumVariantDiscriminantValue>,
+) -> anyhow::Result<EnumVariantDiscriminantValue> {
+    let Some((_eq, expr)) = &item.discriminant else {
+        if let Some(previous) = previous {
+            return previous.next();
+        } else {
+            return Ok(EnumVariantDiscriminantValue::zero(discriminant_type));
+        }
+    };
+
+    let type_hint = TypeHint::Exact(discriminant_type.into());
+
+    context
+        .binding_frames
+        .push_frame(BindingFrameKind::Const, enum_scope_path.clone());
+    // Using generics in discriminant values is forbidden,
+    // so we don't need to add them to the frame.
+    // (We can do it later to improve error message.)
+    let value = execute_expression(context, enum_scope_path, expr, &type_hint);
+    context.binding_frames.pop_frame()?;
+    let value = match value? {
+        ExpressionOutput::Value(value) => value,
+        ExpressionOutput::Break(request) => bail!(request.break_outside_loop_error()),
+        ExpressionOutput::Continue(request) => bail!(request.continue_outside_loop_error()),
+        ExpressionOutput::Return(request) => bail!(request.return_outside_fn_error()),
+    };
+    let value = value.try_read(expr)?;
+    let value = match discriminant_type {
+        IntegerType::I8 => (*value.downcast_ref::<i8>().context("type mismatch")?).into(),
+        IntegerType::I16 => todo!(),
+        IntegerType::I32 => todo!(),
+        IntegerType::I64 => todo!(),
+        IntegerType::I128 => todo!(),
+        IntegerType::U8 => todo!(),
+        IntegerType::U16 => todo!(),
+        IntegerType::U32 => todo!(),
+        IntegerType::U64 => todo!(),
+        IntegerType::U128 => todo!(),
+        IntegerType::ISize => todo!(),
+        IntegerType::USize => todo!(),
+    };
+
+    Ok(value)
 }
 
-#[derive(Debug, Clone, Serialize, Deserialize)]
-pub struct EnumVariantValueItem(#[serde(with = "serde_rc")] Arc<VariantValueItemInner>);
-
-impl PartialEq for EnumVariantValueItem {
-    fn eq(&self, other: &Self) -> bool {
-        Arc::ptr_eq(&self.0, &other.0)
-    }
-}
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct EnumVariantValueItem(EnumVariantItem);
 
 impl EnumVariantValueItem {
-    pub fn new(
-        path: EnumVariantPath,
-        item: Arc<syn::Variant>,
-        definition: Arc<Mutex<Option<EnumVariantDefinition>>>,
-        enum_generics: Vec<TypeParameter>,
-        enum_syn_generics: Arc<syn::Generics>,
-    ) -> Self {
-        Self(Arc::new(VariantValueItemInner {
-            path,
-            item,
-            definition,
-            enum_generics,
-            enum_syn_generics,
-        }))
+    pub fn new(item: EnumVariantItem) -> Self {
+        Self(item)
     }
 
     pub fn path(&self) -> &EnumVariantPath {
-        &self.0.path
+        &self.0.path()
     }
 
     pub fn definition(
         &self,
         context: &InterpreterContext,
     ) -> anyhow::Result<EnumVariantDefinition> {
-        let mut lock = self.0.definition.lock();
-        if let Some(value) = &*lock {
-            return Ok(value.clone());
-        }
-        let definition = EnumVariantDefinition::parse(
-            context,
-            &self.0.path.enum_scope,
-            &self.0.item,
-            self.0.enum_generics.clone(),
-            &self.0.enum_syn_generics,
-        )?;
-        *lock = Some(definition.clone());
-        Ok(definition)
+        self.0.definition(context)
     }
 }

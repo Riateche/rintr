@@ -59,6 +59,12 @@ pub enum Type {
     GenericParameter(TypeParameter),
 }
 
+impl From<IntegerType> for Type {
+    fn from(value: IntegerType) -> Self {
+        Self::Numeric(value.into())
+    }
+}
+
 pub static SEARCHABLE_PLACEHOLDER: LazyLock<Type> = LazyLock::new(|| {
     Type::GenericParameter(TypeParameter::new(
         LANGUAGE_PRELUDE_PACKAGE_ID.root_scope_path(),

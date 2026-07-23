@@ -52,7 +52,7 @@ pub fn resolve_path_as_enum_variant(
     )?;
     match resolved {
         ResolvedPath::TypeNamespaceItem(resolved) => match resolved {
-            TypeNamespaceItemKind::EnumVariant(item) => Ok(item.path),
+            TypeNamespaceItemKind::EnumVariant(item) => Ok(item.path().clone()),
             _ => Err(expected_x_got_y_error(
                 ErrorId::ExpectedEnumVariant,
                 "enum variant",
@@ -61,7 +61,7 @@ pub fn resolve_path_as_enum_variant(
             )),
         },
         // TODO: use generic args
-        ResolvedPath::EnumVariant(resolved) => Ok(resolved.item.path),
+        ResolvedPath::EnumVariant(resolved) => Ok(resolved.item.path().clone()),
         ResolvedPath::ValueNamespaceItem(_)
         | ResolvedPath::MacroNamespaceItem(_)
         | ResolvedPath::Type(_)
@@ -299,7 +299,7 @@ pub fn resolve_path_as_struct_variant_or_union(
                 Ok(StructVariantOrUnion::Struct(struct_to_type(context, item)?))
             }
             TypeNamespaceItemKind::EnumVariant(item) => {
-                let enum_item = context.scopes.enum_item(&item.path.enum_scope)?;
+                let enum_item = context.scopes.enum_item(&item.path().enum_scope)?;
                 Ok(StructVariantOrUnion::EnumVariant(ResolvedEnumVariantItem {
                     item: item.clone(),
                     type_: enum_to_type(context, enum_item)?,
@@ -577,7 +577,7 @@ impl ResolvedEnumVariantItem {
             } else {
                 self.type_.generics().iter().join(", ")
             },
-            self.item.item.ident
+            self.item.ident()
         )
     }
 }
@@ -784,7 +784,7 @@ enum LookupType {
 
 fn enum_to_type(ctx: &InterpreterContext, item: &EnumItem) -> anyhow::Result<EnumType> {
     let mut arguments = Vec::new();
-    for param in item.generics() {
+    for param in item.type_params() {
         let arg = if let Some(default) = param.default() {
             syn_type_to_type(
                 ctx,
@@ -1642,18 +1642,21 @@ fn resolve_path_inner(args: ResolvePathInnerArgs) -> anyhow::Result<ResolvedPath
                 ResolvedPath::TypeNamespaceItem(item) => match item {
                     TypeNamespaceItemKind::Enum(item) => {
                         let new_args =
-                            parse_generic_args(&ctx, item.enum_scope_path(), item.generics())?;
+                            parse_generic_args(&ctx, item.enum_scope_path(), item.type_params())?;
                         ResolvedPath::Type(Type::Enum(EnumType::new(
                             item.enum_scope_path().clone(),
                             new_args,
                         )))
                     }
                     TypeNamespaceItemKind::EnumVariant(item) => {
-                        let arguments =
-                            parse_generic_args(&ctx, &item.path.enum_scope, &item.enum_generics)?;
+                        let arguments = parse_generic_args(
+                            &ctx,
+                            &item.path().enum_scope,
+                            &item.enum_generics(),
+                        )?;
                         ResolvedPath::EnumVariant(ResolvedEnumVariantItem {
                             item: item.clone(),
-                            type_: EnumType::new(item.path.enum_scope.clone(), arguments),
+                            type_: EnumType::new(item.path().enum_scope.clone(), arguments),
                         })
                     }
                     TypeNamespaceItemKind::Struct(item) => {
@@ -1821,7 +1824,8 @@ fn resolve_path_inner(args: ResolvePathInnerArgs) -> anyhow::Result<ResolvedPath
                             &next_segment.ident,
                             format!(
                                 "cannot find `{}` in enum variant `{}`",
-                                next_segment.ident, variant.path,
+                                next_segment.ident,
+                                variant.path(),
                             ),
                             "cannot descend into enum variant",
                         ));

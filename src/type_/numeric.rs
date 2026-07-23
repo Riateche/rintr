@@ -1,11 +1,12 @@
 use {
     crate::{error::unsupported, value::Value},
     anyhow::{Context, bail, ensure},
+    derive_more::From,
     proc_macro2::Span,
     serde::{Deserialize, Serialize},
 };
 
-#[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, From, Serialize, Deserialize)]
 pub enum NumericType {
     Bool,
     Char,
@@ -53,7 +54,7 @@ impl NumericType {
     }
 }
 
-#[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
 pub enum IntegerType {
     I8,
     I16,
@@ -129,7 +130,7 @@ impl IntegerType {
     }
 }
 
-#[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
 pub enum FloatType {
     F16,
     F32,
