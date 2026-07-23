@@ -299,20 +299,7 @@ pub fn resolve_path_as_struct_variant_or_union(
                 Ok(StructVariantOrUnion::Struct(struct_to_type(context, item)?))
             }
             TypeNamespaceItemKind::EnumVariant(item) => {
-                let Some((parent, ScopePathComponent::Type(ident))) =
-                    item.path.enum_scope.split_last()
-                else {
-                    bail!("invalid enum path");
-                };
-                let enum_item = context
-                    .scopes
-                    .get(&parent)?
-                    .type_namespace
-                    .get(&ident)
-                    .context("item not found")?
-                    .kind
-                    .as_enum()
-                    .context("item is not enum")?;
+                let enum_item = context.scopes.enum_item(&item.path.enum_scope)?;
                 Ok(StructVariantOrUnion::EnumVariant(ResolvedEnumVariantItem {
                     item: item.clone(),
                     type_: enum_to_type(context, enum_item)?,
@@ -457,25 +444,12 @@ pub fn resolve_path_as_value(
         }
         ResolvedPath::Function(value) => Ok(value.as_value()),
         ResolvedPath::Type(type_) => match type_ {
-            Type::Struct(type_) => {
-                let Some((parent_path, ScopePathComponent::Type(ident))) =
-                    type_.struct_scope_path().split_last()
-                else {
-                    bail!("invalid struct path");
-                };
-                context
-                    .scopes
-                    .get(&parent_path)?
-                    .type_namespace
-                    .get(&ident)
-                    .context("invalid struct path (not found)")?
-                    .kind
-                    .as_struct()
-                    .context("invalid struct path (not a struct)")?
-                    .definition(context)?
-                    .as_value(type_hint)
-                    .context("requested resolve path as value, got non-value struct")
-            }
+            Type::Struct(type_) => context
+                .scopes
+                .struct_item(type_.struct_scope_path())?
+                .definition(context)?
+                .as_value(type_hint)
+                .context("requested resolve path as value, got non-value struct"),
             _ => bail!("requested resolve path as value, got {type_:?}"),
         },
         ResolvedPath::TypeNamespaceItem(_)
@@ -1360,21 +1334,10 @@ fn resolve_self_type_segment(ctx: SegmentContext<'_>) -> anyhow::Result<Resolved
         NamespaceKind::Type => Ok(ResolvedPath::Type(self_type)),
         NamespaceKind::Value => match &self_type {
             Type::Struct(struct_) => {
-                let Some((parent_path, ScopePathComponent::Type(ident))) =
-                    struct_.struct_scope_path().split_last()
-                else {
-                    bail!("invalid struct scope path");
-                };
                 let item = ctx
                     .interpreter
                     .scopes
-                    .get(&parent_path)?
-                    .type_namespace
-                    .get(&ident)
-                    .context("invalid struct scope path")?
-                    .kind
-                    .as_struct()
-                    .context("invalid struct scope path")?;
+                    .struct_item(struct_.struct_scope_path())?;
                 let value = item
                     .definition(ctx.interpreter)?
                     .as_value(&TypeHint::Exact(self_type.clone()))
