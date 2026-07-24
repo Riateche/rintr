@@ -9,7 +9,7 @@ use {
         operators::WELL_KNOWN_TRAITS,
         pass_control_flow,
         scope_path::ScopePath,
-        type_::{Type, TypeHint},
+        type_::{NumericType, Type, TypeHint},
         value::{RefValue, ValueBox},
     },
     anyhow::{Context, bail},
@@ -18,10 +18,21 @@ use {
     syn::{BinOp, ExprBinary, Ident, spanned::Spanned},
 };
 
+fn is_int_literal(expr: &syn::Expr) -> bool {
+    matches!(
+        expr,
+        syn::Expr::Lit(syn::ExprLit {
+            lit: syn::Lit::Int(_),
+            ..
+        })
+    )
+}
+
 pub fn execute_binary_expression(
     mut context: ExecutionContext<'_, '_>,
     scope_path: &ScopePath,
     expr: &ExprBinary,
+    type_hint: &TypeHint,
 ) -> anyhow::Result<ExpressionOutput> {
     // Handle && and || separately due to special behavior:
     // * Short circuiting (second part is not always evaluated)
@@ -71,11 +82,32 @@ pub fn execute_binary_expression(
         _ => {}
     }
 
+    let mut left_hint = TypeHint::Infer;
+    if let Some(Type::Numeric(NumericType::Integer(type_))) = type_hint.as_type()
+        && is_int_literal(&expr.left)
+        && is_int_literal(&expr.right)
+        && matches!(
+            expr.op,
+            BinOp::Add(_)
+                | BinOp::Sub(_)
+                | BinOp::Mul(_)
+                | BinOp::Div(_)
+                | BinOp::Rem(_)
+                | BinOp::BitXor(_)
+                | BinOp::BitAnd(_)
+                | BinOp::BitOr(_)
+                | BinOp::Shl(_)
+                | BinOp::Shr(_)
+        )
+    {
+        left_hint = TypeHint::Likely(Type::Numeric(NumericType::Integer(*type_)));
+    }
+
     let left = pass_control_flow!(execute_expression(
         context.reborrow(),
         scope_path,
         &expr.left,
-        &TypeHint::Infer
+        &left_hint
     )?);
     let traits = &WELL_KNOWN_TRAITS;
     let (trait_path, method_name, take_ref) = match expr.op {

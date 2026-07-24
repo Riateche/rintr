@@ -19,6 +19,7 @@ use {
     itertools::Itertools,
     proc_macro2::Span,
     std::{
+        any::TypeId,
         borrow::Cow,
         collections::HashMap,
         ops::{BitAnd, BitOr, BitXor, Div, Not},
@@ -505,49 +506,51 @@ impl TraitImplOverride {
         }
     }
 
-    /// Override the type's `Shl<Self>` implementation, using either `checked` or
+    /// Override the type's `Shl<T2>` implementation, using either `checked` or
     /// `warpping` variant, determined by `overflow_checks` value.
-    fn shl_alt<T>(
+    fn shl_alt<T1, T2>(
         overflow_checks: bool,
-        checked: impl Fn(T, T) -> Option<T> + Copy + Send + Sync + 'static,
-        wrapping: impl Fn(T, T) -> T + Copy + Send + Sync + 'static,
+        checked: impl Fn(T1, T2) -> Option<T1> + Copy + Send + Sync + 'static,
+        wrapping: impl Fn(T1, T2) -> T1 + Copy + Send + Sync + 'static,
     ) -> Self
     where
-        T: Value + TypeToConstRintrType + Copy,
+        T1: Value + TypeToConstRintrType + Copy,
+        T2: Value + TypeToConstRintrType + Copy,
     {
         let trait_ = &WELL_KNOWN_TRAITS.shl;
-        let trait_args = vec![T::RINTR_TYPE];
+        let trait_args = vec![T2::RINTR_TYPE];
         let method = "shl";
         if overflow_checks {
-            Self::binary(trait_, trait_args, method, move |a: &T, b: &T| {
+            Self::binary(trait_, trait_args, method, move |a: &T1, b: &T2| {
                 checked(*a, *b).expect("attempt to shift left with overflow")
             })
         } else {
-            Self::binary(trait_, trait_args, method, move |a: &T, b: &T| {
+            Self::binary(trait_, trait_args, method, move |a: &T1, b: &T2| {
                 wrapping(*a, *b)
             })
         }
     }
 
-    /// Override the type's `Shr<Self>` implementation, using either `checked` or
+    /// Override the type's `Shr<T2>` implementation, using either `checked` or
     /// `warpping` variant, determined by `overflow_checks` value.
-    fn shr_alt<T>(
+    fn shr_alt<T1, T2>(
         overflow_checks: bool,
-        checked: impl Fn(T, T) -> Option<T> + Copy + Send + Sync + 'static,
-        wrapping: impl Fn(T, T) -> T + Copy + Send + Sync + 'static,
+        checked: impl Fn(T1, T2) -> Option<T1> + Copy + Send + Sync + 'static,
+        wrapping: impl Fn(T1, T2) -> T1 + Copy + Send + Sync + 'static,
     ) -> Self
     where
-        T: Value + TypeToConstRintrType + Copy,
+        T1: Value + TypeToConstRintrType + Copy,
+        T2: Value + TypeToConstRintrType + Copy,
     {
         let trait_ = &WELL_KNOWN_TRAITS.shr;
-        let trait_args = vec![T::RINTR_TYPE];
+        let trait_args = vec![T2::RINTR_TYPE];
         let method = "shr";
         if overflow_checks {
-            Self::binary(trait_, trait_args, method, move |a: &T, b: &T| {
+            Self::binary(trait_, trait_args, method, move |a: &T1, b: &T2| {
                 checked(*a, *b).expect("attempt to shift right with overflow")
             })
         } else {
-            Self::binary(trait_, trait_args, method, move |a: &T, b: &T| {
+            Self::binary(trait_, trait_args, method, move |a: &T1, b: &T2| {
                 wrapping(*a, *b)
             })
         }
@@ -667,18 +670,38 @@ pub fn override_builtins(
                     <$ty>::checked_rem,
                     <$ty>::wrapping_rem,
                 ),
-                TraitImplOverride::shl_alt(
+                TraitImplOverride::shl_alt::<$ty, $ty>(
                     overflow_checks,
                     |a, b| u32::try_from(b).ok().and_then(|b| <$ty>::checked_shl(a, b)),
                     |a, b| <$ty>::wrapping_shl(a, b as u32),
                 ),
-                TraitImplOverride::shr_alt(
+                TraitImplOverride::shr_alt::<$ty, $ty>(
                     overflow_checks,
                     |a, b| u32::try_from(b).ok().and_then(|b| <$ty>::checked_shr(a, b)),
                     |a, b| <$ty>::wrapping_shr(a, b as u32),
                 ),
             ]
             .into_iter()
+            .chain({
+                if TypeId::of::<$ty>() != TypeId::of::<i32>() {
+                    Some([
+                        TraitImplOverride::shl_alt::<$ty, i32>(
+                            overflow_checks,
+                            |a, b| u32::try_from(b).ok().and_then(|b| <$ty>::checked_shl(a, b)),
+                            |a, b| <$ty>::wrapping_shl(a, b as u32),
+                        ),
+                        TraitImplOverride::shr_alt::<$ty, i32>(
+                            overflow_checks,
+                            |a, b| u32::try_from(b).ok().and_then(|b| <$ty>::checked_shr(a, b)),
+                            |a, b| <$ty>::wrapping_shr(a, b as u32),
+                        ),
+                    ])
+                } else {
+                    None
+                }
+                .into_iter()
+                .flatten()
+            })
         };
     }
 
@@ -731,8 +754,9 @@ pub fn override_builtins(
             );
         if let Some(old) = old {
             bail!(
-                "duplicate override: {} for {}",
+                "duplicate override: `impl {}<{}> for {}`",
                 old.trait_path.ident,
+                old.trait_arguments.iter().format(", "),
                 old.self_type
             );
         }
