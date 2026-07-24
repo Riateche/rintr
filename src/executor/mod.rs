@@ -22,6 +22,7 @@ mod assign;
 mod binary;
 mod block;
 mod break_;
+mod cast;
 mod continue_;
 mod control_flow;
 mod field;
@@ -64,6 +65,7 @@ use {
             binary::execute_binary_expression,
             block::{execute_block, execute_block_expression},
             break_::execute_break_expression,
+            cast::execute_cast_expression,
             continue_::execute_continue_expression,
             field::execute_field_access,
             function_call::execute_function_call,
@@ -136,7 +138,9 @@ pub fn execute_expression(
         Expr::Binary(expr_binary) => {
             execute_binary_expression(context, scope_path, expr_binary, type_hint)
         }
-        Expr::Unary(expr_unary) => execute_unary_expression(context, scope_path, expr_unary),
+        Expr::Unary(expr_unary) => {
+            execute_unary_expression(context, scope_path, expr_unary, type_hint)
+        }
         Expr::Block(expr_block) => {
             execute_block_expression(context, scope_path, expr_block, type_hint)
         }
@@ -145,7 +149,7 @@ pub fn execute_expression(
             execute_method_call(context, scope_path, expr_call, type_hint)
         }
         Expr::Call(expr_call) => execute_function_call(context, scope_path, expr_call, type_hint),
-        Expr::Cast(expr_cast) => Err(unsupported(expr_cast, "cast expression").into()),
+        Expr::Cast(expr_cast) => execute_cast_expression(context, scope_path, expr_cast, type_hint),
         Expr::Closure(expr_closure) => Err(unsupported(expr_closure, "closure expression").into()),
         Expr::Const(expr_const) => execute_block(context, scope_path, &expr_const.block, type_hint),
         Expr::Continue(expr_continue) => execute_continue_expression(expr_continue),
@@ -221,4 +225,14 @@ fn member_text(member: &syn::Member) -> String {
         syn::Member::Named(ident) => ident.to_string(),
         syn::Member::Unnamed(index) => index.index.to_string(),
     }
+}
+
+fn is_int_literal(expr: &syn::Expr) -> bool {
+    matches!(
+        expr,
+        syn::Expr::Lit(syn::ExprLit {
+            lit: syn::Lit::Int(_),
+            ..
+        })
+    )
 }

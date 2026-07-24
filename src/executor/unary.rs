@@ -2,29 +2,39 @@ use {
     crate::{
         CORE_PACKAGE_ID,
         error::{Error, ErrorId, unsupported},
-        executor::{ExecutionContext, ExpressionOutput, call_function, execute_expression},
+        executor::{
+            ExecutionContext, ExpressionOutput, call_function, execute_expression, is_int_literal,
+        },
         operators::WELL_KNOWN_TRAITS,
         package_id::LANGUAGE_PRELUDE_PACKAGE_ID,
         pass_control_flow,
         scope_path::ScopePath,
-        type_::TypeHint,
+        type_::{NumericType, Type, TypeHint},
         value::{DeferredDeref, ValueBox},
     },
     anyhow::{Context, bail},
     indexmap::IndexMap,
-    syn::{ExprUnary, Ident, spanned::Spanned},
+    syn::{ExprUnary, Ident, UnOp, spanned::Spanned},
 };
 
 pub fn execute_unary_expression(
     mut context: ExecutionContext<'_, '_>,
     scope_path: &ScopePath,
     expr: &ExprUnary,
+    type_hint: &TypeHint,
 ) -> anyhow::Result<ExpressionOutput> {
+    let mut source_hint = TypeHint::Infer;
+    if let Some(Type::Numeric(NumericType::Integer(type_))) = type_hint.as_type()
+        && is_int_literal(&expr.expr)
+        && matches!(expr.op, UnOp::Neg(_) | UnOp::Not(_))
+    {
+        source_hint = TypeHint::Likely(Type::Numeric(NumericType::Integer(*type_)));
+    }
     let source_expr = pass_control_flow!(execute_expression(
         context.reborrow(),
         scope_path,
         &expr.expr,
-        &TypeHint::Infer
+        &source_hint
     )?);
     if matches!(expr.op, syn::UnOp::Deref(_)) {
         return Ok(ExpressionOutput::Value(ValueBox::new(DeferredDeref::new(
