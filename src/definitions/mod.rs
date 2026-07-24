@@ -14,7 +14,11 @@ mod trait_;
 mod trait_impl;
 
 use {
-    crate::{context::InterpreterContext, definitions::impl_::InherentImplItem, type_::Type},
+    crate::{
+        context::InterpreterContext,
+        definitions::{impl_::InherentImplItem, trait_impl::AssociatedTypeDefinition},
+        type_::Type,
+    },
     derive_more::From,
     indexmap::IndexMap,
     proc_macro2::Span,
@@ -67,16 +71,12 @@ impl ImplItem {
 
     pub fn resolved(&self, context: &InterpreterContext) -> anyhow::Result<ImplItemDefinition> {
         match self {
-            ImplItem::Inherent(item) => match item.impl_().resolved(context)?.item(item.ident())? {
-                ImplItemDefinition::Method(item) => Ok(item.clone().into()),
-                ImplItemDefinition::Const(item) => Ok(item.clone().into()),
-            },
-            ImplItem::Trait(item) => {
-                match item.trait_impl().resolved(context)?.item(item.ident())? {
-                    ImplItemDefinition::Method(item) => Ok(item.clone().into()),
-                    ImplItemDefinition::Const(item) => Ok(item.clone().into()),
-                }
-            }
+            ImplItem::Inherent(item) => item.impl_().resolved(context)?.item(item.ident()).cloned(),
+            ImplItem::Trait(item) => item
+                .trait_impl()
+                .resolved(context)?
+                .item(item.ident())
+                .cloned(),
         }
     }
 }
@@ -115,7 +115,7 @@ impl ImplItemDefinitionOrError {
 pub enum ImplItemDefinition {
     Method(MethodDefinition),
     Const(ConstDefinition),
-    // TODO: Type (for trait impls only)
+    Type(AssociatedTypeDefinition),
 }
 
 impl ImplItemDefinition {
@@ -123,6 +123,7 @@ impl ImplItemDefinition {
         match self {
             ImplItemDefinition::Method(item) => item.ident(),
             ImplItemDefinition::Const(item) => item.ident(),
+            ImplItemDefinition::Type(item) => item.ident(),
         }
     }
 
@@ -163,6 +164,9 @@ impl ImplItemDefinition {
             Self::Const(definition) => Ok(Self::Const(
                 definition.instantiate_impl(mapping, context, span)?,
             )),
+            Self::Type(definition) => {
+                Ok(Self::Type(definition.instantiate(mapping, context, span)?))
+            }
         }
     }
 
@@ -170,6 +174,15 @@ impl ImplItemDefinition {
         match self {
             Self::Method(item) => format!("method `{}`", item.ident()),
             Self::Const(item) => format!("const `{}`", item.ident()),
+            Self::Type(item) => format!("associated type `{}`", item.ident()),
+        }
+    }
+
+    pub fn type_params(&self) -> Option<&TypeParameters> {
+        match self {
+            ImplItemDefinition::Method(item) => Some(item.as_function().generics()),
+            ImplItemDefinition::Const(_) => None,
+            ImplItemDefinition::Type(item) => Some(item.type_params()),
         }
     }
 }

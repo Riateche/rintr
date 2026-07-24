@@ -306,6 +306,7 @@ impl Scopes {
                     .self_type()
                     .cloned()
                     .context("missing self type for impl const")?,
+                ImplItemDefinition::Type(definition) => definition.self_type().clone(),
             }
         };
 
@@ -356,30 +357,18 @@ impl Scopes {
         })?;
 
         let item = match item {
-            ImplItem::Inherent(item) => {
-                let item = item
-                    .impl_()
-                    .resolved(ctx)?
-                    .instantiate(&mapping, ctx, call_site)?
-                    .item(item.ident())?
-                    .clone();
-                match item {
-                    ImplItemDefinition::Method(item) => ImplItemDefinition::Method(item),
-                    ImplItemDefinition::Const(item) => ImplItemDefinition::Const(item),
-                }
-            }
-            ImplItem::Trait(item) => {
-                let item = item
-                    .trait_impl()
-                    .resolved(ctx)?
-                    .instantiate(&mapping, ctx, call_site)?
-                    .item(item.ident())?
-                    .clone();
-                match item {
-                    ImplItemDefinition::Method(item) => ImplItemDefinition::Method(item),
-                    ImplItemDefinition::Const(item) => ImplItemDefinition::Const(item),
-                }
-            }
+            ImplItem::Inherent(item) => item
+                .impl_()
+                .resolved(ctx)?
+                .instantiate(&mapping, ctx, call_site)?
+                .item(item.ident())?
+                .clone(),
+            ImplItem::Trait(item) => item
+                .trait_impl()
+                .resolved(ctx)?
+                .instantiate(&mapping, ctx, call_site)?
+                .item(item.ident())?
+                .clone(),
         };
 
         let item_self_or_receiver_type = if only_methods_with_receiver {
@@ -396,6 +385,7 @@ impl Scopes {
                     .self_type()
                     .cloned()
                     .context("missing self type for impl const")?,
+                ImplItemDefinition::Type(definition) => definition.self_type().clone(),
             }
         };
 
