@@ -133,7 +133,9 @@ pub fn execute_expression(
         Expr::Assign(expr_assign) => execute_assign_expression(context, scope_path, expr_assign),
         Expr::Async(expr_async) => Err(unsupported(expr_async, "async block").into()),
         Expr::Await(expr_await) => Err(unsupported(expr_await, "await expression").into()),
-        Expr::Binary(expr_binary) => execute_binary_expression(context, scope_path, expr_binary),
+        Expr::Binary(expr_binary) => {
+            execute_binary_expression(context, scope_path, expr_binary, type_hint)
+        }
         Expr::Unary(expr_unary) => execute_unary_expression(context, scope_path, expr_unary),
         Expr::Block(expr_block) => {
             execute_block_expression(context, scope_path, expr_block, type_hint)
