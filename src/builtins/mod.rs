@@ -970,6 +970,10 @@ fn transmute(input: BuiltinFunctionInput<'_, '_>) -> anyhow::Result<ValueBox> {
     }
     let arg = &input.arguments[0];
     let bytes = arg.value.with(&arg.span, |v| v.to_bytes(&arg.span))??;
-    let value = input.generic_arguments[1].value_from_bytes(input.call_span, &bytes)?;
+    let value = input.generic_arguments[1].value_from_bytes(
+        input.context.interpreter,
+        input.call_span,
+        &bytes,
+    )?;
     Ok(ValueBox::from_boxed(value))
 }

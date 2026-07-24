@@ -331,15 +331,24 @@ impl Type {
         }
     }
 
-    pub fn value_from_bytes(&self, span: &Span, bytes: &[u8]) -> anyhow::Result<Box<dyn Value>> {
+    pub fn value_from_bytes(
+        &self,
+        context: &InterpreterContext,
+        span: &Span,
+        bytes: &[u8],
+    ) -> anyhow::Result<Box<dyn Value>> {
         match self {
             Type::Numeric(type_) => type_.value_from_bytes(span, bytes),
             Type::Str => bail!(unsupported(span, "Str from bytes")),
             Type::Never => bail!(unsupported(span, "Never from bytes")),
             Type::Slice { item: _ } => bail!(unsupported(span, "Slice from bytes")),
             Type::Tuple(_type_) => bail!(unsupported(span, "Tuple from bytes")),
-            Type::Enum(_type_) => bail!(unsupported(span, "Enum from bytes")),
-            Type::Struct(_type_) => bail!(unsupported(span, "Struct from bytes")),
+            Type::Enum(type_) => type_
+                .value_from_bytes(context, span, bytes)
+                .map(|v| Box::new(v) as Box<dyn Value>),
+            Type::Struct(type_) => type_
+                .value_from_bytes(context, span, bytes)
+                .map(|v| Box::new(v) as Box<dyn Value>),
             Type::Fn(_type_) => bail!(unsupported(span, "Fn from bytes")),
             Type::Ref { target: _ } => bail!(unsupported(span, "Ref from bytes")),
             Type::RefMut { target: _ } => bail!(unsupported(span, "RefMut from bytes")),

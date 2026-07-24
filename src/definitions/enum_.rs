@@ -13,11 +13,12 @@ use {
         type_::{EnumType, FnType, IntegerType, Type, TypeHint},
         value::{EnumValue, FieldsValueKind, FnValue, ValueBox},
     },
-    anyhow::{Context, bail},
+    anyhow::{Context, bail, ensure},
     cadd::ops::Cadd,
     derive_more::From,
     indexmap::IndexMap,
     parking_lot::Mutex,
+    proc_macro2::Span,
     serde::{Deserialize, Serialize},
     std::{
         fmt::Display,
@@ -205,6 +206,10 @@ impl EnumDefinition {
         self.0.discriminant_type
     }
 
+    fn has_discriminant_bytes(&self) -> bool {
+        self.0.repr_discriminant_type.is_some() || self.0.variants.len() > 1
+    }
+
     pub fn byte_size(&self, context: &InterpreterContext) -> anyhow::Result<Option<usize>> {
         if self.0.variants.is_empty() {
             return Ok(Some(0));
@@ -217,14 +222,58 @@ impl EnumDefinition {
             variant_sizes.push(size);
         }
         let max_variant_size = *variant_sizes.iter().max().expect("verified len above");
-        let has_discriminant_bytes =
-            self.0.repr_discriminant_type.is_some() || self.0.variants.len() > 1;
-        let size = if has_discriminant_bytes {
+        let size = if self.has_discriminant_bytes() {
             max_variant_size + self.0.discriminant_type.byte_size()
         } else {
             max_variant_size
         };
         Ok(Some(size))
+    }
+
+    pub fn value_from_bytes(
+        &self,
+        context: &InterpreterContext,
+        span: &Span,
+        bytes: &[u8],
+    ) -> anyhow::Result<EnumValue> {
+        if self.0.variants.is_empty() {
+            bail!("enums with no variants have no valid value");
+        }
+        if !self.has_discriminant_bytes() {
+            ensure!(self.0.variants.len() == 1);
+            let variant = &self.0.variants[0];
+            let fields = variant.fields().value_from_bytes(context, span, bytes)?;
+            let value = EnumValue::new_validated(variant.clone(), Vec::new(), fields);
+            return Ok(value);
+        }
+
+        let discriminant_bytes = self.0.discriminant_type.byte_size();
+        let discriminant =
+            EnumVariantDiscriminantValue::from_bytes(self.0.discriminant_type, bytes)?;
+        let variant = self
+            .0
+            .variants
+            .values()
+            .find(|v| v.0.discriminant == discriminant)
+            .context("invalid discriminant value")?;
+        let payload_byte_size = variant
+            .fields()
+            .byte_size(context)?
+            .context("unsized type")?;
+
+        let payload_bytes = bytes
+            .get(discriminant_bytes..discriminant_bytes + payload_byte_size)
+            .context("not enough bytes")?;
+
+        let fields = variant
+            .fields()
+            .value_from_bytes(context, span, payload_bytes)?;
+        let value = EnumValue::new_validated(variant.clone(), Vec::new(), fields);
+
+        let total_byte_size = self.byte_size(context)?.context("unsized type")?;
+        ensure!(bytes.len() == total_byte_size, "too many bytes");
+
+        Ok(value)
     }
 
     #[expect(dead_code)]
@@ -361,6 +410,26 @@ impl EnumVariantDiscriminantValue {
             Self::U128(value) => Self::U128(value.cadd(1)?),
             Self::ISize(value) => Self::ISize(value.cadd(1)?),
             Self::USize(value) => Self::USize(value.cadd(1)?),
+        };
+        Ok(value)
+    }
+
+    pub fn from_bytes(type_: IntegerType, bytes: &[u8]) -> anyhow::Result<Self> {
+        let size = type_.byte_size();
+        let bytes = bytes.get(..size).context("not enough bytes")?;
+        let value = match type_ {
+            IntegerType::I8 => Self::I8(i8::from_ne_bytes(bytes.try_into().unwrap())),
+            IntegerType::I16 => Self::I16(i16::from_ne_bytes(bytes.try_into().unwrap())),
+            IntegerType::I32 => Self::I32(i32::from_ne_bytes(bytes.try_into().unwrap())),
+            IntegerType::I64 => Self::I64(i64::from_ne_bytes(bytes.try_into().unwrap())),
+            IntegerType::I128 => Self::I128(i128::from_ne_bytes(bytes.try_into().unwrap())),
+            IntegerType::U8 => Self::U8(u8::from_ne_bytes(bytes.try_into().unwrap())),
+            IntegerType::U16 => Self::U16(u16::from_ne_bytes(bytes.try_into().unwrap())),
+            IntegerType::U32 => Self::U32(u32::from_ne_bytes(bytes.try_into().unwrap())),
+            IntegerType::U64 => Self::U64(u64::from_ne_bytes(bytes.try_into().unwrap())),
+            IntegerType::U128 => Self::U128(u128::from_ne_bytes(bytes.try_into().unwrap())),
+            IntegerType::ISize => Self::ISize(isize::from_ne_bytes(bytes.try_into().unwrap())),
+            IntegerType::USize => Self::USize(usize::from_ne_bytes(bytes.try_into().unwrap())),
         };
         Ok(value)
     }
