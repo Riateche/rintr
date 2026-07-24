@@ -5,6 +5,7 @@ use {
         error::{Error, ErrorId, unsupported},
         executor::{
             ExecutionContext, ExpressionOutput, bool_value, call_function, execute_expression,
+            is_int_literal,
         },
         operators::WELL_KNOWN_TRAITS,
         pass_control_flow,
@@ -17,16 +18,6 @@ use {
     proc_macro2::Span,
     syn::{BinOp, ExprBinary, Ident, spanned::Spanned},
 };
-
-fn is_int_literal(expr: &syn::Expr) -> bool {
-    matches!(
-        expr,
-        syn::Expr::Lit(syn::ExprLit {
-            lit: syn::Lit::Int(_),
-            ..
-        })
-    )
-}
 
 pub fn execute_binary_expression(
     mut context: ExecutionContext<'_, '_>,

@@ -89,6 +89,7 @@ pub enum ErrorId {
     InvalidPattern,
     NonDivergingElse,
     InvalidMonomorphization,
+    InvalidCast,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
