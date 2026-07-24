@@ -208,6 +208,12 @@ pub fn execute_binary_expression(
         })?
         .clone();
 
+    tracing::trace!(
+        "dispatching binary operator to `impl {} for {}`",
+        trait_instance,
+        self_type
+    );
+
     let args = vec![
         (expr.left.span(), left_arg_value),
         (expr.right.span(), right_arg_value),

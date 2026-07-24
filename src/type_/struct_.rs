@@ -3,8 +3,11 @@ use {
         ScopePath,
         context::InterpreterContext,
         type_::{SEARCHABLE_PLACEHOLDER, Type},
+        value::StructValue,
     },
+    anyhow::ensure,
     itertools::Itertools,
+    proc_macro2::Span,
     serde::{Deserialize, Serialize},
     std::fmt,
 };
@@ -48,6 +51,25 @@ impl StructType {
             .struct_item(&self.struct_scope_path)?
             .definition(context)?;
         definition.fields().byte_size(context)
+    }
+
+    pub fn value_from_bytes(
+        &self,
+        context: &InterpreterContext,
+        span: &Span,
+        bytes: &[u8],
+    ) -> anyhow::Result<StructValue> {
+        // TODO: instantiate definition?
+        ensure!(
+            self.generics.is_empty(),
+            "unsupported generic struct from bytes"
+        );
+        let definition = context
+            .scopes
+            .struct_item(&self.struct_scope_path)?
+            .definition(context)?;
+        let fields = definition.fields().value_from_bytes(context, span, bytes)?;
+        Ok(StructValue::new_validated(definition, Vec::new(), fields))
     }
 }
 

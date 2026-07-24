@@ -3,8 +3,11 @@ use {
         ScopePath,
         context::InterpreterContext,
         type_::{SEARCHABLE_PLACEHOLDER, Type},
+        value::EnumValue,
     },
+    anyhow::ensure,
     itertools::Itertools,
+    proc_macro2::Span,
     serde::{Deserialize, Serialize},
     std::fmt,
 };
@@ -48,6 +51,24 @@ impl EnumType {
             .enum_item(&self.enum_scope_path)?
             .definition(context)?;
         enum_definition.byte_size(context)
+    }
+
+    pub fn value_from_bytes(
+        &self,
+        context: &InterpreterContext,
+        span: &Span,
+        bytes: &[u8],
+    ) -> anyhow::Result<EnumValue> {
+        // TODO: instantiate definition?
+        ensure!(
+            self.generics.is_empty(),
+            "unsupported generic struct from bytes"
+        );
+        let definition = context
+            .scopes
+            .enum_item(&self.enum_scope_path)?
+            .definition(context)?;
+        definition.value_from_bytes(context, span, bytes)
     }
 }
 
