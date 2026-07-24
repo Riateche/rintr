@@ -1,8 +1,7 @@
 use {
     crate::{
         definitions::{
-            EnumVariantDefinition, FieldsDefinitionKind, StructDefinition, TypeParameterDefinition,
-            TypeParameters,
+            EnumVariantDefinition, FieldsDefinitionKind, StructDefinition, TypeParameters,
         },
         error::{Error, ErrorId, unsupported},
         executor::{
@@ -42,7 +41,7 @@ impl StructVariantOrUnionDefinition {
         }
     }
 
-    fn type_params(&self) -> &TypeParameterDefinition {
+    fn type_params(&self) -> &TypeParameters {
         match self {
             Self::Struct(definition) => definition.type_params(),
             Self::EnumVariant(definition) => definition.enum_params(),
@@ -115,7 +114,7 @@ pub fn execute_struct_expression(
 
     let mut generics_mapping = IndexMap::new();
     let mut inference_points = Vec::new();
-    if !definition.type_params().is_empty()
+    if !definition.type_params().params().is_empty()
         && let TypeHint::Exact(expected_type) | TypeHint::Likely(expected_type) = type_hint
     {
         inference_points.push(InferencePoint {
@@ -156,13 +155,13 @@ pub fn execute_struct_expression(
                             context.reborrow(),
                             scope_path,
                             &field.expr,
-                            &if definition.type_params().is_empty() {
+                            &if definition.type_params().params().is_empty() {
                                 TypeHint::Exact(expected_field_type.clone())
                             } else {
                                 TypeHint::Likely(expected_field_type.clone())
                             }
                         )?);
-                        if definition.type_params().is_empty() {
+                        if definition.type_params().params().is_empty() {
                             if value.type_() != &expected_field_type {
                                 bail!(Error::new(
                                     ErrorId::TypeMismatch,
@@ -269,13 +268,13 @@ pub fn execute_struct_expression(
                             context.reborrow(),
                             scope_path,
                             &field.expr,
-                            &if definition.type_params().is_empty() {
+                            &if definition.type_params().params().is_empty() {
                                 TypeHint::Exact(expected_field_type.clone())
                             } else {
                                 TypeHint::Likely(expected_field_type.clone())
                             }
                         )?);
-                        if definition.type_params().is_empty() {
+                        if definition.type_params().params().is_empty() {
                             if value.type_() != &expected_field_type {
                                 bail!(Error::new(
                                     ErrorId::TypeMismatch,
@@ -346,10 +345,10 @@ pub fn execute_struct_expression(
         }
     };
 
-    if !definition.type_params().is_empty() {
+    if !definition.type_params().params().is_empty() {
         generics_mapping = infer_generic_params(&inference_points)?;
     }
-    let params = TypeParameters::from(definition.type_params().clone()).substitute_params(
+    let params = definition.type_params().substitute_params(
         &generics_mapping,
         context.interpreter,
         &expr.span(),

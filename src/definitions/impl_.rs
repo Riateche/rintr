@@ -4,8 +4,7 @@ use {
         context::InterpreterContext,
         definitions::{
             Bounds, ConstDefinition, ImplItemDefinition, ImplItemDefinitionOrError,
-            MethodDefinition, TypeParameter, TypeParameterDefinition, TypeParameters,
-            as_mut_unwrap,
+            MethodDefinition, TypeParameter, TypeParameters, as_mut_unwrap,
         },
         executor::{parse_visibility, syn_type_to_type},
         name_resolver::PathContext,
@@ -298,11 +297,11 @@ impl ResolvedInherentImpl {
     ) -> anyhow::Result<Self> {
         let type_params = context.scopes.get(impl_scope_path)?.type_params.clone();
         let bounds = Bounds::parse(context, impl_scope_path, &syn_item.generics)?;
-        let type_params = TypeParameterDefinition::new(type_params, bounds);
+        let type_params = TypeParameters::new(type_params, bounds);
 
         let mut inner = ResolvedInherentImplInner {
             self_type: self_type.clone(),
-            type_params: type_params.clone().into(),
+            type_params: type_params.clone(),
             items: Vec::new(),
             syn_item: syn_item.clone(),
         };

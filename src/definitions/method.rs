@@ -3,7 +3,7 @@ use {
         ScopePath,
         context::InterpreterContext,
         definitions::{
-            FunctionDefinition, TraitDefinition, TypeParameter, TypeParameterDefinition,
+            FunctionDefinition, TraitDefinition, TypeParameter, TypeParameters,
             function::FunctionItemKind,
         },
         scope_path::ScopePathComponent,
@@ -71,7 +71,7 @@ impl MethodDefinition {
     pub fn parse(
         context: &InterpreterContext,
         impl_or_trait_scope_path: &ScopePath,
-        impl_or_trait_params: TypeParameterDefinition,
+        impl_or_trait_params: TypeParameters,
         self_type: &Type,
         item: impl Into<TraitFnItem>,
     ) -> anyhow::Result<Self> {

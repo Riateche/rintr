@@ -4,8 +4,8 @@ use {
         context::InterpreterContext,
         definitions::{
             ConstDefinition, ImplItemDefinition, ImplItemDefinitionOrError, MethodDefinition,
-            TraitDefinition, TraitInstance, TraitPath, TypeParameter, TypeParameterDefinition,
-            TypeParameters, as_mut_unwrap, bounds::Bounds,
+            TraitDefinition, TraitInstance, TraitPath, TypeParameter, TypeParameters,
+            as_mut_unwrap, bounds::Bounds,
         },
         executor::syn_type_to_type,
         name_resolver::{PathContext, resolve_path_as_trait},
@@ -386,7 +386,7 @@ impl AssociatedTypeDefinition {
         let type_ = syn_type_to_type(context, type_scope_path, syn_type, PathContext::Declaration)?;
         let params = &context.scopes.get(type_scope_path)?.type_params;
         let bounds = Bounds::parse(context, type_scope_path, syn_generics)?;
-        let type_params = TypeParameterDefinition::new(params.to_vec(), bounds.clone()).into();
+        let type_params = TypeParameters::new(params.to_vec(), bounds.clone());
         Ok(Self(Arc::new(AssociatedTypeDefinitionInner {
             ident: ident.clone(),
             type_params,
@@ -467,7 +467,7 @@ impl ResolvedTraitImpl {
     ) -> anyhow::Result<Self> {
         let type_params = context.scopes.get(impl_scope_path)?.type_params.clone();
         let bounds = Bounds::parse(context, impl_scope_path, &syn_item.generics)?;
-        let type_params = TypeParameterDefinition::new(type_params, bounds);
+        let type_params = TypeParameters::new(type_params, bounds);
         let trait_parent_scope_path = trait_instance.trait_.trait_path().parent_scope_path.clone();
         let resolved_trait = context
             .scopes
@@ -486,7 +486,7 @@ impl ResolvedTraitImpl {
             type_: self_type.clone(),
             trait_instance: trait_instance.clone(),
             trait_: trait_definition,
-            generics: type_params.clone().into(),
+            generics: type_params.clone(),
             items: Vec::new(),
             syn_item: syn_item.clone(),
         };

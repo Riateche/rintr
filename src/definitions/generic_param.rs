@@ -75,69 +75,30 @@ impl Hash for TypeParameter {
     }
 }
 
-/// Type parameters and bounds on them, defined on any supported item.
-///
-/// `TypeParameterDefinition` cannot represent *values* of type parameters.
-/// Types that contain substituted type parameters should use `TypeParameters` instead.
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-pub struct TypeParameterDefinition {
-    type_parameters: Vec<TypeParameter>,
-    bounds: Bounds,
-}
-
-impl TypeParameterDefinition {
-    pub fn new(type_parameters: Vec<TypeParameter>, bounds: Bounds) -> Self {
-        Self {
-            type_parameters,
-            bounds,
-        }
-    }
-
-    pub fn empty() -> Self {
-        Self::new(Vec::new(), Bounds::empty())
-    }
-
-    pub fn type_parameters(&self) -> &[TypeParameter] {
-        &self.type_parameters
-    }
-
-    pub fn type_parameters_as_types(&self) -> impl Iterator<Item = Type> + '_ {
-        self.type_parameters
-            .iter()
-            .map(|t| Type::GenericParameter(t.clone()))
-    }
-
-    #[expect(dead_code)]
-    pub fn bounds(&self) -> &Bounds {
-        &self.bounds
-    }
-
-    pub fn is_empty(&self) -> bool {
-        self.type_parameters.is_empty()
-    }
-}
-
-/// Type parameters, their values (if any) and bounds on them.
+/// Type parameters, their values and bounds on them.
 ///
 /// When type substitution happens, values and bounds of all parameters
 /// are adjusted accordingly. Parameters themselves never change.
 ///
 /// Note that values often contain other type parameters. They're not guaranteed
 /// to be concrete.
-#[derive(Debug, Clone, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct TypeParameters {
     params: Vec<TypeParameter>,
-    /// Values are either empty (if there are no params or values are unset yet)
-    /// or equal in length to params.
+    /// params and values have the same length.
     values: Vec<Type>,
     bounds: Bounds,
 }
 
 impl TypeParameters {
+    pub fn empty() -> Self {
+        Self::new(Vec::new(), Bounds::empty())
+    }
+
     /// Create a new set of parameters with unset values.
     pub fn new(params: Vec<TypeParameter>, bounds: Bounds) -> Self {
         Self {
-            values: Vec::new(),
+            values: params.iter().cloned().map(Type::GenericParameter).collect(),
             params,
             bounds,
         }
@@ -217,17 +178,5 @@ impl TypeParameters {
             values,
             bounds,
         })
-    }
-}
-
-impl From<TypeParameterDefinition> for TypeParameters {
-    fn from(value: TypeParameterDefinition) -> Self {
-        Self::new(value.type_parameters, value.bounds)
-    }
-}
-
-impl From<TypeParameters> for TypeParameterDefinition {
-    fn from(value: TypeParameters) -> Self {
-        Self::new(value.params, value.bounds)
     }
 }

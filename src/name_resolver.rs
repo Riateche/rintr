@@ -1703,16 +1703,11 @@ fn resolve_path_inner(
                 },
                 ResolvedPath::ValueNamespaceItem(item) => {
                     let params = item.type_params(context)?;
-                    let arguments = parse_generic_args(&ctx, params.type_parameters())?;
+                    let arguments = parse_generic_args(&ctx, params.params())?;
 
                     match item {
                         ValueNamespaceItemKind::Function(item) => {
-                            let mapping = params
-                                .type_parameters()
-                                .iter()
-                                .cloned()
-                                .zip(arguments)
-                                .collect();
+                            let mapping = params.params().iter().cloned().zip(arguments).collect();
                             ResolvedPath::Function(item.definition(context)?.substitute_params(
                                 &mapping,
                                 context,
