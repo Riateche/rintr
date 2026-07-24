@@ -35,8 +35,7 @@ pub fn call_function(
         function.ident(),
         function.fn_scope_path()
     );
-    let function = function.instantiate_impl(&generic_arguments, context.interpreter, span)?;
-    let function = function.instantiate(&generic_arguments, context.interpreter, span)?;
+    let function = function.substitute_params(&generic_arguments, context.interpreter, span)?;
     if let Some(generics) = function.impl_or_trait_generics() {
         generics.ensure_all_set(span)?;
     }

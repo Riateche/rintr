@@ -286,57 +286,13 @@ impl FunctionDefinition {
         Arc::make_mut(&mut self.0).builtin = builtin;
     }
 
-    pub fn instantiate_impl(
+    pub fn substitute_params(
         &self,
         mapping: &IndexMap<TypeParameter, Type>,
         context: &InterpreterContext,
         span: &Span,
     ) -> anyhow::Result<FunctionDefinition> {
-        let Some(impl_generics) = self.impl_or_trait_generics() else {
-            return Ok(self.clone());
-        };
-        if mapping.is_empty() && impl_generics.is_set() {
-            return Ok(self.clone());
-        }
-        let new_impl_generics = impl_generics.substitute_params(mapping, context, span)?;
-
-        let inner = FunctionDefinitionInner {
-            ident: self.0.ident.clone(),
-            generics: self.0.generics.substitute_params(mapping, context, span)?,
-            is_test: self.is_test(),
-            implementation: match &self.0.implementation {
-                FunctionImplementation::TraitDefault { item, .. } => {
-                    FunctionImplementation::TraitDefault {
-                        item: item.clone(),
-                        trait_generics: new_impl_generics,
-                    }
-                }
-                FunctionImplementation::Associated { item, .. } => {
-                    FunctionImplementation::Associated {
-                        item: item.clone(),
-                        impl_generics: new_impl_generics,
-                    }
-                }
-                FunctionImplementation::Regular(_)
-                | FunctionImplementation::VariantConstructor { .. }
-                | FunctionImplementation::StructConstructor { .. }
-                | FunctionImplementation::NoBody(_) => self.0.implementation.clone(),
-            },
-            fn_type: self.0.fn_type.substitute_params(mapping),
-            fn_scope_path: self.0.fn_scope_path.clone(),
-            builtin: self.0.builtin.clone(),
-        };
-
-        Ok(Self(Arc::new(inner)))
-    }
-
-    pub fn instantiate(
-        &self,
-        mapping: &IndexMap<TypeParameter, Type>,
-        context: &InterpreterContext,
-        span: &Span,
-    ) -> anyhow::Result<FunctionDefinition> {
-        if mapping.is_empty() && self.0.generics.params().is_empty() {
+        if mapping.is_empty() {
             return Ok(self.clone());
         }
         let new_generics = self.0.generics.substitute_params(mapping, context, span)?;

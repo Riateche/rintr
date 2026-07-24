@@ -1728,7 +1728,7 @@ fn resolve_path_inner(
                                 .cloned()
                                 .zip(arguments)
                                 .collect();
-                            ResolvedPath::Function(item.definition(context)?.instantiate(
+                            ResolvedPath::Function(item.definition(context)?.substitute_params(
                                 &mapping,
                                 context,
                                 &ctx.segment.arguments.span(),
@@ -1766,7 +1766,7 @@ fn resolve_path_inner(
                     match item {
                         ImplItemDefinition::Method(method) => {
                             let mapping = params.iter().cloned().zip(arguments).collect();
-                            let new_method = method.instantiate(
+                            let new_method = method.substitute_params(
                                 &mapping,
                                 context,
                                 &ctx.segment.arguments.span(),
@@ -1780,7 +1780,7 @@ fn resolve_path_inner(
                         }
                         ImplItemDefinition::Type(type_) => {
                             let mapping = params.iter().cloned().zip(arguments).collect();
-                            let new_type = type_.instantiate(
+                            let new_type = type_.substitute_params(
                                 &mapping,
                                 context,
                                 &ctx.segment.arguments.span(),

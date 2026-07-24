@@ -360,13 +360,13 @@ impl Scopes {
             ImplItem::Inherent(item) => item
                 .impl_()
                 .resolved(ctx)?
-                .instantiate(&mapping, ctx, call_site)?
+                .substitute_params(&mapping, ctx, call_site)?
                 .item(item.ident())?
                 .clone(),
             ImplItem::Trait(item) => item
                 .trait_impl()
                 .resolved(ctx)?
-                .instantiate(&mapping, ctx, call_site)?
+                .substitute_params(&mapping, ctx, call_site)?
                 .item(item.ident())?
                 .clone(),
         };
@@ -590,7 +590,7 @@ impl Scopes {
         let mapping = infer_generic_params(&points).map_err(|_err| {
             format_err!("this `impl` is not applicable (cannot infer generic params)")
         })?;
-        let trait_impl = trait_impl.instantiate(&mapping, ctx, call_site)?;
+        let trait_impl = trait_impl.substitute_params(&mapping, ctx, call_site)?;
         if trait_impl.type_() == type_ && trait_.matches(trait_impl.trait_instance()) {
             Ok(trait_impl)
         } else {

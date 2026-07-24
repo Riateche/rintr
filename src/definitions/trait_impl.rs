@@ -411,7 +411,7 @@ impl AssociatedTypeDefinition {
         &self.0.self_type
     }
 
-    pub fn instantiate(
+    pub fn substitute_params(
         &self,
         mapping: &IndexMap<TypeParameter, Type>,
         context: &InterpreterContext,
@@ -625,7 +625,7 @@ impl ResolvedTraitImpl {
                     .iter()
                     .find(|i| *i.ident() == item.ident)
                     .context("missing default item in trait definition")?;
-                match item.instantiate_impl(&mapping, context, &syn_item.impl_token.span) {
+                match item.substitute_params(&mapping, context, &syn_item.impl_token.span) {
                     Ok(item) => inner.items.push(item.into()),
                     Err(err) => inner.items.push(ImplItemDefinitionOrError::Error(
                         item.ident().clone(),
@@ -678,7 +678,7 @@ impl ResolvedTraitImpl {
     ///
     /// Returns an error if the substitution definitely violates a bound
     /// on the `impl`'s type parameters.
-    pub fn instantiate(
+    pub fn substitute_params(
         &self,
         mapping: &IndexMap<TypeParameter, Type>,
         context: &InterpreterContext,
@@ -694,7 +694,7 @@ impl ResolvedTraitImpl {
         for item in &self.0.items {
             let new_item: ImplItemDefinitionOrError = match item {
                 ImplItemDefinitionOrError::Definition(item) => {
-                    match item.instantiate_impl(mapping, context, span) {
+                    match item.substitute_params(mapping, context, span) {
                         Ok(item) => item.into(),
                         Err(err) => ImplItemDefinitionOrError::Error(
                             item.ident().clone(),

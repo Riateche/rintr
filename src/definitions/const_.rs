@@ -197,7 +197,7 @@ impl ConstDefinition {
         self.0.self_type.as_ref()
     }
 
-    pub fn instantiate_impl(
+    pub fn substitute_params(
         &self,
         mapping: &IndexMap<TypeParameter, Type>,
         context: &InterpreterContext,

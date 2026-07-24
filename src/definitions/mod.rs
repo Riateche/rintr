@@ -151,7 +151,7 @@ impl ImplItemDefinition {
         matches!(self, Self::Method(..))
     }
 
-    pub fn instantiate_impl(
+    pub fn substitute_params(
         &self,
         mapping: &IndexMap<TypeParameter, Type>,
         context: &InterpreterContext,
@@ -159,14 +159,14 @@ impl ImplItemDefinition {
     ) -> anyhow::Result<Self> {
         match self {
             Self::Method(definition) => Ok(Self::Method(
-                definition.instantiate_impl(mapping, context, span)?,
+                definition.substitute_params(mapping, context, span)?,
             )),
             Self::Const(definition) => Ok(Self::Const(
-                definition.instantiate_impl(mapping, context, span)?,
+                definition.substitute_params(mapping, context, span)?,
             )),
-            Self::Type(definition) => {
-                Ok(Self::Type(definition.instantiate(mapping, context, span)?))
-            }
+            Self::Type(definition) => Ok(Self::Type(
+                definition.substitute_params(mapping, context, span)?,
+            )),
         }
     }
 

@@ -102,29 +102,14 @@ impl MethodDefinition {
         })))
     }
 
-    pub fn instantiate_impl(
+    pub fn substitute_params(
         &self,
         mapping: &IndexMap<TypeParameter, Type>,
         context: &InterpreterContext,
         span: &Span,
     ) -> anyhow::Result<MethodDefinition> {
         let inner = MethodDefinitionInner {
-            function: self.0.function.instantiate_impl(mapping, context, span)?,
-            self_type: self.0.self_type.substitute_params(mapping),
-            trait_: self.0.trait_.clone(),
-            has_receiver_argument: self.0.has_receiver_argument,
-        };
-        Ok(MethodDefinition(Arc::new(inner)))
-    }
-
-    pub fn instantiate(
-        &self,
-        mapping: &IndexMap<TypeParameter, Type>,
-        context: &InterpreterContext,
-        span: &Span,
-    ) -> anyhow::Result<MethodDefinition> {
-        let inner = MethodDefinitionInner {
-            function: self.0.function.instantiate(mapping, context, span)?,
+            function: self.0.function.substitute_params(mapping, context, span)?,
             self_type: self.0.self_type.substitute_params(mapping),
             trait_: self.0.trait_.clone(),
             has_receiver_argument: self.0.has_receiver_argument,
