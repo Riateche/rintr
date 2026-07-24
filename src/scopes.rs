@@ -8,6 +8,7 @@ use {
         },
         error::{Error, ErrorId, unsupported},
         executor::{InferencePoint, infer_generic_params},
+        namespace::NamespaceKind,
         package::Package,
         package_config::PackageDependencyConfig,
         package_id::{LANGUAGE_PRELUDE_PACKAGE_ID, PackageId},
@@ -257,26 +258,43 @@ impl Scopes {
 
     fn check_associated_item(
         &self,
-        ctx: &InterpreterContext,
-        from_scope_path: &ScopePath,
-        self_type: &Type,
-        only_methods_with_receiver: bool,
+        query: AssociatedItemQuery<'_>,
         item: ImplItem,
-        call_site: &Span,
     ) -> anyhow::Result<ImplItemDefinition> {
+        let AssociatedItemQuery {
+            ctx,
+            self_type,
+            ident,
+            only_methods_with_receiver,
+            only_in_scope: _,
+            from_scope_path,
+            diagnostics: _,
+            namespace,
+        } = query;
+
         if let ImplItem::Inherent(item) = &item {
             match item.visibility() {
                 Ok(visibility) => {
                     if !visibility.is_visible_in(from_scope_path) {
                         bail!(Error::new(
                             ErrorId::PrivateItem,
-                            call_site,
+                            ident.span(),
                             format!("{} is private", item.description_for_error()),
                             "private item",
                         ));
                     }
                 }
                 Err(err) => return Err(err.clone().into()),
+            }
+        }
+
+        if let Some(namespace) = namespace {
+            if namespace != item.namespace() {
+                match namespace {
+                    NamespaceKind::Type => bail!("this is not a type"),
+                    NamespaceKind::Value => bail!("this is not a value"),
+                    NamespaceKind::Macro => bail!("this is not a macro"),
+                };
             }
         }
 
@@ -334,6 +352,7 @@ impl Scopes {
                 );
             }
         }
+
         let mapping = infer_generic_params(
             &[InferencePoint {
                 expected_type: item_self_or_receiver_type.clone(),
@@ -360,13 +379,13 @@ impl Scopes {
             ImplItem::Inherent(item) => item
                 .impl_()
                 .resolved(ctx)?
-                .substitute_params(&mapping, ctx, call_site)?
+                .substitute_params(&mapping, ctx, ident.span())?
                 .item(item.ident())?
                 .clone(),
             ImplItem::Trait(item) => item
                 .trait_impl()
                 .resolved(ctx)?
-                .substitute_params(&mapping, ctx, call_site)?
+                .substitute_params(&mapping, ctx, ident.span())?
                 .item(item.ident())?
                 .clone(),
         };
@@ -416,17 +435,14 @@ impl Scopes {
 
     pub fn associated_item(
         &self,
-        query: AssociatedItemQuery<'_>,
+        mut query: AssociatedItemQuery<'_>,
     ) -> anyhow::Result<Option<ImplItemDefinition>> {
-        let AssociatedItemQuery {
-            ctx,
-            self_type,
-            ident,
-            only_methods_with_receiver,
-            only_in_scope,
-            from_scope_path,
-            mut diagnostics,
-        } = query;
+        let ctx = query.ctx;
+        let self_type = query.self_type;
+        let ident = query.ident;
+        let only_in_scope = query.only_in_scope;
+        let from_scope_path = query.from_scope_path;
+
         let receiver_owner_package = self_type.owner_package();
         let mut possible_packages = vec![receiver_owner_package];
         if receiver_owner_package == &*LANGUAGE_PRELUDE_PACKAGE_ID {
@@ -447,19 +463,13 @@ impl Scopes {
                 .flat_map(|impl_| impl_.item(ident));
 
             for item in items {
-                match self.check_associated_item(
-                    ctx,
-                    from_scope_path,
-                    self_type,
-                    only_methods_with_receiver,
-                    ImplItem::Inherent(item.clone()),
-                    ident.span(),
-                ) {
+                match self.check_associated_item(query.reborrow(), ImplItem::Inherent(item.clone()))
+                {
                     Ok(item) => {
                         candidates.push(item);
                     }
                     Err(err) => {
-                        if let Some(diagnostics) = &mut diagnostics {
+                        if let Some(diagnostics) = query.diagnostics.as_deref_mut() {
                             diagnostics.add_details_from(
                                 &err,
                                 item.ident(),
@@ -483,14 +493,9 @@ impl Scopes {
                     .flatten()
                     .flat_map(|impl_| impl_.item(ident));
                 for item in items {
-                    match self.check_associated_item(
-                        ctx,
-                        from_scope_path,
-                        self_type,
-                        only_methods_with_receiver,
-                        ImplItem::Trait(item.clone()),
-                        ident.span(),
-                    ) {
+                    match self
+                        .check_associated_item(query.reborrow(), ImplItem::Trait(item.clone()))
+                    {
                         Ok(found_item) => {
                             if only_in_scope
                                 && !item
@@ -499,7 +504,7 @@ impl Scopes {
                                     .trait_
                                     .is_in_scope(ctx, from_scope_path)?
                             {
-                                if let Some(diagnostics) = &mut diagnostics {
+                                if let Some(diagnostics) = query.diagnostics.as_deref_mut() {
                                     diagnostics.add_detail(
                                         item.ident(),
                                         format!(
@@ -513,7 +518,7 @@ impl Scopes {
                             candidates.push(found_item);
                         }
                         Err(err) => {
-                            if let Some(diagnostics) = &mut diagnostics {
+                            if let Some(diagnostics) = query.diagnostics.as_deref_mut() {
                                 diagnostics.add_details_from(
                                     &err,
                                     item.ident(),
@@ -739,6 +744,22 @@ pub struct AssociatedItemQuery<'a> {
     pub only_in_scope: bool,
     pub from_scope_path: &'a ScopePath,
     pub diagnostics: Option<&'a mut Error>,
+    pub namespace: Option<NamespaceKind>,
+}
+
+impl<'a> AssociatedItemQuery<'a> {
+    fn reborrow(&mut self) -> AssociatedItemQuery<'_> {
+        AssociatedItemQuery {
+            ctx: self.ctx,
+            self_type: self.self_type,
+            ident: self.ident,
+            only_methods_with_receiver: self.only_methods_with_receiver,
+            only_in_scope: self.only_in_scope,
+            from_scope_path: self.from_scope_path,
+            diagnostics: self.diagnostics.as_deref_mut(),
+            namespace: self.namespace,
+        }
+    }
 }
 
 #[derive(Debug, Clone, Copy, From)]

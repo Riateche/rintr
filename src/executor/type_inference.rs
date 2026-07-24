@@ -55,19 +55,14 @@ pub fn syn_type_to_type_with_binding_frames(
     path_context: PathContext,
 ) -> anyhow::Result<Type> {
     match type_ {
-        syn::Type::Path(path) => {
-            if let Some(qself) = &path.qself {
-                bail!(unsupported(qself, "qualified type path"));
-            }
-
-            resolve_path_as_type(
-                context,
-                scope_path,
-                &path.path,
-                binding_frames,
-                path_context,
-            )
-        }
+        syn::Type::Path(path) => resolve_path_as_type(
+            context,
+            scope_path,
+            path.qself.as_ref(),
+            &path.path,
+            binding_frames,
+            path_context,
+        ),
         syn::Type::Slice(slice) => {
             let item = syn_type_to_type_with_binding_frames(
                 context,

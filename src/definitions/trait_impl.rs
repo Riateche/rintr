@@ -9,15 +9,19 @@ use {
         },
         executor::syn_type_to_type,
         name_resolver::{PathContext, resolve_path_as_trait},
+        namespace::NamespaceKind,
         scope_path::{ScopePath, ScopePathComponent},
         type_::Type,
     },
     anyhow::{Context, bail, ensure},
+    foldhash::HashSet,
     indexmap::IndexMap,
     parking_lot::{MappedMutexGuard, Mutex, MutexGuard},
     proc_macro2::Span,
+    scopeguard::defer,
     serde::{Deserialize, Serialize},
     std::{
+        cell::RefCell,
         hash::{Hash, Hasher},
         iter::once,
         sync::Arc,
@@ -51,6 +55,13 @@ impl TraitImplItemKind {
     #[expect(dead_code)]
     pub fn is_method(&self) -> bool {
         matches!(self, Self::Method { .. })
+    }
+
+    pub fn namespace(&self) -> NamespaceKind {
+        match self {
+            TraitImplItemKind::Method { .. } | TraitImplItemKind::Const => NamespaceKind::Value,
+            TraitImplItemKind::Type => NamespaceKind::Type,
+        }
     }
 }
 
@@ -98,7 +109,6 @@ impl TraitImplItem {
         &self.ident
     }
 
-    #[expect(dead_code)]
     pub fn kind(&self) -> TraitImplItemKind {
         self.kind
     }
@@ -126,6 +136,10 @@ struct TraitImplInner {
 /// It can be used later at execution stage to obtain a `ResolvedTraitImpl`.
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct TraitImpl(#[serde(with = "serde_rc")] Arc<TraitImplInner>);
+
+thread_local! {
+    static CURRENTLY_RESOLVING_TRAIT_IMPLS: RefCell<HashSet<TraitImpl>> = RefCell::new(HashSet::default());
+}
 
 impl TraitImpl {
     pub fn parse(
@@ -269,6 +283,24 @@ impl TraitImpl {
         &self,
         context: &InterpreterContext,
     ) -> anyhow::Result<MappedMutexGuard<'_, ResolvedTraitImpl>> {
+        tracing::trace!(
+            "parse impl {} for {}",
+            &self.0.trait_instance,
+            &self.0.self_type
+        );
+        if !CURRENTLY_RESOLVING_TRAIT_IMPLS
+            .with(|current| current.borrow_mut().insert(self.clone()))
+        {
+            bail!(
+                "already resolving `impl {} for {}`",
+                &self.0.trait_instance,
+                &self.0.self_type
+            );
+        }
+        defer! {
+            CURRENTLY_RESOLVING_TRAIT_IMPLS
+                .with(|current| current.borrow_mut().remove(self));
+        }
         let mut lock = self.0.resolved.lock();
         if lock.is_some() {
             return Ok(MutexGuard::map(lock, as_mut_unwrap));

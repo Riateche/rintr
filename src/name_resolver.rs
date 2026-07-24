@@ -111,64 +111,39 @@ fn self_type(
 
 pub fn resolve_path_as_type(
     context: &InterpreterContext,
-    from_scope_path: &ScopePath,
+    original_scope_path: &ScopePath,
+    qself: Option<&syn::QSelf>,
     path: &syn::Path,
     binding_frames: Option<&BindingFrames>,
     path_context: PathContext,
 ) -> anyhow::Result<Type> {
-    match resolve_path_as_type_inner2(
+    let mut args = ResolvePathInnerArgs {
         context,
-        from_scope_path,
+        original_scope_path,
+        qself,
         path,
         binding_frames,
         path_context,
-        None,
-    ) {
+        namespace: NamespaceKind::Type,
+        diagnostics: None,
+    };
+    match resolve_path_as_type_inner2(args.reborrow()) {
         Ok(value) => Ok(value),
         Err(err) => {
             let mut error = Error::from_anyhow(err, ErrorId::UnresolvedName, &path.span());
-            let r = resolve_path_as_type_inner2(
-                context,
-                from_scope_path,
-                path,
-                binding_frames,
-                path_context,
-                Some(&mut error),
-            );
+            args.diagnostics = Some(&mut error);
+            let r = resolve_path_as_type_inner2(args);
             ensure!(r.is_err(), "unexpected success on diagnostics run");
             Err(error.into())
         }
     }
 }
 
-fn resolve_path_as_type_inner2(
-    context: &InterpreterContext,
-    from_scope_path: &ScopePath,
-    path: &syn::Path,
-    binding_frames: Option<&BindingFrames>,
-    path_context: PathContext,
-    mut diagnostics: Option<&mut Error>,
-) -> anyhow::Result<Type> {
-    let result = resolve_path_as_type_inner(
-        context,
-        from_scope_path,
-        path,
-        ResolveStage::Normal,
-        binding_frames,
-        path_context,
-        diagnostics.as_deref_mut(),
-    );
+fn resolve_path_as_type_inner2(mut args: ResolvePathInnerArgs<'_>) -> anyhow::Result<Type> {
+    let result = resolve_path_as_type_inner(args.reborrow(), ResolveStage::Normal);
 
-    if result.is_err() && use_lang_prelude_fallback(path, NamespaceKind::Type) {
-        return resolve_path_as_type_inner(
-            context,
-            from_scope_path,
-            path,
-            ResolveStage::LangPreludeFallback,
-            binding_frames,
-            path_context,
-            diagnostics,
-        );
+    if result.is_err() && use_lang_prelude_fallback(args.path, NamespaceKind::Type) {
+        return resolve_path_as_type_inner(args, ResolveStage::LangPreludeFallback);
     }
 
     result
@@ -184,36 +159,23 @@ fn use_lang_prelude_fallback(path: &syn::Path, namespace: NamespaceKind) -> bool
 }
 
 fn resolve_path_as_type_inner(
-    context: &InterpreterContext,
-    from_scope_path: &ScopePath,
-    path: &syn::Path,
+    mut args: ResolvePathInnerArgs<'_>,
     stage: ResolveStage,
-    binding_frames: Option<&BindingFrames>,
-    path_context: PathContext,
-    diagnostics: Option<&mut Error>,
 ) -> anyhow::Result<Type> {
-    let resolved = resolve_path_inner(
-        ResolvePathInnerArgs {
-            context,
-            original_scope_path: from_scope_path,
-            qself: None,
-            path,
-            namespace: NamespaceKind::Type,
-            path_context,
-            binding_frames,
-            diagnostics,
-        },
-        stage,
-    )?;
+    let resolved = resolve_path_inner(args.reborrow(), stage)?;
     match resolved {
         ResolvedPath::TypeNamespaceItem(resolved) => match resolved {
-            TypeNamespaceItemKind::Enum(item) => Ok(Type::Enum(enum_to_type(context, &item)?)),
-            TypeNamespaceItemKind::Struct(item) => {
-                Ok(Type::Struct(struct_to_type(context, &item)?))
+            TypeNamespaceItemKind::Enum(item) => {
+                Ok(Type::Enum(enum_to_type(args.context, &item, true)?))
             }
-            TypeNamespaceItemKind::Union(_scope_path) => Err(unsupported(path, "union").into()),
+            TypeNamespaceItemKind::Struct(item) => {
+                Ok(Type::Struct(struct_to_type(args.context, &item, true)?))
+            }
+            TypeNamespaceItemKind::Union(_scope_path) => {
+                Err(unsupported(args.path, "union").into())
+            }
             TypeNamespaceItemKind::PrimitiveType(type_) => Ok(type_),
-            TypeNamespaceItemKind::TypeAlias(_) => Err(unsupported(path, "type alias").into()),
+            TypeNamespaceItemKind::TypeAlias(_) => Err(unsupported(args.path, "type alias").into()),
             TypeNamespaceItemKind::ExternCrate(_)
             | TypeNamespaceItemKind::Module(_)
             | TypeNamespaceItemKind::Trait(_)
@@ -222,7 +184,7 @@ fn resolve_path_as_type_inner(
                 ErrorId::ExpectedType,
                 "type",
                 &resolved.description_for_error(),
-                path,
+                args.path,
             )),
         },
         ResolvedPath::ImplItem(item) => match item {
@@ -307,14 +269,14 @@ pub fn resolve_path_as_struct_variant_or_union(
     )?;
     match &resolved {
         ResolvedPath::TypeNamespaceItem(resolved) => match resolved {
-            TypeNamespaceItemKind::Struct(item) => {
-                Ok(StructVariantOrUnion::Struct(struct_to_type(context, item)?))
-            }
+            TypeNamespaceItemKind::Struct(item) => Ok(StructVariantOrUnion::Struct(
+                struct_to_type(context, item, true)?,
+            )),
             TypeNamespaceItemKind::EnumVariant(item) => {
                 let enum_item = context.scopes.enum_item(&item.path().enum_scope)?;
                 Ok(StructVariantOrUnion::EnumVariant(ResolvedEnumVariantItem {
                     item: item.clone(),
-                    type_: enum_to_type(context, enum_item)?,
+                    type_: enum_to_type(context, enum_item, true)?,
                 }))
             }
             _ => Err(expected_x_got_y_error(
@@ -367,7 +329,7 @@ pub fn resolve_path_as_trait(
     )?;
     match resolved {
         ResolvedPath::TypeNamespaceItem(resolved) => match resolved {
-            TypeNamespaceItemKind::Trait(item) => trait_to_instance(context, item, self_type),
+            TypeNamespaceItemKind::Trait(item) => trait_to_instance(context, item, self_type, true),
             _ => Err(expected_x_got_y_error(
                 ErrorId::ExpectedTrait,
                 "trait",
@@ -548,6 +510,7 @@ fn trait_to_instance(
     context: &InterpreterContext,
     trait_: TraitItem,
     self_type: &Type,
+    evaluate_default: bool,
 ) -> anyhow::Result<TraitInstance> {
     let mut arguments = Vec::new();
     let self_param = trait_
@@ -563,7 +526,7 @@ fn trait_to_instance(
     binding_frame.add_generic(self_param.clone(), self_type.clone());
 
     for param in trait_.explicit_generics() {
-        let arg = if let Some(default) = param.default() {
+        let arg = if evaluate_default && let Some(default) = param.default() {
             syn_type_to_type_with_binding_frames(
                 context,
                 &trait_.trait_path().clone().into(),
@@ -803,10 +766,14 @@ enum LookupType {
     Preludes,
 }
 
-fn enum_to_type(ctx: &InterpreterContext, item: &EnumItem) -> anyhow::Result<EnumType> {
+fn enum_to_type(
+    ctx: &InterpreterContext,
+    item: &EnumItem,
+    evaluate_default: bool,
+) -> anyhow::Result<EnumType> {
     let mut arguments = Vec::new();
     for param in item.type_params() {
-        let arg = if let Some(default) = param.default() {
+        let arg = if evaluate_default && let Some(default) = param.default() {
             syn_type_to_type(
                 ctx,
                 item.enum_scope_path(),
@@ -821,10 +788,14 @@ fn enum_to_type(ctx: &InterpreterContext, item: &EnumItem) -> anyhow::Result<Enu
     Ok(EnumType::new(item.enum_scope_path().clone(), arguments))
 }
 
-fn struct_to_type(ctx: &InterpreterContext, item: &StructItem) -> anyhow::Result<StructType> {
+fn struct_to_type(
+    ctx: &InterpreterContext,
+    item: &StructItem,
+    evaluate_default: bool,
+) -> anyhow::Result<StructType> {
     let mut arguments = Vec::new();
     for param in item.generics() {
-        let arg = if let Some(default) = param.default() {
+        let arg = if evaluate_default && let Some(default) = param.default() {
             syn_type_to_type(
                 ctx,
                 item.struct_scope_path(),
@@ -850,8 +821,10 @@ fn scope_to_type(ctx: &InterpreterContext, scope_path: &ScopePath) -> anyhow::Re
         .get(&ident)
         .context("missing item")?;
     match &item.kind {
-        TypeNamespaceItemKind::Enum(item) => Ok(Some(Type::Enum(enum_to_type(ctx, item)?))),
-        TypeNamespaceItemKind::Struct(item) => Ok(Some(Type::Struct(struct_to_type(ctx, item)?))),
+        TypeNamespaceItemKind::Enum(item) => Ok(Some(Type::Enum(enum_to_type(ctx, item, false)?))),
+        TypeNamespaceItemKind::Struct(item) => {
+            Ok(Some(Type::Struct(struct_to_type(ctx, item, false)?)))
+        }
         TypeNamespaceItemKind::PrimitiveType(type_) => Ok(Some(type_.clone())),
         _ => Ok(None),
     }
@@ -881,6 +854,7 @@ fn scope_to_trait(
         ctx.interpreter,
         item.clone(),
         self_type,
+        false,
     )?))
 }
 
@@ -963,75 +937,6 @@ fn lookup_segment_in_scope(
                             }
                         }
                     }
-                    let current_type = match pos {
-                        ResolutionPos::Scope(scope_path) => {
-                            scope_to_type(ctx.interpreter, scope_path)?
-                        }
-                        ResolutionPos::Type(type_) => Some(type_.clone()),
-                        ResolutionPos::Trait(_) => None,
-                    };
-                    if let Some(type_) = current_type
-                        && ctx.path_context == PathContext::Expression
-                    {
-                        if let Some(impl_item) =
-                            ctx.interpreter
-                                .scopes
-                                .associated_item(AssociatedItemQuery {
-                                    ctx: ctx.interpreter,
-                                    self_type: &type_,
-                                    ident: &ctx.segment.ident,
-                                    only_methods_with_receiver: false,
-                                    only_in_scope: false,
-                                    from_scope_path: ctx.original_scope_path,
-                                    diagnostics: diagnostics.as_deref_mut(),
-                                })?
-                        {
-                            return Ok(Some(ResolvedPath::ImplItem(impl_item)));
-                        }
-                    }
-                    let current_trait = match pos {
-                        ResolutionPos::Scope(scope_path) => scope_to_trait(&ctx, scope_path)?,
-                        ResolutionPos::Type(_) => None,
-                        ResolutionPos::Trait(trait_) => Some(trait_.clone()),
-                    };
-                    if let Some(trait_instance) = current_trait
-                        && trait_instance
-                            .trait_
-                            .items()
-                            .iter()
-                            .any(|item| item.ident == ctx.segment.ident)
-                    {
-                        if let Some(qself_type) = ctx.qself_type {
-                            let impl_ = ctx
-                                .interpreter
-                                .scopes
-                                .trait_impl(
-                                    ctx.interpreter,
-                                    qself_type,
-                                    (&trait_instance).into(),
-                                    &ctx.segment.span(),
-                                    diagnostics.as_deref_mut(),
-                                )?
-                                .ok_or_else(|| {
-                                    Error::new(
-                                        ErrorId::MissingTraitImpl,
-                                        &ctx.qself_span(),
-                                        format!(
-                                            "{} is not implemented for {}",
-                                            trait_instance.description_for_error(),
-                                            qself_type.description_for_error(),
-                                        ),
-                                        "missing trait implementation",
-                                    )
-                                })?;
-                            let item = impl_
-                                .item(&ctx.segment.ident)
-                                .context("missing expected item")?;
-                            return Ok(Some(ResolvedPath::ImplItem(item.clone())));
-                        } else {
-                            bail!(unsupported(ctx.path, "path to trait item"));
-                        }
-                    }
                 }
                 NamespaceKind::Macro => {
                     if let ResolutionPos::Scope(pos) = pos {
@@ -1044,6 +949,81 @@ fn lookup_segment_in_scope(
                     }
                 }
             }
+
+            if !ctx.is_first_segment
+                && (ctx.path_context == PathContext::Expression
+                    || ctx.path_context == PathContext::Declaration)
+            {
+                let current_type = match pos {
+                    ResolutionPos::Scope(scope_path) => scope_to_type(ctx.interpreter, scope_path)?,
+                    ResolutionPos::Type(type_) => Some(type_.clone()),
+                    ResolutionPos::Trait(_) => None,
+                };
+                if let Some(type_) = current_type {
+                    if let Some(impl_item) =
+                        ctx.interpreter
+                            .scopes
+                            .associated_item(AssociatedItemQuery {
+                                ctx: ctx.interpreter,
+                                self_type: &type_,
+                                ident: &ctx.segment.ident,
+                                only_methods_with_receiver: false,
+                                only_in_scope: true,
+                                from_scope_path: ctx.original_scope_path,
+                                diagnostics: diagnostics.as_deref_mut(),
+                                namespace: Some(ctx.segment_namespace),
+                            })?
+                    {
+                        return Ok(Some(ResolvedPath::ImplItem(impl_item)));
+                    }
+                }
+                let current_trait = match pos {
+                    ResolutionPos::Scope(scope_path) => scope_to_trait(&ctx, scope_path)?,
+                    ResolutionPos::Type(_) => None,
+                    ResolutionPos::Trait(trait_) => Some(trait_.clone()),
+                };
+                if let Some(trait_instance) = current_trait
+                    && trait_instance
+                        .trait_
+                        .items()
+                        .iter()
+                        .any(|item| item.ident == ctx.segment.ident)
+                {
+                    if let Some(qself_type) = ctx.qself_type {
+                        let impl_ = ctx
+                            .interpreter
+                            .scopes
+                            .trait_impl(
+                                ctx.interpreter,
+                                qself_type,
+                                (&trait_instance).into(),
+                                &ctx.segment.span(),
+                                diagnostics.as_deref_mut(),
+                            )?
+                            .ok_or_else(|| {
+                                Error::new(
+                                    ErrorId::MissingTraitImpl,
+                                    &ctx.qself_span(),
+                                    format!(
+                                        "{} is not implemented for {}",
+                                        trait_instance.description_for_error(),
+                                        qself_type.description_for_error(),
+                                    ),
+                                    "missing trait implementation",
+                                )
+                            })?;
+                        let item = impl_
+                            .item(&ctx.segment.ident)
+                            .context("missing expected item")?;
+                        if item.namespace() == ctx.segment_namespace {
+                            return Ok(Some(ResolvedPath::ImplItem(item.clone())));
+                        }
+                    } else {
+                        bail!(unsupported(ctx.path, "path to trait item"));
+                    }
+                }
+            }
+
             Ok(None)
         }
         LookupType::GlobImports => {

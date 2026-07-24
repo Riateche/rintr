@@ -17,6 +17,7 @@ use {
     crate::{
         context::InterpreterContext,
         definitions::{impl_::InherentImplItem, trait_impl::AssociatedTypeDefinition},
+        namespace::NamespaceKind,
         type_::Type,
     },
     derive_more::From,
@@ -77,6 +78,13 @@ impl ImplItem {
                 .resolved(context)?
                 .item(item.ident())
                 .cloned(),
+        }
+    }
+
+    pub fn namespace(&self) -> NamespaceKind {
+        match self {
+            ImplItem::Inherent(_) => NamespaceKind::Value,
+            ImplItem::Trait(item) => item.kind().namespace(),
         }
     }
 }
@@ -183,6 +191,13 @@ impl ImplItemDefinition {
             ImplItemDefinition::Method(item) => Some(item.as_function().generics()),
             ImplItemDefinition::Const(_) => None,
             ImplItemDefinition::Type(item) => Some(item.type_params()),
+        }
+    }
+
+    pub fn namespace(&self) -> NamespaceKind {
+        match self {
+            ImplItemDefinition::Method(_) | ImplItemDefinition::Const(_) => NamespaceKind::Value,
+            ImplItemDefinition::Type(_) => NamespaceKind::Type,
         }
     }
 }
