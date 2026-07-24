@@ -225,6 +225,7 @@ impl ValueNamespaceItemKind {
         }
     }
 
+    #[expect(dead_code)]
     pub fn scope_path(&self) -> Option<&ScopePath> {
         match self {
             ValueNamespaceItemKind::Function(item) => Some(item.fn_scope_path()),
