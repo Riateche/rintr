@@ -378,7 +378,7 @@ impl ResolvedInherentImpl {
     ///
     /// Returns an error if the substitution definitely violates a bound
     /// on the `impl`'s type parameters.
-    pub fn instantiate(
+    pub fn substitute_params(
         &self,
         mapping: &IndexMap<TypeParameter, Type>,
         context: &InterpreterContext,
@@ -398,7 +398,7 @@ impl ResolvedInherentImpl {
             let new_item: ImplItemDefinitionOrError = match item {
                 ImplItemDefinitionOrError::Definition(item) => match item {
                     ImplItemDefinition::Method(method) => {
-                        match method.instantiate_impl(mapping, context, span) {
+                        match method.substitute_params(mapping, context, span) {
                             Ok(new_method) => ImplItemDefinition::Method(new_method).into(),
                             Err(err) => ImplItemDefinitionOrError::Error(
                                 method.ident().clone(),
@@ -407,7 +407,7 @@ impl ResolvedInherentImpl {
                         }
                     }
                     ImplItemDefinition::Const(const_) => {
-                        match const_.instantiate_impl(mapping, context, span) {
+                        match const_.substitute_params(mapping, context, span) {
                             Ok(new_const) => ImplItemDefinition::Const(new_const).into(),
                             Err(err) => ImplItemDefinitionOrError::Error(
                                 const_.ident().clone(),
@@ -416,7 +416,7 @@ impl ResolvedInherentImpl {
                         }
                     }
                     ImplItemDefinition::Type(type_definition) => {
-                        match type_definition.instantiate(mapping, context, span) {
+                        match type_definition.substitute_params(mapping, context, span) {
                             Ok(new_definition) => ImplItemDefinition::Type(new_definition).into(),
                             Err(err) => ImplItemDefinitionOrError::Error(
                                 type_definition.ident().clone(),
