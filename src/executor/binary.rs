@@ -15,6 +15,7 @@ use {
     },
     anyhow::{Context, bail},
     indexmap::IndexMap,
+    itertools::Itertools,
     proc_macro2::Span,
     syn::{BinOp, ExprBinary, Ident, spanned::Spanned},
 };
@@ -142,6 +143,7 @@ pub fn execute_binary_expression(
         &self_type,
         &trait_path,
         take_ref,
+        &expr.right,
         &expr.span(),
     )?;
 
@@ -224,12 +226,25 @@ fn right_operand_type_hint(
     left_type: &Type,
     trait_path: &TraitPath,
     _take_ref: bool, // TODO: handle refs
+    right_expr: &syn::Expr,
     call_site: &Span,
 ) -> anyhow::Result<TypeHint> {
-    let impls =
-        context
-            .scopes
-            .trait_impls(context, left_type, trait_path.into(), call_site, None)?;
+    let impls = context
+        .scopes
+        .trait_impls(context, left_type, trait_path.into(), call_site, None)?
+        .into_iter()
+        .filter(|impl_| {
+            if is_int_literal(right_expr) {
+                impl_
+                    .trait_instance()
+                    .arguments
+                    .first()
+                    .is_some_and(|arg| arg.as_numeric().is_some_and(|arg| arg.is_integer()))
+            } else {
+                true
+            }
+        })
+        .collect_vec();
     if impls.len() == 1 {
         let arg_type = impls[0]
             .trait_instance()

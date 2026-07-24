@@ -52,6 +52,14 @@ impl NumericType {
             NumericType::Float(_type_) => bail!(unsupported(span, "float from bytes")),
         }
     }
+
+    /// Returns `true` if the numeric type is [`Integer`].
+    ///
+    /// [`Integer`]: NumericType::Integer
+    #[must_use]
+    pub fn is_integer(&self) -> bool {
+        matches!(self, Self::Integer(..))
+    }
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
