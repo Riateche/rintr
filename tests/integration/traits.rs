@@ -1103,3 +1103,25 @@ fn self_type_in_trait_const_default() {
         "1",
     );
 }
+
+#[test]
+fn associated_type() {
+    assert_output(
+        r#"
+        trait Tr {
+            type T;
+        }
+        struct S;
+        impl Tr for S {
+            type T = u32;
+        }
+        fn f(x: <S as Tr>::T) {
+            println!("{}", x);
+        }
+        fn main() {
+            f(1);
+        }
+        "#,
+        "1",
+    );
+}

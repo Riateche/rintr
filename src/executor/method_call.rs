@@ -124,6 +124,7 @@ pub fn find_matching_method(
         only_in_scope: true,
         from_scope_path,
         diagnostics,
+        namespace: None,
     })?
     else {
         return Ok(None);
