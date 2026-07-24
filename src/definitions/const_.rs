@@ -5,7 +5,7 @@ use {
         ScopePath,
         binding::BindingFrameKind,
         context::InterpreterContext,
-        definitions::{TypeParameter, TypeParameterDefinition, TypeParameters},
+        definitions::{TypeParameter, TypeParameters},
         executor::{ExecutionContext, ExpressionOutput, execute_expression, syn_type_to_type},
         name_resolver::PathContext,
         type_::{Type, TypeHint},
@@ -133,14 +133,14 @@ impl ConstDefinition {
         context: &InterpreterContext,
         parent_scope_path: &ScopePath,
         self_type: &Type,
-        impl_params: TypeParameterDefinition,
+        impl_params: TypeParameters,
         item: &syn::ImplItemConst,
     ) -> anyhow::Result<Self> {
         let data = ConstDefinitionInner {
             parent_scope_path: parent_scope_path.clone(),
             ident: item.ident.clone(),
             self_type: Some(self_type.clone()),
-            impl_or_trait_params: Some(impl_params.into()),
+            impl_or_trait_params: Some(impl_params),
             type_: syn_type_to_type(
                 context,
                 parent_scope_path,
@@ -159,14 +159,14 @@ impl ConstDefinition {
         context: &InterpreterContext,
         parent_scope_path: &ScopePath,
         self_type: &Type,
-        trait_params: TypeParameterDefinition,
+        trait_params: TypeParameters,
         item: &syn::TraitItemConst,
     ) -> anyhow::Result<Self> {
         let data = ConstDefinitionInner {
             parent_scope_path: parent_scope_path.clone(),
             ident: item.ident.clone(),
             self_type: Some(self_type.clone()),
-            impl_or_trait_params: Some(trait_params.into()),
+            impl_or_trait_params: Some(trait_params),
             type_: syn_type_to_type(
                 context,
                 parent_scope_path,

@@ -4,8 +4,8 @@ use {
     crate::{
         context::InterpreterContext,
         definitions::{
-            FieldsDefinitionKind, FunctionDefinition, TypeParameter, TypeParameterDefinition,
-            TypeParameters, bounds::Bounds, function::FunctionImplementation,
+            FieldsDefinitionKind, FunctionDefinition, TypeParameter, TypeParameters,
+            bounds::Bounds, function::FunctionImplementation,
         },
         scope_path::ScopePath,
         type_::{FnType, StructType, Type, TypeHint},
@@ -94,7 +94,7 @@ struct StructDefinitionInner {
     struct_scope_path: ScopePath,
     ident: Ident,
     fields: FieldsDefinitionKind,
-    type_params: TypeParameterDefinition,
+    type_params: TypeParameters,
 }
 
 const _: () = const {
@@ -136,7 +136,7 @@ impl StructDefinition {
             struct_scope_path: struct_scope_path.clone(),
             ident: item.ident.clone(),
             fields: FieldsDefinitionKind::parse(context, struct_scope_path, &item.fields)?,
-            type_params: TypeParameterDefinition::new(
+            type_params: TypeParameters::new(
                 type_parameters,
                 Bounds::parse(context, struct_scope_path, &item.generics)?,
             ),
@@ -151,20 +151,14 @@ impl StructDefinition {
         &self.0.ident
     }
 
-    pub fn type_params(&self) -> &TypeParameterDefinition {
+    pub fn type_params(&self) -> &TypeParameters {
         &self.0.type_params
     }
 
     pub fn as_type(&self) -> StructType {
         StructType::new(
             self.0.struct_scope_path.clone(),
-            self.0
-                .type_params
-                .type_parameters()
-                .iter()
-                .cloned()
-                .map(Type::GenericParameter)
-                .collect(),
+            self.0.type_params.values().to_vec(),
         )
     }
 
@@ -176,17 +170,11 @@ impl StructDefinition {
                     fields.iter().map(|f| f.type_().clone()).collect(),
                     Type::Struct(StructType::new(
                         self.type_scope().clone(),
-                        self.0
-                            .type_params
-                            .type_parameters()
-                            .iter()
-                            .cloned()
-                            .map(Type::GenericParameter)
-                            .collect(),
+                        self.0.type_params.values().to_vec(),
                     )),
                 );
                 let definition = self.clone();
-                let params = TypeParameters::from(self.0.type_params.clone());
+                let params = self.0.type_params.clone();
                 let func = FunctionDefinition::new(
                     self.ident().clone(),
                     params.clone(),
@@ -201,14 +189,15 @@ impl StructDefinition {
                 Some(ValueBox::new(FnValue(func)))
             }
             FieldsDefinitionKind::Unit => {
+                // TODO: move this logic somewhere else?
                 let mut generics = None;
-                if !self.0.type_params.is_empty() {
+                if !self.0.type_params.params().is_empty() {
                     match type_hint {
                         TypeHint::Exact(expected_type) | TypeHint::Likely(expected_type) => {
                             if let Type::Struct(expected_type) = expected_type {
                                 if expected_type.struct_scope_path() == &self.0.struct_scope_path
                                     && expected_type.generics().len()
-                                        == self.0.type_params.type_parameters().len()
+                                        == self.0.type_params.params().len()
                                 {
                                     generics = Some(expected_type.generics().to_vec());
                                 }
@@ -217,8 +206,7 @@ impl StructDefinition {
                         TypeHint::Infer => {}
                     }
                 }
-                let generics = generics
-                    .unwrap_or_else(|| self.0.type_params.type_parameters_as_types().collect());
+                let generics = generics.unwrap_or_else(|| self.0.type_params.values().to_vec());
                 let value =
                     StructValue::new_validated(self.clone(), generics, FieldsValueKind::Unit);
                 Some(ValueBox::new(value))

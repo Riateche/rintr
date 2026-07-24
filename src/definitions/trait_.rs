@@ -3,8 +3,7 @@ use {
         context::InterpreterContext,
         definitions::{
             ConstDefinition, ImplItemDefinition, MethodDefinition, TraitImplItemKind,
-            TypeParameter, TypeParameterDefinition, bounds::Bounds,
-            trait_impl::AssociatedTypeDefinition,
+            TypeParameter, TypeParameters, bounds::Bounds, trait_impl::AssociatedTypeDefinition,
         },
         scope::ScopeKind,
         scope_path::{ScopePath, ScopePathComponent},
@@ -302,7 +301,7 @@ struct TraitDefinitionInner {
     #[serde(with = "serde_rc")]
     syn_item: Arc<syn::ItemTrait>,
     trait_item: TraitItem,
-    type_params: TypeParameterDefinition,
+    type_params: TypeParameters,
 }
 
 /// `trait` item with resolved types (not yet though).
@@ -331,7 +330,7 @@ impl TraitDefinition {
         let trait_scope_path = trait_item.trait_path().clone().into();
         let params = trait_item.all_generics();
         let bounds = Bounds::parse(context, &trait_scope_path, &syn_item.generics)?;
-        let type_params = TypeParameterDefinition::new(params.to_vec(), bounds.clone());
+        let type_params = TypeParameters::new(params.to_vec(), bounds.clone());
         let self_type = Type::GenericParameter(
             trait_item
                 .all_generics()

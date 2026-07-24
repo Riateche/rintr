@@ -6,7 +6,6 @@ use {
         definitions::{
             FieldsDefinitionKind, FunctionDefinition, TypeParameter, TypeParameters,
             bounds::Bounds, function::FunctionImplementation,
-            generic_param::TypeParameterDefinition,
         },
         executor::{ExecutionContext, ExpressionOutput, execute_expression},
         scope_path::{EnumVariantPath, ScopePath},
@@ -141,7 +140,7 @@ struct EnumDefinitionInner {
     ident: Ident,
     discriminant_type: IntegerType,
     repr_discriminant_type: Option<IntegerType>,
-    type_params: TypeParameterDefinition,
+    type_params: TypeParameters,
     // Use `IndexMap` to preserve declaration order.
     variants: IndexMap<Ident, EnumVariantDefinition>,
 }
@@ -171,7 +170,7 @@ impl EnumDefinition {
         let repr_discriminant_type = parse_repr(&item.0.syn_item.attrs)?;
         let discriminant_type = repr_discriminant_type.unwrap_or(IntegerType::ISize);
         let bounds = Bounds::parse(context, enum_scope_path, &item.0.syn_item.generics)?;
-        let type_params = TypeParameterDefinition::new(item.type_params().to_vec(), bounds);
+        let type_params = TypeParameters::new(item.type_params().to_vec(), bounds);
         let mut variants = IndexMap::default();
         let mut previous_discriminant_value = None;
         for variant_item in &item.0.syn_item.variants {
@@ -277,7 +276,7 @@ impl EnumDefinition {
     }
 
     #[expect(dead_code)]
-    pub fn type_params(&self) -> &TypeParameterDefinition {
+    pub fn type_params(&self) -> &TypeParameters {
         &self.0.type_params
     }
 
@@ -440,7 +439,7 @@ pub struct EnumVariantDefinitionInner {
     enum_scope_path: ScopePath,
     ident: Ident,
     discriminant: EnumVariantDiscriminantValue,
-    enum_params: TypeParameterDefinition,
+    enum_params: TypeParameters,
     fields: FieldsDefinitionKind,
 }
 
@@ -464,7 +463,7 @@ impl EnumVariantDefinition {
         context: &InterpreterContext,
         enum_scope_path: &ScopePath,
         item: &syn::Variant,
-        enum_params: TypeParameterDefinition,
+        enum_params: TypeParameters,
         discriminant_type: IntegerType,
         previous_discriminant_value: Option<EnumVariantDiscriminantValue>,
     ) -> anyhow::Result<Self> {
@@ -504,20 +503,14 @@ impl EnumVariantDefinition {
         &self.0.enum_scope_path
     }
 
-    pub fn enum_params(&self) -> &TypeParameterDefinition {
+    pub fn enum_params(&self) -> &TypeParameters {
         &self.0.enum_params
     }
 
     pub fn as_type(&self) -> EnumType {
         EnumType::new(
             self.0.enum_scope_path.clone(),
-            self.0
-                .enum_params
-                .type_parameters()
-                .iter()
-                .cloned()
-                .map(Type::GenericParameter)
-                .collect(),
+            self.0.enum_params.values().to_vec(),
         )
     }
 
@@ -527,19 +520,10 @@ impl EnumVariantDefinition {
             FieldsDefinitionKind::Unnamed(fields) => {
                 let fn_type = FnType::new(
                     fields.iter().map(|f| f.type_().clone()).collect(),
-                    Type::Enum(EnumType::new(
-                        self.0.enum_scope_path.clone(),
-                        self.0
-                            .enum_params
-                            .type_parameters()
-                            .iter()
-                            .cloned()
-                            .map(Type::GenericParameter)
-                            .collect(),
-                    )),
+                    Type::Enum(self.as_type()),
                 );
                 let variant_definition = self.clone();
-                let params = TypeParameters::from(self.0.enum_params.clone());
+                let params = self.0.enum_params.clone();
                 let func = FunctionDefinition::new(
                     self.ident().clone(),
                     params.clone(),
@@ -554,14 +538,15 @@ impl EnumVariantDefinition {
                 Some(ValueBox::new(FnValue(func)))
             }
             FieldsDefinitionKind::Unit => {
+                // TODO: move this logic somewhere else?
                 let mut generics = None;
-                if !self.0.enum_params.is_empty() {
+                if !self.0.enum_params.params().is_empty() {
                     match type_hint {
                         TypeHint::Exact(expected_type) | TypeHint::Likely(expected_type) => {
                             if let Type::Enum(expected_type) = expected_type {
                                 if expected_type.enum_scope_path() == &self.0.enum_scope_path
                                     && expected_type.generics().len()
-                                        == self.0.enum_params.type_parameters().len()
+                                        == self.0.enum_params.params().len()
                                 {
                                     generics = Some(expected_type.generics().to_vec());
                                 }
@@ -570,8 +555,7 @@ impl EnumVariantDefinition {
                         TypeHint::Infer => {}
                     }
                 }
-                let generics = generics
-                    .unwrap_or_else(|| self.0.enum_params.type_parameters_as_types().collect());
+                let generics = generics.unwrap_or_else(|| self.0.enum_params.values().to_vec());
                 let value = EnumValue::new_validated(self.clone(), generics, FieldsValueKind::Unit);
                 Some(ValueBox::new(value))
             }

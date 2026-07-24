@@ -4,7 +4,7 @@ use {
         context::InterpreterContext,
         definitions::{
             ConstItem, EnumItem, EnumVariantItem, EnumVariantValueItem, FunctionItem, StaticItem,
-            StructItem, StructValueItem, TraitItem, TypeParameterDefinition,
+            StructItem, StructValueItem, TraitItem, TypeParameters,
         },
         error::{Error, ErrorId},
         scope_path::ScopePath,
@@ -205,13 +205,10 @@ impl ValueNamespaceItemKind {
         }
     }
 
-    pub fn type_params(
-        &self,
-        context: &InterpreterContext,
-    ) -> anyhow::Result<TypeParameterDefinition> {
+    pub fn type_params(&self, context: &InterpreterContext) -> anyhow::Result<TypeParameters> {
         match self {
             ValueNamespaceItemKind::Function(item) => {
-                Ok(item.definition(context)?.generics().clone().into())
+                Ok(item.definition(context)?.generics().clone())
             }
             ValueNamespaceItemKind::Struct(item) => {
                 Ok(item.definition(context)?.type_params().clone())
@@ -220,7 +217,7 @@ impl ValueNamespaceItemKind {
                 Ok(item.definition(context)?.enum_params().clone())
             }
             ValueNamespaceItemKind::Const(_) | ValueNamespaceItemKind::Static(_) => {
-                Ok(TypeParameterDefinition::empty())
+                Ok(TypeParameters::empty())
             }
         }
     }

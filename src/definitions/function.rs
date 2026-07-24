@@ -6,7 +6,7 @@ use {
         context::InterpreterContext,
         definitions::{
             EnumVariantDefinition, FieldsDefinitionKind, StructDefinition, TypeParameter,
-            TypeParameterDefinition, as_mut_unwrap, bounds::Bounds, generic_param::TypeParameters,
+            as_mut_unwrap, bounds::Bounds, generic_param::TypeParameters,
         },
         executor::{syn_return_type_to_type, syn_type_to_type},
         name_resolver::PathContext,
@@ -37,12 +37,12 @@ pub enum FunctionItemKind {
     Associated {
         #[serde(with = "serde_rc")]
         item: Arc<syn::ImplItemFn>,
-        impl_params: TypeParameterDefinition,
+        impl_params: TypeParameters,
     },
     TraitDefault {
         #[serde(with = "serde_rc")]
         item: Arc<syn::TraitItemFn>,
-        trait_params: TypeParameterDefinition,
+        trait_params: TypeParameters,
     },
     NoBody(ItemFnNoBody),
 }
@@ -202,13 +202,13 @@ impl FunctionDefinition {
                 FunctionItemKind::TraitDefault { item, trait_params } => {
                     FunctionImplementation::TraitDefault {
                         item: item.clone(),
-                        trait_generics: TypeParameters::from(trait_params.clone()),
+                        trait_generics: trait_params.clone(),
                     }
                 }
                 FunctionItemKind::Associated { item, impl_params } => {
                     FunctionImplementation::Associated {
                         item: item.clone(),
-                        impl_generics: TypeParameters::from(impl_params.clone()),
+                        impl_generics: impl_params.clone(),
                     }
                 }
                 FunctionItemKind::NoBody(item) => {
