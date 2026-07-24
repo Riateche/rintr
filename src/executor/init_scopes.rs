@@ -423,7 +423,7 @@ fn init_scopes_for_item(
                         let fn_scope_path = context.scopes.add_scope(
                             &trait_scope_path,
                             ScopePathComponent::Function(item.sig.ident.clone()),
-                            item,
+                            &item.sig.ident,
                         )?;
                         let fn_scope = context.scopes.get_mut(&fn_scope_path)?;
                         register_generic_params(fn_scope, &item.sig.generics)?;
@@ -433,10 +433,16 @@ fn init_scopes_for_item(
                             }
                         }
                     }
-                    syn::TraitItem::Type(_)
-                    | syn::TraitItem::Macro(_)
-                    | syn::TraitItem::Verbatim(_)
-                    | _ => {}
+                    syn::TraitItem::Type(item) => {
+                        let type_scope_path = context.scopes.add_scope(
+                            &trait_scope_path,
+                            ScopePathComponent::Type(item.ident.clone()),
+                            &item.ident,
+                        )?;
+                        let type_scope = context.scopes.get_mut(&type_scope_path)?;
+                        register_generic_params(type_scope, &item.generics)?;
+                    }
+                    syn::TraitItem::Macro(_) | syn::TraitItem::Verbatim(_) | _ => {}
                 }
             }
         }
@@ -794,7 +800,16 @@ fn init_scopes_for_impl_item(
                 init_scopes_for_statement(context, &fn_scope_path, statement)?;
             }
         }
-        syn::ImplItem::Type(_) | syn::ImplItem::Macro(_) | syn::ImplItem::Verbatim(_) => {}
+        syn::ImplItem::Type(item) => {
+            let type_scope_path = context.scopes.add_scope(
+                scope_path,
+                ScopePathComponent::Type(item.ident.clone()),
+                &item.ident,
+            )?;
+            let type_scope = context.scopes.get_mut(&type_scope_path)?;
+            register_generic_params(type_scope, &item.generics)?;
+        }
+        syn::ImplItem::Macro(_) | syn::ImplItem::Verbatim(_) => {}
         other => warn!(?other, "unknown item"),
     }
     Ok(())

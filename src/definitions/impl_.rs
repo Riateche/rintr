@@ -415,6 +415,19 @@ impl ResolvedInherentImpl {
                             ),
                         }
                     }
+                    ImplItemDefinition::Type(type_definition) => {
+                        match type_definition.instantiate(mapping, context, span) {
+                            Ok(new_definition) => ImplItemDefinition::Type(new_definition).into(),
+                            Err(err) => ImplItemDefinitionOrError::Error(
+                                type_definition.ident().clone(),
+                                Error::from_anyhow(
+                                    err,
+                                    ErrorId::SyntaxError,
+                                    &type_definition.ident(),
+                                ),
+                            ),
+                        }
+                    }
                 },
                 ImplItemDefinitionOrError::Error(..) => item.clone(),
             };

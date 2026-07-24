@@ -9,7 +9,7 @@ use {
         },
         executor::syn_type_to_type,
         name_resolver::{PathContext, resolve_path_as_trait},
-        scope_path::ScopePath,
+        scope_path::{ScopePath, ScopePathComponent},
         type_::Type,
     },
     anyhow::{Context, bail, ensure},
@@ -43,7 +43,7 @@ pub struct TraitImplItemInfo {
 pub enum TraitImplItemKind {
     Method { has_receiver_argument: bool },
     Const,
-    // TODO: Type
+    Type,
 }
 
 impl TraitImplItemKind {
@@ -86,6 +86,7 @@ impl TraitImplItem {
                 }
             }
             TraitImplItemKind::Const => format!("associated const `{}`", self.ident),
+            TraitImplItemKind::Type => format!("associated type `{}`", self.ident),
         }
     }
 
@@ -201,8 +202,25 @@ impl TraitImpl {
                         },
                     });
                 }
-                syn::ImplItem::Type(_) => {
-                    // Unimplemented.
+                syn::ImplItem::Type(item) => {
+                    if let Some(pos) = remaining_trait_items
+                        .iter()
+                        .position(|i| i.ident == item.ident)
+                    {
+                        remaining_trait_items.remove(pos);
+                    } else {
+                        // TODO: propagate trait impl parse errors to ui
+                        bail!(
+                            "const `{}` is not a member of trait `{}`",
+                            item.ident,
+                            trait_instance.trait_.ident()
+                        );
+                    }
+                    items.push(TraitImplItemInfo {
+                        ident: item.ident.clone(),
+                        use_default: false,
+                        kind: TraitImplItemKind::Type,
+                    });
                 }
                 syn::ImplItem::Macro(_) => {}
                 syn::ImplItem::Verbatim(_) => {}
@@ -330,6 +348,85 @@ impl Eq for TraitImpl {}
 impl Hash for TraitImpl {
     fn hash<H: Hasher>(&self, state: &mut H) {
         Arc::as_ptr(&self.0).hash(state);
+    }
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+struct AssociatedTypeDefinitionInner {
+    ident: Ident,
+    type_params: TypeParameters,
+    type_: Type,
+    self_type: Type,
+}
+
+/// Function (not inside an `impl`) with resolved types.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct AssociatedTypeDefinition(#[serde(with = "serde_rc")] Arc<AssociatedTypeDefinitionInner>);
+
+impl PartialEq for AssociatedTypeDefinition {
+    fn eq(&self, other: &Self) -> bool {
+        Arc::ptr_eq(&self.0, &other.0)
+    }
+}
+impl Eq for AssociatedTypeDefinition {}
+impl Hash for AssociatedTypeDefinition {
+    fn hash<H: Hasher>(&self, state: &mut H) {
+        Arc::as_ptr(&self.0).hash(state);
+    }
+}
+impl AssociatedTypeDefinition {
+    pub fn parse(
+        context: &InterpreterContext,
+        self_type: &Type,
+        type_scope_path: &ScopePath,
+        ident: &Ident,
+        syn_generics: &syn::Generics,
+        syn_type: &syn::Type,
+    ) -> anyhow::Result<Self> {
+        let type_ = syn_type_to_type(context, type_scope_path, syn_type, PathContext::Declaration)?;
+        let params = &context.scopes.get(type_scope_path)?.type_params;
+        let bounds = Bounds::parse(context, type_scope_path, syn_generics)?;
+        let type_params = TypeParameterDefinition::new(params.to_vec(), bounds.clone()).into();
+        Ok(Self(Arc::new(AssociatedTypeDefinitionInner {
+            ident: ident.clone(),
+            type_params,
+            type_,
+            self_type: self_type.clone(),
+        })))
+    }
+
+    pub fn ident(&self) -> &Ident {
+        &self.0.ident
+    }
+
+    pub fn type_params(&self) -> &TypeParameters {
+        &self.0.type_params
+    }
+
+    pub fn type_(&self) -> &Type {
+        &self.0.type_
+    }
+
+    pub fn self_type(&self) -> &Type {
+        &self.0.self_type
+    }
+
+    pub fn instantiate(
+        &self,
+        mapping: &IndexMap<TypeParameter, Type>,
+        context: &InterpreterContext,
+        span: &Span,
+    ) -> anyhow::Result<Self> {
+        let inner = AssociatedTypeDefinitionInner {
+            type_params: self
+                .0
+                .type_params
+                .substitute_params(mapping, context, span)?,
+            ident: self.0.ident.clone(),
+            type_: self.0.type_.substitute_params(mapping),
+            self_type: self.0.self_type.substitute_params(mapping),
+        };
+        Ok(Self(Arc::new(inner)))
     }
 }
 
@@ -464,6 +561,42 @@ impl ResolvedTraitImpl {
                         }
                     }
                 }
+                syn::ImplItem::Type(item) => {
+                    if let Some(pos) = remaining_trait_items
+                        .iter()
+                        .position(|i| i.ident == item.ident)
+                    {
+                        remaining_trait_items.remove(pos);
+                    } else {
+                        // TODO: propagate trait impl parse errors to ui
+                        bail!(
+                            "associated type `{}` is not a member of trait `{}`",
+                            item.ident,
+                            trait_instance.trait_.ident()
+                        );
+                    }
+
+                    let type_scope_path =
+                        impl_scope_path.join(ScopePathComponent::Type(item.ident.clone()));
+                    // TODO: check conformance to trait
+                    match AssociatedTypeDefinition::parse(
+                        context,
+                        self_type,
+                        &type_scope_path,
+                        &item.ident,
+                        &item.generics,
+                        &item.ty,
+                    ) {
+                        Ok(item) => inner.items.push(ImplItemDefinition::Type(item).into()),
+                        Err(error) => {
+                            tracing::trace!(?error, "failed to parse impl associated type");
+                            inner.items.push(ImplItemDefinitionOrError::Error(
+                                item.ident.clone(),
+                                Error::from_anyhow(error, ErrorId::SyntaxError, &item.ident),
+                            ));
+                        }
+                    }
+                }
                 // Other items are not supported for traits yet
                 _ => {}
             }
@@ -560,26 +693,15 @@ impl ResolvedTraitImpl {
         let mut items = Vec::new();
         for item in &self.0.items {
             let new_item: ImplItemDefinitionOrError = match item {
-                ImplItemDefinitionOrError::Definition(item) => match item {
-                    ImplItemDefinition::Method(method) => {
-                        match method.instantiate_impl(mapping, context, span) {
-                            Ok(new_method) => ImplItemDefinition::Method(new_method).into(),
-                            Err(err) => ImplItemDefinitionOrError::Error(
-                                method.ident().clone(),
-                                Error::from_anyhow(err, ErrorId::SyntaxError, &method.ident()),
-                            ),
-                        }
+                ImplItemDefinitionOrError::Definition(item) => {
+                    match item.instantiate_impl(mapping, context, span) {
+                        Ok(item) => item.into(),
+                        Err(err) => ImplItemDefinitionOrError::Error(
+                            item.ident().clone(),
+                            Error::from_anyhow(err, ErrorId::SyntaxError, &item.ident()),
+                        ),
                     }
-                    ImplItemDefinition::Const(const_) => {
-                        match const_.instantiate_impl(mapping, context, span) {
-                            Ok(new_const) => ImplItemDefinition::Const(new_const).into(),
-                            Err(err) => ImplItemDefinitionOrError::Error(
-                                const_.ident().clone(),
-                                Error::from_anyhow(err, ErrorId::SyntaxError, &const_.ident()),
-                            ),
-                        }
-                    }
-                },
+                }
                 ImplItemDefinitionOrError::Error(..) => item.clone(),
             };
             items.push(new_item);

@@ -225,6 +225,12 @@ fn resolve_path_as_type_inner(
                 path,
             )),
         },
+        ResolvedPath::ImplItem(item) => match item {
+            item @ (ImplItemDefinition::Method(_) | ImplItemDefinition::Const(_)) => {
+                bail!("requested resolve path as type, got {item:?}")
+            }
+            ImplItemDefinition::Type(item) => Ok(item.type_().clone()),
+        },
         ResolvedPath::Type(type_) => Ok(type_),
         ResolvedPath::ValueNamespaceItem(_)
         | ResolvedPath::MacroNamespaceItem(_)
@@ -232,7 +238,6 @@ fn resolve_path_as_type_inner(
         | ResolvedPath::EnumVariant(_)
         | ResolvedPath::EnumVariantValue(_)
         | ResolvedPath::Function(_)
-        | ResolvedPath::ImplItem(_)
         | ResolvedPath::SelfValue(_) => {
             bail!("requested resolve path as type, got {resolved:?}");
         }
@@ -452,6 +457,7 @@ pub fn resolve_path_as_value(
             ImplItemDefinition::Const(definition) => {
                 definition.evaluate(context.reborrow(), &path.span())
             }
+            ImplItemDefinition::Type(..) => bail!("expected value, got associated type"),
         },
         ResolvedPath::SelfValue(value) => {
             Ok(Arc::into_inner(value.0).expect("ResolvedPath::SelfValue Arc::into_inner failed"))
@@ -1746,8 +1752,8 @@ fn resolve_path_inner(
                 }
                 ResolvedPath::ImplItem(item) => {
                     let params = item
-                        .as_method()
-                        .map(|method| method.as_function().generics().params())
+                        .type_params()
+                        .map(|params| params.params())
                         .unwrap_or_default();
                     let arguments = parse_generic_args(
                         &ctx,
@@ -1771,6 +1777,15 @@ fn resolve_path_inner(
                             // `parse_generic_args` can only succeed if no type params were supplied,
                             // so there is nothing to change.
                             resolved.clone()
+                        }
+                        ImplItemDefinition::Type(type_) => {
+                            let mapping = params.iter().cloned().zip(arguments).collect();
+                            let new_type = type_.instantiate(
+                                &mapping,
+                                context,
+                                &ctx.segment.arguments.span(),
+                            )?;
+                            ResolvedPath::ImplItem(ImplItemDefinition::Type(new_type))
                         }
                     }
                 }

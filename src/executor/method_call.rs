@@ -131,6 +131,7 @@ pub fn find_matching_method(
     let method = match item {
         ImplItemDefinition::Method(method) => method,
         ImplItemDefinition::Const(_) => bail!("requested method, got const"),
+        ImplItemDefinition::Type(..) => bail!("requested method, got type"),
     };
     Ok(Some(method))
 }

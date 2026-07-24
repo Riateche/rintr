@@ -4,6 +4,7 @@ use {
         definitions::{
             ConstDefinition, ImplItemDefinition, MethodDefinition, TraitImplItemKind,
             TypeParameter, TypeParameterDefinition, bounds::Bounds,
+            trait_impl::AssociatedTypeDefinition,
         },
         scope::ScopeKind,
         scope_path::{ScopePath, ScopePathComponent},
@@ -42,7 +43,11 @@ pub enum TraitItemItemKind {
     Const {
         #[serde(with = "serde_rc")]
         syn_item: Arc<syn::TraitItemConst>,
-    }, //...
+    },
+    Type {
+        #[serde(with = "serde_rc")]
+        syn_item: Arc<syn::TraitItemType>,
+    },
 }
 
 impl From<TraitItemItemKind> for TraitImplItemKind {
@@ -55,6 +60,7 @@ impl From<TraitItemItemKind> for TraitImplItemKind {
                 has_receiver_argument,
             },
             TraitItemItemKind::Const { .. } => TraitImplItemKind::Const,
+            TraitItemItemKind::Type { .. } => TraitImplItemKind::Type,
         }
     }
 }
@@ -154,10 +160,14 @@ impl TraitItem {
                     },
                     has_default: item.default.is_some(),
                 }),
-                syn::TraitItem::Type(_)
-                | syn::TraitItem::Macro(_)
-                | syn::TraitItem::Verbatim(_)
-                | _ => None,
+                syn::TraitItem::Type(item) => Some(TraitItemItem {
+                    ident: item.ident.clone(),
+                    kind: TraitItemItemKind::Type {
+                        syn_item: Arc::new(item.clone()),
+                    },
+                    has_default: item.default.is_some(),
+                }),
+                syn::TraitItem::Macro(_) | syn::TraitItem::Verbatim(_) | _ => None,
             })
             .collect();
         Self(Arc::new(TraitItemInner {
@@ -355,10 +365,23 @@ impl TraitDefinition {
                         default_items.push(ImplItemDefinition::Method(method));
                     }
                 }
-                syn::TraitItem::Type(_)
-                | syn::TraitItem::Macro(_)
-                | syn::TraitItem::Verbatim(_)
-                | _ => {}
+                syn::TraitItem::Type(item) => {
+                    if let Some((_eq, default)) = &item.default {
+                        let type_scope_path =
+                            trait_scope_path.join(ScopePathComponent::Type(item.ident.clone()));
+                        default_items.push(ImplItemDefinition::Type(
+                            AssociatedTypeDefinition::parse(
+                                context,
+                                &self_type,
+                                &type_scope_path,
+                                &item.ident,
+                                &item.generics,
+                                default,
+                            )?,
+                        ));
+                    }
+                }
+                syn::TraitItem::Macro(_) | syn::TraitItem::Verbatim(_) | _ => {}
             }
         }
         Ok(Self(Arc::new(TraitDefinitionInner {
