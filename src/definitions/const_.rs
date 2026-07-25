@@ -199,24 +199,25 @@ impl ConstDefinition {
 
     pub fn substitute_params(
         &self,
-        mapping: &IndexMap<TypeParameter, Type>,
         context: &InterpreterContext,
         span: &Span,
+        mapping: &IndexMap<TypeParameter, Type>,
     ) -> anyhow::Result<ConstDefinition> {
         Ok(Self(Arc::new(ConstDefinitionInner {
             impl_or_trait_params: if let Some(g) = &self.0.impl_or_trait_params {
-                Some(g.substitute_params(mapping, context, span)?)
+                Some(g.substitute_params(context, span, mapping)?)
             } else {
                 None
             },
             parent_scope_path: self.0.parent_scope_path.clone(),
             ident: self.0.ident.clone(),
-            type_: self.0.type_.substitute_params(mapping),
+            type_: self.0.type_.substitute_params(context, span, mapping)?,
             self_type: self
                 .0
                 .self_type
                 .as_ref()
-                .map(|t| t.substitute_params(mapping)),
+                .map(|t| t.substitute_params(context, span, mapping))
+                .transpose()?,
             expr: self.0.expr.clone(),
         })))
     }

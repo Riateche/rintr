@@ -16,6 +16,7 @@ use {
     indexmap::IndexMap,
     itertools::Itertools,
     parking_lot::Mutex,
+    proc_macro2::Span,
     serde::{Deserialize, Serialize},
     std::{
         fmt::Display,
@@ -51,6 +52,7 @@ pub enum TraitItemItemKind {
 }
 
 impl TraitItemItemKind {
+    #[expect(dead_code)]
     pub fn namespace(&self) -> NamespaceKind {
         match self {
             TraitItemItemKind::Method { .. } | TraitItemItemKind::Const { .. } => {
@@ -127,15 +129,20 @@ impl TraitInstance {
         format!("trait `{}`", self)
     }
 
-    pub fn substitute_params(&self, mapping: &IndexMap<TypeParameter, Type>) -> Self {
-        Self {
+    pub fn substitute_params(
+        &self,
+        context: &InterpreterContext,
+        span: &Span,
+        mapping: &IndexMap<TypeParameter, Type>,
+    ) -> anyhow::Result<Self> {
+        Ok(Self {
             trait_: self.trait_.clone(),
             arguments: self
                 .arguments
                 .iter()
-                .map(|arg| arg.substitute_params(mapping))
-                .collect(),
-        }
+                .map(|arg| arg.substitute_params(context, span, mapping))
+                .collect::<anyhow::Result<Vec<_>>>()?,
+        })
     }
 }
 

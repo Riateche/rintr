@@ -379,9 +379,9 @@ impl ResolvedInherentImpl {
     /// on the `impl`'s type parameters.
     pub fn substitute_params(
         &self,
-        mapping: &IndexMap<TypeParameter, Type>,
         context: &InterpreterContext,
         span: &Span,
+        mapping: &IndexMap<TypeParameter, Type>,
     ) -> anyhow::Result<ResolvedInherentImpl> {
         if mapping.is_empty() && self.0.type_params.params().is_empty() {
             return Ok(self.clone());
@@ -390,14 +390,14 @@ impl ResolvedInherentImpl {
         let type_params = self
             .0
             .type_params
-            .substitute_params(mapping, context, span)?;
+            .substitute_params(context, span, mapping)?;
 
         let mut items = Vec::new();
         for item in &self.0.items {
             let new_item: ImplItemDefinitionOrError = match item {
                 ImplItemDefinitionOrError::Definition(item) => match item {
                     ImplItemDefinition::Method(method) => {
-                        match method.substitute_params(mapping, context, span) {
+                        match method.substitute_params(context, span, mapping) {
                             Ok(new_method) => ImplItemDefinition::Method(new_method).into(),
                             Err(err) => ImplItemDefinitionOrError::Error(
                                 method.ident().clone(),
@@ -406,7 +406,7 @@ impl ResolvedInherentImpl {
                         }
                     }
                     ImplItemDefinition::Const(const_) => {
-                        match const_.substitute_params(mapping, context, span) {
+                        match const_.substitute_params(context, span, mapping) {
                             Ok(new_const) => ImplItemDefinition::Const(new_const).into(),
                             Err(err) => ImplItemDefinitionOrError::Error(
                                 const_.ident().clone(),
@@ -415,7 +415,7 @@ impl ResolvedInherentImpl {
                         }
                     }
                     ImplItemDefinition::Type(type_definition) => {
-                        match type_definition.substitute_params(mapping, context, span) {
+                        match type_definition.substitute_params(context, span, mapping) {
                             Ok(new_definition) => ImplItemDefinition::Type(new_definition).into(),
                             Err(err) => ImplItemDefinitionOrError::Error(
                                 type_definition.ident().clone(),
@@ -434,7 +434,7 @@ impl ResolvedInherentImpl {
         }
 
         let inner = ResolvedInherentImplInner {
-            self_type: self.0.self_type.substitute_params(mapping),
+            self_type: self.0.self_type.substitute_params(context, span, mapping)?,
             type_params,
             items,
             syn_item: self.0.syn_item.clone(),

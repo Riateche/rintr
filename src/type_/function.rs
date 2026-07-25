@@ -1,7 +1,8 @@
 use {
-    crate::{definitions::TypeParameter, type_::Type},
+    crate::{context::InterpreterContext, definitions::TypeParameter, type_::Type},
     indexmap::IndexMap,
     itertools::Itertools,
+    proc_macro2::Span,
     serde::{Deserialize, Serialize},
     std::fmt,
 };
@@ -28,15 +29,20 @@ impl FnType {
         &self.return_type
     }
 
-    pub fn substitute_params(&self, mapping: &IndexMap<TypeParameter, Type>) -> Self {
-        Self {
+    pub fn substitute_params(
+        &self,
+        context: &InterpreterContext,
+        span: &Span,
+        mapping: &IndexMap<TypeParameter, Type>,
+    ) -> anyhow::Result<Self> {
+        Ok(Self {
             arguments: self
                 .arguments
                 .iter()
-                .map(|arg| arg.substitute_params(mapping))
-                .collect(),
-            return_type: self.return_type.substitute_params(mapping),
-        }
+                .map(|arg| arg.substitute_params(context, span, mapping))
+                .collect::<anyhow::Result<Vec<_>>>()?,
+            return_type: self.return_type.substitute_params(context, span, mapping)?,
+        })
     }
 
     pub fn to_searchable(&self) -> Self {

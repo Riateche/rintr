@@ -1,0 +1,92 @@
+use {
+    crate::{
+        context::InterpreterContext,
+        definitions::{TraitInstance, TypeParameter},
+        scopes::TraitRequest,
+        type_::Type,
+    },
+    anyhow::Context,
+    indexmap::IndexMap,
+    proc_macro2::Span,
+    serde::{Deserialize, Serialize},
+    std::fmt::Display,
+    syn::Ident,
+};
+
+#[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize)]
+pub struct UnresolvedAssociatedType {
+    self_type: Type,
+    trait_: TraitInstance,
+    ident: Ident,
+}
+
+impl UnresolvedAssociatedType {
+    pub fn new(self_type: Type, trait_: TraitInstance, ident: Ident) -> Self {
+        Self {
+            self_type,
+            trait_,
+            ident,
+        }
+    }
+
+    pub fn substitute_params(
+        &self,
+        context: &InterpreterContext,
+        span: &Span,
+        mapping: &IndexMap<TypeParameter, Type>,
+    ) -> anyhow::Result<Type> {
+        let new_self_type = self.self_type.substitute_params(context, span, mapping)?;
+        let new_trait = self.trait_.substitute_params(context, span, mapping)?;
+        if !new_self_type.has_type_params() {
+            let impl_ = context
+                .scopes
+                .trait_impl(
+                    context,
+                    &new_self_type,
+                    TraitRequest::Instance(&new_trait),
+                    span,
+                    None,
+                )?
+                .with_context(|| {
+                    format!(
+                        "cannot resolve associated type: \
+                        missing `impl {new_trait} for {new_self_type}`"
+                    )
+                })?;
+            let resolved = impl_
+                .item(&self.ident)?
+                .as_type()
+                .context("item type mismatch: expected associated type")?
+                .type_()
+                .clone();
+            return Ok(resolved);
+        }
+
+        Ok(Self {
+            self_type: new_self_type,
+            trait_: new_trait,
+            ident: self.ident.clone(),
+        }
+        .into())
+    }
+
+    pub fn self_type(&self) -> &Type {
+        &self.self_type
+    }
+
+    #[expect(dead_code)]
+    pub fn trait_(&self) -> &TraitInstance {
+        &self.trait_
+    }
+
+    #[expect(dead_code)]
+    pub fn ident(&self) -> &Ident {
+        &self.ident
+    }
+}
+
+impl Display for UnresolvedAssociatedType {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(f, "<{} as {}>::{}", self.self_type, self.trait_, self.ident)
+    }
+}

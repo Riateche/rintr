@@ -147,9 +147,11 @@ pub fn execute_struct_expression(
                             ));
                         };
 
-                        let expected_field_type = field_definition
-                            .type_()
-                            .substitute_params(&generics_mapping);
+                        let expected_field_type = field_definition.type_().substitute_params(
+                            context.interpreter,
+                            &expr.span(),
+                            &generics_mapping,
+                        )?;
 
                         let value = pass_control_flow!(execute_expression(
                             context.reborrow(),
@@ -261,9 +263,11 @@ pub fn execute_struct_expression(
                             ));
                         };
 
-                        let expected_field_type = field_definition
-                            .type_()
-                            .substitute_params(&generics_mapping);
+                        let expected_field_type = field_definition.type_().substitute_params(
+                            context.interpreter,
+                            &field.span(),
+                            &generics_mapping,
+                        )?;
                         let value = pass_control_flow!(execute_expression(
                             context.reborrow(),
                             scope_path,
@@ -349,9 +353,9 @@ pub fn execute_struct_expression(
         generics_mapping = infer_generic_params(&inference_points)?;
     }
     let params = definition.type_params().substitute_params(
-        &generics_mapping,
         context.interpreter,
         &expr.span(),
+        &generics_mapping,
     )?;
     let final_generics = params.values().to_vec();
 

@@ -445,18 +445,18 @@ impl AssociatedTypeDefinition {
 
     pub fn substitute_params(
         &self,
-        mapping: &IndexMap<TypeParameter, Type>,
         context: &InterpreterContext,
         span: &Span,
+        mapping: &IndexMap<TypeParameter, Type>,
     ) -> anyhow::Result<Self> {
         let inner = AssociatedTypeDefinitionInner {
             type_params: self
                 .0
                 .type_params
-                .substitute_params(mapping, context, span)?,
+                .substitute_params(context, span, mapping)?,
             ident: self.0.ident.clone(),
-            type_: self.0.type_.substitute_params(mapping),
-            self_type: self.0.self_type.substitute_params(mapping),
+            type_: self.0.type_.substitute_params(context, span, mapping)?,
+            self_type: self.0.self_type.substitute_params(context, span, mapping)?,
         };
         Ok(Self(Arc::new(inner)))
     }
@@ -657,7 +657,7 @@ impl ResolvedTraitImpl {
                     .iter()
                     .find(|i| *i.ident() == item.ident)
                     .context("missing default item in trait definition")?;
-                match item.substitute_params(&mapping, context, &syn_item.impl_token.span) {
+                match item.substitute_params(context, &syn_item.impl_token.span, &mapping) {
                     Ok(item) => inner.items.push(item.into()),
                     Err(err) => inner.items.push(ImplItemDefinitionOrError::Error(
                         item.ident().clone(),
@@ -712,21 +712,21 @@ impl ResolvedTraitImpl {
     /// on the `impl`'s type parameters.
     pub fn substitute_params(
         &self,
-        mapping: &IndexMap<TypeParameter, Type>,
         context: &InterpreterContext,
         span: &Span,
+        mapping: &IndexMap<TypeParameter, Type>,
     ) -> anyhow::Result<ResolvedTraitImpl> {
         if mapping.is_empty() && self.0.generics.params().is_empty() {
             return Ok(self.clone());
         }
 
-        let generics = self.0.generics.substitute_params(mapping, context, span)?;
+        let generics = self.0.generics.substitute_params(context, span, mapping)?;
 
         let mut items = Vec::new();
         for item in &self.0.items {
             let new_item: ImplItemDefinitionOrError = match item {
                 ImplItemDefinitionOrError::Definition(item) => {
-                    match item.substitute_params(mapping, context, span) {
+                    match item.substitute_params(context, span, mapping) {
                         Ok(item) => item.into(),
                         Err(err) => ImplItemDefinitionOrError::Error(
                             item.ident().clone(),
@@ -740,8 +740,11 @@ impl ResolvedTraitImpl {
         }
 
         let inner = ResolvedTraitImplInner {
-            type_: self.0.type_.substitute_params(mapping),
-            trait_instance: self.0.trait_instance.substitute_params(mapping),
+            type_: self.0.type_.substitute_params(context, span, mapping)?,
+            trait_instance: self
+                .0
+                .trait_instance
+                .substitute_params(context, span, mapping)?,
             trait_: self.0.trait_.clone(),
             generics,
             items,

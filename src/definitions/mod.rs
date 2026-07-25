@@ -163,19 +163,19 @@ impl ImplItemDefinition {
 
     pub fn substitute_params(
         &self,
-        mapping: &IndexMap<TypeParameter, Type>,
         context: &InterpreterContext,
         span: &Span,
+        mapping: &IndexMap<TypeParameter, Type>,
     ) -> anyhow::Result<Self> {
         match self {
             Self::Method(definition) => Ok(Self::Method(
-                definition.substitute_params(mapping, context, span)?,
+                definition.substitute_params(context, span, mapping)?,
             )),
             Self::Const(definition) => Ok(Self::Const(
-                definition.substitute_params(mapping, context, span)?,
+                definition.substitute_params(context, span, mapping)?,
             )),
             Self::Type(definition) => Ok(Self::Type(
-                definition.substitute_params(mapping, context, span)?,
+                definition.substitute_params(context, span, mapping)?,
             )),
         }
     }
@@ -200,6 +200,14 @@ impl ImplItemDefinition {
         match self {
             ImplItemDefinition::Method(_) | ImplItemDefinition::Const(_) => NamespaceKind::Value,
             ImplItemDefinition::Type(_) => NamespaceKind::Type,
+        }
+    }
+
+    pub fn as_type(&self) -> Option<&AssociatedTypeDefinition> {
+        if let Self::Type(v) = self {
+            Some(v)
+        } else {
+            None
         }
     }
 }

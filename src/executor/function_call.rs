@@ -26,7 +26,7 @@ use {
 pub fn call_function(
     mut context: ExecutionContext<'_, '_>,
     function: &FunctionDefinition,
-    generic_arguments: IndexMap<TypeParameter, Type>,
+    mapping: IndexMap<TypeParameter, Type>,
     arguments: Vec<(Cow<'_, Span>, ValueBox)>,
     span: &Span,
 ) -> anyhow::Result<ValueBox> {
@@ -35,7 +35,7 @@ pub fn call_function(
         function.ident(),
         function.fn_scope_path()
     );
-    let function = function.substitute_params(&generic_arguments, context.interpreter, span)?;
+    let function = function.substitute_params(context.interpreter, span, &mapping)?;
     if let Some(generics) = function.impl_or_trait_generics() {
         generics.ensure_all_set(span)?;
     }
@@ -145,7 +145,7 @@ pub fn call_function(
                 .binding_frames
                 .push_frame(BindingFrameKind::Function, function.fn_scope_path().clone());
 
-            binding_frame.set_generics(generic_arguments);
+            binding_frame.set_generics(mapping);
 
             for (fn_arg, (_span, value)) in sig.inputs.iter().zip(arguments) {
                 let ident = match fn_arg {

@@ -1145,6 +1145,6 @@ fn associated_type_in_struct() {
             f(S(1u64));
         }
         "#,
-        "1",
+        "S(1)",
     );
 }

@@ -157,17 +157,17 @@ impl TypeParameters {
 
     pub fn substitute_params(
         &self,
-        mapping: &IndexMap<TypeParameter, Type>,
         context: &InterpreterContext,
-        call_site: &Span,
+        span: &Span,
+        mapping: &IndexMap<TypeParameter, Type>,
     ) -> anyhow::Result<Self> {
-        let bounds = self.bounds.substitute_params(mapping, context, call_site)?;
+        let bounds = self.bounds.substitute_params(mapping, context, span)?;
         let mut values = Vec::new();
         for (i, param) in self.params.iter().enumerate() {
             let value = if let Some(value) = mapping.get(param) {
                 value.clone()
             } else if let Some(old_value) = self.values.get(i) {
-                old_value.substitute_params(mapping)
+                old_value.substitute_params(context, span, mapping)?
             } else {
                 Type::GenericParameter(param.clone())
             };
