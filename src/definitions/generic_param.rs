@@ -5,7 +5,7 @@ use {
         Error, ErrorId, ScopePath, context::InterpreterContext, definitions::bounds::Bounds,
         type_::Type,
     },
-    anyhow::bail,
+    anyhow::{bail, ensure},
     indexmap::IndexMap,
     proc_macro2::Span,
     serde::{Deserialize, Serialize},
@@ -178,5 +178,21 @@ impl TypeParameters {
             values,
             bounds,
         })
+    }
+
+    pub fn create_mapping(
+        &self,
+        new_values: &[Type],
+    ) -> anyhow::Result<IndexMap<TypeParameter, Type>> {
+        ensure!(
+            self.params.len() == new_values.len(),
+            "generic argument count mismatch"
+        );
+        Ok(self
+            .params
+            .iter()
+            .cloned()
+            .zip(new_values.iter().cloned())
+            .collect())
     }
 }

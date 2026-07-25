@@ -19,6 +19,7 @@ use {
     parking_lot::Mutex,
     proc_macro2::Span,
     serde::{Deserialize, Serialize},
+    serde_rc::SerdeRc,
     std::{
         fmt::Display,
         hash::{Hash, Hasher},
@@ -142,7 +143,7 @@ struct EnumDefinitionInner {
     repr_discriminant_type: Option<IntegerType>,
     type_params: TypeParameters,
     // Use `IndexMap` to preserve declaration order.
-    variants: IndexMap<Ident, EnumVariantDefinition>,
+    variants: IndexMap<Ident, SerdeRc<Arc<EnumVariantDefinitionInfo>>>,
 }
 
 /// `enum` item with resolved types.
@@ -174,7 +175,7 @@ impl EnumDefinition {
         let mut variants = IndexMap::default();
         let mut previous_discriminant_value = None;
         for variant_item in &item.0.syn_item.variants {
-            let definition = EnumVariantDefinition::parse(
+            let definition = EnumVariantDefinitionInfo::parse(
                 context,
                 enum_scope_path,
                 variant_item,
@@ -182,8 +183,8 @@ impl EnumDefinition {
                 discriminant_type,
                 previous_discriminant_value,
             )?;
-            previous_discriminant_value = Some(definition.0.discriminant);
-            variants.insert(variant_item.ident.clone(), definition);
+            previous_discriminant_value = Some(definition.discriminant);
+            variants.insert(variant_item.ident.clone(), SerdeRc(Arc::new(definition)));
         }
 
         Ok(Self(Arc::new(EnumDefinitionInner {
@@ -219,7 +220,7 @@ impl EnumDefinition {
         }
         let mut variant_sizes = Vec::new();
         for variant in self.0.variants.values() {
-            let Some(size) = variant.fields().byte_size(context, span)? else {
+            let Some(size) = variant.fields.byte_size(context, span)? else {
                 return Ok(None);
             };
             variant_sizes.push(size);
@@ -245,8 +246,12 @@ impl EnumDefinition {
         if !self.has_discriminant_bytes() {
             ensure!(self.0.variants.len() == 1);
             let variant = &self.0.variants[0];
-            let fields = variant.fields().value_from_bytes(context, span, bytes)?;
-            let value = EnumValue::new_validated(variant.clone(), Vec::new(), fields);
+            let fields = variant.fields.value_from_bytes(context, span, bytes)?;
+            let variant = EnumVariantDefinition {
+                info: (**variant).clone(),
+                enum_: self.clone(),
+            };
+            let value = EnumValue::new_validated(variant, fields);
             return Ok(value);
         }
 
@@ -260,7 +265,7 @@ impl EnumDefinition {
             .find(|v| v.0.discriminant == discriminant)
             .context("invalid discriminant value")?;
         let payload_byte_size = variant
-            .fields()
+            .fields
             .byte_size(context, span)?
             .context("unsized type")?;
 
@@ -269,9 +274,13 @@ impl EnumDefinition {
             .context("not enough bytes")?;
 
         let fields = variant
-            .fields()
+            .fields
             .value_from_bytes(context, span, payload_bytes)?;
-        let value = EnumValue::new_validated(variant.clone(), Vec::new(), fields);
+        let variant = EnumVariantDefinition {
+            info: (**variant).clone(),
+            enum_: self.clone(),
+        };
+        let value = EnumValue::new_validated(variant, fields);
 
         let total_byte_size = self.byte_size(context, span)?.context("unsized type")?;
         ensure!(bytes.len() == total_byte_size, "too many bytes");
@@ -279,26 +288,62 @@ impl EnumDefinition {
         Ok(value)
     }
 
-    #[expect(dead_code)]
     pub fn type_params(&self) -> &TypeParameters {
         &self.0.type_params
     }
 
-    #[expect(dead_code)]
-    pub fn variants(&self) -> &IndexMap<Ident, EnumVariantDefinition> {
-        &self.0.variants
-    }
+    // #[expect(dead_code)]
+    // pub fn variants(&self) -> &IndexMap<Ident, EnumVariantDefinition> {
+    //     &self.0.variants
+    // }
 
-    #[expect(dead_code)]
     pub fn enum_scope_path(&self) -> &ScopePath {
         &self.0.enum_scope_path
     }
 
-    pub fn variant(&self, ident: &Ident) -> anyhow::Result<&EnumVariantDefinition> {
+    pub fn variant(&self, ident: &Ident) -> anyhow::Result<EnumVariantDefinition> {
         self.0
             .variants
             .get(ident)
             .context("variant not found in enum")
+            .map(|v| EnumVariantDefinition {
+                info: (**v).clone(),
+                enum_: self.clone(),
+            })
+    }
+
+    pub fn as_type(&self) -> EnumType {
+        EnumType::new(
+            self.0.enum_scope_path.clone(),
+            self.0.type_params.values().to_vec(),
+        )
+    }
+
+    pub fn substitute_params(
+        &self,
+        context: &InterpreterContext,
+        span: &Span,
+        mapping: &IndexMap<TypeParameter, Type>,
+    ) -> anyhow::Result<Self> {
+        Ok(Self(Arc::new(EnumDefinitionInner {
+            type_params: self
+                .0
+                .type_params
+                .substitute_params(context, span, mapping)?,
+            enum_scope_path: self.0.enum_scope_path.clone(),
+            ident: self.0.ident.clone(),
+            discriminant_type: self.0.discriminant_type,
+            repr_discriminant_type: self.0.repr_discriminant_type,
+            variants: self
+                .0
+                .variants
+                .values()
+                .map(|v| {
+                    v.substitute_params(context, span, mapping)
+                        .map(|v| (v.ident.clone(), SerdeRc(Arc::new(v))))
+                })
+                .collect::<anyhow::Result<IndexMap<_, _>>>()?,
+        })))
     }
 }
 
@@ -359,9 +404,7 @@ impl EnumVariantItem {
         context: &InterpreterContext,
     ) -> anyhow::Result<EnumVariantDefinition> {
         let item = context.scopes.enum_item(&self.0.path.enum_scope)?.clone();
-        item.definition(context)?
-            .variant(&self.0.path.variant)
-            .cloned()
+        item.definition(context)?.variant(&self.0.path.variant)
     }
 }
 
@@ -439,30 +482,33 @@ impl EnumVariantDiscriminantValue {
 }
 
 #[derive(Debug, Serialize, Deserialize)]
-pub struct EnumVariantDefinitionInner {
-    enum_scope_path: ScopePath,
+pub struct EnumVariantDefinitionInfo {
     ident: Ident,
     discriminant: EnumVariantDiscriminantValue,
-    enum_params: TypeParameters,
     fields: FieldsDefinitionKind,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
-pub struct EnumVariantDefinition(#[serde(with = "serde_rc")] Arc<EnumVariantDefinitionInner>);
+pub struct EnumVariantDefinition {
+    #[serde(with = "serde_rc")]
+    info: Arc<EnumVariantDefinitionInfo>,
+    enum_: EnumDefinition,
+}
 
 impl PartialEq for EnumVariantDefinition {
     fn eq(&self, other: &Self) -> bool {
-        Arc::ptr_eq(&self.0, &other.0)
+        Arc::ptr_eq(&self.info, &other.info) && self.enum_ == other.enum_
     }
 }
 impl Eq for EnumVariantDefinition {}
 impl Hash for EnumVariantDefinition {
     fn hash<H: Hasher>(&self, state: &mut H) {
-        Arc::as_ptr(&self.0).hash(state);
+        Arc::as_ptr(&self.info).hash(state);
+        self.enum_.hash(state);
     }
 }
 
-impl EnumVariantDefinition {
+impl EnumVariantDefinitionInfo {
     pub fn parse(
         context: &InterpreterContext,
         enum_scope_path: &ScopePath,
@@ -482,10 +528,8 @@ impl EnumVariantDefinition {
         binding_frames.pop_frame()?;
         binding_frames.close()?;
 
-        Ok(Self(Arc::new(EnumVariantDefinitionInner {
-            enum_scope_path: enum_scope_path.clone(),
+        Ok(EnumVariantDefinitionInfo {
             ident: item.ident.clone(),
-            enum_params,
             fields,
             discriminant: parse_discriminant_repr(
                 context,
@@ -494,74 +538,87 @@ impl EnumVariantDefinition {
                 discriminant_type,
                 previous_discriminant_value,
             )?,
-        })))
+        })
     }
 
+    pub fn substitute_params(
+        &self,
+        context: &InterpreterContext,
+        span: &Span,
+        mapping: &IndexMap<TypeParameter, Type>,
+    ) -> anyhow::Result<Self> {
+        Ok(Self {
+            ident: self.ident.clone(),
+            discriminant: self.discriminant,
+            fields: self.fields.substitute_params(context, span, mapping)?,
+        })
+    }
+}
+
+impl EnumVariantDefinition {
     pub fn description_for_error(&self) -> String {
-        let text = match &self.0.fields {
+        let text = match &self.info.fields {
             FieldsDefinitionKind::Named { .. } => "struct variant",
             FieldsDefinitionKind::Unnamed(_) => "tuple variant",
             FieldsDefinitionKind::Unit => "unit variant",
         };
-        format!("{} `{}::{}`", text, self.0.enum_scope_path, self.0.ident)
+        format!("{} `{}::{}`", text, self.enum_scope_path(), self.info.ident)
+    }
+
+    pub fn enum_(&self) -> &EnumDefinition {
+        &self.enum_
     }
 
     pub fn fields(&self) -> &FieldsDefinitionKind {
-        &self.0.fields
+        &self.info.fields
     }
 
     pub fn ident(&self) -> &Ident {
-        &self.0.ident
+        &self.info.ident
     }
 
     pub fn enum_scope_path(&self) -> &ScopePath {
-        &self.0.enum_scope_path
-    }
-
-    pub fn enum_params(&self) -> &TypeParameters {
-        &self.0.enum_params
+        self.enum_.enum_scope_path()
     }
 
     pub fn as_type(&self) -> EnumType {
-        EnumType::new(
-            self.0.enum_scope_path.clone(),
-            self.0.enum_params.values().to_vec(),
-        )
+        self.enum_.as_type()
     }
 
-    pub fn as_value(&self, type_hint: &TypeHint) -> Option<ValueBox> {
-        match &self.0.fields {
-            FieldsDefinitionKind::Named { .. } => None,
+    // TODO: remove type hint from here, use substitute_params
+    pub fn as_value(
+        &self,
+        context: &InterpreterContext,
+        span: &Span,
+        type_hint: &TypeHint,
+    ) -> anyhow::Result<Option<ValueBox>> {
+        match &self.info.fields {
+            FieldsDefinitionKind::Named { .. } => Ok(None),
             FieldsDefinitionKind::Unnamed(fields) => {
                 let fn_type = FnType::new(
                     fields.iter().map(|f| f.type_().clone()).collect(),
                     Type::Enum(self.as_type()),
                 );
-                let variant_definition = self.clone();
-                let params = self.0.enum_params.clone();
                 let func = FunctionDefinition::new(
                     self.ident().clone(),
-                    params.clone(),
+                    self.enum_.type_params().clone(),
                     false,
-                    FunctionImplementation::VariantConstructor {
-                        variant: variant_definition.clone(),
-                        generics: params,
-                    },
+                    FunctionImplementation::VariantConstructor(self.clone()),
                     fn_type,
                     self.enum_scope_path().clone(),
                 );
-                Some(ValueBox::new(FnValue(func)))
+                Ok(Some(ValueBox::new(FnValue(func))))
             }
             FieldsDefinitionKind::Unit => {
                 // TODO: move this logic somewhere else?
                 let mut generics = None;
-                if !self.0.enum_params.params().is_empty() {
+                if !self.enum_.type_params().params().is_empty() {
                     match type_hint {
                         TypeHint::Exact(expected_type) | TypeHint::Likely(expected_type) => {
                             if let Type::Enum(expected_type) = expected_type {
-                                if expected_type.enum_scope_path() == &self.0.enum_scope_path
+                                if expected_type.enum_scope_path() == self.enum_scope_path()
                                     && expected_type.generics().len()
-                                        == self.0.enum_params.params().len()
+                                        == self.enum_.type_params().params().len()
                                 {
                                     generics = Some(expected_type.generics().to_vec());
                                 }
@@ -570,11 +627,26 @@ impl EnumVariantDefinition {
                         TypeHint::Infer => {}
                     }
                 }
-                let generics = generics.unwrap_or_else(|| self.0.enum_params.values().to_vec());
-                let value = EnumValue::new_validated(self.clone(), generics, FieldsValueKind::Unit);
-                Some(ValueBox::new(value))
+                let generics =
+                    generics.unwrap_or_else(|| self.enum_.type_params().values().to_vec());
+
+                let mapping = self.enum_.type_params().create_mapping(&generics)?;
+                let new_definition = self.substitute_params(context, span, &mapping)?;
+
+                let value = EnumValue::new_validated(new_definition, FieldsValueKind::Unit);
+                Ok(Some(ValueBox::new(value)))
             }
         }
+    }
+
+    pub fn substitute_params(
+        &self,
+        context: &InterpreterContext,
+        span: &Span,
+        mapping: &IndexMap<TypeParameter, Type>,
+    ) -> anyhow::Result<Self> {
+        let enum_ = self.enum_.substitute_params(context, span, mapping)?;
+        enum_.variant(&self.info.ident)
     }
 }
 

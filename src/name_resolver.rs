@@ -401,13 +401,13 @@ pub fn resolve_path_as_value(
             ValueNamespaceItemKind::Struct(item) => {
                 let value = item
                     .definition(context.interpreter)?
-                    .as_value(type_hint)
+                    .as_value(context.interpreter, &path.span(), type_hint)?
                     .context("invalid value namespace item for struct")?;
                 Ok(value)
             }
             ValueNamespaceItemKind::Variant(item) => item
                 .definition(context.interpreter)?
-                .as_value(type_hint)
+                .as_value(context.interpreter, &path.span(), type_hint)?
                 .context("invalid value namespace item for variant"),
             ValueNamespaceItemKind::Const(item) => item
                 .definition(context.interpreter)?
@@ -426,12 +426,9 @@ pub fn resolve_path_as_value(
         }
         ResolvedPath::Function(value) => Ok(value.as_value()),
         ResolvedPath::Type(type_) => match type_ {
-            Type::Struct(type_) => context
-                .interpreter
-                .scopes
-                .struct_item(type_.struct_scope_path())?
-                .definition(context.interpreter)?
-                .as_value(type_hint)
+            Type::Struct(type_) => type_
+                .struct_definition(context.interpreter, &path.span())?
+                .as_value(context.interpreter, &path.span(), type_hint)?
                 .context("requested resolve path as value, got non-value struct"),
             _ => bail!("requested resolve path as value, got {type_:?}"),
         },
@@ -444,7 +441,11 @@ pub fn resolve_path_as_value(
         ResolvedPath::EnumVariantValue(variant) => variant
             .item
             .definition(context.interpreter)?
-            .as_value(&TypeHint::Exact(Type::Enum(variant.type_.clone())))
+            .as_value(
+                context.interpreter,
+                &path.span(),
+                &TypeHint::Exact(Type::Enum(variant.type_.clone())),
+            )?
             .context("failed to create value from ResolvedEnumVariantValueItem"),
     }
 }
@@ -1354,13 +1355,13 @@ fn resolve_self_type_segment(ctx: SegmentContext<'_>) -> anyhow::Result<Resolved
         NamespaceKind::Type => Ok(ResolvedPath::Type(self_type)),
         NamespaceKind::Value => match &self_type {
             Type::Struct(struct_) => {
-                let item = ctx
-                    .interpreter
-                    .scopes
-                    .struct_item(struct_.struct_scope_path())?;
-                let value = item
-                    .definition(ctx.interpreter)?
-                    .as_value(&TypeHint::Exact(self_type.clone()))
+                let value = struct_
+                    .struct_definition(ctx.interpreter, &ctx.path.span())?
+                    .as_value(
+                        ctx.interpreter,
+                        &ctx.path.span(),
+                        &TypeHint::Exact(self_type.clone()),
+                    )?
                     .ok_or_else(|| {
                         expected_x_got_y_error(
                             ErrorId::ExpectedValue,

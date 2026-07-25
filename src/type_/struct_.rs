@@ -2,6 +2,7 @@ use {
     crate::{
         ScopePath,
         context::InterpreterContext,
+        definitions::StructDefinition,
         type_::{SEARCHABLE_PLACEHOLDER, Type},
         value::StructValue,
     },
@@ -45,24 +46,25 @@ impl StructType {
         }
     }
 
+    pub fn struct_definition(
+        &self,
+        context: &InterpreterContext,
+        span: &Span,
+    ) -> anyhow::Result<StructDefinition> {
+        let definition = context
+            .scopes
+            .struct_item(&self.struct_scope_path)?
+            .definition(context)?;
+        let mapping = definition.type_params().create_mapping(&self.generics)?;
+        definition.substitute_params(context, span, &mapping)
+    }
+
     pub fn byte_size(
         &self,
         context: &InterpreterContext,
         span: &Span,
     ) -> anyhow::Result<Option<usize>> {
-        let definition = context
-            .scopes
-            .struct_item(&self.struct_scope_path)?
-            .definition(context)?;
-        let mapping = definition
-            .type_params()
-            .params()
-            .iter()
-            .cloned()
-            .zip(self.generics.iter().cloned())
-            .collect();
-        definition
-            .substitute_params(context, span, &mapping)?
+        self.struct_definition(context, span)?
             .fields()
             .byte_size(context, span)
     }
@@ -78,12 +80,9 @@ impl StructType {
             self.generics.is_empty(),
             "unsupported generic struct from bytes"
         );
-        let definition = context
-            .scopes
-            .struct_item(&self.struct_scope_path)?
-            .definition(context)?;
+        let definition = self.struct_definition(context, span)?;
         let fields = definition.fields().value_from_bytes(context, span, bytes)?;
-        Ok(StructValue::new_validated(definition, Vec::new(), fields))
+        Ok(StructValue::new_validated(definition, fields))
     }
 }
 
