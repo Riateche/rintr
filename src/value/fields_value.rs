@@ -50,14 +50,10 @@ impl FieldsValueKind {
     ) -> anyhow::Result<()> {
         match self {
             FieldsValueKind::Named(items) => {
-                let FieldsDefinitionKind::Named {
-                    by_declaration_order,
-                    ..
-                } = definition
-                else {
+                let FieldsDefinitionKind::Named(fields) = definition else {
                     bail!("field definition/value kind mismatch");
                 };
-                for field in by_declaration_order {
+                for field in fields.values() {
                     let ident = field.ident().context("missing ident in named field")?;
                     let item = items
                         .get(ident)

@@ -45,12 +45,16 @@ impl EnumType {
         }
     }
 
-    pub fn byte_size(&self, context: &InterpreterContext) -> anyhow::Result<Option<usize>> {
+    pub fn byte_size(
+        &self,
+        context: &InterpreterContext,
+        span: &Span,
+    ) -> anyhow::Result<Option<usize>> {
         let enum_definition = context
             .scopes
             .enum_item(&self.enum_scope_path)?
             .definition(context)?;
-        enum_definition.byte_size(context)
+        enum_definition.byte_size(context, span)
     }
 
     pub fn value_from_bytes(

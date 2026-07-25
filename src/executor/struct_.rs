@@ -126,15 +126,12 @@ pub fn execute_struct_expression(
     }
 
     let fields = match definition.fields() {
-        FieldsDefinitionKind::Named {
-            by_name: field_definitions,
-            ..
-        } => {
+        FieldsDefinitionKind::Named(fields) => {
             let mut values = HashMap::new();
             for field in &expr.fields {
                 match &field.member {
                     syn::Member::Named(ident) => {
-                        let Some(field_definition) = field_definitions.get(ident) else {
+                        let Some(field_definition) = fields.get(ident) else {
                             bail!(Error::new(
                                 ErrorId::NoSuchField,
                                 ident,
@@ -212,8 +209,8 @@ pub fn execute_struct_expression(
                 }
             }
 
-            if values.len() != field_definitions.len() {
-                let missing = field_definitions
+            if values.len() != fields.len() {
+                let missing = fields
                     .keys()
                     .filter(|key| !values.contains_key(*key))
                     .collect_vec();

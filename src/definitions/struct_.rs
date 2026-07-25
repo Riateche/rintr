@@ -12,7 +12,9 @@ use {
         type_::{FnType, StructType, Type, TypeHint},
         value::{FieldsValueKind, FnValue, StructValue, ValueBox},
     },
+    indexmap::IndexMap,
     parking_lot::Mutex,
+    proc_macro2::Span,
     serde::{Deserialize, Serialize},
     std::{
         fmt::{Debug, Display},
@@ -225,6 +227,23 @@ impl StructDefinition {
 
     pub fn type_scope(&self) -> &ScopePath {
         &self.0.struct_scope_path
+    }
+
+    pub fn substitute_params(
+        &self,
+        context: &InterpreterContext,
+        span: &Span,
+        mapping: &IndexMap<TypeParameter, Type>,
+    ) -> anyhow::Result<Self> {
+        Ok(Self(Arc::new(StructDefinitionInner {
+            type_params: self
+                .0
+                .type_params
+                .substitute_params(context, span, mapping)?,
+            struct_scope_path: self.0.struct_scope_path.clone(),
+            ident: self.0.ident.clone(),
+            fields: self.0.fields.substitute_params(context, span, mapping)?,
+        })))
     }
 }
 

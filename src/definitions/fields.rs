@@ -4,6 +4,7 @@ use {
     crate::{
         binding::BindingFrames,
         context::InterpreterContext,
+        definitions::TypeParameter,
         executor::syn_type_to_type_with_binding_frames,
         name_resolver::PathContext,
         scope_path::ScopePath,
@@ -12,7 +13,6 @@ use {
     },
     anyhow::{Context, ensure},
     indexmap::IndexMap,
-    itertools::Itertools,
     proc_macro2::Span,
     serde::{Deserialize, Serialize},
     std::{collections::HashMap, fmt::Debug},
@@ -22,10 +22,8 @@ use {
 /// Contents of a struct or enum variant, with resolved types.
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub enum FieldsDefinitionKind {
-    Named {
-        by_declaration_order: Vec<FieldDefinition>,
-        by_name: IndexMap<Ident, FieldDefinition>,
-    },
+    // NOTE: IndexMap contains fields in declaration order
+    Named(IndexMap<Ident, FieldDefinition>),
     Unnamed(Vec<FieldDefinition>),
     Unit,
 }
@@ -39,27 +37,17 @@ impl FieldsDefinitionKind {
     ) -> anyhow::Result<Self> {
         match item {
             syn::Fields::Named(fields) => {
-                let by_declaration_order = fields
+                // NOTE: collect in declaration order.
+                let fields = fields
                     .named
                     .iter()
-                    .map(|f| FieldDefinition::parse(context, enum_scope_path, f, binding_frames))
-                    .collect::<anyhow::Result<Vec<_>>>()?
-                    .into_iter()
-                    .collect_vec();
-
-                let by_name = by_declaration_order
-                    .iter()
                     .map(|f| {
-                        (
-                            f.ident.clone().expect("missing ident in named field"),
-                            f.clone(),
-                        )
+                        FieldDefinition::parse(context, enum_scope_path, f, binding_frames)
+                            .map(|f| (f.ident().expect("missing name for named field").clone(), f))
                     })
-                    .collect();
-                Ok(Self::Named {
-                    by_declaration_order,
-                    by_name,
-                })
+                    .collect::<anyhow::Result<IndexMap<_, _>>>()?;
+
+                Ok(Self::Named(fields))
             }
             syn::Fields::Unnamed(fields) => Ok(Self::Unnamed(
                 fields
@@ -98,15 +86,16 @@ impl FieldsDefinitionKind {
         matches!(self, Self::Named { .. })
     }
 
-    pub fn byte_size(&self, context: &InterpreterContext) -> anyhow::Result<Option<usize>> {
+    pub fn byte_size(
+        &self,
+        context: &InterpreterContext,
+        span: &Span,
+    ) -> anyhow::Result<Option<usize>> {
         let mut sum = 0;
         match self {
-            FieldsDefinitionKind::Named {
-                by_declaration_order,
-                ..
-            } => {
-                for field in by_declaration_order {
-                    let Some(field_size) = field.type_.byte_size(context)? else {
+            FieldsDefinitionKind::Named(fields) => {
+                for field in fields.values() {
+                    let Some(field_size) = field.type_.byte_size(context, span)? else {
                         return Ok(None);
                     };
                     sum += field_size;
@@ -114,7 +103,7 @@ impl FieldsDefinitionKind {
             }
             FieldsDefinitionKind::Unnamed(fields) => {
                 for field in fields {
-                    let Some(field_size) = field.type_.byte_size(context)? else {
+                    let Some(field_size) = field.type_.byte_size(context, span)? else {
                         return Ok(None);
                     };
                     sum += field_size;
@@ -132,14 +121,14 @@ impl FieldsDefinitionKind {
         bytes: &[u8],
     ) -> anyhow::Result<FieldsValueKind> {
         match self {
-            FieldsDefinitionKind::Named {
-                by_declaration_order,
-                ..
-            } => {
+            FieldsDefinitionKind::Named(fields) => {
                 let mut values = HashMap::new();
                 let mut pos = 0;
-                for field in by_declaration_order {
-                    let size = field.type_.byte_size(context)?.context("unsized type")?;
+                for field in fields.values() {
+                    let size = field
+                        .type_
+                        .byte_size(context, span)?
+                        .context("unsized type")?;
                     let field_bytes = bytes.get(pos..pos + size).context("too few bytes")?;
                     let value = field.type_.value_from_bytes(context, span, field_bytes)?;
                     values.insert(
@@ -158,7 +147,10 @@ impl FieldsDefinitionKind {
                 let mut values = Vec::new();
                 let mut pos = 0;
                 for field in fields {
-                    let size = field.type_.byte_size(context)?.context("unsized type")?;
+                    let size = field
+                        .type_
+                        .byte_size(context, span)?
+                        .context("unsized type")?;
                     let field_bytes = bytes.get(pos..pos + size).context("too few bytes")?;
                     let value = field.type_.value_from_bytes(context, span, field_bytes)?;
                     values.push(ValueBox::from_boxed(value));
@@ -171,6 +163,34 @@ impl FieldsDefinitionKind {
                 ensure!(bytes.is_empty(), "too many bytes");
                 Ok(FieldsValueKind::Unit)
             }
+        }
+    }
+
+    pub fn substitute_params(
+        &self,
+        context: &InterpreterContext,
+        span: &Span,
+        mapping: &IndexMap<TypeParameter, Type>,
+    ) -> anyhow::Result<Self> {
+        match self {
+            Self::Named(fields) => {
+                let fields = fields
+                    .iter()
+                    .map(|(k, v)| {
+                        v.substitute_params(context, span, mapping)
+                            .map(|v| (k.clone(), v))
+                    })
+                    .collect::<anyhow::Result<IndexMap<_, _>>>()?;
+                Ok(Self::Named(fields))
+            }
+            Self::Unnamed(fields) => {
+                let fields = fields
+                    .iter()
+                    .map(|f| f.substitute_params(context, span, mapping))
+                    .collect::<anyhow::Result<Vec<_>>>()?;
+                Ok(Self::Unnamed(fields))
+            }
+            Self::Unit => Ok(Self::Unit),
         }
     }
 }
@@ -213,5 +233,18 @@ impl FieldDefinition {
 
     pub fn span(&self) -> &Span {
         &self.span
+    }
+
+    pub fn substitute_params(
+        &self,
+        context: &InterpreterContext,
+        span: &Span,
+        mapping: &IndexMap<TypeParameter, Type>,
+    ) -> anyhow::Result<Self> {
+        Ok(Self {
+            ident: self.ident.clone(),
+            type_: self.type_.substitute_params(context, span, mapping)?,
+            span: self.span.clone(),
+        })
     }
 }

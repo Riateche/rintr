@@ -209,13 +209,17 @@ impl EnumDefinition {
         self.0.repr_discriminant_type.is_some() || self.0.variants.len() > 1
     }
 
-    pub fn byte_size(&self, context: &InterpreterContext) -> anyhow::Result<Option<usize>> {
+    pub fn byte_size(
+        &self,
+        context: &InterpreterContext,
+        span: &Span,
+    ) -> anyhow::Result<Option<usize>> {
         if self.0.variants.is_empty() {
             return Ok(Some(0));
         }
         let mut variant_sizes = Vec::new();
         for variant in self.0.variants.values() {
-            let Some(size) = variant.fields().byte_size(context)? else {
+            let Some(size) = variant.fields().byte_size(context, span)? else {
                 return Ok(None);
             };
             variant_sizes.push(size);
@@ -257,7 +261,7 @@ impl EnumDefinition {
             .context("invalid discriminant value")?;
         let payload_byte_size = variant
             .fields()
-            .byte_size(context)?
+            .byte_size(context, span)?
             .context("unsized type")?;
 
         let payload_bytes = bytes
@@ -269,7 +273,7 @@ impl EnumDefinition {
             .value_from_bytes(context, span, payload_bytes)?;
         let value = EnumValue::new_validated(variant.clone(), Vec::new(), fields);
 
-        let total_byte_size = self.byte_size(context)?.context("unsized type")?;
+        let total_byte_size = self.byte_size(context, span)?.context("unsized type")?;
         ensure!(bytes.len() == total_byte_size, "too many bytes");
 
         Ok(value)

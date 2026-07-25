@@ -45,12 +45,26 @@ impl StructType {
         }
     }
 
-    pub fn byte_size(&self, context: &InterpreterContext) -> anyhow::Result<Option<usize>> {
+    pub fn byte_size(
+        &self,
+        context: &InterpreterContext,
+        span: &Span,
+    ) -> anyhow::Result<Option<usize>> {
         let definition = context
             .scopes
             .struct_item(&self.struct_scope_path)?
             .definition(context)?;
-        definition.fields().byte_size(context)
+        let mapping = definition
+            .type_params()
+            .params()
+            .iter()
+            .cloned()
+            .zip(self.generics.iter().cloned())
+            .collect();
+        definition
+            .substitute_params(context, span, &mapping)?
+            .fields()
+            .byte_size(context, span)
     }
 
     pub fn value_from_bytes(
