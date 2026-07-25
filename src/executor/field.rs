@@ -4,7 +4,7 @@ use {
         executor::{ExecutionContext, ExpressionOutput, execute_expression, member_text},
         pass_control_flow,
         type_::TypeHint,
-        value::{FieldsValueKind, StructValue, TupleValue},
+        value::{FieldsValueKind, RefMutValue, RefValue, StructValue, TupleValue},
     },
     anyhow::bail,
     cadd::convert::IntoType,
@@ -22,11 +22,23 @@ pub fn execute_field_access(
         &expr.base,
         &TypeHint::Infer
     )?);
-    let base = base.try_read(&expr.base)?;
+    let mut base = base.try_write(&expr.base)?;
 
     let base_type = base.type_();
 
-    let field_value = if let Some(base) = base.downcast_ref::<StructValue>() {
+    let mut ref_target = None;
+    let mut ref_mut_target = None;
+    let base_dereffed = if let Some(base) = base.downcast_ref::<RefValue>() {
+        let target = ref_target.insert(base.target(&expr.base)?);
+        &**target
+    } else if let Some(base) = base.downcast_mut::<RefMutValue>() {
+        let target = ref_mut_target.insert(base.target_mut(&expr.base)?);
+        &**target
+    } else {
+        &*base
+    };
+
+    let field_value = if let Some(base) = base_dereffed.downcast_ref::<StructValue>() {
         match &expr.member {
             syn::Member::Named(ident) => match base.fields() {
                 FieldsValueKind::Named(fields) => fields.get(ident),
