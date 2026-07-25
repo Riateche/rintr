@@ -152,6 +152,7 @@ pub struct InferencePoint {
 pub fn infer_generic_params(
     points: &[InferencePoint],
 ) -> anyhow::Result<IndexMap<TypeParameter, Type>> {
+    tracing::trace!("infer_generic_params: {points:?}");
     let mut inferred = IndexMap::<TypeParameter, Type>::new();
     for point in points {
         infer_generic_params_from_item(
@@ -161,7 +162,7 @@ pub fn infer_generic_params(
             &mut inferred,
         )?;
     }
-
+    tracing::trace!("infer_generic_params inferred: {inferred:?}");
     Ok(inferred)
 }
 

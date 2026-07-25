@@ -598,8 +598,18 @@ impl Scopes {
         let trait_impl = trait_impl.substitute_params(ctx, call_site, &mapping)?;
         if trait_impl.type_() == type_ && trait_.matches(trait_impl.trait_instance()) {
             Ok(trait_impl)
+        } else if trait_impl.type_() != type_ {
+            bail!(
+                "this `impl` is not applicable: type mismatch after substitution: looking for `{}`, got `{}`",
+                type_,
+                trait_impl.type_()
+            );
         } else {
-            bail!("this `impl` is not applicable (type mismatch after instantiate)");
+            bail!(
+                "this `impl` is not applicable: trait mismatch after substitution: looking for `{}`, got `{}`",
+                trait_,
+                trait_impl.trait_instance()
+            );
         }
     }
 
