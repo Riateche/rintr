@@ -48,10 +48,14 @@ impl TupleType {
         format!("tuple `{}`", self)
     }
 
-    pub fn byte_size(&self, context: &InterpreterContext) -> anyhow::Result<Option<usize>> {
+    pub fn byte_size(
+        &self,
+        context: &InterpreterContext,
+        span: &Span,
+    ) -> anyhow::Result<Option<usize>> {
         let mut sum = 0;
         for field in &self.0 {
-            let Some(field_size) = field.byte_size(context)? else {
+            let Some(field_size) = field.byte_size(context, span)? else {
                 return Ok(None);
             };
             sum += field_size;

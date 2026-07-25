@@ -63,17 +63,15 @@ impl Display for DisplayFormatter<'_> {
     fn fmt(&self, f: &mut Formatter<'_>) -> std::fmt::Result {
         match &self.0.fields {
             FieldsValueKind::Named(fields) => {
-                let FieldsDefinitionKind::Named {
-                    by_declaration_order,
-                    ..
-                } = self.0.variant_definition.fields()
+                let FieldsDefinitionKind::Named(declaration_fields) =
+                    self.0.variant_definition.fields()
                 else {
                     warn!(value = ?self.0, "fields kind mismatch");
                     return write!(f, "<error>");
                 };
                 let mut debug_struct =
                     f.debug_struct(&self.0.variant_definition.ident().to_string());
-                for field_declaration in by_declaration_order {
+                for field_declaration in declaration_fields.values() {
                     let Some(ident) = field_declaration.ident() else {
                         warn!(value = ?self.0, "missing field name in named fields");
                         return write!(f, "<error>");
