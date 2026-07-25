@@ -821,9 +821,9 @@ fn scope_to_type(ctx: &InterpreterContext, scope_path: &ScopePath) -> anyhow::Re
         .get(&ident)
         .context("missing item")?;
     match &item.kind {
-        TypeNamespaceItemKind::Enum(item) => Ok(Some(Type::Enum(enum_to_type(ctx, item, false)?))),
+        TypeNamespaceItemKind::Enum(item) => Ok(Some(Type::Enum(enum_to_type(ctx, item, true)?))),
         TypeNamespaceItemKind::Struct(item) => {
-            Ok(Some(Type::Struct(struct_to_type(ctx, item, false)?)))
+            Ok(Some(Type::Struct(struct_to_type(ctx, item, true)?)))
         }
         TypeNamespaceItemKind::PrimitiveType(type_) => Ok(Some(type_.clone())),
         _ => Ok(None),
@@ -854,7 +854,7 @@ fn scope_to_trait(
         ctx.interpreter,
         item.clone(),
         self_type,
-        false,
+        true,
     )?))
 }
 
