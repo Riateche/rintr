@@ -173,9 +173,14 @@ impl StructDefinition {
         )
     }
 
-    pub fn as_value(&self, type_hint: &TypeHint) -> Option<ValueBox> {
+    pub fn as_value(
+        &self,
+        context: &InterpreterContext,
+        span: &Span,
+        type_hint: &TypeHint,
+    ) -> anyhow::Result<Option<ValueBox>> {
         match &self.0.fields {
-            FieldsDefinitionKind::Named { .. } => None,
+            FieldsDefinitionKind::Named { .. } => Ok(None),
             FieldsDefinitionKind::Unnamed(fields) => {
                 let fn_type = FnType::new(
                     fields.iter().map(|f| f.type_().clone()).collect(),
@@ -184,20 +189,16 @@ impl StructDefinition {
                         self.0.type_params.values().to_vec(),
                     )),
                 );
-                let definition = self.clone();
                 let params = self.0.type_params.clone();
                 let func = FunctionDefinition::new(
                     self.ident().clone(),
                     params.clone(),
                     false,
-                    FunctionImplementation::StructConstructor {
-                        struct_: definition.clone(),
-                        generics: params,
-                    },
+                    FunctionImplementation::StructConstructor(self.clone()),
                     fn_type,
                     self.0.struct_scope_path.clone(),
                 );
-                Some(ValueBox::new(FnValue(func)))
+                Ok(Some(ValueBox::new(FnValue(func))))
             }
             FieldsDefinitionKind::Unit => {
                 // TODO: move this logic somewhere else?
@@ -218,9 +219,10 @@ impl StructDefinition {
                     }
                 }
                 let generics = generics.unwrap_or_else(|| self.0.type_params.values().to_vec());
-                let value =
-                    StructValue::new_validated(self.clone(), generics, FieldsValueKind::Unit);
-                Some(ValueBox::new(value))
+                let mapping = self.0.type_params.create_mapping(&generics)?;
+                let new_definition = self.substitute_params(context, span, &mapping)?;
+                let value = StructValue::new_validated(new_definition, FieldsValueKind::Unit);
+                Ok(Some(ValueBox::new(value)))
             }
         }
     }

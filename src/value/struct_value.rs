@@ -1,7 +1,7 @@
 use {
     crate::{
         definitions::{FieldsDefinitionKind, StructDefinition},
-        type_::{StructType, Type},
+        type_::Type,
         value::{FieldsValueKind, Value, fields_value::DebugFieldFormatter},
     },
     proc_macro2::Span,
@@ -12,22 +12,13 @@ use {
 #[derive(Debug)]
 pub struct StructValue {
     type_: StructDefinition,
-    generics: Vec<Type>,
     fields: FieldsValueKind,
 }
 
 impl StructValue {
     // `fields` must be pre-validated.
-    pub fn new_validated(
-        type_: StructDefinition,
-        generics: Vec<Type>,
-        fields: FieldsValueKind,
-    ) -> Self {
-        Self {
-            type_,
-            generics,
-            fields,
-        }
+    pub fn new_validated(type_: StructDefinition, fields: FieldsValueKind) -> Self {
+        Self { type_, fields }
     }
 
     pub fn fields(&self) -> &FieldsValueKind {
@@ -37,10 +28,7 @@ impl StructValue {
 
 impl Value for StructValue {
     fn type_(&self) -> Type {
-        Type::Struct(StructType::new(
-            self.type_.type_scope().clone(),
-            self.generics.clone(),
-        ))
+        Type::Struct(self.type_.as_type())
     }
 
     fn to_bytes(&self, span: &Span) -> anyhow::Result<Vec<u8>> {

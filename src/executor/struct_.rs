@@ -44,7 +44,7 @@ impl StructVariantOrUnionDefinition {
     fn type_params(&self) -> &TypeParameters {
         match self {
             Self::Struct(definition) => definition.type_params(),
-            Self::EnumVariant(definition) => definition.enum_params(),
+            Self::EnumVariant(definition) => definition.enum_().type_params(),
         }
     }
 
@@ -358,11 +358,24 @@ pub fn execute_struct_expression(
 
     match definition {
         StructVariantOrUnionDefinition::Struct(definition) => {
-            let value = StructValue::new_validated(definition, final_generics, fields);
+            let mapping = definition.type_params().create_mapping(&final_generics)?;
+
+            let value = StructValue::new_validated(
+                definition.substitute_params(context.interpreter, &expr.span(), &mapping)?,
+                fields,
+            );
             Ok(ExpressionOutput::Value(ValueBox::new(value)))
         }
         StructVariantOrUnionDefinition::EnumVariant(definition) => {
-            let value = EnumValue::new_validated(definition, final_generics, fields);
+            let mapping = definition
+                .enum_()
+                .type_params()
+                .create_mapping(&final_generics)?;
+
+            let value = EnumValue::new_validated(
+                definition.substitute_params(context.interpreter, &expr.span(), &mapping)?,
+                fields,
+            );
             Ok(ExpressionOutput::Value(ValueBox::new(value)))
         }
     }

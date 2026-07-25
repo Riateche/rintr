@@ -1,8 +1,7 @@
 use {
     crate::{
         definitions::{EnumVariantDefinition, FieldsDefinitionKind},
-        error::unsupported,
-        type_::{EnumType, Type},
+        type_::Type,
         value::{FieldsValueKind, Value, fields_value::DebugFieldFormatter},
     },
     anyhow::bail,
@@ -14,19 +13,16 @@ use {
 #[derive(Debug)]
 pub struct EnumValue {
     variant_definition: EnumVariantDefinition,
-    enum_generics: Vec<Type>,
     fields: FieldsValueKind,
 }
 
 impl EnumValue {
     pub fn new_validated(
         variant_definition: EnumVariantDefinition,
-        enum_generics: Vec<Type>,
         fields: FieldsValueKind,
     ) -> Self {
         Self {
             variant_definition,
-            enum_generics,
             fields,
         }
     }
@@ -42,14 +38,13 @@ impl EnumValue {
 
 impl Value for EnumValue {
     fn type_(&self) -> Type {
-        Type::Enum(EnumType::new(
-            self.variant_definition.enum_scope_path().clone(),
-            self.enum_generics.clone(),
-        ))
+        Type::Enum(self.variant_definition.as_type())
     }
 
-    fn to_bytes(&self, span: &Span) -> anyhow::Result<Vec<u8>> {
-        bail!(unsupported(span, "enum byte representation"));
+    fn to_bytes(&self, _span: &Span) -> anyhow::Result<Vec<u8>> {
+        //let definition = self.variant_definition.enum_();
+        //let total_size = definition.byte_size(context, span)?;
+        bail!("todo EnumValue::to_bytes");
     }
 
     fn display(&self) -> String {

@@ -319,17 +319,15 @@ impl FunctionDefinition {
                     item: item.clone(),
                     impl_generics: impl_generics.substitute_params(context, span, mapping)?,
                 },
-                FunctionImplementation::VariantConstructor { variant, .. } => {
-                    FunctionImplementation::VariantConstructor {
-                        variant: variant.clone(),
-                        generics: new_generics,
-                    }
+                FunctionImplementation::VariantConstructor(variant) => {
+                    FunctionImplementation::VariantConstructor(
+                        variant.substitute_params(context, span, mapping)?,
+                    )
                 }
-                FunctionImplementation::StructConstructor { struct_, .. } => {
-                    FunctionImplementation::StructConstructor {
-                        struct_: struct_.clone(),
-                        generics: new_generics,
-                    }
+                FunctionImplementation::StructConstructor(struct_) => {
+                    FunctionImplementation::StructConstructor(
+                        struct_.substitute_params(context, span, mapping)?,
+                    )
                 }
                 FunctionImplementation::NoBody(item) => {
                     FunctionImplementation::NoBody(item.clone())
@@ -357,14 +355,8 @@ pub enum FunctionImplementation {
         item: Arc<syn::TraitItemFn>,
         trait_generics: TypeParameters,
     },
-    VariantConstructor {
-        variant: EnumVariantDefinition,
-        generics: TypeParameters,
-    },
-    StructConstructor {
-        struct_: StructDefinition,
-        generics: TypeParameters,
-    },
+    VariantConstructor(EnumVariantDefinition),
+    StructConstructor(StructDefinition),
     NoBody(#[serde(with = "serde_rc")] Arc<ItemFnNoBody>),
 }
 
@@ -393,13 +385,13 @@ impl FunctionImplementation {
                 .context("invalid argument index")?
                 .span()
                 .clone(),
-            FunctionImplementation::VariantConstructor { variant, .. } => {
+            FunctionImplementation::VariantConstructor(variant) => {
                 let FieldsDefinitionKind::Unnamed(args) = variant.fields() else {
                     bail!("expected unnamed args");
                 };
                 Cow::Borrowed(args.get(index).context("invalid argument index")?.span())
             }
-            FunctionImplementation::StructConstructor { struct_, .. } => {
+            FunctionImplementation::StructConstructor(struct_) => {
                 let FieldsDefinitionKind::Unnamed(args) = struct_.fields() else {
                     bail!("expected unnamed args");
                 };
@@ -421,10 +413,10 @@ impl FunctionImplementation {
                     syn::ReturnType::Type(_, type_) => type_.span(),
                 }
             }
-            FunctionImplementation::VariantConstructor { variant, .. } => {
+            FunctionImplementation::VariantConstructor(variant) => {
                 Cow::Borrowed(variant.ident().span())
             }
-            FunctionImplementation::StructConstructor { struct_, .. } => {
+            FunctionImplementation::StructConstructor(struct_) => {
                 Cow::Borrowed(struct_.ident().span())
             }
         }
@@ -436,10 +428,10 @@ impl FunctionImplementation {
             FunctionImplementation::Associated { item, .. } => item.sig.inputs.span(),
             FunctionImplementation::TraitDefault { item, .. } => item.sig.inputs.span(),
             FunctionImplementation::NoBody(item) => item.sig.inputs.span(),
-            FunctionImplementation::VariantConstructor { variant, .. } => {
+            FunctionImplementation::VariantConstructor(variant) => {
                 Cow::Borrowed(variant.ident().span())
             }
-            FunctionImplementation::StructConstructor { struct_, .. } => {
+            FunctionImplementation::StructConstructor(struct_) => {
                 Cow::Borrowed(struct_.ident().span())
             }
         }

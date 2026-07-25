@@ -182,24 +182,17 @@ pub fn call_function(
                 ),
             }
         }
-        FunctionImplementation::VariantConstructor { variant, generics } => {
+        FunctionImplementation::VariantConstructor(variant) => {
             let fields = arguments.into_iter().map(|(_span, value)| value).collect();
-            generics.ensure_all_set(span)?;
-            let value = EnumValue::new_validated(
-                variant.clone(),
-                generics.values().to_vec(),
-                FieldsValueKind::Unnamed(fields),
-            );
+            variant.enum_().type_params().ensure_all_set(span)?;
+            let value = EnumValue::new_validated(variant.clone(), FieldsValueKind::Unnamed(fields));
             Ok(ValueBox::new(value))
         }
-        FunctionImplementation::StructConstructor { struct_, generics } => {
+        FunctionImplementation::StructConstructor(struct_) => {
             let fields = arguments.into_iter().map(|(_span, value)| value).collect();
-            generics.ensure_all_set(span)?;
-            let value = StructValue::new_validated(
-                struct_.clone(),
-                generics.values().to_vec(),
-                FieldsValueKind::Unnamed(fields),
-            );
+            struct_.type_params().ensure_all_set(span)?;
+            let value =
+                StructValue::new_validated(struct_.clone(), FieldsValueKind::Unnamed(fields));
             Ok(ValueBox::new(value))
         }
         FunctionImplementation::NoBody(item) => {

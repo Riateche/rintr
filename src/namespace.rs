@@ -214,7 +214,7 @@ impl ValueNamespaceItemKind {
                 Ok(item.definition(context)?.type_params().clone())
             }
             ValueNamespaceItemKind::Variant(item) => {
-                Ok(item.definition(context)?.enum_params().clone())
+                Ok(item.definition(context)?.enum_().type_params().clone())
             }
             ValueNamespaceItemKind::Const(_) | ValueNamespaceItemKind::Static(_) => {
                 Ok(TypeParameters::empty())
