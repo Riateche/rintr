@@ -18,7 +18,10 @@ pub use {
 };
 
 use {
-    crate::{definitions::FunctionDefinition, error::unsupported, type_::Type},
+    crate::{
+        context::InterpreterContext, definitions::FunctionDefinition, error::unsupported,
+        type_::Type,
+    },
     anyhow::bail,
     proc_macro2::Span,
     std::{any::Any, fmt::Debug},
@@ -26,7 +29,7 @@ use {
 
 pub trait Value: Any + Debug + Send + Sync {
     fn type_(&self) -> Type;
-    fn to_bytes(&self, span: &Span) -> anyhow::Result<Vec<u8>>;
+    fn to_bytes(&self, context: &InterpreterContext, span: &Span) -> anyhow::Result<Vec<u8>>;
 
     // TODO: replace with proper Display dispatch.
     fn display(&self) -> String;
@@ -62,7 +65,7 @@ impl Value for FnValue {
         Type::Fn(Box::new(self.0.fn_type().clone()))
     }
 
-    fn to_bytes(&self, span: &Span) -> anyhow::Result<Vec<u8>> {
+    fn to_bytes(&self, _context: &InterpreterContext, span: &Span) -> anyhow::Result<Vec<u8>> {
         bail!(unsupported(span, "fn byte representation"));
     }
 

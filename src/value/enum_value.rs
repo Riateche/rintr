@@ -1,10 +1,11 @@
 use {
     crate::{
+        context::InterpreterContext,
         definitions::{EnumVariantDefinition, FieldsDefinitionKind},
         type_::Type,
         value::{FieldsValueKind, Value, fields_value::DebugFieldFormatter},
     },
-    anyhow::bail,
+    anyhow::{Context, ensure},
     proc_macro2::Span,
     std::fmt::{Debug, Display, Formatter},
     tracing::warn,
@@ -41,10 +42,20 @@ impl Value for EnumValue {
         Type::Enum(self.variant_definition.as_type())
     }
 
-    fn to_bytes(&self, _span: &Span) -> anyhow::Result<Vec<u8>> {
-        //let definition = self.variant_definition.enum_();
-        //let total_size = definition.byte_size(context, span)?;
-        bail!("todo EnumValue::to_bytes");
+    fn to_bytes(&self, context: &InterpreterContext, span: &Span) -> anyhow::Result<Vec<u8>> {
+        let definition = self.variant_definition.enum_();
+        let total_size = definition
+            .byte_size(context, span)?
+            .context("unsized type")?;
+        let mut buf = Vec::with_capacity(total_size);
+        if definition.has_discriminant_bytes() {
+            buf.extend(self.variant_definition.discriminant().to_bytes());
+        }
+        self.fields
+            .to_bytes(self.variant_definition.fields(), context, span, &mut buf)?;
+        ensure!(buf.len() <= total_size, "enum repr too long");
+        buf.resize(total_size, 0);
+        Ok(buf)
     }
 
     fn display(&self) -> String {

@@ -1,5 +1,5 @@
 use {
-    crate::{definitions::FieldsDefinitionKind, value::ValueBox},
+    crate::{context::InterpreterContext, definitions::FieldsDefinitionKind, value::ValueBox},
     anyhow::{Context, bail},
     proc_macro2::Span,
     std::{
@@ -45,6 +45,7 @@ impl FieldsValueKind {
     pub fn to_bytes(
         &self,
         definition: &FieldsDefinitionKind,
+        context: &InterpreterContext,
         span: &Span,
         out: &mut Vec<u8>,
     ) -> anyhow::Result<()> {
@@ -58,13 +59,13 @@ impl FieldsValueKind {
                     let item = items
                         .get(ident)
                         .context("missing field in FieldsValueKind")?;
-                    let bytes = item.with(span, |item| item.to_bytes(span))??;
+                    let bytes = item.with(span, |item| item.to_bytes(context, span))??;
                     out.extend(bytes);
                 }
             }
             FieldsValueKind::Unnamed(items) => {
                 for item in items {
-                    let bytes = item.with(span, |item| item.to_bytes(span))??;
+                    let bytes = item.with(span, |item| item.to_bytes(context, span))??;
                     out.extend(bytes);
                 }
             }

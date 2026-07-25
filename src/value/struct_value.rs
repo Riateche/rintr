@@ -1,5 +1,6 @@
 use {
     crate::{
+        context::InterpreterContext,
         definitions::{FieldsDefinitionKind, StructDefinition},
         type_::Type,
         value::{FieldsValueKind, Value, fields_value::DebugFieldFormatter},
@@ -31,9 +32,10 @@ impl Value for StructValue {
         Type::Struct(self.type_.as_type())
     }
 
-    fn to_bytes(&self, span: &Span) -> anyhow::Result<Vec<u8>> {
+    fn to_bytes(&self, context: &InterpreterContext, span: &Span) -> anyhow::Result<Vec<u8>> {
         let mut buf = Vec::new();
-        self.fields.to_bytes(self.type_.fields(), span, &mut buf)?;
+        self.fields
+            .to_bytes(self.type_.fields(), context, span, &mut buf)?;
         Ok(buf)
     }
 
