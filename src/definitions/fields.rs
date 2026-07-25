@@ -2,8 +2,9 @@
 
 use {
     crate::{
+        binding::BindingFrames,
         context::InterpreterContext,
-        executor::syn_type_to_type,
+        executor::syn_type_to_type_with_binding_frames,
         name_resolver::PathContext,
         scope_path::ScopePath,
         type_::Type,
@@ -34,13 +35,14 @@ impl FieldsDefinitionKind {
         context: &InterpreterContext,
         enum_scope_path: &ScopePath,
         item: &syn::Fields,
+        binding_frames: &BindingFrames,
     ) -> anyhow::Result<Self> {
         match item {
             syn::Fields::Named(fields) => {
                 let by_declaration_order = fields
                     .named
                     .iter()
-                    .map(|f| FieldDefinition::parse(context, enum_scope_path, f))
+                    .map(|f| FieldDefinition::parse(context, enum_scope_path, f, binding_frames))
                     .collect::<anyhow::Result<Vec<_>>>()?
                     .into_iter()
                     .collect_vec();
@@ -63,7 +65,7 @@ impl FieldsDefinitionKind {
                 fields
                     .unnamed
                     .iter()
-                    .map(|f| FieldDefinition::parse(context, enum_scope_path, f))
+                    .map(|f| FieldDefinition::parse(context, enum_scope_path, f, binding_frames))
                     .collect::<anyhow::Result<Vec<_>>>()?,
             )),
             syn::Fields::Unit => Ok(Self::Unit),
@@ -186,11 +188,18 @@ impl FieldDefinition {
         context: &InterpreterContext,
         scope_path: &ScopePath,
         item: &syn::Field,
+        binding_frames: &BindingFrames,
     ) -> anyhow::Result<Self> {
         Ok(Self {
             span: item.span().into_owned(),
             ident: item.ident.clone(),
-            type_: syn_type_to_type(context, scope_path, &item.ty, PathContext::Declaration)?,
+            type_: syn_type_to_type_with_binding_frames(
+                context,
+                scope_path,
+                &item.ty,
+                Some(binding_frames),
+                PathContext::Declaration,
+            )?,
         })
     }
 

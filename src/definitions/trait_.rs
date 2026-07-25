@@ -5,6 +5,7 @@ use {
             ConstDefinition, ImplItemDefinition, MethodDefinition, TraitImplItemKind,
             TypeParameter, TypeParameters, bounds::Bounds, trait_impl::AssociatedTypeDefinition,
         },
+        namespace::NamespaceKind,
         scope::ScopeKind,
         scope_path::{ScopePath, ScopePathComponent},
         type_::Type,
@@ -47,6 +48,25 @@ pub enum TraitItemItemKind {
         #[serde(with = "serde_rc")]
         syn_item: Arc<syn::TraitItemType>,
     },
+}
+
+impl TraitItemItemKind {
+    pub fn namespace(&self) -> NamespaceKind {
+        match self {
+            TraitItemItemKind::Method { .. } | TraitItemItemKind::Const { .. } => {
+                NamespaceKind::Value
+            }
+            TraitItemItemKind::Type { .. } => NamespaceKind::Type,
+        }
+    }
+
+    /// Returns `true` if the trait item item kind is [`Type`].
+    ///
+    /// [`Type`]: TraitItemItemKind::Type
+    #[must_use]
+    pub fn is_type(&self) -> bool {
+        matches!(self, Self::Type { .. })
+    }
 }
 
 impl From<TraitItemItemKind> for TraitImplItemKind {

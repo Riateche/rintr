@@ -16,7 +16,7 @@ use {
     crate::{
         PackageId,
         context::InterpreterContext,
-        definitions::TypeParameter,
+        definitions::{TraitImplItemInfo, TraitInstance, TraitItemItem, TypeParameter},
         error::unsupported,
         package_id::LANGUAGE_PRELUDE_PACKAGE_ID,
         scope_path::{ScopePath, ScopePathComponent},
@@ -27,7 +27,10 @@ use {
     indexmap::IndexMap,
     proc_macro2::Span,
     serde::{Deserialize, Serialize},
-    std::{fmt, sync::LazyLock},
+    std::{
+        fmt::{self, Display},
+        sync::LazyLock,
+    },
     syn::Ident,
 };
 
@@ -57,6 +60,7 @@ pub enum Type {
         target: Box<Type>,
     },
     GenericParameter(TypeParameter),
+    AssociatedType(Box<UnresolvedAssociatedType>),
 }
 
 impl From<IntegerType> for Type {
@@ -132,8 +136,9 @@ impl Type {
                 },
             },
             Type::Str => lang_type_scope("str"),
-            Type::GenericParameter(_) => return None,
-            Type::Never
+            Type::GenericParameter(_)
+            | Type::AssociatedType(_)
+            | Type::Never
             | Type::Tuple(_)
             | Type::Slice { .. }
             | Type::Fn(_)
@@ -158,6 +163,7 @@ impl Type {
                 target.owner_package()
             }
             Type::GenericParameter(param) => param.declaration_scope_path().package_id(),
+            Type::AssociatedType(type_) => type_.self_type.owner_package(),
         }
     }
 
@@ -175,7 +181,7 @@ impl Type {
             Type::Ref { target } => target.has_type_params(),
             Type::RefMut { target } => target.has_type_params(),
             Type::DeferredDeref { target } => target.has_type_params(),
-            Type::GenericParameter(_) => true,
+            Type::GenericParameter(_) | Type::AssociatedType(_) => true,
         }
     }
 
@@ -211,6 +217,7 @@ impl Type {
                 target: Box::new(target.substitute_params(mapping)),
             },
             Type::GenericParameter(param) => mapping.get(param).unwrap_or(self).clone(),
+            Type::AssociatedType(_) => todo!(),
         }
     }
 
@@ -235,7 +242,7 @@ impl Type {
             Type::DeferredDeref { target } => Type::DeferredDeref {
                 target: Box::new(target.to_searchable()),
             },
-            Type::GenericParameter(_) => SEARCHABLE_PLACEHOLDER.clone(),
+            Type::GenericParameter(_) | Type::AssociatedType(_) => SEARCHABLE_PLACEHOLDER.clone(),
         }
     }
 
@@ -287,6 +294,7 @@ impl Type {
             Type::RefMut { target } => format!("type `&mut {}`", target),
             Type::DeferredDeref { target } => format!("type `*{}`", target),
             Type::GenericParameter(param) => format!("type parameter `{}`", param.ident()),
+            Type::AssociatedType(param) => format!("associated type `{}`", param.ident),
         }
     }
 
@@ -327,7 +335,7 @@ impl Type {
             Type::Ref { .. } => bail!("unsupported Ref byte repr"),
             Type::RefMut { .. } => bail!("unsupported RefMut byte repr"),
             Type::DeferredDeref { .. } => bail!("unsupported DeferredDeref byte repr"),
-            Type::GenericParameter(_) => Ok(None),
+            Type::GenericParameter(_) | Type::AssociatedType(_) => Ok(None),
         }
     }
 
@@ -356,7 +364,10 @@ impl Type {
                 bail!(unsupported(span, "DeferredDeref from bytes"))
             }
             Type::GenericParameter(_param) => {
-                bail!(unsupported(span, "GenericParameter from bytes"))
+                bail!("cannot convert bytes to type parameter")
+            }
+            Type::AssociatedType(_param) => {
+                bail!("cannot convert bytes to associated type")
             }
         }
     }
@@ -407,6 +418,7 @@ impl fmt::Display for Type {
             // TODO: calculate actual type after dereferencing instead
             Type::DeferredDeref { target } => write!(f, "*{target}"),
             Type::GenericParameter(param) => write!(f, "{}", param.ident()),
+            Type::AssociatedType(type_) => write!(f, "{}", type_),
         }
     }
 }
@@ -440,5 +452,18 @@ impl TypeHint {
             TypeHint::Likely(t) => Some(t),
             TypeHint::Infer => None,
         }
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Hash, From, Serialize, Deserialize)]
+pub struct UnresolvedAssociatedType {
+    pub self_type: Type,
+    pub trait_: TraitInstance,
+    pub ident: Ident,
+}
+
+impl Display for UnresolvedAssociatedType {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(f, "<{} as {}>::{}", self.self_type, self.trait_, self.ident)
     }
 }

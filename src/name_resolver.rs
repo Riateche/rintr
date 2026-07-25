@@ -14,7 +14,7 @@ use {
         scope::ScopeKind,
         scope_path::{EnumVariantPath, ScopePath, ScopePathComponent},
         scopes::AssociatedItemQuery,
-        type_::{EnumType, StructType, Type, TypeHint},
+        type_::{EnumType, StructType, Type, TypeHint, UnresolvedAssociatedType},
         value::ValueBox,
     },
     anyhow::{Context, bail, ensure, format_err},
@@ -975,6 +975,27 @@ fn lookup_segment_in_scope(
                             })?
                     {
                         return Ok(Some(ResolvedPath::ImplItem(impl_item)));
+                    }
+                    if let Some(bindings) = ctx.binding_frames
+                        && ctx.segment_namespace == NamespaceKind::Type
+                    {
+                        for trait_ in bindings.last()?.bounds().trait_impls(&type_) {
+                            if let Some(item) = trait_
+                                .trait_
+                                .items()
+                                .iter()
+                                .find(|i| i.ident == ctx.segment.ident && i.kind.is_type())
+                            {
+                                let type_ = UnresolvedAssociatedType {
+                                    self_type: type_,
+                                    ident: item.ident.clone(),
+                                    trait_,
+                                };
+                                return Ok(Some(ResolvedPath::Type(Type::AssociatedType(
+                                    Box::new(type_),
+                                ))));
+                            }
+                        }
                     }
                 }
                 let current_trait = match pos {

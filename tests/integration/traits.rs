@@ -1125,3 +1125,26 @@ fn associated_type() {
         "1",
     );
 }
+
+#[test]
+fn associated_type_in_struct() {
+    assert_output(
+        r#"
+        trait Tr {
+            type AT;
+        }
+        struct S<T: Tr>(T::AT);
+        fn f(s: S<u32>) {
+            println!("{}", s);
+        }
+        impl Tr for u32 {
+            type AT = u64;
+        }
+
+        fn main() {
+            f(S(1u64));
+        }
+        "#,
+        "1",
+    );
+}

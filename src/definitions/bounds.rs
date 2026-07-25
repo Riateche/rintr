@@ -110,6 +110,10 @@ impl Bounds {
         Self { items: Vec::new() }
     }
 
+    pub fn append(&mut self, other: &Self) {
+        self.items.extend_from_slice(&other.items);
+    }
+
     pub fn parse(
         context: &InterpreterContext,
         scope_path: &ScopePath,
@@ -247,5 +251,24 @@ impl Bounds {
 
     pub fn items(&self) -> &[Bound] {
         &self.items
+    }
+
+    pub fn trait_impls(&self, type_: &Type) -> Vec<TraitInstance> {
+        let mut output = Vec::new();
+        for bound in &self.items {
+            let Bound::Type {
+                type_: bound_type,
+                requirements,
+                ..
+            } = bound;
+            if bound_type == type_ {
+                for requirement in requirements {
+                    match requirement {
+                        Requirement::Trait(trait_instance) => output.push(trait_instance.clone()),
+                    }
+                }
+            }
+        }
+        output
     }
 }
