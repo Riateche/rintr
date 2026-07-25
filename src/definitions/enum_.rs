@@ -206,7 +206,7 @@ impl EnumDefinition {
         self.0.discriminant_type
     }
 
-    fn has_discriminant_bytes(&self) -> bool {
+    pub fn has_discriminant_bytes(&self) -> bool {
         self.0.repr_discriminant_type.is_some() || self.0.variants.len() > 1
     }
 
@@ -479,6 +479,23 @@ impl EnumVariantDiscriminantValue {
         };
         Ok(value)
     }
+
+    pub fn to_bytes(self) -> Vec<u8> {
+        match self {
+            Self::I8(value) => value.to_ne_bytes().into(),
+            Self::I16(value) => value.to_ne_bytes().into(),
+            Self::I32(value) => value.to_ne_bytes().into(),
+            Self::I64(value) => value.to_ne_bytes().into(),
+            Self::I128(value) => value.to_ne_bytes().into(),
+            Self::U8(value) => value.to_ne_bytes().into(),
+            Self::U16(value) => value.to_ne_bytes().into(),
+            Self::U32(value) => value.to_ne_bytes().into(),
+            Self::U64(value) => value.to_ne_bytes().into(),
+            Self::U128(value) => value.to_ne_bytes().into(),
+            Self::ISize(value) => value.to_ne_bytes().into(),
+            Self::USize(value) => value.to_ne_bytes().into(),
+        }
+    }
 }
 
 #[derive(Debug, Serialize, Deserialize)]
@@ -575,6 +592,10 @@ impl EnumVariantDefinition {
 
     pub fn ident(&self) -> &Ident {
         &self.info.ident
+    }
+
+    pub fn discriminant(&self) -> EnumVariantDiscriminantValue {
+        self.info.discriminant
     }
 
     pub fn enum_scope_path(&self) -> &ScopePath {

@@ -6,7 +6,6 @@ use {
         type_::{SEARCHABLE_PLACEHOLDER, Type},
         value::StructValue,
     },
-    anyhow::ensure,
     itertools::Itertools,
     proc_macro2::Span,
     serde::{Deserialize, Serialize},
@@ -75,11 +74,6 @@ impl StructType {
         span: &Span,
         bytes: &[u8],
     ) -> anyhow::Result<StructValue> {
-        // TODO: instantiate definition?
-        ensure!(
-            self.generics.is_empty(),
-            "unsupported generic struct from bytes"
-        );
         let definition = self.struct_definition(context, span)?;
         let fields = definition.fields().value_from_bytes(context, span, bytes)?;
         Ok(StructValue::new_validated(definition, fields))

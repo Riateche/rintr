@@ -803,12 +803,14 @@ pub fn override_builtins(
         Ok(ValueBox::new(1_usize))
     })?;
     override_fn(context, "core::intrinsics::ctpop", ctpop)?;
+    override_fn(context, "core::intrinsics::unchecked_sub", unchecked_sub)?;
     override_fn(
         context,
         "core::intrinsics::const_eval_select",
         const_eval_select,
     )?;
     override_fn(context, "core::intrinsics::transmute", transmute)?;
+    override_fn(context, "core::intrinsics::transmute_unchecked", transmute)?;
 
     Ok(())
 }
@@ -970,11 +972,65 @@ fn transmute(input: BuiltinFunctionInput<'_, '_>) -> anyhow::Result<ValueBox> {
         );
     }
     let arg = &input.arguments[0];
-    let bytes = arg.value.with(&arg.span, |v| v.to_bytes(&arg.span))??;
+    let bytes = arg.value.with(&arg.span, |v| {
+        v.to_bytes(input.context.interpreter, &arg.span)
+    })??;
     let value = input.generic_arguments[1].value_from_bytes(
         input.context.interpreter,
         input.call_span,
         &bytes,
     )?;
     Ok(ValueBox::from_boxed(value))
+}
+
+fn unchecked_sub(input: BuiltinFunctionInput<'_, '_>) -> anyhow::Result<ValueBox> {
+    input.ensure_arg_count(1, 2)?;
+    let type_ = &input.generic_arguments[0];
+    let type_ = type_
+        .as_numeric()
+        .and_then(|t| t.as_integer())
+        .ok_or_else(|| {
+            Error::new(
+                ErrorId::InvalidMonomorphization,
+                input.call_span,
+                format!(
+                    "invalid monomorphization of `unchecked_sub` intrinsic: \
+                    expected basic integer type, found {}",
+                    type_.description_for_error()
+                ),
+                "invalid generic argument",
+            )
+        })?;
+
+    let arg1 = &input.arguments[0];
+    let arg1 = arg1.value.try_read(&arg1.span)?;
+
+    let arg2 = &input.arguments[1];
+    let arg2 = arg2.value.try_read(&arg2.span)?;
+
+    fn unchecked_sub_impl<T: Value + Copy>(
+        arg1: &dyn Value,
+        arg2: &dyn Value,
+        checked: impl Fn(T, T) -> Option<T>,
+    ) -> anyhow::Result<ValueBox> {
+        let arg1 = arg1.downcast_ref::<T>().context("value type mismatch")?;
+        let arg2 = arg2.downcast_ref::<T>().context("value type mismatch")?;
+        let output = checked(*arg1, *arg2).context("overflow in `unchecked_sub` intrinsic")?;
+        Ok(ValueBox::new(output))
+    }
+
+    match type_ {
+        IntegerType::I8 => unchecked_sub_impl::<i8>(&**arg1, &**arg2, i8::checked_sub),
+        IntegerType::I16 => unchecked_sub_impl::<i16>(&**arg1, &**arg2, i16::checked_sub),
+        IntegerType::I32 => unchecked_sub_impl::<i32>(&**arg1, &**arg2, i32::checked_sub),
+        IntegerType::I64 => unchecked_sub_impl::<i64>(&**arg1, &**arg2, i64::checked_sub),
+        IntegerType::I128 => unchecked_sub_impl::<i128>(&**arg1, &**arg2, i128::checked_sub),
+        IntegerType::U8 => unchecked_sub_impl::<u8>(&**arg1, &**arg2, u8::checked_sub),
+        IntegerType::U16 => unchecked_sub_impl::<u16>(&**arg1, &**arg2, u16::checked_sub),
+        IntegerType::U32 => unchecked_sub_impl::<u32>(&**arg1, &**arg2, u32::checked_sub),
+        IntegerType::U64 => unchecked_sub_impl::<u64>(&**arg1, &**arg2, u64::checked_sub),
+        IntegerType::U128 => unchecked_sub_impl::<u128>(&**arg1, &**arg2, u128::checked_sub),
+        IntegerType::ISize => unchecked_sub_impl::<isize>(&**arg1, &**arg2, isize::checked_sub),
+        IntegerType::USize => unchecked_sub_impl::<usize>(&**arg1, &**arg2, usize::checked_sub),
+    }
 }

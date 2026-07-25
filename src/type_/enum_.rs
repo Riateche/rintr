@@ -2,10 +2,10 @@ use {
     crate::{
         ScopePath,
         context::InterpreterContext,
+        definitions::EnumDefinition,
         type_::{SEARCHABLE_PLACEHOLDER, Type},
         value::EnumValue,
     },
-    anyhow::ensure,
     itertools::Itertools,
     proc_macro2::Span,
     serde::{Deserialize, Serialize},
@@ -45,16 +45,26 @@ impl EnumType {
         }
     }
 
+    pub fn enum_definition(
+        &self,
+        context: &InterpreterContext,
+        span: &Span,
+    ) -> anyhow::Result<EnumDefinition> {
+        let definition = context
+            .scopes
+            .enum_item(&self.enum_scope_path)?
+            .definition(context)?;
+        let mapping = definition.type_params().create_mapping(&self.generics)?;
+        definition.substitute_params(context, span, &mapping)
+    }
+
     pub fn byte_size(
         &self,
         context: &InterpreterContext,
         span: &Span,
     ) -> anyhow::Result<Option<usize>> {
-        let enum_definition = context
-            .scopes
-            .enum_item(&self.enum_scope_path)?
-            .definition(context)?;
-        enum_definition.byte_size(context, span)
+        self.enum_definition(context, span)?
+            .byte_size(context, span)
     }
 
     pub fn value_from_bytes(
@@ -63,16 +73,8 @@ impl EnumType {
         span: &Span,
         bytes: &[u8],
     ) -> anyhow::Result<EnumValue> {
-        // TODO: instantiate definition?
-        ensure!(
-            self.generics.is_empty(),
-            "unsupported generic struct from bytes"
-        );
-        let definition = context
-            .scopes
-            .enum_item(&self.enum_scope_path)?
-            .definition(context)?;
-        definition.value_from_bytes(context, span, bytes)
+        self.enum_definition(context, span)?
+            .value_from_bytes(context, span, bytes)
     }
 }
 
