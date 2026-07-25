@@ -1,5 +1,10 @@
 use {
-    crate::{definitions::TypeParameter, scope_path::ScopePath, type_::Type, value::ValueBox},
+    crate::{
+        definitions::{Bounds, TypeParameter},
+        scope_path::ScopePath,
+        type_::Type,
+        value::ValueBox,
+    },
     anyhow::Context as _,
     indexmap::IndexMap,
     syn::Ident,
@@ -32,6 +37,7 @@ pub enum BindingFrameKind {
     Block,
     Const,
     TraitDefault,
+    Declaration,
 }
 
 impl BindingFrameKind {
@@ -39,7 +45,8 @@ impl BindingFrameKind {
         match self {
             BindingFrameKind::Function
             | BindingFrameKind::Const
-            | BindingFrameKind::TraitDefault => false,
+            | BindingFrameKind::TraitDefault
+            | BindingFrameKind::Declaration => false,
             BindingFrameKind::Block => true,
         }
     }
@@ -51,6 +58,7 @@ pub struct BindingFrame {
     scope_path: ScopePath,
     bindings: Vec<Binding>,
     generics: IndexMap<TypeParameter, Type>,
+    bounds: Bounds,
     lifetime_extended_until_end_of_statement: Vec<ValueBox>,
 }
 
@@ -62,6 +70,7 @@ impl BindingFrame {
             bindings: Vec::new(),
             generics: IndexMap::new(),
             lifetime_extended_until_end_of_statement: Vec::new(),
+            bounds: Bounds::empty(),
         }
     }
 
@@ -91,6 +100,14 @@ impl BindingFrame {
     }
     pub fn add_generic(&mut self, param: TypeParameter, type_: Type) {
         self.generics.insert(param, type_);
+    }
+
+    pub fn add_bounds(&mut self, bounds: &Bounds) {
+        self.bounds.append(bounds);
+    }
+
+    pub fn bounds(&self) -> &Bounds {
+        &self.bounds
     }
 
     pub fn kind(&self) -> BindingFrameKind {

@@ -467,11 +467,22 @@ impl EnumVariantDefinition {
         discriminant_type: IntegerType,
         previous_discriminant_value: Option<EnumVariantDiscriminantValue>,
     ) -> anyhow::Result<Self> {
+        let mut binding_frames = BindingFrames::new();
+        let frame =
+            binding_frames.push_frame(BindingFrameKind::Declaration, enum_scope_path.clone());
+        frame.add_bounds(enum_params.bounds());
+
+        let fields =
+            FieldsDefinitionKind::parse(context, enum_scope_path, &item.fields, &binding_frames)?;
+
+        binding_frames.pop_frame()?;
+        binding_frames.close()?;
+
         Ok(Self(Arc::new(EnumVariantDefinitionInner {
             enum_scope_path: enum_scope_path.clone(),
             ident: item.ident.clone(),
             enum_params,
-            fields: FieldsDefinitionKind::parse(context, enum_scope_path, &item.fields)?,
+            fields,
             discriminant: parse_discriminant_repr(
                 context,
                 enum_scope_path,

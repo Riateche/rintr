@@ -2,6 +2,7 @@
 
 use {
     crate::{
+        binding::{BindingFrameKind, BindingFrames},
         context::InterpreterContext,
         definitions::{
             FieldsDefinitionKind, FunctionDefinition, TypeParameter, TypeParameters,
@@ -132,14 +133,22 @@ impl StructDefinition {
         item: &syn::ItemStruct,
         type_parameters: Vec<TypeParameter>,
     ) -> anyhow::Result<Self> {
+        let bounds = Bounds::parse(context, struct_scope_path, &item.generics)?;
+        let mut binding_frames = BindingFrames::new();
+        let frame =
+            binding_frames.push_frame(BindingFrameKind::Declaration, struct_scope_path.clone());
+        frame.add_bounds(&bounds);
+
+        let fields =
+            FieldsDefinitionKind::parse(context, struct_scope_path, &item.fields, &binding_frames)?;
+
+        binding_frames.pop_frame()?;
+        binding_frames.close()?;
         Ok(Self(Arc::new(StructDefinitionInner {
             struct_scope_path: struct_scope_path.clone(),
             ident: item.ident.clone(),
-            fields: FieldsDefinitionKind::parse(context, struct_scope_path, &item.fields)?,
-            type_params: TypeParameters::new(
-                type_parameters,
-                Bounds::parse(context, struct_scope_path, &item.generics)?,
-            ),
+            fields,
+            type_params: TypeParameters::new(type_parameters, bounds),
         })))
     }
 

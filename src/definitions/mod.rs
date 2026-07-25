@@ -41,7 +41,9 @@ pub use {
     method::MethodDefinition,
     static_::StaticItem,
     struct_::{StructDefinition, StructItem, StructValueItem},
-    trait_::{TraitDefinition, TraitInstance, TraitItem, TraitPath},
+    trait_::{
+        TraitDefinition, TraitInstance, TraitItem, TraitItemItem, TraitItemItemKind, TraitPath,
+    },
     trait_impl::{
         ResolvedTraitImpl, TraitImpl, TraitImplItem, TraitImplItemInfo, TraitImplItemKind,
     },
