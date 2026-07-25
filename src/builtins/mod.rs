@@ -739,6 +739,7 @@ pub fn override_builtins(
     .chain(integer_builtins!(u128))
     .chain(integer_builtins!(usize));
 
+    #[expect(clippy::mutable_key_type)]
     let mut overrides_map =
         HashMap::<Type, HashMap<(TraitPath, Vec<Type>), TraitImplOverride>>::new();
     for override_ in overrides {

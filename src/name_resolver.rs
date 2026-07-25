@@ -986,11 +986,11 @@ fn lookup_segment_in_scope(
                                 .iter()
                                 .find(|i| i.ident == ctx.segment.ident && i.kind.is_type())
                             {
-                                let type_ = UnresolvedAssociatedType {
-                                    self_type: type_,
-                                    ident: item.ident.clone(),
-                                    trait_,
-                                };
+                                let type_ = UnresolvedAssociatedType::new(
+                                    type_,
+                                    trait_.clone(),
+                                    item.ident.clone(),
+                                );
                                 return Ok(Some(ResolvedPath::Type(Type::AssociatedType(
                                     Box::new(type_),
                                 ))));
@@ -1710,9 +1710,9 @@ fn resolve_path_inner(
                         ValueNamespaceItemKind::Function(item) => {
                             let mapping = params.params().iter().cloned().zip(arguments).collect();
                             ResolvedPath::Function(item.definition(context)?.substitute_params(
-                                &mapping,
                                 context,
                                 &ctx.segment.arguments.span(),
+                                &mapping,
                             )?)
                         }
                         ValueNamespaceItemKind::Struct(item) => ResolvedPath::Type(Type::Struct(
@@ -1742,9 +1742,9 @@ fn resolve_path_inner(
                         ImplItemDefinition::Method(method) => {
                             let mapping = params.iter().cloned().zip(arguments).collect();
                             let new_method = method.substitute_params(
-                                &mapping,
                                 context,
                                 &ctx.segment.arguments.span(),
+                                &mapping,
                             )?;
                             ResolvedPath::ImplItem(ImplItemDefinition::Method(new_method))
                         }
@@ -1756,9 +1756,9 @@ fn resolve_path_inner(
                         ImplItemDefinition::Type(type_) => {
                             let mapping = params.iter().cloned().zip(arguments).collect();
                             let new_type = type_.substitute_params(
-                                &mapping,
                                 context,
                                 &ctx.segment.arguments.span(),
+                                &mapping,
                             )?;
                             ResolvedPath::ImplItem(ImplItemDefinition::Type(new_type))
                         }

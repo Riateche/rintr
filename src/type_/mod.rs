@@ -1,3 +1,4 @@
+mod associated_type;
 mod enum_;
 mod function;
 mod numeric;
@@ -5,6 +6,7 @@ mod struct_;
 mod tuple;
 
 pub use self::{
+    associated_type::UnresolvedAssociatedType,
     enum_::EnumType,
     function::FnType,
     numeric::{FloatType, IntegerType, NumericType},
@@ -16,7 +18,7 @@ use {
     crate::{
         PackageId,
         context::InterpreterContext,
-        definitions::{TraitImplItemInfo, TraitInstance, TraitItemItem, TypeParameter},
+        definitions::TypeParameter,
         error::unsupported,
         package_id::LANGUAGE_PRELUDE_PACKAGE_ID,
         scope_path::{ScopePath, ScopePathComponent},
@@ -27,10 +29,7 @@ use {
     indexmap::IndexMap,
     proc_macro2::Span,
     serde::{Deserialize, Serialize},
-    std::{
-        fmt::{self, Display},
-        sync::LazyLock,
-    },
+    std::{fmt, sync::LazyLock},
     syn::Ident,
 };
 
@@ -60,12 +59,19 @@ pub enum Type {
         target: Box<Type>,
     },
     GenericParameter(TypeParameter),
+    #[expect(clippy::enum_variant_names)]
     AssociatedType(Box<UnresolvedAssociatedType>),
 }
 
 impl From<IntegerType> for Type {
     fn from(value: IntegerType) -> Self {
         Self::Numeric(value.into())
+    }
+}
+
+impl From<UnresolvedAssociatedType> for Type {
+    fn from(value: UnresolvedAssociatedType) -> Self {
+        Self::AssociatedType(Box::new(value))
     }
 }
 
@@ -163,7 +169,7 @@ impl Type {
                 target.owner_package()
             }
             Type::GenericParameter(param) => param.declaration_scope_path().package_id(),
-            Type::AssociatedType(type_) => type_.self_type.owner_package(),
+            Type::AssociatedType(type_) => type_.self_type().owner_package(),
         }
     }
 
@@ -185,40 +191,48 @@ impl Type {
         }
     }
 
-    pub fn substitute_params(&self, mapping: &IndexMap<TypeParameter, Type>) -> Type {
-        match self {
+    pub fn substitute_params(
+        &self,
+        context: &InterpreterContext,
+        span: &Span,
+        mapping: &IndexMap<TypeParameter, Type>,
+    ) -> anyhow::Result<Type> {
+        let output = match self {
             Type::Numeric(_) | Type::Str | Type::Never => self.clone(),
             Type::Slice { item } => Type::Slice {
-                item: Box::new(item.substitute_params(mapping)),
+                item: Box::new(item.substitute_params(context, span, mapping)?),
             },
-            Type::Tuple(t) => Type::Tuple(t.substitute_params(mapping)),
+            Type::Tuple(t) => Type::Tuple(t.substitute_params(context, span, mapping)?),
             Type::Enum(t) => Type::Enum(EnumType::new(
                 t.enum_scope_path().clone(),
                 t.generics()
                     .iter()
-                    .map(|g| g.substitute_params(mapping))
-                    .collect(),
+                    .map(|g| g.substitute_params(context, span, mapping))
+                    .collect::<anyhow::Result<Vec<_>>>()?,
             )),
             Type::Struct(t) => Type::Struct(StructType::new(
                 t.struct_scope_path().clone(),
                 t.generics()
                     .iter()
-                    .map(|g| g.substitute_params(mapping))
-                    .collect(),
+                    .map(|g| g.substitute_params(context, span, mapping))
+                    .collect::<anyhow::Result<Vec<_>>>()?,
             )),
-            Type::Fn(fn_type) => Type::Fn(Box::new(fn_type.substitute_params(mapping))),
+            Type::Fn(fn_type) => {
+                Type::Fn(Box::new(fn_type.substitute_params(context, span, mapping)?))
+            }
             Type::Ref { target } => Type::Ref {
-                target: Box::new(target.substitute_params(mapping)),
+                target: Box::new(target.substitute_params(context, span, mapping)?),
             },
             Type::RefMut { target } => Type::RefMut {
-                target: Box::new(target.substitute_params(mapping)),
+                target: Box::new(target.substitute_params(context, span, mapping)?),
             },
             Type::DeferredDeref { target } => Type::DeferredDeref {
-                target: Box::new(target.substitute_params(mapping)),
+                target: Box::new(target.substitute_params(context, span, mapping)?),
             },
             Type::GenericParameter(param) => mapping.get(param).unwrap_or(self).clone(),
-            Type::AssociatedType(_) => todo!(),
-        }
+            Type::AssociatedType(type_) => type_.substitute_params(context, span, mapping)?,
+        };
+        Ok(output)
     }
 
     pub fn to_searchable(&self) -> Type {
@@ -294,7 +308,7 @@ impl Type {
             Type::RefMut { target } => format!("type `&mut {}`", target),
             Type::DeferredDeref { target } => format!("type `*{}`", target),
             Type::GenericParameter(param) => format!("type parameter `{}`", param.ident()),
-            Type::AssociatedType(param) => format!("associated type `{}`", param.ident),
+            Type::AssociatedType(param) => format!("associated type `{}`", param),
         }
     }
 
@@ -452,18 +466,5 @@ impl TypeHint {
             TypeHint::Likely(t) => Some(t),
             TypeHint::Infer => None,
         }
-    }
-}
-
-#[derive(Debug, Clone, PartialEq, Eq, Hash, From, Serialize, Deserialize)]
-pub struct UnresolvedAssociatedType {
-    pub self_type: Type,
-    pub trait_: TraitInstance,
-    pub ident: Ident,
-}
-
-impl Display for UnresolvedAssociatedType {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        write!(f, "<{} as {}>::{}", self.self_type, self.trait_, self.ident)
     }
 }

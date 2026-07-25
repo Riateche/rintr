@@ -149,7 +149,6 @@ impl BindingFrames {
         Ok(())
     }
 
-    #[expect(dead_code, reason = "may be used later")]
     pub fn last(&self) -> anyhow::Result<&BindingFrame> {
         self.0.last().context("no binding frames")
     }

@@ -3,6 +3,7 @@ use {
     derive_more::From,
     indexmap::IndexMap,
     itertools::Itertools,
+    proc_macro2::Span,
     serde::{Deserialize, Serialize},
     std::fmt,
 };
@@ -25,13 +26,18 @@ impl TupleType {
         self.0.iter().any(|t| t.has_type_params())
     }
 
-    pub fn substitute_params(&self, mapping: &IndexMap<TypeParameter, Type>) -> TupleType {
-        TupleType(
+    pub fn substitute_params(
+        &self,
+        context: &InterpreterContext,
+        span: &Span,
+        mapping: &IndexMap<TypeParameter, Type>,
+    ) -> anyhow::Result<TupleType> {
+        Ok(TupleType(
             self.0
                 .iter()
-                .map(|t| t.substitute_params(mapping))
-                .collect(),
-        )
+                .map(|t| t.substitute_params(context, span, mapping))
+                .collect::<anyhow::Result<Vec<_>>>()?,
+        ))
     }
 
     pub fn to_searchable(&self) -> Self {

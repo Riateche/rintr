@@ -172,12 +172,13 @@ impl Bounds {
                     span,
                 } => (type_, requirements, span),
             };
-            let new_type = type_.substitute_params(mapping);
+            let new_type = type_.substitute_params(context, call_site, mapping)?;
             let mut new_requirements = Vec::new();
             for requirement in requirements {
                 match requirement {
                     Requirement::Trait(trait_instance) => {
-                        let new_trait_instance = trait_instance.substitute_params(mapping);
+                        let new_trait_instance =
+                            trait_instance.substitute_params(context, span, mapping)?;
                         // TODO: replace with proper tuple support
                         if new_trait_instance.trait_.trait_path() == &WELL_KNOWN_TRAITS.copy
                             && new_type == Type::UNIT

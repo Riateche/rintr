@@ -288,14 +288,14 @@ impl FunctionDefinition {
 
     pub fn substitute_params(
         &self,
-        mapping: &IndexMap<TypeParameter, Type>,
         context: &InterpreterContext,
         span: &Span,
+        mapping: &IndexMap<TypeParameter, Type>,
     ) -> anyhow::Result<FunctionDefinition> {
         if mapping.is_empty() {
             return Ok(self.clone());
         }
-        let new_generics = self.0.generics.substitute_params(mapping, context, span)?;
+        let new_generics = self.0.generics.substitute_params(context, span, mapping)?;
 
         let inner = FunctionDefinitionInner {
             ident: self.0.ident.clone(),
@@ -310,14 +310,14 @@ impl FunctionDefinition {
                     trait_generics,
                 } => FunctionImplementation::TraitDefault {
                     item: item.clone(),
-                    trait_generics: trait_generics.substitute_params(mapping, context, span)?,
+                    trait_generics: trait_generics.substitute_params(context, span, mapping)?,
                 },
                 FunctionImplementation::Associated {
                     item,
                     impl_generics,
                 } => FunctionImplementation::Associated {
                     item: item.clone(),
-                    impl_generics: impl_generics.substitute_params(mapping, context, span)?,
+                    impl_generics: impl_generics.substitute_params(context, span, mapping)?,
                 },
                 FunctionImplementation::VariantConstructor { variant, .. } => {
                     FunctionImplementation::VariantConstructor {
@@ -335,7 +335,7 @@ impl FunctionDefinition {
                     FunctionImplementation::NoBody(item.clone())
                 }
             },
-            fn_type: self.0.fn_type.substitute_params(mapping),
+            fn_type: self.0.fn_type.substitute_params(context, span, mapping)?,
             fn_scope_path: self.0.fn_scope_path.clone(),
             builtin: self.0.builtin.clone(),
         };
