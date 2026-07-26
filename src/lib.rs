@@ -1,5 +1,6 @@
 #![recursion_limit = "256"]
 
+mod analysis;
 mod binding;
 mod builder;
 mod builtins;
