@@ -177,19 +177,19 @@ fn infer_generic_params_from_item(
     }
 
     match (expected, provided) {
-        (Type::GenericParameter(expected_param), provided) => {
-            infer_generic_params_from_param_and_other(
-                provided_span,
-                expected_param,
-                provided,
-                out,
-            )?;
-        }
         (expected, Type::GenericParameter(provided_param)) => {
             infer_generic_params_from_param_and_other(
                 provided_span,
                 provided_param,
                 expected,
+                out,
+            )?;
+        }
+        (Type::GenericParameter(expected_param), provided) => {
+            infer_generic_params_from_param_and_other(
+                provided_span,
+                expected_param,
+                provided,
                 out,
             )?;
         }

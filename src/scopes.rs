@@ -355,8 +355,8 @@ impl Scopes {
 
         let mapping = infer_generic_params(
             &[InferencePoint {
-                expected_type: item_self_or_receiver_type.clone(),
-                provided_type: self_type.clone(),
+                expected_type: self_type.clone(),
+                provided_type: item_self_or_receiver_type.clone(),
                 span: resolved_item.ident().span().clone(),
             }],
         ).map_err(|_err| {
