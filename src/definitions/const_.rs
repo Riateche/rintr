@@ -12,6 +12,7 @@ use {
         value::ValueBox,
     },
     anyhow::Context,
+    derivative::Derivative,
     indexmap::IndexMap,
     parking_lot::Mutex,
     proc_macro2::Span,
@@ -74,7 +75,8 @@ impl ConstItem {
     }
 }
 
-#[derive(Debug, Serialize, Deserialize)]
+#[derive(Derivative, Serialize, Deserialize)]
+#[derivative(Debug)]
 struct ConstDefinitionInner {
     parent_scope_path: ScopePath,
     ident: Ident,
@@ -82,6 +84,7 @@ struct ConstDefinitionInner {
     self_type: Option<Type>,
     impl_or_trait_params: Option<TypeParameters>,
     #[serde(with = "serde_rc")]
+    #[derivative(Debug = "ignore")]
     expr: Arc<syn::Expr>,
 }
 

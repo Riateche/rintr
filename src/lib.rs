@@ -49,7 +49,6 @@ use {
         type_::Type,
     },
     anyhow::bail,
-    indexmap::IndexMap,
     proc_macro2::Span,
     syn::Ident,
 };
@@ -218,7 +217,6 @@ impl Interpreter {
         call_function(
             execution_context.reborrow(),
             &main_function,
-            IndexMap::new(),
             Vec::new(),
             main_function.ident().span(),
         )?;
@@ -274,7 +272,6 @@ impl Interpreter {
             match call_function(
                 execution_context.reborrow(),
                 test_fn,
-                IndexMap::new(),
                 Vec::new(),
                 test_fn.ident().span(),
             ) {

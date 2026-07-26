@@ -945,7 +945,6 @@ fn const_eval_select(input: BuiltinFunctionInput<'_, '_>) -> anyhow::Result<Valu
     call_function(
         input.context,
         &called_at_rt.0,
-        Default::default(),
         // TODO: find a way to pass by value
         args_value
             .fields()

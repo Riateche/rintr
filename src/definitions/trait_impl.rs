@@ -14,6 +14,7 @@ use {
         type_::Type,
     },
     anyhow::{Context, bail, ensure},
+    derivative::Derivative,
     foldhash::HashSet,
     indexmap::IndexMap,
     parking_lot::{MappedMutexGuard, Mutex, MutexGuard},
@@ -462,7 +463,8 @@ impl AssociatedTypeDefinition {
     }
 }
 
-#[derive(Debug, Clone, Serialize, Deserialize)]
+#[derive(Derivative, Clone, Serialize, Deserialize)]
+#[derivative(Debug)]
 struct ResolvedTraitImplInner {
     type_: Type,
     trait_instance: TraitInstance,
@@ -470,6 +472,7 @@ struct ResolvedTraitImplInner {
     generics: TypeParameters,
     items: Vec<ImplItemDefinitionOrError>,
     #[serde(with = "serde_rc")]
+    #[derivative(Debug = "ignore")]
     syn_item: Arc<syn::ItemImpl>,
 }
 

@@ -342,16 +342,19 @@ impl FunctionDefinition {
     }
 }
 
-#[derive(Debug, Clone, Serialize, Deserialize)]
+#[derive(Derivative, Clone, Serialize, Deserialize)]
+#[derivative(Debug)]
 pub enum FunctionImplementation {
     Regular(#[serde(with = "serde_rc")] Arc<syn::ItemFn>),
     Associated {
         #[serde(with = "serde_rc")]
+        #[derivative(Debug = "ignore")]
         item: Arc<syn::ImplItemFn>,
         impl_generics: TypeParameters,
     },
     TraitDefault {
         #[serde(with = "serde_rc")]
+        #[derivative(Debug = "ignore")]
         item: Arc<syn::TraitItemFn>,
         trait_generics: TypeParameters,
     },

@@ -180,6 +180,14 @@ impl TypeParameters {
         })
     }
 
+    pub fn current_mapping(&self) -> impl Iterator<Item = (TypeParameter, Type)> {
+        self.params
+            .iter()
+            .zip(&self.values)
+            .filter(|(a, b)| Some(*a) != b.as_generic_parameter())
+            .map(|(a, b)| (a.clone(), b.clone()))
+    }
+
     pub fn create_mapping(
         &self,
         new_values: &[Type],

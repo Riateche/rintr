@@ -95,11 +95,16 @@ impl BindingFrame {
         );
     }
 
+    #[expect(dead_code)]
     pub fn set_generics(&mut self, generics: IndexMap<TypeParameter, Type>) {
         self.generics = generics;
     }
     pub fn add_generic(&mut self, param: TypeParameter, type_: Type) {
         self.generics.insert(param, type_);
+    }
+
+    pub fn add_generics(&mut self, iter: impl IntoIterator<Item = (TypeParameter, Type)>) {
+        self.generics.extend(iter);
     }
 
     pub fn add_bounds(&mut self, bounds: &Bounds) {

@@ -11,6 +11,7 @@ use {
         type_::Type,
     },
     anyhow::Context,
+    derivative::Derivative,
     derive_more::PartialEq,
     foldhash::HashSet,
     indexmap::IndexMap,
@@ -34,19 +35,23 @@ pub struct TraitItemItem {
     pub has_default: bool,
 }
 
-#[derive(Debug, Clone, Serialize, Deserialize)]
+#[derive(Derivative, Clone, Serialize, Deserialize)]
+#[derivative(Debug)]
 pub enum TraitItemItemKind {
     Method {
         has_receiver_argument: bool,
         #[serde(with = "serde_rc")]
+        #[derivative(Debug = "ignore")]
         syn_item: Arc<syn::TraitItemFn>,
     },
     Const {
         #[serde(with = "serde_rc")]
+        #[derivative(Debug = "ignore")]
         syn_item: Arc<syn::TraitItemConst>,
     },
     Type {
         #[serde(with = "serde_rc")]
+        #[derivative(Debug = "ignore")]
         syn_item: Arc<syn::TraitItemType>,
     },
 }
@@ -86,9 +91,11 @@ impl From<TraitItemItemKind> for TraitImplItemKind {
     }
 }
 
-#[derive(Debug, Serialize, Deserialize)]
+#[derive(Derivative, Serialize, Deserialize)]
+#[derivative(Debug)]
 struct TraitItemInner {
     trait_path: TraitPath,
+    #[derivative(Debug = "ignore")]
     syn_item: syn::ItemTrait,
     items: Vec<TraitItemItem>,
     generics: Vec<TypeParameter>,
@@ -321,11 +328,12 @@ impl From<TraitPath> for ScopePath {
     }
 }
 
-// TODO: remove?
-#[derive(Debug, Serialize, Deserialize)]
+#[derive(Derivative, Serialize, Deserialize)]
+#[derivative(Debug)]
 struct TraitDefinitionInner {
     default_items: Vec<ImplItemDefinition>,
     #[serde(with = "serde_rc")]
+    #[derivative(Debug = "ignore")]
     syn_item: Arc<syn::ItemTrait>,
     trait_item: TraitItem,
     type_params: TypeParameters,
