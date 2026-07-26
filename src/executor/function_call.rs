@@ -3,7 +3,7 @@ use {
     crate::{
         binding::{Binding, BindingFrameKind},
         builtins::{BuiltinFunctionArgument, BuiltinFunctionInput},
-        definitions::{FunctionDefinition, FunctionImplementation, TypeParameter},
+        definitions::{FunctionDefinition, FunctionImplementation},
         error::{Error, ErrorId, unsupported},
         executor::{
             ExecutionContext,
@@ -13,11 +13,10 @@ use {
         },
         pass_control_flow,
         scope_path::ScopePath,
-        type_::{Type, TypeHint},
+        type_::TypeHint,
         value::{EnumValue, FieldsValueKind, FnValue, StructValue, ValueBox},
     },
     anyhow::{Context, bail},
-    indexmap::IndexMap,
     proc_macro2::Span,
     std::borrow::Cow,
     syn::{ExprCall, punctuated::Punctuated, spanned::Spanned},
@@ -26,7 +25,6 @@ use {
 pub fn call_function(
     mut context: ExecutionContext<'_, '_>,
     function: &FunctionDefinition,
-    mapping: IndexMap<TypeParameter, Type>,
     arguments: Vec<(Cow<'_, Span>, ValueBox)>,
     span: &Span,
 ) -> anyhow::Result<ValueBox> {
@@ -35,7 +33,6 @@ pub fn call_function(
         function.ident(),
         function.fn_scope_path()
     );
-    let function = function.substitute_params(context.interpreter, span, &mapping)?;
     if let Some(generics) = function.impl_or_trait_generics() {
         generics.ensure_all_set(span)?;
     }
@@ -145,7 +142,10 @@ pub fn call_function(
                 .binding_frames
                 .push_frame(BindingFrameKind::Function, function.fn_scope_path().clone());
 
-            binding_frame.set_generics(mapping);
+            binding_frame.add_generics(function.generics().current_mapping());
+            if let Some(impl_generics) = function.impl_or_trait_generics() {
+                binding_frame.add_generics(impl_generics.current_mapping());
+            }
 
             for (fn_arg, (_span, value)) in sig.inputs.iter().zip(arguments) {
                 let ident = match fn_arg {
@@ -358,7 +358,8 @@ pub fn execute_function_or_method_call(
             span: span.clone(),
         });
     }
-    let generics = infer_generic_params(&inference_points)?;
-    let value = call_function(context, definition, generics, arguments, span)?;
+    let mapping = infer_generic_params(&inference_points)?;
+    let definition = definition.substitute_params(context.interpreter, span, &mapping)?;
+    let value = call_function(context, &definition, arguments, span)?;
     Ok(ExpressionOutput::Value(value))
 }

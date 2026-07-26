@@ -1034,10 +1034,12 @@ fn lookup_segment_in_scope(
                                     "missing trait implementation",
                                 )
                             })?;
+                        // println!("got impl: {:#?}", impl_);
                         let item = impl_
                             .item(&ctx.segment.ident)
                             .context("missing expected item")?;
                         if item.namespace() == ctx.segment_namespace {
+                            // println!("resolved to item: {:#?}", item);
                             return Ok(Some(ResolvedPath::ImplItem(item.clone())));
                         }
                     } else {

@@ -13,7 +13,6 @@ use {
         value::{DeferredDeref, ValueBox},
     },
     anyhow::{Context, bail},
-    indexmap::IndexMap,
     syn::{ExprUnary, Ident, UnOp, spanned::Spanned},
 };
 
@@ -95,12 +94,5 @@ pub fn execute_unary_expression(
         })?;
 
     let args = vec![(expr.expr.span(), source_expr)];
-    call_function(
-        context,
-        method.as_function(),
-        IndexMap::new(),
-        args,
-        &expr.span(),
-    )
-    .map(ExpressionOutput::Value)
+    call_function(context, method.as_function(), args, &expr.span()).map(ExpressionOutput::Value)
 }

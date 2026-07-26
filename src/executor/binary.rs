@@ -14,7 +14,6 @@ use {
         value::{RefValue, ValueBox},
     },
     anyhow::{Context, bail},
-    indexmap::IndexMap,
     itertools::Itertools,
     proc_macro2::Span,
     syn::{BinOp, ExprBinary, Ident, spanned::Spanned},
@@ -211,14 +210,7 @@ pub fn execute_binary_expression(
         (expr.left.span(), left_arg_value),
         (expr.right.span(), right_arg_value),
     ];
-    call_function(
-        context,
-        method.as_function(),
-        IndexMap::new(),
-        args,
-        &expr.span(),
-    )
-    .map(ExpressionOutput::Value)
+    call_function(context, method.as_function(), args, &expr.span()).map(ExpressionOutput::Value)
 }
 
 fn right_operand_type_hint(
