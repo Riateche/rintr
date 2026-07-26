@@ -1012,6 +1012,11 @@ fn lookup_segment_in_scope(
                         .any(|item| item.ident == ctx.segment.ident)
                 {
                     if let Some(qself_type) = ctx.qself_type {
+                        tracing::trace!(
+                            "segment lookup in trait {} for type {:?}",
+                            trait_instance.trait_.ident(),
+                            qself_type
+                        );
                         let impl_ = ctx
                             .interpreter
                             .scopes

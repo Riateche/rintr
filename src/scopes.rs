@@ -636,6 +636,7 @@ impl Scopes {
                 .trait_impls()
                 .get(&type_.to_searchable())
                 .into_iter()
+                .chain(package.trait_impls().get(&*SEARCHABLE_PLACEHOLDER))
                 .flatten()
                 .filter(|impl_| impl_.trait_instance().trait_.trait_path() == trait_.trait_path())
             {
