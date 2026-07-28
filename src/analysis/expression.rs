@@ -46,9 +46,17 @@ pub enum IntermediateExpressionKind {
 }
 
 pub struct Expression {
-    //...
     pub kind: IntermediateExpressionKind,
     pub syn_repr: syn::Expr,
+}
+
+impl Expression {
+    pub fn new(syn_repr: syn::Expr) -> Self {
+        Self {
+            kind: IntermediateExpressionKind::Unresolved,
+            syn_repr,
+        }
+    }
 }
 
 pub struct ArrayExpression {
