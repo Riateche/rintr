@@ -15,7 +15,7 @@ mod pattern;
 use {
     crate::{
         Error, ErrorId,
-        analysis::{expression::Expression, pattern::Pattern},
+        analysis::{expression::Expression, function::FunctionAnalysisContext, pattern::Pattern},
         definitions::{ConstDefinition, EnumVariantDefinition, StructDefinition, TraitInstance},
         error::unsupported,
         type_::{FloatType, IntegerType, NumericType, Type},
@@ -168,5 +168,31 @@ impl Block {
             statements,
             syn_repr,
         })
+    }
+
+    pub fn resolve(&mut self, context: &mut FunctionAnalysisContext<'_>) -> anyhow::Result<()> {
+        for statement in &mut self.statements {
+            match statement {
+                Statement::Local(local) => {
+                    todo!()
+                }
+                Statement::Expr(expression, semi) => {
+                    let expected_type = if semi.is_some() {
+                        Some(Type::UNIT)
+                    } else {
+                        None
+                    };
+                    let mut context = FunctionAnalysisContext {
+                        definition: context.definition,
+                        interpreter: context.interpreter,
+                        had_progress: context.had_progress,
+                        scope_path: context.scope_path,
+                        expected_return_type: expected_type.as_ref(),
+                    };
+                    expression.resolve(&mut context)?;
+                }
+            }
+        }
+        Ok(())
     }
 }

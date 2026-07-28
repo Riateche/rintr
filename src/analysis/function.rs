@@ -1,6 +1,10 @@
 use {
     crate::{
-        ScopePath, analysis::Block, context::InterpreterContext, definitions::FunctionDefinition,
+        ScopePath,
+        analysis::{Block, Statement},
+        context::InterpreterContext,
+        definitions::FunctionDefinition,
+        type_::Type,
     },
     anyhow::Context,
 };
@@ -8,17 +12,23 @@ use {
 pub struct FunctionAnalysisContext<'a> {
     pub definition: &'a FunctionDefinition,
     pub interpreter: &'a InterpreterContext,
+    pub had_progress: &'a mut bool,
+
     pub scope_path: &'a ScopePath,
+    pub expected_return_type: Option<&'a Type>,
 }
 
 pub fn resolve_function(
     context: &InterpreterContext,
     function: &FunctionDefinition,
 ) -> anyhow::Result<()> {
+    let mut had_progress = false;
     let mut context = FunctionAnalysisContext {
         interpreter: context,
         definition: function,
         scope_path: function.fn_scope_path(),
+        expected_return_type: Some(function.fn_type().return_type()),
+        had_progress: &mut had_progress,
     };
 
     let block = function
@@ -29,15 +39,11 @@ pub fn resolve_function(
     let mut block = Block::new(block.clone())?;
 
     loop {
-        if resolve_block(&mut context, &mut block)? {
-            return Ok(());
+        *context.had_progress = false;
+        let result = block.resolve(&mut context);
+        if !*context.had_progress {
+            // TODO: check that everything is inferred
+            return result;
         }
     }
-}
-
-fn resolve_block(
-    context: &mut FunctionAnalysisContext<'_>,
-    block: &mut Block,
-) -> anyhow::Result<bool> {
-    todo!()
 }

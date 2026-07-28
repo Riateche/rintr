@@ -1,7 +1,7 @@
 use crate::{
     analysis::{
         Block, Literal, LocalBindingIdent, ParameterDependentConst, ParameterDependentMethod,
-        StructOrVariantDefinition, pattern::Pattern,
+        StructOrVariantDefinition, function::FunctionAnalysisContext, pattern::Pattern,
     },
     definitions::{ConstDefinition, FunctionDefinition, StructDefinition},
     type_::Type,
@@ -56,6 +56,10 @@ impl Expression {
             kind: IntermediateExpressionKind::Unresolved,
             syn_repr,
         }
+    }
+
+    pub fn resolve(&mut self, context: &mut FunctionAnalysisContext<'_>) -> anyhow::Result<()> {
+        todo!()
     }
 }
 
