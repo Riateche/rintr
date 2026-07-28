@@ -1,6 +1,9 @@
-use crate::{
-    analysis::{Expression, Literal, LocalBindingIdent, StructOrVariantDefinition},
-    definitions::ConstDefinition,
+use {
+    crate::{
+        analysis::{Expression, Literal, LocalBindingIdent, StructOrVariantDefinition},
+        definitions::ConstDefinition,
+    },
+    derive_more::From,
 };
 
 pub enum SynPatIdentOrPath {
@@ -59,24 +62,69 @@ pub struct LiteralPattern {
     pub syn_repr: syn::PatLit,
 }
 
+impl LiteralPattern {
+    pub fn new(syn_repr: syn::PatLit) -> Self {
+        Self {
+            literal: Literal::new(syn_repr.lit.clone()),
+            syn_repr,
+        }
+    }
+}
+
 pub struct OrPattern {
     pub cases: Vec<Pattern>,
     pub syn_repr: syn::PatOr,
 }
 
+impl OrPattern {
+    pub fn new(syn_repr: syn::PatOr) -> Self {
+        Self {
+            cases: syn_repr.cases.iter().cloned().map(Pattern::new).collect(),
+            syn_repr,
+        }
+    }
+}
+
 pub struct SlicePattern {
-    pub cases: Vec<Pattern>,
+    pub elements: Vec<Pattern>,
     pub syn_repr: syn::PatSlice,
 }
 
+impl SlicePattern {
+    pub fn new(syn_repr: syn::PatSlice) -> Self {
+        Self {
+            elements: syn_repr.elems.iter().cloned().map(Pattern::new).collect(),
+            syn_repr,
+        }
+    }
+}
+
 pub struct TuplePattern {
-    pub field: Vec<Pattern>,
+    pub fields: Vec<Pattern>,
     pub syn_repr: syn::PatTuple,
+}
+
+impl TuplePattern {
+    pub fn new(syn_repr: syn::PatTuple) -> Self {
+        Self {
+            fields: syn_repr.elems.iter().cloned().map(Pattern::new).collect(),
+            syn_repr,
+        }
+    }
 }
 
 pub struct ParenthesizedPattern {
     pub inner: Box<Pattern>,
     pub syn_repr: syn::PatParen,
+}
+
+impl ParenthesizedPattern {
+    pub fn new(syn_repr: syn::PatParen) -> Self {
+        Self {
+            inner: Box::new(Pattern::new((*syn_repr.pat).clone())),
+            syn_repr,
+        }
+    }
 }
 
 pub struct RangePattern {
@@ -92,12 +140,23 @@ pub struct ReferencePattern {
     pub syn_repr: syn::PatReference,
 }
 
+impl ReferencePattern {
+    pub fn new(syn_repr: syn::PatReference) -> Self {
+        Self {
+            inner: Box::new(Pattern::new((*syn_repr.pat).clone())),
+            syn_repr,
+        }
+    }
+}
+
+#[derive(From)]
 pub enum PatternKind {
     Const(ConstPattern),
     StructOrVariant(StructOrVariantPattern),
     NewBinding(NewBindingPattern),
     Literal(LiteralPattern),
     Or(OrPattern),
+    // Keep in representation to handle attributes if needed.
     Parenthesized(ParenthesizedPattern),
     Range(RangePattern),
     Reference(ReferencePattern),
@@ -109,6 +168,60 @@ pub enum PatternKind {
 
 pub struct Pattern {
     // None if not resolved yet.
-    pub kind: Option<PatternKind>,
+    pub kind: IntermediatePatternKind,
     pub syn_repr: syn::Pat,
+}
+
+pub enum IntermediatePatternKind {
+    Resolved(PatternKind),
+    // Requires expr or path resolution.
+    UnresolvedConst(syn::PatConst),
+    UnresolvedIdent(syn::PatIdent),
+    UnresolvedType(syn::PatType),
+    UnresolvedPath(syn::PatPath),
+    UnresolvedRange(syn::PatRange),
+    UnresolvedStruct(syn::PatStruct),
+    UnresolvedTupleStruct(syn::PatTupleStruct),
+    Unsupported,
+}
+
+impl Pattern {
+    pub fn new(syn_repr: syn::Pat) -> Self {
+        let kind = match &syn_repr {
+            syn::Pat::Lit(pattern) => {
+                IntermediatePatternKind::Resolved(LiteralPattern::new(pattern.clone()).into())
+            }
+            syn::Pat::Or(pattern) => {
+                IntermediatePatternKind::Resolved(OrPattern::new(pattern.clone()).into())
+            }
+            syn::Pat::Paren(pattern) => {
+                IntermediatePatternKind::Resolved(ParenthesizedPattern::new(pattern.clone()).into())
+            }
+            syn::Pat::Reference(pattern) => {
+                IntermediatePatternKind::Resolved(ReferencePattern::new(pattern.clone()).into())
+            }
+            syn::Pat::Rest(pattern) => IntermediatePatternKind::Resolved(pattern.clone().into()),
+            syn::Pat::Slice(pattern) => {
+                IntermediatePatternKind::Resolved(SlicePattern::new(pattern.clone()).into())
+            }
+            syn::Pat::Tuple(pattern) => {
+                IntermediatePatternKind::Resolved(TuplePattern::new(pattern.clone()).into())
+            }
+            syn::Pat::Wild(expr) => {
+                IntermediatePatternKind::Resolved(PatternKind::Wild(expr.clone()))
+            }
+            // Requires expr or path resolution.
+            syn::Pat::Const(pattern) => IntermediatePatternKind::UnresolvedConst(pattern.clone()),
+            syn::Pat::Ident(pattern) => IntermediatePatternKind::UnresolvedIdent(pattern.clone()),
+            syn::Pat::Type(pattern) => IntermediatePatternKind::UnresolvedType(pattern.clone()),
+            syn::Pat::Path(pattern) => IntermediatePatternKind::UnresolvedPath(pattern.clone()),
+            syn::Pat::Range(pattern) => IntermediatePatternKind::UnresolvedRange(pattern.clone()),
+            syn::Pat::Struct(pattern) => IntermediatePatternKind::UnresolvedStruct(pattern.clone()),
+            syn::Pat::TupleStruct(pattern) => {
+                IntermediatePatternKind::UnresolvedTupleStruct(pattern.clone())
+            }
+            syn::Pat::Macro(_) | syn::Pat::Verbatim(_) | _ => IntermediatePatternKind::Unsupported,
+        };
+        Self { kind, syn_repr }
+    }
 }

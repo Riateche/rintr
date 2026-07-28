@@ -9,12 +9,15 @@
 //! * [later] Resolve drops.
 
 mod expression;
+mod function;
 mod pattern;
 
 use {
     crate::{
         analysis::{expression::Expression, pattern::Pattern},
-        definitions::{ConstDefinition, EnumVariantDefinition, StructDefinition, TraitInstance},
+        definitions::{
+            ConstDefinition, EnumVariantDefinition, StructDefinition, TraitInstance, TypeParameter,
+        },
         type_::Type,
     },
     std::sync::Arc,
@@ -52,12 +55,42 @@ pub struct Literal {
     pub syn_repr: syn::Lit,
 }
 
+impl Literal {
+    pub fn new(syn_repr: syn::Lit) -> Self {
+        Self {
+            // TODO
+            type_: Type::UNIT,
+            syn_repr,
+        }
+    }
+}
+
 pub struct Local {
     pub pattern: Pattern,
     pub type_ascription: Option<Type>,
     pub init_value: Option<Expression>,
     pub diverge: Option<Expression>,
     pub syn_repr: syn::Local,
+}
+
+impl Local {
+    pub fn new(syn_repr: syn::Local) -> Self {
+        // TODO: extract type asciption from pattern
+        Self {
+            pattern: Pattern::new(syn_repr.pat.clone()),
+            type_ascription: None,
+            init_value: syn_repr
+                .init
+                .as_ref()
+                .map(|init| Expression::new((*init.expr).clone())),
+            diverge: syn_repr
+                .init
+                .as_ref()
+                .and_then(|init| init.diverge.as_ref())
+                .map(|(_, expr)| Expression::new((**expr).clone())),
+            syn_repr,
+        }
+    }
 }
 
 pub struct LocalBindingIdent(Arc<Ident>);
@@ -67,7 +100,31 @@ pub enum Statement {
     Expr(Box<Expression>, Option<Token![;]>),
 }
 
+impl Statement {
+    fn new(syn_repr: syn::Stmt) -> Option<Statement> {
+        match syn_repr {
+            syn::Stmt::Local(local) => Some(Self::Local(Box::new(Local::new(local)))),
+            syn::Stmt::Item(_) | syn::Stmt::Macro(_) => None,
+            syn::Stmt::Expr(expr, semi) => Some(Self::Expr(Box::new(Expression::new(expr)), semi)),
+        }
+    }
+}
+
 pub struct Block {
     pub statements: Vec<Statement>,
     pub syn_repr: syn::Block,
+}
+
+impl Block {
+    pub fn new(syn_repr: syn::Block) -> Self {
+        Self {
+            statements: syn_repr
+                .stmts
+                .iter()
+                .cloned()
+                .filter_map(Statement::new)
+                .collect(),
+            syn_repr,
+        }
+    }
 }

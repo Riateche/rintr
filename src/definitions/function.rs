@@ -375,6 +375,17 @@ impl FunctionImplementation {
         }
     }
 
+    pub fn block(&self) -> Option<&syn::Block> {
+        match self {
+            FunctionImplementation::Regular(item) => Some(&item.block),
+            FunctionImplementation::Associated { item, .. } => Some(&item.block),
+            FunctionImplementation::TraitDefault { item, .. } => item.default.as_ref(),
+            FunctionImplementation::NoBody(_)
+            | FunctionImplementation::VariantConstructor { .. }
+            | FunctionImplementation::StructConstructor { .. } => None,
+        }
+    }
+
     pub fn arg_span(&self, index: usize) -> anyhow::Result<Cow<'_, Span>> {
         let span = match self {
             FunctionImplementation::Regular(_)
