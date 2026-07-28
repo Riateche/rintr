@@ -14,12 +14,13 @@ mod pattern;
 
 use {
     crate::{
+        Error, ErrorId,
         analysis::{expression::Expression, pattern::Pattern},
-        definitions::{
-            ConstDefinition, EnumVariantDefinition, StructDefinition, TraitInstance, TypeParameter,
-        },
-        type_::Type,
+        definitions::{ConstDefinition, EnumVariantDefinition, StructDefinition, TraitInstance},
+        error::unsupported,
+        type_::{FloatType, IntegerType, NumericType, Type},
     },
+    anyhow::bail,
     std::sync::Arc,
     syn::{Ident, Token},
 };
@@ -56,12 +57,54 @@ pub struct Literal {
 }
 
 impl Literal {
-    pub fn new(syn_repr: syn::Lit) -> Self {
-        Self {
+    pub fn new(syn_repr: syn::Lit) -> anyhow::Result<Self> {
+        let type_ = match &syn_repr {
+            syn::Lit::Str(_) => Type::Str,
+            syn::Lit::ByteStr(_) | syn::Lit::CStr(_) => bail!(unsupported(&syn_repr, "literal")),
+            syn::Lit::Byte(_) => Type::Numeric(NumericType::Integer(IntegerType::U8)),
+            syn::Lit::Char(_) => Type::CHAR,
+            syn::Lit::Int(literal) => match literal.suffix() {
+                "i8" => Type::Numeric(NumericType::Integer(IntegerType::I8)),
+                "i16" => Type::Numeric(NumericType::Integer(IntegerType::I16)),
+                "i32" => Type::Numeric(NumericType::Integer(IntegerType::I32)),
+                "i64" => Type::Numeric(NumericType::Integer(IntegerType::I64)),
+                "i128" => Type::Numeric(NumericType::Integer(IntegerType::I128)),
+                "isize" => Type::Numeric(NumericType::Integer(IntegerType::ISize)),
+                "u8" => Type::Numeric(NumericType::Integer(IntegerType::U8)),
+                "u16" => Type::Numeric(NumericType::Integer(IntegerType::U16)),
+                "u32" => Type::Numeric(NumericType::Integer(IntegerType::U32)),
+                "u64" => Type::Numeric(NumericType::Integer(IntegerType::U64)),
+                "u128" => Type::Numeric(NumericType::Integer(IntegerType::U128)),
+                "usize" => Type::Numeric(NumericType::Integer(IntegerType::USize)),
+                "" => todo!(),
+                unknown => bail!(Error::new(
+                    ErrorId::InvalidLiteralSuffix,
+                    &literal,
+                    format!("invalid suffix `{unknown}` for number literal"),
+                    "invalid suffix",
+                )),
+            },
+            syn::Lit::Float(literal) => match literal.suffix() {
+                "f16" => Type::Numeric(NumericType::Float(FloatType::F16)),
+                "f32" => Type::Numeric(NumericType::Float(FloatType::F32)),
+                "f64" => Type::Numeric(NumericType::Float(FloatType::F64)),
+                "f128" => Type::Numeric(NumericType::Float(FloatType::F128)),
+                "" => todo!(),
+                unknown => bail!(Error::new(
+                    ErrorId::InvalidLiteralSuffix,
+                    &literal,
+                    format!("invalid suffix `{unknown}` for number literal"),
+                    "invalid suffix",
+                )),
+            },
+            syn::Lit::Bool(_) => Type::BOOL,
+            syn::Lit::Verbatim(_) | _ => bail!(unsupported(&syn_repr, "literal")),
+        };
+        Ok(Self {
             // TODO
-            type_: Type::UNIT,
+            type_,
             syn_repr,
-        }
+        })
     }
 }
 
@@ -74,10 +117,10 @@ pub struct Local {
 }
 
 impl Local {
-    pub fn new(syn_repr: syn::Local) -> Self {
+    pub fn new(syn_repr: syn::Local) -> anyhow::Result<Self> {
         // TODO: extract type asciption from pattern
-        Self {
-            pattern: Pattern::new(syn_repr.pat.clone()),
+        Ok(Self {
+            pattern: Pattern::new(syn_repr.pat.clone())?,
             type_ascription: None,
             init_value: syn_repr
                 .init
@@ -89,7 +132,7 @@ impl Local {
                 .and_then(|init| init.diverge.as_ref())
                 .map(|(_, expr)| Expression::new((**expr).clone())),
             syn_repr,
-        }
+        })
     }
 }
 
@@ -101,11 +144,14 @@ pub enum Statement {
 }
 
 impl Statement {
-    fn new(syn_repr: syn::Stmt) -> Option<Statement> {
+    fn new(syn_repr: syn::Stmt) -> anyhow::Result<Option<Statement>> {
         match syn_repr {
-            syn::Stmt::Local(local) => Some(Self::Local(Box::new(Local::new(local)))),
-            syn::Stmt::Item(_) | syn::Stmt::Macro(_) => None,
-            syn::Stmt::Expr(expr, semi) => Some(Self::Expr(Box::new(Expression::new(expr)), semi)),
+            syn::Stmt::Local(local) => Ok(Some(Self::Local(Box::new(Local::new(local)?)))),
+            syn::Stmt::Item(_) => Ok(None),
+            syn::Stmt::Macro(_) => bail!("unexpected macro"),
+            syn::Stmt::Expr(expr, semi) => {
+                Ok(Some(Self::Expr(Box::new(Expression::new(expr)), semi)))
+            }
         }
     }
 }
@@ -116,15 +162,16 @@ pub struct Block {
 }
 
 impl Block {
-    pub fn new(syn_repr: syn::Block) -> Self {
-        Self {
-            statements: syn_repr
-                .stmts
-                .iter()
-                .cloned()
-                .filter_map(Statement::new)
-                .collect(),
-            syn_repr,
+    pub fn new(syn_repr: syn::Block) -> anyhow::Result<Self> {
+        let mut statements = Vec::new();
+        for statement in &syn_repr.stmts {
+            if let Some(statement) = Statement::new(statement.clone())? {
+                statements.push(statement);
+            }
         }
+        Ok(Self {
+            statements,
+            syn_repr,
+        })
     }
 }

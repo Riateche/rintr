@@ -1,11 +1,14 @@
 use {
-    crate::{analysis::Block, context::InterpreterContext, definitions::FunctionDefinition},
+    crate::{
+        ScopePath, analysis::Block, context::InterpreterContext, definitions::FunctionDefinition,
+    },
     anyhow::Context,
 };
 
 pub struct FunctionAnalysisContext<'a> {
     pub definition: &'a FunctionDefinition,
     pub interpreter: &'a InterpreterContext,
+    pub scope_path: &'a ScopePath,
 }
 
 pub fn resolve_function(
@@ -15,6 +18,7 @@ pub fn resolve_function(
     let mut context = FunctionAnalysisContext {
         interpreter: context,
         definition: function,
+        scope_path: function.fn_scope_path(),
     };
 
     let block = function
@@ -22,7 +26,7 @@ pub fn resolve_function(
         .block()
         .context("function has no body")?;
 
-    let mut block = Block::new(block.clone());
+    let mut block = Block::new(block.clone())?;
 
     loop {
         if resolve_block(&mut context, &mut block)? {
