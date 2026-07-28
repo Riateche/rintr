@@ -11,7 +11,9 @@ pub enum NumericType {
     Bool,
     Char,
     Integer(IntegerType),
+    UnknownInteger,
     Float(FloatType),
+    UnknownFloat,
 }
 
 impl NumericType {
@@ -23,12 +25,15 @@ impl NumericType {
         }
     }
 
-    pub fn byte_size(&self) -> usize {
+    pub fn byte_size(&self) -> anyhow::Result<usize> {
         match self {
-            NumericType::Bool => size_of::<bool>(),
-            NumericType::Char => size_of::<char>(),
-            NumericType::Integer(type_) => type_.byte_size(),
-            NumericType::Float(type_) => type_.byte_size(),
+            NumericType::Bool => Ok(size_of::<bool>()),
+            NumericType::Char => Ok(size_of::<char>()),
+            NumericType::Integer(type_) => Ok(type_.byte_size()),
+            NumericType::Float(type_) => Ok(type_.byte_size()),
+            // These types should not appear during execution.
+            NumericType::UnknownInteger => bail!("unknown integer type"),
+            NumericType::UnknownFloat => bail!("unknown float type"),
         }
     }
 
@@ -50,6 +55,8 @@ impl NumericType {
             }
             NumericType::Integer(type_) => type_.value_from_bytes(span, bytes),
             NumericType::Float(_type_) => bail!(unsupported(span, "float from bytes")),
+            NumericType::UnknownInteger => bail!("unknown integer type"),
+            NumericType::UnknownFloat => bail!("unknown float type"),
         }
     }
 
