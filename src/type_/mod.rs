@@ -140,6 +140,7 @@ impl Type {
                     FloatType::F64 => lang_type_scope("f64"),
                     FloatType::F128 => lang_type_scope("f128"),
                 },
+                NumericType::UnknownInteger | NumericType::UnknownFloat => return None,
             },
             Type::Str => lang_type_scope("str"),
             Type::GenericParameter(_)
@@ -296,6 +297,8 @@ impl Type {
                     FloatType::F64 => "primitive type `f64`".into(),
                     FloatType::F128 => "primitive type `f128`".into(),
                 },
+                NumericType::UnknownInteger => "unknown integer type".into(),
+                NumericType::UnknownFloat => "unknown float type".into(),
             },
             Type::Str => "primitive type `str`".into(),
             Type::Never => "primitive type `!`".into(),
@@ -342,7 +345,7 @@ impl Type {
         span: &Span,
     ) -> anyhow::Result<Option<usize>> {
         match self {
-            Type::Numeric(type_) => Ok(Some(type_.byte_size())),
+            Type::Numeric(type_) => Ok(Some(type_.byte_size()?)),
             Type::Str => Ok(None),
             Type::Never => Ok(Some(0)),
             Type::Slice { .. } => Ok(None),
@@ -435,6 +438,8 @@ impl fmt::Display for Type {
                     FloatType::F64 => write!(f, "f64"),
                     FloatType::F128 => write!(f, "f128"),
                 },
+                NumericType::UnknownInteger => write!(f, "<integer>"),
+                NumericType::UnknownFloat => write!(f, "<float>"),
             },
             Type::Str => write!(f, "str"),
             Type::Never => write!(f, "!"),

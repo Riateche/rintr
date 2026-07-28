@@ -51,7 +51,6 @@ pub enum ConstValue {
 }
 
 pub struct Literal {
-    // TODO: add "unknown integer type" and "unknown float type" variants to `Type`.
     pub type_: Type,
     pub syn_repr: syn::Lit,
 }
@@ -76,7 +75,7 @@ impl Literal {
                 "u64" => Type::Numeric(NumericType::Integer(IntegerType::U64)),
                 "u128" => Type::Numeric(NumericType::Integer(IntegerType::U128)),
                 "usize" => Type::Numeric(NumericType::Integer(IntegerType::USize)),
-                "" => todo!(),
+                "" => Type::Numeric(NumericType::UnknownInteger),
                 unknown => bail!(Error::new(
                     ErrorId::InvalidLiteralSuffix,
                     &literal,
@@ -89,7 +88,7 @@ impl Literal {
                 "f32" => Type::Numeric(NumericType::Float(FloatType::F32)),
                 "f64" => Type::Numeric(NumericType::Float(FloatType::F64)),
                 "f128" => Type::Numeric(NumericType::Float(FloatType::F128)),
-                "" => todo!(),
+                "" => Type::Numeric(NumericType::UnknownFloat),
                 unknown => bail!(Error::new(
                     ErrorId::InvalidLiteralSuffix,
                     &literal,
@@ -100,11 +99,7 @@ impl Literal {
             syn::Lit::Bool(_) => Type::BOOL,
             syn::Lit::Verbatim(_) | _ => bail!(unsupported(&syn_repr, "literal")),
         };
-        Ok(Self {
-            // TODO
-            type_,
-            syn_repr,
-        })
+        Ok(Self { type_, syn_repr })
     }
 }
 
