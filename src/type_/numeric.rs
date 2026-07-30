@@ -1,5 +1,5 @@
 use {
-    crate::{error::unsupported, value::Value},
+    crate::{error::unsupported, type_::UnknownType, value::Value},
     anyhow::{Context, bail, ensure},
     derive_more::From,
     proc_macro2::Span,
@@ -11,9 +11,11 @@ pub enum NumericType {
     Bool,
     Char,
     Integer(IntegerType),
-    UnknownInteger,
+    #[from(ignore)]
+    UnknownInteger(UnknownType),
     Float(FloatType),
-    UnknownFloat,
+    #[from(ignore)]
+    UnknownFloat(UnknownType),
 }
 
 impl NumericType {
@@ -25,6 +27,16 @@ impl NumericType {
         }
     }
 
+    pub fn is_unknown(&self) -> bool {
+        match self {
+            NumericType::Bool
+            | NumericType::Char
+            | NumericType::Integer(_)
+            | NumericType::Float(_) => false,
+            NumericType::UnknownInteger(_) | NumericType::UnknownFloat(_) => true,
+        }
+    }
+
     pub fn byte_size(&self) -> anyhow::Result<usize> {
         match self {
             NumericType::Bool => Ok(size_of::<bool>()),
@@ -32,8 +44,8 @@ impl NumericType {
             NumericType::Integer(type_) => Ok(type_.byte_size()),
             NumericType::Float(type_) => Ok(type_.byte_size()),
             // These types should not appear during execution.
-            NumericType::UnknownInteger => bail!("unknown integer type"),
-            NumericType::UnknownFloat => bail!("unknown float type"),
+            NumericType::UnknownInteger(_) => bail!("unknown integer type"),
+            NumericType::UnknownFloat(_) => bail!("unknown float type"),
         }
     }
 
@@ -55,8 +67,8 @@ impl NumericType {
             }
             NumericType::Integer(type_) => type_.value_from_bytes(span, bytes),
             NumericType::Float(_type_) => bail!(unsupported(span, "float from bytes")),
-            NumericType::UnknownInteger => bail!("unknown integer type"),
-            NumericType::UnknownFloat => bail!("unknown float type"),
+            NumericType::UnknownInteger(_) => bail!("unknown integer type"),
+            NumericType::UnknownFloat(_) => bail!("unknown float type"),
         }
     }
 
@@ -64,8 +76,32 @@ impl NumericType {
     ///
     /// [`Integer`]: NumericType::Integer
     #[must_use]
-    pub fn is_integer(&self) -> bool {
+    pub fn is_known_integer(&self) -> bool {
         matches!(self, Self::Integer(..))
+    }
+
+    /// Returns `true` if the numeric type is [`Float`].
+    ///
+    /// [`Float`]: NumericType::Float
+    #[must_use]
+    pub fn is_known_float(&self) -> bool {
+        matches!(self, Self::Float(..))
+    }
+
+    /// Returns `true` if the numeric type is [`UnknownInteger`].
+    ///
+    /// [`UnknownInteger`]: NumericType::UnknownInteger
+    #[must_use]
+    pub fn is_unknown_integer(&self) -> bool {
+        matches!(self, Self::UnknownInteger(..))
+    }
+
+    /// Returns `true` if the numeric type is [`UnknownFloat`].
+    ///
+    /// [`UnknownFloat`]: NumericType::UnknownFloat
+    #[must_use]
+    pub fn is_unknown_float(&self) -> bool {
+        matches!(self, Self::UnknownFloat(..))
     }
 }
 

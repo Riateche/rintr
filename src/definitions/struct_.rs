@@ -12,6 +12,7 @@ use {
         type_::{FnType, StructType, Type, TypeHint},
         value::{FieldsValueKind, FnValue, StructValue, ValueBox},
     },
+    anyhow::Context,
     indexmap::IndexMap,
     parking_lot::Mutex,
     proc_macro2::Span,
@@ -173,6 +174,28 @@ impl StructDefinition {
         )
     }
 
+    pub fn as_function(&self) -> Option<FunctionDefinition> {
+        let FieldsDefinitionKind::Unnamed(fields) = &self.0.fields else {
+            return None;
+        };
+        let fn_type = FnType::new(
+            fields.iter().map(|f| f.type_().clone()).collect(),
+            Type::Struct(StructType::new(
+                self.type_scope().clone(),
+                self.0.type_params.values().to_vec(),
+            )),
+        );
+        let params = self.0.type_params.clone();
+        Some(FunctionDefinition::new(
+            self.ident().clone(),
+            params.clone(),
+            false,
+            FunctionImplementation::StructConstructor(self.clone()),
+            fn_type,
+            self.0.struct_scope_path.clone(),
+        ))
+    }
+
     pub fn as_value(
         &self,
         context: &InterpreterContext,
@@ -181,23 +204,8 @@ impl StructDefinition {
     ) -> anyhow::Result<Option<ValueBox>> {
         match &self.0.fields {
             FieldsDefinitionKind::Named { .. } => Ok(None),
-            FieldsDefinitionKind::Unnamed(fields) => {
-                let fn_type = FnType::new(
-                    fields.iter().map(|f| f.type_().clone()).collect(),
-                    Type::Struct(StructType::new(
-                        self.type_scope().clone(),
-                        self.0.type_params.values().to_vec(),
-                    )),
-                );
-                let params = self.0.type_params.clone();
-                let func = FunctionDefinition::new(
-                    self.ident().clone(),
-                    params.clone(),
-                    false,
-                    FunctionImplementation::StructConstructor(self.clone()),
-                    fn_type,
-                    self.0.struct_scope_path.clone(),
-                );
+            FieldsDefinitionKind::Unnamed(_) => {
+                let func = self.as_function().context("expected function")?;
                 Ok(Some(ValueBox::new(FnValue(func))))
             }
             FieldsDefinitionKind::Unit => {

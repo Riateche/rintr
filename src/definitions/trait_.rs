@@ -151,6 +151,10 @@ impl TraitInstance {
                 .collect::<anyhow::Result<Vec<_>>>()?,
         })
     }
+
+    pub fn arguments(&self) -> &[Type] {
+        &self.arguments
+    }
 }
 
 impl PartialEq for TraitItem {

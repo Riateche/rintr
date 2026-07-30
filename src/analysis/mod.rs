@@ -21,6 +21,7 @@ use {
         type_::{FloatType, IntegerType, NumericType, Type},
     },
     anyhow::bail,
+    derive_more::From,
     std::sync::Arc,
     syn::{Ident, Token},
 };
@@ -33,6 +34,7 @@ pub struct ParameterDependentConst {
     // TODO: item that can substitute params and provides output type.
 }
 
+#[derive(From)]
 pub enum StructOrVariantDefinition {
     Struct(StructDefinition),
     Variant(EnumVariantDefinition),
@@ -56,7 +58,10 @@ pub struct Literal {
 }
 
 impl Literal {
-    pub fn new(syn_repr: syn::Lit) -> anyhow::Result<Self> {
+    pub fn new(
+        syn_repr: syn::Lit,
+        context: &mut FunctionAnalysisContext<'_>,
+    ) -> anyhow::Result<Self> {
         let type_ = match &syn_repr {
             syn::Lit::Str(_) => Type::Str,
             syn::Lit::ByteStr(_) | syn::Lit::CStr(_) => bail!(unsupported(&syn_repr, "literal")),
@@ -75,7 +80,7 @@ impl Literal {
                 "u64" => Type::Numeric(NumericType::Integer(IntegerType::U64)),
                 "u128" => Type::Numeric(NumericType::Integer(IntegerType::U128)),
                 "usize" => Type::Numeric(NumericType::Integer(IntegerType::USize)),
-                "" => Type::Numeric(NumericType::UnknownInteger),
+                "" => Type::Numeric(NumericType::UnknownInteger(context.create_unknown_type())),
                 unknown => bail!(Error::new(
                     ErrorId::InvalidLiteralSuffix,
                     &literal,
@@ -88,7 +93,7 @@ impl Literal {
                 "f32" => Type::Numeric(NumericType::Float(FloatType::F32)),
                 "f64" => Type::Numeric(NumericType::Float(FloatType::F64)),
                 "f128" => Type::Numeric(NumericType::Float(FloatType::F128)),
-                "" => Type::Numeric(NumericType::UnknownFloat),
+                "" => Type::Numeric(NumericType::UnknownFloat(context.create_unknown_type())),
                 unknown => bail!(Error::new(
                     ErrorId::InvalidLiteralSuffix,
                     &literal,
@@ -112,26 +117,44 @@ pub struct Local {
 }
 
 impl Local {
-    pub fn new(syn_repr: syn::Local) -> anyhow::Result<Self> {
+    pub fn new(
+        syn_repr: syn::Local,
+        context: &mut FunctionAnalysisContext<'_>,
+    ) -> anyhow::Result<Self> {
         // TODO: extract type asciption from pattern
         Ok(Self {
-            pattern: Pattern::new(syn_repr.pat.clone())?,
+            pattern: Pattern::new(syn_repr.pat.clone(), context)?,
             type_ascription: None,
             init_value: syn_repr
                 .init
                 .as_ref()
-                .map(|init| Expression::new((*init.expr).clone())),
+                .map(|init| Expression::new((*init.expr).clone(), context))
+                .transpose()?,
             diverge: syn_repr
                 .init
                 .as_ref()
                 .and_then(|init| init.diverge.as_ref())
-                .map(|(_, expr)| Expression::new((**expr).clone())),
+                .map(|(_, expr)| Expression::new((**expr).clone(), context))
+                .transpose()?,
             syn_repr,
         })
     }
 }
 
+#[derive(Debug, Clone, PartialEq, Eq, Hash)]
 pub struct LocalBindingIdent(Arc<Ident>);
+
+impl LocalBindingIdent {
+    pub fn new(ident: Ident) -> Self {
+        Self(Arc::new(ident))
+    }
+}
+
+impl PartialEq<Ident> for LocalBindingIdent {
+    fn eq(&self, other: &Ident) -> bool {
+        &*self.0 == other
+    }
+}
 
 pub enum Statement {
     Local(Box<Local>),
@@ -139,14 +162,18 @@ pub enum Statement {
 }
 
 impl Statement {
-    fn new(syn_repr: syn::Stmt) -> anyhow::Result<Option<Statement>> {
+    fn new(
+        syn_repr: syn::Stmt,
+        context: &mut FunctionAnalysisContext<'_>,
+    ) -> anyhow::Result<Option<Statement>> {
         match syn_repr {
-            syn::Stmt::Local(local) => Ok(Some(Self::Local(Box::new(Local::new(local)?)))),
+            syn::Stmt::Local(local) => Ok(Some(Self::Local(Box::new(Local::new(local, context)?)))),
             syn::Stmt::Item(_) => Ok(None),
             syn::Stmt::Macro(_) => bail!("unexpected macro"),
-            syn::Stmt::Expr(expr, semi) => {
-                Ok(Some(Self::Expr(Box::new(Expression::new(expr)), semi)))
-            }
+            syn::Stmt::Expr(expr, semi) => Ok(Some(Self::Expr(
+                Box::new(Expression::new(expr, context)?),
+                semi,
+            ))),
         }
     }
 }
@@ -157,10 +184,13 @@ pub struct Block {
 }
 
 impl Block {
-    pub fn new(syn_repr: syn::Block) -> anyhow::Result<Self> {
+    pub fn new(
+        syn_repr: syn::Block,
+        context: &mut FunctionAnalysisContext<'_>,
+    ) -> anyhow::Result<Self> {
         let mut statements = Vec::new();
         for statement in &syn_repr.stmts {
-            if let Some(statement) = Statement::new(statement.clone())? {
+            if let Some(statement) = Statement::new(statement.clone(), context)? {
                 statements.push(statement);
             }
         }
@@ -173,7 +203,7 @@ impl Block {
     pub fn resolve(&mut self, context: &mut FunctionAnalysisContext<'_>) -> anyhow::Result<()> {
         for statement in &mut self.statements {
             match statement {
-                Statement::Local(local) => {
+                Statement::Local(_local) => {
                     todo!()
                 }
                 Statement::Expr(expression, semi) => {
@@ -183,11 +213,8 @@ impl Block {
                         None
                     };
                     let mut context = FunctionAnalysisContext {
-                        definition: context.definition,
-                        interpreter: context.interpreter,
-                        had_progress: context.had_progress,
-                        scope_path: context.scope_path,
                         expected_return_type: expected_type.as_ref(),
+                        ..context.reborrow()
                     };
                     expression.resolve(&mut context)?;
                 }

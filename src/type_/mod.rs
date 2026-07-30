@@ -59,8 +59,22 @@ pub enum Type {
         target: Box<Type>,
     },
     GenericParameter(TypeParameter),
+    Unknown(UnknownType),
     #[expect(clippy::enum_variant_names)]
     AssociatedType(Box<UnresolvedAssociatedType>),
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+pub struct UnknownType(u64);
+
+impl UnknownType {
+    pub fn new(id: u64) -> Self {
+        Self(id)
+    }
+
+    pub fn id(self) -> u64 {
+        self.0
+    }
 }
 
 impl From<IntegerType> for Type {
@@ -140,10 +154,11 @@ impl Type {
                     FloatType::F64 => lang_type_scope("f64"),
                     FloatType::F128 => lang_type_scope("f128"),
                 },
-                NumericType::UnknownInteger | NumericType::UnknownFloat => return None,
+                NumericType::UnknownInteger(_) | NumericType::UnknownFloat(_) => return None,
             },
             Type::Str => lang_type_scope("str"),
             Type::GenericParameter(_)
+            | Type::Unknown(_)
             | Type::AssociatedType(_)
             | Type::Never
             | Type::Tuple(_)
@@ -163,7 +178,8 @@ impl Type {
             | Type::Str
             | Type::Never
             | Type::Slice { .. }
-            | Type::Fn(_) => &LANGUAGE_PRELUDE_PACKAGE_ID,
+            | Type::Fn(_)
+            | Type::Unknown(_) => &LANGUAGE_PRELUDE_PACKAGE_ID,
             Type::Enum(t) => t.enum_scope_path().package_id(),
             Type::Struct(t) => t.struct_scope_path().package_id(),
             Type::Ref { target } | Type::RefMut { target } | Type::DeferredDeref { target } => {
@@ -188,7 +204,7 @@ impl Type {
             Type::Ref { target } => target.has_type_params(),
             Type::RefMut { target } => target.has_type_params(),
             Type::DeferredDeref { target } => target.has_type_params(),
-            Type::GenericParameter(_) | Type::AssociatedType(_) => true,
+            Type::GenericParameter(_) | Type::AssociatedType(_) | Type::Unknown(_) => true,
         }
     }
 
@@ -199,7 +215,7 @@ impl Type {
         mapping: &IndexMap<TypeParameter, Type>,
     ) -> anyhow::Result<Type> {
         let output = match self {
-            Type::Numeric(_) | Type::Str | Type::Never => self.clone(),
+            Type::Numeric(_) | Type::Str | Type::Never | Type::Unknown(_) => self.clone(),
             Type::Slice { item } => Type::Slice {
                 item: Box::new(item.substitute_params(context, span, mapping)?),
             },
@@ -257,7 +273,9 @@ impl Type {
             Type::DeferredDeref { target } => Type::DeferredDeref {
                 target: Box::new(target.to_searchable()),
             },
-            Type::GenericParameter(_) | Type::AssociatedType(_) => SEARCHABLE_PLACEHOLDER.clone(),
+            Type::GenericParameter(_) | Type::AssociatedType(_) | Type::Unknown(_) => {
+                SEARCHABLE_PLACEHOLDER.clone()
+            }
         }
     }
 
@@ -297,8 +315,8 @@ impl Type {
                     FloatType::F64 => "primitive type `f64`".into(),
                     FloatType::F128 => "primitive type `f128`".into(),
                 },
-                NumericType::UnknownInteger => "unknown integer type".into(),
-                NumericType::UnknownFloat => "unknown float type".into(),
+                NumericType::UnknownInteger(_) => "unknown integer type".into(),
+                NumericType::UnknownFloat(_) => "unknown float type".into(),
             },
             Type::Str => "primitive type `str`".into(),
             Type::Never => "primitive type `!`".into(),
@@ -312,6 +330,7 @@ impl Type {
             Type::DeferredDeref { target } => format!("type `*{}`", target),
             Type::GenericParameter(param) => format!("type parameter `{}`", param.ident()),
             Type::AssociatedType(param) => format!("associated type `{}`", param),
+            Type::Unknown(_) => "unknown type".into(),
         }
     }
 
@@ -356,7 +375,7 @@ impl Type {
             Type::Ref { .. } => bail!("unsupported Ref byte repr"),
             Type::RefMut { .. } => bail!("unsupported RefMut byte repr"),
             Type::DeferredDeref { .. } => bail!("unsupported DeferredDeref byte repr"),
-            Type::GenericParameter(_) | Type::AssociatedType(_) => Ok(None),
+            Type::GenericParameter(_) | Type::AssociatedType(_) | Type::Unknown(_) => Ok(None),
         }
     }
 
@@ -390,6 +409,9 @@ impl Type {
             Type::AssociatedType(_param) => {
                 bail!("cannot convert bytes to associated type")
             }
+            Type::Unknown(_param) => {
+                bail!("cannot convert bytes to unknown type")
+            }
         }
     }
 
@@ -399,6 +421,22 @@ impl Type {
         } else {
             None
         }
+    }
+
+    /// Returns `true` if the type is [`Unknown`].
+    ///
+    /// [`Unknown`]: Type::Unknown
+    #[must_use]
+    pub fn is_unknown(&self) -> bool {
+        matches!(self, Self::Unknown(..))
+    }
+
+    /// Returns `true` if the type is [`Never`].
+    ///
+    /// [`Never`]: Type::Never
+    #[must_use]
+    pub fn is_never(&self) -> bool {
+        matches!(self, Self::Never)
     }
 }
 
@@ -438,8 +476,8 @@ impl fmt::Display for Type {
                     FloatType::F64 => write!(f, "f64"),
                     FloatType::F128 => write!(f, "f128"),
                 },
-                NumericType::UnknownInteger => write!(f, "<integer>"),
-                NumericType::UnknownFloat => write!(f, "<float>"),
+                NumericType::UnknownInteger(_) => write!(f, "<integer>"),
+                NumericType::UnknownFloat(_) => write!(f, "<float>"),
             },
             Type::Str => write!(f, "str"),
             Type::Never => write!(f, "!"),
@@ -450,6 +488,7 @@ impl fmt::Display for Type {
             Type::DeferredDeref { target } => write!(f, "*{target}"),
             Type::GenericParameter(param) => write!(f, "{}", param.ident()),
             Type::AssociatedType(type_) => write!(f, "{}", type_),
+            Type::Unknown(_) => write!(f, "<unknown>"),
         }
     }
 }

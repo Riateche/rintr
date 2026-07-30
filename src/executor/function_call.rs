@@ -1,6 +1,7 @@
 use {
     super::ExpressionOutput,
     crate::{
+        analysis::LocalBindingIdent,
         binding::{Binding, BindingFrameKind},
         builtins::{BuiltinFunctionArgument, BuiltinFunctionInput},
         definitions::{FunctionDefinition, FunctionImplementation},
@@ -158,7 +159,7 @@ pub fn call_function(
                     },
                 };
 
-                binding_frame.add_binding(Binding::new(ident, value));
+                binding_frame.add_binding(Binding::new(LocalBindingIdent::new(ident), value));
             }
 
             let result = execute_block_inner(

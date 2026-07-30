@@ -1,21 +1,147 @@
 use {
     crate::{
         ScopePath,
-        analysis::{Block, Statement},
+        analysis::Block,
+        binding::{BindingFrameKind, BindingFrames},
         context::InterpreterContext,
         definitions::FunctionDefinition,
-        type_::Type,
+        executor::syn_type_to_type_with_binding_frames,
+        name_resolver::PathContext,
+        type_::{Type, UnknownType},
     },
-    anyhow::Context,
+    anyhow::{Context, bail},
+    indexmap::IndexMap,
+    itertools::{EitherOrBoth, Itertools},
+    std::iter::once,
 };
 
 pub struct FunctionAnalysisContext<'a> {
     pub definition: &'a FunctionDefinition,
     pub interpreter: &'a InterpreterContext,
+    pub binding_frames: &'a mut BindingFrames,
     pub had_progress: &'a mut bool,
+    pub next_unknown_type_id: &'a mut u64,
+    pub new_mapping: &'a mut IndexMap<Type, Type>,
 
     pub scope_path: &'a ScopePath,
     pub expected_return_type: Option<&'a Type>,
+}
+
+impl<'a> FunctionAnalysisContext<'a> {
+    pub fn reborrow(&mut self) -> FunctionAnalysisContext<'_> {
+        FunctionAnalysisContext {
+            definition: self.definition,
+            interpreter: self.interpreter,
+            binding_frames: self.binding_frames,
+            new_mapping: self.new_mapping,
+            had_progress: self.had_progress,
+            next_unknown_type_id: self.next_unknown_type_id,
+            scope_path: self.scope_path,
+            expected_return_type: self.expected_return_type,
+        }
+    }
+
+    pub fn create_unknown_type(&mut self) -> UnknownType {
+        let value = UnknownType::new(*self.next_unknown_type_id);
+        *self.next_unknown_type_id += 1;
+        value
+    }
+
+    pub fn parse_type(&self, type_: &syn::Type) -> anyhow::Result<Type> {
+        syn_type_to_type_with_binding_frames(
+            self.interpreter,
+            self.scope_path,
+            type_,
+            Some(self.binding_frames),
+            PathContext::Expression,
+        )
+    }
+
+    pub fn equalize_types(&mut self, type1: &Type, type2: &Type) -> anyhow::Result<()> {
+        if type1 == type2 {
+            return Ok(());
+        }
+
+        let (more_narrow, less_narrow) = if is_more_narrow(type1, type2) {
+            (type1, type2)
+        } else if is_more_narrow(type2, type1) {
+            (type2, type1)
+        } else {
+            bail!("incompatible types: {type1:?} vs {type2:?}");
+        };
+        self.new_mapping
+            .insert(less_narrow.clone(), more_narrow.clone());
+        Ok(())
+    }
+}
+
+fn any_more_narrow_others_equal<'a>(
+    iter1: impl IntoIterator<Item = &'a Type>,
+    iter2: impl IntoIterator<Item = &'a Type>,
+) -> bool {
+    let mut any_more_known = false;
+    for item in iter1.into_iter().zip_longest(iter2) {
+        let EitherOrBoth::Both(item1, item2) = item else {
+            // iter length mismatch
+            return false;
+        };
+        if is_more_narrow(item1, item2) {
+            any_more_known = true;
+        } else if item1 != item2 {
+            // incompatible type
+            return false;
+        }
+    }
+    any_more_known
+}
+
+fn is_more_narrow(type1: &Type, type2: &Type) -> bool {
+    if !type1.is_unknown() && type2.is_unknown() {
+        return true;
+    }
+    if !type1.is_never() && type2.is_never() {
+        // Never can coerce to any other type.
+        return true;
+    }
+
+    match (type1, type2) {
+        (Type::Numeric(type1), Type::Numeric(type2)) => {
+            (type1.is_known_integer() && type2.is_unknown_integer())
+                || (type1.is_known_float() && type2.is_unknown_float())
+        }
+        (Type::Slice { item: item1 }, Type::Slice { item: item2 }) => is_more_narrow(item1, item2),
+        (Type::Tuple(type1), Type::Tuple(type2)) => {
+            any_more_narrow_others_equal(type1.fields(), type2.fields())
+        }
+        (Type::Enum(type1), Type::Enum(type2)) => {
+            any_more_narrow_others_equal(type1.generics(), type2.generics())
+        }
+        (Type::Struct(type1), Type::Struct(type2)) => {
+            any_more_narrow_others_equal(type1.generics(), type2.generics())
+        }
+        (Type::Fn(type1), Type::Fn(type2)) => any_more_narrow_others_equal(
+            once(type1.return_type()).chain(type1.arguments()),
+            once(type2.return_type()).chain(type2.arguments()),
+        ),
+        (Type::Ref { target: target1 }, Type::Ref { target: target2 }) => {
+            is_more_narrow(target1, target2)
+        }
+        (Type::RefMut { target: target1 }, Type::RefMut { target: target2 }) => {
+            is_more_narrow(target1, target2)
+        }
+        (Type::DeferredDeref { target: target1 }, Type::DeferredDeref { target: target2 }) => {
+            is_more_narrow(target1, target2)
+        }
+        (Type::AssociatedType(type1), Type::AssociatedType(type2)) => {
+            type1.ident() == type2.ident()
+                && type1.trait_().trait_ == type1.trait_().trait_
+                && any_more_narrow_others_equal(
+                    once(type1.self_type()).chain(type1.trait_().arguments()),
+                    once(type2.self_type()).chain(type2.trait_().arguments()),
+                )
+        }
+        _ => false,
+    }
 }
 
 pub fn resolve_function(
@@ -23,12 +149,25 @@ pub fn resolve_function(
     function: &FunctionDefinition,
 ) -> anyhow::Result<()> {
     let mut had_progress = false;
+    let mut next_unknown_type_id = 1;
+    let mut binding_frames = BindingFrames::new();
+    let frame =
+        binding_frames.push_frame(BindingFrameKind::Function, function.fn_scope_path().clone());
+    frame.add_generics(function.generics().current_mapping());
+    frame.add_bounds(function.generics().bounds());
+    if let Some(impl_generics) = function.impl_or_trait_generics() {
+        frame.add_bounds(impl_generics.bounds());
+    }
+    let mut new_mapping = IndexMap::new();
     let mut context = FunctionAnalysisContext {
         interpreter: context,
         definition: function,
+        binding_frames: &mut binding_frames,
+        new_mapping: &mut new_mapping,
         scope_path: function.fn_scope_path(),
         expected_return_type: Some(function.fn_type().return_type()),
         had_progress: &mut had_progress,
+        next_unknown_type_id: &mut next_unknown_type_id,
     };
 
     let block = function
@@ -36,14 +175,17 @@ pub fn resolve_function(
         .block()
         .context("function has no body")?;
 
-    let mut block = Block::new(block.clone())?;
+    let mut block = Block::new(block.clone(), &mut context)?;
 
     loop {
         *context.had_progress = false;
         let result = block.resolve(&mut context);
-        if !*context.had_progress {
+        if !*context.had_progress && context.new_mapping.is_empty() {
             // TODO: check that everything is inferred
             return result;
         }
+        // for (from, to) in context.new_mapping.drain(..) {
+        //     //... TODO: substitute types
+        // }
     }
 }

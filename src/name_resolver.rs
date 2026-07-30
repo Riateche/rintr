@@ -1,10 +1,12 @@
 use {
     crate::{
+        analysis::LocalBindingIdent,
         binding::{BindingFrameKind, BindingFrames},
         context::InterpreterContext,
         definitions::{
-            EnumItem, EnumVariantItem, EnumVariantValueItem, FunctionDefinition,
-            ImplItemDefinition, StructItem, TraitInstance, TraitItem, TypeParameter,
+            ConstDefinition, EnumItem, EnumVariantDefinition, EnumVariantItem,
+            EnumVariantValueItem, FunctionDefinition, ImplItemDefinition, StructDefinition,
+            StructItem, TraitInstance, TraitItem, TypeParameter,
         },
         error::{Error, ErrorId, unsupported},
         executor::{ExecutionContext, syn_type_to_type, syn_type_to_type_with_binding_frames},
@@ -22,7 +24,7 @@ use {
     itertools::{EitherOrBoth, Itertools},
     proc_macro2::Span,
     serde::{Deserialize, Serialize},
-    std::{collections::HashSet, sync::Arc},
+    std::collections::HashSet,
     syn::spanned::Spanned,
 };
 
@@ -421,9 +423,19 @@ pub fn resolve_path_as_value(
             }
             ImplItemDefinition::Type(..) => bail!("expected value, got associated type"),
         },
-        ResolvedPath::SelfValue(value) => {
-            Ok(Arc::into_inner(value.0).expect("ResolvedPath::SelfValue Arc::into_inner failed"))
-        }
+        ResolvedPath::SelfValue(definition) => definition
+            .as_value(context.interpreter, &path.span(), type_hint)?
+            .ok_or_else(|| {
+                expected_x_got_y_error(
+                    ErrorId::ExpectedValue,
+                    "value",
+                    &type_hint
+                        .as_type()
+                        .map(|t| t.description_for_error())
+                        .unwrap_or_else(|| "a value".into()),
+                    path,
+                )
+            }),
         ResolvedPath::Function(value) => Ok(value.as_value()),
         ResolvedPath::Type(type_) => match type_ {
             Type::Struct(type_) => type_
@@ -447,6 +459,85 @@ pub fn resolve_path_as_value(
                 &TypeHint::Exact(Type::Enum(variant.type_.clone())),
             )?
             .context("failed to create value from ResolvedEnumVariantValueItem"),
+    }
+}
+
+#[derive(From)]
+pub enum ValueDefinition {
+    Local(LocalBindingIdent),
+    Function(FunctionDefinition),
+    Struct(StructDefinition),
+    Variant(EnumVariantDefinition),
+    Const(ConstDefinition),
+}
+
+pub fn resolve_path_as_value_definition(
+    context: &InterpreterContext,
+    binding_frames: &BindingFrames,
+    from_scope_path: &ScopePath,
+    qself: Option<&syn::QSelf>,
+    path: &syn::Path,
+) -> anyhow::Result<ValueDefinition> {
+    // First, check if it matches a local variable.
+    if qself.is_none() && path.segments.len() == 1 && path.segments[0].arguments.is_none() {
+        let segment = &path.segments[0];
+        let ident = &segment.ident;
+
+        // Start searching from the most recent frame.
+        let mut frames = binding_frames.iter().rev();
+        let binding = loop {
+            let Some(frame) = frames.next() else {
+                break None;
+            };
+            // Start searching from the most recent binding
+            // (it matters for shadowed bindings).
+            if let Some(binding) = frame.bindings().iter().rev().find(|b| b.ident() == ident) {
+                break Some(binding);
+            }
+            if !frame.kind().is_transparent() {
+                break None;
+            }
+        };
+        if let Some(binding) = binding {
+            return Ok(binding.ident().clone().into());
+        }
+    }
+
+    let resolved = resolve_path(
+        context,
+        Some(binding_frames),
+        from_scope_path,
+        qself,
+        path,
+        NamespaceKind::Value,
+        PathContext::Expression,
+    )?;
+    match resolved {
+        ResolvedPath::ValueNamespaceItem(item) => match item {
+            ValueNamespaceItemKind::Function(item) => Ok(item.definition(context)?.into()),
+            ValueNamespaceItemKind::Struct(item) => Ok(item.definition(context)?.into()),
+            ValueNamespaceItemKind::Variant(item) => Ok(item.definition(context)?.into()),
+            ValueNamespaceItemKind::Const(item) => Ok(item.definition(context)?.into()),
+            ValueNamespaceItemKind::Static(_) => Err(unsupported(path, "static item").into()),
+        },
+        ResolvedPath::ImplItem(item) => match item {
+            ImplItemDefinition::Method(definition) => Ok(definition.as_function().clone().into()),
+            ImplItemDefinition::Const(definition) => Ok(definition.into()),
+            ImplItemDefinition::Type(..) => bail!("expected value, got associated type"),
+        },
+        ResolvedPath::SelfValue(definition) => Ok(definition.into()),
+        ResolvedPath::Function(value) => Ok(value.into()),
+        ResolvedPath::Type(type_) => match type_ {
+            Type::Struct(type_) => Ok(type_.struct_definition(context, &path.span())?.into()),
+            _ => bail!("requested resolve path as value, got {type_:?}"),
+        },
+        ResolvedPath::TypeNamespaceItem(_)
+        | ResolvedPath::MacroNamespaceItem(_)
+        | ResolvedPath::Trait(_)
+        | ResolvedPath::EnumVariant(_) => {
+            bail!("requested resolve path as value, got {resolved:?}");
+        }
+        ResolvedPath::EnumVariantValue(variant) => Ok(variant.item.definition(context)?.into()),
     }
 }
 
@@ -488,7 +579,7 @@ pub enum ResolvedPath {
     EnumVariant(ResolvedEnumVariantItem),
     ValueNamespaceItem(ValueNamespaceItemKind),
     ImplItem(ImplItemDefinition),
-    SelfValue(NeverEqual<Arc<ValueBox>>),
+    SelfValue(StructDefinition),
     Function(FunctionDefinition),
     EnumVariantValue(ResolvedEnumVariantValueItem),
     MacroNamespaceItem(MacroNamespaceItem),
@@ -1362,22 +1453,8 @@ fn resolve_self_type_segment(ctx: SegmentContext<'_>) -> anyhow::Result<Resolved
         NamespaceKind::Type => Ok(ResolvedPath::Type(self_type)),
         NamespaceKind::Value => match &self_type {
             Type::Struct(struct_) => {
-                let value = struct_
-                    .struct_definition(ctx.interpreter, &ctx.path.span())?
-                    .as_value(
-                        ctx.interpreter,
-                        &ctx.path.span(),
-                        &TypeHint::Exact(self_type.clone()),
-                    )?
-                    .ok_or_else(|| {
-                        expected_x_got_y_error(
-                            ErrorId::ExpectedValue,
-                            "value",
-                            &self_type.description_for_error(),
-                            ctx.path,
-                        )
-                    })?;
-                Ok(ResolvedPath::SelfValue(Arc::new(value).into()))
+                let definition = struct_.struct_definition(ctx.interpreter, &ctx.path.span())?;
+                Ok(ResolvedPath::SelfValue(definition))
             }
             _ => {
                 bail!(expected_x_got_y_error(

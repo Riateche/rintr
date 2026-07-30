@@ -1,5 +1,6 @@
 use {
     crate::{
+        analysis::LocalBindingIdent,
         definitions::{Bounds, TypeParameter},
         scope_path::ScopePath,
         type_::Type,
@@ -7,22 +8,21 @@ use {
     },
     anyhow::Context as _,
     indexmap::IndexMap,
-    syn::Ident,
 };
 
 #[derive(Debug)]
 pub struct Binding {
-    ident: Ident,
+    ident: LocalBindingIdent,
     value: ValueBox,
     // TODO: track initialized-ness
 }
 
 impl Binding {
-    pub fn new(ident: Ident, value: ValueBox) -> Self {
+    pub fn new(ident: LocalBindingIdent, value: ValueBox) -> Self {
         Self { ident, value }
     }
 
-    pub fn ident(&self) -> &Ident {
+    pub fn ident(&self) -> &LocalBindingIdent {
         &self.ident
     }
 
@@ -87,7 +87,10 @@ impl BindingFrame {
         self.bindings.push(binding);
     }
 
-    pub fn add_bindings(&mut self, bindings: impl IntoIterator<Item = (Ident, ValueBox)>) {
+    pub fn add_bindings(
+        &mut self,
+        bindings: impl IntoIterator<Item = (LocalBindingIdent, ValueBox)>,
+    ) {
         self.bindings.extend(
             bindings
                 .into_iter()
