@@ -1,6 +1,7 @@
 use {
     crate::{
         Error, ErrorId,
+        analysis::LocalBindingIdent,
         binding::BindingFrameKind,
         error::unsupported,
         executor::{
@@ -17,7 +18,7 @@ use {
     indexmap::IndexMap,
     proc_macro2::Span,
     std::collections::{HashMap, hash_map},
-    syn::{ExprMatch, Ident, spanned::Spanned},
+    syn::{ExprMatch, spanned::Spanned},
 };
 
 pub fn execute_match_expression(
@@ -65,7 +66,7 @@ pub fn try_match(
     value: &ValueBox,
     value_span: &impl Spanned,
     pattern: &syn::Pat,
-) -> anyhow::Result<Option<IndexMap<Ident, ValueBox>>> {
+) -> anyhow::Result<Option<IndexMap<LocalBindingIdent, ValueBox>>> {
     let mut vars = IndexMap::default();
     let value_type = value.type_();
     match pattern {
@@ -379,7 +380,10 @@ pub fn try_match(
             }
         }
         syn::Pat::Ident(pat_ident) => {
-            vars.insert(pat_ident.ident.clone(), value.clone_handle());
+            vars.insert(
+                LocalBindingIdent::new(pat_ident.ident.clone()),
+                value.clone_handle(),
+            );
             Ok(Some(vars))
         }
         // syn::Pat::Const(expr_const) => todo!(),

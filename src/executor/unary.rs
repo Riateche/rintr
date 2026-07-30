@@ -1,6 +1,7 @@
 use {
     crate::{
         CORE_PACKAGE_ID,
+        definitions::TraitPath,
         error::{Error, ErrorId, unsupported},
         executor::{
             ExecutionContext, ExpressionOutput, call_function, execute_expression, is_int_literal,
@@ -41,14 +42,7 @@ pub fn execute_unary_expression(
         ))));
     }
 
-    let (trait_path, method_name) = match expr.op {
-        syn::UnOp::Deref(_) => unreachable!(),
-        syn::UnOp::Not(_) => (&WELL_KNOWN_TRAITS.not, "not"),
-        syn::UnOp::Neg(_) => (&WELL_KNOWN_TRAITS.neg, "neg"),
-        _ => {
-            bail!(unsupported(&expr.op, "binary operation"));
-        }
-    };
+    let (trait_path, method_name) = unary_op_to_trait(&expr.op)?;
     let trait_path = trait_path.clone();
 
     // TODO: unite with trait method call code
@@ -95,4 +89,19 @@ pub fn execute_unary_expression(
 
     let args = vec![(expr.expr.span(), source_expr)];
     call_function(context, method.as_function(), args, &expr.span()).map(ExpressionOutput::Value)
+}
+
+pub fn unary_op_to_trait(op: &syn::UnOp) -> anyhow::Result<(&'static TraitPath, &'static str)> {
+    let traits = &WELL_KNOWN_TRAITS;
+
+    let (trait_path, method_name) = match op {
+        syn::UnOp::Deref(_) => (&traits.deref, "deref"),
+        syn::UnOp::Not(_) => (&traits.not, "not"),
+        syn::UnOp::Neg(_) => (&traits.neg, "neg"),
+        _ => {
+            bail!(unsupported(op, "unary operation"));
+        }
+    };
+
+    Ok((trait_path, method_name))
 }

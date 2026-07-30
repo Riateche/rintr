@@ -74,12 +74,10 @@ impl UnresolvedAssociatedType {
         &self.self_type
     }
 
-    #[expect(dead_code)]
     pub fn trait_(&self) -> &TraitInstance {
         &self.trait_
     }
 
-    #[expect(dead_code)]
     pub fn ident(&self) -> &Ident {
         &self.ident
     }

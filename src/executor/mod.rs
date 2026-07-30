@@ -44,6 +44,7 @@ mod unary;
 mod while_;
 
 pub use {
+    binary::binary_op_to_trait,
     control_flow::ExpressionOutput,
     function_call::call_function,
     init_scopes::init_scopes_for_items,

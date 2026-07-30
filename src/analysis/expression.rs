@@ -1,12 +1,28 @@
-use crate::{
-    analysis::{
-        Block, Literal, LocalBindingIdent, ParameterDependentConst, ParameterDependentMethod,
-        StructOrVariantDefinition, function::FunctionAnalysisContext, pattern::Pattern,
+use {
+    crate::{
+        analysis::{
+            Block, Literal, LocalBindingIdent, ParameterDependentConst, ParameterDependentMethod,
+            StructOrVariantDefinition, function::FunctionAnalysisContext, pattern::Pattern,
+        },
+        definitions::{
+            ConstDefinition, FieldsDefinitionKind, FunctionDefinition, StructDefinition,
+        },
+        error::unsupported,
+        executor::binary_op_to_trait,
+        name_resolver::{
+            PathContext, ValueDefinition, resolve_path_as_struct_variant_or_union,
+            resolve_path_as_value_definition,
+        },
+        scopes::TraitRequest,
+        type_::{TupleType, Type, UnknownType},
     },
-    definitions::{ConstDefinition, FunctionDefinition, StructDefinition},
-    type_::Type,
+    anyhow::{Context, bail},
+    derive_more::From,
+    itertools::Itertools,
+    syn::spanned::Spanned,
 };
 
+#[derive(From)]
 pub enum ExpressionKind {
     Array(ArrayExpression),
     Assign(AssignExpression),
@@ -15,9 +31,10 @@ pub enum ExpressionKind {
     Call(CallExpression),
     Cast(CastExpression),
     Continue(syn::ExprContinue),
-    StructFieldAccess(StructFieldAccessExpression),
-    TupleFieldAccess(TupleFieldAccessExpression),
+    FieldAccess(FieldAccessExpression),
     ForLoop(ForLoopExpression),
+    // Preseved to track attributes.
+    Group(GroupExpression),
     Loop(LoopExpression),
     If(IfExpression),
     Literal(Literal),
@@ -26,39 +43,126 @@ pub enum ExpressionKind {
     LocalBindingValue(LocalBindingValueExpression),
     UnitStructOrVariantValue(UnitStructOrVariantValueExpression),
     Const(ConstExpression),
+    Parenthesized(ParenthesizedExpression),
     Range(RangeExpression),
     Reference(ReferenceExpression),
     Return(ReturnExpression),
     StructOrVariant(StructOrVariantExpression),
     Tuple(TupleExpression),
     WhileLoop(WhileLoopExpression),
-}
-
-// `BinaryExpression`, `UnaryExpression`, `IndexExpression`, `MethodCallExpression`
-// should be replaced with `CallExpression` + `FunctionPointerExpression` (as `callable` field).
-pub enum IntermediateExpressionKind {
-    Resolved(ExpressionKind),
+    // `BinaryExpression`, `UnaryExpression`, `IndexExpression`, `MethodCallExpression`
+    // should be replaced with `CallExpression` + `FunctionPointerExpression` (as `callable` field).
     Binary(BinaryExpression),
     Unary(UnaryExpression),
     Index(IndexExpression),
     MethodCall(MethodCallExpression),
-    Unresolved,
 }
 
 pub struct Expression {
-    pub kind: IntermediateExpressionKind,
+    pub kind: ExpressionKind,
+    pub type_: Type,
     pub syn_repr: syn::Expr,
 }
 
 impl Expression {
-    pub fn new(syn_repr: syn::Expr) -> Self {
-        Self {
-            kind: IntermediateExpressionKind::Unresolved,
+    pub fn new(
+        syn_repr: syn::Expr,
+        context: &mut FunctionAnalysisContext<'_>,
+    ) -> anyhow::Result<Self> {
+        let expr = Self {
+            kind: match &syn_repr {
+                syn::Expr::Array(expr) => ArrayExpression::new(expr.clone(), context)?.into(),
+                syn::Expr::Assign(expr) => AssignExpression::new(expr.clone(), context)?.into(),
+                syn::Expr::Async(expr) => bail!(unsupported(expr, "async")),
+                syn::Expr::Await(expr) => bail!(unsupported(expr, "await")),
+                syn::Expr::Binary(expr) => BinaryExpression::new(expr.clone(), context)?.into(),
+                syn::Expr::Block(expr) => BlockExpression::new(expr.clone(), context)?.into(),
+                syn::Expr::Break(expr) => BreakExpression::new(expr.clone(), context)?.into(),
+                syn::Expr::Call(expr) => CallExpression::from_call(expr.clone(), context)?.into(),
+                syn::Expr::Cast(expr) => CastExpression::new(expr.clone(), context)?.into(),
+                syn::Expr::Closure(expr) => bail!(unsupported(expr, "closure")),
+                syn::Expr::Const(expr) => BlockExpression::new(expr.clone(), context)?.into(),
+                syn::Expr::Continue(expr) => expr.clone().into(),
+                syn::Expr::Field(expr) => FieldAccessExpression::new(expr.clone(), context)?.into(),
+                syn::Expr::ForLoop(expr) => ForLoopExpression::new(expr.clone(), context)?.into(),
+                syn::Expr::Group(expr) => GroupExpression::new(expr.clone(), context)?.into(),
+                syn::Expr::If(expr) => IfExpression::new(expr.clone(), context)?.into(),
+                syn::Expr::Index(expr) => IndexExpression::new(expr.clone(), context)?.into(),
+                syn::Expr::Infer(expr) => bail!(unsupported(expr, "const generics")),
+                syn::Expr::Let(_expr) => bail!("unexpected let expression"),
+                syn::Expr::Lit(expr) => Literal::new(expr.lit.clone(), context)?.into(),
+                syn::Expr::Loop(expr) => LoopExpression::new(expr.clone(), context)?.into(),
+                syn::Expr::Macro(_expr) => bail!("unexpected macro"),
+                syn::Expr::Match(expr) => MatchExpression::new(expr.clone(), context)?.into(),
+                syn::Expr::MethodCall(expr) => {
+                    MethodCallExpression::new(expr.clone(), context)?.into()
+                }
+                syn::Expr::Paren(expr) => {
+                    ParenthesizedExpression::new(expr.clone(), context)?.into()
+                }
+                syn::Expr::Path(expr) => resolve_path_expression(expr.clone(), context)?,
+                syn::Expr::Range(expr) => RangeExpression::new(expr.clone(), context)?.into(),
+                syn::Expr::RawAddr(expr) => bail!(unsupported(expr, "raw addr expression")),
+                syn::Expr::Reference(expr) => {
+                    ReferenceExpression::new(expr.clone(), context)?.into()
+                }
+                syn::Expr::Repeat(expr) => bail!(unsupported(expr, "repeat expression")),
+                syn::Expr::Return(expr) => ReturnExpression::new(expr.clone(), context)?.into(),
+                syn::Expr::Struct(expr) => {
+                    StructOrVariantExpression::new(expr.clone(), context)?.into()
+                }
+                syn::Expr::Try(expr) => bail!(unsupported(expr, "? operator")),
+                syn::Expr::TryBlock(expr) => bail!(unsupported(expr, "unstable try block")),
+                syn::Expr::Tuple(expr) => TupleExpression::new(expr.clone(), context)?.into(),
+                syn::Expr::Unary(expr) => UnaryExpression::new(expr.clone(), context)?.into(),
+                syn::Expr::Unsafe(expr) => BlockExpression::new(expr.clone(), context)?.into(),
+                syn::Expr::While(expr) => WhileLoopExpression::new(expr.clone(), context)?.into(),
+                syn::Expr::Yield(expr) => bail!(unsupported(expr, "unstable yield expression")),
+                syn::Expr::Verbatim(_) | _ => bail!(unsupported(&syn_repr, "expression")),
+            },
+            type_: UnknownType::new(*context.next_unknown_type_id).into(),
             syn_repr,
-        }
+        };
+        *context.next_unknown_type_id += 1;
+        Ok(expr)
     }
 
-    pub fn resolve(&mut self, context: &mut FunctionAnalysisContext<'_>) -> anyhow::Result<()> {
+    pub fn type_(&self) -> &Type {
+        &self.type_
+    }
+
+    pub fn resolve(&mut self, _context: &mut FunctionAnalysisContext<'_>) -> anyhow::Result<()> {
+        // match &mut self.kind {
+        //     ExpressionKind::Array(expression) => todo!(),
+        //     ExpressionKind::Assign(expression) => todo!(),
+        //     ExpressionKind::Block(expression) => todo!(),
+        //     ExpressionKind::Break(expression) => todo!(),
+        //     ExpressionKind::Call(expression) => todo!(),
+        //     ExpressionKind::Cast(expression) => todo!(),
+        //     ExpressionKind::Continue(expression) => todo!(),
+        //     ExpressionKind::FieldAccess(expression) => todo!(),
+        //     ExpressionKind::ForLoop(expression) => todo!(),
+        //     ExpressionKind::Group(expression) => todo!(),
+        //     ExpressionKind::Loop(expression) => todo!(),
+        //     ExpressionKind::If(expression) => todo!(),
+        //     ExpressionKind::Literal(expression) => todo!(),
+        //     ExpressionKind::Match(expression) => todo!(),
+        //     ExpressionKind::FunctionPointer(expression) => todo!(),
+        //     ExpressionKind::LocalBindingValue(expression) => todo!(),
+        //     ExpressionKind::UnitStructOrVariantValue(expression) => todo!(),
+        //     ExpressionKind::Const(expression) => todo!(),
+        //     ExpressionKind::Parenthesized(expression) => todo!(),
+        //     ExpressionKind::Range(expression) => todo!(),
+        //     ExpressionKind::Reference(expression) => todo!(),
+        //     ExpressionKind::Return(expression) => todo!(),
+        //     ExpressionKind::StructOrVariant(expression) => todo!(),
+        //     ExpressionKind::Tuple(expression) => todo!(),
+        //     ExpressionKind::WhileLoop(expression) => todo!(),
+        //     ExpressionKind::Binary(expression) => todo!(),
+        //     ExpressionKind::Unary(expression) => todo!(),
+        //     ExpressionKind::Index(expression) => todo!(),
+        //     ExpressionKind::MethodCall(expression) => todo!(),
+        // }
         todo!()
     }
 }
@@ -68,15 +172,152 @@ pub struct ArrayExpression {
     pub syn_repr: syn::ExprArray,
 }
 
+impl ArrayExpression {
+    pub fn new(
+        syn_repr: syn::ExprArray,
+        context: &mut FunctionAnalysisContext<'_>,
+    ) -> anyhow::Result<Self> {
+        Ok(Self {
+            elements: syn_repr
+                .elems
+                .iter()
+                .map(|element| Expression::new(element.clone(), context))
+                .collect::<anyhow::Result<_>>()?,
+            syn_repr,
+        })
+    }
+
+    pub fn resolve(
+        &mut self,
+        context: &mut FunctionAnalysisContext<'_>,
+        self_type: &Type,
+    ) -> anyhow::Result<()> {
+        for item in &self.elements {
+            context.equalize_types(self_type, &item.type_)?;
+        }
+        Ok(())
+    }
+}
+
 pub struct TupleExpression {
     pub elements: Vec<Expression>,
     pub syn_repr: syn::ExprTuple,
+}
+
+impl TupleExpression {
+    pub fn new(
+        syn_repr: syn::ExprTuple,
+        context: &mut FunctionAnalysisContext<'_>,
+    ) -> anyhow::Result<Self> {
+        Ok(Self {
+            elements: syn_repr
+                .elems
+                .iter()
+                .map(|element| Expression::new(element.clone(), context))
+                .collect::<anyhow::Result<_>>()?,
+            syn_repr,
+        })
+    }
+
+    pub fn resolve(
+        &mut self,
+        context: &mut FunctionAnalysisContext<'_>,
+        self_type: &Type,
+    ) -> anyhow::Result<()> {
+        if let Type::Tuple(self_type) = self_type
+            && self_type.fields().len() == self.elements.len()
+        {
+            for (item, self_type_item) in self.elements.iter().zip(self_type.fields()) {
+                context.equalize_types(&item.type_, self_type_item)?;
+            }
+        } else {
+            let new_self_type = Type::Tuple(TupleType::new(
+                self.elements.iter().map(|e| e.type_.clone()).collect(),
+            ));
+            context.equalize_types(self_type, &new_self_type)?;
+        }
+        Ok(())
+    }
 }
 
 pub struct AssignExpression {
     pub left: Box<Expression>,
     pub right: Box<Expression>,
     pub syn_repr: syn::ExprAssign,
+}
+
+impl AssignExpression {
+    pub fn new(
+        syn_repr: syn::ExprAssign,
+        context: &mut FunctionAnalysisContext<'_>,
+    ) -> anyhow::Result<Self> {
+        Ok(Self {
+            left: Box::new(Expression::new((*syn_repr.left).clone(), context)?),
+            right: Box::new(Expression::new((*syn_repr.right).clone(), context)?),
+            syn_repr,
+        })
+    }
+
+    pub fn resolve(
+        &mut self,
+        context: &mut FunctionAnalysisContext<'_>,
+        self_type: &Type,
+    ) -> anyhow::Result<()> {
+        context.equalize_types(self_type, &Type::UNIT)?;
+        context.equalize_types(&self.left.type_, &self.right.type_)?;
+        // TODO: verify that left is a valid place expression.
+        Ok(())
+    }
+}
+
+pub struct GroupExpression {
+    pub inner: Box<Expression>,
+    pub syn_repr: syn::ExprGroup,
+}
+
+impl GroupExpression {
+    pub fn new(
+        syn_repr: syn::ExprGroup,
+        context: &mut FunctionAnalysisContext<'_>,
+    ) -> anyhow::Result<Self> {
+        Ok(Self {
+            inner: Box::new(Expression::new((*syn_repr.expr).clone(), context)?),
+            syn_repr,
+        })
+    }
+
+    pub fn resolve(
+        &mut self,
+        context: &mut FunctionAnalysisContext<'_>,
+        self_type: &Type,
+    ) -> anyhow::Result<()> {
+        context.equalize_types(self_type, &self.inner.type_)
+    }
+}
+
+pub struct ParenthesizedExpression {
+    pub inner: Box<Expression>,
+    pub syn_repr: syn::ExprParen,
+}
+
+impl ParenthesizedExpression {
+    pub fn new(
+        syn_repr: syn::ExprParen,
+        context: &mut FunctionAnalysisContext<'_>,
+    ) -> anyhow::Result<Self> {
+        Ok(Self {
+            inner: Box::new(Expression::new((*syn_repr.expr).clone(), context)?),
+            syn_repr,
+        })
+    }
+
+    pub fn resolve(
+        &mut self,
+        context: &mut FunctionAnalysisContext<'_>,
+        self_type: &Type,
+    ) -> anyhow::Result<()> {
+        context.equalize_types(self_type, &self.inner.type_)
+    }
 }
 
 // Temporary representation, should be replaced with `ResolvedCallExpression`.
@@ -86,10 +327,162 @@ pub struct BinaryExpression {
     pub syn_repr: syn::ExprBinary,
 }
 
+impl BinaryExpression {
+    pub fn new(
+        syn_repr: syn::ExprBinary,
+        context: &mut FunctionAnalysisContext<'_>,
+    ) -> anyhow::Result<Self> {
+        Ok(Self {
+            left: Box::new(Expression::new((*syn_repr.left).clone(), context)?),
+            right: Box::new(Expression::new((*syn_repr.right).clone(), context)?),
+            syn_repr,
+        })
+    }
+
+    pub fn resolve(
+        &mut self,
+        context: &mut FunctionAnalysisContext<'_>,
+        self_type: &Type,
+    ) -> anyhow::Result<()> {
+        if matches!(&self.syn_repr.op, syn::BinOp::And(_) | syn::BinOp::Or(_)) {
+            context.equalize_types(&self.left.type_, &Type::BOOL)?;
+            context.equalize_types(&self.right.type_, &Type::BOOL)?;
+            context.equalize_types(self_type, &Type::BOOL)?;
+            return Ok(());
+        }
+        let (trait_path, _method_name, _take_ref) = binary_op_to_trait(&self.syn_repr.op)?;
+        match self.syn_repr.op {
+            syn::BinOp::And(_) | syn::BinOp::Or(_) => {}
+
+            syn::BinOp::Add(_)
+            | syn::BinOp::Sub(_)
+            | syn::BinOp::Mul(_)
+            | syn::BinOp::Div(_)
+            | syn::BinOp::Rem(_)
+            | syn::BinOp::BitXor(_)
+            | syn::BinOp::BitAnd(_)
+            | syn::BinOp::BitOr(_)
+            | syn::BinOp::Shl(_)
+            | syn::BinOp::Shr(_) => {
+                if self
+                    .left
+                    .type_
+                    .as_numeric()
+                    .is_some_and(|n| n.is_unknown_integer())
+                    && self_type.as_numeric().is_some_and(|n| n.is_known_integer())
+                {
+                    context.equalize_types(&self.left.type_, self_type)?;
+                }
+                let impls = context
+                    .interpreter
+                    .scopes
+                    .trait_impls(
+                        context.interpreter,
+                        &self.left.type_,
+                        TraitRequest::Path(trait_path),
+                        &self.syn_repr.span(),
+                        None,
+                    )?
+                    .into_iter()
+                    .filter(|impl_| {
+                        if self
+                            .right
+                            .type_
+                            .as_numeric()
+                            .is_some_and(|n| n.is_unknown_integer())
+                        {
+                            impl_.trait_instance().arguments.first().is_some_and(|arg| {
+                                arg.as_numeric().is_some_and(|arg| arg.is_known_integer())
+                            })
+                        } else {
+                            true
+                        }
+                    })
+                    .collect_vec();
+                if impls.len() == 1 {
+                    let arg_type = impls[0]
+                        .trait_instance()
+                        .arguments
+                        .first()
+                        .context("missing generic arg in binary operator trait")?;
+                    context.equalize_types(&self.right.type_, arg_type)?;
+                }
+            }
+            syn::BinOp::Eq(_)
+            | syn::BinOp::Lt(_)
+            | syn::BinOp::Le(_)
+            | syn::BinOp::Ne(_)
+            | syn::BinOp::Ge(_)
+            | syn::BinOp::Gt(_) => {
+                context.equalize_types(&self.left.type_, &self.right.type_)?;
+                context.equalize_types(self_type, &Type::BOOL)?;
+            }
+            syn::BinOp::AddAssign(_)
+            | syn::BinOp::SubAssign(_)
+            | syn::BinOp::MulAssign(_)
+            | syn::BinOp::DivAssign(_)
+            | syn::BinOp::RemAssign(_)
+            | syn::BinOp::BitXorAssign(_)
+            | syn::BinOp::BitAndAssign(_)
+            | syn::BinOp::BitOrAssign(_)
+            | syn::BinOp::ShlAssign(_)
+            | syn::BinOp::ShrAssign(_) => {
+                context.equalize_types(self_type, &Type::UNIT)?;
+            }
+            _ => bail!("unknown operator"),
+        }
+
+        Ok(())
+    }
+}
+
 // Temporary representation, should be replaced with `ResolvedCallExpression`.
 pub struct UnaryExpression {
-    pub inner: Box<Expression>,
+    pub base: Box<Expression>,
     pub syn_repr: syn::ExprUnary,
+}
+
+impl UnaryExpression {
+    pub fn new(
+        syn_repr: syn::ExprUnary,
+        context: &mut FunctionAnalysisContext<'_>,
+    ) -> anyhow::Result<Self> {
+        Ok(Self {
+            base: Box::new(Expression::new((*syn_repr.expr).clone(), context)?),
+            syn_repr,
+        })
+    }
+
+    pub fn resolve(
+        &mut self,
+        context: &mut FunctionAnalysisContext<'_>,
+        self_type: &Type,
+    ) -> anyhow::Result<()> {
+        //let (trait_path, _method_name) = unary_op_to_trait(&self.syn_repr.op)?;
+        match &self.syn_repr.op {
+            syn::UnOp::Deref(_) => {
+                context.equalize_types(
+                    &self.base.type_,
+                    &Type::RefMut {
+                        target: Box::new(self_type.clone()),
+                    },
+                )?;
+            }
+            syn::UnOp::Not(_) | syn::UnOp::Neg(_) => {
+                if self
+                    .base
+                    .type_
+                    .as_numeric()
+                    .is_some_and(|n| n.is_unknown_integer())
+                    && self_type.as_numeric().is_some_and(|n| n.is_known_integer())
+                {
+                    context.equalize_types(&self.base.type_, self_type)?;
+                }
+            }
+            _ => bail!("unknown unary operator"),
+        }
+        Ok(())
+    }
 }
 
 // Temporary representation, should be replaced with `ResolvedCallExpression`.
@@ -99,6 +492,19 @@ pub struct IndexExpression {
     pub syn_repr: syn::ExprIndex,
 }
 
+impl IndexExpression {
+    pub fn new(
+        syn_repr: syn::ExprIndex,
+        context: &mut FunctionAnalysisContext<'_>,
+    ) -> anyhow::Result<Self> {
+        Ok(Self {
+            base: Box::new(Expression::new((*syn_repr.expr).clone(), context)?),
+            index: Box::new(Expression::new((*syn_repr.index).clone(), context)?),
+            syn_repr,
+        })
+    }
+}
+
 // Potentially with a label.
 pub struct BlockExpression {
     // from syn_repr: label
@@ -106,10 +512,34 @@ pub struct BlockExpression {
     pub syn_repr: SynExprBlock,
 }
 
+impl BlockExpression {
+    pub fn new(
+        syn_repr: impl Into<SynExprBlock>,
+        context: &mut FunctionAnalysisContext<'_>,
+    ) -> anyhow::Result<Self> {
+        let syn_repr = syn_repr.into();
+        Ok(Self {
+            block: Block::new(syn_repr.block().clone(), context)?,
+            syn_repr,
+        })
+    }
+}
+
+#[derive(From)]
 pub enum SynExprBlock {
     Block(syn::ExprBlock),
     Const(syn::ExprConst),
     Unsafe(syn::ExprUnsafe),
+}
+
+impl SynExprBlock {
+    pub fn block(&self) -> &syn::Block {
+        match self {
+            SynExprBlock::Block(expr) => &expr.block,
+            SynExprBlock::Const(expr) => &expr.block,
+            SynExprBlock::Unsafe(expr) => &expr.block,
+        }
+    }
 }
 
 pub struct BreakExpression {
@@ -117,11 +547,46 @@ pub struct BreakExpression {
     pub syn_repr: syn::ExprBreak,
 }
 
+impl BreakExpression {
+    pub fn new(
+        syn_repr: syn::ExprBreak,
+        context: &mut FunctionAnalysisContext<'_>,
+    ) -> anyhow::Result<Self> {
+        Ok(Self {
+            value: syn_repr
+                .expr
+                .as_ref()
+                .map(|expr| Expression::new((**expr).clone(), context))
+                .transpose()?
+                .map(Box::new),
+            syn_repr,
+        })
+    }
+}
+
 pub struct ReturnExpression {
     pub value: Option<Box<Expression>>,
     pub syn_repr: syn::ExprReturn,
 }
 
+impl ReturnExpression {
+    pub fn new(
+        syn_repr: syn::ExprReturn,
+        context: &mut FunctionAnalysisContext<'_>,
+    ) -> anyhow::Result<Self> {
+        Ok(Self {
+            value: syn_repr
+                .expr
+                .as_ref()
+                .map(|expr| Expression::new((**expr).clone(), context))
+                .transpose()?
+                .map(Box::new),
+            syn_repr,
+        })
+    }
+}
+
+#[derive(From)]
 pub enum SynExprCall {
     Call(syn::ExprCall),
     MethodCall(syn::ExprMethodCall),
@@ -132,8 +597,25 @@ pub enum SynExprCall {
 
 pub struct CallExpression {
     pub callable: Box<Expression>,
-    pub args: Vec<Expression>,
+    pub arguments: Vec<Expression>,
     pub syn_repr: SynExprCall,
+}
+
+impl CallExpression {
+    pub fn from_call(
+        syn_repr: syn::ExprCall,
+        context: &mut FunctionAnalysisContext<'_>,
+    ) -> anyhow::Result<Self> {
+        Ok(Self {
+            callable: Box::new(Expression::new((*syn_repr.func).clone(), context)?),
+            arguments: syn_repr
+                .args
+                .iter()
+                .map(|element| Expression::new(element.clone(), context))
+                .collect::<anyhow::Result<_>>()?,
+            syn_repr: syn_repr.into(),
+        })
+    }
 }
 
 pub struct CastExpression {
@@ -142,30 +624,80 @@ pub struct CastExpression {
     pub syn_repr: syn::ExprCast,
 }
 
-pub struct StructFieldAccessExpression {
+impl CastExpression {
+    pub fn new(
+        syn_repr: syn::ExprCast,
+        context: &mut FunctionAnalysisContext<'_>,
+    ) -> anyhow::Result<Self> {
+        Ok(Self {
+            inner: Box::new(Expression::new((*syn_repr.expr).clone(), context)?),
+            destination_type: context.parse_type(&syn_repr.ty)?,
+            syn_repr,
+        })
+    }
+}
+
+pub enum FieldAccessKind {
+    Struct(StructDefinition),
+    Tuple(TupleType),
+}
+
+pub struct FieldAccessExpression {
     // from syn_repr: member
-    pub struct_definition: StructDefinition,
+    pub kind: Option<FieldAccessKind>,
     pub base: Box<Expression>,
     pub syn_repr: syn::ExprField,
 }
 
-pub struct TupleFieldAccessExpression {
-    // from syn_repr: member
-    pub struct_definition: StructDefinition,
-    pub base: Box<Expression>,
-    pub syn_repr: syn::ExprField,
+impl FieldAccessExpression {
+    pub fn new(
+        syn_repr: syn::ExprField,
+        context: &mut FunctionAnalysisContext<'_>,
+    ) -> anyhow::Result<Self> {
+        Ok(Self {
+            base: Box::new(Expression::new((*syn_repr.base).clone(), context)?),
+            kind: None,
+            syn_repr,
+        })
+    }
 }
 
 pub struct ForLoopExpression {
     pub pattern: Pattern,
     pub iterator: Box<Expression>,
-    pub block: Block,
+    pub body: Block,
     pub syn_repr: syn::ExprForLoop,
 }
 
+impl ForLoopExpression {
+    pub fn new(
+        syn_repr: syn::ExprForLoop,
+        context: &mut FunctionAnalysisContext<'_>,
+    ) -> anyhow::Result<Self> {
+        Ok(Self {
+            pattern: Pattern::new((*syn_repr.pat).clone(), context)?,
+            iterator: Box::new(Expression::new((*syn_repr.expr).clone(), context)?),
+            body: Block::new(syn_repr.body.clone(), context)?,
+            syn_repr,
+        })
+    }
+}
+
 pub struct LoopExpression {
-    pub block: Block,
+    pub body: Block,
     pub syn_repr: syn::ExprLoop,
+}
+
+impl LoopExpression {
+    pub fn new(
+        syn_repr: syn::ExprLoop,
+        context: &mut FunctionAnalysisContext<'_>,
+    ) -> anyhow::Result<Self> {
+        Ok(Self {
+            body: Block::new(syn_repr.body.clone(), context)?,
+            syn_repr,
+        })
+    }
 }
 
 pub struct WhileLoopExpression {
@@ -174,11 +706,43 @@ pub struct WhileLoopExpression {
     pub syn_repr: syn::ExprWhile,
 }
 
+impl WhileLoopExpression {
+    pub fn new(
+        syn_repr: syn::ExprWhile,
+        context: &mut FunctionAnalysisContext<'_>,
+    ) -> anyhow::Result<Self> {
+        Ok(Self {
+            condition: Box::new(Expression::new((*syn_repr.cond).clone(), context)?),
+            body: Block::new(syn_repr.body.clone(), context)?,
+            syn_repr,
+        })
+    }
+}
+
 pub struct IfExpression {
     pub condition: Box<Expression>,
-    pub then: Box<Block>,
-    pub else_: Box<Expression>,
+    pub then: Block,
+    pub else_: Option<Box<Expression>>,
     pub syn_repr: syn::ExprIf,
+}
+
+impl IfExpression {
+    pub fn new(
+        syn_repr: syn::ExprIf,
+        context: &mut FunctionAnalysisContext<'_>,
+    ) -> anyhow::Result<Self> {
+        Ok(Self {
+            condition: Box::new(Expression::new((*syn_repr.cond).clone(), context)?),
+            then: Block::new(syn_repr.then_branch.clone(), context)?,
+            else_: syn_repr
+                .else_branch
+                .as_ref()
+                .map(|(_, expr)| Expression::new((**expr).clone(), context))
+                .transpose()?
+                .map(Box::new),
+            syn_repr,
+        })
+    }
 }
 
 pub struct MatchArm {
@@ -188,10 +752,46 @@ pub struct MatchArm {
     pub syn_repr: syn::Arm,
 }
 
+impl MatchArm {
+    pub fn new(
+        syn_repr: syn::Arm,
+        context: &mut FunctionAnalysisContext<'_>,
+    ) -> anyhow::Result<Self> {
+        Ok(Self {
+            pattern: Pattern::new(syn_repr.pat.clone(), context)?,
+            guard: syn_repr
+                .guard
+                .as_ref()
+                .map(|(_, expr)| Expression::new((**expr).clone(), context))
+                .transpose()?
+                .map(Box::new),
+            body: Box::new(Expression::new((*syn_repr.body).clone(), context)?),
+            syn_repr,
+        })
+    }
+}
+
 pub struct MatchExpression {
     pub base: Box<Expression>,
     pub arms: Vec<MatchArm>,
     pub syn_repr: syn::ExprMatch,
+}
+
+impl MatchExpression {
+    pub fn new(
+        syn_repr: syn::ExprMatch,
+        context: &mut FunctionAnalysisContext<'_>,
+    ) -> anyhow::Result<Self> {
+        Ok(Self {
+            base: Box::new(Expression::new((*syn_repr.expr).clone(), context)?),
+            arms: syn_repr
+                .arms
+                .iter()
+                .map(|element| MatchArm::new(element.clone(), context))
+                .collect::<anyhow::Result<_>>()?,
+            syn_repr,
+        })
+    }
 }
 
 // Temporary representation, should be replaced with `ResolvedCallExpression`.
@@ -202,6 +802,37 @@ pub struct MethodCallExpression {
     pub syn_repr: syn::ExprMethodCall,
 }
 
+impl MethodCallExpression {
+    pub fn new(
+        syn_repr: syn::ExprMethodCall,
+        context: &mut FunctionAnalysisContext<'_>,
+    ) -> anyhow::Result<Self> {
+        let mut generic_arguments = Vec::new();
+        if let Some(turbofish) = &syn_repr.turbofish {
+            for arg in &turbofish.args {
+                #[expect(clippy::single_match)]
+                match arg {
+                    syn::GenericArgument::Type(type_) => {
+                        generic_arguments.push(context.parse_type(type_)?);
+                    }
+                    // TODO: support other options
+                    _ => {}
+                }
+            }
+        }
+        Ok(Self {
+            receiver: Box::new(Expression::new((*syn_repr.receiver).clone(), context)?),
+            generic_arguments,
+            arguments: syn_repr
+                .args
+                .iter()
+                .map(|element| Expression::new(element.clone(), context))
+                .collect::<anyhow::Result<_>>()?,
+            syn_repr,
+        })
+    }
+}
+
 pub enum SynMethodCall {
     MethodCall(syn::ExprMethodCall),
     Binary(syn::ExprBinary),
@@ -209,6 +840,7 @@ pub enum SynMethodCall {
     Index(syn::ExprIndex),
 }
 
+#[derive(From)]
 pub enum FunctionPointerExpressionKind {
     // Functions, methods (both inherent and trait impls),
     // tuple struct/variant constructors
@@ -219,11 +851,12 @@ pub enum FunctionPointerExpressionKind {
 
 pub struct LocalBindingValueExpression {
     pub binding_ident: LocalBindingIdent,
-    pub syn_repr: syn::Path,
+    pub syn_repr: syn::ExprPath,
 }
 
+#[derive(From)]
 pub enum SynExprFunctionPointer {
-    Path(syn::Path),
+    Path(syn::ExprPath),
     MethodCall(syn::ExprMethodCall),
     Binary(syn::ExprBinary),
     Unary(syn::ExprUnary),
@@ -232,14 +865,27 @@ pub enum SynExprFunctionPointer {
 
 pub struct FunctionPointerExpression {
     pub kind: FunctionPointerExpressionKind,
-    pub syn_item: SynExprFunctionPointer,
+    pub syn_repr: SynExprFunctionPointer,
+}
+
+impl FunctionPointerExpression {
+    pub fn new(
+        kind: impl Into<FunctionPointerExpressionKind>,
+        syn_repr: impl Into<SynExprFunctionPointer>,
+    ) -> Self {
+        Self {
+            kind: kind.into(),
+            syn_repr: syn_repr.into(),
+        }
+    }
 }
 
 pub struct UnitStructOrVariantValueExpression {
     pub definition: StructOrVariantDefinition,
-    pub syn_repr: syn::Path,
+    pub syn_repr: syn::ExprPath,
 }
 
+#[derive(From)]
 pub enum ConstKind {
     Resolved(ConstDefinition),
     ParameterDependent(ParameterDependentConst),
@@ -247,7 +893,16 @@ pub enum ConstKind {
 
 pub struct ConstExpression {
     pub kind: ConstKind,
-    pub syn_repr: syn::Path,
+    pub syn_repr: syn::ExprPath,
+}
+
+impl ConstExpression {
+    pub fn new(kind: impl Into<ConstKind>, syn_repr: syn::ExprPath) -> Self {
+        Self {
+            kind: kind.into(),
+            syn_repr,
+        }
+    }
 }
 
 pub struct RangeExpression {
@@ -257,10 +912,45 @@ pub struct RangeExpression {
     pub syn_repr: syn::ExprRange,
 }
 
+impl RangeExpression {
+    pub fn new(
+        syn_repr: syn::ExprRange,
+        context: &mut FunctionAnalysisContext<'_>,
+    ) -> anyhow::Result<Self> {
+        Ok(Self {
+            start: syn_repr
+                .start
+                .as_ref()
+                .map(|expr| Expression::new((**expr).clone(), context))
+                .transpose()?
+                .map(Box::new),
+            end: syn_repr
+                .end
+                .as_ref()
+                .map(|expr| Expression::new((**expr).clone(), context))
+                .transpose()?
+                .map(Box::new),
+            syn_repr,
+        })
+    }
+}
+
 pub struct ReferenceExpression {
     // from syn_repr: mutability
     pub inner: Box<Expression>,
-    pub syn_repr: syn::ExprRange,
+    pub syn_repr: syn::ExprReference,
+}
+
+impl ReferenceExpression {
+    pub fn new(
+        syn_repr: syn::ExprReference,
+        context: &mut FunctionAnalysisContext<'_>,
+    ) -> anyhow::Result<Self> {
+        Ok(Self {
+            inner: Box::new(Expression::new((*syn_repr.expr).clone(), context)?),
+            syn_repr,
+        })
+    }
 }
 
 pub struct FieldValue {
@@ -268,9 +958,113 @@ pub struct FieldValue {
     pub syn_repr: syn::FieldValue,
 }
 
+impl FieldValue {
+    pub fn new(
+        syn_repr: syn::FieldValue,
+        context: &mut FunctionAnalysisContext<'_>,
+    ) -> anyhow::Result<Self> {
+        Ok(Self {
+            value: Box::new(Expression::new(syn_repr.expr.clone(), context)?),
+            syn_repr,
+        })
+    }
+}
+
 pub struct StructOrVariantExpression {
     pub definition: StructOrVariantDefinition,
     pub fields: Vec<FieldValue>,
     pub rest: Option<Box<Expression>>,
     pub syn_repr: syn::ExprStruct,
+}
+
+impl StructOrVariantExpression {
+    pub fn new(
+        syn_repr: syn::ExprStruct,
+        context: &mut FunctionAnalysisContext<'_>,
+    ) -> anyhow::Result<Self> {
+        let resolved = resolve_path_as_struct_variant_or_union(
+            context.interpreter,
+            context.binding_frames,
+            context.scope_path,
+            &syn_repr.path,
+            PathContext::Declaration,
+        )?;
+
+        // TODO: make this conversion in name resolver
+        let definition = match resolved {
+            crate::name_resolver::StructVariantOrUnion::Struct(type_) => type_
+                .struct_definition(context.interpreter, &syn_repr.path.span())?
+                .into(),
+            crate::name_resolver::StructVariantOrUnion::EnumVariant(item) => item
+                .type_
+                .enum_definition(context.interpreter, &syn_repr.path.span())?
+                .variant(item.item.ident())?
+                .into(),
+        };
+
+        Ok(Self {
+            definition,
+            fields: syn_repr
+                .fields
+                .iter()
+                .map(|element| FieldValue::new(element.clone(), context))
+                .collect::<anyhow::Result<_>>()?,
+            rest: syn_repr
+                .rest
+                .as_ref()
+                .map(|expr| Expression::new((**expr).clone(), context))
+                .transpose()?
+                .map(Box::new),
+            syn_repr,
+        })
+    }
+}
+
+pub fn resolve_path_expression(
+    syn_repr: syn::ExprPath,
+    context: &mut FunctionAnalysisContext<'_>,
+) -> anyhow::Result<ExpressionKind> {
+    let resolved = resolve_path_as_value_definition(
+        context.interpreter,
+        context.binding_frames,
+        context.scope_path,
+        syn_repr.qself.as_ref(),
+        &syn_repr.path,
+    )?;
+    let kind: ExpressionKind = match resolved {
+        ValueDefinition::Local(ident) => LocalBindingValueExpression {
+            binding_ident: ident,
+            syn_repr,
+        }
+        .into(),
+        ValueDefinition::Function(definition) => {
+            FunctionPointerExpression::new(definition, syn_repr).into()
+        }
+        ValueDefinition::Struct(definition) => match definition.fields() {
+            FieldsDefinitionKind::Named(_) => bail!("expected tuple struct or unit struct"),
+            FieldsDefinitionKind::Unnamed(_) => {
+                let definition = definition.as_function().context("expected function")?;
+                FunctionPointerExpression::new(definition, syn_repr).into()
+            }
+            FieldsDefinitionKind::Unit => UnitStructOrVariantValueExpression {
+                definition: definition.into(),
+                syn_repr,
+            }
+            .into(),
+        },
+        ValueDefinition::Variant(definition) => match definition.fields() {
+            FieldsDefinitionKind::Named(_) => bail!("expected tuple variant or unit variant"),
+            FieldsDefinitionKind::Unnamed(_) => {
+                let definition = definition.as_function().context("expected function")?;
+                FunctionPointerExpression::new(definition, syn_repr).into()
+            }
+            FieldsDefinitionKind::Unit => UnitStructOrVariantValueExpression {
+                definition: definition.into(),
+                syn_repr,
+            }
+            .into(),
+        },
+        ValueDefinition::Const(definition) => ConstExpression::new(definition, syn_repr).into(),
+    };
+    Ok(kind)
 }

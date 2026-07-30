@@ -606,6 +606,24 @@ impl EnumVariantDefinition {
         self.enum_.as_type()
     }
 
+    pub fn as_function(&self) -> Option<FunctionDefinition> {
+        let FieldsDefinitionKind::Unnamed(fields) = &self.info.fields else {
+            return None;
+        };
+        let fn_type = FnType::new(
+            fields.iter().map(|f| f.type_().clone()).collect(),
+            Type::Enum(self.as_type()),
+        );
+        Some(FunctionDefinition::new(
+            self.ident().clone(),
+            self.enum_.type_params().clone(),
+            false,
+            FunctionImplementation::VariantConstructor(self.clone()),
+            fn_type,
+            self.enum_scope_path().clone(),
+        ))
+    }
+
     // TODO: remove type hint from here, use substitute_params
     pub fn as_value(
         &self,
@@ -615,19 +633,8 @@ impl EnumVariantDefinition {
     ) -> anyhow::Result<Option<ValueBox>> {
         match &self.info.fields {
             FieldsDefinitionKind::Named { .. } => Ok(None),
-            FieldsDefinitionKind::Unnamed(fields) => {
-                let fn_type = FnType::new(
-                    fields.iter().map(|f| f.type_().clone()).collect(),
-                    Type::Enum(self.as_type()),
-                );
-                let func = FunctionDefinition::new(
-                    self.ident().clone(),
-                    self.enum_.type_params().clone(),
-                    false,
-                    FunctionImplementation::VariantConstructor(self.clone()),
-                    fn_type,
-                    self.enum_scope_path().clone(),
-                );
+            FieldsDefinitionKind::Unnamed(_) => {
+                let func = self.as_function().context("expected function")?;
                 Ok(Some(ValueBox::new(FnValue(func))))
             }
             FieldsDefinitionKind::Unit => {

@@ -591,7 +591,8 @@ fn resolve_import(
                     | Type::RefMut { .. }
                     | Type::DeferredDeref { .. }
                     | Type::GenericParameter(..)
-                    | Type::AssociatedType(_) => {
+                    | Type::AssociatedType(_)
+                    | Type::Unknown(_) => {
                         bail!("unexpected resolution of type in import: {type_:?}")
                     }
                 },
