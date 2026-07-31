@@ -191,7 +191,6 @@ impl ConstDefinition {
         &self.0.ident
     }
 
-    #[expect(dead_code)]
     pub fn type_(&self) -> &Type {
         &self.0.type_
     }

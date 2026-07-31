@@ -221,7 +221,7 @@ fn missing_fields_error_text<T: Display>(missing: &[T]) -> String {
     }
 }
 
-fn member_text(member: &syn::Member) -> String {
+pub fn member_text(member: &syn::Member) -> String {
     match member {
         syn::Member::Named(ident) => ident.to_string(),
         syn::Member::Unnamed(index) => index.index.to_string(),
