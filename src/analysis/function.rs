@@ -1,7 +1,7 @@
 use {
     crate::{
         ScopePath,
-        analysis::Block,
+        analysis::{Block, LocalBindingIdent},
         binding::{BindingFrameKind, BindingFrames},
         context::InterpreterContext,
         definitions::FunctionDefinition,
@@ -22,6 +22,7 @@ pub struct FunctionAnalysisContext<'a> {
     pub had_progress: &'a mut bool,
     pub next_unknown_type_id: &'a mut u64,
     pub new_mapping: &'a mut IndexMap<Type, Type>,
+    pub locals: &'a mut IndexMap<LocalBindingIdent, Type>,
 
     pub scope_path: &'a ScopePath,
     pub expected_return_type: Option<&'a Type>,
@@ -34,6 +35,7 @@ impl<'a> FunctionAnalysisContext<'a> {
             interpreter: self.interpreter,
             binding_frames: self.binding_frames,
             new_mapping: self.new_mapping,
+            locals: self.locals,
             had_progress: self.had_progress,
             next_unknown_type_id: self.next_unknown_type_id,
             scope_path: self.scope_path,
@@ -57,6 +59,15 @@ impl<'a> FunctionAnalysisContext<'a> {
         )
     }
 
+    pub fn local_type(&mut self, ident: &LocalBindingIdent) -> Type {
+        if let Some(type_) = self.locals.get(ident) {
+            return type_.clone();
+        }
+        let unknown_type = Type::Unknown(self.create_unknown_type());
+        self.locals.insert(ident.clone(), unknown_type.clone());
+        unknown_type
+    }
+
     pub fn equalize_types(&mut self, type1: &Type, type2: &Type) -> anyhow::Result<()> {
         if type1 == type2 {
             return Ok(());
@@ -69,6 +80,9 @@ impl<'a> FunctionAnalysisContext<'a> {
         } else {
             bail!("incompatible types: {type1:?} vs {type2:?}");
         };
+        if less_narrow.is_never() {
+            return Ok(());
+        }
         self.new_mapping
             .insert(less_narrow.clone(), more_narrow.clone());
         Ok(())
@@ -159,11 +173,13 @@ pub fn resolve_function(
         frame.add_bounds(impl_generics.bounds());
     }
     let mut new_mapping = IndexMap::new();
+    let mut locals = IndexMap::new();
     let mut context = FunctionAnalysisContext {
         interpreter: context,
         definition: function,
         binding_frames: &mut binding_frames,
         new_mapping: &mut new_mapping,
+        locals: &mut locals,
         scope_path: function.fn_scope_path(),
         expected_return_type: Some(function.fn_type().return_type()),
         had_progress: &mut had_progress,

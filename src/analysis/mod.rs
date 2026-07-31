@@ -22,7 +22,11 @@ use {
     },
     anyhow::bail,
     derive_more::From,
-    std::sync::Arc,
+    std::{
+        hash::{Hash, Hasher},
+        iter::once,
+        sync::Arc,
+    },
     syn::{Ident, Token},
 };
 
@@ -38,6 +42,19 @@ pub struct ParameterDependentConst {
 pub enum StructOrVariantDefinition {
     Struct(StructDefinition),
     Variant(EnumVariantDefinition),
+}
+
+impl StructOrVariantDefinition {
+    pub fn type_(&self) -> Type {
+        match &self {
+            StructOrVariantDefinition::Struct(definition) => {
+                Type::Struct(definition.as_type().clone())
+            }
+            StructOrVariantDefinition::Variant(definition) => {
+                Type::Enum(definition.enum_().as_type().clone())
+            }
+        }
+    }
 }
 
 pub struct ParameterDependentMethod {
@@ -141,8 +158,22 @@ impl Local {
     }
 }
 
-#[derive(Debug, Clone, PartialEq, Eq, Hash)]
+#[derive(Debug, Clone)]
 pub struct LocalBindingIdent(Arc<Ident>);
+
+impl PartialEq for LocalBindingIdent {
+    fn eq(&self, other: &Self) -> bool {
+        Arc::ptr_eq(&self.0, &other.0)
+    }
+}
+
+impl Eq for LocalBindingIdent {}
+
+impl Hash for LocalBindingIdent {
+    fn hash<H: Hasher>(&self, state: &mut H) {
+        Arc::as_ptr(&self.0).hash(state);
+    }
+}
 
 impl LocalBindingIdent {
     pub fn new(ident: Ident) -> Self {
@@ -174,6 +205,29 @@ impl Statement {
                 Box::new(Expression::new(expr, context)?),
                 semi,
             ))),
+        }
+    }
+
+    /// Returns `true` if the statement is [`Expr`].
+    ///
+    /// [`Expr`]: Statement::Expr
+    #[must_use]
+    pub fn is_expr(&self) -> bool {
+        matches!(self, Self::Expr(..))
+    }
+
+    /// Returns `true` if the statement is [`Local`].
+    ///
+    /// [`Local`]: Statement::Local
+    #[must_use]
+    pub fn is_local(&self) -> bool {
+        matches!(self, Self::Local(..))
+    }
+
+    pub fn as_expr(&self) -> Option<(&Expression, Option<&Token![;]>)> {
+        match self {
+            Statement::Local(_) => None,
+            Statement::Expr(expression, semi) => Some((expression, semi.as_ref())),
         }
     }
 }
@@ -221,5 +275,25 @@ impl Block {
             }
         }
         Ok(())
+    }
+
+    pub fn last_expr_type(&self) -> Type {
+        self.statements
+            .iter()
+            .rev()
+            .find_map(|s| s.as_expr())
+            .map(|(expr, semi)| {
+                if semi.is_none() {
+                    expr.type_().clone()
+                } else {
+                    Type::UNIT
+                }
+            })
+            .unwrap_or(Type::UNIT)
+    }
+
+    pub fn returned_types(&self) -> impl Iterator<Item = Type> {
+        // TODO: add output type of any matching break/return expression inside the block.
+        once(self.last_expr_type())
     }
 }

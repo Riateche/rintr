@@ -27,6 +27,7 @@ impl NumericType {
         }
     }
 
+    #[expect(dead_code)]
     pub fn is_unknown(&self) -> bool {
         match self {
             NumericType::Bool

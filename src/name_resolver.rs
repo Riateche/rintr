@@ -20,7 +20,7 @@ use {
         value::ValueBox,
     },
     anyhow::{Context, bail, ensure, format_err},
-    derive_more::{Deref, DerefMut, From},
+    derive_more::From,
     itertools::{EitherOrBoth, Itertools},
     proc_macro2::Span,
     serde::{Deserialize, Serialize},
@@ -556,14 +556,14 @@ fn expected_x_got_y_error(
     .into()
 }
 
-#[derive(Debug, Clone, Serialize, Deserialize, From, Deref, DerefMut)]
-pub struct NeverEqual<T>(T);
+// #[derive(Debug, Clone, Serialize, Deserialize, From, Deref, DerefMut)]
+// pub struct NeverEqual<T>(T);
 
-impl<T> PartialEq for NeverEqual<T> {
-    fn eq(&self, _other: &Self) -> bool {
-        false
-    }
-}
+// impl<T> PartialEq for NeverEqual<T> {
+//     fn eq(&self, _other: &Self) -> bool {
+//         false
+//     }
+// }
 
 #[derive(Debug, Clone, PartialEq)]
 #[allow(clippy::large_enum_variant)]
