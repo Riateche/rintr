@@ -1,21 +1,25 @@
 use {
     crate::{
+        Error, ErrorId,
         analysis::{
             Expression, Literal, LocalBindingIdent, StructOrVariantDefinition,
             function::FunctionAnalysisContext,
         },
         definitions::ConstDefinition,
         error::unsupported,
+        name_resolver::{ValueDefinition, resolve_path_as_value_definition},
     },
     anyhow::bail,
     derive_more::From,
 };
 
+#[derive(From)]
 pub enum SynPatIdentOrPath {
     Ident(syn::PatIdent),
     Path(syn::PatPath),
 }
 
+#[derive(From)]
 pub enum SynPatStructOrVariant {
     Ident(syn::PatIdent),
     Path(syn::PatPath),
@@ -213,7 +217,6 @@ pub struct Pattern {
 pub enum IntermediatePatternKind {
     Resolved(PatternKind),
     // Requires expr or path resolution.
-    UnresolvedConst(syn::PatConst),
     UnresolvedIdent(syn::PatIdent),
     UnresolvedType(syn::PatType),
     UnresolvedPath(syn::PatPath),
@@ -251,8 +254,15 @@ impl Pattern {
                 IntermediatePatternKind::Resolved(PatternKind::Wild(expr.clone()))
             }
             // Requires expr or path resolution.
-            syn::Pat::Const(pattern) => IntermediatePatternKind::UnresolvedConst(pattern.clone()),
-            syn::Pat::Ident(pattern) => IntermediatePatternKind::UnresolvedIdent(pattern.clone()),
+            syn::Pat::Const(pattern) => bail!(Error::new(
+                ErrorId::SyntaxError,
+                pattern,
+                "const blocks cannot be used as patterns",
+                "invalid syntax"
+            )),
+            syn::Pat::Ident(pattern) => {
+                IntermediatePatternKind::Resolved(resolve_ident_pattern(pattern.clone(), context)?)
+            }
             syn::Pat::Type(pattern) => IntermediatePatternKind::UnresolvedType(pattern.clone()),
             syn::Pat::Path(pattern) => IntermediatePatternKind::UnresolvedPath(pattern.clone()),
             syn::Pat::Range(pattern) => IntermediatePatternKind::UnresolvedRange(pattern.clone()),
@@ -265,5 +275,97 @@ impl Pattern {
             }
         };
         Ok(Self { kind, syn_repr })
+    }
+}
+
+pub fn resolve_ident_pattern(
+    syn_repr: syn::PatIdent,
+    context: &mut FunctionAnalysisContext<'_>,
+) -> anyhow::Result<PatternKind> {
+    let fake_path = syn::Path {
+        leading_colon: None,
+        segments: [syn::PathSegment {
+            ident: syn_repr.ident.clone(),
+            arguments: syn::PathArguments::None,
+        }]
+        .into_iter()
+        .collect(),
+    };
+    let resolved = resolve_path_as_value_definition(
+        context.interpreter,
+        context.binding_frames,
+        context.scope_path,
+        None,
+        &fake_path,
+        false,
+    )?;
+    let kind: Option<PatternKind> = match resolved {
+        ValueDefinition::Local(_) => {
+            bail!("requested ignoring locals, got local anyway");
+        }
+        // Functions cannot be used in patterns, but they can shadow another
+        // struct/variant/const that would be used otherwise, so we can't ignore them
+        // during path resolution.
+        ValueDefinition::Function(_) => None,
+        ValueDefinition::Struct(definition) => {
+            if definition.fields().is_unit() {
+                Some(PatternKind::StructOrVariant(StructOrVariantPattern {
+                    definition: definition.clone().into(),
+                    fields: PatternFields::Unit,
+                    syn_repr: syn_repr.clone().into(),
+                }))
+            } else {
+                None
+            }
+        }
+        ValueDefinition::Variant(definition) => {
+            if definition.fields().is_unit() {
+                Some(PatternKind::StructOrVariant(StructOrVariantPattern {
+                    definition: definition.clone().into(),
+                    fields: PatternFields::Unit,
+                    syn_repr: syn_repr.clone().into(),
+                }))
+            } else {
+                None
+            }
+        }
+        ValueDefinition::Const(definition) => Some(PatternKind::Const(ConstPattern {
+            const_definition: definition.clone(),
+            syn_repr: syn_repr.clone().into(),
+        })),
+    };
+    let new_binding_is_forced =
+        syn_repr.by_ref.is_some() || syn_repr.mutability.is_some() || syn_repr.subpat.is_some();
+    if let Some(kind) = &kind
+        && new_binding_is_forced
+    {
+        let item_text = match kind {
+            PatternKind::StructOrVariant(pattern) => match &pattern.definition {
+                StructOrVariantDefinition::Struct(_) => "unit structs",
+                StructOrVariantDefinition::Variant(_) => "unit variants",
+            },
+            PatternKind::Const(_) => "consts",
+            _ => unreachable!(),
+        };
+        bail!(Error::new(
+            ErrorId::InvalidPattern,
+            &syn_repr.ident,
+            format!("patterns cannot shadow {item_text}"),
+            "name conflict"
+        ));
+    }
+    if let Some(kind) = kind {
+        Ok(kind)
+    } else {
+        Ok(PatternKind::NewBinding(NewBindingPattern {
+            ident: LocalBindingIdent::new(syn_repr.ident.clone()),
+            subpattern: syn_repr
+                .subpat
+                .as_ref()
+                .map(|(_at, pattern)| Pattern::new((**pattern).clone(), context))
+                .transpose()?
+                .map(Box::new),
+            syn_repr,
+        }))
     }
 }

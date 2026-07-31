@@ -1346,6 +1346,7 @@ pub fn resolve_path_expression(
         context.scope_path,
         syn_repr.qself.as_ref(),
         &syn_repr.path,
+        true,
     )?;
     let kind: ExpressionKind = match resolved {
         ValueDefinition::Local(ident) => LocalBindingValueExpression {
