@@ -477,9 +477,14 @@ pub fn resolve_path_as_value_definition(
     from_scope_path: &ScopePath,
     qself: Option<&syn::QSelf>,
     path: &syn::Path,
+    allow_locals: bool,
 ) -> anyhow::Result<ValueDefinition> {
     // First, check if it matches a local variable.
-    if qself.is_none() && path.segments.len() == 1 && path.segments[0].arguments.is_none() {
+    if qself.is_none()
+        && path.segments.len() == 1
+        && path.segments[0].arguments.is_none()
+        && allow_locals
+    {
         let segment = &path.segments[0];
         let ident = &segment.ident;
 
