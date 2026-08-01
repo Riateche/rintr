@@ -15,6 +15,7 @@ use {
             resolve_path_as_value_definition,
         },
         operators::WELL_KNOWN_TRAITS,
+        scope_path::ScopePathComponent,
         scopes::TraitRequest,
         type_::{FnType, TupleType, Type},
     },
@@ -105,7 +106,7 @@ impl Expression {
                 syn::Expr::Paren(expr) => {
                     ParenthesizedExpression::new(expr.clone(), context)?.into()
                 }
-                syn::Expr::Path(expr) => resolve_path_expression(expr.clone(), context)?,
+                syn::Expr::Path(expr) => parse_path_expression(expr.clone(), context)?,
                 syn::Expr::Range(expr) => RangeExpression::new(expr.clone(), context)?.into(),
                 syn::Expr::RawAddr(expr) => bail!(unsupported(expr, "raw addr expression")),
                 syn::Expr::Reference(expr) => {
@@ -196,7 +197,8 @@ impl ArrayExpression {
         context: &mut FunctionAnalysisContext<'_>,
         self_type: &Type,
     ) -> anyhow::Result<()> {
-        for item in &self.elements {
+        for item in &mut self.elements {
+            item.resolve(context)?;
             context.equalize_types(self_type, &item.type_)?;
         }
         Ok(())
@@ -204,7 +206,7 @@ impl ArrayExpression {
 }
 
 pub struct TupleExpression {
-    pub elements: Vec<Expression>,
+    pub fields: Vec<Expression>,
     pub syn_repr: syn::ExprTuple,
 }
 
@@ -214,7 +216,7 @@ impl TupleExpression {
         context: &mut FunctionAnalysisContext<'_>,
     ) -> anyhow::Result<Self> {
         Ok(Self {
-            elements: syn_repr
+            fields: syn_repr
                 .elems
                 .iter()
                 .map(|element| Expression::new(element.clone(), context))
@@ -228,15 +230,18 @@ impl TupleExpression {
         context: &mut FunctionAnalysisContext<'_>,
         self_type: &Type,
     ) -> anyhow::Result<()> {
+        for field in &mut self.fields {
+            field.resolve(context)?;
+        }
         if let Type::Tuple(self_type) = self_type
-            && self_type.fields().len() == self.elements.len()
+            && self_type.fields().len() == self.fields.len()
         {
-            for (item, self_type_item) in self.elements.iter().zip(self_type.fields()) {
+            for (item, self_type_item) in self.fields.iter().zip(self_type.fields()) {
                 context.equalize_types(&item.type_, self_type_item)?;
             }
         } else {
             let new_self_type = Type::Tuple(TupleType::new(
-                self.elements.iter().map(|e| e.type_.clone()).collect(),
+                self.fields.iter().map(|e| e.type_.clone()).collect(),
             ));
             context.equalize_types(self_type, &new_self_type)?;
         }
@@ -267,6 +272,8 @@ impl AssignExpression {
         context: &mut FunctionAnalysisContext<'_>,
         self_type: &Type,
     ) -> anyhow::Result<()> {
+        self.left.resolve(context)?;
+        self.right.resolve(context)?;
         context.equalize_types(self_type, &Type::UNIT)?;
         context.equalize_types(&self.left.type_, &self.right.type_)?;
         // TODO: verify that left is a valid place expression.
@@ -295,6 +302,7 @@ impl GroupExpression {
         context: &mut FunctionAnalysisContext<'_>,
         self_type: &Type,
     ) -> anyhow::Result<()> {
+        self.inner.resolve(context)?;
         context.equalize_types(self_type, &self.inner.type_)
     }
 }
@@ -320,6 +328,7 @@ impl ParenthesizedExpression {
         context: &mut FunctionAnalysisContext<'_>,
         self_type: &Type,
     ) -> anyhow::Result<()> {
+        self.inner.resolve(context)?;
         context.equalize_types(self_type, &self.inner.type_)
     }
 }
@@ -348,6 +357,8 @@ impl BinaryExpression {
         context: &mut FunctionAnalysisContext<'_>,
         self_type: &Type,
     ) -> anyhow::Result<()> {
+        self.left.resolve(context)?;
+        self.right.resolve(context)?;
         if matches!(&self.syn_repr.op, syn::BinOp::And(_) | syn::BinOp::Or(_)) {
             context.equalize_types(&self.left.type_, &Type::BOOL)?;
             context.equalize_types(&self.right.type_, &Type::BOOL)?;
@@ -462,6 +473,7 @@ impl UnaryExpression {
         context: &mut FunctionAnalysisContext<'_>,
         self_type: &Type,
     ) -> anyhow::Result<()> {
+        self.base.resolve(context)?;
         //let (trait_path, _method_name) = unary_op_to_trait(&self.syn_repr.op)?;
         match &self.syn_repr.op {
             syn::UnOp::Deref(_) => {
@@ -513,6 +525,8 @@ impl IndexExpression {
         context: &mut FunctionAnalysisContext<'_>,
         _self_type: &Type,
     ) -> anyhow::Result<()> {
+        self.base.resolve(context)?;
+        self.index.resolve(context)?;
         let trait_path = &WELL_KNOWN_TRAITS.index;
         let impls = context
             .interpreter
@@ -565,10 +579,9 @@ impl BlockExpression {
         context: &mut FunctionAnalysisContext<'_>,
     ) -> anyhow::Result<Self> {
         let syn_repr = syn_repr.into();
-        Ok(Self {
-            block: Block::new(syn_repr.block().clone(), context)?,
-            syn_repr,
-        })
+        let mut new_context = context.enter_scope(ScopePathComponent::block(syn_repr.block()));
+        let block = Block::new(syn_repr.block().clone(), &mut new_context)?;
+        Ok(Self { block, syn_repr })
     }
 
     pub fn resolve(
@@ -576,6 +589,9 @@ impl BlockExpression {
         context: &mut FunctionAnalysisContext<'_>,
         self_type: &Type,
     ) -> anyhow::Result<()> {
+        let mut new_context = context.enter_scope(ScopePathComponent::block(self.syn_repr.block()));
+        self.block.resolve(&mut new_context)?;
+        drop(new_context);
         for type_ in self.block.returned_types() {
             context.equalize_types(self_type, &type_)?;
         }
@@ -626,6 +642,9 @@ impl BreakExpression {
         context: &mut FunctionAnalysisContext<'_>,
         self_type: &Type,
     ) -> anyhow::Result<()> {
+        if let Some(value) = &mut self.value {
+            value.resolve(context)?;
+        }
         context.equalize_types(self_type, &Type::Never)
     }
 }
@@ -696,6 +715,10 @@ impl CallExpression {
         context: &mut FunctionAnalysisContext<'_>,
         self_type: &Type,
     ) -> anyhow::Result<()> {
+        self.callable.resolve(context)?;
+        for argument in &mut self.arguments {
+            argument.resolve(context)?;
+        }
         let expected_fn_type = FnType::new(
             self.arguments.iter().map(|arg| arg.type_.clone()).collect(),
             self_type.clone(),
@@ -727,6 +750,7 @@ impl CastExpression {
         context: &mut FunctionAnalysisContext<'_>,
         self_type: &Type,
     ) -> anyhow::Result<()> {
+        self.inner.resolve(context)?;
         context.equalize_types(self_type, &self.destination_type)
     }
 }
@@ -760,6 +784,7 @@ impl FieldAccessExpression {
         context: &mut FunctionAnalysisContext<'_>,
         self_type: &Type,
     ) -> anyhow::Result<()> {
+        self.base.resolve(context)?;
         let field_type = match self.base.type_() {
             Type::Struct(type_) => {
                 let definition =
@@ -833,10 +858,14 @@ impl ForLoopExpression {
         syn_repr: syn::ExprForLoop,
         context: &mut FunctionAnalysisContext<'_>,
     ) -> anyhow::Result<Self> {
+        let iterator = Box::new(Expression::new((*syn_repr.expr).clone(), context)?);
+        let mut new_context = context.enter_scope(ScopePathComponent::for_loop(&syn_repr));
+        let pattern = Pattern::new((*syn_repr.pat).clone(), &mut new_context)?;
+        let body = Block::new(syn_repr.body.clone(), &mut new_context)?;
         Ok(Self {
-            pattern: Pattern::new((*syn_repr.pat).clone(), context)?,
-            iterator: Box::new(Expression::new((*syn_repr.expr).clone(), context)?),
-            body: Block::new(syn_repr.body.clone(), context)?,
+            pattern,
+            iterator,
+            body,
             syn_repr,
         })
     }
@@ -846,6 +875,11 @@ impl ForLoopExpression {
         context: &mut FunctionAnalysisContext<'_>,
         self_type: &Type,
     ) -> anyhow::Result<()> {
+        self.iterator.resolve(context)?;
+        let mut new_context = context.enter_scope(ScopePathComponent::block(&self.syn_repr.body));
+        self.pattern.resolve(&mut new_context)?;
+        self.body.resolve(&mut new_context)?;
+        drop(new_context);
         // TODO: forbid breaks with value inside for loop
         context.equalize_types(self_type, &Type::UNIT)
     }
@@ -861,10 +895,9 @@ impl LoopExpression {
         syn_repr: syn::ExprLoop,
         context: &mut FunctionAnalysisContext<'_>,
     ) -> anyhow::Result<Self> {
-        Ok(Self {
-            body: Block::new(syn_repr.body.clone(), context)?,
-            syn_repr,
-        })
+        let mut new_context = context.enter_scope(ScopePathComponent::block(&syn_repr.body));
+        let body = Block::new(syn_repr.body.clone(), &mut new_context)?;
+        Ok(Self { body, syn_repr })
     }
 
     pub fn resolve(
@@ -872,6 +905,9 @@ impl LoopExpression {
         context: &mut FunctionAnalysisContext<'_>,
         _self_type: &Type,
     ) -> anyhow::Result<()> {
+        let mut new_context = context.enter_scope(ScopePathComponent::block(&self.syn_repr.body));
+        self.body.resolve(&mut new_context)?;
+        drop(new_context);
         context.equalize_types(&self.body.last_expr_type(), &Type::UNIT)?;
         // TODO: look for matching breaks inside body and equalize break value types.
         Ok(())
@@ -889,9 +925,12 @@ impl WhileLoopExpression {
         syn_repr: syn::ExprWhile,
         context: &mut FunctionAnalysisContext<'_>,
     ) -> anyhow::Result<Self> {
+        let mut new_context = context.enter_scope(ScopePathComponent::while_(&syn_repr));
+        let condition = Box::new(Expression::new((*syn_repr.cond).clone(), &mut new_context)?);
+        let body = Block::new(syn_repr.body.clone(), &mut new_context)?;
         Ok(Self {
-            condition: Box::new(Expression::new((*syn_repr.cond).clone(), context)?),
-            body: Block::new(syn_repr.body.clone(), context)?,
+            condition,
+            body,
             syn_repr,
         })
     }
@@ -901,6 +940,10 @@ impl WhileLoopExpression {
         context: &mut FunctionAnalysisContext<'_>,
         _self_type: &Type,
     ) -> anyhow::Result<()> {
+        let mut new_context = context.enter_scope(ScopePathComponent::while_(&self.syn_repr));
+        self.condition.resolve(&mut new_context)?;
+        self.body.resolve(&mut new_context)?;
+        drop(new_context);
         context.equalize_types(&self.condition.type_, &Type::BOOL)?;
         context.equalize_types(&self.body.last_expr_type(), &Type::UNIT)?;
         // TODO: forbid breaks with value inside while loop
@@ -920,9 +963,13 @@ impl IfExpression {
         syn_repr: syn::ExprIf,
         context: &mut FunctionAnalysisContext<'_>,
     ) -> anyhow::Result<Self> {
+        let mut new_context = context.enter_scope(ScopePathComponent::if_then(&syn_repr));
+        let condition = Box::new(Expression::new((*syn_repr.cond).clone(), &mut new_context)?);
+        let then = Block::new(syn_repr.then_branch.clone(), &mut new_context)?;
+        drop(new_context);
         Ok(Self {
-            condition: Box::new(Expression::new((*syn_repr.cond).clone(), context)?),
-            then: Block::new(syn_repr.then_branch.clone(), context)?,
+            condition,
+            then,
             else_: syn_repr
                 .else_branch
                 .as_ref()
@@ -938,6 +985,13 @@ impl IfExpression {
         context: &mut FunctionAnalysisContext<'_>,
         self_type: &Type,
     ) -> anyhow::Result<()> {
+        let mut new_context = context.enter_scope(ScopePathComponent::if_then(&self.syn_repr));
+        self.condition.resolve(&mut new_context)?;
+        self.then.resolve(&mut new_context)?;
+        drop(new_context);
+        if let Some(else_) = &mut self.else_ {
+            else_.resolve(context)?;
+        }
         context.equalize_types(&self.condition.type_, &Type::BOOL)?;
         context.equalize_types(&self.then.last_expr_type(), self_type)?;
         if let Some(else_) = &self.else_ {
@@ -959,17 +1013,31 @@ impl MatchArm {
         syn_repr: syn::Arm,
         context: &mut FunctionAnalysisContext<'_>,
     ) -> anyhow::Result<Self> {
+        let mut new_context = context.enter_scope(ScopePathComponent::match_arm(&syn_repr));
+
+        let pattern = Pattern::new(syn_repr.pat.clone(), &mut new_context)?;
+        let guard = syn_repr
+            .guard
+            .as_ref()
+            .map(|(_, expr)| Expression::new((**expr).clone(), &mut new_context))
+            .transpose()?
+            .map(Box::new);
+        let body = Box::new(Expression::new((*syn_repr.body).clone(), &mut new_context)?);
         Ok(Self {
-            pattern: Pattern::new(syn_repr.pat.clone(), context)?,
-            guard: syn_repr
-                .guard
-                .as_ref()
-                .map(|(_, expr)| Expression::new((**expr).clone(), context))
-                .transpose()?
-                .map(Box::new),
-            body: Box::new(Expression::new((*syn_repr.body).clone(), context)?),
+            pattern,
+            guard,
+            body,
             syn_repr,
         })
+    }
+
+    pub fn resolve(&mut self, context: &mut FunctionAnalysisContext<'_>) -> anyhow::Result<()> {
+        let mut new_context = context.enter_scope(ScopePathComponent::match_arm(&self.syn_repr));
+        self.pattern.resolve(&mut new_context)?;
+        if let Some(guard) = &mut self.guard {
+            guard.resolve(&mut new_context)?;
+        }
+        self.body.resolve(&mut new_context)
     }
 }
 
@@ -1000,7 +1068,8 @@ impl MatchExpression {
         context: &mut FunctionAnalysisContext<'_>,
         self_type: &Type,
     ) -> anyhow::Result<()> {
-        for arm in &self.arms {
+        for arm in &mut self.arms {
+            arm.resolve(context)?;
             context.equalize_types(self_type, &arm.body.type_)?;
         }
         Ok(())
@@ -1047,9 +1116,13 @@ impl MethodCallExpression {
 
     pub fn resolve(
         &mut self,
-        _context: &mut FunctionAnalysisContext<'_>,
+        context: &mut FunctionAnalysisContext<'_>,
         _self_type: &Type,
     ) -> anyhow::Result<()> {
+        self.receiver.resolve(context)?;
+        for argument in &mut self.arguments {
+            argument.resolve(context)?;
+        }
         Ok(())
     }
 }
@@ -1250,6 +1323,7 @@ impl ReferenceExpression {
         context: &mut FunctionAnalysisContext<'_>,
         self_type: &Type,
     ) -> anyhow::Result<()> {
+        self.base.resolve(context)?;
         let target = Box::new(self.base.type_.clone());
         let type_ = if self.syn_repr.mutability.is_some() {
             Type::RefMut { target }
@@ -1292,7 +1366,7 @@ impl StructOrVariantExpression {
         let resolved = resolve_path_as_struct_variant_or_union(
             context.interpreter,
             context.binding_frames,
-            context.scope_path,
+            &context.scope_path,
             syn_repr.qself.as_ref(),
             &syn_repr.path,
             PathContext::Declaration,
@@ -1332,18 +1406,21 @@ impl StructOrVariantExpression {
         context: &mut FunctionAnalysisContext<'_>,
         self_type: &Type,
     ) -> anyhow::Result<()> {
+        for field in &mut self.fields {
+            field.value.resolve(context)?;
+        }
         context.equalize_types(&self.definition.as_type(), self_type)
     }
 }
 
-pub fn resolve_path_expression(
+pub fn parse_path_expression(
     syn_repr: syn::ExprPath,
     context: &mut FunctionAnalysisContext<'_>,
 ) -> anyhow::Result<ExpressionKind> {
     let resolved = resolve_path_as_value_definition(
         context.interpreter,
         context.binding_frames,
-        context.scope_path,
+        &context.scope_path,
         syn_repr.qself.as_ref(),
         &syn_repr.path,
         true,

@@ -602,7 +602,7 @@ pub fn parse_ident_pattern(
     let resolved = resolve_path_as_value_definition(
         context.interpreter,
         context.binding_frames,
-        context.scope_path,
+        &context.scope_path,
         None,
         &fake_path,
         false,
@@ -691,7 +691,7 @@ pub fn parse_path_pattern(
     let resolved = resolve_path_as_value_definition(
         context.interpreter,
         context.binding_frames,
-        context.scope_path,
+        &context.scope_path,
         syn_repr.qself.as_ref(),
         &syn_repr.path,
         false,
@@ -764,7 +764,7 @@ pub fn parse_tuple_struct_pattern(
     let resolved = resolve_path_as_value_definition(
         context.interpreter,
         context.binding_frames,
-        context.scope_path,
+        &context.scope_path,
         syn_repr.qself.as_ref(),
         &syn_repr.path,
         false,
@@ -811,7 +811,7 @@ pub fn parse_struct_pattern(
     let resolved = resolve_path_as_struct_variant_or_union(
         context.interpreter,
         context.binding_frames,
-        context.scope_path,
+        &context.scope_path,
         syn_repr.qself.as_ref(),
         &syn_repr.path,
         PathContext::Expression,

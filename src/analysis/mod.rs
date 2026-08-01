@@ -180,7 +180,21 @@ impl Local {
     }
 
     pub fn resolve(&mut self, context: &mut FunctionAnalysisContext<'_>) -> anyhow::Result<()> {
-        todo!()
+        if let Some(init_value) = &mut self.init_value {
+            init_value.resolve(context)?;
+        }
+        self.pattern.resolve(context)?;
+        if let Some(init_value) = &self.init_value {
+            context.equalize_types(&self.pattern.type_, init_value.type_())?;
+        }
+        if let Some(type_ascription) = &self.type_ascription {
+            context.equalize_types(&self.pattern.type_, type_ascription)?;
+        }
+        if let Some(diverge) = &mut self.diverge {
+            diverge.resolve(context)?;
+            // TODO: enforce that it diverges
+        }
+        Ok(())
     }
 }
 

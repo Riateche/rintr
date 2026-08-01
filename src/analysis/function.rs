@@ -7,6 +7,7 @@ use {
         definitions::FunctionDefinition,
         executor::syn_type_to_type_with_binding_frames,
         name_resolver::PathContext,
+        scope_path::ScopePathComponent,
         type_::{Type, UnknownType},
     },
     anyhow::{Context, bail},
@@ -23,8 +24,9 @@ pub struct FunctionAnalysisContext<'a> {
     pub next_unknown_type_id: &'a mut u64,
     pub new_mapping: &'a mut IndexMap<Type, Type>,
     pub locals: &'a mut IndexMap<LocalBindingIdent, Type>,
+    pub pop_frame_on_drop: bool,
 
-    pub scope_path: &'a ScopePath,
+    pub scope_path: ScopePath,
     // pub expected_return_type: Option<&'a Type>,
 }
 
@@ -38,7 +40,8 @@ impl<'a> FunctionAnalysisContext<'a> {
             locals: self.locals,
             had_progress: self.had_progress,
             next_unknown_type_id: self.next_unknown_type_id,
-            scope_path: self.scope_path,
+            scope_path: self.scope_path.clone(),
+            pop_frame_on_drop: false,
             // expected_return_type: self.expected_return_type,
         }
     }
@@ -52,7 +55,7 @@ impl<'a> FunctionAnalysisContext<'a> {
     pub fn parse_type(&self, type_: &syn::Type) -> anyhow::Result<Type> {
         syn_type_to_type_with_binding_frames(
             self.interpreter,
-            self.scope_path,
+            &self.scope_path,
             type_,
             Some(self.binding_frames),
             PathContext::Expression,
@@ -84,6 +87,27 @@ impl<'a> FunctionAnalysisContext<'a> {
         self.new_mapping
             .insert(less_narrow.clone(), more_narrow.clone());
         Ok(())
+    }
+
+    pub fn enter_scope(&mut self, component: ScopePathComponent) -> FunctionAnalysisContext<'_> {
+        let new_scope_path = self.scope_path.join(component);
+        self.binding_frames
+            .push_frame(BindingFrameKind::Block, new_scope_path.clone());
+        let mut scope = self.reborrow();
+        scope.scope_path = new_scope_path;
+        scope.pop_frame_on_drop = true;
+        scope
+    }
+}
+
+impl Drop for FunctionAnalysisContext<'_> {
+    fn drop(&mut self) {
+        if self.pop_frame_on_drop {
+            if self.binding_frames.pop_frame().is_err() {
+                eprintln!("binding_frames.pop_frame() failed in FunctionAnalysisContext::drop");
+                std::process::exit(1);
+            }
+        }
     }
 }
 
@@ -178,9 +202,10 @@ pub fn resolve_function(
         interpreter: context,
         definition: function,
         binding_frames: &mut binding_frames,
+        pop_frame_on_drop: true,
         new_mapping: &mut new_mapping,
         locals: &mut locals,
-        scope_path: function.fn_scope_path(),
+        scope_path: function.fn_scope_path().clone(),
         // expected_return_type: Some(function.fn_type().return_type()),
         had_progress: &mut had_progress,
         next_unknown_type_id: &mut next_unknown_type_id,
@@ -201,11 +226,17 @@ pub fn resolve_function(
         }
         let result = block.resolve(&mut context);
         if !*context.had_progress && context.new_mapping.is_empty() {
-            // TODO: check that everything is inferred
-            return result;
+            result?;
+            break;
         }
         // for (from, to) in context.new_mapping.drain(..) {
         //     //... TODO: substitute types
         // }
     }
+
+    drop(context);
+    binding_frames.close()?;
+
+    // TODO: check that everything is inferred
+    Ok(())
 }
