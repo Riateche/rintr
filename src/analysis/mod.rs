@@ -16,7 +16,10 @@ use {
     crate::{
         Error, ErrorId,
         analysis::{expression::Expression, function::FunctionAnalysisContext, pattern::Pattern},
-        definitions::{ConstDefinition, EnumVariantDefinition, StructDefinition, TraitInstance},
+        definitions::{
+            ConstDefinition, EnumVariantDefinition, FieldsDefinitionKind, StructDefinition,
+            TraitInstance,
+        },
         error::unsupported,
         type_::{FloatType, IntegerType, NumericType, Type},
     },
@@ -53,6 +56,20 @@ impl StructOrVariantDefinition {
             StructOrVariantDefinition::Variant(definition) => {
                 Type::Enum(definition.enum_().as_type().clone())
             }
+        }
+    }
+
+    pub fn description_for_error(&self) -> String {
+        match self {
+            StructOrVariantDefinition::Struct(item) => format!("struct `{}`", item.type_scope()),
+            StructOrVariantDefinition::Variant(item) => item.description_for_error(),
+        }
+    }
+
+    pub fn fields(&self) -> &FieldsDefinitionKind {
+        match self {
+            StructOrVariantDefinition::Struct(definition) => definition.fields(),
+            StructOrVariantDefinition::Variant(definition) => definition.fields(),
         }
     }
 }
@@ -138,10 +155,15 @@ impl Local {
         syn_repr: syn::Local,
         context: &mut FunctionAnalysisContext<'_>,
     ) -> anyhow::Result<Self> {
-        // TODO: extract type asciption from pattern
+        let (pattern, type_ascription) = if let syn::Pat::Type(pat_type) = &syn_repr.pat {
+            let type_ = context.parse_type(&pat_type.ty)?;
+            ((*pat_type.pat).clone(), Some(type_))
+        } else {
+            (syn_repr.pat.clone(), None)
+        };
         Ok(Self {
-            pattern: Pattern::new(syn_repr.pat.clone(), context)?,
-            type_ascription: None,
+            pattern: Pattern::new(pattern, context)?,
+            type_ascription,
             init_value: syn_repr
                 .init
                 .as_ref()
@@ -155,6 +177,10 @@ impl Local {
                 .transpose()?,
             syn_repr,
         })
+    }
+
+    pub fn resolve(&mut self, context: &mut FunctionAnalysisContext<'_>) -> anyhow::Result<()> {
+        todo!()
     }
 }
 
@@ -257,20 +283,20 @@ impl Block {
     pub fn resolve(&mut self, context: &mut FunctionAnalysisContext<'_>) -> anyhow::Result<()> {
         for statement in &mut self.statements {
             match statement {
-                Statement::Local(_local) => {
-                    todo!()
+                Statement::Local(local) => {
+                    local.resolve(context)?;
                 }
-                Statement::Expr(expression, semi) => {
-                    let expected_type = if semi.is_some() {
-                        Some(Type::UNIT)
-                    } else {
-                        None
-                    };
-                    let mut context = FunctionAnalysisContext {
-                        expected_return_type: expected_type.as_ref(),
-                        ..context.reborrow()
-                    };
-                    expression.resolve(&mut context)?;
+                Statement::Expr(expression, _semi) => {
+                    // let expected_type = if semi.is_some() {
+                    //     Some(Type::UNIT)
+                    // } else {
+                    //     None
+                    // };
+                    // let mut context = FunctionAnalysisContext {
+                    //     expected_return_type: expected_type.as_ref(),
+                    //     ..context.reborrow()
+                    // };
+                    expression.resolve(context)?;
                 }
             }
         }

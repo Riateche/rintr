@@ -5,12 +5,20 @@ use {
             Expression, Literal, LocalBindingIdent, StructOrVariantDefinition,
             function::FunctionAnalysisContext,
         },
-        definitions::ConstDefinition,
+        definitions::{ConstDefinition, FieldDefinition, FieldsDefinitionKind},
         error::unsupported,
-        name_resolver::{ValueDefinition, resolve_path_as_value_definition},
+        executor::member_text,
+        name_resolver::{
+            PathContext, StructVariantOrUnion, ValueDefinition,
+            resolve_path_as_struct_variant_or_union, resolve_path_as_value_definition,
+        },
+        type_::Type,
     },
     anyhow::bail,
+    cadd::convert::IntoType,
     derive_more::From,
+    std::collections::HashSet,
+    syn::spanned::Spanned,
 };
 
 #[derive(From)]
@@ -41,22 +49,193 @@ pub struct StructOrVariantPattern {
     pub syn_repr: SynPatStructOrVariant,
 }
 
-pub struct NamedPatternField {
-    pub inner: Box<Pattern>,
-    pub syn_repr: syn::FieldPat,
+pub struct PatternField {
+    pub pattern: Box<Pattern>,
+    pub field_definition: FieldDefinition,
+    pub syn_repr: SynPatOrPatField,
+}
+
+#[derive(From)]
+pub enum SynPatOrPatField {
+    Pat(syn::Pat),
+    PatField(syn::FieldPat),
 }
 
 pub enum PatternFields {
     Named {
         // in syn_repr: rest
-        fields: Vec<NamedPatternField>,
+        fields: Vec<PatternField>,
         syn_repr: syn::PatStruct,
     },
     Unnamed {
-        fields: Vec<Pattern>,
-        syn_repr: syn::PatTuple,
+        fields: Vec<PatternField>,
+        syn_repr: SynPatTupleOrNamedStruct,
     },
     Unit,
+}
+
+#[derive(From)]
+pub enum SynPatTupleOrNamedStruct {
+    Tuple(syn::PatTupleStruct),
+    Named(syn::PatStruct),
+}
+
+impl PatternFields {
+    pub fn from_tuple_struct_pattern(
+        syn_repr: syn::PatTupleStruct,
+        definition: &StructOrVariantDefinition,
+        context: &mut FunctionAnalysisContext<'_>,
+    ) -> anyhow::Result<Self> {
+        if let FieldsDefinitionKind::Unnamed(fields) = definition.fields() {
+            if fields.len() != syn_repr.elems.len() {
+                bail!(Error::new(
+                    ErrorId::InvalidPattern,
+                    &syn_repr.elems,
+                    format!(
+                        "this pattern has {} fields, but the corresponding tuple struct has {} fields",
+                        syn_repr.elems.len(),
+                        fields.len()
+                    ),
+                    "invalid number of fields"
+                ));
+            }
+            let mut output_fields = Vec::new();
+            for (syn_pattern, field_definition) in syn_repr.elems.iter().zip(fields) {
+                let pattern = Pattern::new(syn_pattern.clone(), context)?;
+                output_fields.push(PatternField {
+                    pattern: Box::new(pattern),
+                    field_definition: field_definition.clone(),
+                    syn_repr: syn_pattern.clone().into(),
+                });
+            }
+            Ok(PatternFields::Unnamed {
+                fields: output_fields,
+                syn_repr: syn_repr.clone().into(),
+            })
+        } else {
+            bail!(Error::new(
+                ErrorId::InvalidPattern,
+                &syn_repr,
+                format!(
+                    "expected tuple struct or tuple variant, found {}",
+                    definition.description_for_error()
+                ),
+                "not a valid pattern",
+            ));
+        }
+    }
+
+    pub fn from_struct_pattern(
+        syn_repr: syn::PatStruct,
+        definition: &StructOrVariantDefinition,
+        context: &mut FunctionAnalysisContext<'_>,
+    ) -> anyhow::Result<Self> {
+        match definition.fields() {
+            FieldsDefinitionKind::Named(fields) => {
+                let mut seen = HashSet::new();
+                let mut output_fields = Vec::new();
+                for field in &syn_repr.fields {
+                    let field_definition = match &field.member {
+                        syn::Member::Named(ident) => fields.get(ident).cloned(),
+                        syn::Member::Unnamed(_) => None,
+                    };
+                    let field_definition = field_definition.ok_or_else(|| {
+                        Error::new(
+                            ErrorId::NoSuchField,
+                            &field.member,
+                            format!(
+                                "{} has no field `{}`",
+                                definition.description_for_error(),
+                                member_text(&field.member)
+                            ),
+                            "no such field",
+                        )
+                    })?;
+                    output_fields.push(PatternField {
+                        pattern: Box::new(Pattern::new((*field.pat).clone(), context)?),
+                        field_definition,
+                        syn_repr: field.clone().into(),
+                    });
+                    if !seen.insert(&field.member) {
+                        bail!(Error::new(
+                            ErrorId::DuplicateField,
+                            &field.member,
+                            format!(
+                                "field `{}` bound multiple times in the pattern",
+                                member_text(&field.member)
+                            ),
+                            "multiple uses of the same field",
+                        ));
+                    }
+                }
+                Ok(Self::Named {
+                    fields: output_fields,
+                    syn_repr,
+                })
+            }
+            FieldsDefinitionKind::Unnamed(fields) => {
+                let mut seen = HashSet::new();
+                let mut output_fields = Vec::new();
+                for field in &syn_repr.fields {
+                    let field_definition = match &field.member {
+                        syn::Member::Named(_) => None,
+                        syn::Member::Unnamed(index) => index
+                            .index
+                            .try_into_type::<usize>()
+                            .ok()
+                            .and_then(|index| fields.get(index).cloned()),
+                    };
+                    let field_definition = field_definition.ok_or_else(|| {
+                        Error::new(
+                            ErrorId::NoSuchField,
+                            &field.member,
+                            format!(
+                                "{} has no field `{}`",
+                                definition.description_for_error(),
+                                member_text(&field.member)
+                            ),
+                            "no such field",
+                        )
+                    })?;
+                    output_fields.push(PatternField {
+                        pattern: Box::new(Pattern::new((*field.pat).clone(), context)?),
+                        field_definition,
+                        syn_repr: field.clone().into(),
+                    });
+                    if !seen.insert(&field.member) {
+                        bail!(Error::new(
+                            ErrorId::DuplicateField,
+                            &field.member,
+                            format!(
+                                "field `{}` bound multiple times in the pattern",
+                                member_text(&field.member)
+                            ),
+                            "multiple uses of the same field",
+                        ));
+                    }
+                }
+                Ok(Self::Unnamed {
+                    fields: output_fields,
+                    syn_repr: syn_repr.into(),
+                })
+            }
+            FieldsDefinitionKind::Unit => {
+                if let Some(field) = syn_repr.fields.first() {
+                    bail!(Error::new(
+                        ErrorId::NoSuchField,
+                        &field.member,
+                        format!(
+                            "{} has no field `{}`",
+                            definition.description_for_error(),
+                            member_text(&field.member)
+                        ),
+                        "no such field",
+                    ));
+                }
+                Ok(Self::Unit)
+            }
+        }
+    }
 }
 
 pub struct NewBindingPattern {
@@ -209,20 +388,9 @@ pub enum PatternKind {
 }
 
 pub struct Pattern {
-    // None if not resolved yet.
-    pub kind: IntermediatePatternKind,
+    pub kind: PatternKind,
+    pub type_: Type,
     pub syn_repr: syn::Pat,
-}
-
-pub enum IntermediatePatternKind {
-    Resolved(PatternKind),
-    // Requires expr or path resolution.
-    UnresolvedIdent(syn::PatIdent),
-    UnresolvedType(syn::PatType),
-    UnresolvedPath(syn::PatPath),
-    UnresolvedRange(syn::PatRange),
-    UnresolvedStruct(syn::PatStruct),
-    UnresolvedTupleStruct(syn::PatTupleStruct),
 }
 
 impl Pattern {
@@ -230,51 +398,41 @@ impl Pattern {
         syn_repr: syn::Pat,
         context: &mut FunctionAnalysisContext<'_>,
     ) -> anyhow::Result<Self> {
-        let kind = match &syn_repr {
-            syn::Pat::Lit(pattern) => IntermediatePatternKind::Resolved(
-                LiteralPattern::new(pattern.clone(), context)?.into(),
-            ),
-            syn::Pat::Or(pattern) => {
-                IntermediatePatternKind::Resolved(OrPattern::new(pattern.clone(), context)?.into())
-            }
-            syn::Pat::Paren(pattern) => IntermediatePatternKind::Resolved(
-                ParenthesizedPattern::new(pattern.clone(), context)?.into(),
-            ),
-            syn::Pat::Reference(pattern) => IntermediatePatternKind::Resolved(
-                ReferencePattern::new(pattern.clone(), context)?.into(),
-            ),
-            syn::Pat::Rest(pattern) => IntermediatePatternKind::Resolved(pattern.clone().into()),
-            syn::Pat::Slice(pattern) => IntermediatePatternKind::Resolved(
-                SlicePattern::new(pattern.clone(), context)?.into(),
-            ),
-            syn::Pat::Tuple(pattern) => IntermediatePatternKind::Resolved(
-                TuplePattern::new(pattern.clone(), context)?.into(),
-            ),
-            syn::Pat::Wild(expr) => {
-                IntermediatePatternKind::Resolved(PatternKind::Wild(expr.clone()))
-            }
-            // Requires expr or path resolution.
-            syn::Pat::Const(pattern) => bail!(Error::new(
-                ErrorId::SyntaxError,
-                pattern,
-                "const blocks cannot be used as patterns",
-                "invalid syntax"
-            )),
-            syn::Pat::Ident(pattern) => {
-                IntermediatePatternKind::Resolved(resolve_ident_pattern(pattern.clone(), context)?)
-            }
-            syn::Pat::Type(pattern) => IntermediatePatternKind::UnresolvedType(pattern.clone()),
-            syn::Pat::Path(pattern) => IntermediatePatternKind::UnresolvedPath(pattern.clone()),
-            syn::Pat::Range(pattern) => IntermediatePatternKind::UnresolvedRange(pattern.clone()),
-            syn::Pat::Struct(pattern) => IntermediatePatternKind::UnresolvedStruct(pattern.clone()),
-            syn::Pat::TupleStruct(pattern) => {
-                IntermediatePatternKind::UnresolvedTupleStruct(pattern.clone())
-            }
-            syn::Pat::Macro(_) | syn::Pat::Verbatim(_) | _ => {
-                bail!(unsupported(&syn_repr, "pattern"))
-            }
-        };
-        Ok(Self { kind, syn_repr })
+        Ok(Self {
+            kind: match &syn_repr {
+                syn::Pat::Lit(pattern) => LiteralPattern::new(pattern.clone(), context)?.into(),
+                syn::Pat::Or(pattern) => OrPattern::new(pattern.clone(), context)?.into(),
+                syn::Pat::Paren(pattern) => {
+                    ParenthesizedPattern::new(pattern.clone(), context)?.into()
+                }
+                syn::Pat::Reference(pattern) => {
+                    ReferencePattern::new(pattern.clone(), context)?.into()
+                }
+                syn::Pat::Rest(pattern) => pattern.clone().into(),
+                syn::Pat::Slice(pattern) => SlicePattern::new(pattern.clone(), context)?.into(),
+                syn::Pat::Tuple(pattern) => TuplePattern::new(pattern.clone(), context)?.into(),
+                syn::Pat::Wild(expr) => PatternKind::Wild(expr.clone()),
+                syn::Pat::Const(pattern) => bail!(Error::new(
+                    ErrorId::SyntaxError,
+                    pattern,
+                    "const blocks cannot be used as patterns",
+                    "invalid syntax"
+                )),
+                syn::Pat::Ident(pattern) => resolve_ident_pattern(pattern.clone(), context)?,
+                syn::Pat::Type(_pattern) => bail!("unexpected Pat::Type"),
+                syn::Pat::Path(pattern) => resolve_path_pattern(pattern.clone(), context)?,
+                syn::Pat::Range(pattern) => bail!(unsupported(pattern, "range pattern")),
+                syn::Pat::Struct(pattern) => resolve_struct_pattern(pattern.clone(), context)?,
+                syn::Pat::TupleStruct(pattern) => {
+                    resolve_tuple_struct_pattern(pattern.clone(), context)?
+                }
+                syn::Pat::Macro(_) | syn::Pat::Verbatim(_) | _ => {
+                    bail!(unsupported(&syn_repr, "pattern"))
+                }
+            },
+            type_: Type::Unknown(context.create_unknown_type()),
+            syn_repr,
+        })
     }
 }
 
@@ -368,4 +526,152 @@ pub fn resolve_ident_pattern(
             syn_repr,
         }))
     }
+}
+
+pub fn resolve_path_pattern(
+    syn_repr: syn::PatPath,
+    context: &mut FunctionAnalysisContext<'_>,
+) -> anyhow::Result<PatternKind> {
+    let resolved = resolve_path_as_value_definition(
+        context.interpreter,
+        context.binding_frames,
+        context.scope_path,
+        syn_repr.qself.as_ref(),
+        &syn_repr.path,
+        false,
+    )?;
+    match resolved {
+        ValueDefinition::Local(_) => {
+            bail!("requested ignoring locals, got local anyway");
+        }
+        // Functions cannot be used in patterns, but they can shadow another
+        // struct/variant/const that would be used otherwise, so we can't ignore them
+        // during path resolution.
+        ValueDefinition::Function(definition) => bail!(Error::new(
+            ErrorId::InvalidPattern,
+            &syn_repr,
+            format!(
+                "expected unit struct, unit variant or constant, found function `{}`",
+                definition.ident()
+            ),
+            "not a valid pattern",
+        )),
+        ValueDefinition::Struct(definition) => {
+            if definition.fields().is_unit() {
+                Ok(PatternKind::StructOrVariant(StructOrVariantPattern {
+                    definition: definition.clone().into(),
+                    fields: PatternFields::Unit,
+                    syn_repr: syn_repr.clone().into(),
+                }))
+            } else {
+                bail!(Error::new(
+                    ErrorId::InvalidPattern,
+                    &syn_repr,
+                    format!(
+                        "expected unit struct, unit variant or constant, found struct `{}`",
+                        definition.ident()
+                    ),
+                    "not a valid pattern",
+                ));
+            }
+        }
+        ValueDefinition::Variant(definition) => {
+            if definition.fields().is_unit() {
+                Ok(PatternKind::StructOrVariant(StructOrVariantPattern {
+                    definition: definition.clone().into(),
+                    fields: PatternFields::Unit,
+                    syn_repr: syn_repr.clone().into(),
+                }))
+            } else {
+                bail!(Error::new(
+                    ErrorId::InvalidPattern,
+                    &syn_repr,
+                    format!(
+                        "expected unit struct, unit variant or constant, found enum variant `{}`",
+                        definition.ident()
+                    ),
+                    "not a valid pattern",
+                ));
+            }
+        }
+        ValueDefinition::Const(definition) => Ok(PatternKind::Const(ConstPattern {
+            const_definition: definition.clone(),
+            syn_repr: syn_repr.clone().into(),
+        })),
+    }
+}
+
+pub fn resolve_tuple_struct_pattern(
+    syn_repr: syn::PatTupleStruct,
+    context: &mut FunctionAnalysisContext<'_>,
+) -> anyhow::Result<PatternKind> {
+    let resolved = resolve_path_as_value_definition(
+        context.interpreter,
+        context.binding_frames,
+        context.scope_path,
+        syn_repr.qself.as_ref(),
+        &syn_repr.path,
+        false,
+    )?;
+    let definition: StructOrVariantDefinition = match resolved {
+        ValueDefinition::Local(_) => {
+            bail!("requested ignoring locals, got local anyway");
+        }
+        // Functions cannot be used in patterns, but they can shadow another
+        // struct/variant/const that would be used otherwise, so we can't ignore them
+        // during path resolution.
+        ValueDefinition::Function(definition) => bail!(Error::new(
+            ErrorId::InvalidPattern,
+            &syn_repr,
+            format!(
+                "expected tuple struct or tuple variant, found function `{}`",
+                definition.ident()
+            ),
+            "not a valid pattern",
+        )),
+        ValueDefinition::Struct(definition) => definition.into(),
+        ValueDefinition::Variant(definition) => definition.into(),
+        ValueDefinition::Const(definition) => bail!(Error::new(
+            ErrorId::InvalidPattern,
+            &syn_repr,
+            format!(
+                "expected tuple struct or tuple variant, found constant `{}`",
+                definition.ident()
+            ),
+            "not a valid pattern",
+        )),
+    };
+    Ok(PatternKind::StructOrVariant(StructOrVariantPattern {
+        syn_repr: syn_repr.clone().into(),
+        fields: PatternFields::from_tuple_struct_pattern(syn_repr, &definition, context)?,
+        definition,
+    }))
+}
+
+pub fn resolve_struct_pattern(
+    syn_repr: syn::PatStruct,
+    context: &mut FunctionAnalysisContext<'_>,
+) -> anyhow::Result<PatternKind> {
+    let resolved = resolve_path_as_struct_variant_or_union(
+        context.interpreter,
+        context.binding_frames,
+        context.scope_path,
+        syn_repr.qself.as_ref(),
+        &syn_repr.path,
+        PathContext::Expression,
+    )?;
+    let definition: StructOrVariantDefinition = match resolved {
+        StructVariantOrUnion::Struct(struct_type) => struct_type
+            .struct_definition(context.interpreter, &syn_repr.path.span())?
+            .into(),
+        StructVariantOrUnion::EnumVariant(variant) => {
+            variant.item.definition(context.interpreter)?.into()
+        }
+    };
+
+    Ok(PatternKind::StructOrVariant(StructOrVariantPattern {
+        fields: PatternFields::from_struct_pattern(syn_repr.clone(), &definition, context)?,
+        definition,
+        syn_repr: syn_repr.clone().into(),
+    }))
 }
