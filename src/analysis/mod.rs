@@ -48,7 +48,7 @@ pub enum StructOrVariantDefinition {
 }
 
 impl StructOrVariantDefinition {
-    pub fn type_(&self) -> Type {
+    pub fn as_type(&self) -> Type {
         match &self {
             StructOrVariantDefinition::Struct(definition) => {
                 Type::Struct(definition.as_type().clone())
