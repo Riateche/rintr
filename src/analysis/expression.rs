@@ -16,7 +16,7 @@ use {
         },
         operators::WELL_KNOWN_TRAITS,
         scopes::TraitRequest,
-        type_::{FnType, TupleType, Type, UnknownType},
+        type_::{FnType, TupleType, Type},
     },
     anyhow::{Context, bail},
     cadd::convert::IntoType,
@@ -125,10 +125,9 @@ impl Expression {
                 syn::Expr::Yield(expr) => bail!(unsupported(expr, "unstable yield expression")),
                 syn::Expr::Verbatim(_) | _ => bail!(unsupported(&syn_repr, "expression")),
             },
-            type_: UnknownType::new(*context.next_unknown_type_id).into(),
+            type_: Type::Unknown(context.create_unknown_type()),
             syn_repr,
         };
-        *context.next_unknown_type_id += 1;
         Ok(expr)
     }
 
@@ -1294,6 +1293,7 @@ impl StructOrVariantExpression {
             context.interpreter,
             context.binding_frames,
             context.scope_path,
+            syn_repr.qself.as_ref(),
             &syn_repr.path,
             PathContext::Declaration,
         )?;

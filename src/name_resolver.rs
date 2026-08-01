@@ -257,6 +257,7 @@ pub fn resolve_path_as_struct_variant_or_union(
     context: &InterpreterContext,
     binding_frames: &BindingFrames,
     from_scope_path: &ScopePath,
+    qself: Option<&syn::QSelf>,
     path: &syn::Path,
     path_context: PathContext,
 ) -> anyhow::Result<StructVariantOrUnion> {
@@ -264,7 +265,7 @@ pub fn resolve_path_as_struct_variant_or_union(
         context,
         Some(binding_frames),
         from_scope_path,
-        None,
+        qself,
         path,
         NamespaceKind::Type,
         path_context,

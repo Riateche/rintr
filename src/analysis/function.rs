@@ -25,7 +25,7 @@ pub struct FunctionAnalysisContext<'a> {
     pub locals: &'a mut IndexMap<LocalBindingIdent, Type>,
 
     pub scope_path: &'a ScopePath,
-    pub expected_return_type: Option<&'a Type>,
+    // pub expected_return_type: Option<&'a Type>,
 }
 
 impl<'a> FunctionAnalysisContext<'a> {
@@ -39,7 +39,7 @@ impl<'a> FunctionAnalysisContext<'a> {
             had_progress: self.had_progress,
             next_unknown_type_id: self.next_unknown_type_id,
             scope_path: self.scope_path,
-            expected_return_type: self.expected_return_type,
+            // expected_return_type: self.expected_return_type,
         }
     }
 
@@ -174,6 +174,8 @@ pub fn resolve_function(
     }
     let mut new_mapping = IndexMap::new();
     let mut locals = IndexMap::new();
+    // TODO: init argument patterns
+
     let mut context = FunctionAnalysisContext {
         interpreter: context,
         definition: function,
@@ -181,7 +183,7 @@ pub fn resolve_function(
         new_mapping: &mut new_mapping,
         locals: &mut locals,
         scope_path: function.fn_scope_path(),
-        expected_return_type: Some(function.fn_type().return_type()),
+        // expected_return_type: Some(function.fn_type().return_type()),
         had_progress: &mut had_progress,
         next_unknown_type_id: &mut next_unknown_type_id,
     };
@@ -195,6 +197,10 @@ pub fn resolve_function(
 
     loop {
         *context.had_progress = false;
+
+        for type_ in block.returned_types() {
+            context.equalize_types(&type_, function.fn_type().return_type())?;
+        }
         let result = block.resolve(&mut context);
         if !*context.had_progress && context.new_mapping.is_empty() {
             // TODO: check that everything is inferred

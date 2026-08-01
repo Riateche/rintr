@@ -86,6 +86,7 @@ pub fn execute_struct_expression(
         context.interpreter,
         context.binding_frames,
         scope_path,
+        expr.qself.as_ref(),
         &expr.path,
         PathContext::Expression,
     )?;
