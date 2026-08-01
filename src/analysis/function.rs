@@ -59,13 +59,11 @@ impl<'a> FunctionAnalysisContext<'a> {
         )
     }
 
-    pub fn local_type(&mut self, ident: &LocalBindingIdent) -> Type {
-        if let Some(type_) = self.locals.get(ident) {
-            return type_.clone();
-        }
-        let unknown_type = Type::Unknown(self.create_unknown_type());
-        self.locals.insert(ident.clone(), unknown_type.clone());
-        unknown_type
+    pub fn local_type(&mut self, ident: &LocalBindingIdent) -> anyhow::Result<Type> {
+        self.locals
+            .get(ident)
+            .cloned()
+            .context("unknown local ident")
     }
 
     pub fn equalize_types(&mut self, type1: &Type, type2: &Type) -> anyhow::Result<()> {

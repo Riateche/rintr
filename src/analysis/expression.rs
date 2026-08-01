@@ -1081,7 +1081,7 @@ impl LocalBindingValueExpression {
         context: &mut FunctionAnalysisContext<'_>,
         self_type: &Type,
     ) -> anyhow::Result<()> {
-        let type_ = context.local_type(&self.binding_ident);
+        let type_ = context.local_type(&self.binding_ident)?;
         context.equalize_types(&type_, self_type)
     }
 }
@@ -1152,7 +1152,7 @@ impl UnitStructOrVariantValueExpression {
         context: &mut FunctionAnalysisContext<'_>,
         self_type: &Type,
     ) -> anyhow::Result<()> {
-        context.equalize_types(&self.definition.type_(), self_type)
+        context.equalize_types(&self.definition.as_type(), self_type)
     }
 }
 
@@ -1332,7 +1332,7 @@ impl StructOrVariantExpression {
         context: &mut FunctionAnalysisContext<'_>,
         self_type: &Type,
     ) -> anyhow::Result<()> {
-        context.equalize_types(&self.definition.type_(), self_type)
+        context.equalize_types(&self.definition.as_type(), self_type)
     }
 }
 

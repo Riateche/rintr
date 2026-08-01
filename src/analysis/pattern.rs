@@ -5,6 +5,7 @@ use {
             Expression, Literal, LocalBindingIdent, StructOrVariantDefinition,
             function::FunctionAnalysisContext,
         },
+        binding::Binding,
         definitions::{ConstDefinition, FieldDefinition, FieldsDefinitionKind},
         error::unsupported,
         executor::member_text,
@@ -12,14 +13,98 @@ use {
             PathContext, StructVariantOrUnion, ValueDefinition,
             resolve_path_as_struct_variant_or_union, resolve_path_as_value_definition,
         },
-        type_::Type,
+        type_::{TupleType, Type},
+        value::ValueBox,
     },
-    anyhow::bail,
+    anyhow::{bail, ensure},
     cadd::convert::IntoType,
     derive_more::From,
     std::collections::HashSet,
     syn::spanned::Spanned,
 };
+
+#[derive(From)]
+pub enum PatternKind {
+    Const(ConstPattern),
+    StructOrVariant(StructOrVariantPattern),
+    NewBinding(NewBindingPattern),
+    Literal(LiteralPattern),
+    Or(OrPattern),
+    // Keep in representation to handle attributes if needed.
+    Parenthesized(ParenthesizedPattern),
+    Range(RangePattern),
+    Reference(ReferencePattern),
+    Rest(syn::PatRest),
+    Slice(SlicePattern),
+    Tuple(TuplePattern),
+    Wild(syn::PatWild),
+}
+
+pub struct Pattern {
+    pub kind: PatternKind,
+    pub type_: Type,
+    pub syn_repr: syn::Pat,
+}
+
+impl Pattern {
+    pub fn new(
+        syn_repr: syn::Pat,
+        context: &mut FunctionAnalysisContext<'_>,
+    ) -> anyhow::Result<Self> {
+        Ok(Self {
+            kind: match &syn_repr {
+                syn::Pat::Lit(pattern) => LiteralPattern::new(pattern.clone(), context)?.into(),
+                syn::Pat::Or(pattern) => OrPattern::new(pattern.clone(), context)?.into(),
+                syn::Pat::Paren(pattern) => {
+                    ParenthesizedPattern::new(pattern.clone(), context)?.into()
+                }
+                syn::Pat::Reference(pattern) => {
+                    ReferencePattern::new(pattern.clone(), context)?.into()
+                }
+                syn::Pat::Rest(pattern) => pattern.clone().into(),
+                syn::Pat::Slice(pattern) => SlicePattern::new(pattern.clone(), context)?.into(),
+                syn::Pat::Tuple(pattern) => TuplePattern::new(pattern.clone(), context)?.into(),
+                syn::Pat::Wild(expr) => PatternKind::Wild(expr.clone()),
+                syn::Pat::Const(pattern) => bail!(Error::new(
+                    ErrorId::SyntaxError,
+                    pattern,
+                    "const blocks cannot be used as patterns",
+                    "invalid syntax"
+                )),
+                syn::Pat::Ident(pattern) => parse_ident_pattern(pattern.clone(), context)?,
+                syn::Pat::Type(_pattern) => bail!("unexpected Pat::Type"),
+                syn::Pat::Path(pattern) => parse_path_pattern(pattern.clone(), context)?,
+                syn::Pat::Range(pattern) => bail!(unsupported(pattern, "range pattern")),
+                syn::Pat::Struct(pattern) => parse_struct_pattern(pattern.clone(), context)?,
+                syn::Pat::TupleStruct(pattern) => {
+                    parse_tuple_struct_pattern(pattern.clone(), context)?
+                }
+                syn::Pat::Macro(_) | syn::Pat::Verbatim(_) | _ => {
+                    bail!(unsupported(&syn_repr, "pattern"))
+                }
+            },
+            type_: Type::Unknown(context.create_unknown_type()),
+            syn_repr,
+        })
+    }
+
+    pub fn resolve(&mut self, context: &mut FunctionAnalysisContext<'_>) -> anyhow::Result<()> {
+        match &mut self.kind {
+            PatternKind::Const(pattern) => pattern.resolve(context, &self.type_),
+            PatternKind::StructOrVariant(pattern) => pattern.resolve(context, &self.type_),
+            PatternKind::NewBinding(pattern) => pattern.resolve(context, &self.type_),
+            PatternKind::Literal(pattern) => pattern.resolve(context, &self.type_),
+            PatternKind::Or(pattern) => pattern.resolve(context, &self.type_),
+            PatternKind::Parenthesized(pattern) => pattern.resolve(context, &self.type_),
+            PatternKind::Range(pattern) => bail!(unsupported(&pattern.syn_repr, "range")),
+            PatternKind::Reference(pattern) => pattern.resolve(context, &self.type_),
+            PatternKind::Rest(_pattern) => Ok(()),
+            PatternKind::Slice(pattern) => pattern.resolve(context, &self.type_),
+            PatternKind::Tuple(pattern) => pattern.resolve(context, &self.type_),
+            PatternKind::Wild(_pattern) => Ok(()),
+        }
+    }
+}
 
 #[derive(From)]
 pub enum SynPatIdentOrPath {
@@ -43,16 +128,46 @@ pub struct ConstPattern {
     pub syn_repr: SynPatIdentOrPath,
 }
 
+impl ConstPattern {
+    pub fn resolve(
+        &mut self,
+        context: &mut FunctionAnalysisContext<'_>,
+        self_type: &Type,
+    ) -> anyhow::Result<()> {
+        context.equalize_types(self.const_definition.type_(), self_type)
+    }
+}
+
 pub struct StructOrVariantPattern {
     pub definition: StructOrVariantDefinition,
     pub fields: PatternFields,
     pub syn_repr: SynPatStructOrVariant,
 }
 
+impl StructOrVariantPattern {
+    pub fn resolve(
+        &mut self,
+        context: &mut FunctionAnalysisContext<'_>,
+        self_type: &Type,
+    ) -> anyhow::Result<()> {
+        for field in self.fields.fields_mut() {
+            field.resolve(context)?;
+        }
+        context.equalize_types(&self.definition.as_type(), self_type)
+    }
+}
+
 pub struct PatternField {
     pub pattern: Box<Pattern>,
     pub field_definition: FieldDefinition,
     pub syn_repr: SynPatOrPatField,
+}
+
+impl PatternField {
+    pub fn resolve(&mut self, context: &mut FunctionAnalysisContext<'_>) -> anyhow::Result<()> {
+        self.pattern.resolve(context)?;
+        context.equalize_types(&self.pattern.type_, self.field_definition.type_())
+    }
 }
 
 #[derive(From)]
@@ -236,6 +351,14 @@ impl PatternFields {
             }
         }
     }
+
+    pub fn fields_mut(&mut self) -> &mut [PatternField] {
+        match self {
+            PatternFields::Named { fields, .. } => fields,
+            PatternFields::Unnamed { fields, .. } => fields,
+            PatternFields::Unit => &mut [],
+        }
+    }
 }
 
 pub struct NewBindingPattern {
@@ -243,6 +366,19 @@ pub struct NewBindingPattern {
     // from syn_repr: by_ref, mutability
     pub subpattern: Option<Box<Pattern>>,
     pub syn_repr: syn::PatIdent,
+}
+
+impl NewBindingPattern {
+    pub fn resolve(
+        &mut self,
+        context: &mut FunctionAnalysisContext<'_>,
+        self_type: &Type,
+    ) -> anyhow::Result<()> {
+        let frame = context.binding_frames.last_mut()?;
+        frame.add_binding(Binding::new(self.ident.clone(), ValueBox::unit()));
+        let type_ = context.local_type(&self.ident)?;
+        context.equalize_types(&type_, self_type)
+    }
 }
 
 pub struct LiteralPattern {
@@ -259,6 +395,14 @@ impl LiteralPattern {
             literal: Literal::new(syn_repr.lit.clone(), context)?,
             syn_repr,
         })
+    }
+
+    pub fn resolve(
+        &mut self,
+        context: &mut FunctionAnalysisContext<'_>,
+        self_type: &Type,
+    ) -> anyhow::Result<()> {
+        context.equalize_types(&self.literal.type_, self_type)
     }
 }
 
@@ -282,6 +426,18 @@ impl OrPattern {
             syn_repr,
         })
     }
+
+    pub fn resolve(
+        &mut self,
+        context: &mut FunctionAnalysisContext<'_>,
+        self_type: &Type,
+    ) -> anyhow::Result<()> {
+        for case in &mut self.cases {
+            case.resolve(context)?;
+            context.equalize_types(&case.type_, self_type)?;
+        }
+        Ok(())
+    }
 }
 
 pub struct SlicePattern {
@@ -303,6 +459,18 @@ impl SlicePattern {
                 .collect::<anyhow::Result<Vec<_>>>()?,
             syn_repr,
         })
+    }
+
+    pub fn resolve(
+        &mut self,
+        context: &mut FunctionAnalysisContext<'_>,
+        _self_type: &Type,
+    ) -> anyhow::Result<()> {
+        for element in &mut self.elements {
+            element.resolve(context)?;
+        }
+        // TODO: array type inference
+        Ok(())
     }
 }
 
@@ -326,6 +494,30 @@ impl TuplePattern {
             syn_repr,
         })
     }
+
+    pub fn resolve(
+        &mut self,
+        context: &mut FunctionAnalysisContext<'_>,
+        self_type: &Type,
+    ) -> anyhow::Result<()> {
+        for field in &mut self.fields {
+            field.resolve(context)?;
+        }
+
+        if let Type::Tuple(tuple_type) = self_type {
+            ensure!(
+                tuple_type.fields().len() == self.fields.len(),
+                "tuple length mismatch"
+            );
+            for (field_pattern, self_field_type) in self.fields.iter().zip(tuple_type.fields()) {
+                context.equalize_types(&field_pattern.type_, self_field_type)?;
+            }
+        } else {
+            let expected_types = self.fields.iter().map(|f| f.type_.clone()).collect();
+            context.equalize_types(&Type::Tuple(TupleType::new(expected_types)), self_type)?;
+        }
+        Ok(())
+    }
 }
 
 pub struct ParenthesizedPattern {
@@ -342,6 +534,15 @@ impl ParenthesizedPattern {
             inner: Box::new(Pattern::new((*syn_repr.pat).clone(), context)?),
             syn_repr,
         })
+    }
+
+    pub fn resolve(
+        &mut self,
+        context: &mut FunctionAnalysisContext<'_>,
+        self_type: &Type,
+    ) -> anyhow::Result<()> {
+        self.inner.resolve(context)?;
+        context.equalize_types(&self.inner.type_, self_type)
     }
 }
 
@@ -368,75 +569,24 @@ impl ReferencePattern {
             syn_repr,
         })
     }
-}
 
-#[derive(From)]
-pub enum PatternKind {
-    Const(ConstPattern),
-    StructOrVariant(StructOrVariantPattern),
-    NewBinding(NewBindingPattern),
-    Literal(LiteralPattern),
-    Or(OrPattern),
-    // Keep in representation to handle attributes if needed.
-    Parenthesized(ParenthesizedPattern),
-    Range(RangePattern),
-    Reference(ReferencePattern),
-    Rest(syn::PatRest),
-    Slice(SlicePattern),
-    Tuple(TuplePattern),
-    Wild(syn::PatWild),
-}
-
-pub struct Pattern {
-    pub kind: PatternKind,
-    pub type_: Type,
-    pub syn_repr: syn::Pat,
-}
-
-impl Pattern {
-    pub fn new(
-        syn_repr: syn::Pat,
+    pub fn resolve(
+        &mut self,
         context: &mut FunctionAnalysisContext<'_>,
-    ) -> anyhow::Result<Self> {
-        Ok(Self {
-            kind: match &syn_repr {
-                syn::Pat::Lit(pattern) => LiteralPattern::new(pattern.clone(), context)?.into(),
-                syn::Pat::Or(pattern) => OrPattern::new(pattern.clone(), context)?.into(),
-                syn::Pat::Paren(pattern) => {
-                    ParenthesizedPattern::new(pattern.clone(), context)?.into()
-                }
-                syn::Pat::Reference(pattern) => {
-                    ReferencePattern::new(pattern.clone(), context)?.into()
-                }
-                syn::Pat::Rest(pattern) => pattern.clone().into(),
-                syn::Pat::Slice(pattern) => SlicePattern::new(pattern.clone(), context)?.into(),
-                syn::Pat::Tuple(pattern) => TuplePattern::new(pattern.clone(), context)?.into(),
-                syn::Pat::Wild(expr) => PatternKind::Wild(expr.clone()),
-                syn::Pat::Const(pattern) => bail!(Error::new(
-                    ErrorId::SyntaxError,
-                    pattern,
-                    "const blocks cannot be used as patterns",
-                    "invalid syntax"
-                )),
-                syn::Pat::Ident(pattern) => resolve_ident_pattern(pattern.clone(), context)?,
-                syn::Pat::Type(_pattern) => bail!("unexpected Pat::Type"),
-                syn::Pat::Path(pattern) => resolve_path_pattern(pattern.clone(), context)?,
-                syn::Pat::Range(pattern) => bail!(unsupported(pattern, "range pattern")),
-                syn::Pat::Struct(pattern) => resolve_struct_pattern(pattern.clone(), context)?,
-                syn::Pat::TupleStruct(pattern) => {
-                    resolve_tuple_struct_pattern(pattern.clone(), context)?
-                }
-                syn::Pat::Macro(_) | syn::Pat::Verbatim(_) | _ => {
-                    bail!(unsupported(&syn_repr, "pattern"))
-                }
-            },
-            type_: Type::Unknown(context.create_unknown_type()),
-            syn_repr,
-        })
+        self_type: &Type,
+    ) -> anyhow::Result<()> {
+        self.inner.resolve(context)?;
+        let target = Box::new(self.inner.type_.clone());
+        let expected_type = if self.syn_repr.mutability.is_some() {
+            Type::RefMut { target }
+        } else {
+            Type::Ref { target }
+        };
+        context.equalize_types(&expected_type, self_type)
     }
 }
 
-pub fn resolve_ident_pattern(
+pub fn parse_ident_pattern(
     syn_repr: syn::PatIdent,
     context: &mut FunctionAnalysisContext<'_>,
 ) -> anyhow::Result<PatternKind> {
@@ -515,8 +665,14 @@ pub fn resolve_ident_pattern(
     if let Some(kind) = kind {
         Ok(kind)
     } else {
+        let type_ = Type::Unknown(context.create_unknown_type());
+        let frame = context.binding_frames.last_mut()?;
+        let binding_ident = LocalBindingIdent::new(syn_repr.ident.clone());
+        context.locals.insert(binding_ident.clone(), type_.clone());
+        // TODO: don't set binding values during analysis
+        frame.add_binding(Binding::new(binding_ident.clone(), ValueBox::unit()));
         Ok(PatternKind::NewBinding(NewBindingPattern {
-            ident: LocalBindingIdent::new(syn_repr.ident.clone()),
+            ident: binding_ident,
             subpattern: syn_repr
                 .subpat
                 .as_ref()
@@ -528,7 +684,7 @@ pub fn resolve_ident_pattern(
     }
 }
 
-pub fn resolve_path_pattern(
+pub fn parse_path_pattern(
     syn_repr: syn::PatPath,
     context: &mut FunctionAnalysisContext<'_>,
 ) -> anyhow::Result<PatternKind> {
@@ -601,7 +757,7 @@ pub fn resolve_path_pattern(
     }
 }
 
-pub fn resolve_tuple_struct_pattern(
+pub fn parse_tuple_struct_pattern(
     syn_repr: syn::PatTupleStruct,
     context: &mut FunctionAnalysisContext<'_>,
 ) -> anyhow::Result<PatternKind> {
@@ -648,7 +804,7 @@ pub fn resolve_tuple_struct_pattern(
     }))
 }
 
-pub fn resolve_struct_pattern(
+pub fn parse_struct_pattern(
     syn_repr: syn::PatStruct,
     context: &mut FunctionAnalysisContext<'_>,
 ) -> anyhow::Result<PatternKind> {
