@@ -149,11 +149,9 @@ pub struct InferencePoint {
     pub span: Span,
 }
 
-pub fn infer_generic_params(
-    points: &[InferencePoint],
-) -> anyhow::Result<IndexMap<TypeParameter, Type>> {
+pub fn infer_generic_params(points: &[InferencePoint]) -> anyhow::Result<IndexMap<Type, Type>> {
     tracing::trace!("infer_generic_params: {points:?}");
-    let mut inferred = IndexMap::<TypeParameter, Type>::new();
+    let mut inferred = IndexMap::<Type, Type>::new();
     for point in points {
         infer_generic_params_from_item(
             &point.expected_type,
@@ -170,7 +168,7 @@ fn infer_generic_params_from_item(
     expected: &Type,
     provided_span: &Span,
     provided: &Type,
-    out: &mut IndexMap<TypeParameter, Type>,
+    out: &mut IndexMap<Type, Type>,
 ) -> anyhow::Result<()> {
     if expected == provided {
         return Ok(());
@@ -220,9 +218,9 @@ fn infer_generic_params_from_param_and_other(
     provided_span: &Span,
     param: &TypeParameter,
     other: &Type,
-    out: &mut IndexMap<TypeParameter, Type>,
+    out: &mut IndexMap<Type, Type>,
 ) -> anyhow::Result<()> {
-    match out.entry(param.clone()) {
+    match out.entry(Type::GenericParameter(param.clone())) {
         indexmap::map::Entry::Vacant(entry) => {
             entry.insert(other.clone());
         }

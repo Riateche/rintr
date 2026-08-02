@@ -5,7 +5,7 @@ use {
         ScopePath,
         binding::BindingFrameKind,
         context::InterpreterContext,
-        definitions::{TypeParameter, TypeParameters},
+        definitions::TypeParameters,
         executor::{ExecutionContext, ExpressionOutput, execute_expression, syn_type_to_type},
         name_resolver::PathContext,
         type_::{Type, TypeHint},
@@ -203,7 +203,7 @@ impl ConstDefinition {
         &self,
         context: &InterpreterContext,
         span: &Span,
-        mapping: &IndexMap<TypeParameter, Type>,
+        mapping: &IndexMap<Type, Type>,
     ) -> anyhow::Result<ConstDefinition> {
         Ok(Self(Arc::new(ConstDefinitionInner {
             impl_or_trait_params: if let Some(g) = &self.0.impl_or_trait_params {

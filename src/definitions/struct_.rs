@@ -243,7 +243,7 @@ impl StructDefinition {
         &self,
         context: &InterpreterContext,
         span: &Span,
-        mapping: &IndexMap<TypeParameter, Type>,
+        mapping: &IndexMap<Type, Type>,
     ) -> anyhow::Result<Self> {
         Ok(Self(Arc::new(StructDefinitionInner {
             type_params: self

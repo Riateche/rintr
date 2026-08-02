@@ -448,7 +448,7 @@ impl AssociatedTypeDefinition {
         &self,
         context: &InterpreterContext,
         span: &Span,
-        mapping: &IndexMap<TypeParameter, Type>,
+        mapping: &IndexMap<Type, Type>,
     ) -> anyhow::Result<Self> {
         let inner = AssociatedTypeDefinitionInner {
             type_params: self
@@ -649,7 +649,7 @@ impl ResolvedTraitImpl {
             .iter()
             .zip(once(self_type).chain(&trait_instance.arguments))
         {
-            mapping.insert(from.clone(), to.clone());
+            mapping.insert(Type::GenericParameter(from.clone()), to.clone());
         }
 
         for item in remaining_trait_items {
@@ -717,7 +717,7 @@ impl ResolvedTraitImpl {
         &self,
         context: &InterpreterContext,
         span: &Span,
-        mapping: &IndexMap<TypeParameter, Type>,
+        mapping: &IndexMap<Type, Type>,
     ) -> anyhow::Result<ResolvedTraitImpl> {
         if mapping.is_empty() && self.0.generics.params().is_empty() {
             return Ok(self.clone());

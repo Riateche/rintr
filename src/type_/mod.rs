@@ -213,10 +213,17 @@ impl Type {
         &self,
         context: &InterpreterContext,
         span: &Span,
-        mapping: &IndexMap<TypeParameter, Type>,
+        mapping: &IndexMap<Type, Type>,
     ) -> anyhow::Result<Type> {
+        if let Some(new_type) = mapping.get(self) {
+            return Ok(new_type.clone());
+        }
         let output = match self {
-            Type::Numeric(_) | Type::Str | Type::Never | Type::Unknown(_) => self.clone(),
+            Type::Numeric(_)
+            | Type::Str
+            | Type::Never
+            | Type::Unknown(_)
+            | Type::GenericParameter(_) => self.clone(),
             Type::Slice { item } => Type::Slice {
                 item: Box::new(item.substitute_params(context, span, mapping)?),
             },
@@ -247,7 +254,6 @@ impl Type {
             Type::DeferredDeref { target } => Type::DeferredDeref {
                 target: Box::new(target.substitute_params(context, span, mapping)?),
             },
-            Type::GenericParameter(param) => mapping.get(param).unwrap_or(self).clone(),
             Type::AssociatedType(type_) => type_.substitute_params(context, span, mapping)?,
         };
         Ok(output)

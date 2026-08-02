@@ -381,7 +381,7 @@ impl ResolvedInherentImpl {
         &self,
         context: &InterpreterContext,
         span: &Span,
-        mapping: &IndexMap<TypeParameter, Type>,
+        mapping: &IndexMap<Type, Type>,
     ) -> anyhow::Result<ResolvedInherentImpl> {
         if mapping.is_empty() && self.0.type_params.params().is_empty() {
             return Ok(self.clone());

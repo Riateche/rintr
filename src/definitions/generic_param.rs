@@ -159,12 +159,12 @@ impl TypeParameters {
         &self,
         context: &InterpreterContext,
         span: &Span,
-        mapping: &IndexMap<TypeParameter, Type>,
+        mapping: &IndexMap<Type, Type>,
     ) -> anyhow::Result<Self> {
         let bounds = self.bounds.substitute_params(mapping, context, span)?;
         let mut values = Vec::new();
         for (i, param) in self.params.iter().enumerate() {
-            let value = if let Some(value) = mapping.get(param) {
+            let value = if let Some(value) = mapping.get(&Type::GenericParameter(param.clone())) {
                 value.clone()
             } else if let Some(old_value) = self.values.get(i) {
                 old_value.substitute_params(context, span, mapping)?
@@ -188,10 +188,7 @@ impl TypeParameters {
             .map(|(a, b)| (a.clone(), b.clone()))
     }
 
-    pub fn create_mapping(
-        &self,
-        new_values: &[Type],
-    ) -> anyhow::Result<IndexMap<TypeParameter, Type>> {
+    pub fn create_mapping(&self, new_values: &[Type]) -> anyhow::Result<IndexMap<Type, Type>> {
         ensure!(
             self.params.len() == new_values.len(),
             "generic argument count mismatch"
@@ -200,6 +197,7 @@ impl TypeParameters {
             .params
             .iter()
             .cloned()
+            .map(Type::GenericParameter)
             .zip(new_values.iter().cloned())
             .collect())
     }
