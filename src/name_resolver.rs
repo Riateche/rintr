@@ -1679,9 +1679,18 @@ fn resolve_path_inner(
                 // `::self` is not allowed.
                 ensure_no_leading_colon(path, segment)?;
                 // `super` is allowed after `self` (super_allowed stays at true).
-                ResolvedPath::TypeNamespaceItem(TypeNamespaceItemKind::Module(
-                    original_scope_path.current_module_or_root(),
-                ))
+                if ctx.segment_namespace == NamespaceKind::Type {
+                    ResolvedPath::TypeNamespaceItem(TypeNamespaceItemKind::Module(
+                        original_scope_path.current_module_or_root(),
+                    ))
+                } else {
+                    bail!(expected_x_got_y_error(
+                        ErrorId::ExpectedValue,
+                        "value",
+                        "module `self`",
+                        ctx.path
+                    ));
+                }
             }
             "Self" => {
                 // `Self` is not allowed in the middle of path.
