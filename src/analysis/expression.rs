@@ -1404,13 +1404,17 @@ impl FunctionPointerExpression {
         context: &mut FunctionAnalysisContext<'_>,
         self_type: &Type,
     ) -> anyhow::Result<()> {
+        println!("ok0 FunctionPointerExpression::resolve");
         match &mut self.kind {
             FunctionPointerExpressionKind::Function(definition) => {
-                *definition = definition.substitute_params(
-                    context.interpreter,
-                    &self.syn_repr.span(),
-                    context.current_type_substitutions,
-                )?;
+                *definition = definition
+                    .substitute_params(
+                        context.interpreter,
+                        &self.syn_repr.span(),
+                        context.current_type_substitutions,
+                    )
+                    .inspect_err(|err| println!("ok1 {err}"))?;
+                println!("ok2");
             }
             FunctionPointerExpressionKind::ParameterDependent(method) => {
                 // TODO: verify bounds
@@ -1421,6 +1425,7 @@ impl FunctionPointerExpression {
                 )?;
             }
         };
+        println!("ok3");
         let fn_type = match &self.kind {
             FunctionPointerExpressionKind::Function(definition) => definition.fn_type(),
             FunctionPointerExpressionKind::ParameterDependent(_method) => {
@@ -1430,6 +1435,7 @@ impl FunctionPointerExpression {
                 ));
             }
         };
+        println!("ok4 {:?}, {:?}", fn_type, self_type);
         context.equalize_types(
             &Type::Fn(Box::new(fn_type.clone())),
             &self.syn_repr.span(),
@@ -1631,7 +1637,7 @@ impl StructOrVariantExpression {
         )?;
 
         // TODO: make this conversion in name resolver
-        let definition = match resolved {
+        let definition: StructOrVariantDefinition = match resolved {
             crate::name_resolver::StructVariantOrUnion::Struct(type_) => type_
                 .struct_definition(context.interpreter, &syn_repr.path.span())?
                 .into(),
@@ -1641,6 +1647,10 @@ impl StructOrVariantExpression {
                 .variant(item.item.ident())?
                 .into(),
         };
+
+        let mapping = context.insert_unknowns_mapping(definition.type_params());
+        let definition =
+            definition.substitute_params(context.interpreter, &syn_repr.span(), &mapping)?;
 
         Ok(Self {
             definition,
@@ -1701,33 +1711,62 @@ pub fn parse_path_expression(
         }
         .into(),
         ValueDefinition::Function(definition) => {
+            let mut mapping = context.insert_unknowns_mapping(definition.generics());
+            if let Some(generics) = definition.impl_or_trait_generics() {
+                mapping.extend(context.insert_unknowns_mapping(generics));
+            }
+            let definition =
+                definition.substitute_params(context.interpreter, &syn_repr.span(), &mapping)?;
             FunctionPointerExpression::new(definition, syn_repr).into()
         }
-        ValueDefinition::Struct(definition) => match definition.fields() {
-            FieldsDefinitionKind::Named(_) => bail!("expected tuple struct or unit struct"),
-            FieldsDefinitionKind::Unnamed(_) => {
-                let definition = definition.as_function().context("expected function")?;
-                FunctionPointerExpression::new(definition, syn_repr).into()
+        ValueDefinition::Struct(definition) => {
+            let mapping = context.insert_unknowns_mapping(definition.type_params());
+            let definition =
+                definition.substitute_params(context.interpreter, &syn_repr.span(), &mapping)?;
+
+            match definition.fields() {
+                FieldsDefinitionKind::Named(_) => bail!("expected tuple struct or unit struct"),
+                FieldsDefinitionKind::Unnamed(_) => {
+                    let definition = definition.as_function().context("expected function")?;
+                    FunctionPointerExpression::new(definition, syn_repr).into()
+                }
+                FieldsDefinitionKind::Unit => UnitStructOrVariantValueExpression {
+                    definition: definition.into(),
+                    syn_repr,
+                }
+                .into(),
             }
-            FieldsDefinitionKind::Unit => UnitStructOrVariantValueExpression {
-                definition: definition.into(),
-                syn_repr,
+        }
+        ValueDefinition::Variant(definition) => {
+            let mapping = context.insert_unknowns_mapping(definition.enum_().type_params());
+            let definition =
+                definition.substitute_params(context.interpreter, &syn_repr.span(), &mapping)?;
+
+            match definition.fields() {
+                FieldsDefinitionKind::Named(_) => bail!("expected tuple variant or unit variant"),
+                FieldsDefinitionKind::Unnamed(_) => {
+                    let definition = definition.as_function().context("expected function")?;
+                    FunctionPointerExpression::new(definition, syn_repr).into()
+                }
+                FieldsDefinitionKind::Unit => UnitStructOrVariantValueExpression {
+                    definition: definition.into(),
+                    syn_repr,
+                }
+                .into(),
             }
-            .into(),
-        },
-        ValueDefinition::Variant(definition) => match definition.fields() {
-            FieldsDefinitionKind::Named(_) => bail!("expected tuple variant or unit variant"),
-            FieldsDefinitionKind::Unnamed(_) => {
-                let definition = definition.as_function().context("expected function")?;
-                FunctionPointerExpression::new(definition, syn_repr).into()
+        }
+        ValueDefinition::Const(mut definition) => {
+            if let Some(params) = definition.impl_or_trait_params() {
+                let mapping = context.insert_unknowns_mapping(params);
+                definition = definition.substitute_params(
+                    context.interpreter,
+                    &syn_repr.span(),
+                    &mapping,
+                )?;
             }
-            FieldsDefinitionKind::Unit => UnitStructOrVariantValueExpression {
-                definition: definition.into(),
-                syn_repr,
-            }
-            .into(),
-        },
-        ValueDefinition::Const(definition) => ConstExpression::new(definition, syn_repr).into(),
+
+            ConstExpression::new(definition, syn_repr).into()
+        }
     };
     Ok(kind)
 }
