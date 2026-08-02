@@ -1,7 +1,7 @@
 use {
     super::ExpressionOutput,
     crate::{
-        analysis::LocalBindingIdent,
+        analysis::{LocalBindingIdent, resolve_function},
         binding::{Binding, BindingFrameKind},
         builtins::{BuiltinFunctionArgument, BuiltinFunctionInput},
         definitions::{FunctionDefinition, FunctionImplementation},
@@ -103,6 +103,10 @@ pub fn call_function(
             context: context.reborrow(),
         };
         return builtin(input);
+    }
+
+    {
+        resolve_function(context.interpreter, function)?;
     }
 
     match function.implementation() {

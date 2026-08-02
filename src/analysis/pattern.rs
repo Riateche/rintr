@@ -19,11 +19,12 @@ use {
     anyhow::{bail, ensure},
     cadd::convert::IntoType,
     derive_more::From,
-    std::collections::HashSet,
+    proc_macro2::Span,
+    std::{borrow::Cow, collections::HashSet},
     syn::spanned::Spanned,
 };
 
-#[derive(From)]
+#[derive(Debug, Clone, From)]
 pub enum PatternKind {
     Const(ConstPattern),
     StructOrVariant(StructOrVariantPattern),
@@ -40,6 +41,7 @@ pub enum PatternKind {
     Wild(syn::PatWild),
 }
 
+#[derive(Debug, Clone)]
 pub struct Pattern {
     pub kind: PatternKind,
     pub type_: Type,
@@ -89,6 +91,12 @@ impl Pattern {
     }
 
     pub fn resolve(&mut self, context: &mut FunctionAnalysisContext<'_>) -> anyhow::Result<()> {
+        self.type_ = self.type_.substitute_params(
+            context.interpreter,
+            &self.syn_repr.span(),
+            context.current_type_substitutions,
+        )?;
+
         match &mut self.kind {
             PatternKind::Const(pattern) => pattern.resolve(context, &self.type_),
             PatternKind::StructOrVariant(pattern) => pattern.resolve(context, &self.type_),
@@ -106,13 +114,22 @@ impl Pattern {
     }
 }
 
-#[derive(From)]
+#[derive(Debug, Clone, From)]
 pub enum SynPatIdentOrPath {
     Ident(syn::PatIdent),
     Path(syn::PatPath),
 }
 
-#[derive(From)]
+impl SynPatIdentOrPath {
+    pub fn span(&self) -> Cow<'_, Span> {
+        match self {
+            SynPatIdentOrPath::Ident(pat_ident) => pat_ident.span(),
+            SynPatIdentOrPath::Path(expr_path) => expr_path.span(),
+        }
+    }
+}
+
+#[derive(Debug, Clone, From)]
 pub enum SynPatStructOrVariant {
     Ident(syn::PatIdent),
     Path(syn::PatPath),
@@ -120,6 +137,18 @@ pub enum SynPatStructOrVariant {
     Tuple(syn::PatTupleStruct),
 }
 
+impl SynPatStructOrVariant {
+    pub fn span(&self) -> Cow<'_, Span> {
+        match self {
+            SynPatStructOrVariant::Ident(v) => v.span(),
+            SynPatStructOrVariant::Path(v) => v.span(),
+            SynPatStructOrVariant::Struct(v) => v.span(),
+            SynPatStructOrVariant::Tuple(v) => v.span(),
+        }
+    }
+}
+
+#[derive(Debug, Clone)]
 pub struct ConstPattern {
     // NOTE: const patterns cannot depend on type parameters,
     // so we should always be able to resolve it to a concrete const
@@ -134,10 +163,16 @@ impl ConstPattern {
         context: &mut FunctionAnalysisContext<'_>,
         self_type: &Type,
     ) -> anyhow::Result<()> {
+        self.const_definition = self.const_definition.substitute_params(
+            context.interpreter,
+            &self.syn_repr.span(),
+            context.current_type_substitutions,
+        )?;
         context.equalize_types(self.const_definition.type_(), self_type)
     }
 }
 
+#[derive(Debug, Clone)]
 pub struct StructOrVariantPattern {
     pub definition: StructOrVariantDefinition,
     pub fields: PatternFields,
@@ -150,6 +185,11 @@ impl StructOrVariantPattern {
         context: &mut FunctionAnalysisContext<'_>,
         self_type: &Type,
     ) -> anyhow::Result<()> {
+        self.definition = self.definition.substitute_params(
+            context.interpreter,
+            &self.syn_repr.span(),
+            context.current_type_substitutions,
+        )?;
         for field in self.fields.fields_mut() {
             field.resolve(context)?;
         }
@@ -157,6 +197,7 @@ impl StructOrVariantPattern {
     }
 }
 
+#[derive(Debug, Clone)]
 pub struct PatternField {
     pub pattern: Box<Pattern>,
     pub field_definition: FieldDefinition,
@@ -170,12 +211,13 @@ impl PatternField {
     }
 }
 
-#[derive(From)]
+#[derive(Debug, Clone, From)]
 pub enum SynPatOrPatField {
     Pat(syn::Pat),
     PatField(syn::FieldPat),
 }
 
+#[derive(Debug, Clone)]
 pub enum PatternFields {
     Named {
         // in syn_repr: rest
@@ -189,7 +231,7 @@ pub enum PatternFields {
     Unit,
 }
 
-#[derive(From)]
+#[derive(Debug, Clone, From)]
 pub enum SynPatTupleOrNamedStruct {
     Tuple(syn::PatTupleStruct),
     Named(syn::PatStruct),
@@ -361,6 +403,7 @@ impl PatternFields {
     }
 }
 
+#[derive(Debug, Clone)]
 pub struct NewBindingPattern {
     pub ident: LocalBindingIdent,
     // from syn_repr: by_ref, mutability
@@ -381,6 +424,7 @@ impl NewBindingPattern {
     }
 }
 
+#[derive(Debug, Clone)]
 pub struct LiteralPattern {
     pub literal: Literal,
     pub syn_repr: syn::PatLit,
@@ -402,10 +446,17 @@ impl LiteralPattern {
         context: &mut FunctionAnalysisContext<'_>,
         self_type: &Type,
     ) -> anyhow::Result<()> {
+        self.literal.type_ = self.literal.type_.substitute_params(
+            context.interpreter,
+            &self.syn_repr.span(),
+            context.current_type_substitutions,
+        )?;
+        // TODO: validate type after substitution
         context.equalize_types(&self.literal.type_, self_type)
     }
 }
 
+#[derive(Debug, Clone)]
 pub struct OrPattern {
     pub cases: Vec<Pattern>,
     pub syn_repr: syn::PatOr,
@@ -440,6 +491,7 @@ impl OrPattern {
     }
 }
 
+#[derive(Debug, Clone)]
 pub struct SlicePattern {
     pub elements: Vec<Pattern>,
     pub syn_repr: syn::PatSlice,
@@ -474,6 +526,7 @@ impl SlicePattern {
     }
 }
 
+#[derive(Debug, Clone)]
 pub struct TuplePattern {
     pub fields: Vec<Pattern>,
     pub syn_repr: syn::PatTuple,
@@ -520,6 +573,7 @@ impl TuplePattern {
     }
 }
 
+#[derive(Debug, Clone)]
 pub struct ParenthesizedPattern {
     pub inner: Box<Pattern>,
     pub syn_repr: syn::PatParen,
@@ -546,6 +600,7 @@ impl ParenthesizedPattern {
     }
 }
 
+#[derive(Debug, Clone)]
 pub struct RangePattern {
     pub start: Option<Box<Expression>>,
     // from syn_repr: limits
@@ -553,6 +608,7 @@ pub struct RangePattern {
     pub syn_repr: syn::PatRange,
 }
 
+#[derive(Debug, Clone)]
 pub struct ReferencePattern {
     // from syn_repr: mutability
     pub inner: Box<Pattern>,
@@ -606,16 +662,17 @@ pub fn parse_ident_pattern(
         None,
         &fake_path,
         false,
-    )?;
+    );
     let kind: Option<PatternKind> = match resolved {
-        ValueDefinition::Local(_) => {
+        Err(_) => None,
+        Ok(ValueDefinition::Local(_)) => {
             bail!("requested ignoring locals, got local anyway");
         }
         // Functions cannot be used in patterns, but they can shadow another
         // struct/variant/const that would be used otherwise, so we can't ignore them
         // during path resolution.
-        ValueDefinition::Function(_) => None,
-        ValueDefinition::Struct(definition) => {
+        Ok(ValueDefinition::Function(_)) => None,
+        Ok(ValueDefinition::Struct(definition)) => {
             if definition.fields().is_unit() {
                 Some(PatternKind::StructOrVariant(StructOrVariantPattern {
                     definition: definition.clone().into(),
@@ -626,7 +683,7 @@ pub fn parse_ident_pattern(
                 None
             }
         }
-        ValueDefinition::Variant(definition) => {
+        Ok(ValueDefinition::Variant(definition)) => {
             if definition.fields().is_unit() {
                 Some(PatternKind::StructOrVariant(StructOrVariantPattern {
                     definition: definition.clone().into(),
@@ -637,7 +694,7 @@ pub fn parse_ident_pattern(
                 None
             }
         }
-        ValueDefinition::Const(definition) => Some(PatternKind::Const(ConstPattern {
+        Ok(ValueDefinition::Const(definition)) => Some(PatternKind::Const(ConstPattern {
             const_definition: definition.clone(),
             syn_repr: syn_repr.clone().into(),
         })),

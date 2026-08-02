@@ -28,7 +28,7 @@ use {
     syn::spanned::Spanned,
 };
 
-#[derive(From)]
+#[derive(Debug, Clone, From)]
 pub enum ExpressionKind {
     Array(ArrayExpression),
     Assign(AssignExpression),
@@ -43,7 +43,7 @@ pub enum ExpressionKind {
     Group(GroupExpression),
     Loop(LoopExpression),
     If(IfExpression),
-    Literal(Literal),
+    Literal(LiteralExpression),
     Match(MatchExpression),
     FunctionPointer(FunctionPointerExpression),
     LocalBindingValue(LocalBindingValueExpression),
@@ -64,6 +64,7 @@ pub enum ExpressionKind {
     MethodCall(MethodCallExpression),
 }
 
+#[derive(Debug, Clone)]
 pub struct Expression {
     pub kind: ExpressionKind,
     pub type_: Type,
@@ -96,9 +97,23 @@ impl Expression {
                 syn::Expr::Index(expr) => IndexExpression::new(expr.clone(), context)?.into(),
                 syn::Expr::Infer(expr) => bail!(unsupported(expr, "const generics")),
                 syn::Expr::Let(_expr) => bail!("unexpected let expression"),
-                syn::Expr::Lit(expr) => Literal::new(expr.lit.clone(), context)?.into(),
+                syn::Expr::Lit(expr) => LiteralExpression::new(expr.clone(), context)?.into(),
                 syn::Expr::Loop(expr) => LoopExpression::new(expr.clone(), context)?.into(),
-                syn::Expr::Macro(_expr) => bail!("unexpected macro"),
+                syn::Expr::Macro(_expr) => {
+                    // TODO: reject macros at this stage
+                    BlockExpression::new(
+                        syn::ExprBlock {
+                            attrs: Vec::new(),
+                            label: None,
+                            block: syn::Block {
+                                brace_token: Default::default(),
+                                stmts: Vec::new(),
+                            },
+                        },
+                        context,
+                    )?
+                    .into()
+                }
                 syn::Expr::Match(expr) => MatchExpression::new(expr.clone(), context)?.into(),
                 syn::Expr::MethodCall(expr) => {
                     MethodCallExpression::new(expr.clone(), context)?.into()
@@ -137,6 +152,12 @@ impl Expression {
     }
 
     pub fn resolve(&mut self, context: &mut FunctionAnalysisContext<'_>) -> anyhow::Result<()> {
+        self.type_ = self.type_.substitute_params(
+            context.interpreter,
+            &self.syn_repr.span(),
+            context.current_type_substitutions,
+        )?;
+
         match &mut self.kind {
             ExpressionKind::Array(e) => e.resolve(context, &self.type_),
             ExpressionKind::Assign(e) => e.resolve(context, &self.type_),
@@ -151,7 +172,7 @@ impl Expression {
             ExpressionKind::Group(e) => e.resolve(context, &self.type_),
             ExpressionKind::Loop(e) => e.resolve(context, &self.type_),
             ExpressionKind::If(e) => e.resolve(context, &self.type_),
-            ExpressionKind::Literal(e) => context.equalize_types(&e.type_, &self.type_),
+            ExpressionKind::Literal(e) => e.resolve(context, &self.type_),
             ExpressionKind::Match(e) => e.resolve(context, &self.type_),
             ExpressionKind::FunctionPointer(e) => e.resolve(context, &self.type_),
             ExpressionKind::LocalBindingValue(e) => e.resolve(context, &self.type_),
@@ -172,6 +193,7 @@ impl Expression {
     }
 }
 
+#[derive(Debug, Clone)]
 pub struct ArrayExpression {
     pub elements: Vec<Expression>,
     pub syn_repr: syn::ExprArray,
@@ -205,6 +227,7 @@ impl ArrayExpression {
     }
 }
 
+#[derive(Debug, Clone)]
 pub struct TupleExpression {
     pub fields: Vec<Expression>,
     pub syn_repr: syn::ExprTuple,
@@ -249,6 +272,7 @@ impl TupleExpression {
     }
 }
 
+#[derive(Debug, Clone)]
 pub struct AssignExpression {
     pub left: Box<Expression>,
     pub right: Box<Expression>,
@@ -281,6 +305,7 @@ impl AssignExpression {
     }
 }
 
+#[derive(Debug, Clone)]
 pub struct GroupExpression {
     pub inner: Box<Expression>,
     pub syn_repr: syn::ExprGroup,
@@ -307,6 +332,7 @@ impl GroupExpression {
     }
 }
 
+#[derive(Debug, Clone)]
 pub struct ParenthesizedExpression {
     pub inner: Box<Expression>,
     pub syn_repr: syn::ExprParen,
@@ -334,6 +360,7 @@ impl ParenthesizedExpression {
 }
 
 // Temporary representation, should be replaced with `ResolvedCallExpression`.
+#[derive(Debug, Clone)]
 pub struct BinaryExpression {
     pub left: Box<Expression>,
     pub right: Box<Expression>,
@@ -452,6 +479,7 @@ impl BinaryExpression {
 }
 
 // Temporary representation, should be replaced with `ResolvedCallExpression`.
+#[derive(Debug, Clone)]
 pub struct UnaryExpression {
     pub base: Box<Expression>,
     pub syn_repr: syn::ExprUnary,
@@ -502,6 +530,7 @@ impl UnaryExpression {
 }
 
 // Temporary representation, should be replaced with `ResolvedCallExpression`.
+#[derive(Debug, Clone)]
 pub struct IndexExpression {
     pub base: Box<Expression>,
     pub index: Box<Expression>,
@@ -567,6 +596,7 @@ impl IndexExpression {
 }
 
 // Potentially with a label.
+#[derive(Debug, Clone)]
 pub struct BlockExpression {
     // from syn_repr: label
     pub block: Block,
@@ -599,7 +629,7 @@ impl BlockExpression {
     }
 }
 
-#[derive(From)]
+#[derive(Debug, Clone, From)]
 pub enum SynExprBlock {
     Block(syn::ExprBlock),
     Const(syn::ExprConst),
@@ -616,6 +646,7 @@ impl SynExprBlock {
     }
 }
 
+#[derive(Debug, Clone)]
 pub struct BreakExpression {
     pub value: Option<Box<Expression>>,
     pub syn_repr: syn::ExprBreak,
@@ -649,6 +680,7 @@ impl BreakExpression {
     }
 }
 
+#[derive(Debug, Clone)]
 pub struct ReturnExpression {
     pub value: Option<Box<Expression>>,
     pub syn_repr: syn::ExprReturn,
@@ -679,7 +711,7 @@ impl ReturnExpression {
     }
 }
 
-#[derive(From)]
+#[derive(Debug, Clone, From)]
 pub enum SynExprCall {
     Call(syn::ExprCall),
     MethodCall(syn::ExprMethodCall),
@@ -688,6 +720,7 @@ pub enum SynExprCall {
     Index(syn::ExprIndex),
 }
 
+#[derive(Debug, Clone)]
 pub struct CallExpression {
     pub callable: Box<Expression>,
     pub arguments: Vec<Expression>,
@@ -727,6 +760,7 @@ impl CallExpression {
     }
 }
 
+#[derive(Debug, Clone)]
 pub struct CastExpression {
     pub inner: Box<Expression>,
     pub destination_type: Type,
@@ -750,16 +784,24 @@ impl CastExpression {
         context: &mut FunctionAnalysisContext<'_>,
         self_type: &Type,
     ) -> anyhow::Result<()> {
+        self.destination_type = self.destination_type.substitute_params(
+            context.interpreter,
+            &self.syn_repr.span(),
+            context.current_type_substitutions,
+        )?;
+
         self.inner.resolve(context)?;
         context.equalize_types(self_type, &self.destination_type)
     }
 }
 
+#[derive(Debug, Clone)]
 pub enum FieldAccessKind {
     Struct(StructDefinition),
     Tuple(TupleType),
 }
 
+#[derive(Debug, Clone)]
 pub struct FieldAccessExpression {
     // from syn_repr: member
     pub kind: Option<FieldAccessKind>,
@@ -846,6 +888,7 @@ impl FieldAccessExpression {
     }
 }
 
+#[derive(Debug, Clone)]
 pub struct ForLoopExpression {
     pub pattern: Pattern,
     pub iterator: Box<Expression>,
@@ -885,6 +928,7 @@ impl ForLoopExpression {
     }
 }
 
+#[derive(Debug, Clone)]
 pub struct LoopExpression {
     pub body: Block,
     pub syn_repr: syn::ExprLoop,
@@ -914,6 +958,7 @@ impl LoopExpression {
     }
 }
 
+#[derive(Debug, Clone)]
 pub struct WhileLoopExpression {
     pub condition: Box<Expression>,
     pub body: Block,
@@ -951,6 +996,7 @@ impl WhileLoopExpression {
     }
 }
 
+#[derive(Debug, Clone)]
 pub struct IfExpression {
     pub condition: Box<Expression>,
     pub then: Block,
@@ -1001,6 +1047,39 @@ impl IfExpression {
     }
 }
 
+#[derive(Debug, Clone)]
+pub struct LiteralExpression {
+    pub literal: Literal,
+    pub syn_repr: syn::ExprLit,
+}
+
+impl LiteralExpression {
+    pub fn new(
+        syn_repr: syn::ExprLit,
+        context: &mut FunctionAnalysisContext<'_>,
+    ) -> anyhow::Result<Self> {
+        Ok(Self {
+            literal: Literal::new(syn_repr.lit.clone(), context)?,
+            syn_repr,
+        })
+    }
+
+    pub fn resolve(
+        &mut self,
+        context: &mut FunctionAnalysisContext<'_>,
+        self_type: &Type,
+    ) -> anyhow::Result<()> {
+        self.literal.type_ = self.literal.type_.substitute_params(
+            context.interpreter,
+            &self.syn_repr.span(),
+            context.current_type_substitutions,
+        )?;
+        // TODO: validate type after substitution
+        context.equalize_types(&self.literal.type_, self_type)
+    }
+}
+
+#[derive(Debug, Clone)]
 pub struct MatchArm {
     pub pattern: Pattern,
     pub guard: Option<Box<Expression>>,
@@ -1041,6 +1120,7 @@ impl MatchArm {
     }
 }
 
+#[derive(Debug, Clone)]
 pub struct MatchExpression {
     pub base: Box<Expression>,
     pub arms: Vec<MatchArm>,
@@ -1077,6 +1157,7 @@ impl MatchExpression {
 }
 
 // Temporary representation, should be replaced with `ResolvedCallExpression`.
+#[derive(Debug, Clone)]
 pub struct MethodCallExpression {
     pub receiver: Box<Expression>,
     pub generic_arguments: Vec<Type>,
@@ -1119,6 +1200,13 @@ impl MethodCallExpression {
         context: &mut FunctionAnalysisContext<'_>,
         _self_type: &Type,
     ) -> anyhow::Result<()> {
+        for type_ in &mut self.generic_arguments {
+            *type_ = type_.substitute_params(
+                context.interpreter,
+                &self.syn_repr.span(),
+                context.current_type_substitutions,
+            )?;
+        }
         self.receiver.resolve(context)?;
         for argument in &mut self.arguments {
             argument.resolve(context)?;
@@ -1134,7 +1222,7 @@ pub enum SynMethodCall {
     Index(syn::ExprIndex),
 }
 
-#[derive(From)]
+#[derive(Debug, Clone, From)]
 pub enum FunctionPointerExpressionKind {
     // Functions, methods (both inherent and trait impls),
     // tuple struct/variant constructors
@@ -1143,6 +1231,7 @@ pub enum FunctionPointerExpressionKind {
     ParameterDependent(ParameterDependentMethod),
 }
 
+#[derive(Debug, Clone)]
 pub struct LocalBindingValueExpression {
     pub binding_ident: LocalBindingIdent,
     pub syn_repr: syn::ExprPath,
@@ -1159,7 +1248,7 @@ impl LocalBindingValueExpression {
     }
 }
 
-#[derive(From)]
+#[derive(Debug, Clone, From)]
 pub enum SynExprFunctionPointer {
     Path(syn::ExprPath),
     MethodCall(syn::ExprMethodCall),
@@ -1180,6 +1269,7 @@ impl SynExprFunctionPointer {
     }
 }
 
+#[derive(Debug, Clone)]
 pub struct FunctionPointerExpression {
     pub kind: FunctionPointerExpressionKind,
     pub syn_repr: SynExprFunctionPointer,
@@ -1201,6 +1291,23 @@ impl FunctionPointerExpression {
         context: &mut FunctionAnalysisContext<'_>,
         self_type: &Type,
     ) -> anyhow::Result<()> {
+        match &mut self.kind {
+            FunctionPointerExpressionKind::Function(definition) => {
+                *definition = definition.substitute_params(
+                    context.interpreter,
+                    &self.syn_repr.span(),
+                    context.current_type_substitutions,
+                )?;
+            }
+            FunctionPointerExpressionKind::ParameterDependent(method) => {
+                // TODO: verify bounds
+                *method = method.substitute_params(
+                    context.interpreter,
+                    &self.syn_repr.span(),
+                    context.current_type_substitutions,
+                )?;
+            }
+        };
         let fn_type = match &self.kind {
             FunctionPointerExpressionKind::Function(definition) => definition.fn_type(),
             FunctionPointerExpressionKind::ParameterDependent(_method) => {
@@ -1214,6 +1321,7 @@ impl FunctionPointerExpression {
     }
 }
 
+#[derive(Debug, Clone)]
 pub struct UnitStructOrVariantValueExpression {
     pub definition: StructOrVariantDefinition,
     pub syn_repr: syn::ExprPath,
@@ -1225,16 +1333,23 @@ impl UnitStructOrVariantValueExpression {
         context: &mut FunctionAnalysisContext<'_>,
         self_type: &Type,
     ) -> anyhow::Result<()> {
+        self.definition = self.definition.substitute_params(
+            context.interpreter,
+            &self.syn_repr.span(),
+            context.current_type_substitutions,
+        )?;
+
         context.equalize_types(&self.definition.as_type(), self_type)
     }
 }
 
-#[derive(From)]
+#[derive(Debug, Clone, From)]
 pub enum ConstKind {
     Resolved(ConstDefinition),
     ParameterDependent(ParameterDependentConst),
 }
 
+#[derive(Debug, Clone)]
 pub struct ConstExpression {
     pub kind: ConstKind,
     pub syn_repr: syn::ExprPath,
@@ -1253,6 +1368,22 @@ impl ConstExpression {
         context: &mut FunctionAnalysisContext<'_>,
         self_type: &Type,
     ) -> anyhow::Result<()> {
+        match &mut self.kind {
+            ConstKind::Resolved(definition) => {
+                *definition = definition.substitute_params(
+                    context.interpreter,
+                    &self.syn_repr.span(),
+                    context.current_type_substitutions,
+                )?;
+            }
+            ConstKind::ParameterDependent(const_) => {
+                *const_ = const_.substitute_params(
+                    context.interpreter,
+                    &self.syn_repr.span(),
+                    context.current_type_substitutions,
+                )?;
+            }
+        }
         let type_ = match &self.kind {
             ConstKind::Resolved(definition) => definition.type_(),
             ConstKind::ParameterDependent(_item) => {
@@ -1263,6 +1394,7 @@ impl ConstExpression {
     }
 }
 
+#[derive(Debug, Clone)]
 pub struct RangeExpression {
     pub start: Option<Box<Expression>>,
     // from syn_repr: limits
@@ -1301,6 +1433,7 @@ impl RangeExpression {
     }
 }
 
+#[derive(Debug, Clone)]
 pub struct ReferenceExpression {
     // from syn_repr: mutability
     pub base: Box<Expression>,
@@ -1334,6 +1467,7 @@ impl ReferenceExpression {
     }
 }
 
+#[derive(Debug, Clone)]
 pub struct FieldValue {
     pub value: Box<Expression>,
     pub syn_repr: syn::FieldValue,
@@ -1351,6 +1485,7 @@ impl FieldValue {
     }
 }
 
+#[derive(Debug, Clone)]
 pub struct StructOrVariantExpression {
     pub definition: StructOrVariantDefinition,
     pub fields: Vec<FieldValue>,
@@ -1406,6 +1541,12 @@ impl StructOrVariantExpression {
         context: &mut FunctionAnalysisContext<'_>,
         self_type: &Type,
     ) -> anyhow::Result<()> {
+        self.definition = self.definition.substitute_params(
+            context.interpreter,
+            &self.syn_repr.span(),
+            context.current_type_substitutions,
+        )?;
+
         for field in &mut self.fields {
             field.value.resolve(context)?;
         }
