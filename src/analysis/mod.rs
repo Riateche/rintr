@@ -12,10 +12,13 @@ mod expression;
 mod function;
 mod pattern;
 
+pub use self::function::resolve_function;
+
 use {
     crate::{
         Error, ErrorId,
         analysis::{expression::Expression, function::FunctionAnalysisContext, pattern::Pattern},
+        context::InterpreterContext,
         definitions::{
             ConstDefinition, EnumVariantDefinition, FieldsDefinitionKind, StructDefinition,
             TraitInstance,
@@ -25,14 +28,17 @@ use {
     },
     anyhow::bail,
     derive_more::From,
+    indexmap::IndexMap,
+    proc_macro2::Span,
     std::{
         hash::{Hash, Hasher},
         iter::once,
         sync::Arc,
     },
-    syn::{Ident, Token},
+    syn::{Ident, Token, spanned::Spanned},
 };
 
+#[derive(Debug, Clone)]
 pub struct ParameterDependentConst {
     self_type: Type,
     trait_: TraitInstance,
@@ -41,7 +47,23 @@ pub struct ParameterDependentConst {
     // TODO: item that can substitute params and provides output type.
 }
 
-#[derive(From)]
+impl ParameterDependentConst {
+    pub fn substitute_params(
+        &self,
+        context: &InterpreterContext,
+        span: &Span,
+        mapping: &IndexMap<Type, Type>,
+    ) -> anyhow::Result<Self> {
+        Ok(Self {
+            self_type: self.self_type.substitute_params(context, span, mapping)?,
+            trait_: self.trait_.substitute_params(context, span, mapping)?,
+            ident: self.ident.clone(),
+            type_: self.type_.substitute_params(context, span, mapping)?,
+        })
+    }
+}
+
+#[derive(Debug, Clone, From)]
 pub enum StructOrVariantDefinition {
     Struct(StructDefinition),
     Variant(EnumVariantDefinition),
@@ -72,8 +94,25 @@ impl StructOrVariantDefinition {
             StructOrVariantDefinition::Variant(definition) => definition.fields(),
         }
     }
+
+    pub fn substitute_params(
+        &self,
+        context: &InterpreterContext,
+        span: &Span,
+        mapping: &IndexMap<Type, Type>,
+    ) -> anyhow::Result<Self> {
+        match self {
+            StructOrVariantDefinition::Struct(definition) => definition
+                .substitute_params(context, span, mapping)
+                .map(Self::from),
+            StructOrVariantDefinition::Variant(definition) => definition
+                .substitute_params(context, span, mapping)
+                .map(Self::from),
+        }
+    }
 }
 
+#[derive(Debug, Clone)]
 pub struct ParameterDependentMethod {
     self_type: Type,
     trait_: TraitInstance,
@@ -81,11 +120,28 @@ pub struct ParameterDependentMethod {
     // TODO: item that can substitute params and provides argument types and output type.
 }
 
+impl ParameterDependentMethod {
+    pub fn substitute_params(
+        &self,
+        context: &InterpreterContext,
+        span: &Span,
+        mapping: &IndexMap<Type, Type>,
+    ) -> anyhow::Result<Self> {
+        Ok(Self {
+            self_type: self.self_type.substitute_params(context, span, mapping)?,
+            trait_: self.trait_.substitute_params(context, span, mapping)?,
+            ident: self.ident.clone(),
+        })
+    }
+}
+
+#[derive(Debug, Clone)]
 pub enum ConstValue {
     Resolved(ConstDefinition),
     ParameterDependent(Box<ParameterDependentConst>),
 }
 
+#[derive(Debug, Clone)]
 pub struct Literal {
     pub type_: Type,
     pub syn_repr: syn::Lit,
@@ -142,6 +198,7 @@ impl Literal {
     }
 }
 
+#[derive(Debug, Clone)]
 pub struct Local {
     pub pattern: Pattern,
     pub type_ascription: Option<Type>,
@@ -180,6 +237,13 @@ impl Local {
     }
 
     pub fn resolve(&mut self, context: &mut FunctionAnalysisContext<'_>) -> anyhow::Result<()> {
+        if let Some(type_ascription) = &mut self.type_ascription {
+            *type_ascription = type_ascription.substitute_params(
+                context.interpreter,
+                &self.syn_repr.span(),
+                context.current_type_substitutions,
+            )?;
+        }
         if let Some(init_value) = &mut self.init_value {
             init_value.resolve(context)?;
         }
@@ -227,6 +291,7 @@ impl PartialEq<Ident> for LocalBindingIdent {
     }
 }
 
+#[derive(Debug, Clone)]
 pub enum Statement {
     Local(Box<Local>),
     Expr(Box<Expression>, Option<Token![;]>),
@@ -240,7 +305,10 @@ impl Statement {
         match syn_repr {
             syn::Stmt::Local(local) => Ok(Some(Self::Local(Box::new(Local::new(local, context)?)))),
             syn::Stmt::Item(_) => Ok(None),
-            syn::Stmt::Macro(_) => bail!("unexpected macro"),
+            syn::Stmt::Macro(_) => {
+                // TODO: reject macros at this stage
+                Ok(None)
+            }
             syn::Stmt::Expr(expr, semi) => Ok(Some(Self::Expr(
                 Box::new(Expression::new(expr, context)?),
                 semi,
@@ -272,6 +340,7 @@ impl Statement {
     }
 }
 
+#[derive(Debug, Clone)]
 pub struct Block {
     pub statements: Vec<Statement>,
     pub syn_repr: syn::Block,

@@ -13,7 +13,7 @@ use {
     anyhow::{Context, format_err},
     indexmap::IndexMap,
     itertools::{EitherOrBoth, Itertools},
-    std::iter::once,
+    std::{iter::once, mem},
 };
 
 pub struct FunctionAnalysisContext<'a> {
@@ -22,7 +22,8 @@ pub struct FunctionAnalysisContext<'a> {
     pub binding_frames: &'a mut BindingFrames,
     pub had_progress: &'a mut bool,
     pub next_unknown_type_id: &'a mut u64,
-    pub type_substitutions: &'a mut Vec<(Type, Type)>,
+    pub current_type_substitutions: &'a mut IndexMap<Type, Type>,
+    pub new_type_substitutions: &'a mut IndexMap<Type, Type>,
     pub locals: &'a mut IndexMap<LocalBindingIdent, Type>,
     pub pop_frame_on_drop: bool,
 
@@ -36,7 +37,8 @@ impl<'a> FunctionAnalysisContext<'a> {
             definition: self.definition,
             interpreter: self.interpreter,
             binding_frames: self.binding_frames,
-            type_substitutions: self.type_substitutions,
+            current_type_substitutions: self.current_type_substitutions,
+            new_type_substitutions: self.new_type_substitutions,
             locals: self.locals,
             had_progress: self.had_progress,
             next_unknown_type_id: self.next_unknown_type_id,
@@ -77,7 +79,7 @@ impl<'a> FunctionAnalysisContext<'a> {
         let substitutions = type_substitutions(type1, type2)
             .or_else(|| type_substitutions(type2, type1))
             .ok_or_else(|| format_err!("incompatible types: {type1:?} vs {type2:?}"))?;
-        self.type_substitutions.extend(substitutions);
+        self.new_type_substitutions.extend(substitutions);
         Ok(())
     }
 
@@ -129,7 +131,8 @@ fn type_substitutions_multi<'a>(
 
 // type1 is assumed to be more narrow than type2
 fn type_substitutions(type1: &Type, type2: &Type) -> Option<Vec<(Type, Type)>> {
-    if !type1.is_unknown() && type2.is_unknown() {
+    if type2.is_unknown() {
+        // This is fine even if type1 is also unknown.
         return Some(vec![(type2.clone(), type1.clone())]);
     }
     if !type1.is_never() && type2.is_never() {
@@ -193,6 +196,7 @@ pub fn resolve_function(
     context: &InterpreterContext,
     function: &FunctionDefinition,
 ) -> anyhow::Result<()> {
+    println!("analysing `{}`", function.fn_scope_path());
     let mut had_progress = false;
     let mut next_unknown_type_id = 1;
     let mut binding_frames = BindingFrames::new();
@@ -203,7 +207,8 @@ pub fn resolve_function(
     if let Some(impl_generics) = function.impl_or_trait_generics() {
         frame.add_bounds(impl_generics.bounds());
     }
-    let mut type_substitutions = Vec::new();
+    let mut current_type_substitutions = IndexMap::new();
+    let mut new_type_substitutions = IndexMap::new();
     let mut locals = IndexMap::new();
     // TODO: init argument patterns
 
@@ -212,7 +217,8 @@ pub fn resolve_function(
         definition: function,
         binding_frames: &mut binding_frames,
         pop_frame_on_drop: true,
-        type_substitutions: &mut type_substitutions,
+        current_type_substitutions: &mut current_type_substitutions,
+        new_type_substitutions: &mut new_type_substitutions,
         locals: &mut locals,
         scope_path: function.fn_scope_path().clone(),
         had_progress: &mut had_progress,
@@ -229,21 +235,61 @@ pub fn resolve_function(
     loop {
         *context.had_progress = false;
 
+        for local in context.locals.values_mut() {
+            *local = local.substitute_params(
+                context.interpreter,
+                function.ident().span(),
+                context.current_type_substitutions,
+            )?;
+        }
+        let result = block.resolve(&mut context);
         for type_ in block.returned_types() {
             context.equalize_types(&type_, function.fn_type().return_type())?;
         }
-        let result = block.resolve(&mut context);
-        if !*context.had_progress && context.type_substitutions.is_empty() {
+
+        context.current_type_substitutions.clear();
+        if !context.new_type_substitutions.is_empty() {
+            *context.had_progress = true;
+            println!("-------------------\nblock: {block:#?}");
+            println!(
+                "new_type_substitutions: {:?}",
+                context.new_type_substitutions
+            );
+        }
+        mem::swap(
+            context.current_type_substitutions,
+            context.new_type_substitutions,
+        );
+
+        //     while let Some((from, to)) = context.new_type_substitutions.pop_front() {
+        //         context
+        //             .current_type_substitutions
+        //             .insert(from.clone(), to.clone());
+        //         let mapping = once((from.clone(), to.clone())).collect();
+        //         for (from, to) in context.new_type_substitutions.iter_mut() {
+        //             *from = from.substitute_params(
+        //                 context.interpreter,
+        //                 function.ident().span(),
+        //                 &mapping,
+        //             )?;
+        //             *to = to.substitute_params(
+        //                 context.interpreter,
+        //                 function.ident().span(),
+        //                 &mapping,
+        //             )?;
+        //         }
+        //     }
+        // }
+        if !*context.had_progress {
             result?;
             break;
         }
-        // for (from, to) in context.new_mapping.drain(..) {
-        //     //... TODO: substitute types
-        // }
     }
 
     drop(context);
     binding_frames.close()?;
+
+    println!("resolved: {block:#?}");
 
     // TODO: check that everything is inferred
     Ok(())
