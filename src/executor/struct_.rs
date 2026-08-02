@@ -167,7 +167,7 @@ pub fn execute_struct_expression(
                                     ErrorId::TypeMismatch,
                                     &field.expr,
                                     format!(
-                                        "type mismatch: expected {}, provided {}",
+                                        "type mismatch: expected `{}`, provided `{}`",
                                         expected_field_type,
                                         value.type_()
                                     ),
@@ -282,7 +282,7 @@ pub fn execute_struct_expression(
                                     ErrorId::TypeMismatch,
                                     &field.expr,
                                     format!(
-                                        "type mismatch: expected {}, provided {}",
+                                        "type mismatch: expected `{}`, provided `{}`",
                                         expected_field_type,
                                         value.type_()
                                     ),

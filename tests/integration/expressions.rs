@@ -54,7 +54,7 @@ fn if_expression_condition_type_mismatch() {
         }
         "#,
         @"
-    Error: type mismatch: expected bool, provided u32
+    Error: type mismatch: expected `bool`, provided `u32`
        ╭─[ main.rs:3:16 ]
        │
      3 │     let r = if a {
@@ -77,7 +77,7 @@ fn if_expression_disallows_non_unit_value_without_else() {
         }
         "#,
         @"
-    Error: type mismatch: expected (), provided u32
+    Error: type mismatch: expected `()`, provided `u32`
        ╭─[ main.rs:4:9 ]
        │
      4 │         1_u32

@@ -27,7 +27,7 @@ pub fn check_type(
                 ErrorId::TypeMismatch,
                 expr,
                 format!(
-                    "type mismatch: expected {}, provided {}",
+                    "type mismatch: expected `{}`, provided `{}`",
                     expected_type.clone(),
                     value_type
                 ),
@@ -230,7 +230,7 @@ fn infer_generic_params_from_param_and_other(
                     ErrorId::TypeMismatch,
                     provided_span,
                     format!(
-                        "type mismatch: expected {}, provided {}",
+                        "type mismatch: expected `{}`, provided `{}`",
                         entry.get(),
                         other
                     ),

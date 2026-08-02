@@ -134,7 +134,7 @@ fn struct_initializer_type_mismatch() {
         }
         "#,
         @"
-    Error: type mismatch: expected u64, provided bool
+    Error: type mismatch: expected `u64`, provided `bool`
        ╭─[ main.rs:6:42 ]
        │
      6 │     let car = Car { speed: 1_u32, price: true };

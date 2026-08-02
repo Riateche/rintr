@@ -5,12 +5,13 @@ use {
         binding::{BindingFrameKind, BindingFrames},
         context::InterpreterContext,
         definitions::FunctionDefinition,
+        error::ErrorDetail,
         executor::syn_type_to_type_with_binding_frames,
         name_resolver::PathContext,
         scope_path::ScopePathComponent,
         type_::{Type, UnknownType},
     },
-    anyhow::Context,
+    anyhow::{Context, bail},
     indexmap::IndexMap,
     itertools::{EitherOrBoth, Itertools},
     proc_macro2::Span,
@@ -26,6 +27,7 @@ pub struct FunctionAnalysisContext<'a> {
     pub next_unknown_type_id: &'a mut u64,
     pub current_type_substitutions: &'a mut IndexMap<Type, Type>,
     pub new_type_substitutions: &'a mut IndexMap<Type, Type>,
+    pub details: &'a mut Vec<ErrorDetail>,
     pub locals: &'a mut IndexMap<LocalBindingIdent, Type>,
     pub pop_frame_on_drop: bool,
 
@@ -42,6 +44,7 @@ impl<'a> FunctionAnalysisContext<'a> {
             strength: self.strength,
             current_type_substitutions: self.current_type_substitutions,
             new_type_substitutions: self.new_type_substitutions,
+            details: self.details,
             locals: self.locals,
             had_progress: self.had_progress,
             next_unknown_type_id: self.next_unknown_type_id,
@@ -85,9 +88,12 @@ impl<'a> FunctionAnalysisContext<'a> {
             return Ok(());
         }
 
-        let substitutions = type_substitutions(type1, type2)
-            .or_else(|| type_substitutions(type2, type1))
-            .ok_or_else(|| {
+        let (substitutions, more_narrow, _more_narrow_span, _less_narrow, less_narrow_span) =
+            if let Some(substitutions) = type_substitutions(type1, type2) {
+                (substitutions, type1, Some(span1), type2, span2)
+            } else if let Some(substitutions) = type_substitutions(type2, type1) {
+                (substitutions, type2, span2, type1, Some(span1))
+            } else {
                 let mut err = Error::new(
                     ErrorId::TypeMismatch,
                     span1,
@@ -98,8 +104,21 @@ impl<'a> FunctionAnalysisContext<'a> {
                     err =
                         err.with_detail(span2, format!("expected type `{}` based on this", type2));
                 }
-                err
-            })?;
+                err.add_details(self.details);
+                bail!(err);
+            };
+
+        if !more_narrow.is_unknown() {
+            let span = less_narrow_span.unwrap_or(span1);
+            let message = format!("inferred this to have type `{}`", more_narrow);
+            if !self
+                .details
+                .iter()
+                .any(|d| d.message() == message && d.span().byte_range() == span.byte_range())
+            {
+                self.details.push(ErrorDetail::new(span, message));
+            }
+        }
         self.new_type_substitutions.extend(substitutions);
         Ok(())
     }
@@ -233,6 +252,7 @@ pub fn resolve_function(
     let mut current_type_substitutions = IndexMap::new();
     let mut new_type_substitutions = IndexMap::new();
     let mut locals = IndexMap::new();
+    let mut details = Vec::new();
     // TODO: init argument patterns
 
     let mut context = FunctionAnalysisContext {
@@ -243,16 +263,16 @@ pub fn resolve_function(
         pop_frame_on_drop: true,
         current_type_substitutions: &mut current_type_substitutions,
         new_type_substitutions: &mut new_type_substitutions,
+        details: &mut details,
         locals: &mut locals,
         scope_path: function.fn_scope_path().clone(),
         had_progress: &mut had_progress,
         next_unknown_type_id: &mut next_unknown_type_id,
     };
 
-    let block = function
-        .implementation()
-        .block()
-        .context("function has no body")?;
+    let Some(block) = function.implementation().block() else {
+        return Ok(());
+    };
 
     let mut block = Block::new(block.clone(), &mut context)?;
 

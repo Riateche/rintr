@@ -135,7 +135,7 @@ fn integer_return_mismatch() {
         }
         "#,
         @"
-    Error: type mismatch: expected i32, provided i64
+    Error: type mismatch: expected `i32`, provided `i64`
        ╭─[ main.rs:2:5 ]
        │
      2 │     5_i64
@@ -341,7 +341,7 @@ fn const_wrong_type() {
         }
         "#,
         @"
-    Error: type mismatch: expected u32, provided bool
+    Error: type mismatch: expected `u32`, provided `bool`
        ╭─[ main.rs:1:20 ]
        │
      1 │ const VALUE: u32 = true;
