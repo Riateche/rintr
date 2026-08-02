@@ -1,8 +1,8 @@
 use {
     crate::{
         Error, ErrorId, ScopePath,
-        analysis::{Block, LocalBindingIdent},
-        binding::{BindingFrameKind, BindingFrames},
+        analysis::{Block, Local, LocalBindingIdent, Statement, pattern::Pattern},
+        binding::{Binding, BindingFrameKind, BindingFrames},
         context::InterpreterContext,
         definitions::FunctionDefinition,
         error::ErrorDetail,
@@ -10,11 +10,12 @@ use {
         name_resolver::PathContext,
         scope_path::ScopePathComponent,
         type_::{Type, UnknownType},
+        value::ValueBox,
     },
-    anyhow::{Context, bail},
+    anyhow::{Context, bail, ensure},
     indexmap::IndexMap,
     itertools::{EitherOrBoth, Itertools},
-    proc_macro2::Span,
+    proc_macro2::{Ident, Span},
     std::{iter::once, mem},
 };
 
@@ -238,7 +239,7 @@ pub fn resolve_function(
     context: &InterpreterContext,
     function: &FunctionDefinition,
 ) -> anyhow::Result<()> {
-    println!("analysing `{}`", function.fn_scope_path());
+    // println!("analysing `{}`", function.fn_scope_path());
     let mut had_progress = false;
     let mut next_unknown_type_id = 1;
     let mut binding_frames = BindingFrames::new();
@@ -274,7 +275,45 @@ pub fn resolve_function(
         return Ok(());
     };
 
+    let Some(signature) = function.implementation().signature() else {
+        return Ok(());
+    };
+    ensure!(
+        signature.inputs.len() == function.fn_type().arguments().len(),
+        "argument count mismatch in signature"
+    );
+
+    let mut fake_locals = Vec::new();
+    for (input, type_) in signature.inputs.iter().zip(function.fn_type().arguments()) {
+        match input {
+            syn::FnArg::Receiver(receiver) => {
+                let self_binding =
+                    LocalBindingIdent::new(Ident::new("self", receiver.self_token.span.clone()));
+                context
+                    .binding_frames
+                    .last_mut()?
+                    .add_binding(Binding::new(self_binding.clone(), ValueBox::unit()));
+                context.locals.insert(self_binding, type_.clone());
+            }
+            syn::FnArg::Typed(pat_type) => {
+                let local = Local {
+                    pattern: Pattern::new((*pat_type.pat).clone(), &mut context)?,
+                    type_ascription: Some(type_.clone()),
+                    init_value: None,
+                    diverge: None,
+                    syn_repr: pat_type.clone().into(),
+                };
+                fake_locals.push(local);
+            }
+        }
+    }
     let mut block = Block::new(block.clone(), &mut context)?;
+    block.statements = fake_locals
+        .into_iter()
+        .map(Box::new)
+        .map(Statement::Local)
+        .chain(block.statements)
+        .collect();
 
     loop {
         *context.had_progress = false;
@@ -300,11 +339,11 @@ pub fn resolve_function(
         context.current_type_substitutions.clear();
         if !context.new_type_substitutions.is_empty() {
             *context.had_progress = true;
-            println!("-------------------\nblock: {block:#?}");
-            println!(
-                "new_type_substitutions: {:?}",
-                context.new_type_substitutions
-            );
+            // println!("-------------------\nblock: {block:#?}");
+            // println!(
+            //     "new_type_substitutions: {:?}",
+            //     context.new_type_substitutions
+            // );
         }
         mem::swap(
             context.current_type_substitutions,
@@ -326,7 +365,7 @@ pub fn resolve_function(
     drop(context);
     binding_frames.close()?;
 
-    println!("resolved: {block:#?}");
+    // println!("resolved: {block:#?}");
 
     // TODO: check that everything is inferred
     Ok(())

@@ -31,6 +31,7 @@ use {
     indexmap::IndexMap,
     proc_macro2::Span,
     std::{
+        borrow::Cow,
         hash::{Hash, Hasher},
         iter::once,
         sync::Arc,
@@ -204,7 +205,22 @@ pub struct Local {
     pub type_ascription: Option<Type>,
     pub init_value: Option<Expression>,
     pub diverge: Option<Expression>,
-    pub syn_repr: syn::Local,
+    pub syn_repr: SynLocalOrArg,
+}
+
+#[derive(Debug, Clone, From)]
+pub enum SynLocalOrArg {
+    Local(syn::Local),
+    Arg(syn::PatType),
+}
+
+impl SynLocalOrArg {
+    pub fn span(&self) -> Cow<'_, Span> {
+        match self {
+            SynLocalOrArg::Local(local) => local.span(),
+            SynLocalOrArg::Arg(pat_type) => pat_type.span(),
+        }
+    }
 }
 
 impl Local {
@@ -232,7 +248,7 @@ impl Local {
                 .and_then(|init| init.diverge.as_ref())
                 .map(|(_, expr)| Expression::new((**expr).clone(), context))
                 .transpose()?,
-            syn_repr,
+            syn_repr: syn_repr.into(),
         })
     }
 

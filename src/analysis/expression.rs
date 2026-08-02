@@ -478,7 +478,6 @@ impl BinaryExpression {
                             .arguments
                             .first()
                             .context("missing generic arg in binary operator trait")?;
-                        println!("ok1 {:?}\n{:?} <=> {:?}", self, self.right.type_, arg_type);
                         // Ignore error: if type doesn't match, it should manifest as
                         // missing trait impl.
                         let _ = context.equalize_types(
@@ -1687,7 +1686,6 @@ pub fn parse_path_expression(
     syn_repr: syn::ExprPath,
     context: &mut FunctionAnalysisContext<'_>,
 ) -> anyhow::Result<ExpressionKind> {
-    println!("ok2 resolving {syn_repr:?}");
     let resolved = resolve_path_as_value_definition(
         context.interpreter,
         context.binding_frames,
