@@ -1,6 +1,6 @@
 use {
     crate::{
-        ScopePath,
+        Error, ErrorId, ScopePath,
         analysis::{Block, LocalBindingIdent},
         binding::{BindingFrameKind, BindingFrames},
         context::InterpreterContext,
@@ -10,9 +10,10 @@ use {
         scope_path::ScopePathComponent,
         type_::{Type, UnknownType},
     },
-    anyhow::{Context, format_err},
+    anyhow::Context,
     indexmap::IndexMap,
     itertools::{EitherOrBoth, Itertools},
+    proc_macro2::Span,
     std::{iter::once, mem},
 };
 
@@ -20,6 +21,7 @@ pub struct FunctionAnalysisContext<'a> {
     pub definition: &'a FunctionDefinition,
     pub interpreter: &'a InterpreterContext,
     pub binding_frames: &'a mut BindingFrames,
+    pub strength: u32,
     pub had_progress: &'a mut bool,
     pub next_unknown_type_id: &'a mut u64,
     pub current_type_substitutions: &'a mut IndexMap<Type, Type>,
@@ -37,6 +39,7 @@ impl<'a> FunctionAnalysisContext<'a> {
             definition: self.definition,
             interpreter: self.interpreter,
             binding_frames: self.binding_frames,
+            strength: self.strength,
             current_type_substitutions: self.current_type_substitutions,
             new_type_substitutions: self.new_type_substitutions,
             locals: self.locals,
@@ -71,14 +74,32 @@ impl<'a> FunctionAnalysisContext<'a> {
             .context("unknown local ident")
     }
 
-    pub fn equalize_types(&mut self, type1: &Type, type2: &Type) -> anyhow::Result<()> {
+    pub fn equalize_types(
+        &mut self,
+        type1: &Type,
+        span1: &Span,
+        type2: &Type,
+        span2: Option<&Span>,
+    ) -> anyhow::Result<()> {
         if type1 == type2 {
             return Ok(());
         }
 
         let substitutions = type_substitutions(type1, type2)
             .or_else(|| type_substitutions(type2, type1))
-            .ok_or_else(|| format_err!("incompatible types: {type1:?} vs {type2:?}"))?;
+            .ok_or_else(|| {
+                let mut err = Error::new(
+                    ErrorId::TypeMismatch,
+                    span1,
+                    format!("type mismatch: expected `{}`, provided `{}`", type2, type1),
+                    "type mismatch",
+                );
+                if let Some(span2) = span2 {
+                    err =
+                        err.with_detail(span2, format!("expected type `{}` based on this", type2));
+                }
+                err
+            })?;
         self.new_type_substitutions.extend(substitutions);
         Ok(())
     }
@@ -192,6 +213,8 @@ fn type_substitutions(type1: &Type, type2: &Type) -> Option<Vec<(Type, Type)>> {
     }
 }
 
+const MAX_STRENGTH: u32 = 1;
+
 pub fn resolve_function(
     context: &InterpreterContext,
     function: &FunctionDefinition,
@@ -216,6 +239,7 @@ pub fn resolve_function(
         interpreter: context,
         definition: function,
         binding_frames: &mut binding_frames,
+        strength: 0,
         pop_frame_on_drop: true,
         current_type_substitutions: &mut current_type_substitutions,
         new_type_substitutions: &mut new_type_substitutions,
@@ -242,9 +266,15 @@ pub fn resolve_function(
                 context.current_type_substitutions,
             )?;
         }
+
         let result = block.resolve(&mut context);
-        for type_ in block.returned_types() {
-            context.equalize_types(&type_, function.fn_type().return_type())?;
+        for (type_, span) in block.returned_types() {
+            context.equalize_types(
+                &type_,
+                &span,
+                function.fn_type().return_type(),
+                Some(&function.implementation().return_type_span()),
+            )?;
         }
 
         context.current_type_substitutions.clear();
@@ -261,28 +291,15 @@ pub fn resolve_function(
             context.new_type_substitutions,
         );
 
-        //     while let Some((from, to)) = context.new_type_substitutions.pop_front() {
-        //         context
-        //             .current_type_substitutions
-        //             .insert(from.clone(), to.clone());
-        //         let mapping = once((from.clone(), to.clone())).collect();
-        //         for (from, to) in context.new_type_substitutions.iter_mut() {
-        //             *from = from.substitute_params(
-        //                 context.interpreter,
-        //                 function.ident().span(),
-        //                 &mapping,
-        //             )?;
-        //             *to = to.substitute_params(
-        //                 context.interpreter,
-        //                 function.ident().span(),
-        //                 &mapping,
-        //             )?;
-        //         }
-        //     }
-        // }
-        if !*context.had_progress {
-            result?;
-            break;
+        if *context.had_progress {
+            context.strength = 0;
+        } else {
+            if context.strength == MAX_STRENGTH {
+                result?;
+                break;
+            } else {
+                context.strength += 1;
+            }
         }
     }
 

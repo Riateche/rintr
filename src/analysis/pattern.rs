@@ -168,7 +168,12 @@ impl ConstPattern {
             &self.syn_repr.span(),
             context.current_type_substitutions,
         )?;
-        context.equalize_types(self.const_definition.type_(), self_type)
+        context.equalize_types(
+            self.const_definition.type_(),
+            &self.syn_repr.span(),
+            self_type,
+            None,
+        )
     }
 }
 
@@ -193,7 +198,12 @@ impl StructOrVariantPattern {
         for field in self.fields.fields_mut() {
             field.resolve(context)?;
         }
-        context.equalize_types(&self.definition.as_type(), self_type)
+        context.equalize_types(
+            &self.definition.as_type(),
+            &self.syn_repr.span(),
+            self_type,
+            None,
+        )
     }
 }
 
@@ -207,7 +217,12 @@ pub struct PatternField {
 impl PatternField {
     pub fn resolve(&mut self, context: &mut FunctionAnalysisContext<'_>) -> anyhow::Result<()> {
         self.pattern.resolve(context)?;
-        context.equalize_types(&self.pattern.type_, self.field_definition.type_())
+        context.equalize_types(
+            &self.pattern.type_,
+            &self.pattern.syn_repr.span(),
+            self.field_definition.type_(),
+            None,
+        )
     }
 }
 
@@ -420,7 +435,7 @@ impl NewBindingPattern {
         let frame = context.binding_frames.last_mut()?;
         frame.add_binding(Binding::new(self.ident.clone(), ValueBox::unit()));
         let type_ = context.local_type(&self.ident)?;
-        context.equalize_types(&type_, self_type)
+        context.equalize_types(&type_, &self.syn_repr.span(), self_type, None)
     }
 }
 
@@ -452,7 +467,7 @@ impl LiteralPattern {
             context.current_type_substitutions,
         )?;
         // TODO: validate type after substitution
-        context.equalize_types(&self.literal.type_, self_type)
+        context.equalize_types(&self.literal.type_, &self.syn_repr.span(), self_type, None)
     }
 }
 
@@ -485,7 +500,12 @@ impl OrPattern {
     ) -> anyhow::Result<()> {
         for case in &mut self.cases {
             case.resolve(context)?;
-            context.equalize_types(&case.type_, self_type)?;
+            context.equalize_types(
+                &case.type_,
+                &case.syn_repr.span(),
+                self_type,
+                Some(&self.syn_repr.span()),
+            )?;
         }
         Ok(())
     }
@@ -563,11 +583,21 @@ impl TuplePattern {
                 "tuple length mismatch"
             );
             for (field_pattern, self_field_type) in self.fields.iter().zip(tuple_type.fields()) {
-                context.equalize_types(&field_pattern.type_, self_field_type)?;
+                context.equalize_types(
+                    &field_pattern.type_,
+                    &field_pattern.syn_repr.span(),
+                    self_field_type,
+                    Some(&self.syn_repr.span()),
+                )?;
             }
         } else {
             let expected_types = self.fields.iter().map(|f| f.type_.clone()).collect();
-            context.equalize_types(&Type::Tuple(TupleType::new(expected_types)), self_type)?;
+            context.equalize_types(
+                &Type::Tuple(TupleType::new(expected_types)),
+                &self.syn_repr.span(),
+                self_type,
+                None,
+            )?;
         }
         Ok(())
     }
@@ -596,7 +626,7 @@ impl ParenthesizedPattern {
         self_type: &Type,
     ) -> anyhow::Result<()> {
         self.inner.resolve(context)?;
-        context.equalize_types(&self.inner.type_, self_type)
+        context.equalize_types(&self.inner.type_, &self.syn_repr.span(), self_type, None)
     }
 }
 
@@ -638,7 +668,7 @@ impl ReferencePattern {
         } else {
             Type::Ref { target }
         };
-        context.equalize_types(&expected_type, self_type)
+        context.equalize_types(&expected_type, &self.syn_repr.span(), self_type, None)
     }
 }
 
