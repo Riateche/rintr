@@ -10,7 +10,7 @@ use {
         scope_path::ScopePathComponent,
         type_::{Type, UnknownType},
     },
-    anyhow::{Context, bail},
+    anyhow::{Context, format_err},
     indexmap::IndexMap,
     itertools::{EitherOrBoth, Itertools},
     std::iter::once,
@@ -22,7 +22,7 @@ pub struct FunctionAnalysisContext<'a> {
     pub binding_frames: &'a mut BindingFrames,
     pub had_progress: &'a mut bool,
     pub next_unknown_type_id: &'a mut u64,
-    pub new_mapping: &'a mut IndexMap<Type, Type>,
+    pub type_substitutions: &'a mut Vec<(Type, Type)>,
     pub locals: &'a mut IndexMap<LocalBindingIdent, Type>,
     pub pop_frame_on_drop: bool,
 
@@ -36,7 +36,7 @@ impl<'a> FunctionAnalysisContext<'a> {
             definition: self.definition,
             interpreter: self.interpreter,
             binding_frames: self.binding_frames,
-            new_mapping: self.new_mapping,
+            type_substitutions: self.type_substitutions,
             locals: self.locals,
             had_progress: self.had_progress,
             next_unknown_type_id: self.next_unknown_type_id,
@@ -74,18 +74,10 @@ impl<'a> FunctionAnalysisContext<'a> {
             return Ok(());
         }
 
-        let (more_narrow, less_narrow) = if is_more_narrow(type1, type2) {
-            (type1, type2)
-        } else if is_more_narrow(type2, type1) {
-            (type2, type1)
-        } else {
-            bail!("incompatible types: {type1:?} vs {type2:?}");
-        };
-        if less_narrow.is_never() {
-            return Ok(());
-        }
-        self.new_mapping
-            .insert(less_narrow.clone(), more_narrow.clone());
+        let substitutions = type_substitutions(type1, type2)
+            .or_else(|| type_substitutions(type2, type1))
+            .ok_or_else(|| format_err!("incompatible types: {type1:?} vs {type2:?}"))?;
+        self.type_substitutions.extend(substitutions);
         Ok(())
     }
 
@@ -111,72 +103,89 @@ impl Drop for FunctionAnalysisContext<'_> {
     }
 }
 
-fn any_more_narrow_others_equal<'a>(
+fn type_substitutions_multi<'a>(
     iter1: impl IntoIterator<Item = &'a Type>,
     iter2: impl IntoIterator<Item = &'a Type>,
-) -> bool {
+) -> Option<Vec<(Type, Type)>> {
+    let mut output = Vec::new();
     let mut any_more_known = false;
     for item in iter1.into_iter().zip_longest(iter2) {
         let EitherOrBoth::Both(item1, item2) = item else {
             // iter length mismatch
-            return false;
+            return None;
         };
-        if is_more_narrow(item1, item2) {
-            any_more_known = true;
-        } else if item1 != item2 {
-            // incompatible type
-            return false;
+        if item1 != item2 {
+            if let Some(substitutions) = type_substitutions(item1, item2) {
+                output.extend(substitutions);
+                any_more_known = true;
+            } else {
+                // incompatible type
+                return None;
+            }
         }
     }
-    any_more_known
+    if any_more_known { Some(output) } else { None }
 }
 
-fn is_more_narrow(type1: &Type, type2: &Type) -> bool {
+// type1 is assumed to be more narrow than type2
+fn type_substitutions(type1: &Type, type2: &Type) -> Option<Vec<(Type, Type)>> {
     if !type1.is_unknown() && type2.is_unknown() {
-        return true;
+        return Some(vec![(type2.clone(), type1.clone())]);
     }
     if !type1.is_never() && type2.is_never() {
         // Never can coerce to any other type.
-        return true;
+        return Some(vec![]);
     }
 
     match (type1, type2) {
-        (Type::Numeric(type1), Type::Numeric(type2)) => {
-            (type1.is_known_integer() && type2.is_unknown_integer())
-                || (type1.is_known_float() && type2.is_unknown_float())
+        (Type::Numeric(inner_type1), Type::Numeric(inner_type2)) => {
+            if (inner_type1.is_known_integer() && inner_type2.is_unknown_integer())
+                || (inner_type1.is_known_float() && inner_type2.is_unknown_float())
+            {
+                Some(vec![(type2.clone(), type1.clone())])
+            } else {
+                None
+            }
         }
-        (Type::Slice { item: item1 }, Type::Slice { item: item2 }) => is_more_narrow(item1, item2),
+        (Type::Slice { item: item1 }, Type::Slice { item: item2 }) => {
+            type_substitutions(item1, item2)
+        }
         (Type::Tuple(type1), Type::Tuple(type2)) => {
-            any_more_narrow_others_equal(type1.fields(), type2.fields())
+            type_substitutions_multi(type1.fields(), type2.fields())
         }
         (Type::Enum(type1), Type::Enum(type2)) => {
-            any_more_narrow_others_equal(type1.generics(), type2.generics())
+            type_substitutions_multi(type1.generics(), type2.generics())
         }
         (Type::Struct(type1), Type::Struct(type2)) => {
-            any_more_narrow_others_equal(type1.generics(), type2.generics())
+            type_substitutions_multi(type1.generics(), type2.generics())
         }
-        (Type::Fn(type1), Type::Fn(type2)) => any_more_narrow_others_equal(
+        (Type::Fn(type1), Type::Fn(type2)) => type_substitutions_multi(
             once(type1.return_type()).chain(type1.arguments()),
             once(type2.return_type()).chain(type2.arguments()),
         ),
         (Type::Ref { target: target1 }, Type::Ref { target: target2 }) => {
-            is_more_narrow(target1, target2)
+            type_substitutions(target1, target2)
         }
         (Type::RefMut { target: target1 }, Type::RefMut { target: target2 }) => {
-            is_more_narrow(target1, target2)
+            type_substitutions(target1, target2)
         }
         (Type::DeferredDeref { target: target1 }, Type::DeferredDeref { target: target2 }) => {
-            is_more_narrow(target1, target2)
+            type_substitutions(target1, target2)
         }
         (Type::AssociatedType(type1), Type::AssociatedType(type2)) => {
-            type1.ident() == type2.ident()
+            if type1.ident() == type2.ident()
                 && type1.trait_().trait_ == type1.trait_().trait_
-                && any_more_narrow_others_equal(
+                && let Some(substitutions) = type_substitutions_multi(
                     once(type1.self_type()).chain(type1.trait_().arguments()),
                     once(type2.self_type()).chain(type2.trait_().arguments()),
                 )
+            {
+                Some(substitutions)
+            } else {
+                None
+            }
         }
-        _ => false,
+        _ => None,
     }
 }
 
@@ -194,7 +203,7 @@ pub fn resolve_function(
     if let Some(impl_generics) = function.impl_or_trait_generics() {
         frame.add_bounds(impl_generics.bounds());
     }
-    let mut new_mapping = IndexMap::new();
+    let mut type_substitutions = Vec::new();
     let mut locals = IndexMap::new();
     // TODO: init argument patterns
 
@@ -203,10 +212,9 @@ pub fn resolve_function(
         definition: function,
         binding_frames: &mut binding_frames,
         pop_frame_on_drop: true,
-        new_mapping: &mut new_mapping,
+        type_substitutions: &mut type_substitutions,
         locals: &mut locals,
         scope_path: function.fn_scope_path().clone(),
-        // expected_return_type: Some(function.fn_type().return_type()),
         had_progress: &mut had_progress,
         next_unknown_type_id: &mut next_unknown_type_id,
     };
@@ -225,7 +233,7 @@ pub fn resolve_function(
             context.equalize_types(&type_, function.fn_type().return_type())?;
         }
         let result = block.resolve(&mut context);
-        if !*context.had_progress && context.new_mapping.is_empty() {
+        if !*context.had_progress && context.type_substitutions.is_empty() {
             result?;
             break;
         }
