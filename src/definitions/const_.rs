@@ -199,6 +199,10 @@ impl ConstDefinition {
         self.0.self_type.as_ref()
     }
 
+    pub fn impl_or_trait_params(&self) -> Option<&TypeParameters> {
+        self.0.impl_or_trait_params.as_ref()
+    }
+
     pub fn substitute_params(
         &self,
         context: &InterpreterContext,

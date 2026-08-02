@@ -21,7 +21,7 @@ use {
         context::InterpreterContext,
         definitions::{
             ConstDefinition, EnumVariantDefinition, FieldsDefinitionKind, StructDefinition,
-            TraitInstance,
+            TraitInstance, TypeParameters,
         },
         error::unsupported,
         type_::{FloatType, IntegerType, NumericType, Type},
@@ -93,6 +93,13 @@ impl StructOrVariantDefinition {
         match self {
             StructOrVariantDefinition::Struct(definition) => definition.fields(),
             StructOrVariantDefinition::Variant(definition) => definition.fields(),
+        }
+    }
+
+    pub fn type_params(&self) -> &TypeParameters {
+        match self {
+            StructOrVariantDefinition::Struct(definition) => definition.type_params(),
+            StructOrVariantDefinition::Variant(definition) => definition.enum_().type_params(),
         }
     }
 

@@ -4,7 +4,7 @@ use {
         analysis::{Block, Local, LocalBindingIdent, Statement, pattern::Pattern},
         binding::{Binding, BindingFrameKind, BindingFrames},
         context::InterpreterContext,
-        definitions::FunctionDefinition,
+        definitions::{FunctionDefinition, TypeParameters},
         error::ErrorDetail,
         executor::syn_type_to_type_with_binding_frames,
         name_resolver::PathContext,
@@ -111,7 +111,7 @@ impl<'a> FunctionAnalysisContext<'a> {
 
         if !more_narrow.is_unknown() {
             let span = less_narrow_span.unwrap_or(span1);
-            let message = format!("inferred this to have type `{}`", more_narrow);
+            let message = format!("inferred type `{}` here", more_narrow);
             if !self
                 .details
                 .iter()
@@ -120,6 +120,10 @@ impl<'a> FunctionAnalysisContext<'a> {
                 self.details.push(ErrorDetail::new(span, message));
             }
         }
+        println!(
+            "added substitutions: {substitutions:?} from \n{}",
+            std::backtrace::Backtrace::capture()
+        );
         self.new_type_substitutions.extend(substitutions);
         Ok(())
     }
@@ -132,6 +136,16 @@ impl<'a> FunctionAnalysisContext<'a> {
         scope.scope_path = new_scope_path;
         scope.pop_frame_on_drop = true;
         scope
+    }
+
+    pub fn insert_unknowns_mapping(&mut self, params: &TypeParameters) -> IndexMap<Type, Type> {
+        params
+            .params()
+            .iter()
+            .zip(params.values())
+            .filter(|(a, b)| Some(*a) == b.as_generic_parameter())
+            .map(|(a, _)| (a.clone().into(), self.create_unknown_type().into()))
+            .collect()
     }
 }
 
@@ -239,7 +253,7 @@ pub fn resolve_function(
     context: &InterpreterContext,
     function: &FunctionDefinition,
 ) -> anyhow::Result<()> {
-    // println!("analysing `{}`", function.fn_scope_path());
+    println!("analysing `{}`", function.fn_scope_path());
     let mut had_progress = false;
     let mut next_unknown_type_id = 1;
     let mut binding_frames = BindingFrames::new();
@@ -339,11 +353,12 @@ pub fn resolve_function(
         context.current_type_substitutions.clear();
         if !context.new_type_substitutions.is_empty() {
             *context.had_progress = true;
-            // println!("-------------------\nblock: {block:#?}");
-            // println!(
-            //     "new_type_substitutions: {:?}",
-            //     context.new_type_substitutions
-            // );
+            println!("-------------------\nblock: {block:#?}");
+            println!(
+                "new_type_substitutions: {:?}",
+                context.new_type_substitutions
+            );
+            println!("result: {result:?}");
         }
         mem::swap(
             context.current_type_substitutions,
@@ -365,7 +380,7 @@ pub fn resolve_function(
     drop(context);
     binding_frames.close()?;
 
-    // println!("resolved: {block:#?}");
+    println!("resolved: {block:#?}");
 
     // TODO: check that everything is inferred
     Ok(())
