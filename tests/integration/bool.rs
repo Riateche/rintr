@@ -23,7 +23,7 @@ fn assert_op_unsupported(arg1: &str, op: &str, arg2: &str) {
     let expected = &[
         "is not implemented for",
         "unsupported logical operator",
-        "type mismatch: expected bool, provided u32",
+        "type mismatch: expected `bool`, provided `u32`",
     ];
     if !expected.iter().any(|expected| msg.contains(expected)) {
         panic!("operation `{op}` for {arg1}/{arg2} should be unsupported; actual error: {msg}");
@@ -106,7 +106,7 @@ fn boolean_eq_method_type_mismatch() {
         }
         "#,
         @"
-    Error: type mismatch: expected &bool, provided bool
+    Error: type mismatch: expected `&bool`, provided `bool`
        ╭─[ main.rs:4:21 ]
        │
      4 │     assert_eq!(a.eq(b), true);

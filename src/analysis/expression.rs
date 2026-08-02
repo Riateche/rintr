@@ -1687,6 +1687,7 @@ pub fn parse_path_expression(
     syn_repr: syn::ExprPath,
     context: &mut FunctionAnalysisContext<'_>,
 ) -> anyhow::Result<ExpressionKind> {
+    println!("ok2 resolving {syn_repr:?}");
     let resolved = resolve_path_as_value_definition(
         context.interpreter,
         context.binding_frames,

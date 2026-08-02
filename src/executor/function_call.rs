@@ -65,7 +65,7 @@ pub fn call_function(
                     ErrorId::TypeMismatch,
                     &**provided_arg_span,
                     format!(
-                        "type mismatch: expected {}, provided {}",
+                        "type mismatch: expected `{}`, provided `{}`",
                         expected_arg_type,
                         provided_arg.type_()
                     ),
@@ -83,7 +83,7 @@ pub fn call_function(
                 ErrorId::TypeMismatch,
                 span,
                 format!(
-                    "type mismatch: expected {}, provided {}",
+                    "type mismatch: expected `{}`, provided `{}`",
                     expected_arg.clone(),
                     provided_arg.type_()
                 ),
@@ -338,7 +338,7 @@ pub fn execute_function_or_method_call(
                 ErrorId::TypeMismatch,
                 provided_arg,
                 format!(
-                    "type mismatch: expected {}, provided {}",
+                    "type mismatch: expected `{}`, provided `{}`",
                     expected_arg_type.clone(),
                     value.type_()
                 ),

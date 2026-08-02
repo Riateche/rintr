@@ -85,7 +85,7 @@ fn generic_fn_two_same_args_type_mismatch() {
         }
         "#,
         @r#"
-    Error: type mismatch: expected i32, provided bool
+    Error: type mismatch: expected `i32`, provided `bool`
         ╭─[ main.rs:10:33 ]
         │
      10 │     println!("{}", equalness(1, true));

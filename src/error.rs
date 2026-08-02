@@ -98,6 +98,23 @@ pub struct ErrorDetail {
     message: String,
 }
 
+impl ErrorDetail {
+    pub fn new(spanned: &impl Spanned, message: impl Display) -> Self {
+        ErrorDetail {
+            span: spanned.span().into_owned(),
+            message: message.to_string(),
+        }
+    }
+
+    pub fn span(&self) -> &Span {
+        &self.span
+    }
+
+    pub fn message(&self) -> &str {
+        &self.message
+    }
+}
+
 #[derive(Clone, Serialize, Deserialize)]
 pub struct Error {
     id: ErrorId,

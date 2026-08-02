@@ -82,7 +82,7 @@ fn incorrect_return_type_from_a_function() {
         }
         "#,
         @"
-    Error: type mismatch: expected u32, provided bool
+    Error: type mismatch: expected `u32`, provided `bool`
        ╭─[ main.rs:2:5 ]
        │
      2 │     true
@@ -148,7 +148,7 @@ fn incorrect_empty_early_return_from_a_function() {
         }
         "#,
         @"
-    Error: type mismatch: expected u32, provided ()
+    Error: type mismatch: expected `u32`, provided `()`
        ╭─[ main.rs:3:9 ]
        │
      3 │         return;
@@ -175,7 +175,7 @@ fn incorrect_early_return_type_from_a_function() {
         }
         "#,
         @"
-    Error: type mismatch: expected u32, provided bool
+    Error: type mismatch: expected `u32`, provided `bool`
        ╭─[ main.rs:3:16 ]
        │
      3 │         return true;

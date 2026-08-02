@@ -23,7 +23,7 @@ fn error_debug_display() {
     let error_text = suppress_color(|| error.to_string());
 
     assert_snapshot!(error_text, @"
-    Error: type mismatch: expected (), provided u32
+    Error: type mismatch: expected `()`, provided `u32`
        ╭─[ main.rs:4:9 ]
        │
      4 │         1_u32
