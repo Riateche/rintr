@@ -221,7 +221,12 @@ impl ArrayExpression {
     ) -> anyhow::Result<()> {
         for item in &mut self.elements {
             item.resolve(context)?;
-            context.equalize_types(self_type, &item.type_)?;
+            context.equalize_types(
+                &item.type_,
+                &item.syn_repr.span(),
+                self_type,
+                Some(&self.syn_repr.span()),
+            )?;
         }
         Ok(())
     }
@@ -260,13 +265,18 @@ impl TupleExpression {
             && self_type.fields().len() == self.fields.len()
         {
             for (item, self_type_item) in self.fields.iter().zip(self_type.fields()) {
-                context.equalize_types(&item.type_, self_type_item)?;
+                context.equalize_types(
+                    &item.type_,
+                    &item.syn_repr.span(),
+                    self_type_item,
+                    Some(&self.syn_repr.span()),
+                )?;
             }
         } else {
             let new_self_type = Type::Tuple(TupleType::new(
                 self.fields.iter().map(|e| e.type_.clone()).collect(),
             ));
-            context.equalize_types(self_type, &new_self_type)?;
+            context.equalize_types(self_type, &self.syn_repr.span(), &new_self_type, None)?;
         }
         Ok(())
     }
@@ -298,8 +308,13 @@ impl AssignExpression {
     ) -> anyhow::Result<()> {
         self.left.resolve(context)?;
         self.right.resolve(context)?;
-        context.equalize_types(self_type, &Type::UNIT)?;
-        context.equalize_types(&self.left.type_, &self.right.type_)?;
+        context.equalize_types(self_type, &self.syn_repr.span(), &Type::UNIT, None)?;
+        context.equalize_types(
+            &self.left.type_,
+            &self.left.syn_repr.span(),
+            &self.right.type_,
+            Some(&self.right.syn_repr.span()),
+        )?;
         // TODO: verify that left is a valid place expression.
         Ok(())
     }
@@ -328,7 +343,7 @@ impl GroupExpression {
         self_type: &Type,
     ) -> anyhow::Result<()> {
         self.inner.resolve(context)?;
-        context.equalize_types(self_type, &self.inner.type_)
+        context.equalize_types(self_type, &self.syn_repr.span(), &self.inner.type_, None)
     }
 }
 
@@ -355,7 +370,7 @@ impl ParenthesizedExpression {
         self_type: &Type,
     ) -> anyhow::Result<()> {
         self.inner.resolve(context)?;
-        context.equalize_types(self_type, &self.inner.type_)
+        context.equalize_types(self_type, &self.syn_repr.span(), &self.inner.type_, None)
     }
 }
 
@@ -387,9 +402,19 @@ impl BinaryExpression {
         self.left.resolve(context)?;
         self.right.resolve(context)?;
         if matches!(&self.syn_repr.op, syn::BinOp::And(_) | syn::BinOp::Or(_)) {
-            context.equalize_types(&self.left.type_, &Type::BOOL)?;
-            context.equalize_types(&self.right.type_, &Type::BOOL)?;
-            context.equalize_types(self_type, &Type::BOOL)?;
+            context.equalize_types(
+                &self.left.type_,
+                &self.left.syn_repr.span(),
+                &Type::BOOL,
+                None,
+            )?;
+            context.equalize_types(
+                &self.right.type_,
+                &self.right.syn_repr.span(),
+                &Type::BOOL,
+                None,
+            )?;
+            context.equalize_types(self_type, &self.syn_repr.span(), &Type::BOOL, None)?;
             return Ok(());
         }
         let (trait_path, _method_name, _take_ref) = binary_op_to_trait(&self.syn_repr.op)?;
@@ -406,48 +431,63 @@ impl BinaryExpression {
             | syn::BinOp::BitOr(_)
             | syn::BinOp::Shl(_)
             | syn::BinOp::Shr(_) => {
-                if self
-                    .left
-                    .type_
-                    .as_numeric()
-                    .is_some_and(|n| n.is_unknown_integer())
-                    && self_type.as_numeric().is_some_and(|n| n.is_known_integer())
-                {
-                    context.equalize_types(&self.left.type_, self_type)?;
-                }
-                let impls = context
-                    .interpreter
-                    .scopes
-                    .trait_impls(
-                        context.interpreter,
-                        &self.left.type_,
-                        TraitRequest::Path(trait_path),
-                        &self.syn_repr.span(),
-                        None,
-                    )?
-                    .into_iter()
-                    .filter(|impl_| {
-                        if self
-                            .right
-                            .type_
-                            .as_numeric()
-                            .is_some_and(|n| n.is_unknown_integer())
-                        {
-                            impl_.trait_instance().arguments.first().is_some_and(|arg| {
-                                arg.as_numeric().is_some_and(|arg| arg.is_known_integer())
-                            })
-                        } else {
-                            true
-                        }
-                    })
-                    .collect_vec();
-                if impls.len() == 1 {
-                    let arg_type = impls[0]
-                        .trait_instance()
-                        .arguments
-                        .first()
-                        .context("missing generic arg in binary operator trait")?;
-                    context.equalize_types(&self.right.type_, arg_type)?;
+                if context.strength == 1 {
+                    if self
+                        .left
+                        .type_
+                        .as_numeric()
+                        .is_some_and(|n| n.is_unknown_integer())
+                        && self_type.as_numeric().is_some_and(|n| n.is_known_integer())
+                    {
+                        context.equalize_types(
+                            &self.left.type_,
+                            &self.left.syn_repr.span(),
+                            self_type,
+                            Some(&self.syn_repr.span()),
+                        )?;
+                    }
+                    let impls = context
+                        .interpreter
+                        .scopes
+                        .trait_impls(
+                            context.interpreter,
+                            &self.left.type_,
+                            TraitRequest::Path(trait_path),
+                            &self.syn_repr.span(),
+                            None,
+                        )?
+                        .into_iter()
+                        .filter(|impl_| {
+                            if self
+                                .right
+                                .type_
+                                .as_numeric()
+                                .is_some_and(|n| n.is_unknown_integer())
+                            {
+                                impl_.trait_instance().arguments.first().is_some_and(|arg| {
+                                    arg.as_numeric().is_some_and(|arg| arg.is_known_integer())
+                                })
+                            } else {
+                                true
+                            }
+                        })
+                        .collect_vec();
+                    if impls.len() == 1 {
+                        let arg_type = impls[0]
+                            .trait_instance()
+                            .arguments
+                            .first()
+                            .context("missing generic arg in binary operator trait")?;
+                        println!("ok1 {:?}\n{:?} <=> {:?}", self, self.right.type_, arg_type);
+                        // Ignore error: if type doesn't match, it should manifest as
+                        // missing trait impl.
+                        let _ = context.equalize_types(
+                            &self.right.type_,
+                            &self.right.syn_repr.span(),
+                            arg_type,
+                            Some(&self.syn_repr.span()),
+                        );
+                    }
                 }
             }
             syn::BinOp::Eq(_)
@@ -456,8 +496,13 @@ impl BinaryExpression {
             | syn::BinOp::Ne(_)
             | syn::BinOp::Ge(_)
             | syn::BinOp::Gt(_) => {
-                context.equalize_types(&self.left.type_, &self.right.type_)?;
-                context.equalize_types(self_type, &Type::BOOL)?;
+                context.equalize_types(
+                    &self.right.type_,
+                    &self.right.syn_repr.span(),
+                    &self.left.type_,
+                    Some(&self.left.syn_repr.span()),
+                )?;
+                context.equalize_types(self_type, &self.syn_repr.span(), &Type::BOOL, None)?;
             }
             syn::BinOp::AddAssign(_)
             | syn::BinOp::SubAssign(_)
@@ -469,7 +514,7 @@ impl BinaryExpression {
             | syn::BinOp::BitOrAssign(_)
             | syn::BinOp::ShlAssign(_)
             | syn::BinOp::ShrAssign(_) => {
-                context.equalize_types(self_type, &Type::UNIT)?;
+                context.equalize_types(self_type, &self.syn_repr.span(), &Type::UNIT, None)?;
             }
             _ => bail!("unknown operator"),
         }
@@ -507,9 +552,11 @@ impl UnaryExpression {
             syn::UnOp::Deref(_) => {
                 context.equalize_types(
                     &self.base.type_,
+                    &self.base.syn_repr.span(),
                     &Type::RefMut {
                         target: Box::new(self_type.clone()),
                     },
+                    Some(&self.syn_repr.span()),
                 )?;
             }
             syn::UnOp::Not(_) | syn::UnOp::Neg(_) => {
@@ -520,7 +567,12 @@ impl UnaryExpression {
                     .is_some_and(|n| n.is_unknown_integer())
                     && self_type.as_numeric().is_some_and(|n| n.is_known_integer())
                 {
-                    context.equalize_types(&self.base.type_, self_type)?;
+                    context.equalize_types(
+                        &self.base.type_,
+                        &self.base.syn_repr.span(),
+                        self_type,
+                        Some(&self.syn_repr.span()),
+                    )?;
                 }
             }
             _ => bail!("unknown unary operator"),
@@ -589,7 +641,18 @@ impl IndexExpression {
                 .arguments
                 .first()
                 .context("missing generic arg in index trait")?;
-            context.equalize_types(&self.index.type_, arg_type)?;
+            context.equalize_types(
+                &self.index.type_,
+                &self.index.syn_repr.span(),
+                arg_type,
+                impls[0]
+                    .syn_item()
+                    .trait_
+                    .as_ref()
+                    .and_then(|t| t.1.segments.last())
+                    .map(|s| s.span())
+                    .as_deref(),
+            )?;
         }
         Ok(())
     }
@@ -622,8 +685,8 @@ impl BlockExpression {
         let mut new_context = context.enter_scope(ScopePathComponent::block(self.syn_repr.block()));
         self.block.resolve(&mut new_context)?;
         drop(new_context);
-        for type_ in self.block.returned_types() {
-            context.equalize_types(self_type, &type_)?;
+        for (type_, span) in self.block.returned_types() {
+            context.equalize_types(&type_, &span, self_type, None)?;
         }
         Ok(())
     }
@@ -676,7 +739,7 @@ impl BreakExpression {
         if let Some(value) = &mut self.value {
             value.resolve(context)?;
         }
-        context.equalize_types(self_type, &Type::Never)
+        context.equalize_types(self_type, &self.syn_repr.span(), &Type::Never, None)
     }
 }
 
@@ -707,7 +770,7 @@ impl ReturnExpression {
         context: &mut FunctionAnalysisContext<'_>,
         self_type: &Type,
     ) -> anyhow::Result<()> {
-        context.equalize_types(self_type, &Type::Never)
+        context.equalize_types(self_type, &self.syn_repr.span(), &Type::Never, None)
     }
 }
 
@@ -756,7 +819,12 @@ impl CallExpression {
             self.arguments.iter().map(|arg| arg.type_.clone()).collect(),
             self_type.clone(),
         );
-        context.equalize_types(&self.callable.type_, &Type::Fn(Box::new(expected_fn_type)))
+        context.equalize_types(
+            &self.callable.type_,
+            &self.callable.syn_repr.span(),
+            &Type::Fn(Box::new(expected_fn_type)),
+            None,
+        )
     }
 }
 
@@ -791,7 +859,12 @@ impl CastExpression {
         )?;
 
         self.inner.resolve(context)?;
-        context.equalize_types(self_type, &self.destination_type)
+        context.equalize_types(
+            self_type,
+            &self.syn_repr.span(),
+            &self.destination_type,
+            Some(&self.syn_repr.ty.span()),
+        )
     }
 }
 
@@ -884,7 +957,7 @@ impl FieldAccessExpression {
             )
         })?;
 
-        context.equalize_types(self_type, &field_type)
+        context.equalize_types(self_type, &self.syn_repr.span(), &field_type, None)
     }
 }
 
@@ -924,7 +997,7 @@ impl ForLoopExpression {
         self.body.resolve(&mut new_context)?;
         drop(new_context);
         // TODO: forbid breaks with value inside for loop
-        context.equalize_types(self_type, &Type::UNIT)
+        context.equalize_types(self_type, &self.syn_repr.span(), &Type::UNIT, None)
     }
 }
 
@@ -952,7 +1025,8 @@ impl LoopExpression {
         let mut new_context = context.enter_scope(ScopePathComponent::block(&self.syn_repr.body));
         self.body.resolve(&mut new_context)?;
         drop(new_context);
-        context.equalize_types(&self.body.last_expr_type(), &Type::UNIT)?;
+        let (last_expr_type, last_expr_span) = self.body.last_expr_type();
+        context.equalize_types(&last_expr_type, &last_expr_span, &Type::UNIT, None)?;
         // TODO: look for matching breaks inside body and equalize break value types.
         Ok(())
     }
@@ -989,8 +1063,14 @@ impl WhileLoopExpression {
         self.condition.resolve(&mut new_context)?;
         self.body.resolve(&mut new_context)?;
         drop(new_context);
-        context.equalize_types(&self.condition.type_, &Type::BOOL)?;
-        context.equalize_types(&self.body.last_expr_type(), &Type::UNIT)?;
+        context.equalize_types(
+            &self.condition.type_,
+            &self.condition.syn_repr.span(),
+            &Type::BOOL,
+            None,
+        )?;
+        let (last_expr_type, last_expr_span) = self.body.last_expr_type();
+        context.equalize_types(&last_expr_type, &last_expr_span, &Type::UNIT, None)?;
         // TODO: forbid breaks with value inside while loop
         Ok(())
     }
@@ -1038,10 +1118,34 @@ impl IfExpression {
         if let Some(else_) = &mut self.else_ {
             else_.resolve(context)?;
         }
-        context.equalize_types(&self.condition.type_, &Type::BOOL)?;
-        context.equalize_types(&self.then.last_expr_type(), self_type)?;
+        context.equalize_types(
+            &self.condition.type_,
+            &self.condition.syn_repr.span(),
+            &Type::BOOL,
+            None,
+        )?;
+        let (then_last_expr_type, then_last_expr_span) = self.then.last_expr_type();
+
         if let Some(else_) = &self.else_ {
-            context.equalize_types(&self.then.last_expr_type(), &else_.type_)?;
+            context.equalize_types(
+                &then_last_expr_type,
+                &then_last_expr_span,
+                self_type,
+                Some(&self.syn_repr.span()),
+            )?;
+            context.equalize_types(
+                &then_last_expr_type,
+                &then_last_expr_span,
+                &else_.type_,
+                Some(&else_.syn_repr.span()),
+            )?;
+        } else {
+            context.equalize_types(
+                &then_last_expr_type,
+                &then_last_expr_span,
+                &Type::UNIT,
+                None,
+            )?;
         }
         Ok(())
     }
@@ -1075,7 +1179,12 @@ impl LiteralExpression {
             context.current_type_substitutions,
         )?;
         // TODO: validate type after substitution
-        context.equalize_types(&self.literal.type_, self_type)
+        context.equalize_types(
+            &self.literal.type_,
+            self.literal.syn_repr.span(),
+            self_type,
+            None,
+        )
     }
 }
 
@@ -1150,7 +1259,12 @@ impl MatchExpression {
     ) -> anyhow::Result<()> {
         for arm in &mut self.arms {
             arm.resolve(context)?;
-            context.equalize_types(self_type, &arm.body.type_)?;
+            context.equalize_types(
+                &arm.body.type_,
+                &arm.body.syn_repr.span(),
+                self_type,
+                Some(&self.syn_repr.span()),
+            )?;
         }
         Ok(())
     }
@@ -1244,7 +1358,7 @@ impl LocalBindingValueExpression {
         self_type: &Type,
     ) -> anyhow::Result<()> {
         let type_ = context.local_type(&self.binding_ident)?;
-        context.equalize_types(&type_, self_type)
+        context.equalize_types(&type_, &self.syn_repr.span(), self_type, None)
     }
 }
 
@@ -1317,7 +1431,12 @@ impl FunctionPointerExpression {
                 ));
             }
         };
-        context.equalize_types(&Type::Fn(Box::new(fn_type.clone())), self_type)
+        context.equalize_types(
+            &Type::Fn(Box::new(fn_type.clone())),
+            &self.syn_repr.span(),
+            self_type,
+            None,
+        )
     }
 }
 
@@ -1339,7 +1458,12 @@ impl UnitStructOrVariantValueExpression {
             context.current_type_substitutions,
         )?;
 
-        context.equalize_types(&self.definition.as_type(), self_type)
+        context.equalize_types(
+            self_type,
+            &self.syn_repr.span(),
+            &self.definition.as_type(),
+            None,
+        )
     }
 }
 
@@ -1390,7 +1514,7 @@ impl ConstExpression {
                 bail!(unsupported(&self.syn_repr, "ParameterDependentConst type"));
             }
         };
-        context.equalize_types(type_, self_type)
+        context.equalize_types(type_, &self.syn_repr.span(), self_type, None)
     }
 }
 
@@ -1463,7 +1587,7 @@ impl ReferenceExpression {
         } else {
             Type::Ref { target }
         };
-        context.equalize_types(&type_, self_type)
+        context.equalize_types(&type_, &self.syn_repr.span(), self_type, None)
     }
 }
 
@@ -1550,7 +1674,12 @@ impl StructOrVariantExpression {
         for field in &mut self.fields {
             field.value.resolve(context)?;
         }
-        context.equalize_types(&self.definition.as_type(), self_type)
+        context.equalize_types(
+            &self.definition.as_type(),
+            &self.syn_repr.span(),
+            self_type,
+            None,
+        )
     }
 }
 

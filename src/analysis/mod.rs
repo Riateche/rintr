@@ -249,10 +249,21 @@ impl Local {
         }
         self.pattern.resolve(context)?;
         if let Some(init_value) = &self.init_value {
-            context.equalize_types(&self.pattern.type_, init_value.type_())?;
+            context.equalize_types(
+                &self.pattern.type_,
+                &self.pattern.syn_repr.span(),
+                init_value.type_(),
+                Some(&init_value.syn_repr.span()),
+            )?;
         }
         if let Some(type_ascription) = &self.type_ascription {
-            context.equalize_types(&self.pattern.type_, type_ascription)?;
+            // TODO: fetch type ascription span
+            context.equalize_types(
+                &self.pattern.type_,
+                &self.pattern.syn_repr.span(),
+                type_ascription,
+                None,
+            )?;
         }
         if let Some(diverge) = &mut self.diverge {
             diverge.resolve(context)?;
@@ -386,22 +397,17 @@ impl Block {
         Ok(())
     }
 
-    pub fn last_expr_type(&self) -> Type {
+    pub fn last_expr_type(&self) -> (Type, Span) {
         self.statements
             .iter()
             .rev()
             .find_map(|s| s.as_expr())
-            .map(|(expr, semi)| {
-                if semi.is_none() {
-                    expr.type_().clone()
-                } else {
-                    Type::UNIT
-                }
-            })
-            .unwrap_or(Type::UNIT)
+            .filter(|(_expr, semi)| semi.is_none())
+            .map(|(expr, _semi)| (expr.type_().clone(), expr.syn_repr.span().into_owned()))
+            .unwrap_or_else(|| (Type::UNIT, self.syn_repr.brace_token.span.close()))
     }
 
-    pub fn returned_types(&self) -> impl Iterator<Item = Type> {
+    pub fn returned_types(&self) -> impl Iterator<Item = (Type, Span)> {
         // TODO: add output type of any matching break/return expression inside the block.
         once(self.last_expr_type())
     }
