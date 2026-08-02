@@ -4,7 +4,6 @@ use {
     crate::{
         binding::BindingFrames,
         context::InterpreterContext,
-        definitions::TypeParameter,
         executor::syn_type_to_type_with_binding_frames,
         name_resolver::PathContext,
         scope_path::ScopePath,
@@ -170,7 +169,7 @@ impl FieldsDefinitionKind {
         &self,
         context: &InterpreterContext,
         span: &Span,
-        mapping: &IndexMap<TypeParameter, Type>,
+        mapping: &IndexMap<Type, Type>,
     ) -> anyhow::Result<Self> {
         match self {
             Self::Named(fields) => {
@@ -239,7 +238,7 @@ impl FieldDefinition {
         &self,
         context: &InterpreterContext,
         span: &Span,
-        mapping: &IndexMap<TypeParameter, Type>,
+        mapping: &IndexMap<Type, Type>,
     ) -> anyhow::Result<Self> {
         Ok(Self {
             ident: self.ident.clone(),

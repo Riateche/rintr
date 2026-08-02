@@ -1799,7 +1799,7 @@ fn resolve_path_inner(
 
                     match item {
                         ValueNamespaceItemKind::Function(item) => {
-                            let mapping = params.params().iter().cloned().zip(arguments).collect();
+                            let mapping = params.create_mapping(&arguments)?;
                             ResolvedPath::Function(item.definition(context)?.substitute_params(
                                 context,
                                 &ctx.segment.arguments.span(),
@@ -1831,7 +1831,8 @@ fn resolve_path_inner(
 
                     match item {
                         ImplItemDefinition::Method(method) => {
-                            let mapping = params.iter().cloned().zip(arguments).collect();
+                            let mapping =
+                                method.as_function().generics().create_mapping(&arguments)?;
                             let new_method = method.substitute_params(
                                 context,
                                 &ctx.segment.arguments.span(),
@@ -1845,7 +1846,7 @@ fn resolve_path_inner(
                             resolved.clone()
                         }
                         ImplItemDefinition::Type(type_) => {
-                            let mapping = params.iter().cloned().zip(arguments).collect();
+                            let mapping = type_.type_params().create_mapping(&arguments)?;
                             let new_type = type_.substitute_params(
                                 context,
                                 &ctx.segment.arguments.span(),

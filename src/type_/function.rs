@@ -1,5 +1,5 @@
 use {
-    crate::{context::InterpreterContext, definitions::TypeParameter, type_::Type},
+    crate::{context::InterpreterContext, type_::Type},
     indexmap::IndexMap,
     itertools::Itertools,
     proc_macro2::Span,
@@ -33,7 +33,7 @@ impl FnType {
         &self,
         context: &InterpreterContext,
         span: &Span,
-        mapping: &IndexMap<TypeParameter, Type>,
+        mapping: &IndexMap<Type, Type>,
     ) -> anyhow::Result<Self> {
         Ok(Self {
             arguments: self

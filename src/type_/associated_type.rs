@@ -1,9 +1,6 @@
 use {
     crate::{
-        context::InterpreterContext,
-        definitions::{TraitInstance, TypeParameter},
-        scopes::TraitRequest,
-        type_::Type,
+        context::InterpreterContext, definitions::TraitInstance, scopes::TraitRequest, type_::Type,
     },
     anyhow::Context,
     indexmap::IndexMap,
@@ -33,7 +30,7 @@ impl UnresolvedAssociatedType {
         &self,
         context: &InterpreterContext,
         span: &Span,
-        mapping: &IndexMap<TypeParameter, Type>,
+        mapping: &IndexMap<Type, Type>,
     ) -> anyhow::Result<Type> {
         let new_self_type = self.self_type.substitute_params(context, span, mapping)?;
         let new_trait = self.trait_.substitute_params(context, span, mapping)?;

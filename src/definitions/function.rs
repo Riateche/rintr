@@ -290,7 +290,7 @@ impl FunctionDefinition {
         &self,
         context: &InterpreterContext,
         span: &Span,
-        mapping: &IndexMap<TypeParameter, Type>,
+        mapping: &IndexMap<Type, Type>,
     ) -> anyhow::Result<FunctionDefinition> {
         if mapping.is_empty() {
             return Ok(self.clone());

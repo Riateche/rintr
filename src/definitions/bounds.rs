@@ -2,7 +2,7 @@ use {
     crate::{
         Error, ErrorId, ScopePath,
         context::InterpreterContext,
-        definitions::{TraitInstance, TypeParameter},
+        definitions::TraitInstance,
         executor::syn_type_to_type,
         name_resolver::{PathContext, resolve_path_as_trait},
         operators::WELL_KNOWN_TRAITS,
@@ -159,7 +159,7 @@ impl Bounds {
     /// kept in the output `Bounds`.
     pub fn substitute_params(
         &self,
-        mapping: &IndexMap<TypeParameter, Type>,
+        mapping: &IndexMap<Type, Type>,
         context: &InterpreterContext,
         call_site: &Span,
     ) -> anyhow::Result<Bounds> {

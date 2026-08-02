@@ -140,7 +140,7 @@ impl TraitInstance {
         &self,
         context: &InterpreterContext,
         span: &Span,
-        mapping: &IndexMap<TypeParameter, Type>,
+        mapping: &IndexMap<Type, Type>,
     ) -> anyhow::Result<Self> {
         Ok(Self {
             trait_: self.trait_.clone(),

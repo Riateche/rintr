@@ -323,7 +323,7 @@ impl EnumDefinition {
         &self,
         context: &InterpreterContext,
         span: &Span,
-        mapping: &IndexMap<TypeParameter, Type>,
+        mapping: &IndexMap<Type, Type>,
     ) -> anyhow::Result<Self> {
         Ok(Self(Arc::new(EnumDefinitionInner {
             type_params: self
@@ -562,7 +562,7 @@ impl EnumVariantDefinitionInfo {
         &self,
         context: &InterpreterContext,
         span: &Span,
-        mapping: &IndexMap<TypeParameter, Type>,
+        mapping: &IndexMap<Type, Type>,
     ) -> anyhow::Result<Self> {
         Ok(Self {
             ident: self.ident.clone(),
@@ -671,7 +671,7 @@ impl EnumVariantDefinition {
         &self,
         context: &InterpreterContext,
         span: &Span,
-        mapping: &IndexMap<TypeParameter, Type>,
+        mapping: &IndexMap<Type, Type>,
     ) -> anyhow::Result<Self> {
         let enum_ = self.enum_.substitute_params(context, span, mapping)?;
         enum_.variant(&self.info.ident)

@@ -1,5 +1,5 @@
 use {
-    crate::{context::InterpreterContext, definitions::TypeParameter, type_::Type},
+    crate::{context::InterpreterContext, type_::Type},
     derive_more::From,
     indexmap::IndexMap,
     itertools::Itertools,
@@ -30,7 +30,7 @@ impl TupleType {
         &self,
         context: &InterpreterContext,
         span: &Span,
-        mapping: &IndexMap<TypeParameter, Type>,
+        mapping: &IndexMap<Type, Type>,
     ) -> anyhow::Result<TupleType> {
         Ok(TupleType(
             self.0

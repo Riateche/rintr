@@ -165,7 +165,7 @@ impl ImplItemDefinition {
         &self,
         context: &InterpreterContext,
         span: &Span,
-        mapping: &IndexMap<TypeParameter, Type>,
+        mapping: &IndexMap<Type, Type>,
     ) -> anyhow::Result<Self> {
         match self {
             Self::Method(definition) => Ok(Self::Method(
