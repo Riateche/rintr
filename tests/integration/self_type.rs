@@ -253,7 +253,7 @@ fn self_type_struct_not_allowed_as_value() {
         }
         "#,
         @"
-    Error: expected value, found struct `crate::S`
+    Error: expected value, provided struct `crate::S`
        ╭─[ main.rs:4:9 ]
        │
      4 │         Self

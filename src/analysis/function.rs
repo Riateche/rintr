@@ -105,7 +105,7 @@ impl<'a> FunctionAnalysisContext<'a> {
                     err =
                         err.with_detail(span2, format!("expected type `{}` based on this", type2));
                 }
-                err.add_details(self.details);
+                // err.add_details(self.details);
                 bail!(err);
             };
 
@@ -197,8 +197,10 @@ fn type_substitutions(type1: &Type, type2: &Type) -> Option<Vec<(Type, Type)>> {
 
     match (type1, type2) {
         (Type::Numeric(inner_type1), Type::Numeric(inner_type2)) => {
-            if (inner_type1.is_known_integer() && inner_type2.is_unknown_integer())
-                || (inner_type1.is_known_float() && inner_type2.is_unknown_float())
+            if ((inner_type1.is_known_integer() || inner_type1.is_unknown_integer())
+                && inner_type2.is_unknown_integer())
+                || ((inner_type1.is_known_float() || inner_type1.is_unknown_float())
+                    && inner_type2.is_unknown_float())
             {
                 Some(vec![(type2.clone(), type1.clone())])
             } else {
@@ -350,20 +352,22 @@ pub fn resolve_function(
             )?;
         }
 
-        context.current_type_substitutions.clear();
-        if !context.new_type_substitutions.is_empty() {
-            *context.had_progress = true;
-            println!("-------------------\nblock: {block:#?}");
-            println!(
-                "new_type_substitutions: {:?}",
-                context.new_type_substitutions
+        if result.is_ok() {
+            context.current_type_substitutions.clear();
+            if !context.new_type_substitutions.is_empty() {
+                *context.had_progress = true;
+                println!("-------------------\nblock: {block:#?}");
+                println!(
+                    "new_type_substitutions: {:?}",
+                    context.new_type_substitutions
+                );
+                println!("result: {result:?}");
+            }
+            mem::swap(
+                context.current_type_substitutions,
+                context.new_type_substitutions,
             );
-            println!("result: {result:?}");
         }
-        mem::swap(
-            context.current_type_substitutions,
-            context.new_type_substitutions,
-        );
 
         if *context.had_progress {
             context.strength = 0;

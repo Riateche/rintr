@@ -78,6 +78,10 @@ impl StructType {
         let fields = definition.fields().value_from_bytes(context, span, bytes)?;
         Ok(StructValue::new_validated(definition, fields))
     }
+
+    pub fn description_for_error(&self) -> String {
+        format!("struct `{}`", self)
+    }
 }
 
 impl fmt::Display for StructType {

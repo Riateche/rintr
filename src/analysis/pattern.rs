@@ -286,7 +286,7 @@ impl PatternFields {
             })
         } else {
             bail!(Error::new(
-                ErrorId::InvalidPattern,
+                ErrorId::ExpectedTupleStructOrVariant,
                 &syn_repr,
                 format!(
                     "expected tuple struct or tuple variant, found {}",
@@ -864,7 +864,7 @@ pub fn parse_tuple_struct_pattern(
         // struct/variant/const that would be used otherwise, so we can't ignore them
         // during path resolution.
         ValueDefinition::Function(definition) => bail!(Error::new(
-            ErrorId::InvalidPattern,
+            ErrorId::ExpectedTupleStructOrVariant,
             &syn_repr,
             format!(
                 "expected tuple struct or tuple variant, found function `{}`",
@@ -875,7 +875,7 @@ pub fn parse_tuple_struct_pattern(
         ValueDefinition::Struct(definition) => definition.into(),
         ValueDefinition::Variant(definition) => definition.into(),
         ValueDefinition::Const(definition) => bail!(Error::new(
-            ErrorId::InvalidPattern,
+            ErrorId::ExpectedTupleStructOrVariant,
             &syn_repr,
             format!(
                 "expected tuple struct or tuple variant, found constant `{}`",
