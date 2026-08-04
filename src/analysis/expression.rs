@@ -682,7 +682,7 @@ impl BlockExpression {
         self_type: &Type,
     ) -> anyhow::Result<()> {
         let mut new_context = context.enter_scope(ScopePathComponent::block(self.syn_repr.block()));
-        self.block.resolve(&mut new_context)?;
+        self.block.resolve(&mut new_context, None)?;
         drop(new_context);
         for (type_, span) in self.block.returned_types() {
             context.equalize_types(&type_, &span, self_type, None)?;
@@ -993,7 +993,7 @@ impl ForLoopExpression {
         self.iterator.resolve(context)?;
         let mut new_context = context.enter_scope(ScopePathComponent::block(&self.syn_repr.body));
         self.pattern.resolve(&mut new_context)?;
-        self.body.resolve(&mut new_context)?;
+        self.body.resolve(&mut new_context, None)?;
         drop(new_context);
         // TODO: forbid breaks with value inside for loop
         context.equalize_types(self_type, &self.syn_repr.span(), &Type::UNIT, None)
@@ -1022,7 +1022,7 @@ impl LoopExpression {
         _self_type: &Type,
     ) -> anyhow::Result<()> {
         let mut new_context = context.enter_scope(ScopePathComponent::block(&self.syn_repr.body));
-        self.body.resolve(&mut new_context)?;
+        self.body.resolve(&mut new_context, None)?;
         drop(new_context);
         let (last_expr_type, last_expr_span) = self.body.last_expr_type();
         context.equalize_types(&last_expr_type, &last_expr_span, &Type::UNIT, None)?;
@@ -1060,7 +1060,7 @@ impl WhileLoopExpression {
     ) -> anyhow::Result<()> {
         let mut new_context = context.enter_scope(ScopePathComponent::while_(&self.syn_repr));
         self.condition.resolve(&mut new_context)?;
-        self.body.resolve(&mut new_context)?;
+        self.body.resolve(&mut new_context, None)?;
         drop(new_context);
         context.equalize_types(
             &self.condition.type_,
@@ -1112,7 +1112,7 @@ impl IfExpression {
     ) -> anyhow::Result<()> {
         let mut new_context = context.enter_scope(ScopePathComponent::if_then(&self.syn_repr));
         self.condition.resolve(&mut new_context)?;
-        self.then.resolve(&mut new_context)?;
+        self.then.resolve(&mut new_context, None)?;
         drop(new_context);
         if let Some(else_) = &mut self.else_ {
             else_.resolve(context)?;

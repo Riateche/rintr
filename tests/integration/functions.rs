@@ -101,6 +101,7 @@ fn function_return() {
             println!("{}", 1_u32);
             return 42_u32;
             println!("{}", 2_u32);
+            43_u32
         }
 
         fn main() {
