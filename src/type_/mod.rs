@@ -64,6 +64,12 @@ pub enum Type {
     AssociatedType(Box<UnresolvedAssociatedType>),
 }
 
+impl From<FnType> for Type {
+    fn from(value: FnType) -> Self {
+        Self::Fn(Box::new(value))
+    }
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
 pub struct UnknownType(u64);
 

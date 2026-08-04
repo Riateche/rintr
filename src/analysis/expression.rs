@@ -6,7 +6,8 @@ use {
             StructOrVariantDefinition, function::FunctionAnalysisContext, pattern::Pattern,
         },
         definitions::{
-            ConstDefinition, FieldsDefinitionKind, FunctionDefinition, StructDefinition,
+            ConstDefinition, FieldsDefinitionKind, FunctionDefinition, ImplItemDefinition,
+            StructDefinition,
         },
         error::unsupported,
         executor::{binary_op_to_trait, member_text},
@@ -16,7 +17,7 @@ use {
         },
         operators::WELL_KNOWN_TRAITS,
         scope_path::ScopePathComponent,
-        scopes::TraitRequest,
+        scopes::{AssociatedItemQuery, TraitRequest},
         type_::{FnType, TupleType, Type},
     },
     anyhow::{Context, bail},
@@ -24,7 +25,7 @@ use {
     derive_more::From,
     itertools::Itertools,
     proc_macro2::Span,
-    std::borrow::Cow,
+    std::{borrow::Cow, iter::once},
     syn::spanned::Spanned,
 };
 
@@ -151,6 +152,20 @@ impl Expression {
         &self.type_
     }
 
+    fn try_promote(&mut self, context: &mut FunctionAnalysisContext<'_>) -> anyhow::Result<()> {
+        match &self.kind {
+            ExpressionKind::Binary(expression) => bail!("TODO"),
+            ExpressionKind::Unary(expression) => bail!("TODO"),
+            ExpressionKind::Index(expression) => bail!("TODO"),
+            ExpressionKind::MethodCall(expression) => {
+                let output = expression.try_promote(context)?;
+                self.kind = output.into();
+            }
+            _ => {}
+        }
+        Ok(())
+    }
+
     pub fn resolve(&mut self, context: &mut FunctionAnalysisContext<'_>) -> anyhow::Result<()> {
         self.type_ = self.type_.substitute_params(
             context.interpreter,
@@ -158,7 +173,7 @@ impl Expression {
             context.current_type_substitutions,
         )?;
 
-        match &mut self.kind {
+        let result = match &mut self.kind {
             ExpressionKind::Array(e) => e.resolve(context, &self.type_),
             ExpressionKind::Assign(e) => e.resolve(context, &self.type_),
             ExpressionKind::Block(e) => e.resolve(context, &self.type_),
@@ -189,7 +204,10 @@ impl Expression {
             ExpressionKind::Unary(e) => e.resolve(context, &self.type_),
             ExpressionKind::Index(e) => e.resolve(context, &self.type_),
             ExpressionKind::MethodCall(e) => e.resolve(context, &self.type_),
-        }
+        };
+        result?;
+        let _ = self.try_promote(context);
+        Ok(())
     }
 }
 
@@ -1370,6 +1388,51 @@ impl MethodCallExpression {
             argument.resolve(context)?;
         }
         Ok(())
+    }
+
+    pub fn try_promote(
+        &self,
+        context: &mut FunctionAnalysisContext<'_>,
+    ) -> anyhow::Result<CallExpression> {
+        let item = context
+            .interpreter
+            .scopes
+            .associated_item(AssociatedItemQuery {
+                ctx: context.interpreter,
+                self_type: &self.receiver.type_,
+                ident: &self.syn_repr.method,
+                only_methods_with_receiver: true,
+                only_in_scope: true,
+                from_scope_path: &context.scope_path,
+                diagnostics: None,
+                namespace: None,
+            })?
+            .context("no matching method")?;
+
+        let method = match item {
+            ImplItemDefinition::Method(method) => method,
+            ImplItemDefinition::Const(_) => bail!("requested method, got const"),
+            ImplItemDefinition::Type(..) => bail!("requested method, got type"),
+        };
+
+        let callable = FunctionPointerExpression {
+            kind: FunctionPointerExpressionKind::Function(method.as_function().clone()),
+            syn_repr: self.syn_repr.clone().into(),
+        };
+        let output = CallExpression {
+            callable: Box::new(Expression {
+                kind: callable.into(),
+                type_: method.as_function().fn_type().clone().into(),
+                syn_repr: syn::Expr::MethodCall(self.syn_repr.clone()),
+            }),
+            arguments: once(&*self.receiver)
+                .chain(&self.arguments)
+                .cloned()
+                .collect(),
+            syn_repr: self.syn_repr.clone().into(),
+        };
+
+        Ok(output)
     }
 }
 
