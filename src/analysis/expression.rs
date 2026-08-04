@@ -6,21 +6,20 @@ use {
             StructOrVariantDefinition, function::FunctionAnalysisContext, pattern::Pattern,
         },
         definitions::{
-            ConstDefinition, FieldsDefinitionKind, FunctionDefinition, ImplItemDefinition,
-            StructDefinition,
+            ConstDefinition, FieldsDefinitionKind, FunctionDefinition, StructDefinition,
         },
         error::unsupported,
-        executor::{binary_op_to_trait, member_text},
+        executor::{binary_op_to_trait, find_matching_method, member_text},
         name_resolver::{
             PathContext, ValueDefinition, resolve_path_as_struct_variant_or_union,
             resolve_path_as_value_definition,
         },
         operators::WELL_KNOWN_TRAITS,
         scope_path::ScopePathComponent,
-        scopes::{AssociatedItemQuery, TraitRequest},
+        scopes::TraitRequest,
         type_::{FnType, TupleType, Type},
     },
-    anyhow::{Context, bail},
+    anyhow::{Context, bail, ensure},
     cadd::convert::IntoType,
     derive_more::From,
     itertools::Itertools,
@@ -152,14 +151,17 @@ impl Expression {
         &self.type_
     }
 
-    fn try_promote(&mut self, context: &mut FunctionAnalysisContext<'_>) -> anyhow::Result<()> {
+    fn try_promote(&mut self, _context: &mut FunctionAnalysisContext<'_>) -> anyhow::Result<()> {
         match &self.kind {
-            ExpressionKind::Binary(expression) => bail!("TODO"),
-            ExpressionKind::Unary(expression) => bail!("TODO"),
-            ExpressionKind::Index(expression) => bail!("TODO"),
-            ExpressionKind::MethodCall(expression) => {
-                let output = expression.try_promote(context)?;
-                self.kind = output.into();
+            ExpressionKind::Binary(_) | ExpressionKind::Unary(_) | ExpressionKind::Index(_) => {
+                // TODO
+            }
+            ExpressionKind::MethodCall(_expression) => {
+                // TODO: solve remaining error reporting issues
+                // let output = expression.try_promote(context)?;
+                // self.kind = output.into();
+                // *context.had_progress = true;
+                // println!("MethodCall promote success");
             }
             _ => {}
         }
@@ -167,6 +169,9 @@ impl Expression {
     }
 
     pub fn resolve(&mut self, context: &mut FunctionAnalysisContext<'_>) -> anyhow::Result<()> {
+        if context.strength >= 2 {
+            self.try_promote(context)?;
+        }
         self.type_ = self.type_.substitute_params(
             context.interpreter,
             &self.syn_repr.span(),
@@ -206,7 +211,10 @@ impl Expression {
             ExpressionKind::MethodCall(e) => e.resolve(context, &self.type_),
         };
         result?;
-        let _ = self.try_promote(context);
+        if context.strength < 2 {
+            let _ = self.try_promote(context);
+        }
+
         Ok(())
     }
 }
@@ -449,7 +457,7 @@ impl BinaryExpression {
             | syn::BinOp::BitOr(_)
             | syn::BinOp::Shl(_)
             | syn::BinOp::Shr(_) => {
-                if context.strength == 1 {
+                if context.strength >= 1 {
                     if self
                         .left
                         .type_
@@ -810,6 +818,14 @@ impl SynExprCall {
             SynExprCall::Index(expr) => expr.span(),
         }
     }
+
+    /// Returns `true` if the syn expr call is [`MethodCall`].
+    ///
+    /// [`MethodCall`]: SynExprCall::MethodCall
+    #[must_use]
+    pub fn is_method_call(&self) -> bool {
+        matches!(self, Self::MethodCall(..))
+    }
 }
 
 #[derive(Debug, Clone)]
@@ -846,15 +862,21 @@ impl CallExpression {
         }
         if let Type::Fn(fn_type) = &self.callable.type_ {
             if fn_type.arguments().len() != self.arguments.len() {
+                let argument_count_adjustment = if self.syn_repr.is_method_call() { 1 } else { 0 };
                 bail!(Error::new(
                     ErrorId::InvalidNumberOfArguments,
                     &self.syn_repr.span(),
                     format!(
                         "invalid number of arguments: expected {}, provided {}",
-                        fn_type.arguments().len(),
-                        self.arguments.len()
+                        fn_type
+                            .arguments()
+                            .len()
+                            .saturating_sub(argument_count_adjustment),
+                        self.arguments
+                            .len()
+                            .saturating_sub(argument_count_adjustment)
                     ),
-                    "wrong number of arguments",
+                    "invalid number of arguments",
                 ));
             }
             for (provided, expected) in self.arguments.iter().zip(fn_type.arguments()) {
@@ -1394,40 +1416,76 @@ impl MethodCallExpression {
         &self,
         context: &mut FunctionAnalysisContext<'_>,
     ) -> anyhow::Result<CallExpression> {
-        let item = context
-            .interpreter
-            .scopes
-            .associated_item(AssociatedItemQuery {
-                ctx: context.interpreter,
-                self_type: &self.receiver.type_,
-                ident: &self.syn_repr.method,
-                only_methods_with_receiver: true,
-                only_in_scope: true,
-                from_scope_path: &context.scope_path,
-                diagnostics: None,
-                namespace: None,
-            })?
-            .context("no matching method")?;
-
-        let method = match item {
-            ImplItemDefinition::Method(method) => method,
-            ImplItemDefinition::Const(_) => bail!("requested method, got const"),
-            ImplItemDefinition::Type(..) => bail!("requested method, got type"),
+        let Some(method) = find_matching_method(
+            context.interpreter,
+            &context.scope_path,
+            self.receiver.type_.clone(),
+            &self.syn_repr.method,
+            None,
+        )?
+        else {
+            let mut error = Error::new(
+                ErrorId::UnresolvedName,
+                &self.syn_repr.method,
+                format!(
+                    "no method `{}` found for {} in the current scope",
+                    &self.syn_repr.method,
+                    self.receiver.type_.description_for_error()
+                ),
+                "unresolved name",
+            );
+            let second_output = find_matching_method(
+                context.interpreter,
+                &context.scope_path,
+                self.receiver.type_.clone(),
+                &self.syn_repr.method,
+                Some(&mut error),
+            )?;
+            ensure!(
+                second_output.is_none(),
+                "same find operation should return None again"
+            );
+            bail!(error);
         };
 
         let callable = FunctionPointerExpression {
             kind: FunctionPointerExpressionKind::Function(method.as_function().clone()),
             syn_repr: self.syn_repr.clone().into(),
         };
+
+        let method_receiver_type = method.receiver_type().context("missing receiver type")?;
+        let receiver_expr = match method_receiver_type {
+            _ if method_receiver_type == &self.receiver.type_ => (*self.receiver).clone(),
+            Type::Ref { target } | Type::RefMut { target } if **target == self.receiver.type_ => {
+                Expression {
+                    kind: ExpressionKind::Reference(ReferenceExpression {
+                        base: Box::new((*self.receiver).clone()),
+                        syn_repr: SynReference::MethodReceiver {
+                            receiver_expression: self.receiver.syn_repr.clone(),
+                            is_mutable: method_receiver_type.is_ref_mut(),
+                        },
+                    }),
+                    type_: method_receiver_type.clone(),
+                    syn_repr: self.receiver.syn_repr.clone(),
+                }
+            }
+            _ => bail!(unsupported(
+                &self.receiver.syn_repr,
+                format!(
+                    "receiver type: declared `{}`, actual `{}`",
+                    method_receiver_type, &self.receiver.type_
+                )
+            )),
+        };
+
         let output = CallExpression {
             callable: Box::new(Expression {
                 kind: callable.into(),
                 type_: method.as_function().fn_type().clone().into(),
                 syn_repr: syn::Expr::MethodCall(self.syn_repr.clone()),
             }),
-            arguments: once(&*self.receiver)
-                .chain(&self.arguments)
-                .cloned()
+            arguments: once(receiver_expr)
+                .chain(self.arguments.iter().cloned())
                 .collect(),
             syn_repr: self.syn_repr.clone().into(),
         };
@@ -1668,7 +1726,35 @@ impl RangeExpression {
 pub struct ReferenceExpression {
     // from syn_repr: mutability
     pub base: Box<Expression>,
-    pub syn_repr: syn::ExprReference,
+    pub syn_repr: SynReference,
+}
+
+#[derive(Debug, Clone, From)]
+pub enum SynReference {
+    Reference(syn::ExprReference),
+    MethodReceiver {
+        receiver_expression: syn::Expr,
+        is_mutable: bool,
+    },
+}
+
+impl SynReference {
+    pub fn is_mutable(&self) -> bool {
+        match self {
+            SynReference::Reference(expr) => expr.mutability.is_some(),
+            SynReference::MethodReceiver { is_mutable, .. } => *is_mutable,
+        }
+    }
+
+    pub fn span(&self) -> Cow<'_, Span> {
+        match self {
+            SynReference::Reference(expr) => expr.span(),
+            SynReference::MethodReceiver {
+                receiver_expression,
+                ..
+            } => receiver_expression.span(),
+        }
+    }
 }
 
 impl ReferenceExpression {
@@ -1678,7 +1764,7 @@ impl ReferenceExpression {
     ) -> anyhow::Result<Self> {
         Ok(Self {
             base: Box::new(Expression::new((*syn_repr.expr).clone(), context)?),
-            syn_repr,
+            syn_repr: syn_repr.into(),
         })
     }
 
@@ -1689,7 +1775,7 @@ impl ReferenceExpression {
     ) -> anyhow::Result<()> {
         self.base.resolve(context)?;
         let target = Box::new(self.base.type_.clone());
-        let type_ = if self.syn_repr.mutability.is_some() {
+        let type_ = if self.syn_repr.is_mutable() {
             Type::RefMut { target }
         } else {
             Type::Ref { target }

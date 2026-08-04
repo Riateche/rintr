@@ -49,7 +49,7 @@ pub fn call_function(
                 function.fn_type().arguments().len(),
                 arguments.len()
             ),
-            "wrong number of arguments",
+            "invalid number of arguments",
         ));
     }
 
@@ -248,7 +248,7 @@ pub fn execute_function_call(
                 definition.fn_type().arguments().len(),
                 expr_call.args.len()
             ),
-            "wrong number of arguments",
+            "invalid number of arguments",
         ));
     }
 
