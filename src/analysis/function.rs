@@ -105,7 +105,10 @@ impl<'a> FunctionAnalysisContext<'a> {
                     err =
                         err.with_detail(span2, format!("expected type `{}` based on this", type2));
                 }
-                // err.add_details(self.details);
+                const EXTRA_DETAILS: bool = false;
+                if EXTRA_DETAILS {
+                    err.add_details(self.details);
+                }
                 bail!(err);
             };
 
@@ -245,9 +248,12 @@ fn type_substitutions(type1: &Type, type2: &Type) -> Option<Vec<(Type, Type)>> {
             {
                 Some(substitutions)
             } else {
-                None
+                // They could be the same, but we don't have enough information yet.
+                Some(Vec::new())
             }
         }
+        // They could be the same, but we don't have enough information yet.
+        (Type::AssociatedType(_), _) | (_, Type::AssociatedType(_)) => Some(Vec::new()),
         _ => None,
     }
 }
