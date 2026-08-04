@@ -90,6 +90,7 @@ pub enum ErrorId {
     NonDivergingElse,
     InvalidMonomorphization,
     InvalidCast,
+    ExpectedTupleStructOrVariant,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]

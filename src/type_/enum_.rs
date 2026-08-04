@@ -76,6 +76,10 @@ impl EnumType {
         self.enum_definition(context, span)?
             .value_from_bytes(context, span, bytes)
     }
+
+    pub fn description_for_error(&self) -> String {
+        format!("enum `{}`", self)
+    }
 }
 
 impl fmt::Display for EnumType {

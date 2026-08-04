@@ -255,6 +255,10 @@ impl StructDefinition {
             fields: self.0.fields.substitute_params(context, span, mapping)?,
         })))
     }
+
+    pub fn description_for_error(&self) -> String {
+        self.as_type().description_for_error()
+    }
 }
 
 #[derive(Debug, Serialize, Deserialize)]

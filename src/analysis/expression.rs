@@ -1117,12 +1117,14 @@ impl IfExpression {
         if let Some(else_) = &mut self.else_ {
             else_.resolve(context)?;
         }
-        context.equalize_types(
-            &self.condition.type_,
-            &self.condition.syn_repr.span(),
-            &Type::BOOL,
-            None,
-        )?;
+        if context.strength >= 1 {
+            context.equalize_types(
+                &self.condition.type_,
+                &self.condition.syn_repr.span(),
+                &Type::BOOL,
+                None,
+            )?;
+        }
         let (then_last_expr_type, then_last_expr_span) = self.then.last_expr_type();
 
         if let Some(else_) = &self.else_ {
@@ -1405,8 +1407,13 @@ impl FunctionPointerExpression {
         self_type: &Type,
     ) -> anyhow::Result<()> {
         println!("ok0 FunctionPointerExpression::resolve");
+        println!(
+            "current_type_substitutions = {:?}",
+            context.current_type_substitutions
+        );
         match &mut self.kind {
             FunctionPointerExpressionKind::Function(definition) => {
+                println!("substitute params in {}", definition.fn_scope_path());
                 *definition = definition
                     .substitute_params(
                         context.interpreter,
@@ -1725,7 +1732,15 @@ pub fn parse_path_expression(
                 definition.substitute_params(context.interpreter, &syn_repr.span(), &mapping)?;
 
             match definition.fields() {
-                FieldsDefinitionKind::Named(_) => bail!("expected tuple struct or unit struct"),
+                FieldsDefinitionKind::Named(_) => bail!(Error::new(
+                    ErrorId::ExpectedValue,
+                    &syn_repr.span(),
+                    format!(
+                        "expected value, provided {}",
+                        definition.description_for_error()
+                    ),
+                    "not a value"
+                )),
                 FieldsDefinitionKind::Unnamed(_) => {
                     let definition = definition.as_function().context("expected function")?;
                     FunctionPointerExpression::new(definition, syn_repr).into()

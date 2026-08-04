@@ -162,8 +162,8 @@ fn generic_fn_unsatisfied_bound() {
        ╭─[ main.rs:4:5 ]
        │
      4 │     x(S);
-       │     ──┬─
-       │       ╰─── unsatisfied trait bound
+       │     ┬
+       │     ╰── unsatisfied trait bound
        │
        ├─[ main.rs:4:5 ]
        │
@@ -190,8 +190,8 @@ fn generic_fn_unsatisfied_bound_in_where() {
        ╭─[ main.rs:4:5 ]
        │
      4 │     x(S);
-       │     ──┬─
-       │       ╰─── unsatisfied trait bound
+       │     ┬
+       │     ╰── unsatisfied trait bound
        │
        ├─[ main.rs:4:5 ]
        │
