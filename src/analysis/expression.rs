@@ -782,6 +782,18 @@ pub enum SynExprCall {
     Index(syn::ExprIndex),
 }
 
+impl SynExprCall {
+    pub fn span(&self) -> Cow<'_, Span> {
+        match self {
+            SynExprCall::Call(expr) => expr.span(),
+            SynExprCall::MethodCall(expr) => expr.span(),
+            SynExprCall::Binary(expr) => expr.span(),
+            SynExprCall::Unary(expr) => expr.span(),
+            SynExprCall::Index(expr) => expr.span(),
+        }
+    }
+}
+
 #[derive(Debug, Clone)]
 pub struct CallExpression {
     pub callable: Box<Expression>,
@@ -814,16 +826,47 @@ impl CallExpression {
         for argument in &mut self.arguments {
             argument.resolve(context)?;
         }
-        let expected_fn_type = FnType::new(
-            self.arguments.iter().map(|arg| arg.type_.clone()).collect(),
-            self_type.clone(),
-        );
-        context.equalize_types(
-            &self.callable.type_,
-            &self.callable.syn_repr.span(),
-            &Type::Fn(Box::new(expected_fn_type)),
-            None,
-        )
+        if let Type::Fn(fn_type) = &self.callable.type_ {
+            if fn_type.arguments().len() != self.arguments.len() {
+                bail!(Error::new(
+                    ErrorId::InvalidNumberOfArguments,
+                    &self.syn_repr.span(),
+                    format!(
+                        "invalid number of arguments: expected {}, provided {}",
+                        fn_type.arguments().len(),
+                        self.arguments.len()
+                    ),
+                    "wrong number of arguments",
+                ));
+            }
+            for (provided, expected) in self.arguments.iter().zip(fn_type.arguments()) {
+                context.equalize_types(
+                    &provided.type_,
+                    &provided.syn_repr.span(),
+                    expected,
+                    None,
+                )?;
+            }
+            context.equalize_types(
+                self_type,
+                &self.syn_repr.span(),
+                fn_type.return_type(),
+                // TODO: fetch fn return type declaration span
+                None,
+            )?;
+        } else {
+            let expected_fn_type = FnType::new(
+                self.arguments.iter().map(|arg| arg.type_.clone()).collect(),
+                self_type.clone(),
+            );
+            context.equalize_types(
+                &self.callable.type_,
+                &self.callable.syn_repr.span(),
+                &Type::Fn(Box::new(expected_fn_type)),
+                None,
+            )?;
+        }
+        Ok(())
     }
 }
 
@@ -1406,22 +1449,13 @@ impl FunctionPointerExpression {
         context: &mut FunctionAnalysisContext<'_>,
         self_type: &Type,
     ) -> anyhow::Result<()> {
-        println!("ok0 FunctionPointerExpression::resolve");
-        println!(
-            "current_type_substitutions = {:?}",
-            context.current_type_substitutions
-        );
         match &mut self.kind {
             FunctionPointerExpressionKind::Function(definition) => {
-                println!("substitute params in {}", definition.fn_scope_path());
-                *definition = definition
-                    .substitute_params(
-                        context.interpreter,
-                        &self.syn_repr.span(),
-                        context.current_type_substitutions,
-                    )
-                    .inspect_err(|err| println!("ok1 {err}"))?;
-                println!("ok2");
+                *definition = definition.substitute_params(
+                    context.interpreter,
+                    &self.syn_repr.span(),
+                    context.current_type_substitutions,
+                )?;
             }
             FunctionPointerExpressionKind::ParameterDependent(method) => {
                 // TODO: verify bounds
@@ -1432,7 +1466,6 @@ impl FunctionPointerExpression {
                 )?;
             }
         };
-        println!("ok3");
         let fn_type = match &self.kind {
             FunctionPointerExpressionKind::Function(definition) => definition.fn_type(),
             FunctionPointerExpressionKind::ParameterDependent(_method) => {
@@ -1442,7 +1475,6 @@ impl FunctionPointerExpression {
                 ));
             }
         };
-        println!("ok4 {:?}, {:?}", fn_type, self_type);
         context.equalize_types(
             &Type::Fn(Box::new(fn_type.clone())),
             &self.syn_repr.span(),
