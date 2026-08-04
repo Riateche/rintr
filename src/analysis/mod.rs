@@ -397,7 +397,11 @@ impl Block {
         })
     }
 
-    pub fn resolve(&mut self, context: &mut FunctionAnalysisContext<'_>) -> anyhow::Result<()> {
+    pub fn resolve(
+        &mut self,
+        context: &mut FunctionAnalysisContext<'_>,
+        require_return_type: Option<(&Type, &Span)>,
+    ) -> anyhow::Result<()> {
         for statement in &mut self.statements {
             match statement {
                 Statement::Local(local) => {
@@ -415,6 +419,11 @@ impl Block {
                     // };
                     expression.resolve(context)?;
                 }
+            }
+        }
+        if let Some((return_type, return_type_span)) = require_return_type {
+            for (type_, span) in self.returned_types() {
+                context.equalize_types(&type_, &span, return_type, Some(return_type_span))?;
             }
         }
         Ok(())

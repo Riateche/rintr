@@ -175,6 +175,9 @@ fn type_substitutions_multi<'a>(
             if let Some(substitutions) = type_substitutions(item1, item2) {
                 output.extend(substitutions);
                 any_more_known = true;
+            } else if let Some(substitutions) = type_substitutions(item2, item1) {
+                output.extend(substitutions);
+                any_more_known = true;
             } else {
                 // incompatible type
                 return None;
@@ -261,9 +264,16 @@ pub fn resolve_function(
     let mut binding_frames = BindingFrames::new();
     let frame =
         binding_frames.push_frame(BindingFrameKind::Function, function.fn_scope_path().clone());
-    frame.add_generics(function.generics().current_mapping());
+    if function.generics().current_mapping().next().is_some() {
+        // not analysing already instantiated function
+        return Ok(());
+    }
     frame.add_bounds(function.generics().bounds());
     if let Some(impl_generics) = function.impl_or_trait_generics() {
+        if impl_generics.current_mapping().next().is_some() {
+            // not analysing already instantiated function
+            return Ok(());
+        }
         frame.add_bounds(impl_generics.bounds());
     }
     let mut current_type_substitutions = IndexMap::new();
@@ -342,15 +352,13 @@ pub fn resolve_function(
             )?;
         }
 
-        let result = block.resolve(&mut context);
-        for (type_, span) in block.returned_types() {
-            context.equalize_types(
-                &type_,
-                &span,
+        let result = block.resolve(
+            &mut context,
+            Some((
                 function.fn_type().return_type(),
-                Some(&function.implementation().return_type_span()),
-            )?;
-        }
+                &function.implementation().return_type_span(),
+            )),
+        );
 
         if result.is_ok() {
             context.current_type_substitutions.clear();

@@ -483,8 +483,8 @@ impl fmt::Display for Type {
                     FloatType::F64 => write!(f, "f64"),
                     FloatType::F128 => write!(f, "f128"),
                 },
-                NumericType::UnknownInteger(_) => write!(f, "<integer>"),
-                NumericType::UnknownFloat(_) => write!(f, "<float>"),
+                NumericType::UnknownInteger(_) => write!(f, "i_"),
+                NumericType::UnknownFloat(_) => write!(f, "f_"),
             },
             Type::Str => write!(f, "str"),
             Type::Never => write!(f, "!"),
@@ -495,7 +495,7 @@ impl fmt::Display for Type {
             Type::DeferredDeref { target } => write!(f, "*{target}"),
             Type::GenericParameter(param) => write!(f, "{}", param.ident()),
             Type::AssociatedType(type_) => write!(f, "{}", type_),
-            Type::Unknown(_) => write!(f, "<unknown>"),
+            Type::Unknown(_) => write!(f, "_"),
         }
     }
 }
