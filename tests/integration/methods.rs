@@ -119,7 +119,7 @@ fn fully_qualified_method_with_self_missing_arg() {
        │
      9 │     println!("{}", S::foo(2_u32));
        │                    ──────┬──────
-       │                          ╰──────── wrong number of arguments
+       │                          ╰──────── invalid number of arguments
     ───╯
     "#
     );

@@ -451,6 +451,14 @@ impl Type {
     pub fn is_never(&self) -> bool {
         matches!(self, Self::Never)
     }
+
+    /// Returns `true` if the type is [`RefMut`].
+    ///
+    /// [`RefMut`]: Type::RefMut
+    #[must_use]
+    pub fn is_ref_mut(&self) -> bool {
+        matches!(self, Self::RefMut { .. })
+    }
 }
 
 fn lang_type_scope(name: &str) -> ScopePath {

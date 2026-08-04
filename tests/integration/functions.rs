@@ -63,7 +63,7 @@ fn incorrect_number_of_function_parameters() {
        │
      6 │     println!("{}", foo(10_u32));
        │                    ─────┬─────
-       │                         ╰─────── wrong number of arguments
+       │                         ╰─────── invalid number of arguments
     ───╯
     "#
     );

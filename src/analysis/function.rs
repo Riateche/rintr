@@ -19,6 +19,8 @@ use {
     std::{iter::once, mem},
 };
 
+const MAX_STRENGTH: u32 = 2;
+
 pub struct FunctionAnalysisContext<'a> {
     pub definition: &'a FunctionDefinition,
     pub interpreter: &'a InterpreterContext,
@@ -123,7 +125,7 @@ impl<'a> FunctionAnalysisContext<'a> {
                 self.details.push(ErrorDetail::new(span, message));
             }
         }
-        println!(
+        tracing::trace!(
             "added substitutions: {substitutions:?} from \n{}",
             std::backtrace::Backtrace::capture()
         );
@@ -258,13 +260,11 @@ fn type_substitutions(type1: &Type, type2: &Type) -> Option<Vec<(Type, Type)>> {
     }
 }
 
-const MAX_STRENGTH: u32 = 1;
-
 pub fn resolve_function(
     context: &InterpreterContext,
     function: &FunctionDefinition,
 ) -> anyhow::Result<()> {
-    println!("analysing `{}`", function.fn_scope_path());
+    tracing::trace!("analysing `{}`", function.fn_scope_path());
     let mut had_progress = false;
     let mut next_unknown_type_id = 1;
     let mut binding_frames = BindingFrames::new();
@@ -370,12 +370,12 @@ pub fn resolve_function(
             context.current_type_substitutions.clear();
             if !context.new_type_substitutions.is_empty() {
                 *context.had_progress = true;
-                println!("-------------------\nblock: {block:#?}");
-                println!(
+                tracing::trace!("-------------------\nblock: {block:#?}");
+                tracing::trace!(
                     "new_type_substitutions: {:?}",
                     context.new_type_substitutions
                 );
-                println!("result: {result:?}");
+                tracing::trace!("result: {result:?}");
             }
             mem::swap(
                 context.current_type_substitutions,
@@ -398,7 +398,7 @@ pub fn resolve_function(
     drop(context);
     binding_frames.close()?;
 
-    println!("resolved: {block:#?}");
+    tracing::trace!("resolved: {block:#?}");
 
     // TODO: check that everything is inferred
     Ok(())
