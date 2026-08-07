@@ -505,7 +505,7 @@ impl Scopes {
                                     .is_in_scope(ctx, from_scope_path)?
                             {
                                 if let Some(diagnostics) = query.diagnostics.as_deref_mut() {
-                                    diagnostics.add_detail(
+                                    diagnostics.add_new_detail(
                                         item.ident(),
                                         format!(
                                             "unavailable because trait `{}` is not in scope",
@@ -646,7 +646,7 @@ impl Scopes {
                     }
                     Err(err) => {
                         if let Some(diagnostics) = &mut diagnostics {
-                            diagnostics.add_detail(
+                            diagnostics.add_new_detail(
                                 impl_
                                     .syn_item()
                                     .map(|i| &i.impl_token.span)
