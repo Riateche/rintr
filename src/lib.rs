@@ -31,7 +31,7 @@ pub use crate::error::suppress_color;
 
 pub use crate::{
     builder::InterpreterBuilder,
-    error::{Error, ErrorId},
+    error::{Error, ErrorId, ErrorLevel},
     package_config::{PackageConfig, PackageDependencyConfig},
     package_id::{
         ALLOC_PACKAGE_ID, CORE_PACKAGE_ID, DEFAULT_PACKAGE_ID, PackageId, STD_PACKAGE_ID,
@@ -217,6 +217,7 @@ impl Interpreter {
         let mut execution_context = ExecutionContext {
             interpreter: &self.context,
             binding_frames: &mut binding_frames,
+            error_level: ErrorLevel::TODO,
         };
         call_function(
             execution_context.reborrow(),
@@ -275,6 +276,7 @@ impl Interpreter {
             let mut execution_context = ExecutionContext {
                 interpreter: &self.context,
                 binding_frames: &mut binding_frames,
+                error_level: ErrorLevel::TODO,
             };
             match call_function(
                 execution_context.reborrow(),

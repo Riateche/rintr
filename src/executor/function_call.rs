@@ -5,7 +5,7 @@ use {
         binding::{Binding, BindingFrameKind},
         builtins::{BuiltinFunctionArgument, BuiltinFunctionInput},
         definitions::{FunctionDefinition, FunctionImplementation},
-        error::{Error, ErrorId, unsupported_with_detailed_level},
+        error::{Error, ErrorId, unsupported},
         executor::{
             ExecutionContext,
             block::execute_block_inner,
@@ -41,7 +41,7 @@ pub fn call_function(
 
     // Check the number of arguments.
     if arguments.len() != function.fn_type().arguments().len() {
-        bail!(Error::new_with_detailed_level(
+        bail!(Error::new(
             ErrorId::InvalidNumberOfArguments,
             &Span::call_site(),
             format!(
@@ -50,6 +50,7 @@ pub fn call_function(
                 arguments.len()
             ),
             "invalid number of arguments",
+            context.error_level,
         ));
     }
 
@@ -61,7 +62,7 @@ pub fn call_function(
         if provided_arg.type_() != expected_arg_type {
             let arg_span = function.implementation().arg_span(arg_index)?;
             bail!(
-                Error::new_with_detailed_level(
+                Error::new(
                     ErrorId::TypeMismatch,
                     &**provided_arg_span,
                     format!(
@@ -70,6 +71,7 @@ pub fn call_function(
                         provided_arg.type_()
                     ),
                     "type mismatch",
+                    context.error_level,
                 )
                 .with_detail(&arg_span, "function argument declared here")
             );
@@ -79,7 +81,7 @@ pub fn call_function(
     for ((span, provided_arg), expected_arg) in arguments.iter().zip(function.fn_type().arguments())
     {
         if provided_arg.type_() != expected_arg {
-            bail!(Error::new_with_detailed_level(
+            bail!(Error::new(
                 ErrorId::TypeMismatch,
                 span,
                 format!(
@@ -88,6 +90,7 @@ pub fn call_function(
                     provided_arg.type_()
                 ),
                 "type mismatch",
+                context.error_level,
             ));
         }
     }
@@ -159,9 +162,10 @@ pub fn call_function(
                     }
                     syn::FnArg::Typed(pat_type) => match &*pat_type.pat {
                         syn::Pat::Ident(pi) => pi.ident.clone(),
-                        _ => bail!(unsupported_with_detailed_level(
+                        _ => bail!(unsupported(
                             &pat_type.pat,
-                            "argument pattern"
+                            "argument pattern",
+                            context.error_level
                         )),
                     },
                 };
@@ -179,10 +183,12 @@ pub fn call_function(
             context.binding_frames.pop_frame()?;
             match result? {
                 ExpressionOutput::Value(value) => Ok(value),
-                ExpressionOutput::Break(request) => Err(request.break_outside_loop_error().into()),
-                ExpressionOutput::Continue(request) => {
-                    Err(request.continue_outside_loop_error().into())
+                ExpressionOutput::Break(request) => {
+                    Err(request.break_outside_loop_error(context.error_level).into())
                 }
+                ExpressionOutput::Continue(request) => Err(request
+                    .continue_outside_loop_error(context.error_level)
+                    .into()),
                 ExpressionOutput::Return(request) => check_type(
                     request.value.unwrap_or_else(ValueBox::unit),
                     &TypeHint::Exact(function.fn_type().return_type().clone()),
@@ -204,7 +210,7 @@ pub fn call_function(
             Ok(ValueBox::new(value))
         }
         FunctionImplementation::NoBody(item) => {
-            bail!(Error::new_with_detailed_level(
+            bail!(Error::new(
                 ErrorId::Unsupported,
                 &item.sig,
                 format!(
@@ -212,6 +218,7 @@ pub fn call_function(
                     function.fn_scope_path()
                 ),
                 "cannot call a function without a body",
+                context.error_level,
             ));
         }
     }
@@ -231,11 +238,12 @@ pub fn execute_function_call(
     )?);
     let definition = callable.with(&expr_call.func, |value| {
         let function = value.downcast_ref::<FnValue>().ok_or_else(|| {
-            Error::new_with_detailed_level(
+            Error::new(
                 ErrorId::ExpectedFunction,
                 &expr_call.func,
                 format!("expected function, found {}", value.type_()),
                 "not a function",
+                context.error_level,
             )
         })?;
         anyhow::Ok(function.0.clone())
@@ -243,7 +251,7 @@ pub fn execute_function_call(
 
     // Check the number of arguments.
     if expr_call.args.len() != definition.fn_type().arguments().len() {
-        bail!(Error::new_with_detailed_level(
+        bail!(Error::new(
             ErrorId::InvalidNumberOfArguments,
             expr_call,
             format!(
@@ -252,6 +260,7 @@ pub fn execute_function_call(
                 expr_call.args.len()
             ),
             "invalid number of arguments",
+            context.error_level,
         ));
     }
 
@@ -337,7 +346,7 @@ pub fn execute_function_or_method_call(
             },
         )?);
         if !has_generics && value.type_() != expected_arg_type {
-            bail!(Error::new_with_detailed_level(
+            bail!(Error::new(
                 ErrorId::TypeMismatch,
                 provided_arg,
                 format!(
@@ -346,6 +355,7 @@ pub fn execute_function_or_method_call(
                     value.type_()
                 ),
                 "type mismatch",
+                context.error_level,
             ));
         }
         if has_generics {

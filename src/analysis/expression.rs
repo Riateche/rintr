@@ -8,7 +8,7 @@ use {
         definitions::{
             ConstDefinition, FieldsDefinitionKind, FunctionDefinition, StructDefinition,
         },
-        error::unsupported_with_detailed_level,
+        error::{ErrorLevel, unsupported_with_detailed_level},
         executor::{binary_op_to_trait, find_matching_method, member_text},
         name_resolver::{
             PathContext, ValueDefinition, resolve_path_as_struct_variant_or_union,
@@ -456,7 +456,8 @@ impl BinaryExpression {
             context.equalize_types(self_type, &self.syn_repr.span(), &Type::BOOL, None)?;
             return Ok(());
         }
-        let (trait_path, _method_name, _take_ref) = binary_op_to_trait(&self.syn_repr.op)?;
+        let (trait_path, _method_name, _take_ref) =
+            binary_op_to_trait(&self.syn_repr.op, ErrorLevel::TODO)?;
         match self.syn_repr.op {
             syn::BinOp::And(_) | syn::BinOp::Or(_) => {}
 

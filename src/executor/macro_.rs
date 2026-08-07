@@ -1,6 +1,6 @@
 use {
     crate::{
-        error::unsupported_with_detailed_level,
+        error::unsupported,
         executor::{ExecutionContext, ExpressionOutput, check_type, execute_expression},
         pass_control_flow,
         scope_path::ScopePath,
@@ -22,9 +22,10 @@ pub fn execute_macro(
             syn::punctuated::Punctuated::<Expr, syn::Token![,]>::parse_terminated,
         )?;
         if args.len() != 2 {
-            bail!(unsupported_with_detailed_level(
+            bail!(unsupported(
                 mac,
-                "only `println!(\"{}\", x)` form is supported for now"
+                "only `println!(\"{}\", x)` form is supported for now",
+                context.error_level
             ));
         }
         let format_str = match &args[0] {
@@ -33,16 +34,18 @@ pub fn execute_macro(
                 ..
             }) => s.value(),
             _ => {
-                bail!(unsupported_with_detailed_level(
+                bail!(unsupported(
                     &args[0],
                     "first argument to `println!` must be a string literal",
+                    context.error_level,
                 ));
             }
         };
         if format_str != "{}" {
-            bail!(unsupported_with_detailed_level(
+            bail!(unsupported(
                 &args[0],
-                "only `\"{}\"` format string is supported for now"
+                "only `\"{}\"` format string is supported for now",
+                context.error_level
             ));
         }
         let value = pass_control_flow!(execute_expression(
@@ -97,9 +100,10 @@ pub fn execute_macro(
             .path
             .get_ident()
             .map_or_else(|| "?".to_string(), |i| i.to_string());
-        bail!(unsupported_with_detailed_level(
+        bail!(unsupported(
             &mac.path,
-            format!("macro `{name}`")
+            format!("macro `{name}`"),
+            context.error_level
         ));
     }
     check_type(ValueBox::unit(), type_hint, mac).map(ExpressionOutput::Value)

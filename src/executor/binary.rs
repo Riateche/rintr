@@ -2,7 +2,7 @@ use {
     crate::{
         context::InterpreterContext,
         definitions::{TraitInstance, TraitPath},
-        error::{Error, ErrorId, unsupported_with_detailed_level},
+        error::{Error, ErrorId, ErrorLevel, unsupported},
         executor::{
             ExecutionContext, ExpressionOutput, bool_value, call_function, execute_expression,
             is_int_literal,
@@ -37,7 +37,7 @@ pub fn execute_binary_expression(
                 &expr.left,
                 &TypeHint::Exact(Type::BOOL)
             )?);
-            let left = bool_value(&left, &expr.left)?;
+            let left = bool_value(&left, &expr.left, context.error_level)?;
             if !left {
                 return Ok(ExpressionOutput::Value(ValueBox::new(false)));
             }
@@ -47,7 +47,7 @@ pub fn execute_binary_expression(
                 &expr.right,
                 &TypeHint::Exact(Type::BOOL)
             )?);
-            let right = bool_value(&right, &expr.right)?;
+            let right = bool_value(&right, &expr.right, context.error_level)?;
             return Ok(ExpressionOutput::Value(ValueBox::new(right)));
         }
         BinOp::Or(_) => {
@@ -57,7 +57,7 @@ pub fn execute_binary_expression(
                 &expr.left,
                 &TypeHint::Exact(Type::BOOL)
             )?);
-            let left = bool_value(&left, &expr.left)?;
+            let left = bool_value(&left, &expr.left, context.error_level)?;
             if left {
                 return Ok(ExpressionOutput::Value(ValueBox::new(true)));
             }
@@ -67,7 +67,7 @@ pub fn execute_binary_expression(
                 &expr.right,
                 &TypeHint::Exact(Type::BOOL)
             )?);
-            let right = bool_value(&right, &expr.right)?;
+            let right = bool_value(&right, &expr.right, context.error_level)?;
             return Ok(ExpressionOutput::Value(ValueBox::new(right)));
         }
         _ => {}
@@ -100,7 +100,7 @@ pub fn execute_binary_expression(
         &expr.left,
         &left_hint
     )?);
-    let (trait_path, method_name, take_ref) = binary_op_to_trait(&expr.op)?;
+    let (trait_path, method_name, take_ref) = binary_op_to_trait(&expr.op, context.error_level)?;
     let trait_path = trait_path.clone();
     let self_type = left.type_().clone();
     let right_type_hint = right_operand_type_hint(
@@ -142,7 +142,7 @@ pub fn execute_binary_expression(
         .all_trait_impls(&self_type)
         .find(|impl_| impl_.trait_instance() == &trait_instance);
     let Some(trait_impl) = trait_impl else {
-        bail!(Error::new_with_detailed_level(
+        bail!(Error::new(
             ErrorId::MissingOperatorTraitImplementation,
             &expr.op,
             format!(
@@ -151,6 +151,7 @@ pub fn execute_binary_expression(
                 self_type.description_for_error()
             ),
             "unsupported operator",
+            context.error_level,
         ));
     };
     // Missing method here is an internal error because normally we'll validate the impl
@@ -216,6 +217,7 @@ fn right_operand_type_hint(
 
 pub fn binary_op_to_trait(
     op: &syn::BinOp,
+    error_level: ErrorLevel,
 ) -> anyhow::Result<(&'static TraitPath, &'static str, bool)> {
     let traits = &WELL_KNOWN_TRAITS;
     let (trait_path, method_name, take_ref) = match op {
@@ -249,7 +251,7 @@ pub fn binary_op_to_trait(
             bail!("{op:?} is not a trait-based operator");
         }
         _ => {
-            bail!(unsupported_with_detailed_level(&op, "binary operation"));
+            bail!(unsupported(&op, "binary operation", error_level));
         }
     };
 
