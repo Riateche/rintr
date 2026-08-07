@@ -23,7 +23,7 @@ use {
             ConstDefinition, EnumVariantDefinition, FieldsDefinitionKind, StructDefinition,
             TraitInstance, TypeParameters,
         },
-        error::unsupported,
+        error::unsupported_with_detailed_level,
         type_::{FloatType, IntegerType, NumericType, Type},
     },
     anyhow::bail,
@@ -162,7 +162,9 @@ impl Literal {
     ) -> anyhow::Result<Self> {
         let type_ = match &syn_repr {
             syn::Lit::Str(_) => Type::Str,
-            syn::Lit::ByteStr(_) | syn::Lit::CStr(_) => bail!(unsupported(&syn_repr, "literal")),
+            syn::Lit::ByteStr(_) | syn::Lit::CStr(_) => {
+                bail!(unsupported_with_detailed_level(&syn_repr, "literal"))
+            }
             syn::Lit::Byte(_) => Type::Numeric(NumericType::Integer(IntegerType::U8)),
             syn::Lit::Char(_) => Type::CHAR,
             syn::Lit::Int(literal) => match literal.suffix() {
@@ -179,7 +181,7 @@ impl Literal {
                 "u128" => Type::Numeric(NumericType::Integer(IntegerType::U128)),
                 "usize" => Type::Numeric(NumericType::Integer(IntegerType::USize)),
                 "" => Type::Numeric(NumericType::UnknownInteger(context.create_unknown_type())),
-                unknown => bail!(Error::new(
+                unknown => bail!(Error::new_with_detailed_level(
                     ErrorId::InvalidLiteralSuffix,
                     &literal,
                     format!("invalid suffix `{unknown}` for number literal"),
@@ -192,7 +194,7 @@ impl Literal {
                 "f64" => Type::Numeric(NumericType::Float(FloatType::F64)),
                 "f128" => Type::Numeric(NumericType::Float(FloatType::F128)),
                 "" => Type::Numeric(NumericType::UnknownFloat(context.create_unknown_type())),
-                unknown => bail!(Error::new(
+                unknown => bail!(Error::new_with_detailed_level(
                     ErrorId::InvalidLiteralSuffix,
                     &literal,
                     format!("invalid suffix `{unknown}` for number literal"),
@@ -200,7 +202,9 @@ impl Literal {
                 )),
             },
             syn::Lit::Bool(_) => Type::BOOL,
-            syn::Lit::Verbatim(_) | _ => bail!(unsupported(&syn_repr, "literal")),
+            syn::Lit::Verbatim(_) | _ => {
+                bail!(unsupported_with_detailed_level(&syn_repr, "literal"))
+            }
         };
         Ok(Self { type_, syn_repr })
     }

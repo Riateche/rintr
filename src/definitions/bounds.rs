@@ -223,7 +223,7 @@ impl Bounds {
                             new_items.extend_from_slice(trait_impl.generics().bounds().items());
                         } else {
                             bail!(
-                                Error::new(
+                                Error::new_with_detailed_level(
                                     ErrorId::TraitBoundNotSatisfied,
                                     call_site,
                                     format!(

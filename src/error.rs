@@ -5,6 +5,7 @@ use {
     proc_macro2::Span,
     serde::{Deserialize, Serialize},
     std::{
+        backtrace::{Backtrace, BacktraceStatus},
         cell::Cell,
         collections::HashMap,
         fmt::{Debug, Display},
@@ -25,6 +26,26 @@ pub fn suppress_color<R>(f: impl FnOnce() -> R) -> R {
     let prev = SUPPRESS_COLOR.with(|s| s.replace(true));
     let _guard = scopeguard::guard((), |_| SUPPRESS_COLOR.with(|s| s.set(prev)));
     f()
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+pub enum ErrorLevel {
+    /// If an error occurs, it won't be shown to the user.
+    /// Any message and diagnostic generation can be skipped.
+    Minimal,
+    /// Error should be generated normally, but backtraces should not be captured.
+    WithoutBacktrace,
+    /// Error should be generated normally and backtraces should be captured (if enabled globally).
+    Detailed,
+}
+
+impl ErrorLevel {
+    pub fn backtrace_enabled(&self) -> bool {
+        match self {
+            ErrorLevel::Minimal | ErrorLevel::WithoutBacktrace => false,
+            ErrorLevel::Detailed => true,
+        }
+    }
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
@@ -101,7 +122,17 @@ pub struct ErrorDetail {
     secondary_message: Option<String>,
     // If this is false for the first detail, it will suppress adding it as auto-detail.
     show_snippet: bool,
-    // TODO: level, backtrace
+    level: ErrorLevel,
+    #[serde(skip)]
+    backtrace: Option<Arc<Backtrace>>,
+}
+
+fn capture_backtrace(level: ErrorLevel) -> Option<Arc<Backtrace>> {
+    if level.backtrace_enabled() {
+        Some(Arc::new(Backtrace::capture()))
+    } else {
+        None
+    }
 }
 
 impl ErrorDetail {
@@ -110,6 +141,7 @@ impl ErrorDetail {
         spanned: &impl Spanned,
         message: impl Display,
         secondary_message: Option<String>,
+        level: ErrorLevel,
     ) -> Self {
         ErrorDetail {
             id,
@@ -117,27 +149,65 @@ impl ErrorDetail {
             message: message.to_string(),
             secondary_message,
             show_snippet: true,
+            level,
+            backtrace: capture_backtrace(level),
         }
     }
 
-    pub fn new_spanless(id: ErrorId, message: impl Display) -> Self {
+    pub fn new_with_detailed_level(
+        id: ErrorId,
+        spanned: &impl Spanned,
+        message: impl Display,
+        secondary_message: Option<String>,
+    ) -> Self {
+        Self::new(
+            id,
+            spanned,
+            message,
+            secondary_message,
+            ErrorLevel::Detailed,
+        )
+    }
+
+    pub fn new_spanless(id: ErrorId, message: impl Display, level: ErrorLevel) -> Self {
         ErrorDetail {
             id,
             span: None,
             message: message.to_string(),
             secondary_message: None,
             show_snippet: false,
+            level,
+            backtrace: capture_backtrace(level),
         }
     }
 
-    pub fn new_without_snippet(id: ErrorId, spanned: &impl Spanned, message: impl Display) -> Self {
+    pub fn new_spanless_with_detailed_level(id: ErrorId, message: impl Display) -> Self {
+        Self::new_spanless(id, message, ErrorLevel::Detailed)
+    }
+
+    pub fn new_without_snippet(
+        id: ErrorId,
+        spanned: &impl Spanned,
+        message: impl Display,
+        level: ErrorLevel,
+    ) -> Self {
         ErrorDetail {
             id,
             span: Some(spanned.span().into_owned()),
             message: message.to_string(),
             secondary_message: None,
             show_snippet: false,
+            level,
+            backtrace: capture_backtrace(level),
         }
+    }
+
+    pub fn new_without_snippet_with_detailed_level(
+        id: ErrorId,
+        spanned: &impl Spanned,
+        message: impl Display,
+    ) -> Self {
+        Self::new_without_snippet(id, spanned, message, ErrorLevel::Detailed)
     }
 
     pub fn id(&self) -> ErrorId {
@@ -154,6 +224,16 @@ impl ErrorDetail {
 
     pub fn secondary_message(&self) -> Option<&str> {
         self.secondary_message.as_deref()
+    }
+
+    pub fn level(&self) -> ErrorLevel {
+        self.level
+    }
+
+    pub fn backtrace(&self) -> Option<&Backtrace> {
+        self.backtrace
+            .as_deref()
+            .filter(|b| b.status() == BacktraceStatus::Captured)
     }
 }
 
@@ -172,57 +252,106 @@ impl Error {
         Self { details }
     }
 
-    /// Create an error with a single detail at the error location.
     pub fn new(
         id: ErrorId,
         spanned: &impl Spanned,
         message: impl Display,
         secondary_message: impl Display,
+        level: ErrorLevel,
     ) -> Error {
-        let detail = ErrorDetail::new(id, spanned, message, Some(secondary_message.to_string()));
+        let detail = ErrorDetail::new(
+            id,
+            spanned,
+            message,
+            Some(secondary_message.to_string()),
+            level,
+        );
         Self::from_details(vec![detail])
+    }
+
+    /// Create an error with a single detail at the error location.
+    pub fn new_with_detailed_level(
+        id: ErrorId,
+        spanned: &impl Spanned,
+        message: impl Display,
+        secondary_message: impl Display,
+    ) -> Error {
+        Self::new(
+            id,
+            spanned,
+            message,
+            secondary_message,
+            ErrorLevel::Detailed,
+        )
     }
 
     pub fn new_without_snippet(
         id: ErrorId,
         spanned: &impl Spanned,
         message: impl Display,
+        level: ErrorLevel,
     ) -> Error {
-        let detail = ErrorDetail::new_without_snippet(id, spanned, message);
+        let detail = ErrorDetail::new_without_snippet(id, spanned, message, level);
+        Self::from_details(vec![detail])
+    }
+
+    pub fn new_without_snippet_with_detailed_level(
+        id: ErrorId,
+        spanned: &impl Spanned,
+        message: impl Display,
+    ) -> Error {
+        Self::new_without_snippet(id, spanned, message, ErrorLevel::Detailed)
+    }
+
+    pub fn new_spanless(id: ErrorId, message: impl Display, level: ErrorLevel) -> Error {
+        let detail = ErrorDetail::new_spanless(id, message, level);
         Self::from_details(vec![detail])
     }
 
     /// Create an error that is not attached to any span.
-    pub fn new_spanless(id: ErrorId, message: impl Display) -> Error {
-        let detail = ErrorDetail::new_spanless(id, message);
-        Self::from_details(vec![detail])
+    pub fn new_spanless_with_detailed_level(id: ErrorId, message: impl Display) -> Error {
+        Self::new_spanless(id, message, ErrorLevel::Detailed)
     }
 
     pub fn from_anyhow(
         error: anyhow::Error,
         fallback_id: ErrorId,
         fallback_span: &impl Spanned,
+        fallback_level: ErrorLevel,
     ) -> Self {
         match error.downcast::<Self>() {
             Ok(v) => v,
             Err(err) => {
                 let str = err.to_string();
-                Error::new(fallback_id, fallback_span, str.clone(), str)
+                Error::new(fallback_id, fallback_span, str.clone(), str, fallback_level)
             }
         }
+    }
+
+    pub fn from_anyhow_with_detailed_level(
+        error: anyhow::Error,
+        fallback_id: ErrorId,
+        fallback_span: &impl Spanned,
+    ) -> Self {
+        Self::from_anyhow(error, fallback_id, fallback_span, ErrorLevel::Detailed)
     }
 
     /// Add a detail to the error.
     ///
     /// Detail is a message attached to a code span.
     pub fn add_new_detail(&mut self, spanned: &impl Spanned, message: impl Display) {
-        self.details
-            .push(ErrorDetail::new(self.id(), spanned, message, None));
+        self.details.push(ErrorDetail::new(
+            self.id(),
+            spanned,
+            message,
+            None,
+            self.level(),
+        ));
     }
 
     pub fn add_spanless_detail(&mut self, message: impl Display) {
         self.details
-            .push(ErrorDetail::new_spanless(self.id(), message));
+            .push(ErrorDetail::new_spanless(self.id(), message, self.level()));
     }
 
     pub fn add_detail(&mut self, detail: ErrorDetail) {
@@ -277,6 +406,14 @@ impl Error {
 
     pub fn details(&self) -> &[ErrorDetail] {
         &self.details
+    }
+
+    pub fn level(&self) -> ErrorLevel {
+        self.details.first().unwrap().level
+    }
+
+    pub fn backtrace(&self) -> Option<&Backtrace> {
+        self.details.iter().find_map(|d| d.backtrace())
     }
 }
 
@@ -367,13 +504,18 @@ impl Debug for Error {
 
 impl std::error::Error for Error {}
 
-pub fn unsupported(span: &impl Spanned, what: impl Display) -> Error {
+pub fn unsupported(span: &impl Spanned, what: impl Display, level: ErrorLevel) -> Error {
     Error::new(
         ErrorId::Unsupported,
         span,
         format!("unsupported {what}"),
         "unsupported",
+        level,
     )
+}
+
+pub fn unsupported_with_detailed_level(span: &impl Spanned, what: impl Display) -> Error {
+    unsupported(span, what, ErrorLevel::Detailed)
 }
 
 #[derive(Debug, Default, thiserror::Error)]

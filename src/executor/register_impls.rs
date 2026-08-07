@@ -3,7 +3,7 @@ use {
         ScopePath,
         context::InterpreterContext,
         definitions::{InherentImpl, TraitImpl},
-        error::unsupported,
+        error::unsupported_with_detailed_level,
         executor::syn_type_to_type,
         name_resolver::PathContext,
         scope_path::ScopePathComponent,
@@ -91,7 +91,10 @@ pub fn register_impls<'a>(
                 if let Some((_brace, content)) = &item_mod.content {
                     register_impls(context, &new_scope_path, content.iter())?;
                 } else {
-                    bail!(unsupported(&item_mod, "external module file"));
+                    bail!(unsupported_with_detailed_level(
+                        &item_mod,
+                        "external module file"
+                    ));
                 }
             }
             _ => {}

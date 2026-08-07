@@ -55,7 +55,7 @@ impl NaiveImport {
                 path.segments
                     .last()
                     .ok_or_else(|| {
-                        Error::new(
+                        Error::new_with_detailed_level(
                             ErrorId::UnnamedImport,
                             &span,
                             "imports need to be explicitly named",
@@ -67,7 +67,7 @@ impl NaiveImport {
         };
 
         if import_as.as_ref().is_some_and(|i| i == "self") {
-            bail!(Error::new(
+            bail!(Error::new_with_detailed_level(
                 ErrorId::UnnamedImport,
                 &import_as,
                 "imports need to be explicitly named",
@@ -77,14 +77,14 @@ impl NaiveImport {
 
         if path.starts_with_colon && path.segments.is_empty() {
             if path.is_glob() {
-                bail!(Error::new(
+                bail!(Error::new_with_detailed_level(
                     ErrorId::ExternPreludeGlobImport,
                     &span,
                     "cannot glob-import all possible crates",
                     "glob import from extern prelude",
                 ));
             } else {
-                bail!(Error::new(
+                bail!(Error::new_with_detailed_level(
                     ErrorId::ExternPreludeImport,
                     &span,
                     "extern prelude cannot be imported",
@@ -407,7 +407,7 @@ pub fn resolve_imports(
                         | TypeNamespaceItemKind::TypeAlias(_)
                         | TypeNamespaceItemKind::EnumVariant(_)
                         | TypeNamespaceItemKind::PrimitiveType(_) => {
-                            bail!(Error::new(
+                            bail!(Error::new_with_detailed_level(
                                 ErrorId::InvalidGlobImportBase,
                                 &import.target.segments.last().context("empty path")?,
                                 format!("cannot glob-import from {}", kind.description_for_error()),
@@ -549,7 +549,7 @@ fn resolve_import(
                 };
 
                 if is_same {
-                    bail!(Error::new(
+                    bail!(Error::new_with_detailed_level(
                         ErrorId::InvalidGlobImportBase,
                         target.segments.last().context("empty path")?,
                         "cannot glob-import a module into itself",

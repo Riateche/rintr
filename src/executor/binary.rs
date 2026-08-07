@@ -2,7 +2,7 @@ use {
     crate::{
         context::InterpreterContext,
         definitions::{TraitInstance, TraitPath},
-        error::{Error, ErrorId, unsupported},
+        error::{Error, ErrorId, unsupported_with_detailed_level},
         executor::{
             ExecutionContext, ExpressionOutput, bool_value, call_function, execute_expression,
             is_int_literal,
@@ -142,7 +142,7 @@ pub fn execute_binary_expression(
         .all_trait_impls(&self_type)
         .find(|impl_| impl_.trait_instance() == &trait_instance);
     let Some(trait_impl) = trait_impl else {
-        bail!(Error::new(
+        bail!(Error::new_with_detailed_level(
             ErrorId::MissingOperatorTraitImplementation,
             &expr.op,
             format!(
@@ -249,7 +249,7 @@ pub fn binary_op_to_trait(
             bail!("{op:?} is not a trait-based operator");
         }
         _ => {
-            bail!(unsupported(&op, "binary operation"));
+            bail!(unsupported_with_detailed_level(&op, "binary operation"));
         }
     };
 

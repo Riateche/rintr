@@ -2,7 +2,7 @@ use {
     crate::{
         Error, ErrorId,
         binding::BindingFrameKind,
-        error::unsupported,
+        error::unsupported_with_detailed_level,
         executor::{
             ExecutionContext, ExpressionOutput, check_type, execute_expression,
             macro_::execute_macro, match_::try_match,
@@ -30,10 +30,9 @@ pub fn execute_block_inner(
         let is_last = iter.peek().is_none();
         let value = match stmt {
             syn::Stmt::Local(local) => {
-                let init = local
-                    .init
-                    .as_ref()
-                    .ok_or_else(|| unsupported(local, "non-initialized binding"))?;
+                let init = local.init.as_ref().ok_or_else(|| {
+                    unsupported_with_detailed_level(local, "non-initialized binding")
+                })?;
                 let init_value = pass_control_flow!(execute_expression(
                     context.reborrow(),
                     scope_path,
@@ -52,7 +51,7 @@ pub fn execute_block_inner(
                     }
                     None => {
                         let (_else, diverge) = init.diverge.as_ref().ok_or_else(|| {
-                            Error::new(
+                            Error::new_with_detailed_level(
                                 ErrorId::NonExhaustivePatterns,
                                 &local.pat,
                                 "refutable pattern in local binding",
@@ -65,7 +64,7 @@ pub fn execute_block_inner(
                             diverge,
                             &TypeHint::Exact(Type::Never)
                         )?);
-                        bail!(Error::new(
+                        bail!(Error::new_with_detailed_level(
                             ErrorId::NonDivergingElse,
                             &local.pat,
                             "`else` clause of `let...else` does not diverge",
@@ -149,10 +148,13 @@ pub fn execute_block_expression(
     type_hint: &TypeHint,
 ) -> anyhow::Result<ExpressionOutput> {
     if let Some(label) = &expr_block.label {
-        bail!(unsupported(&label, "labeled blocks"));
+        bail!(unsupported_with_detailed_level(&label, "labeled blocks"));
     }
     if let Some(attr) = expr_block.attrs.first() {
-        bail!(unsupported(attr, "attributes on blocks"));
+        bail!(unsupported_with_detailed_level(
+            attr,
+            "attributes on blocks"
+        ));
     }
     execute_block(context, scope_path, &expr_block.block, type_hint)
 }

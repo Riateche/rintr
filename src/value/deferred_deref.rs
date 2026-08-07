@@ -3,7 +3,7 @@
 use {
     crate::{
         context::InterpreterContext,
-        error::{Error, ErrorId, unsupported},
+        error::{Error, ErrorId, unsupported_with_detailed_level},
         type_::Type,
         value::{RefMutValue, RefValue, Value, ValueBox},
     },
@@ -49,7 +49,7 @@ impl DeferredDeref {
             )
         } else if source_lock.is::<RefValue>() {
             if for_assign {
-                Err(Error::new(
+                Err(Error::new_with_detailed_level(
                     ErrorId::DerefMutFailed,
                     &span,
                     "cannot assign to a value behind a `&` reference",
@@ -57,7 +57,7 @@ impl DeferredDeref {
                 )
                 .into())
             } else {
-                Err(Error::new(
+                Err(Error::new_with_detailed_level(
                     ErrorId::DerefMutFailed,
                     &span,
                     "cannot mutate a value behind a `&` reference",
@@ -66,7 +66,10 @@ impl DeferredDeref {
                 .into())
             }
         } else {
-            Err(unsupported(&span, "deref operator for non-reference type").into())
+            Err(
+                unsupported_with_detailed_level(&span, "deref operator for non-reference type")
+                    .into(),
+            )
         }
     }
 }
@@ -79,7 +82,10 @@ impl Value for DeferredDeref {
     }
 
     fn to_bytes(&self, _context: &InterpreterContext, span: &Span) -> anyhow::Result<Vec<u8>> {
-        bail!(unsupported(span, "deferred deref byte representation"));
+        bail!(unsupported_with_detailed_level(
+            span,
+            "deferred deref byte representation"
+        ));
     }
 
     fn display(&self) -> String {

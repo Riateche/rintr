@@ -3,7 +3,7 @@ use {
         Error, ErrorId,
         analysis::LocalBindingIdent,
         binding::BindingFrameKind,
-        error::unsupported,
+        error::unsupported_with_detailed_level,
         executor::{
             ExecutionContext, ExpressionOutput, execute_expression, missing_fields_error_text,
         },
@@ -51,7 +51,7 @@ pub fn execute_match_expression(
             return output;
         }
     }
-    Err(Error::new(
+    Err(Error::new_with_detailed_level(
         ErrorId::NonExhaustivePatterns,
         expr_match,
         "non-exhaustive patterns",
@@ -82,10 +82,13 @@ pub fn try_match(
                 PathContext::Expression,
             )?;
             let Type::Enum(value_type) = value_type else {
-                bail!(unsupported(&pattern, "matching on non-enum"));
+                bail!(unsupported_with_detailed_level(
+                    &pattern,
+                    "matching on non-enum"
+                ));
             };
             if value_type.enum_scope_path() != &enum_variant.enum_scope {
-                bail!(Error::new(
+                bail!(Error::new_with_detailed_level(
                     ErrorId::TypeMismatch,
                     value_span,
                     format!(
@@ -104,7 +107,7 @@ pub fn try_match(
                     return Ok(None);
                 }
                 if !value.variant_definition().fields().is_unit() {
-                    bail!(Error::new(
+                    bail!(Error::new_with_detailed_level(
                         ErrorId::PatternMismatch,
                         &pattern.path,
                         format!(
@@ -116,7 +119,7 @@ pub fn try_match(
                 }
                 Ok(Some(IndexMap::new()))
             } else {
-                bail!(Error::new(
+                bail!(Error::new_with_detailed_level(
                     ErrorId::TypeMismatch,
                     value_span,
                     format!(
@@ -138,10 +141,13 @@ pub fn try_match(
                 PathContext::Expression,
             )?;
             let Type::Enum(value_type) = value_type else {
-                bail!(unsupported(&pattern, "matching on non-enum"));
+                bail!(unsupported_with_detailed_level(
+                    &pattern,
+                    "matching on non-enum"
+                ));
             };
             if value_type.enum_scope_path() != &enum_variant.enum_scope {
-                bail!(Error::new(
+                bail!(Error::new_with_detailed_level(
                     ErrorId::TypeMismatch,
                     value_span,
                     format!(
@@ -160,7 +166,7 @@ pub fn try_match(
                     return Ok(None);
                 };
                 let FieldsValueKind::Unnamed(fields) = value.fields() else {
-                    bail!(Error::new(
+                    bail!(Error::new_with_detailed_level(
                         ErrorId::PatternMismatch,
                         &pattern.path,
                         format!(
@@ -181,7 +187,7 @@ pub fn try_match(
                     if matches!(elem, syn::Pat::Rest(_)) {
                         if let Some(old_span) = &rest {
                             bail!(
-                                Error::new(
+                                Error::new_with_detailed_level(
                                     ErrorId::InvalidPattern,
                                     value_span,
                                     "`..` can only be used once per tuple struct pattern",
@@ -194,7 +200,7 @@ pub fn try_match(
                         continue;
                     }
                     let value = fields_iter.next().ok_or_else(|| {
-                        Error::new(
+                        Error::new_with_detailed_level(
                             ErrorId::InvalidPattern,
                             pattern,
                             format!(
@@ -213,7 +219,7 @@ pub fn try_match(
                     }
                 }
                 if fields_iter.next().is_some() {
-                    bail!(Error::new(
+                    bail!(Error::new_with_detailed_level(
                         ErrorId::InvalidPattern,
                         pattern,
                         format!(
@@ -229,7 +235,7 @@ pub fn try_match(
 
                 Ok(Some(vars))
             } else {
-                bail!(Error::new(
+                bail!(Error::new_with_detailed_level(
                     ErrorId::TypeMismatch,
                     value_span,
                     format!(
@@ -251,10 +257,13 @@ pub fn try_match(
                 PathContext::Expression,
             )?;
             let Type::Enum(value_type) = value_type else {
-                bail!(unsupported(&pattern, "matching on non-enum"));
+                bail!(unsupported_with_detailed_level(
+                    &pattern,
+                    "matching on non-enum"
+                ));
             };
             if value_type.enum_scope_path() != &enum_variant.enum_scope {
-                bail!(Error::new(
+                bail!(Error::new_with_detailed_level(
                     ErrorId::TypeMismatch,
                     value_span,
                     format!(
@@ -282,7 +291,7 @@ pub fn try_match(
                                 syn::Member::Unnamed(index) => index.index.to_string(),
                             };
                             bail!(
-                                Error::new(
+                                Error::new_with_detailed_level(
                                     ErrorId::InvalidPattern,
                                     &field_pattern.member,
                                     format!("duplicate field `{}` in pattern", field_text),
@@ -309,7 +318,7 @@ pub fn try_match(
                             syn::Member::Named(ident) => ident.to_string(),
                             syn::Member::Unnamed(index) => index.index.to_string(),
                         };
-                        Error::new(
+                        Error::new_with_detailed_level(
                             ErrorId::UnresolvedName,
                             pattern,
                             format!(
@@ -354,7 +363,7 @@ pub fn try_match(
                         FieldsValueKind::Unit => Vec::new(),
                     };
 
-                    bail!(Error::new(
+                    bail!(Error::new_with_detailed_level(
                         ErrorId::MissingField,
                         pattern,
                         format!(
@@ -368,7 +377,7 @@ pub fn try_match(
 
                 Ok(Some(vars))
             } else {
-                bail!(Error::new(
+                bail!(Error::new_with_detailed_level(
                     ErrorId::TypeMismatch,
                     value_span,
                     format!(
@@ -400,6 +409,9 @@ pub fn try_match(
         // syn::Pat::TupleStruct(pat_tuple_struct) => todo!(),
         // syn::Pat::Type(pat_type) => todo!(),
         // syn::Pat::Verbatim(token_stream) => todo!(),
-        _ => bail!(unsupported(pattern, format!("pattern: {pattern:?}"))),
+        _ => bail!(unsupported_with_detailed_level(
+            pattern,
+            format!("pattern: {pattern:?}")
+        )),
     }
 }

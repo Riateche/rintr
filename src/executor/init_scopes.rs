@@ -49,7 +49,7 @@ pub fn parse_visibility(
                     scope_path.package_root()
                 } else if visibility.path.is_ident("super") {
                     scope_path.parent().ok_or_else(|| {
-                        Error::new(
+                        Error::new_with_detailed_level(
                             ErrorId::TooManySuperInPath,
                             &visibility.path,
                             "too many leading `super` keywords",
@@ -58,7 +58,7 @@ pub fn parse_visibility(
                     })?
                 } else {
                     bail!(
-                        Error::new(
+                        Error::new_with_detailed_level(
                             ErrorId::IncorrectVisibility,
                             &visibility.path,
                             "incorrect visibility restriction",
@@ -80,7 +80,7 @@ pub fn parse_visibility(
                     PathContext::VisibilitySpecifier,
                 )?;
                 if !path.is_ancestor_of(scope_path) {
-                    bail!(Error::new(
+                    bail!(Error::new_with_detailed_level(
                         ErrorId::VisibilityNotAncestorModule,
                         &visibility.path,
                         "visibilities can only be restricted to ancestor modules",
@@ -183,7 +183,7 @@ fn init_scopes_for_item(
                 rename.clone()
             } else {
                 if item.ident == "self" {
-                    bail!(Error::new(
+                    bail!(Error::new_with_detailed_level(
                         ErrorId::UnnamedImport,
                         &item,
                         "`extern crate self;` requires renaming",
@@ -203,7 +203,7 @@ fn init_scopes_for_item(
             {
                 target.package_id.clone()
             } else {
-                bail!(Error::new(
+                bail!(Error::new_with_detailed_level(
                     ErrorId::UnresolvedName,
                     &item.ident,
                     format!(
@@ -778,7 +778,7 @@ fn init_scopes_for_impl_item(
     match item {
         syn::ImplItem::Const(item) => {
             if item.ident == "_" {
-                bail!(Error::new(
+                bail!(Error::new_with_detailed_level(
                     ErrorId::UnnamedConst,
                     &item.ident,
                     "`const` items in this context need a name",

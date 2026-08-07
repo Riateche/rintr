@@ -558,7 +558,11 @@ impl ResolvedTraitImpl {
                             tracing::trace!(?error, "failed to parse trait impl method");
                             inner.items.push(ImplItemDefinitionOrError::Error(
                                 item.sig.ident.clone(),
-                                Error::from_anyhow(error, ErrorId::SyntaxError, &item.sig.ident),
+                                Error::from_anyhow_with_detailed_level(
+                                    error,
+                                    ErrorId::SyntaxError,
+                                    &item.sig.ident,
+                                ),
                             ));
                         }
                     }
@@ -591,7 +595,11 @@ impl ResolvedTraitImpl {
                             tracing::trace!(?error, "failed to parse impl const");
                             inner.items.push(ImplItemDefinitionOrError::Error(
                                 item.ident.clone(),
-                                Error::from_anyhow(error, ErrorId::SyntaxError, &item.ident),
+                                Error::from_anyhow_with_detailed_level(
+                                    error,
+                                    ErrorId::SyntaxError,
+                                    &item.ident,
+                                ),
                             ));
                         }
                     }
@@ -627,7 +635,11 @@ impl ResolvedTraitImpl {
                             tracing::trace!(?error, "failed to parse impl associated type");
                             inner.items.push(ImplItemDefinitionOrError::Error(
                                 item.ident.clone(),
-                                Error::from_anyhow(error, ErrorId::SyntaxError, &item.ident),
+                                Error::from_anyhow_with_detailed_level(
+                                    error,
+                                    ErrorId::SyntaxError,
+                                    &item.ident,
+                                ),
                             ));
                         }
                     }
@@ -664,7 +676,11 @@ impl ResolvedTraitImpl {
                     Ok(item) => inner.items.push(item.into()),
                     Err(err) => inner.items.push(ImplItemDefinitionOrError::Error(
                         item.ident().clone(),
-                        Error::from_anyhow(err, ErrorId::SyntaxError, item.ident()),
+                        Error::from_anyhow_with_detailed_level(
+                            err,
+                            ErrorId::SyntaxError,
+                            item.ident(),
+                        ),
                     )),
                 };
             } else {
@@ -733,7 +749,11 @@ impl ResolvedTraitImpl {
                         Ok(item) => item.into(),
                         Err(err) => ImplItemDefinitionOrError::Error(
                             item.ident().clone(),
-                            Error::from_anyhow(err, ErrorId::SyntaxError, &item.ident()),
+                            Error::from_anyhow_with_detailed_level(
+                                err,
+                                ErrorId::SyntaxError,
+                                &item.ident(),
+                            ),
                         ),
                     }
                 }

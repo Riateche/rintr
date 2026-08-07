@@ -5,7 +5,7 @@ use {
         binding::{Binding, BindingFrameKind},
         builtins::{BuiltinFunctionArgument, BuiltinFunctionInput},
         definitions::{FunctionDefinition, FunctionImplementation},
-        error::{Error, ErrorId, unsupported},
+        error::{Error, ErrorId, unsupported_with_detailed_level},
         executor::{
             ExecutionContext,
             block::execute_block_inner,
@@ -41,7 +41,7 @@ pub fn call_function(
 
     // Check the number of arguments.
     if arguments.len() != function.fn_type().arguments().len() {
-        bail!(Error::new(
+        bail!(Error::new_with_detailed_level(
             ErrorId::InvalidNumberOfArguments,
             &Span::call_site(),
             format!(
@@ -61,7 +61,7 @@ pub fn call_function(
         if provided_arg.type_() != expected_arg_type {
             let arg_span = function.implementation().arg_span(arg_index)?;
             bail!(
-                Error::new(
+                Error::new_with_detailed_level(
                     ErrorId::TypeMismatch,
                     &**provided_arg_span,
                     format!(
@@ -79,7 +79,7 @@ pub fn call_function(
     for ((span, provided_arg), expected_arg) in arguments.iter().zip(function.fn_type().arguments())
     {
         if provided_arg.type_() != expected_arg {
-            bail!(Error::new(
+            bail!(Error::new_with_detailed_level(
                 ErrorId::TypeMismatch,
                 span,
                 format!(
@@ -159,7 +159,10 @@ pub fn call_function(
                     }
                     syn::FnArg::Typed(pat_type) => match &*pat_type.pat {
                         syn::Pat::Ident(pi) => pi.ident.clone(),
-                        _ => bail!(unsupported(&pat_type.pat, "argument pattern")),
+                        _ => bail!(unsupported_with_detailed_level(
+                            &pat_type.pat,
+                            "argument pattern"
+                        )),
                     },
                 };
 
@@ -201,7 +204,7 @@ pub fn call_function(
             Ok(ValueBox::new(value))
         }
         FunctionImplementation::NoBody(item) => {
-            bail!(Error::new(
+            bail!(Error::new_with_detailed_level(
                 ErrorId::Unsupported,
                 &item.sig,
                 format!(
@@ -228,7 +231,7 @@ pub fn execute_function_call(
     )?);
     let definition = callable.with(&expr_call.func, |value| {
         let function = value.downcast_ref::<FnValue>().ok_or_else(|| {
-            Error::new(
+            Error::new_with_detailed_level(
                 ErrorId::ExpectedFunction,
                 &expr_call.func,
                 format!("expected function, found {}", value.type_()),
@@ -240,7 +243,7 @@ pub fn execute_function_call(
 
     // Check the number of arguments.
     if expr_call.args.len() != definition.fn_type().arguments().len() {
-        bail!(Error::new(
+        bail!(Error::new_with_detailed_level(
             ErrorId::InvalidNumberOfArguments,
             expr_call,
             format!(
@@ -334,7 +337,7 @@ pub fn execute_function_or_method_call(
             },
         )?);
         if !has_generics && value.type_() != expected_arg_type {
-            bail!(Error::new(
+            bail!(Error::new_with_detailed_level(
                 ErrorId::TypeMismatch,
                 provided_arg,
                 format!(

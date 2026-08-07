@@ -98,7 +98,7 @@ pub fn execute_while_iteration(
         ExpressionOutput::Value(value) => value,
         ExpressionOutput::Break(request) => {
             if request.label.is_none() {
-                bail!(Error::new(
+                bail!(Error::new_with_detailed_level(
                     ErrorId::BreakWithoutLabelInCondition,
                     &request.span,
                     "`break` with no label in the condition of a `while` loop",
@@ -112,7 +112,7 @@ pub fn execute_while_iteration(
         }
         ExpressionOutput::Continue(request) => {
             if request.label.is_none() {
-                bail!(Error::new(
+                bail!(Error::new_with_detailed_level(
                     ErrorId::ContinueWithoutLabelInCondition,
                     &request.span,
                     "`continue` with no label in the condition of a `while` loop",

@@ -1,6 +1,6 @@
 use {
     crate::{
-        error::unsupported,
+        error::unsupported_with_detailed_level,
         executor::{ExecutionContext, ExpressionOutput, check_type, execute_expression},
         pass_control_flow,
         scope_path::ScopePath,
@@ -22,7 +22,7 @@ pub fn execute_macro(
             syn::punctuated::Punctuated::<Expr, syn::Token![,]>::parse_terminated,
         )?;
         if args.len() != 2 {
-            bail!(unsupported(
+            bail!(unsupported_with_detailed_level(
                 mac,
                 "only `println!(\"{}\", x)` form is supported for now"
             ));
@@ -33,14 +33,14 @@ pub fn execute_macro(
                 ..
             }) => s.value(),
             _ => {
-                bail!(unsupported(
+                bail!(unsupported_with_detailed_level(
                     &args[0],
                     "first argument to `println!` must be a string literal",
                 ));
             }
         };
         if format_str != "{}" {
-            bail!(unsupported(
+            bail!(unsupported_with_detailed_level(
                 &args[0],
                 "only `\"{}\"` format string is supported for now"
             ));
@@ -97,7 +97,10 @@ pub fn execute_macro(
             .path
             .get_ident()
             .map_or_else(|| "?".to_string(), |i| i.to_string());
-        bail!(unsupported(&mac.path, format!("macro `{name}`")));
+        bail!(unsupported_with_detailed_level(
+            &mac.path,
+            format!("macro `{name}`")
+        ));
     }
     check_type(ValueBox::unit(), type_hint, mac).map(ExpressionOutput::Value)
 }

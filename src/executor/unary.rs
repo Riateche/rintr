@@ -2,7 +2,7 @@ use {
     crate::{
         CORE_PACKAGE_ID,
         definitions::TraitPath,
-        error::{Error, ErrorId, unsupported},
+        error::{Error, ErrorId, unsupported_with_detailed_level},
         executor::{
             ExecutionContext, ExpressionOutput, call_function, execute_expression, is_int_literal,
         },
@@ -64,7 +64,7 @@ pub fn execute_unary_expression(
         }
     }
     let trait_impl = trait_impl.ok_or_else(|| {
-        Error::new(
+        Error::new_with_detailed_level(
             ErrorId::MissingOperatorTraitImplementation,
             &expr.op,
             format!(
@@ -99,7 +99,7 @@ pub fn unary_op_to_trait(op: &syn::UnOp) -> anyhow::Result<(&'static TraitPath, 
         syn::UnOp::Not(_) => (&traits.not, "not"),
         syn::UnOp::Neg(_) => (&traits.neg, "neg"),
         _ => {
-            bail!(unsupported(op, "unary operation"));
+            bail!(unsupported_with_detailed_level(op, "unary operation"));
         }
     };
 

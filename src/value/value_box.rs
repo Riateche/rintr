@@ -61,7 +61,7 @@ impl ValueBox {
         Arc::into_inner(self.0)
             .and_then(|v| v.value.into_inner())
             .ok_or_else(|| {
-                Error::new(
+                Error::new_with_detailed_level(
                     ErrorId::MoveFailed,
                     span,
                     "cannot move out the value because it is borrowed",

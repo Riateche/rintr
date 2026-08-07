@@ -853,7 +853,7 @@ fn ctpop(input: BuiltinFunctionInput<'_, '_>) -> anyhow::Result<ValueBox> {
         .as_numeric()
         .and_then(|t| t.as_integer())
         .ok_or_else(|| {
-            Error::new(
+            Error::new_with_detailed_level(
                 ErrorId::InvalidMonomorphization,
                 input.call_span,
                 format!(
@@ -989,7 +989,7 @@ fn unchecked_sub(input: BuiltinFunctionInput<'_, '_>) -> anyhow::Result<ValueBox
         .as_numeric()
         .and_then(|t| t.as_integer())
         .ok_or_else(|| {
-            Error::new(
+            Error::new_with_detailed_level(
                 ErrorId::InvalidMonomorphization,
                 input.call_span,
                 format!(

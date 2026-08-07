@@ -179,7 +179,7 @@ pub enum BorrowError {
 
 impl BorrowError {
     pub fn with_span(self, span: &impl Spanned) -> Error {
-        Error::new(
+        Error::new_with_detailed_level(
             ErrorId::BorrowFailed,
             span,
             self.to_string(),
@@ -200,7 +200,7 @@ impl PerwLockError {
     pub fn with_span(self, span: &impl Spanned) -> Error {
         match self {
             PerwLockError::Borrow(e) => e.with_span(span),
-            PerwLockError::BorrowAfterDrop => Error::new(
+            PerwLockError::BorrowAfterDrop => Error::new_with_detailed_level(
                 ErrorId::BorrowAfterDrop,
                 span,
                 "cannot borrow value because it was already dropped",

@@ -1,6 +1,6 @@
 use {
     crate::{
-        error::{Error, ErrorId, unsupported},
+        error::{Error, ErrorId, unsupported_with_detailed_level},
         type_::{FloatType, IntegerType, NumericType, Type, TypeHint},
         value::{Value, ValueBox},
     },
@@ -15,7 +15,7 @@ where
     <T as FromStr>::Err: Display,
 {
     let v: T = lit_int.base10_parse().map_err(|error| {
-        Error::new(
+        Error::new_with_detailed_level(
             ErrorId::InvalidLiteral,
             lit_int,
             error.to_string(),
@@ -31,7 +31,7 @@ where
     <T as FromStr>::Err: Display,
 {
     let v: T = lit_float.base10_parse().map_err(|error| {
-        Error::new(
+        Error::new_with_detailed_level(
             ErrorId::InvalidLiteral,
             lit_float,
             error.to_string(),
@@ -43,12 +43,18 @@ where
 
 pub fn handle_literal_expression(expr: &ExprLit, type_hint: &TypeHint) -> anyhow::Result<ValueBox> {
     match &expr.lit {
-        syn::Lit::Str(lit_str) => Err(unsupported(lit_str, "string literal").into()),
-        syn::Lit::ByteStr(lit_byte_str) => {
-            Err(unsupported(lit_byte_str, "byte-string literal").into())
+        syn::Lit::Str(lit_str) => {
+            Err(unsupported_with_detailed_level(lit_str, "string literal").into())
         }
-        syn::Lit::CStr(lit_cstr) => Err(unsupported(lit_cstr, "C string literal").into()),
-        syn::Lit::Byte(lit_byte) => Err(unsupported(lit_byte, "byte literal").into()),
+        syn::Lit::ByteStr(lit_byte_str) => {
+            Err(unsupported_with_detailed_level(lit_byte_str, "byte-string literal").into())
+        }
+        syn::Lit::CStr(lit_cstr) => {
+            Err(unsupported_with_detailed_level(lit_cstr, "C string literal").into())
+        }
+        syn::Lit::Byte(lit_byte) => {
+            Err(unsupported_with_detailed_level(lit_byte, "byte literal").into())
+        }
         syn::Lit::Char(lit_char) => Ok(ValueBox::new(lit_char.value())),
         syn::Lit::Int(lit_int) => match lit_int.suffix() {
             "i8" => handle_int_literal::<i8>(lit_int),
@@ -83,7 +89,7 @@ pub fn handle_literal_expression(expr: &ExprLit, type_hint: &TypeHint) -> anyhow
                 },
                 TypeHint::Infer => handle_int_literal::<i32>(lit_int),
             },
-            unknown => Err(Error::new(
+            unknown => Err(Error::new_with_detailed_level(
                 ErrorId::InvalidLiteralSuffix,
                 lit_int,
                 format!("invalid suffix `{unknown}` for number literal"),
@@ -100,14 +106,17 @@ pub fn handle_literal_expression(expr: &ExprLit, type_hint: &TypeHint) -> anyhow
                         FloatType::F32 => handle_float_literal::<f32>(lit_float),
                         FloatType::F64 => handle_float_literal::<f64>(lit_float),
                         FloatType::F16 | FloatType::F128 => {
-                            bail!(unsupported(lit_float, "unstable float type"));
+                            bail!(unsupported_with_detailed_level(
+                                lit_float,
+                                "unstable float type"
+                            ));
                         }
                     },
                     _ => handle_float_literal::<f64>(lit_float),
                 },
                 TypeHint::Infer => handle_float_literal::<f64>(lit_float),
             },
-            unknown => Err(Error::new(
+            unknown => Err(Error::new_with_detailed_level(
                 ErrorId::InvalidLiteralSuffix,
                 lit_float,
                 format!("invalid suffix `{unknown}` for number literal"),
@@ -116,7 +125,9 @@ pub fn handle_literal_expression(expr: &ExprLit, type_hint: &TypeHint) -> anyhow
             .into()),
         },
         syn::Lit::Bool(lit_bool) => Ok(ValueBox::new(lit_bool.value)),
-        syn::Lit::Verbatim(literal) => Err(unsupported(literal, "verbatim literal").into()),
-        other => Err(unsupported(other, "literal kind").into()),
+        syn::Lit::Verbatim(literal) => {
+            Err(unsupported_with_detailed_level(literal, "verbatim literal").into())
+        }
+        other => Err(unsupported_with_detailed_level(other, "literal kind").into()),
     }
 }
