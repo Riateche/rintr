@@ -3,7 +3,7 @@ use {
         definitions::{
             EnumVariantDefinition, FieldsDefinitionKind, StructDefinition, TypeParameters,
         },
-        error::{Error, ErrorId, unsupported_with_detailed_level},
+        error::{Error, ErrorId, unsupported},
         executor::{
             ExecutionContext, ExpressionOutput, execute_expression, missing_fields_error_text,
             type_inference::{InferencePoint, infer_generic_params},
@@ -80,9 +80,10 @@ pub fn execute_struct_expression(
     type_hint: &TypeHint,
 ) -> anyhow::Result<ExpressionOutput> {
     if let Some(qself) = &expr.qself {
-        bail!(unsupported_with_detailed_level(
+        bail!(unsupported(
             qself,
-            "qualified type path"
+            "qualified type path",
+            context.error_level
         ));
     }
     let resolved = resolve_path_as_struct_variant_or_union(
@@ -136,7 +137,7 @@ pub fn execute_struct_expression(
                 match &field.member {
                     syn::Member::Named(ident) => {
                         let Some(field_definition) = fields.get(ident) else {
-                            bail!(Error::new_with_detailed_level(
+                            bail!(Error::new(
                                 ErrorId::NoSuchField,
                                 ident,
                                 format!(
@@ -145,6 +146,7 @@ pub fn execute_struct_expression(
                                     ident
                                 ),
                                 "no such field",
+                                context.error_level,
                             ));
                         };
 
@@ -166,7 +168,7 @@ pub fn execute_struct_expression(
                         )?);
                         if definition.type_params().params().is_empty() {
                             if value.type_() != &expected_field_type {
-                                bail!(Error::new_with_detailed_level(
+                                bail!(Error::new(
                                     ErrorId::TypeMismatch,
                                     &field.expr,
                                     format!(
@@ -175,6 +177,7 @@ pub fn execute_struct_expression(
                                         value.type_()
                                     ),
                                     "type mismatch",
+                                    context.error_level,
                                 ));
                             }
                         } else {
@@ -190,16 +193,17 @@ pub fn execute_struct_expression(
                             .clone();
                         let old = values.insert(canonical_ident, value);
                         if old.is_some() {
-                            bail!(Error::new_with_detailed_level(
+                            bail!(Error::new(
                                 ErrorId::DuplicateField,
                                 ident,
                                 format!("field `{}` specified more than once", ident,),
                                 "used more than once",
+                                context.error_level,
                             ));
                         }
                     }
                     syn::Member::Unnamed(index) => {
-                        bail!(Error::new_with_detailed_level(
+                        bail!(Error::new(
                             ErrorId::FieldsKindMismatch,
                             index,
                             format!(
@@ -208,6 +212,7 @@ pub fn execute_struct_expression(
                                 index.index
                             ),
                             "unexpected number field",
+                            context.error_level,
                         ));
                     }
                 }
@@ -218,7 +223,7 @@ pub fn execute_struct_expression(
                     .keys()
                     .filter(|key| !values.contains_key(*key))
                     .collect_vec();
-                bail!(Error::new_with_detailed_level(
+                bail!(Error::new(
                     ErrorId::MissingField,
                     &expr.path,
                     format!(
@@ -227,6 +232,7 @@ pub fn execute_struct_expression(
                         definition.error_text(),
                     ),
                     "missing fields",
+                    context.error_level,
                 ));
             }
 
@@ -238,7 +244,7 @@ pub fn execute_struct_expression(
             for field in &expr.fields {
                 match &field.member {
                     syn::Member::Named(ident) => {
-                        bail!(Error::new_with_detailed_level(
+                        bail!(Error::new(
                             ErrorId::FieldsKindMismatch,
                             ident,
                             format!(
@@ -247,12 +253,13 @@ pub fn execute_struct_expression(
                                 ident
                             ),
                             "unexpected named field",
+                            context.error_level,
                         ));
                     }
                     syn::Member::Unnamed(index) => {
                         let index_value = index.index.cinto_type::<usize>()?;
                         let Some(field_definition) = field_definitions.get(index_value) else {
-                            bail!(Error::new_with_detailed_level(
+                            bail!(Error::new(
                                 ErrorId::NoSuchField,
                                 index,
                                 format!(
@@ -261,6 +268,7 @@ pub fn execute_struct_expression(
                                     index.index
                                 ),
                                 "no such field",
+                                context.error_level,
                             ));
                         };
 
@@ -281,7 +289,7 @@ pub fn execute_struct_expression(
                         )?);
                         if definition.type_params().params().is_empty() {
                             if value.type_() != &expected_field_type {
-                                bail!(Error::new_with_detailed_level(
+                                bail!(Error::new(
                                     ErrorId::TypeMismatch,
                                     &field.expr,
                                     format!(
@@ -290,6 +298,7 @@ pub fn execute_struct_expression(
                                         value.type_()
                                     ),
                                     "type mismatch",
+                                    context.error_level,
                                 ));
                             }
                         } else {
@@ -301,11 +310,12 @@ pub fn execute_struct_expression(
                         }
                         let old = values.insert(index_value, value);
                         if old.is_some() {
-                            bail!(Error::new_with_detailed_level(
+                            bail!(Error::new(
                                 ErrorId::DuplicateField,
                                 index,
                                 format!("field `{}` specified more than once", index.index),
                                 "used more than once",
+                                context.error_level,
                             ));
                         }
                     }
@@ -316,7 +326,7 @@ pub fn execute_struct_expression(
                 let missing = (0..field_definitions.len())
                     .filter(|key| !values.contains_key(key))
                     .collect_vec();
-                bail!(Error::new_with_detailed_level(
+                bail!(Error::new(
                     ErrorId::MissingField,
                     &expr.path,
                     format!(
@@ -325,6 +335,7 @@ pub fn execute_struct_expression(
                         definition.error_text(),
                     ),
                     "missing fields",
+                    context.error_level,
                 ));
             }
 
@@ -332,7 +343,7 @@ pub fn execute_struct_expression(
         }
         FieldsDefinitionKind::Unit => {
             if let Some(field) = expr.fields.first() {
-                bail!(Error::new_with_detailed_level(
+                bail!(Error::new(
                     ErrorId::FieldsKindMismatch,
                     &field.member,
                     format!(
@@ -344,6 +355,7 @@ pub fn execute_struct_expression(
                         }
                     ),
                     "unexpected field",
+                    context.error_level,
                 ));
             }
             FieldsValueKind::Unit

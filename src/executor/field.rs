@@ -16,6 +16,7 @@ pub fn execute_field_access(
     expr: &syn::ExprField,
     _type_hint: &TypeHint,
 ) -> anyhow::Result<ExpressionOutput> {
+    let error_level = context.error_level;
     let base = pass_control_flow!(execute_expression(
         context,
         scope_path,
@@ -63,17 +64,18 @@ pub fn execute_field_access(
                 .and_then(|index| base.fields().get(index)),
         }
     } else {
-        bail!(Error::new_with_detailed_level(
+        bail!(Error::new(
             ErrorId::ExpectedStruct,
             &expr.base,
             format!("{} doesn't have fields", base_type),
             "invalid field access",
+            error_level,
         ));
     };
 
     let field_value = field_value
         .ok_or_else(|| {
-            Error::new_with_detailed_level(
+            Error::new(
                 ErrorId::UnresolvedName,
                 &expr.base,
                 format!(
@@ -82,6 +84,7 @@ pub fn execute_field_access(
                     base_type.description_for_error(),
                 ),
                 "unknown field",
+                error_level,
             )
         })?
         .clone_handle(); // TODO: pass by value or ref?

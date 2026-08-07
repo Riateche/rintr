@@ -7,6 +7,7 @@ use {
             FieldsDefinitionKind, FunctionDefinition, TypeParameter, TypeParameters,
             bounds::Bounds, function::FunctionImplementation,
         },
+        error::ErrorLevel,
         executor::{ExecutionContext, ExpressionOutput, execute_expression},
         scope_path::{EnumVariantPath, ScopePath},
         type_::{EnumType, FnType, IntegerType, Type, TypeHint},
@@ -700,6 +701,7 @@ fn parse_discriminant_repr(
     let execution_context = ExecutionContext {
         interpreter: context,
         binding_frames: &mut binding_frames,
+        error_level: ErrorLevel::TODO,
     };
     // Using generics in discriminant values is forbidden,
     // so we don't need to add them to the frame.
@@ -708,9 +710,15 @@ fn parse_discriminant_repr(
     binding_frames.pop_frame()?;
     let value = match value? {
         ExpressionOutput::Value(value) => value,
-        ExpressionOutput::Break(request) => bail!(request.break_outside_loop_error()),
-        ExpressionOutput::Continue(request) => bail!(request.continue_outside_loop_error()),
-        ExpressionOutput::Return(request) => bail!(request.return_outside_fn_error()),
+        ExpressionOutput::Break(request) => {
+            bail!(request.break_outside_loop_error(ErrorLevel::TODO))
+        }
+        ExpressionOutput::Continue(request) => {
+            bail!(request.continue_outside_loop_error(ErrorLevel::TODO))
+        }
+        ExpressionOutput::Return(request) => {
+            bail!(request.return_outside_fn_error(ErrorLevel::TODO))
+        }
     };
     let value = value.try_read(expr)?;
     let value = match discriminant_type {

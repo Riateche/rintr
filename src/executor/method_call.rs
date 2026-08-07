@@ -2,7 +2,7 @@ use {
     crate::{
         context::InterpreterContext,
         definitions::{ImplItemDefinition, MethodDefinition},
-        error::{Error, ErrorId, unsupported_with_detailed_level},
+        error::{Error, ErrorId, unsupported},
         executor::{
             ExecutionContext, ExpressionOutput, execute_expression,
             function_call::{ExecuteFunctionCallInput, execute_function_or_method_call},
@@ -38,7 +38,7 @@ pub fn execute_method_call(
         None,
     )?
     else {
-        let mut error = Error::new_with_detailed_level(
+        let mut error = Error::new(
             ErrorId::UnresolvedName,
             &expr_call.method,
             format!(
@@ -47,6 +47,7 @@ pub fn execute_method_call(
                 receiver.type_().description_for_error()
             ),
             "unresolved name",
+            context.error_level,
         );
         let second_output = find_matching_method(
             context.interpreter,
@@ -63,7 +64,7 @@ pub fn execute_method_call(
     };
 
     if method.arguments_excluding_receiver().len() != expr_call.args.len() {
-        bail!(Error::new_with_detailed_level(
+        bail!(Error::new(
             ErrorId::InvalidNumberOfArguments,
             expr_call,
             format!(
@@ -72,6 +73,7 @@ pub fn execute_method_call(
                 expr_call.args.len()
             ),
             "invalid number of arguments",
+            context.error_level,
         ));
     }
 
@@ -85,13 +87,14 @@ pub fn execute_method_call(
         Type::RefMut { target } if &**target == receiver.type_() => {
             ValueBox::new(RefMutValue::new(&expr_call.receiver, &receiver)?)
         }
-        _ => bail!(unsupported_with_detailed_level(
+        _ => bail!(unsupported(
             &expr_call.receiver,
             format!(
                 "receiver type: declared `{}`, actual `{}`",
                 receiver_type,
                 receiver.type_()
-            )
+            ),
+            context.error_level
         )),
     };
 

@@ -29,7 +29,7 @@ fn execute_if_then(
         &expr_if.cond,
         &TypeHint::Exact(Type::BOOL)
     )?);
-    *condition_value = bool_value(&condition, &expr_if.cond)?;
+    *condition_value = bool_value(&condition, &expr_if.cond, context.error_level)?;
     if !*condition_value {
         return Ok(ExpressionOutput::Value(ValueBox::unit()));
     }
@@ -87,11 +87,12 @@ pub fn execute_if_expression(
                 )?)
             }
             _ => {
-                bail!(Error::new_with_detailed_level(
+                bail!(Error::new(
                     ErrorId::Tokenizer,
                     else_branch,
                     "syntax error",
                     "syntax error",
+                    context.error_level,
                 ));
             }
         }

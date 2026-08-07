@@ -2,7 +2,7 @@ use {
     crate::{
         CORE_PACKAGE_ID,
         definitions::TraitPath,
-        error::{Error, ErrorId, unsupported_with_detailed_level},
+        error::{Error, ErrorId, ErrorLevel, unsupported},
         executor::{
             ExecutionContext, ExpressionOutput, call_function, execute_expression, is_int_literal,
         },
@@ -42,7 +42,7 @@ pub fn execute_unary_expression(
         ))));
     }
 
-    let (trait_path, method_name) = unary_op_to_trait(&expr.op)?;
+    let (trait_path, method_name) = unary_op_to_trait(&expr.op, context.error_level)?;
     let trait_path = trait_path.clone();
 
     // TODO: unite with trait method call code
@@ -64,7 +64,7 @@ pub fn execute_unary_expression(
         }
     }
     let trait_impl = trait_impl.ok_or_else(|| {
-        Error::new_with_detailed_level(
+        Error::new(
             ErrorId::MissingOperatorTraitImplementation,
             &expr.op,
             format!(
@@ -73,6 +73,7 @@ pub fn execute_unary_expression(
                 source_expr.type_().description_for_error()
             ),
             "unsupported operator",
+            context.error_level,
         )
     })?;
     let trait_impl = trait_impl.resolved(context.interpreter)?;
@@ -91,7 +92,10 @@ pub fn execute_unary_expression(
     call_function(context, method.as_function(), args, &expr.span()).map(ExpressionOutput::Value)
 }
 
-pub fn unary_op_to_trait(op: &syn::UnOp) -> anyhow::Result<(&'static TraitPath, &'static str)> {
+pub fn unary_op_to_trait(
+    op: &syn::UnOp,
+    error_level: ErrorLevel,
+) -> anyhow::Result<(&'static TraitPath, &'static str)> {
     let traits = &WELL_KNOWN_TRAITS;
 
     let (trait_path, method_name) = match op {
@@ -99,7 +103,7 @@ pub fn unary_op_to_trait(op: &syn::UnOp) -> anyhow::Result<(&'static TraitPath, 
         syn::UnOp::Not(_) => (&traits.not, "not"),
         syn::UnOp::Neg(_) => (&traits.neg, "neg"),
         _ => {
-            bail!(unsupported_with_detailed_level(op, "unary operation"));
+            bail!(unsupported(op, "unary operation", error_level));
         }
     };
 

@@ -98,11 +98,12 @@ pub fn execute_while_iteration(
         ExpressionOutput::Value(value) => value,
         ExpressionOutput::Break(request) => {
             if request.label.is_none() {
-                bail!(Error::new_with_detailed_level(
+                bail!(Error::new(
                     ErrorId::BreakWithoutLabelInCondition,
                     &request.span,
                     "`break` with no label in the condition of a `while` loop",
                     "unlabeled `break` in the condition of a `while` loop",
+                    context.error_level,
                 ));
             } else {
                 // Return break request to the caller where it will be handled in the same
@@ -112,11 +113,12 @@ pub fn execute_while_iteration(
         }
         ExpressionOutput::Continue(request) => {
             if request.label.is_none() {
-                bail!(Error::new_with_detailed_level(
+                bail!(Error::new(
                     ErrorId::ContinueWithoutLabelInCondition,
                     &request.span,
                     "`continue` with no label in the condition of a `while` loop",
                     "unlabeled `continue` in the condition of a `while` loop",
+                    context.error_level,
                 ));
             } else {
                 // Return continue request to the caller where it will be handled in the same
@@ -126,7 +128,7 @@ pub fn execute_while_iteration(
         }
         ExpressionOutput::Return(request) => return Ok(ExpressionOutput::Return(request)),
     };
-    let condition_value = bool_value(&condition_value, &expr_while.cond)?;
+    let condition_value = bool_value(&condition_value, &expr_while.cond, context.error_level)?;
     if !condition_value {
         return Ok(ExpressionOutput::Break(BreakRequest {
             span: expr_while.cond.span().into_owned(),

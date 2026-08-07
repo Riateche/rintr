@@ -1,6 +1,7 @@
 use {
     crate::{
-        Error, ErrorId, executor::type_inference::check_type, type_::TypeHint, value::ValueBox,
+        Error, ErrorId, error::ErrorLevel, executor::type_inference::check_type, type_::TypeHint,
+        value::ValueBox,
     },
     proc_macro2::Span,
     syn::{Ident, spanned::Spanned},
@@ -28,12 +29,13 @@ pub struct BreakRequest {
 }
 
 impl BreakRequest {
-    pub fn break_outside_loop_error(&self) -> Error {
-        Error::new_with_detailed_level(
+    pub fn break_outside_loop_error(&self, error_level: ErrorLevel) -> Error {
+        Error::new(
             ErrorId::BreakOutsideLoop,
             &self.span,
             "`break` outside of a loop or labeled block",
             "cannot `break` outside of a loop or labeled block",
+            error_level,
         )
     }
 }
@@ -44,12 +46,13 @@ pub struct ContinueRequest {
 }
 
 impl ContinueRequest {
-    pub fn continue_outside_loop_error(&self) -> Error {
-        Error::new_with_detailed_level(
+    pub fn continue_outside_loop_error(&self, error_level: ErrorLevel) -> Error {
+        Error::new(
             ErrorId::ContinueOutsideLoop,
             &self.span,
             "`continue` outside of a loop or labeled block",
             "cannot `continue` outside of a loop or labeled block",
+            error_level,
         )
     }
 }
@@ -60,12 +63,13 @@ pub struct ReturnRequest {
 }
 
 impl ReturnRequest {
-    pub fn return_outside_fn_error(&self) -> Error {
-        Error::new_with_detailed_level(
+    pub fn return_outside_fn_error(&self, error_level: ErrorLevel) -> Error {
+        Error::new(
             ErrorId::ReturnOutsideFn,
             &self.span,
             "`return` statement outside of function body",
             "cannot `return` outside of a function",
+            error_level,
         )
     }
 }

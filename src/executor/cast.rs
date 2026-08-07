@@ -48,7 +48,7 @@ pub fn execute_cast_expression(
         }
     }
 
-    bail!(Error::new_with_detailed_level(
+    bail!(Error::new(
         ErrorId::InvalidCast,
         expr,
         format!(
@@ -56,7 +56,8 @@ pub fn execute_cast_expression(
             source.type_().description_for_error(),
             destination_type.description_for_error()
         ),
-        "an `as` expression can only be used to convert between primitive types or to coerce to a specific trait object"
+        "an `as` expression can only be used to convert between primitive types or to coerce to a specific trait object",
+        context.error_level
     ));
 }
 

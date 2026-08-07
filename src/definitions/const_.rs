@@ -253,11 +253,15 @@ impl ConstDefinition {
         context.binding_frames.pop_frame()?;
         match value? {
             ExpressionOutput::Value(value) => Ok(value),
-            ExpressionOutput::Break(request) => Err(request.break_outside_loop_error().into()),
-            ExpressionOutput::Continue(request) => {
-                Err(request.continue_outside_loop_error().into())
+            ExpressionOutput::Break(request) => {
+                Err(request.break_outside_loop_error(context.error_level).into())
             }
-            ExpressionOutput::Return(request) => Err(request.return_outside_fn_error().into()),
+            ExpressionOutput::Continue(request) => Err(request
+                .continue_outside_loop_error(context.error_level)
+                .into()),
+            ExpressionOutput::Return(request) => {
+                Err(request.return_outside_fn_error(context.error_level).into())
+            }
         }
     }
 }
