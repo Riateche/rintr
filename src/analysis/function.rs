@@ -5,7 +5,7 @@ use {
         binding::{Binding, BindingFrameKind, BindingFrames},
         context::InterpreterContext,
         definitions::{FunctionDefinition, TypeParameters},
-        error::ErrorDetail,
+        error::{ErrorDetail, ErrorLevel},
         executor::syn_type_to_type_with_binding_frames,
         name_resolver::PathContext,
         scope_path::ScopePathComponent,
@@ -33,6 +33,7 @@ pub struct FunctionAnalysisContext<'a> {
     pub details: &'a mut Vec<ErrorDetail>,
     pub locals: &'a mut IndexMap<LocalBindingIdent, Type>,
     pub pop_frame_on_drop: bool,
+    pub error_level: ErrorLevel,
 
     pub scope_path: ScopePath,
     // pub expected_return_type: Option<&'a Type>,
@@ -53,6 +54,7 @@ impl<'a> FunctionAnalysisContext<'a> {
             next_unknown_type_id: self.next_unknown_type_id,
             scope_path: self.scope_path.clone(),
             pop_frame_on_drop: false,
+            error_level: self.error_level,
             // expected_return_type: self.expected_return_type,
         }
     }
@@ -97,11 +99,12 @@ impl<'a> FunctionAnalysisContext<'a> {
             } else if let Some(substitutions) = type_substitutions(type2, type1) {
                 (substitutions, type2, span2, type1, Some(span1))
             } else {
-                let mut err = Error::new_with_detailed_level(
+                let mut err = Error::new(
                     ErrorId::TypeMismatch,
                     span1,
                     format!("type mismatch: expected `{}`, provided `{}`", type2, type1),
                     "type mismatch",
+                    self.error_level,
                 );
                 if let Some(span2) = span2 {
                     err =
@@ -114,7 +117,9 @@ impl<'a> FunctionAnalysisContext<'a> {
                 bail!(err);
             };
 
-        if !more_narrow.is_unknown() {
+        // These details are only ever attached to an error that gets shown, so there is
+        // nothing to collect when we're not generating one.
+        if !more_narrow.is_unknown() && self.error_level != ErrorLevel::Minimal {
             let span = less_narrow_span.unwrap_or(span1);
             let message = format!("inferred type `{}` here", more_narrow);
             if !self.details.iter().any(|d| {
@@ -122,11 +127,12 @@ impl<'a> FunctionAnalysisContext<'a> {
                     && d.span()
                         .is_some_and(|s| s.byte_range() == span.byte_range())
             }) {
-                self.details.push(ErrorDetail::new_with_detailed_level(
+                self.details.push(ErrorDetail::new(
                     ErrorId::TypeMismatch,
                     span,
                     message,
                     None,
+                    self.error_level,
                 ));
             }
         }
@@ -306,6 +312,10 @@ pub fn resolve_function(
         scope_path: function.fn_scope_path().clone(),
         had_progress: &mut had_progress,
         next_unknown_type_id: &mut next_unknown_type_id,
+        // Building the expression tree below happens once and its errors are reported
+        // directly, so it needs full detail. The resolution loop lowers this to
+        // `Minimal` for its iterations.
+        error_level: ErrorLevel::Detailed,
     };
 
     let Some(block) = function.implementation().block() else {
@@ -363,6 +373,9 @@ pub fn resolve_function(
             )?;
         }
 
+        // Failures are expected while iterating towards a fixpoint, and all but the last
+        // one are discarded, so don't pay for messages we'll never show.
+        context.error_level = ErrorLevel::Minimal;
         let result = block.resolve(
             &mut context,
             Some((
@@ -390,13 +403,30 @@ pub fn resolve_function(
 
         if *context.had_progress {
             context.strength = 0;
-        } else {
-            if context.strength == MAX_STRENGTH {
-                result?;
-                break;
-            } else {
-                context.strength += 1;
+        } else if context.strength == MAX_STRENGTH {
+            if result.is_err() {
+                // This error is the one that gets reported, so resolve once more to
+                // collect the diagnostics we skipped above. Substitutions are only
+                // updated on success, so the state is exactly what it was for the failed
+                // run and this must fail the same way.
+                context.error_level = ErrorLevel::Detailed;
+                let detailed = block.resolve(
+                    &mut context,
+                    Some((
+                        function.fn_type().return_type(),
+                        &function.implementation().return_type_span(),
+                    )),
+                );
+                ensure!(
+                    detailed.is_err(),
+                    "unexpected success when re-resolving `{}` for diagnostics",
+                    function.fn_scope_path()
+                );
+                detailed?;
             }
+            break;
+        } else {
+            context.strength += 1;
         }
     }
 
