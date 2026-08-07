@@ -122,7 +122,8 @@ impl<'a> FunctionAnalysisContext<'a> {
                 .iter()
                 .any(|d| d.message() == message && d.span().byte_range() == span.byte_range())
             {
-                self.details.push(ErrorDetail::new(span, message));
+                self.details
+                    .push(ErrorDetail::new(ErrorId::TypeMismatch, span, message, None));
             }
         }
         tracing::trace!(

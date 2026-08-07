@@ -95,16 +95,30 @@ pub enum ErrorId {
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct ErrorDetail {
+    id: ErrorId,
     span: Span,
     message: String,
+    secondary_message: Option<String>,
+    // TODO: level, backtrace
 }
 
 impl ErrorDetail {
-    pub fn new(spanned: &impl Spanned, message: impl Display) -> Self {
+    pub fn new(
+        id: ErrorId,
+        spanned: &impl Spanned,
+        message: impl Display,
+        secondary_message: Option<String>,
+    ) -> Self {
         ErrorDetail {
+            id,
             span: spanned.span().into_owned(),
             message: message.to_string(),
+            secondary_message,
         }
+    }
+
+    pub fn id(&self) -> ErrorId {
+        self.id
     }
 
     pub fn span(&self) -> &Span {
@@ -113,6 +127,10 @@ impl ErrorDetail {
 
     pub fn message(&self) -> &str {
         &self.message
+    }
+
+    pub fn secondary_message(&self) -> Option<&String> {
+        self.secondary_message.as_ref()
     }
 }
 
@@ -167,12 +185,9 @@ impl Error {
     /// Add a detail to the error.
     ///
     /// Detail is a message attached to a code span.
-    pub fn add_detail(&mut self, span: &impl Spanned, message: impl Display) {
-        let span = span.span().into_owned();
-        self.details.push(ErrorDetail {
-            span,
-            message: message.to_string(),
-        });
+    pub fn add_new_detail(&mut self, spanned: &impl Spanned, message: impl Display) {
+        self.details
+            .push(ErrorDetail::new(self.id, spanned, message, None));
     }
 
     pub fn add_details(&mut self, details: &[ErrorDetail]) {
@@ -186,14 +201,14 @@ impl Error {
         prefix: impl Display,
     ) {
         if let Some(other) = other.downcast_ref::<Self>() {
-            self.add_detail(span, format!("{}: {}", prefix, &other.message));
+            self.add_new_detail(span, format!("{}: {}", prefix, &other.message));
             for detail in &other.details {
                 if detail.span != other.span {
                     self.details.push(detail.clone());
                 }
             }
         } else {
-            self.add_detail(span, other.to_string());
+            self.add_new_detail(span, other.to_string());
         }
     }
 
@@ -202,7 +217,7 @@ impl Error {
     /// Detail is a message attached to a code span.
     #[must_use]
     pub fn with_detail(mut self, span: &impl Spanned, message: impl Display) -> Self {
-        self.add_detail(span, message);
+        self.add_new_detail(span, message);
         self
     }
 
@@ -241,8 +256,10 @@ impl Display for Error {
         // display a code snippet for it unless there is a label with that span.
         let auto_detail = if self.details.is_empty() {
             Some(ErrorDetail {
+                id: self.id,
                 span: self.span.clone(),
                 message: self.message.clone(),
+                secondary_message: None,
             })
         } else {
             None
