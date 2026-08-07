@@ -99,6 +99,8 @@ pub struct ErrorDetail {
     span: Option<Span>,
     message: String,
     secondary_message: Option<String>,
+    // If this is false for the first detail, it will suppress adding it as auto-detail.
+    show_snippet: bool,
     // TODO: level, backtrace
 }
 
@@ -114,6 +116,7 @@ impl ErrorDetail {
             span: Some(spanned.span().into_owned()),
             message: message.to_string(),
             secondary_message,
+            show_snippet: true,
         }
     }
 
@@ -123,6 +126,17 @@ impl ErrorDetail {
             span: None,
             message: message.to_string(),
             secondary_message: None,
+            show_snippet: false,
+        }
+    }
+
+    pub fn new_without_snippet(id: ErrorId, spanned: &impl Spanned, message: impl Display) -> Self {
+        ErrorDetail {
+            id,
+            span: Some(spanned.span().into_owned()),
+            message: message.to_string(),
+            secondary_message: None,
+            show_snippet: false,
         }
     }
 
@@ -138,43 +152,50 @@ impl ErrorDetail {
         &self.message
     }
 
-    pub fn secondary_message(&self) -> Option<&String> {
-        self.secondary_message.as_ref()
+    pub fn secondary_message(&self) -> Option<&str> {
+        self.secondary_message.as_deref()
     }
 }
 
 #[derive(Clone, Serialize, Deserialize)]
 pub struct Error {
-    id: ErrorId,
-    message: String,
-    span: Span,
+    // is never empty
     details: Vec<ErrorDetail>,
-    notes: Vec<String>,
 }
 
 impl Error {
+    pub fn from_details(details: Vec<ErrorDetail>) -> Self {
+        assert!(
+            !details.is_empty(),
+            "error must contain at least one detail"
+        );
+        Self { details }
+    }
+
     /// Create an error with a single detail at the error location.
     pub fn new(
         id: ErrorId,
-        span: &impl Spanned,
+        spanned: &impl Spanned,
         message: impl Display,
-        detail_message: impl Display,
+        secondary_message: impl Display,
     ) -> Error {
-        Self::new_empty(id, span, message.to_string()).with_detail(span, detail_message.to_string())
+        let detail = ErrorDetail::new(id, spanned, message, Some(secondary_message.to_string()));
+        Self::from_details(vec![detail])
     }
 
-    /// Create an error without a default detail.
-    ///
-    /// This allows the caller to add multiple details in arbitrary order.
-    pub fn new_empty(id: ErrorId, span: &impl Spanned, message: String) -> Self {
-        let span = span.span().into_owned();
-        Self {
-            id,
-            message,
-            span,
-            details: Vec::new(),
-            notes: Vec::new(),
-        }
+    pub fn new_without_snippet(
+        id: ErrorId,
+        spanned: &impl Spanned,
+        message: impl Display,
+    ) -> Error {
+        let detail = ErrorDetail::new_without_snippet(id, spanned, message);
+        Self::from_details(vec![detail])
+    }
+
+    /// Create an error that is not attached to any span.
+    pub fn new_spanless(id: ErrorId, message: impl Display) -> Error {
+        let detail = ErrorDetail::new_spanless(id, message);
+        Self::from_details(vec![detail])
     }
 
     pub fn from_anyhow(
@@ -196,7 +217,16 @@ impl Error {
     /// Detail is a message attached to a code span.
     pub fn add_new_detail(&mut self, spanned: &impl Spanned, message: impl Display) {
         self.details
-            .push(ErrorDetail::new(self.id, spanned, message, None));
+            .push(ErrorDetail::new(self.id(), spanned, message, None));
+    }
+
+    pub fn add_spanless_detail(&mut self, message: impl Display) {
+        self.details
+            .push(ErrorDetail::new_spanless(self.id(), message));
+    }
+
+    pub fn add_detail(&mut self, detail: ErrorDetail) {
+        self.details.push(detail);
     }
 
     pub fn add_details(&mut self, details: &[ErrorDetail]) {
@@ -206,18 +236,14 @@ impl Error {
     pub fn add_details_from(
         &mut self,
         other: &anyhow::Error,
-        span: &impl Spanned,
+        spanned: &impl Spanned,
         prefix: impl Display,
     ) {
         if let Some(other) = other.downcast_ref::<Self>() {
-            self.add_new_detail(span, format!("{}: {}", prefix, &other.message));
-            for detail in &other.details {
-                if detail.span() != Some(&other.span) {
-                    self.details.push(detail.clone());
-                }
-            }
+            self.add_new_detail(spanned, format!("{}: {}", prefix, other.details[0].message));
+            self.add_details(&other.details[1..]);
         } else {
-            self.add_new_detail(span, other.to_string());
+            self.add_new_detail(spanned, other.to_string());
         }
     }
 
@@ -232,17 +258,21 @@ impl Error {
 
     /// Add a note to the error.
     #[must_use]
-    pub fn with_note(mut self, note: impl Display) -> Self {
-        self.notes.push(note.to_string());
+    pub fn with_spanless_detail(mut self, note: impl Display) -> Self {
+        self.add_spanless_detail(note);
         self
     }
 
     pub fn id(&self) -> ErrorId {
-        self.id
+        self.details.first().unwrap().id
+    }
+
+    pub fn span(&self) -> Option<&Span> {
+        self.details.iter().find_map(|d| d.span())
     }
 
     pub fn message(&self) -> &str {
-        &self.message
+        &self.details.first().unwrap().message
     }
 
     pub fn details(&self) -> &[ErrorDetail] {
@@ -252,65 +282,78 @@ impl Error {
 
 impl Display for Error {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        let mut msg = Vec::new();
+        if let Some(span) = self.span() {
+            let id = span.file().clone();
+            let content = span.file_content().clone();
+            let range = span.byte_range();
 
-        let id = self.span.file().clone();
-        let content = self.span.file_content().clone();
-        let range = self.span.byte_range();
+            let mut sources = HashMap::new();
+            sources.insert(id.clone(), content);
 
-        let mut sources = HashMap::new();
-        sources.insert(id.clone(), content);
-
-        // Even though an error always contains a span, `ariadne` will not
-        // display a code snippet for it unless there is a label with that span.
-        let auto_detail = if self.details.is_empty() {
-            Some(ErrorDetail {
-                id: self.id,
-                span: Some(self.span.clone()),
-                message: self.message.clone(),
-                secondary_message: None,
-            })
+            let color = !SUPPRESS_COLOR.with(Cell::get);
+            let mut report = ariadne::Report::build(ReportKind::Error, (id.clone(), range))
+                .with_config(
+                    Config::default()
+                        .with_color(color)
+                        .with_index_type(ariadne::IndexType::Byte),
+                )
+                .with_message(self.message());
+            for (i, detail) in self.details.iter().enumerate() {
+                if let Some(span) = detail.span() {
+                    if !detail.show_snippet {
+                        continue;
+                    }
+                    let id = span.file().clone();
+                    let content = span.file_content().clone();
+                    let range = span.byte_range();
+                    // This can overwrite a previous entry, but that's okay because
+                    // they all have the same value.
+                    sources.insert(id.clone(), content);
+                    // Even though an error always contains a span, `ariadne` will not
+                    // display a code snippet for it unless there is a label with that span.
+                    let detail_message = if i == 0 {
+                        detail.secondary_message().unwrap_or(detail.message())
+                    } else {
+                        detail.message()
+                    };
+                    report =
+                        report.with_label(Label::new((id, range)).with_message(detail_message));
+                    // if let Some(backtrace) = detail.backtrace()
+                    //     && backtrace.status() == BacktraceStatus::Captured
+                    // {
+                    //     report = report.with_note(backtrace);
+                    // }
+                } else {
+                    report = report.with_note(detail.message());
+                }
+            }
+            let report = report.finish();
+            let cache = FnCache::new(|id: &Arc<str>| {
+                sources
+                    .get(id)
+                    .context("missing source when formatting error")
+            });
+            let mut output_buffer = Vec::new();
+            report.write(cache, &mut output_buffer).map_err(|err| {
+                error!(?err, "error formatting failed");
+                fmt::Error
+            })?;
+            let text = String::from_utf8(output_buffer).unwrap();
+            for line in text.lines() {
+                writeln!(f, "{}", line.trim_end())?;
+            }
         } else {
-            None
-        };
-        let details = auto_detail.as_ref().into_iter().chain(&self.details);
-
-        let color = !SUPPRESS_COLOR.with(Cell::get);
-        let mut report = ariadne::Report::build(ReportKind::Error, (id.clone(), range))
-            .with_config(
-                Config::default()
-                    .with_color(color)
-                    .with_index_type(ariadne::IndexType::Byte),
-            )
-            .with_message(&self.message)
-            .with_labels(details.filter_map(|detail| {
-                let span = detail.span()?;
-                let id = span.file().clone();
-                let content = span.file_content().clone();
-                let range = span.byte_range();
-
-                // This can overwrite a previous entry, but that's okay because
-                // they all have the same value.
-                sources.insert(id.clone(), content);
-                Some(Label::new((id, range)).with_message(&detail.message))
-            }));
-        for note in &self.notes {
-            report.add_note(note);
-        }
-        let report = report.finish();
-        let cache = FnCache::new(|id: &Arc<str>| {
-            sources
-                .get(id)
-                .context("missing source when formatting error")
-        });
-        report.write(cache, &mut msg).map_err(|err| {
-            error!(?err, "error formatting failed");
-            fmt::Error
-        })?;
-
-        let msg = String::from_utf8(msg).unwrap();
-        for line in msg.lines() {
-            writeln!(f, "{}", line.trim_end())?;
+            writeln!(f, "Error: {}", self.message())?;
+            for (i, detail) in self.details.iter().enumerate() {
+                if i != 0 {
+                    writeln!(f, "* {}", detail.message())?;
+                }
+                // if let Some(backtrace) = detail.backtrace()
+                //     && backtrace.status() == BacktraceStatus::Captured
+                // {
+                //     writeln!(f, "{}", backtrace)?;
+                // }
+            }
         }
         Ok(())
     }

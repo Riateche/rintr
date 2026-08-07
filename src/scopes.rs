@@ -168,7 +168,7 @@ impl Scopes {
             indexmap::map::Entry::Vacant(entry) => entry,
             indexmap::map::Entry::Occupied(entry) => {
                 let ident = ident.context("attempted to create duplicate unnamed scope")?;
-                let error = Error::new_empty(
+                let error = Error::new_without_snippet(
                     ErrorId::DuplicateName,
                     span,
                     format!("the name `{}` is defined multiple times", ident),
@@ -671,7 +671,7 @@ impl Scopes {
     ) -> anyhow::Result<Option<ResolvedTraitImpl>> {
         let candidates = self.trait_impls(ctx, type_, trait_, call_site, diagnostics)?;
         if candidates.len() > 1 {
-            let mut error = Error::new_empty(
+            let mut error = Error::new_without_snippet(
                 ErrorId::ConflictingTraitImpl,
                 &candidates[0].syn_item().impl_token,
                 format!(

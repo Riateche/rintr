@@ -258,7 +258,7 @@ impl<ItemType> Namespace<ItemType> {
 
     pub fn add(&mut self, ident: &Ident, item: impl Into<ItemType>) -> anyhow::Result<()> {
         match self.items.entry(ident.clone()) {
-            indexmap::map::Entry::Occupied(entry) => Err(Error::new_empty(
+            indexmap::map::Entry::Occupied(entry) => Err(Error::new_without_snippet(
                 ErrorId::DuplicateName,
                 ident,
                 format!("the name `{}` is defined multiple times", ident),
