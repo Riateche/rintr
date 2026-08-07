@@ -64,7 +64,7 @@ pub fn parse_visibility(
                             "incorrect visibility restriction",
                             "not allowed",
                         )
-                        .with_note(
+                        .with_spanless_detail(
                             "some possible visibility restrictions are:\n\
                         `pub(crate)`: visible only on the current crate\n\
                         `pub(super)`: visible only in the current module's parent\n\
