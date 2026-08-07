@@ -97,7 +97,7 @@ impl<'a> FunctionAnalysisContext<'a> {
             } else if let Some(substitutions) = type_substitutions(type2, type1) {
                 (substitutions, type2, span2, type1, Some(span1))
             } else {
-                let mut err = Error::new(
+                let mut err = Error::new_with_detailed_level(
                     ErrorId::TypeMismatch,
                     span1,
                     format!("type mismatch: expected `{}`, provided `{}`", type2, type1),
@@ -122,8 +122,12 @@ impl<'a> FunctionAnalysisContext<'a> {
                     && d.span()
                         .is_some_and(|s| s.byte_range() == span.byte_range())
             }) {
-                self.details
-                    .push(ErrorDetail::new(ErrorId::TypeMismatch, span, message, None));
+                self.details.push(ErrorDetail::new_with_detailed_level(
+                    ErrorId::TypeMismatch,
+                    span,
+                    message,
+                    None,
+                ));
             }
         }
         tracing::trace!(

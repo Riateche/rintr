@@ -63,7 +63,7 @@ pub fn execute_field_access(
                 .and_then(|index| base.fields().get(index)),
         }
     } else {
-        bail!(Error::new(
+        bail!(Error::new_with_detailed_level(
             ErrorId::ExpectedStruct,
             &expr.base,
             format!("{} doesn't have fields", base_type),
@@ -73,7 +73,7 @@ pub fn execute_field_access(
 
     let field_value = field_value
         .ok_or_else(|| {
-            Error::new(
+            Error::new_with_detailed_level(
                 ErrorId::UnresolvedName,
                 &expr.base,
                 format!(

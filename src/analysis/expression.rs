@@ -8,7 +8,7 @@ use {
         definitions::{
             ConstDefinition, FieldsDefinitionKind, FunctionDefinition, StructDefinition,
         },
-        error::unsupported,
+        error::unsupported_with_detailed_level,
         executor::{binary_op_to_trait, find_matching_method, member_text},
         name_resolver::{
             PathContext, ValueDefinition, resolve_path_as_struct_variant_or_union,
@@ -80,14 +80,14 @@ impl Expression {
             kind: match &syn_repr {
                 syn::Expr::Array(expr) => ArrayExpression::new(expr.clone(), context)?.into(),
                 syn::Expr::Assign(expr) => AssignExpression::new(expr.clone(), context)?.into(),
-                syn::Expr::Async(expr) => bail!(unsupported(expr, "async")),
-                syn::Expr::Await(expr) => bail!(unsupported(expr, "await")),
+                syn::Expr::Async(expr) => bail!(unsupported_with_detailed_level(expr, "async")),
+                syn::Expr::Await(expr) => bail!(unsupported_with_detailed_level(expr, "await")),
                 syn::Expr::Binary(expr) => BinaryExpression::new(expr.clone(), context)?.into(),
                 syn::Expr::Block(expr) => BlockExpression::new(expr.clone(), context)?.into(),
                 syn::Expr::Break(expr) => BreakExpression::new(expr.clone(), context)?.into(),
                 syn::Expr::Call(expr) => CallExpression::from_call(expr.clone(), context)?.into(),
                 syn::Expr::Cast(expr) => CastExpression::new(expr.clone(), context)?.into(),
-                syn::Expr::Closure(expr) => bail!(unsupported(expr, "closure")),
+                syn::Expr::Closure(expr) => bail!(unsupported_with_detailed_level(expr, "closure")),
                 syn::Expr::Const(expr) => BlockExpression::new(expr.clone(), context)?.into(),
                 syn::Expr::Continue(expr) => expr.clone().into(),
                 syn::Expr::Field(expr) => FieldAccessExpression::new(expr.clone(), context)?.into(),
@@ -95,7 +95,9 @@ impl Expression {
                 syn::Expr::Group(expr) => GroupExpression::new(expr.clone(), context)?.into(),
                 syn::Expr::If(expr) => IfExpression::new(expr.clone(), context)?.into(),
                 syn::Expr::Index(expr) => IndexExpression::new(expr.clone(), context)?.into(),
-                syn::Expr::Infer(expr) => bail!(unsupported(expr, "const generics")),
+                syn::Expr::Infer(expr) => {
+                    bail!(unsupported_with_detailed_level(expr, "const generics"))
+                }
                 syn::Expr::Let(_expr) => bail!("unexpected let expression"),
                 syn::Expr::Lit(expr) => LiteralExpression::new(expr.clone(), context)?.into(),
                 syn::Expr::Loop(expr) => LoopExpression::new(expr.clone(), context)?.into(),
@@ -123,23 +125,34 @@ impl Expression {
                 }
                 syn::Expr::Path(expr) => parse_path_expression(expr.clone(), context)?,
                 syn::Expr::Range(expr) => RangeExpression::new(expr.clone(), context)?.into(),
-                syn::Expr::RawAddr(expr) => bail!(unsupported(expr, "raw addr expression")),
+                syn::Expr::RawAddr(expr) => {
+                    bail!(unsupported_with_detailed_level(expr, "raw addr expression"))
+                }
                 syn::Expr::Reference(expr) => {
                     ReferenceExpression::new(expr.clone(), context)?.into()
                 }
-                syn::Expr::Repeat(expr) => bail!(unsupported(expr, "repeat expression")),
+                syn::Expr::Repeat(expr) => {
+                    bail!(unsupported_with_detailed_level(expr, "repeat expression"))
+                }
                 syn::Expr::Return(expr) => ReturnExpression::new(expr.clone(), context)?.into(),
                 syn::Expr::Struct(expr) => {
                     StructOrVariantExpression::new(expr.clone(), context)?.into()
                 }
-                syn::Expr::Try(expr) => bail!(unsupported(expr, "? operator")),
-                syn::Expr::TryBlock(expr) => bail!(unsupported(expr, "unstable try block")),
+                syn::Expr::Try(expr) => bail!(unsupported_with_detailed_level(expr, "? operator")),
+                syn::Expr::TryBlock(expr) => {
+                    bail!(unsupported_with_detailed_level(expr, "unstable try block"))
+                }
                 syn::Expr::Tuple(expr) => TupleExpression::new(expr.clone(), context)?.into(),
                 syn::Expr::Unary(expr) => UnaryExpression::new(expr.clone(), context)?.into(),
                 syn::Expr::Unsafe(expr) => BlockExpression::new(expr.clone(), context)?.into(),
                 syn::Expr::While(expr) => WhileLoopExpression::new(expr.clone(), context)?.into(),
-                syn::Expr::Yield(expr) => bail!(unsupported(expr, "unstable yield expression")),
-                syn::Expr::Verbatim(_) | _ => bail!(unsupported(&syn_repr, "expression")),
+                syn::Expr::Yield(expr) => bail!(unsupported_with_detailed_level(
+                    expr,
+                    "unstable yield expression"
+                )),
+                syn::Expr::Verbatim(_) | _ => {
+                    bail!(unsupported_with_detailed_level(&syn_repr, "expression"))
+                }
             },
             type_: Type::Unknown(context.create_unknown_type()),
             syn_repr,
@@ -863,7 +876,7 @@ impl CallExpression {
         if let Type::Fn(fn_type) = &self.callable.type_ {
             if fn_type.arguments().len() != self.arguments.len() {
                 let argument_count_adjustment = if self.syn_repr.is_method_call() { 1 } else { 0 };
-                bail!(Error::new(
+                bail!(Error::new_with_detailed_level(
                     ErrorId::InvalidNumberOfArguments,
                     &self.syn_repr.span(),
                     format!(
@@ -1018,7 +1031,7 @@ impl FieldAccessExpression {
                 }
             }
             Type::Unknown(_) => return Ok(()),
-            _ => bail!(Error::new(
+            _ => bail!(Error::new_with_detailed_level(
                 ErrorId::ExpectedStruct,
                 &self.syn_repr.base,
                 format!("{} doesn't have fields", self.base.type_()),
@@ -1027,7 +1040,7 @@ impl FieldAccessExpression {
         };
 
         let field_type = field_type.ok_or_else(|| {
-            Error::new(
+            Error::new_with_detailed_level(
                 ErrorId::UnresolvedName,
                 &self.syn_repr.base,
                 format!(
@@ -1424,7 +1437,7 @@ impl MethodCallExpression {
             None,
         )?
         else {
-            let mut error = Error::new(
+            let mut error = Error::new_with_detailed_level(
                 ErrorId::UnresolvedName,
                 &self.syn_repr.method,
                 format!(
@@ -1469,7 +1482,7 @@ impl MethodCallExpression {
                     syn_repr: self.receiver.syn_repr.clone(),
                 }
             }
-            _ => bail!(unsupported(
+            _ => bail!(unsupported_with_detailed_level(
                 &self.receiver.syn_repr,
                 format!(
                     "receiver type: declared `{}`, actual `{}`",
@@ -1590,7 +1603,7 @@ impl FunctionPointerExpression {
         let fn_type = match &self.kind {
             FunctionPointerExpressionKind::Function(definition) => definition.fn_type(),
             FunctionPointerExpressionKind::ParameterDependent(_method) => {
-                bail!(unsupported(
+                bail!(unsupported_with_detailed_level(
                     &self.syn_repr.span(),
                     "ParameterDependentMethod type"
                 ));
@@ -1676,7 +1689,10 @@ impl ConstExpression {
         let type_ = match &self.kind {
             ConstKind::Resolved(definition) => definition.type_(),
             ConstKind::ParameterDependent(_item) => {
-                bail!(unsupported(&self.syn_repr, "ParameterDependentConst type"));
+                bail!(unsupported_with_detailed_level(
+                    &self.syn_repr,
+                    "ParameterDependentConst type"
+                ));
             }
         };
         context.equalize_types(type_, &self.syn_repr.span(), self_type, None)
@@ -1718,7 +1734,10 @@ impl RangeExpression {
         _context: &mut FunctionAnalysisContext<'_>,
         _self_type: &Type,
     ) -> anyhow::Result<()> {
-        bail!(unsupported(&self.syn_repr, "range expression"));
+        bail!(unsupported_with_detailed_level(
+            &self.syn_repr,
+            "range expression"
+        ));
     }
 }
 
@@ -1913,7 +1932,7 @@ pub fn parse_path_expression(
                 definition.substitute_params(context.interpreter, &syn_repr.span(), &mapping)?;
 
             match definition.fields() {
-                FieldsDefinitionKind::Named(_) => bail!(Error::new(
+                FieldsDefinitionKind::Named(_) => bail!(Error::new_with_detailed_level(
                     ErrorId::ExpectedValue,
                     &syn_repr.span(),
                     format!(

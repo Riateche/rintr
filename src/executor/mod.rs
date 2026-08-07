@@ -61,7 +61,7 @@ use {
     crate::{
         binding::BindingFrames,
         context::InterpreterContext,
-        error::{Error, ErrorId, unsupported},
+        error::{Error, ErrorId, unsupported_with_detailed_level},
         executor::{
             assign::execute_assign_expression,
             binary::execute_binary_expression,
@@ -97,7 +97,7 @@ fn bool_value(value: &ValueBox, span: &impl Spanned) -> anyhow::Result<bool> {
     value
         .with(span, |value| value.downcast_ref::<bool>().copied())?
         .ok_or_else(|| {
-            Error::new(
+            Error::new_with_detailed_level(
                 ErrorId::TypeMismatch,
                 span,
                 format!(
@@ -133,10 +133,16 @@ pub fn execute_expression(
     type_hint: &TypeHint,
 ) -> anyhow::Result<ExpressionOutput> {
     let result = match expr {
-        Expr::Array(expr_array) => Err(unsupported(expr_array, "array expression").into()),
+        Expr::Array(expr_array) => {
+            Err(unsupported_with_detailed_level(expr_array, "array expression").into())
+        }
         Expr::Assign(expr_assign) => execute_assign_expression(context, scope_path, expr_assign),
-        Expr::Async(expr_async) => Err(unsupported(expr_async, "async block").into()),
-        Expr::Await(expr_await) => Err(unsupported(expr_await, "await expression").into()),
+        Expr::Async(expr_async) => {
+            Err(unsupported_with_detailed_level(expr_async, "async block").into())
+        }
+        Expr::Await(expr_await) => {
+            Err(unsupported_with_detailed_level(expr_await, "await expression").into())
+        }
         Expr::Binary(expr_binary) => {
             execute_binary_expression(context, scope_path, expr_binary, type_hint)
         }
@@ -152,20 +158,34 @@ pub fn execute_expression(
         }
         Expr::Call(expr_call) => execute_function_call(context, scope_path, expr_call, type_hint),
         Expr::Cast(expr_cast) => execute_cast_expression(context, scope_path, expr_cast, type_hint),
-        Expr::Closure(expr_closure) => Err(unsupported(expr_closure, "closure expression").into()),
+        Expr::Closure(expr_closure) => {
+            Err(unsupported_with_detailed_level(expr_closure, "closure expression").into())
+        }
         Expr::Const(expr_const) => execute_block(context, scope_path, &expr_const.block, type_hint),
         Expr::Continue(expr_continue) => execute_continue_expression(expr_continue),
         Expr::Field(expr_field) => execute_field_access(context, scope_path, expr_field, type_hint),
-        Expr::ForLoop(expr_for_loop) => Err(unsupported(expr_for_loop, "for loop").into()),
-        Expr::Group(expr_group) => Err(unsupported(expr_group, "group expression").into()),
+        Expr::ForLoop(expr_for_loop) => {
+            Err(unsupported_with_detailed_level(expr_for_loop, "for loop").into())
+        }
+        Expr::Group(expr_group) => {
+            Err(unsupported_with_detailed_level(expr_group, "group expression").into())
+        }
         Expr::If(expr_if) => execute_if_expression(context, scope_path, expr_if, type_hint),
-        Expr::Index(expr_index) => Err(unsupported(expr_index, "index expression").into()),
-        Expr::Infer(expr_infer) => Err(unsupported(expr_infer, "`_` placeholder").into()),
-        Expr::Let(expr_let) => Err(unsupported(expr_let, "`let` expression").into()),
+        Expr::Index(expr_index) => {
+            Err(unsupported_with_detailed_level(expr_index, "index expression").into())
+        }
+        Expr::Infer(expr_infer) => {
+            Err(unsupported_with_detailed_level(expr_infer, "`_` placeholder").into())
+        }
+        Expr::Let(expr_let) => {
+            Err(unsupported_with_detailed_level(expr_let, "`let` expression").into())
+        }
         Expr::Lit(expr_lit) => {
             literal::handle_literal_expression(expr_lit, type_hint).map(ExpressionOutput::Value)
         }
-        Expr::Loop(expr_loop) => Err(unsupported(expr_loop, "loop expression").into()),
+        Expr::Loop(expr_loop) => {
+            Err(unsupported_with_detailed_level(expr_loop, "loop expression").into())
+        }
         Expr::Macro(expr_macro) => execute_macro(context, scope_path, &expr_macro.mac, type_hint),
         Expr::Match(expr_match) => {
             execute_match_expression(context, scope_path, expr_match, type_hint)
@@ -175,18 +195,28 @@ pub fn execute_expression(
         }
         Expr::Path(expr_path) => execute_path_expression(context, scope_path, expr_path, type_hint)
             .map(ExpressionOutput::Value),
-        Expr::Range(expr_range) => Err(unsupported(expr_range, "range expression").into()),
-        Expr::RawAddr(expr_raw_addr) => Err(unsupported(expr_raw_addr, "raw address-of").into()),
+        Expr::Range(expr_range) => {
+            Err(unsupported_with_detailed_level(expr_range, "range expression").into())
+        }
+        Expr::RawAddr(expr_raw_addr) => {
+            Err(unsupported_with_detailed_level(expr_raw_addr, "raw address-of").into())
+        }
         Expr::Reference(expr_reference) => {
             execute_reference_expression(context, scope_path, expr_reference, type_hint)
         }
-        Expr::Repeat(expr_repeat) => Err(unsupported(expr_repeat, "repeat expression").into()),
+        Expr::Repeat(expr_repeat) => {
+            Err(unsupported_with_detailed_level(expr_repeat, "repeat expression").into())
+        }
         Expr::Return(expr_return) => execute_return_expression(context, scope_path, expr_return),
         Expr::Struct(expr_struct) => {
             execute_struct_expression(context, scope_path, expr_struct, type_hint)
         }
-        Expr::Try(expr_try) => Err(unsupported(expr_try, "try `?` expression").into()),
-        Expr::TryBlock(expr_try_block) => Err(unsupported(expr_try_block, "try block").into()),
+        Expr::Try(expr_try) => {
+            Err(unsupported_with_detailed_level(expr_try, "try `?` expression").into())
+        }
+        Expr::TryBlock(expr_try_block) => {
+            Err(unsupported_with_detailed_level(expr_try_block, "try block").into())
+        }
         Expr::Tuple(expr_tuple) => {
             execute_tuple_expression(context, scope_path, expr_tuple, type_hint)
         }
@@ -194,13 +224,15 @@ pub fn execute_expression(
             execute_block(context, scope_path, &expr_unsafe.block, type_hint)
         }
         Expr::Verbatim(token_stream) => {
-            Err(unsupported(token_stream, "verbatim expression").into())
+            Err(unsupported_with_detailed_level(token_stream, "verbatim expression").into())
         }
         Expr::While(expr_while) => {
             execute_while_expression(context, scope_path, expr_while, type_hint)
         }
-        Expr::Yield(expr_yield) => Err(unsupported(expr_yield, "yield expression").into()),
-        other => Err(unsupported(other, "unknown expression kind").into()),
+        Expr::Yield(expr_yield) => {
+            Err(unsupported_with_detailed_level(expr_yield, "yield expression").into())
+        }
+        other => Err(unsupported_with_detailed_level(other, "unknown expression kind").into()),
     };
     result?.check_type(type_hint, expr)
 }

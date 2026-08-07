@@ -153,7 +153,11 @@ impl InherentImpl {
                 syn::ImplItem::Const(item) => {
                     let visibility =
                         parse_visibility(context, impl_scope_path, &item.vis).map_err(|e| {
-                            Error::from_anyhow(e, ErrorId::IncorrectVisibility, &item.vis)
+                            Error::from_anyhow_with_detailed_level(
+                                e,
+                                ErrorId::IncorrectVisibility,
+                                &item.vis,
+                            )
                         });
 
                     items.push(InherentImplItemInfo {
@@ -165,7 +169,11 @@ impl InherentImpl {
                 syn::ImplItem::Fn(item) => {
                     let visibility =
                         parse_visibility(context, impl_scope_path, &item.vis).map_err(|e| {
-                            Error::from_anyhow(e, ErrorId::IncorrectVisibility, &item.vis)
+                            Error::from_anyhow_with_detailed_level(
+                                e,
+                                ErrorId::IncorrectVisibility,
+                                &item.vis,
+                            )
                         });
                     items.push(InherentImplItemInfo {
                         visibility,
@@ -321,7 +329,11 @@ impl ResolvedInherentImpl {
                             tracing::trace!(?error, "failed to parse impl method");
                             inner.items.push(ImplItemDefinitionOrError::Error(
                                 item.sig.ident.clone(),
-                                Error::from_anyhow(error, ErrorId::SyntaxError, &item.sig.ident),
+                                Error::from_anyhow_with_detailed_level(
+                                    error,
+                                    ErrorId::SyntaxError,
+                                    &item.sig.ident,
+                                ),
                             ));
                         }
                     }
@@ -339,7 +351,11 @@ impl ResolvedInherentImpl {
                             tracing::trace!(?error, "failed to parse impl const");
                             inner.items.push(ImplItemDefinitionOrError::Error(
                                 item.ident.clone(),
-                                Error::from_anyhow(error, ErrorId::SyntaxError, &item.ident),
+                                Error::from_anyhow_with_detailed_level(
+                                    error,
+                                    ErrorId::SyntaxError,
+                                    &item.ident,
+                                ),
                             ));
                         }
                     }
@@ -401,7 +417,11 @@ impl ResolvedInherentImpl {
                             Ok(new_method) => ImplItemDefinition::Method(new_method).into(),
                             Err(err) => ImplItemDefinitionOrError::Error(
                                 method.ident().clone(),
-                                Error::from_anyhow(err, ErrorId::SyntaxError, &method.ident()),
+                                Error::from_anyhow_with_detailed_level(
+                                    err,
+                                    ErrorId::SyntaxError,
+                                    &method.ident(),
+                                ),
                             ),
                         }
                     }
@@ -410,7 +430,11 @@ impl ResolvedInherentImpl {
                             Ok(new_const) => ImplItemDefinition::Const(new_const).into(),
                             Err(err) => ImplItemDefinitionOrError::Error(
                                 const_.ident().clone(),
-                                Error::from_anyhow(err, ErrorId::SyntaxError, &const_.ident()),
+                                Error::from_anyhow_with_detailed_level(
+                                    err,
+                                    ErrorId::SyntaxError,
+                                    &const_.ident(),
+                                ),
                             ),
                         }
                     }
@@ -419,7 +443,7 @@ impl ResolvedInherentImpl {
                             Ok(new_definition) => ImplItemDefinition::Type(new_definition).into(),
                             Err(err) => ImplItemDefinitionOrError::Error(
                                 type_definition.ident().clone(),
-                                Error::from_anyhow(
+                                Error::from_anyhow_with_detailed_level(
                                     err,
                                     ErrorId::SyntaxError,
                                     &type_definition.ident(),

@@ -7,7 +7,7 @@ use {
         },
         binding::Binding,
         definitions::{ConstDefinition, FieldDefinition, FieldsDefinitionKind},
-        error::unsupported,
+        error::unsupported_with_detailed_level,
         executor::member_text,
         name_resolver::{
             PathContext, StructVariantOrUnion, ValueDefinition,
@@ -67,7 +67,7 @@ impl Pattern {
                 syn::Pat::Slice(pattern) => SlicePattern::new(pattern.clone(), context)?.into(),
                 syn::Pat::Tuple(pattern) => TuplePattern::new(pattern.clone(), context)?.into(),
                 syn::Pat::Wild(expr) => PatternKind::Wild(expr.clone()),
-                syn::Pat::Const(pattern) => bail!(Error::new(
+                syn::Pat::Const(pattern) => bail!(Error::new_with_detailed_level(
                     ErrorId::SyntaxError,
                     pattern,
                     "const blocks cannot be used as patterns",
@@ -76,13 +76,15 @@ impl Pattern {
                 syn::Pat::Ident(pattern) => parse_ident_pattern(pattern.clone(), context)?,
                 syn::Pat::Type(_pattern) => bail!("unexpected Pat::Type"),
                 syn::Pat::Path(pattern) => parse_path_pattern(pattern.clone(), context)?,
-                syn::Pat::Range(pattern) => bail!(unsupported(pattern, "range pattern")),
+                syn::Pat::Range(pattern) => {
+                    bail!(unsupported_with_detailed_level(pattern, "range pattern"))
+                }
                 syn::Pat::Struct(pattern) => parse_struct_pattern(pattern.clone(), context)?,
                 syn::Pat::TupleStruct(pattern) => {
                     parse_tuple_struct_pattern(pattern.clone(), context)?
                 }
                 syn::Pat::Macro(_) | syn::Pat::Verbatim(_) | _ => {
-                    bail!(unsupported(&syn_repr, "pattern"))
+                    bail!(unsupported_with_detailed_level(&syn_repr, "pattern"))
                 }
             },
             type_: Type::Unknown(context.create_unknown_type()),
@@ -104,7 +106,9 @@ impl Pattern {
             PatternKind::Literal(pattern) => pattern.resolve(context, &self.type_),
             PatternKind::Or(pattern) => pattern.resolve(context, &self.type_),
             PatternKind::Parenthesized(pattern) => pattern.resolve(context, &self.type_),
-            PatternKind::Range(pattern) => bail!(unsupported(&pattern.syn_repr, "range")),
+            PatternKind::Range(pattern) => {
+                bail!(unsupported_with_detailed_level(&pattern.syn_repr, "range"))
+            }
             PatternKind::Reference(pattern) => pattern.resolve(context, &self.type_),
             PatternKind::Rest(_pattern) => Ok(()),
             PatternKind::Slice(pattern) => pattern.resolve(context, &self.type_),
@@ -260,7 +264,7 @@ impl PatternFields {
     ) -> anyhow::Result<Self> {
         if let FieldsDefinitionKind::Unnamed(fields) = definition.fields() {
             if fields.len() != syn_repr.elems.len() {
-                bail!(Error::new(
+                bail!(Error::new_with_detailed_level(
                     ErrorId::InvalidPattern,
                     &syn_repr.elems,
                     format!(
@@ -285,7 +289,7 @@ impl PatternFields {
                 syn_repr: syn_repr.clone().into(),
             })
         } else {
-            bail!(Error::new(
+            bail!(Error::new_with_detailed_level(
                 ErrorId::ExpectedTupleStructOrVariant,
                 &syn_repr,
                 format!(
@@ -312,7 +316,7 @@ impl PatternFields {
                         syn::Member::Unnamed(_) => None,
                     };
                     let field_definition = field_definition.ok_or_else(|| {
-                        Error::new(
+                        Error::new_with_detailed_level(
                             ErrorId::NoSuchField,
                             &field.member,
                             format!(
@@ -329,7 +333,7 @@ impl PatternFields {
                         syn_repr: field.clone().into(),
                     });
                     if !seen.insert(&field.member) {
-                        bail!(Error::new(
+                        bail!(Error::new_with_detailed_level(
                             ErrorId::DuplicateField,
                             &field.member,
                             format!(
@@ -358,7 +362,7 @@ impl PatternFields {
                             .and_then(|index| fields.get(index).cloned()),
                     };
                     let field_definition = field_definition.ok_or_else(|| {
-                        Error::new(
+                        Error::new_with_detailed_level(
                             ErrorId::NoSuchField,
                             &field.member,
                             format!(
@@ -375,7 +379,7 @@ impl PatternFields {
                         syn_repr: field.clone().into(),
                     });
                     if !seen.insert(&field.member) {
-                        bail!(Error::new(
+                        bail!(Error::new_with_detailed_level(
                             ErrorId::DuplicateField,
                             &field.member,
                             format!(
@@ -393,7 +397,7 @@ impl PatternFields {
             }
             FieldsDefinitionKind::Unit => {
                 if let Some(field) = syn_repr.fields.first() {
-                    bail!(Error::new(
+                    bail!(Error::new_with_detailed_level(
                         ErrorId::NoSuchField,
                         &field.member,
                         format!(
@@ -742,7 +746,7 @@ pub fn parse_ident_pattern(
             PatternKind::Const(_) => "consts",
             _ => unreachable!(),
         };
-        bail!(Error::new(
+        bail!(Error::new_with_detailed_level(
             ErrorId::InvalidPattern,
             &syn_repr.ident,
             format!("patterns cannot shadow {item_text}"),
@@ -790,7 +794,7 @@ pub fn parse_path_pattern(
         // Functions cannot be used in patterns, but they can shadow another
         // struct/variant/const that would be used otherwise, so we can't ignore them
         // during path resolution.
-        ValueDefinition::Function(definition) => bail!(Error::new(
+        ValueDefinition::Function(definition) => bail!(Error::new_with_detailed_level(
             ErrorId::InvalidPattern,
             &syn_repr,
             format!(
@@ -807,7 +811,7 @@ pub fn parse_path_pattern(
                     syn_repr: syn_repr.clone().into(),
                 }))
             } else {
-                bail!(Error::new(
+                bail!(Error::new_with_detailed_level(
                     ErrorId::InvalidPattern,
                     &syn_repr,
                     format!(
@@ -826,7 +830,7 @@ pub fn parse_path_pattern(
                     syn_repr: syn_repr.clone().into(),
                 }))
             } else {
-                bail!(Error::new(
+                bail!(Error::new_with_detailed_level(
                     ErrorId::InvalidPattern,
                     &syn_repr,
                     format!(
@@ -863,7 +867,7 @@ pub fn parse_tuple_struct_pattern(
         // Functions cannot be used in patterns, but they can shadow another
         // struct/variant/const that would be used otherwise, so we can't ignore them
         // during path resolution.
-        ValueDefinition::Function(definition) => bail!(Error::new(
+        ValueDefinition::Function(definition) => bail!(Error::new_with_detailed_level(
             ErrorId::ExpectedTupleStructOrVariant,
             &syn_repr,
             format!(
@@ -874,7 +878,7 @@ pub fn parse_tuple_struct_pattern(
         )),
         ValueDefinition::Struct(definition) => definition.into(),
         ValueDefinition::Variant(definition) => definition.into(),
-        ValueDefinition::Const(definition) => bail!(Error::new(
+        ValueDefinition::Const(definition) => bail!(Error::new_with_detailed_level(
             ErrorId::ExpectedTupleStructOrVariant,
             &syn_repr,
             format!(

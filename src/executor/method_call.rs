@@ -2,7 +2,7 @@ use {
     crate::{
         context::InterpreterContext,
         definitions::{ImplItemDefinition, MethodDefinition},
-        error::{Error, ErrorId, unsupported},
+        error::{Error, ErrorId, unsupported_with_detailed_level},
         executor::{
             ExecutionContext, ExpressionOutput, execute_expression,
             function_call::{ExecuteFunctionCallInput, execute_function_or_method_call},
@@ -38,7 +38,7 @@ pub fn execute_method_call(
         None,
     )?
     else {
-        let mut error = Error::new(
+        let mut error = Error::new_with_detailed_level(
             ErrorId::UnresolvedName,
             &expr_call.method,
             format!(
@@ -63,7 +63,7 @@ pub fn execute_method_call(
     };
 
     if method.arguments_excluding_receiver().len() != expr_call.args.len() {
-        bail!(Error::new(
+        bail!(Error::new_with_detailed_level(
             ErrorId::InvalidNumberOfArguments,
             expr_call,
             format!(
@@ -85,7 +85,7 @@ pub fn execute_method_call(
         Type::RefMut { target } if &**target == receiver.type_() => {
             ValueBox::new(RefMutValue::new(&expr_call.receiver, &receiver)?)
         }
-        _ => bail!(unsupported(
+        _ => bail!(unsupported_with_detailed_level(
             &expr_call.receiver,
             format!(
                 "receiver type: declared `{}`, actual `{}`",

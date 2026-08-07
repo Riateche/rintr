@@ -87,7 +87,7 @@ pub fn execute_if_expression(
                 )?)
             }
             _ => {
-                bail!(Error::new(
+                bail!(Error::new_with_detailed_level(
                     ErrorId::Tokenizer,
                     else_branch,
                     "syntax error",

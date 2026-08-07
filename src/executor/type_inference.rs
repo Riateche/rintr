@@ -4,7 +4,7 @@ use {
         binding::BindingFrames,
         context::InterpreterContext,
         definitions::TypeParameter,
-        error::unsupported,
+        error::unsupported_with_detailed_level,
         name_resolver::{PathContext, resolve_path_as_type},
         type_::{Type, TypeHint},
         value::ValueBox,
@@ -23,7 +23,7 @@ pub fn check_type(
     if let TypeHint::Exact(expected_type) = type_hint {
         let value_type = value.type_();
         if value_type != expected_type {
-            bail!(Error::new(
+            bail!(Error::new_with_detailed_level(
                 ErrorId::TypeMismatch,
                 expr,
                 format!(
@@ -95,7 +95,7 @@ pub fn syn_type_to_type_with_binding_frames(
             }
         }
         syn::Type::Never(_) => Ok(Type::Never),
-        _ => Err(unsupported(type_, "type {type_:?}").into()),
+        _ => Err(unsupported_with_detailed_level(type_, "type {type_:?}").into()),
     }
 }
 
@@ -226,7 +226,7 @@ fn infer_generic_params_from_param_and_other(
         }
         indexmap::map::Entry::Occupied(entry) => {
             if entry.get() != other {
-                bail!(Error::new(
+                bail!(Error::new_with_detailed_level(
                     ErrorId::TypeMismatch,
                     provided_span,
                     format!(

@@ -8,7 +8,7 @@ use {
             EnumVariantValueItem, FunctionDefinition, ImplItemDefinition, StructDefinition,
             StructItem, TraitInstance, TraitItem, TypeParameter,
         },
-        error::{Error, ErrorId, unsupported},
+        error::{Error, ErrorId, unsupported_with_detailed_level},
         executor::{ExecutionContext, syn_type_to_type, syn_type_to_type_with_binding_frames},
         namespace::{
             MacroNamespaceItem, NamespaceKind, TypeNamespaceItemKind, ValueNamespaceItemKind,
@@ -132,7 +132,8 @@ pub fn resolve_path_as_type(
     match resolve_path_as_type_inner2(args.reborrow()) {
         Ok(value) => Ok(value),
         Err(err) => {
-            let mut error = Error::from_anyhow(err, ErrorId::UnresolvedName, &path.span());
+            let mut error =
+                Error::from_anyhow_with_detailed_level(err, ErrorId::UnresolvedName, &path.span());
             args.diagnostics = Some(&mut error);
             let r = resolve_path_as_type_inner2(args);
             ensure!(r.is_err(), "unexpected success on diagnostics run");
@@ -174,10 +175,12 @@ fn resolve_path_as_type_inner(
                 Ok(Type::Struct(struct_to_type(args.context, &item, true)?))
             }
             TypeNamespaceItemKind::Union(_scope_path) => {
-                Err(unsupported(args.path, "union").into())
+                Err(unsupported_with_detailed_level(args.path, "union").into())
             }
             TypeNamespaceItemKind::PrimitiveType(type_) => Ok(type_),
-            TypeNamespaceItemKind::TypeAlias(_) => Err(unsupported(args.path, "type alias").into()),
+            TypeNamespaceItemKind::TypeAlias(_) => {
+                Err(unsupported_with_detailed_level(args.path, "type alias").into())
+            }
             TypeNamespaceItemKind::ExternCrate(_)
             | TypeNamespaceItemKind::Module(_)
             | TypeNamespaceItemKind::Trait(_)
@@ -415,7 +418,9 @@ pub fn resolve_path_as_value(
             ValueNamespaceItemKind::Const(item) => item
                 .definition(context.interpreter)?
                 .evaluate(context.reborrow(), &path.span()),
-            ValueNamespaceItemKind::Static(_) => Err(unsupported(path, "static item").into()),
+            ValueNamespaceItemKind::Static(_) => {
+                Err(unsupported_with_detailed_level(path, "static item").into())
+            }
         },
         ResolvedPath::ImplItem(item) => match item {
             ImplItemDefinition::Method(definition) => Ok(definition.as_value()),
@@ -524,7 +529,9 @@ pub fn resolve_path_as_value_definition(
             ValueNamespaceItemKind::Struct(item) => Ok(item.definition(context)?.into()),
             ValueNamespaceItemKind::Variant(item) => Ok(item.definition(context)?.into()),
             ValueNamespaceItemKind::Const(item) => Ok(item.definition(context)?.into()),
-            ValueNamespaceItemKind::Static(_) => Err(unsupported(path, "static item").into()),
+            ValueNamespaceItemKind::Static(_) => {
+                Err(unsupported_with_detailed_level(path, "static item").into())
+            }
         },
         ResolvedPath::ImplItem(item) => match item {
             ImplItemDefinition::Method(definition) => Ok(definition.as_function().clone().into()),
@@ -553,7 +560,7 @@ fn expected_x_got_y_error(
     found: &str,
     path: &syn::Path,
 ) -> anyhow::Error {
-    Error::new(
+    Error::new_with_detailed_level(
         error_id,
         path,
         format!("expected {expected}, found {found}"),
@@ -711,7 +718,7 @@ fn ensure_no_leading_colon(
             .span()
             .join(first_segment.ident.span())
             .unwrap_or_else(|| first_segment.ident.span().clone());
-        bail!(Error::new(
+        bail!(Error::new_with_detailed_level(
             ErrorId::KeywordInGlobalPath,
             &span,
             format!("global paths cannot start with `{}`", first_segment.ident),
@@ -742,7 +749,7 @@ fn generics_not_allowed_err(segment: &syn::PathSegment, what: &str) -> anyhow::E
         }
         syn::PathArguments::Parenthesized(_) => "type arguments",
     };
-    Error::new(
+    Error::new_with_detailed_level(
         ErrorId::GenericArgumentsNotAllowed,
         &segment.arguments,
         format!("{args_text} are not allowed on {what}"),
@@ -756,7 +763,7 @@ fn ensure_keyword_is_first_segment(
     segment: &syn::PathSegment,
 ) -> anyhow::Result<()> {
     if !is_first_segment {
-        bail!(Error::new(
+        bail!(Error::new_with_detailed_level(
             ErrorId::KeywordNotAtStartOfPath,
             &segment.ident,
             format!(
@@ -770,7 +777,7 @@ fn ensure_keyword_is_first_segment(
 }
 
 fn unresolved_name_error(pos: &ResolutionPos, ctx: SegmentContext<'_>) -> anyhow::Error {
-    Error::new(
+    Error::new_with_detailed_level(
         ErrorId::UnresolvedNameInPath,
         &ctx.segment.ident,
         if ctx.is_first_segment {
@@ -1125,7 +1132,7 @@ fn lookup_segment_in_scope(
                                 diagnostics.as_deref_mut(),
                             )?
                             .ok_or_else(|| {
-                                Error::new(
+                                Error::new_with_detailed_level(
                                     ErrorId::MissingTraitImpl,
                                     &ctx.qself_span(),
                                     format!(
@@ -1145,7 +1152,10 @@ fn lookup_segment_in_scope(
                             return Ok(Some(ResolvedPath::ImplItem(item.clone())));
                         }
                     } else {
-                        bail!(unsupported(ctx.path, "path to trait item"));
+                        bail!(unsupported_with_detailed_level(
+                            ctx.path,
+                            "path to trait item"
+                        ));
                     }
                 }
             }
@@ -1184,7 +1194,7 @@ fn lookup_segment_in_scope(
                 if candidates.iter().map(|(_, resolved)| resolved).all_equal() {
                     return Ok(Some(candidates.pop().unwrap().1));
                 } else {
-                    let mut error = Error::new(
+                    let mut error = Error::new_with_detailed_level(
                         ErrorId::AmbiguousGlobImport,
                         &ctx.path,
                         "ambiguous glob import",
@@ -1400,7 +1410,7 @@ fn resolve_super_segment(
     // `super` is only allowed at the start of a path or following `self` or
     // another `super`.
     if !super_allowed {
-        bail!(Error::new(
+        bail!(Error::new_with_detailed_level(
             ErrorId::KeywordNotAtStartOfPath,
             &ctx.segment.ident,
             format!(
@@ -1427,7 +1437,7 @@ fn resolve_super_segment(
         pos
     };
     let parent = current_module.parent().ok_or_else(|| {
-        Error::new(
+        Error::new_with_detailed_level(
             ErrorId::TooManySuperInPath,
             &ctx.segment.ident,
             "too many leading `super` keywords",
@@ -1446,7 +1456,7 @@ fn resolve_self_type_segment(ctx: SegmentContext<'_>) -> anyhow::Result<Resolved
         type_.clone()
     } else {
         self_type(ctx.interpreter, ctx.original_scope_path)?.ok_or_else(|| {
-            Error::new(
+            Error::new_with_detailed_level(
                 ErrorId::UnresolvedName,
                 &ctx.segment,
                 "cannot find type `Self` in this scope",
@@ -1471,7 +1481,7 @@ fn resolve_self_type_segment(ctx: SegmentContext<'_>) -> anyhow::Result<Resolved
                 ));
             }
         },
-        NamespaceKind::Macro => bail!(unsupported(&ctx.segment, "macro")),
+        NamespaceKind::Macro => bail!(unsupported_with_detailed_level(&ctx.segment, "macro")),
     }
 }
 
@@ -1496,7 +1506,8 @@ pub fn resolve_path(
     }) {
         Ok(value) => Ok(value),
         Err(err) => {
-            let mut error = Error::from_anyhow(err, ErrorId::UnresolvedName, &path.span());
+            let mut error =
+                Error::from_anyhow_with_detailed_level(err, ErrorId::UnresolvedName, &path.span());
             let r = resolve_path_inner2(ResolvePathInnerArgs {
                 context,
                 original_scope_path,
@@ -1701,13 +1712,13 @@ fn resolve_path_inner(
                 super_allowed = false;
                 match path_context {
                     PathContext::Declaration | PathContext::Expression => {}
-                    PathContext::Import => bail!(Error::new(
+                    PathContext::Import => bail!(Error::new_with_detailed_level(
                         ErrorId::UnresolvedImport,
                         ctx.segment,
                         "`Self` cannot be used in imports",
                         "cannot use `Self` in imports"
                     )),
-                    PathContext::VisibilitySpecifier => bail!(Error::new(
+                    PathContext::VisibilitySpecifier => bail!(Error::new_with_detailed_level(
                         ErrorId::IncorrectVisibility,
                         ctx.segment,
                         "`Self` cannot be used in a visibility specifier",
@@ -1737,7 +1748,7 @@ fn resolve_path_inner(
                             ScopePath::new_package_root(dep_package_id.clone()),
                         ))
                     } else {
-                        bail!(Error::new(
+                        bail!(Error::new_with_detailed_level(
                             ErrorId::UnresolvedName,
                             &ctx.segment,
                             format!(
@@ -1778,7 +1789,10 @@ fn resolve_path_inner(
                         )))
                     }
                     TypeNamespaceItemKind::Union(_) => {
-                        bail!(unsupported(segment, "union generic arguments"));
+                        bail!(unsupported_with_detailed_level(
+                            segment,
+                            "union generic arguments"
+                        ));
                     }
                     TypeNamespaceItemKind::ExternCrate(_)
                     | TypeNamespaceItemKind::Module(_)
@@ -1796,10 +1810,16 @@ fn resolve_path_inner(
                         })
                     }
                     TypeNamespaceItemKind::TraitAlias(_) => {
-                        bail!(unsupported(segment, "trait alias generic arguments"));
+                        bail!(unsupported_with_detailed_level(
+                            segment,
+                            "trait alias generic arguments"
+                        ));
                     }
                     TypeNamespaceItemKind::TypeAlias(_scope_path) => {
-                        bail!(unsupported(segment, "type alias generic arguments"));
+                        bail!(unsupported_with_detailed_level(
+                            segment,
+                            "type alias generic arguments"
+                        ));
                     }
                 },
                 ResolvedPath::ValueNamespaceItem(item) => {
@@ -1866,7 +1886,7 @@ fn resolve_path_inner(
                     }
                 }
                 ResolvedPath::SelfValue(_) => {
-                    bail!(Error::new(
+                    bail!(Error::new_with_detailed_level(
                         ErrorId::InvalidNumberOfGenericArguments,
                         &ctx.segment.arguments,
                         "type arguments are not allowed on self constructor",
@@ -1874,7 +1894,10 @@ fn resolve_path_inner(
                     ));
                 }
                 ResolvedPath::MacroNamespaceItem(_) => {
-                    bail!(unsupported(segment, "macro generic arguments"));
+                    bail!(unsupported_with_detailed_level(
+                        segment,
+                        "macro generic arguments"
+                    ));
                 }
                 ResolvedPath::Type(_)
                 | ResolvedPath::Trait(_)
@@ -1919,7 +1942,7 @@ fn resolve_path_inner(
                     }
                     TypeNamespaceItemKind::EnumVariant(variant) => {
                         let next_segment = &path.segments[segment_index + 1];
-                        bail!(Error::new(
+                        bail!(Error::new_with_detailed_level(
                             ErrorId::UnresolvedNameInPath,
                             &next_segment.ident,
                             format!(
@@ -1940,7 +1963,7 @@ fn resolve_path_inner(
                 },
                 ResolvedPath::EnumVariant(variant) => {
                     let next_segment = &path.segments[segment_index + 1];
-                    bail!(Error::new(
+                    bail!(Error::new_with_detailed_level(
                         ErrorId::UnresolvedNameInPath,
                         &next_segment.ident,
                         format!(
@@ -1953,7 +1976,7 @@ fn resolve_path_inner(
                 }
                 ResolvedPath::EnumVariantValue(variant) => {
                     let next_segment = &path.segments[segment_index + 1];
-                    bail!(Error::new(
+                    bail!(Error::new_with_detailed_level(
                         ErrorId::UnresolvedNameInPath,
                         &next_segment.ident,
                         format!(
@@ -2007,7 +2030,7 @@ fn parse_generic_args(
         .count();
     let max_generics = item_generics.len();
     if type_arguments.len() < min_generics || type_arguments.len() > max_generics {
-        bail!(Error::new(
+        bail!(Error::new_with_detailed_level(
             ErrorId::InvalidNumberOfGenericArguments,
             arguments,
             format!(

@@ -258,17 +258,19 @@ impl<ItemType> Namespace<ItemType> {
 
     pub fn add(&mut self, ident: &Ident, item: impl Into<ItemType>) -> anyhow::Result<()> {
         match self.items.entry(ident.clone()) {
-            indexmap::map::Entry::Occupied(entry) => Err(Error::new_without_snippet(
-                ErrorId::DuplicateName,
-                ident,
-                format!("the name `{}` is defined multiple times", ident),
-            )
-            .with_detail(
-                entry.key().span(),
-                format!("previous definition of `{}` here", entry.key()),
-            )
-            .with_detail(ident, format!("`{}` redefined here", ident))
-            .into()),
+            indexmap::map::Entry::Occupied(entry) => {
+                Err(Error::new_without_snippet_with_detailed_level(
+                    ErrorId::DuplicateName,
+                    ident,
+                    format!("the name `{}` is defined multiple times", ident),
+                )
+                .with_detail(
+                    entry.key().span(),
+                    format!("previous definition of `{}` here", entry.key()),
+                )
+                .with_detail(ident, format!("`{}` redefined here", ident))
+                .into())
+            }
             indexmap::map::Entry::Vacant(entry) => {
                 entry.insert(item.into());
                 Ok(())

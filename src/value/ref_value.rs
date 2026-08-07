@@ -1,7 +1,7 @@
 use {
     crate::{
         context::InterpreterContext,
-        error::{Error, unsupported},
+        error::{Error, unsupported_with_detailed_level},
         perwlock::{PerwLockError, PerwLockReadPermit, PerwLockWritePermit},
         type_::Type,
         value::{Value, ValueBox},
@@ -43,7 +43,10 @@ impl Value for RefValue {
     }
 
     fn to_bytes(&self, _context: &InterpreterContext, span: &Span) -> anyhow::Result<Vec<u8>> {
-        bail!(unsupported(span, "ref byte representation"));
+        bail!(unsupported_with_detailed_level(
+            span,
+            "ref byte representation"
+        ));
     }
 
     fn display(&self) -> String {
@@ -88,7 +91,10 @@ impl Value for RefMutValue {
     }
 
     fn to_bytes(&self, _context: &InterpreterContext, span: &Span) -> anyhow::Result<Vec<u8>> {
-        bail!(unsupported(span, "ref byte representation"));
+        bail!(unsupported_with_detailed_level(
+            span,
+            "ref byte representation"
+        ));
     }
 
     fn display(&self) -> String {

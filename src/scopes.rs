@@ -6,7 +6,7 @@ use {
             EnumItem, ImplItem, ImplItemDefinition, InherentImpl, ResolvedTraitImpl, StructItem,
             TraitImpl, TraitInstance, TraitItem, TraitPath,
         },
-        error::{Error, ErrorId, unsupported},
+        error::{Error, ErrorId, unsupported_with_detailed_level},
         executor::{InferencePoint, infer_generic_params},
         namespace::NamespaceKind,
         package::Package,
@@ -168,7 +168,7 @@ impl Scopes {
             indexmap::map::Entry::Vacant(entry) => entry,
             indexmap::map::Entry::Occupied(entry) => {
                 let ident = ident.context("attempted to create duplicate unnamed scope")?;
-                let error = Error::new_without_snippet(
+                let error = Error::new_without_snippet_with_detailed_level(
                     ErrorId::DuplicateName,
                     span,
                     format!("the name `{}` is defined multiple times", ident),
@@ -276,7 +276,7 @@ impl Scopes {
             match item.visibility() {
                 Ok(visibility) => {
                     if !visibility.is_visible_in(from_scope_path) {
-                        bail!(Error::new(
+                        bail!(Error::new_with_detailed_level(
                             ErrorId::PrivateItem,
                             ident.span(),
                             format!("{} is private", item.description_for_error()),
@@ -536,7 +536,8 @@ impl Scopes {
         }
 
         if candidates.len() > 1 {
-            let mut error = unsupported(ident, "multiple impl items with the same name");
+            let mut error =
+                unsupported_with_detailed_level(ident, "multiple impl items with the same name");
             for candidate in candidates {
                 error = error.with_detail(candidate.ident(), "possible item here");
             }
@@ -671,7 +672,7 @@ impl Scopes {
     ) -> anyhow::Result<Option<ResolvedTraitImpl>> {
         let candidates = self.trait_impls(ctx, type_, trait_, call_site, diagnostics)?;
         if candidates.len() > 1 {
-            let mut error = Error::new_without_snippet(
+            let mut error = Error::new_without_snippet_with_detailed_level(
                 ErrorId::ConflictingTraitImpl,
                 &candidates[0].syn_item().impl_token,
                 format!(

@@ -128,7 +128,7 @@ impl TypeParameters {
     pub fn ensure_all_set(&self, span: &Span) -> anyhow::Result<()> {
         if let Some(unset_param) = self.first_unset_param() {
             bail!(
-                Error::new(
+                Error::new_with_detailed_level(
                     ErrorId::CannotInferType,
                     span,
                     "type annotation needed",

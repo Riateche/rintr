@@ -48,7 +48,7 @@ pub fn execute_cast_expression(
         }
     }
 
-    bail!(Error::new(
+    bail!(Error::new_with_detailed_level(
         ErrorId::InvalidCast,
         expr,
         format!(
