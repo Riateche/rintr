@@ -117,11 +117,11 @@ impl<'a> FunctionAnalysisContext<'a> {
         if !more_narrow.is_unknown() {
             let span = less_narrow_span.unwrap_or(span1);
             let message = format!("inferred type `{}` here", more_narrow);
-            if !self
-                .details
-                .iter()
-                .any(|d| d.message() == message && d.span().byte_range() == span.byte_range())
-            {
+            if !self.details.iter().any(|d| {
+                d.message() == message
+                    && d.span()
+                        .is_some_and(|s| s.byte_range() == span.byte_range())
+            }) {
                 self.details
                     .push(ErrorDetail::new(ErrorId::TypeMismatch, span, message, None));
             }

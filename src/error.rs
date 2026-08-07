@@ -96,7 +96,7 @@ pub enum ErrorId {
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct ErrorDetail {
     id: ErrorId,
-    span: Span,
+    span: Option<Span>,
     message: String,
     secondary_message: Option<String>,
     // TODO: level, backtrace
@@ -111,9 +111,18 @@ impl ErrorDetail {
     ) -> Self {
         ErrorDetail {
             id,
-            span: spanned.span().into_owned(),
+            span: Some(spanned.span().into_owned()),
             message: message.to_string(),
             secondary_message,
+        }
+    }
+
+    pub fn new_spanless(id: ErrorId, message: impl Display) -> Self {
+        ErrorDetail {
+            id,
+            span: None,
+            message: message.to_string(),
+            secondary_message: None,
         }
     }
 
@@ -121,8 +130,8 @@ impl ErrorDetail {
         self.id
     }
 
-    pub fn span(&self) -> &Span {
-        &self.span
+    pub fn span(&self) -> Option<&Span> {
+        self.span.as_ref()
     }
 
     pub fn message(&self) -> &str {
@@ -203,7 +212,7 @@ impl Error {
         if let Some(other) = other.downcast_ref::<Self>() {
             self.add_new_detail(span, format!("{}: {}", prefix, &other.message));
             for detail in &other.details {
-                if detail.span != other.span {
+                if detail.span() != Some(&other.span) {
                     self.details.push(detail.clone());
                 }
             }
@@ -257,7 +266,7 @@ impl Display for Error {
         let auto_detail = if self.details.is_empty() {
             Some(ErrorDetail {
                 id: self.id,
-                span: self.span.clone(),
+                span: Some(self.span.clone()),
                 message: self.message.clone(),
                 secondary_message: None,
             })
@@ -274,15 +283,16 @@ impl Display for Error {
                     .with_index_type(ariadne::IndexType::Byte),
             )
             .with_message(&self.message)
-            .with_labels(details.map(|detail| {
-                let id = detail.span.file().clone();
-                let content = detail.span.file_content().clone();
-                let range = detail.span.byte_range();
+            .with_labels(details.filter_map(|detail| {
+                let span = detail.span()?;
+                let id = span.file().clone();
+                let content = span.file_content().clone();
+                let range = span.byte_range();
 
                 // This can overwrite a previous entry, but that's okay because
                 // they all have the same value.
                 sources.insert(id.clone(), content);
-                Label::new((id, range)).with_message(&detail.message)
+                Some(Label::new((id, range)).with_message(&detail.message))
             }));
         for note in &self.notes {
             report.add_note(note);
