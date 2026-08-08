@@ -192,7 +192,7 @@ fn const_assertion_fails() {
             A;
         }
         "#,
-        @"assertion failed"
+        @"Error: assertion failed"
     );
 }
 

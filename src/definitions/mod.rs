@@ -17,7 +17,7 @@ use {
     crate::{
         context::InterpreterContext,
         definitions::{impl_::InherentImplItem, trait_impl::AssociatedTypeDefinition},
-        error::ErrorLevel,
+        error::{ErrorLevel, Result},
         namespace::NamespaceKind,
         type_::Type,
     },
@@ -77,7 +77,7 @@ impl ImplItem {
         &self,
         context: &InterpreterContext,
         error_level: ErrorLevel,
-    ) -> anyhow::Result<ImplItemDefinition> {
+    ) -> Result<ImplItemDefinition> {
         match self {
             ImplItem::Inherent(item) => item
                 .impl_()
@@ -114,17 +114,17 @@ impl ImplItemDefinitionOrError {
         }
     }
 
-    pub fn to_result(&self) -> Result<&ImplItemDefinition, anyhow::Error> {
+    pub fn to_result(&self) -> Result<&ImplItemDefinition> {
         match self {
             ImplItemDefinitionOrError::Definition(item) => Ok(item),
-            ImplItemDefinitionOrError::Error(_ident, error) => Err(error.clone().into()),
+            ImplItemDefinitionOrError::Error(_ident, error) => Err(error.clone()),
         }
     }
 
-    pub fn to_result_mut(&mut self) -> Result<&mut ImplItemDefinition, anyhow::Error> {
+    pub fn to_result_mut(&mut self) -> Result<&mut ImplItemDefinition> {
         match self {
             ImplItemDefinitionOrError::Definition(item) => Ok(item),
-            ImplItemDefinitionOrError::Error(_ident, error) => Err(error.clone().into()),
+            ImplItemDefinitionOrError::Error(_ident, error) => Err(error.clone()),
         }
     }
 }
@@ -176,7 +176,7 @@ impl ImplItemDefinition {
         span: &Span,
         mapping: &IndexMap<Type, Type>,
         error_level: ErrorLevel,
-    ) -> anyhow::Result<Self> {
+    ) -> Result<Self> {
         match self {
             Self::Method(definition) => Ok(Self::Method(definition.substitute_params(
                 context,

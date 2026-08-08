@@ -2,20 +2,20 @@
 
 use {
     crate::{
+        bail1,
         builtins::BuiltinFn,
         context::InterpreterContext,
         definitions::{
             EnumVariantDefinition, FieldsDefinitionKind, StructDefinition, TypeParameter,
             as_mut_unwrap, bounds::Bounds, generic_param::TypeParameters,
         },
-        error::ErrorLevel,
+        error::{Context1, Error, ErrorLevel, Result},
         executor::{syn_return_type_to_type, syn_type_to_type},
         name_resolver::PathContext,
         parser::ItemFnNoBody,
         type_::Type,
         value::FnValue,
     },
-    anyhow::{Context, bail},
     derivative::Derivative,
     derive_more::From,
     indexmap::IndexMap,
@@ -116,7 +116,7 @@ impl FunctionItem {
         &self,
         context: &InterpreterContext,
         error_level: ErrorLevel,
-    ) -> anyhow::Result<FunctionDefinition> {
+    ) -> Result<FunctionDefinition> {
         let lock = self.definition_mut(context, error_level)?;
         Ok(lock.clone())
     }
@@ -125,7 +125,7 @@ impl FunctionItem {
         &self,
         context: &InterpreterContext,
         error_level: ErrorLevel,
-    ) -> anyhow::Result<MappedMutexGuard<'_, FunctionDefinition>> {
+    ) -> Result<MappedMutexGuard<'_, FunctionDefinition>> {
         let mut lock = self.0.definition.lock();
         if lock.is_some() {
             return Ok(MutexGuard::map(lock, as_mut_unwrap));
@@ -176,7 +176,7 @@ impl FunctionDefinition {
         fn_scope_path: &ScopePath,
         item: &FunctionItemKind,
         error_level: ErrorLevel,
-    ) -> anyhow::Result<Self> {
+    ) -> Result<Self> {
         let arguments = item
             .sig()
             .inputs
@@ -197,10 +197,15 @@ impl FunctionDefinition {
                     error_level,
                 ),
             })
-            .collect::<anyhow::Result<Vec<_>>>()?;
+            .collect::<Result<Vec<_>>>()?;
         let return_type =
             syn_return_type_to_type(context, fn_scope_path, &item.sig().output, error_level)?;
-        let generics = context.scopes.get(fn_scope_path)?.type_params.clone();
+        let generics = context
+            .scopes
+            .get(fn_scope_path)
+            .map_err(Error::from_anyhow_shim)?
+            .type_params
+            .clone();
         let bounds = Bounds::parse(context, fn_scope_path, &item.sig().generics, error_level)?;
         Ok(FunctionDefinition::new(
             item.sig().ident.clone(),
@@ -303,7 +308,7 @@ impl FunctionDefinition {
         span: &Span,
         mapping: &IndexMap<Type, Type>,
         error_level: ErrorLevel,
-    ) -> anyhow::Result<FunctionDefinition> {
+    ) -> Result<FunctionDefinition> {
         if mapping.is_empty() {
             return Ok(self.clone());
         }
@@ -420,30 +425,38 @@ impl FunctionImplementation {
         }
     }
 
-    pub fn arg_span(&self, index: usize) -> anyhow::Result<Cow<'_, Span>> {
+    pub fn arg_span(&self, index: usize) -> Result<Cow<'_, Span>> {
         let span = match self {
             FunctionImplementation::Regular(_)
             | FunctionImplementation::Associated { .. }
             | FunctionImplementation::TraitDefault { .. }
             | FunctionImplementation::NoBody(_) => self
                 .signature()
-                .context("unexpected lack of signature")?
+                .context1(ErrorLevel::Detailed, "unexpected lack of signature")?
                 .inputs
                 .get(index)
-                .context("invalid argument index")?
+                .context1(ErrorLevel::Detailed, "invalid argument index")?
                 .span()
                 .clone(),
             FunctionImplementation::VariantConstructor(variant) => {
                 let FieldsDefinitionKind::Unnamed(args) = variant.fields() else {
-                    bail!("expected unnamed args");
+                    bail1!(ErrorLevel::Detailed, "expected unnamed args");
                 };
-                Cow::Borrowed(args.get(index).context("invalid argument index")?.span())
+                Cow::Borrowed(
+                    args.get(index)
+                        .context1(ErrorLevel::Detailed, "invalid argument index")?
+                        .span(),
+                )
             }
             FunctionImplementation::StructConstructor(struct_) => {
                 let FieldsDefinitionKind::Unnamed(args) = struct_.fields() else {
-                    bail!("expected unnamed args");
+                    bail1!(ErrorLevel::Detailed, "expected unnamed args");
                 };
-                Cow::Borrowed(args.get(index).context("invalid argument index")?.span())
+                Cow::Borrowed(
+                    args.get(index)
+                        .context1(ErrorLevel::Detailed, "invalid argument index")?
+                        .span(),
+                )
             }
         };
         Ok(span)

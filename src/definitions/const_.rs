@@ -6,13 +6,12 @@ use {
         binding::BindingFrameKind,
         context::InterpreterContext,
         definitions::TypeParameters,
-        error::ErrorLevel,
+        error::{Context1, Error, ErrorLevel, Result},
         executor::{ExecutionContext, ExpressionOutput, execute_expression, syn_type_to_type},
         name_resolver::PathContext,
         type_::{Type, TypeHint},
         value::ValueBox,
     },
-    anyhow::Context,
     derivative::Derivative,
     indexmap::IndexMap,
     parking_lot::Mutex,
@@ -68,7 +67,7 @@ impl ConstItem {
         &self,
         context: &InterpreterContext,
         error_level: ErrorLevel,
-    ) -> anyhow::Result<ConstDefinition> {
+    ) -> Result<ConstDefinition> {
         let mut lock = self.0.definition.lock();
         if let Some(value) = &*lock {
             return Ok(value.clone());
@@ -123,7 +122,7 @@ impl ConstDefinition {
         parent_scope_path: &ScopePath,
         item: &syn::ItemConst,
         error_level: ErrorLevel,
-    ) -> anyhow::Result<Self> {
+    ) -> Result<Self> {
         let data = ConstDefinitionInner {
             parent_scope_path: parent_scope_path.clone(),
             ident: item.ident.clone(),
@@ -150,7 +149,7 @@ impl ConstDefinition {
         impl_params: TypeParameters,
         item: &syn::ImplItemConst,
         error_level: ErrorLevel,
-    ) -> anyhow::Result<Self> {
+    ) -> Result<Self> {
         let data = ConstDefinitionInner {
             parent_scope_path: parent_scope_path.clone(),
             ident: item.ident.clone(),
@@ -178,7 +177,7 @@ impl ConstDefinition {
         trait_params: TypeParameters,
         item: &syn::TraitItemConst,
         error_level: ErrorLevel,
-    ) -> anyhow::Result<Self> {
+    ) -> Result<Self> {
         let data = ConstDefinitionInner {
             parent_scope_path: parent_scope_path.clone(),
             ident: item.ident.clone(),
@@ -194,7 +193,7 @@ impl ConstDefinition {
             expr: Arc::new(
                 item.default
                     .clone()
-                    .context("missing default expr for trait const")?
+                    .context1(error_level, "missing default expr for trait const")?
                     .1,
             ),
         };
@@ -224,7 +223,7 @@ impl ConstDefinition {
         span: &Span,
         mapping: &IndexMap<Type, Type>,
         error_level: ErrorLevel,
-    ) -> anyhow::Result<ConstDefinition> {
+    ) -> Result<ConstDefinition> {
         Ok(Self(Arc::new(ConstDefinitionInner {
             impl_or_trait_params: if let Some(g) = &self.0.impl_or_trait_params {
                 Some(g.substitute_params(context, span, mapping, error_level)?)
@@ -252,7 +251,7 @@ impl ConstDefinition {
         mut context: ExecutionContext<'_, '_>,
         span: &Span,
         error_level: ErrorLevel,
-    ) -> anyhow::Result<ValueBox> {
+    ) -> Result<ValueBox> {
         let frame = context
             .binding_frames
             .push_frame(BindingFrameKind::Const, self.0.parent_scope_path.clone());
@@ -271,16 +270,16 @@ impl ConstDefinition {
             &TypeHint::Exact(self.0.type_.clone()),
         );
         context.binding_frames.pop_frame()?;
-        match value? {
+        match value.map_err(Error::from_anyhow_shim)? {
             ExpressionOutput::Value(value) => Ok(value),
             ExpressionOutput::Break(request) => {
-                Err(request.break_outside_loop_error(context.error_level).into())
+                Err(request.break_outside_loop_error(context.error_level))
             }
-            ExpressionOutput::Continue(request) => Err(request
-                .continue_outside_loop_error(context.error_level)
-                .into()),
+            ExpressionOutput::Continue(request) => {
+                Err(request.continue_outside_loop_error(context.error_level))
+            }
             ExpressionOutput::Return(request) => {
-                Err(request.return_outside_fn_error(context.error_level).into())
+                Err(request.return_outside_fn_error(context.error_level))
             }
         }
     }

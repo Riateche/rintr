@@ -5,7 +5,7 @@ use {
         binding::{Binding, BindingFrameKind, BindingFrames},
         context::InterpreterContext,
         definitions::{FunctionDefinition, TypeParameters},
-        error::{ErrorDetail, ErrorLevel},
+        error::{ErrorDetail, ErrorLevel, Result},
         executor::syn_type_to_type_with_binding_frames,
         name_resolver::PathContext,
         scope_path::ScopePathComponent,
@@ -65,7 +65,7 @@ impl<'a> FunctionAnalysisContext<'a> {
         value
     }
 
-    pub fn parse_type(&self, type_: &syn::Type) -> anyhow::Result<Type> {
+    pub fn parse_type(&self, type_: &syn::Type) -> Result<Type> {
         syn_type_to_type_with_binding_frames(
             self.interpreter,
             &self.scope_path,

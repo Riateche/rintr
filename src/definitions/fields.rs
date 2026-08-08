@@ -4,14 +4,14 @@ use {
     crate::{
         binding::BindingFrames,
         context::InterpreterContext,
-        error::ErrorLevel,
+        ensure1,
+        error::{Context1, ErrorLevel, Result},
         executor::syn_type_to_type_with_binding_frames,
         name_resolver::PathContext,
         scope_path::ScopePath,
         type_::Type,
         value::{FieldsValueKind, ValueBox},
     },
-    anyhow::{Context, ensure},
     indexmap::IndexMap,
     proc_macro2::Span,
     serde::{Deserialize, Serialize},
@@ -35,7 +35,7 @@ impl FieldsDefinitionKind {
         item: &syn::Fields,
         binding_frames: &BindingFrames,
         error_level: ErrorLevel,
-    ) -> anyhow::Result<Self> {
+    ) -> Result<Self> {
         match item {
             syn::Fields::Named(fields) => {
                 // NOTE: collect in declaration order.
@@ -52,7 +52,7 @@ impl FieldsDefinitionKind {
                         )
                         .map(|f| (f.ident().expect("missing name for named field").clone(), f))
                     })
-                    .collect::<anyhow::Result<IndexMap<_, _>>>()?;
+                    .collect::<Result<IndexMap<_, _>>>()?;
 
                 Ok(Self::Named(fields))
             }
@@ -69,7 +69,7 @@ impl FieldsDefinitionKind {
                             error_level,
                         )
                     })
-                    .collect::<anyhow::Result<Vec<_>>>()?,
+                    .collect::<Result<Vec<_>>>()?,
             )),
             syn::Fields::Unit => Ok(Self::Unit),
         }
@@ -101,11 +101,7 @@ impl FieldsDefinitionKind {
         matches!(self, Self::Named { .. })
     }
 
-    pub fn byte_size(
-        &self,
-        context: &InterpreterContext,
-        span: &Span,
-    ) -> anyhow::Result<Option<usize>> {
+    pub fn byte_size(&self, context: &InterpreterContext, span: &Span) -> Result<Option<usize>> {
         let mut sum = 0;
         match self {
             FieldsDefinitionKind::Named(fields) => {
@@ -134,7 +130,7 @@ impl FieldsDefinitionKind {
         context: &InterpreterContext,
         span: &Span,
         bytes: &[u8],
-    ) -> anyhow::Result<FieldsValueKind> {
+    ) -> Result<FieldsValueKind> {
         match self {
             FieldsDefinitionKind::Named(fields) => {
                 let mut values = HashMap::new();
@@ -143,19 +139,21 @@ impl FieldsDefinitionKind {
                     let size = field
                         .type_
                         .byte_size(context, span)?
-                        .context("unsized type")?;
-                    let field_bytes = bytes.get(pos..pos + size).context("too few bytes")?;
+                        .context1(ErrorLevel::Detailed, "unsized type")?;
+                    let field_bytes = bytes
+                        .get(pos..pos + size)
+                        .context1(ErrorLevel::Detailed, "too few bytes")?;
                     let value = field.type_.value_from_bytes(context, span, field_bytes)?;
                     values.insert(
                         field
                             .ident()
-                            .context("missing ident for named field")?
+                            .context1(ErrorLevel::Detailed, "missing ident for named field")?
                             .clone(),
                         ValueBox::from_boxed(value),
                     );
                     pos += size;
                 }
-                ensure!(pos == bytes.len(), "too many bytes");
+                ensure1!(pos == bytes.len(), ErrorLevel::Detailed, "too many bytes");
                 Ok(FieldsValueKind::Named(values))
             }
             FieldsDefinitionKind::Unnamed(fields) => {
@@ -165,17 +163,19 @@ impl FieldsDefinitionKind {
                     let size = field
                         .type_
                         .byte_size(context, span)?
-                        .context("unsized type")?;
-                    let field_bytes = bytes.get(pos..pos + size).context("too few bytes")?;
+                        .context1(ErrorLevel::Detailed, "unsized type")?;
+                    let field_bytes = bytes
+                        .get(pos..pos + size)
+                        .context1(ErrorLevel::Detailed, "too few bytes")?;
                     let value = field.type_.value_from_bytes(context, span, field_bytes)?;
                     values.push(ValueBox::from_boxed(value));
                     pos += size;
                 }
-                ensure!(pos == bytes.len(), "too many bytes");
+                ensure1!(pos == bytes.len(), ErrorLevel::Detailed, "too many bytes");
                 Ok(FieldsValueKind::Unnamed(values))
             }
             FieldsDefinitionKind::Unit => {
-                ensure!(bytes.is_empty(), "too many bytes");
+                ensure1!(bytes.is_empty(), ErrorLevel::Detailed, "too many bytes");
                 Ok(FieldsValueKind::Unit)
             }
         }
@@ -187,7 +187,7 @@ impl FieldsDefinitionKind {
         span: &Span,
         mapping: &IndexMap<Type, Type>,
         error_level: ErrorLevel,
-    ) -> anyhow::Result<Self> {
+    ) -> Result<Self> {
         match self {
             Self::Named(fields) => {
                 let fields = fields
@@ -196,14 +196,14 @@ impl FieldsDefinitionKind {
                         v.substitute_params(context, span, mapping, error_level)
                             .map(|v| (k.clone(), v))
                     })
-                    .collect::<anyhow::Result<IndexMap<_, _>>>()?;
+                    .collect::<Result<IndexMap<_, _>>>()?;
                 Ok(Self::Named(fields))
             }
             Self::Unnamed(fields) => {
                 let fields = fields
                     .iter()
                     .map(|f| f.substitute_params(context, span, mapping, error_level))
-                    .collect::<anyhow::Result<Vec<_>>>()?;
+                    .collect::<Result<Vec<_>>>()?;
                 Ok(Self::Unnamed(fields))
             }
             Self::Unit => Ok(Self::Unit),
@@ -226,7 +226,7 @@ impl FieldDefinition {
         item: &syn::Field,
         binding_frames: &BindingFrames,
         error_level: ErrorLevel,
-    ) -> anyhow::Result<Self> {
+    ) -> Result<Self> {
         Ok(Self {
             span: item.span().into_owned(),
             ident: item.ident.clone(),
@@ -259,7 +259,7 @@ impl FieldDefinition {
         span: &Span,
         mapping: &IndexMap<Type, Type>,
         error_level: ErrorLevel,
-    ) -> anyhow::Result<Self> {
+    ) -> Result<Self> {
         Ok(Self {
             ident: self.ident.clone(),
             type_: self

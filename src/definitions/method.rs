@@ -5,7 +5,7 @@ use {
         definitions::{
             FunctionDefinition, TraitDefinition, TypeParameters, function::FunctionItemKind,
         },
-        error::ErrorLevel,
+        error::{ErrorLevel, Result},
         scope_path::ScopePathComponent,
         type_::Type,
         value::{FnValue, ValueBox},
@@ -75,7 +75,7 @@ impl MethodDefinition {
         self_type: &Type,
         item: impl Into<TraitFnItem>,
         error_level: ErrorLevel,
-    ) -> anyhow::Result<Self> {
+    ) -> Result<Self> {
         let item = item.into();
         let has_receiver_argument =
             matches!(item.sig().inputs.first(), Some(syn::FnArg::Receiver(_)));
@@ -110,7 +110,7 @@ impl MethodDefinition {
         span: &Span,
         mapping: &IndexMap<Type, Type>,
         error_level: ErrorLevel,
-    ) -> anyhow::Result<MethodDefinition> {
+    ) -> Result<MethodDefinition> {
         let inner = MethodDefinitionInner {
             function: self
                 .0

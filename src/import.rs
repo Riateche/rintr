@@ -1,8 +1,9 @@
 use {
     crate::{
-        Error, ErrorId,
+        bail1,
         context::InterpreterContext,
-        error::{ErrorLevel, Errors},
+        ensure1,
+        error::{Context1, Error, ErrorId, ErrorLevel, Errors, Result},
         name_resolver::{PathContext, ResolvedImportPath, ResolvedPath, resolve_path},
         namespace::{
             MacroNamespaceItem, NamespaceKind, TypeNamespaceItem, TypeNamespaceItemKind,
@@ -12,7 +13,6 @@ use {
         scope_path::ScopePath,
         type_::Type,
     },
-    anyhow::{Context, bail, ensure},
     indexmap::IndexMap,
     itertools::Itertools,
     proc_macro2::Span,
@@ -40,9 +40,13 @@ impl NaiveImport {
         import_as: Option<Ident>,
         only_type_namespace: bool,
         span: Span,
-    ) -> anyhow::Result<Self> {
+    ) -> Result<Self> {
         let import_as = if let Some(import_as) = import_as {
-            ensure!(!path.is_glob(), "glob import cannot be renamed");
+            ensure1!(
+                !path.is_glob(),
+                ErrorLevel::Detailed,
+                "glob import cannot be renamed"
+            );
             if import_as == "_" {
                 None
             } else {
@@ -68,7 +72,7 @@ impl NaiveImport {
         };
 
         if import_as.as_ref().is_some_and(|i| i == "self") {
-            bail!(Error::new(
+            bail1!(Error::new(
                 ErrorId::UnnamedImport,
                 &import_as,
                 "imports need to be explicitly named",
@@ -79,7 +83,7 @@ impl NaiveImport {
 
         if path.starts_with_colon && path.segments.is_empty() {
             if path.is_glob() {
-                bail!(Error::new(
+                bail1!(Error::new(
                     ErrorId::ExternPreludeGlobImport,
                     &span,
                     "cannot glob-import all possible crates",
@@ -87,7 +91,7 @@ impl NaiveImport {
                     ErrorLevel::Detailed,
                 ));
             } else {
-                bail!(Error::new(
+                bail1!(Error::new(
                     ErrorId::ExternPreludeImport,
                     &span,
                     "extern prelude cannot be imported",
@@ -129,7 +133,7 @@ fn flatten_single_import(
     in_group: bool,
     visibility: &Visibility,
     prefix: &ImportTargetPath,
-) -> anyhow::Result<Vec<NaiveImport>> {
+) -> Result<Vec<NaiveImport>> {
     let mut path = prefix.clone();
     if ident == "self" && in_group {
         // `...::{self}` imports only use Type namespace.
@@ -158,7 +162,7 @@ pub fn flatten_imports(
     in_group: bool,
     visibility: &Visibility,
     prefix: &ImportTargetPath,
-) -> anyhow::Result<Vec<NaiveImport>> {
+) -> Result<Vec<NaiveImport>> {
     match use_tree {
         syn::UseTree::Path(path) => {
             let mut prefix = prefix.clone();
@@ -299,8 +303,11 @@ fn resolve_imports_once_in_scope(
     context: &mut InterpreterContext,
     scope_path: &ScopePath,
     return_resolve_errors: bool,
-) -> anyhow::Result<Vec<(ScopePath, Vec<ImportResolveResult>)>> {
-    let scope = context.scopes.get(scope_path)?;
+) -> Result<Vec<(ScopePath, Vec<ImportResolveResult>)>, Errors> {
+    let scope = context
+        .scopes
+        .get(scope_path)
+        .map_err(Error::from_anyhow_shim)?;
     let mut resolved_in_scope = Vec::new();
     let mut errors = Errors::new();
     for (import_index, import) in scope.imports.imports.iter().enumerate() {
@@ -334,11 +341,11 @@ fn resolve_imports_once_in_scope(
                 NamespaceKind::Type,
                 true,
             ) {
-                Ok(_) => bail!("expected resolve_import to fail because it failed before"),
-                Err(err) => match err.downcast::<Error>() {
-                    Ok(err) => errors.push(err),
-                    Err(err) => return Err(err),
-                },
+                Ok(_) => bail1!(
+                    ErrorLevel::Detailed,
+                    "expected resolve_import to fail because it failed before"
+                ),
+                Err(err) => errors.push(err),
             }
         }
     }
@@ -358,13 +365,7 @@ fn resolve_imports_once_in_scope(
             Ok(imports) => resolved.extend(imports),
             Err(err) => {
                 if return_resolve_errors {
-                    match err.downcast::<Errors>() {
-                        Ok(err) => errors.extend(err),
-                        Err(err) => match err.downcast::<Error>() {
-                            Ok(err) => errors.push(err),
-                            Err(err) => return Err(err),
-                        },
-                    }
+                    errors.extend(err);
                 } else {
                     return Err(err);
                 }
@@ -372,7 +373,7 @@ fn resolve_imports_once_in_scope(
         }
     }
     if !errors.is_empty() {
-        bail!(errors);
+        bail1!(errors);
     }
     Ok(resolved)
 }
@@ -380,7 +381,7 @@ fn resolve_imports_once_in_scope(
 pub fn resolve_imports(
     context: &mut InterpreterContext,
     package_id: &PackageId,
-) -> anyhow::Result<()> {
+) -> Result<(), Errors> {
     let root_scope = ScopePath::new_package_root(package_id.clone());
     loop {
         let resolved = resolve_imports_once_in_scope(context, &root_scope, false)?;
@@ -388,14 +389,20 @@ pub fn resolve_imports(
             break;
         }
         for (scope_path, resolved_imports) in resolved {
-            let scope = context.scopes.get_mut(&scope_path)?;
+            let scope = context
+                .scopes
+                .get_mut(&scope_path)
+                .map_err(Error::from_anyhow_shim)?;
             for resolved_import in resolved_imports {
                 let import = &mut scope.imports.imports[resolved_import.import_index];
                 if let Some(glob) = import.target.glob.clone() {
                     let ResolvedImportPath::TypeNamespaceItem(kind) =
                         &resolved_import.resolved_path
                     else {
-                        bail!("expected Type namespace resolution for glob import");
+                        bail1!(
+                            ErrorLevel::Detailed,
+                            "expected Type namespace resolution for glob import"
+                        );
                     };
 
                     let base_scope = match kind {
@@ -411,9 +418,13 @@ pub fn resolve_imports(
                         | TypeNamespaceItemKind::TypeAlias(_)
                         | TypeNamespaceItemKind::EnumVariant(_)
                         | TypeNamespaceItemKind::PrimitiveType(_) => {
-                            bail!(Error::new(
+                            bail1!(Error::new(
                                 ErrorId::InvalidGlobImportBase,
-                                &import.target.segments.last().context("empty path")?,
+                                &import
+                                    .target
+                                    .segments
+                                    .last()
+                                    .context1(ErrorLevel::Detailed, "empty path")?,
                                 format!("cannot glob-import from {}", kind.description_for_error()),
                                 "expected module or enum",
                                 ErrorLevel::Detailed,
@@ -427,11 +438,13 @@ pub fn resolve_imports(
                 } else if let Some(ident) = import.ident.clone() {
                     match resolved_import.resolved_path.clone() {
                         ResolvedImportPath::TypeNamespaceItem(item) => {
-                            ensure!(
+                            ensure1!(
                                 resolved_import.namespace == NamespaceKind::Type,
-                                "namespace kind mismatch: {:?}, {:?}",
-                                resolved_import,
-                                import
+                                ErrorLevel::Detailed,
+                                format!(
+                                    "namespace kind mismatch: {:?}, {:?}",
+                                    resolved_import, import
+                                )
                             );
                             tracing::trace!(
                                 "resolved Type import {}\n  -> {:?}\n",
@@ -448,8 +461,9 @@ pub fn resolve_imports(
                             tracing::trace!("imported type item {} to scope {}", ident, scope_path);
                         }
                         ResolvedImportPath::ValueNamespaceItem(kind) => {
-                            ensure!(
+                            ensure1!(
                                 resolved_import.namespace == NamespaceKind::Value,
+                                ErrorLevel::Detailed,
                                 "namespace kind mismatch"
                             );
                             tracing::trace!("resolved Value import {:?}\n  -> {:?}", import, kind);
@@ -462,8 +476,9 @@ pub fn resolve_imports(
                             )?;
                         }
                         ResolvedImportPath::MacroNamespaceItem(item) => {
-                            ensure!(
+                            ensure1!(
                                 resolved_import.namespace == NamespaceKind::Macro,
+                                ErrorLevel::Detailed,
                                 "namespace kind mismatch"
                             );
                             tracing::trace!("resolved Macro import {:?}\n  -> {:?}", import, item);
@@ -491,11 +506,13 @@ pub fn resolve_imports(
                     if let ResolvedImportPath::TypeNamespaceItem(item) =
                         resolved_import.resolved_path.clone()
                     {
-                        ensure!(
+                        ensure1!(
                             resolved_import.namespace == NamespaceKind::Type,
-                            "namespace kind mismatch: {:?}, {:?}",
-                            resolved_import,
-                            import
+                            ErrorLevel::Detailed,
+                            format!(
+                                "namespace kind mismatch: {:?}, {:?}",
+                                resolved_import, import
+                            )
                         );
                         tracing::trace!(
                             "resolved Type import {}\n  -> {:?}\n",
@@ -531,7 +548,7 @@ fn resolve_import(
     target: &ImportTargetPath,
     namespace: NamespaceKind,
     return_resolve_errors: bool,
-) -> anyhow::Result<ResolveState> {
+) -> Result<ResolveState> {
     match resolve_path(
         context,
         None,
@@ -561,9 +578,12 @@ fn resolve_import(
                 };
 
                 if is_same {
-                    bail!(Error::new(
+                    bail1!(Error::new(
                         ErrorId::InvalidGlobImportBase,
-                        target.segments.last().context("empty path")?,
+                        target
+                            .segments
+                            .last()
+                            .context1(ErrorLevel::Detailed, "empty path")?,
                         "cannot glob-import a module into itself",
                         "cannot glob-import a module into itself",
                         ErrorLevel::Detailed,
@@ -581,10 +601,10 @@ fn resolve_import(
                     ResolvedImportPath::ValueNamespaceItem(item)
                 }
                 ResolvedPath::SelfValue(_) => {
-                    bail!("`Self` cannot be used in imports");
+                    bail1!(ErrorLevel::Detailed, "`Self` cannot be used in imports");
                 }
                 ResolvedPath::ImplItem(_) => {
-                    bail!("impl items cannot be used in imports")
+                    bail1!(ErrorLevel::Detailed, "impl items cannot be used in imports")
                 }
                 ResolvedPath::MacroNamespaceItem(item) => {
                     ResolvedImportPath::MacroNamespaceItem(item)
@@ -606,18 +626,33 @@ fn resolve_import(
                     | Type::GenericParameter(..)
                     | Type::AssociatedType(_)
                     | Type::Unknown(_) => {
-                        bail!("unexpected resolution of type in import: {type_:?}")
+                        bail1!(
+                            ErrorLevel::Detailed,
+                            format!("unexpected resolution of type in import: {type_:?}")
+                        )
                     }
                 },
-                ResolvedPath::Trait(_) => bail!("unexpected resolution of trait in import"),
+                ResolvedPath::Trait(_) => bail1!(
+                    ErrorLevel::Detailed,
+                    "unexpected resolution of trait in import"
+                ),
                 ResolvedPath::EnumVariant(_) => {
-                    bail!("unexpected resolution of enum variant in import")
+                    bail1!(
+                        ErrorLevel::Detailed,
+                        "unexpected resolution of enum variant in import"
+                    )
                 }
                 ResolvedPath::EnumVariantValue(_) => {
-                    bail!("unexpected resolution of enum variant value in import")
+                    bail1!(
+                        ErrorLevel::Detailed,
+                        "unexpected resolution of enum variant value in import"
+                    )
                 }
                 ResolvedPath::Function(_) => {
-                    bail!("unexpected resolution of function in import")
+                    bail1!(
+                        ErrorLevel::Detailed,
+                        "unexpected resolution of function in import"
+                    )
                 }
             };
             Ok(ResolveState::Resolved(converted))

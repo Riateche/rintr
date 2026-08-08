@@ -195,7 +195,8 @@ pub fn execute_expression(
             execute_expression(context, scope_path, &expr_paren.expr, type_hint)
         }
         Expr::Path(expr_path) => execute_path_expression(context, scope_path, expr_path, type_hint)
-            .map(ExpressionOutput::Value),
+            .map(ExpressionOutput::Value)
+            .map_err(anyhow::Error::from),
         Expr::Range(expr_range) => {
             Err(unsupported(expr_range, "range expression", error_level).into())
         }

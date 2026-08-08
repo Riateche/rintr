@@ -3,7 +3,7 @@ use {
         context::InterpreterContext,
         definitions::{EnumVariantDefinition, FieldsDefinitionKind},
         ensure1,
-        error::{Context1, Error, ErrorLevel, Result},
+        error::{Context1, ErrorLevel, Result},
         type_::Type,
         value::{FieldsValueKind, Value, fields_value::DebugFieldFormatter},
     },
@@ -46,8 +46,7 @@ impl Value for EnumValue {
     fn to_bytes(&self, context: &InterpreterContext, span: &Span) -> Result<Vec<u8>> {
         let definition = self.variant_definition.enum_();
         let total_size = definition
-            .byte_size(context, span)
-            .map_err(Error::from_anyhow_shim)?
+            .byte_size(context, span)?
             .context1(ErrorLevel::Detailed, "unsized type")?;
         let mut buf = Vec::with_capacity(total_size);
         if definition.has_discriminant_bytes() {
