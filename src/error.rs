@@ -441,16 +441,12 @@ impl Error {
 
     pub fn add_details_from(
         &mut self,
-        other: &anyhow::Error,
+        other: &Error,
         spanned: &impl Spanned,
         prefix: impl Display,
     ) {
-        if let Some(other) = other.downcast_ref::<Self>() {
-            self.add_new_detail(spanned, format!("{}: {}", prefix, other.details[0].message));
-            self.add_details(&other.details[1..]);
-        } else {
-            self.add_new_detail(spanned, other.to_string());
-        }
+        self.add_new_detail(spanned, format!("{}: {}", prefix, other.details[0].message));
+        self.add_details(&other.details[1..]);
     }
 
     /// Add a detail to the error.

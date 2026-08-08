@@ -245,18 +245,14 @@ impl Bounds {
                                 .any(|p| p.has_type_params())
                         {
                             new_requirements.push(Requirement::Trait(new_trait_instance));
-                        } else if let Some(trait_impl) = context
-                            .scopes
-                            .trait_impl(
-                                context,
-                                &new_type,
-                                (&new_trait_instance).into(),
-                                call_site,
-                                None,
-                                error_level,
-                            )
-                            .map_err(Error::from_anyhow_shim)?
-                        {
+                        } else if let Some(trait_impl) = context.scopes.trait_impl(
+                            context,
+                            &new_type,
+                            (&new_trait_instance).into(),
+                            call_site,
+                            None,
+                            error_level,
+                        )? {
                             new_items.extend_from_slice(trait_impl.generics().bounds().items());
                         } else {
                             bail1!(

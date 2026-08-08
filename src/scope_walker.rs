@@ -1,4 +1,4 @@
-use crate::{Error, error::Result, scope::Scope, scope_path::ScopePath, scopes::Scopes};
+use crate::{error::Result, scope::Scope, scope_path::ScopePath, scopes::Scopes};
 
 pub struct ScopeWalker<'a> {
     current_path: ScopePath,
@@ -14,9 +14,7 @@ impl<'a> ScopeWalker<'a> {
     }
 
     pub fn current(&self) -> Result<&Scope> {
-        self.scopes
-            .get(&self.current_path)
-            .map_err(Error::from_anyhow_shim)
+        self.scopes.get(&self.current_path)
     }
 
     pub fn go_to_parent(&mut self) -> bool {

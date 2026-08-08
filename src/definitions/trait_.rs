@@ -5,7 +5,7 @@ use {
             ConstDefinition, ImplItemDefinition, MethodDefinition, TraitImplItemKind,
             TypeParameter, TypeParameters, bounds::Bounds, trait_impl::AssociatedTypeDefinition,
         },
-        error::{Context1, Error, ErrorLevel, Result},
+        error::{Context1, ErrorLevel, Result},
         namespace::NamespaceKind,
         scope::ScopeKind,
         scope_path::{ScopePath, ScopePathComponent},
@@ -279,10 +279,7 @@ impl TraitItem {
         from_scope_path: &ScopePath,
         visited_scopes: &mut HashSet<ScopePath>,
     ) -> Result<bool> {
-        let scope = ctx
-            .scopes
-            .get(base_scope_path)
-            .map_err(Error::from_anyhow_shim)?;
+        let scope = ctx.scopes.get(base_scope_path)?;
         if scope.type_namespace.all().any(|item| {
             item.kind.as_trait() == Some(self) && item.visibility.is_visible_in(from_scope_path)
         }) {

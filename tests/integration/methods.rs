@@ -65,7 +65,7 @@ fn method_call_without_receiver() {
        │
      3 │     fn foo(a: u32) -> u32 {
        │        ─┬─
-       │         ╰─── this is an associated function, not a method
+       │         ╰─── method `foo` is unavailable: this is an associated function, not a method
     ───╯
     "#
     );
@@ -179,7 +179,7 @@ fn method_without_self() {
         │
       6 │     fn func() {}
         │        ──┬─
-        │          ╰─── this is an associated function, not a method
+        │          ╰─── method `func` is unavailable: this is an associated function, not a method
     ────╯
     "
     );

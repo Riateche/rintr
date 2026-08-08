@@ -97,7 +97,7 @@ impl Interpreter {
     }
 
     pub fn remove_package(&mut self, id: &PackageId) -> anyhow::Result<()> {
-        self.context.scopes.remove_package(id)
+        self.context.scopes.remove_package(id).map_err(Into::into)
     }
 
     pub fn load_package(
@@ -115,7 +115,10 @@ impl Interpreter {
         &self,
         package_id: &PackageId,
     ) -> anyhow::Result<PackageDependencyConfig> {
-        self.context.scopes.package_as_dependency_config(package_id)
+        self.context
+            .scopes
+            .package_as_dependency_config(package_id)
+            .map_err(Into::into)
     }
 
     pub fn load_source_file(
@@ -139,16 +142,19 @@ impl Interpreter {
     }
 
     pub fn add_empty_crate(&mut self, package_id: PackageId) -> anyhow::Result<()> {
-        self.context.scopes.add_package(Package::new(
-            PackageConfig {
-                package_id: package_id.clone(),
-                crate_name: Ident::new(package_id.display(), Span::call_site()),
-                overflow_checks: self.context.overflow_checks,
-                test: false,
-                dependencies: Default::default(),
-            },
-            None,
-        )?)
+        self.context
+            .scopes
+            .add_package(Package::new(
+                PackageConfig {
+                    package_id: package_id.clone(),
+                    crate_name: Ident::new(package_id.display(), Span::call_site()),
+                    overflow_checks: self.context.overflow_checks,
+                    test: false,
+                    dependencies: Default::default(),
+                },
+                None,
+            )?)
+            .map_err(Into::into)
     }
 
     pub fn add_dependency(
@@ -160,6 +166,7 @@ impl Interpreter {
         self.context
             .scopes
             .add_dependency(dependant, dependency, dependency_crate_name)
+            .map_err(Into::into)
     }
 
     pub fn execute_entry_point(&mut self) -> anyhow::Result<()> {
@@ -333,7 +340,10 @@ impl Interpreter {
     }
 
     pub fn remove_crate(&mut self, package_id: &PackageId) -> anyhow::Result<()> {
-        self.context.scopes.remove_package(package_id)
+        self.context
+            .scopes
+            .remove_package(package_id)
+            .map_err(Into::into)
     }
 
     pub fn set_overflow_checks_enabled(&mut self, value: bool) {

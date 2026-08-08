@@ -3,7 +3,7 @@ use {
         ScopePath,
         context::InterpreterContext,
         definitions::EnumDefinition,
-        error::{Error, ErrorLevel, Result},
+        error::{ErrorLevel, Result},
         type_::{SEARCHABLE_PLACEHOLDER, Type},
         value::EnumValue,
     },
@@ -54,8 +54,7 @@ impl EnumType {
     ) -> Result<EnumDefinition> {
         let definition = context
             .scopes
-            .enum_item(&self.enum_scope_path)
-            .map_err(Error::from_anyhow_shim)?
+            .enum_item(&self.enum_scope_path)?
             .definition(context, error_level)?;
         let mapping = definition.type_params().create_mapping(&self.generics)?;
         definition.substitute_params(context, span, &mapping, error_level)

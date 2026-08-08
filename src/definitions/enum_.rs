@@ -431,11 +431,7 @@ impl EnumVariantItem {
         context: &InterpreterContext,
         error_level: ErrorLevel,
     ) -> Result<EnumVariantDefinition> {
-        let item = context
-            .scopes
-            .enum_item(&self.0.path.enum_scope)
-            .map_err(Error::from_anyhow_shim)?
-            .clone();
+        let item = context.scopes.enum_item(&self.0.path.enum_scope)?.clone();
         item.definition(context, error_level)?
             .variant(&self.0.path.variant)
     }

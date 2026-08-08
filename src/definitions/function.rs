@@ -9,7 +9,7 @@ use {
             EnumVariantDefinition, FieldsDefinitionKind, StructDefinition, TypeParameter,
             as_mut_unwrap, bounds::Bounds, generic_param::TypeParameters,
         },
-        error::{Context1, Error, ErrorLevel, Result},
+        error::{Context1, ErrorLevel, Result},
         executor::{syn_return_type_to_type, syn_type_to_type},
         name_resolver::PathContext,
         parser::ItemFnNoBody,
@@ -200,12 +200,7 @@ impl FunctionDefinition {
             .collect::<Result<Vec<_>>>()?;
         let return_type =
             syn_return_type_to_type(context, fn_scope_path, &item.sig().output, error_level)?;
-        let generics = context
-            .scopes
-            .get(fn_scope_path)
-            .map_err(Error::from_anyhow_shim)?
-            .type_params
-            .clone();
+        let generics = context.scopes.get(fn_scope_path)?.type_params.clone();
         let bounds = Bounds::parse(context, fn_scope_path, &item.sig().generics, error_level)?;
         Ok(FunctionDefinition::new(
             item.sig().ident.clone(),

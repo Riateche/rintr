@@ -135,7 +135,7 @@ fn enum_const_is_not_method() {
         │
       7 │     const X: u32 = 1;
         │           ┬
-        │           ╰── this is not a method
+        │           ╰── const `X` is unavailable: this is not a method
     ────╯
     "#
     );

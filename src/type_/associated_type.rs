@@ -2,7 +2,7 @@ use {
     crate::{
         context::InterpreterContext,
         definitions::TraitInstance,
-        error::{Context1, Error, ErrorLevel, Result},
+        error::{Context1, ErrorLevel, Result},
         scopes::TraitRequest,
         type_::Type,
     },
@@ -52,8 +52,7 @@ impl UnresolvedAssociatedType {
                     span,
                     None,
                     error_level,
-                )
-                .map_err(Error::from_anyhow_shim)?
+                )?
                 .with_context1(error_level, || {
                     format!(
                         "cannot resolve associated type: \
