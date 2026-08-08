@@ -6,11 +6,11 @@ use {
             ConstItem, EnumItem, EnumVariantItem, EnumVariantValueItem, FunctionItem, StaticItem,
             StructItem, StructValueItem, TraitItem, TypeParameters,
         },
-        error::{Error, ErrorId, ErrorLevel},
+        ensure1,
+        error::{Error, ErrorId, ErrorLevel, Result},
         scope_path::ScopePath,
         type_::Type,
     },
-    anyhow::ensure,
     indexmap::IndexMap,
     serde::{Deserialize, Serialize},
     strum::EnumIter,
@@ -205,18 +205,21 @@ impl ValueNamespaceItemKind {
         }
     }
 
-    pub fn type_params(&self, context: &InterpreterContext) -> anyhow::Result<TypeParameters> {
+    pub fn type_params(&self, context: &InterpreterContext) -> Result<TypeParameters> {
         match self {
             ValueNamespaceItemKind::Function(item) => Ok(item
-                .definition(context, ErrorLevel::Detailed)?
+                .definition(context, ErrorLevel::Detailed)
+                .map_err(Error::from_anyhow_shim)?
                 .generics()
                 .clone()),
             ValueNamespaceItemKind::Struct(item) => Ok(item
-                .definition(context, ErrorLevel::Detailed)?
+                .definition(context, ErrorLevel::Detailed)
+                .map_err(Error::from_anyhow_shim)?
                 .type_params()
                 .clone()),
             ValueNamespaceItemKind::Variant(item) => Ok(item
-                .definition(context, ErrorLevel::Detailed)?
+                .definition(context, ErrorLevel::Detailed)
+                .map_err(Error::from_anyhow_shim)?
                 .enum_()
                 .type_params()
                 .clone()),
@@ -260,7 +263,7 @@ impl<ItemType> Namespace<ItemType> {
         }
     }
 
-    pub fn add(&mut self, ident: &Ident, item: impl Into<ItemType>) -> anyhow::Result<()> {
+    pub fn add(&mut self, ident: &Ident, item: impl Into<ItemType>) -> Result<()> {
         match self.items.entry(ident.clone()) {
             indexmap::map::Entry::Occupied(entry) => Err(Error::new_without_snippet(
                 ErrorId::DuplicateName,
@@ -272,8 +275,7 @@ impl<ItemType> Namespace<ItemType> {
                 entry.key().span(),
                 format!("previous definition of `{}` here", entry.key()),
             )
-            .with_detail(ident, format!("`{}` redefined here", ident))
-            .into()),
+            .with_detail(ident, format!("`{}` redefined here", ident))),
             indexmap::map::Entry::Vacant(entry) => {
                 entry.insert(item.into());
                 Ok(())
@@ -294,9 +296,13 @@ impl<ItemType> Namespace<ItemType> {
         self.items.get_mut(ident)
     }
 
-    pub fn remove(&mut self, ident: &Ident) -> anyhow::Result<()> {
+    pub fn remove(&mut self, ident: &Ident) -> Result<()> {
         let old = self.items.swap_remove(ident);
-        ensure!(old.is_some(), "namespace item not found: {ident}");
+        ensure1!(
+            old.is_some(),
+            ErrorLevel::Detailed,
+            format!("namespace item not found: {ident}")
+        );
         Ok(())
     }
 

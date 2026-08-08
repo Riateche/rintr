@@ -1,6 +1,7 @@
 use {
     crate::{
         context::InterpreterContext,
+        error::Result,
         type_::{TupleType, Type},
         value::{Value, ValueBox},
     },
@@ -35,7 +36,7 @@ impl Value for TupleValue {
         ))
     }
 
-    fn to_bytes(&self, context: &InterpreterContext, span: &Span) -> anyhow::Result<Vec<u8>> {
+    fn to_bytes(&self, context: &InterpreterContext, span: &Span) -> Result<Vec<u8>> {
         let mut buf = Vec::new();
         for field in &self.0 {
             buf.extend(field.with(span, |f| f.to_bytes(context, span))??);
