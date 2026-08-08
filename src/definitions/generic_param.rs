@@ -2,10 +2,13 @@
 
 use {
     crate::{
-        Error, ErrorId, ScopePath, context::InterpreterContext, definitions::bounds::Bounds,
-        error::ErrorLevel, type_::Type,
+        ScopePath, bail1,
+        context::InterpreterContext,
+        definitions::bounds::Bounds,
+        ensure1,
+        error::{Error, ErrorId, ErrorLevel, Result},
+        type_::Type,
     },
-    anyhow::{bail, ensure},
     indexmap::IndexMap,
     proc_macro2::Span,
     serde::{Deserialize, Serialize},
@@ -125,9 +128,9 @@ impl TypeParameters {
     }
 
     /// Returns an error if there are any parameters that are not set to concrete types.
-    pub fn ensure_all_set(&self, span: &Span, error_level: ErrorLevel) -> anyhow::Result<()> {
+    pub fn ensure_all_set(&self, span: &Span, error_level: ErrorLevel) -> Result<()> {
         if let Some(unset_param) = self.first_unset_param() {
-            bail!(
+            bail1!(
                 Error::new(
                     ErrorId::CannotInferType,
                     span,
@@ -162,7 +165,7 @@ impl TypeParameters {
         span: &Span,
         mapping: &IndexMap<Type, Type>,
         error_level: ErrorLevel,
-    ) -> anyhow::Result<Self> {
+    ) -> Result<Self> {
         let bounds = self
             .bounds
             .substitute_params(mapping, context, span, error_level)?;
@@ -192,9 +195,10 @@ impl TypeParameters {
             .map(|(a, b)| (a.clone(), b.clone()))
     }
 
-    pub fn create_mapping(&self, new_values: &[Type]) -> anyhow::Result<IndexMap<Type, Type>> {
-        ensure!(
+    pub fn create_mapping(&self, new_values: &[Type]) -> Result<IndexMap<Type, Type>> {
+        ensure1!(
             self.params.len() == new_values.len(),
+            ErrorLevel::Detailed,
             "generic argument count mismatch"
         );
         Ok(self

@@ -4,7 +4,7 @@ use {
         binding::BindingFrames,
         context::InterpreterContext,
         definitions::TypeParameter,
-        error::{ErrorLevel, unsupported},
+        error::{ErrorLevel, Result, unsupported},
         name_resolver::{PathContext, resolve_path_as_type},
         type_::{Type, TypeHint},
         value::ValueBox,
@@ -46,7 +46,7 @@ pub fn syn_type_to_type(
     type_: &syn::Type,
     path_context: PathContext,
     error_level: ErrorLevel,
-) -> anyhow::Result<Type> {
+) -> Result<Type> {
     syn_type_to_type_with_binding_frames(
         context,
         scope_path,
@@ -64,7 +64,7 @@ pub fn syn_type_to_type_with_binding_frames(
     binding_frames: Option<&BindingFrames>,
     path_context: PathContext,
     error_level: ErrorLevel,
-) -> anyhow::Result<Type> {
+) -> Result<Type> {
     match type_ {
         syn::Type::Path(path) => resolve_path_as_type(
             context,
@@ -109,7 +109,7 @@ pub fn syn_type_to_type_with_binding_frames(
             }
         }
         syn::Type::Never(_) => Ok(Type::Never),
-        _ => Err(unsupported(type_, "type {type_:?}", error_level).into()),
+        _ => Err(unsupported(type_, "type {type_:?}", error_level)),
     }
 }
 
@@ -118,7 +118,7 @@ pub fn syn_return_type_to_type(
     scope_path: &ScopePath,
     output: &syn::ReturnType,
     error_level: ErrorLevel,
-) -> anyhow::Result<Type> {
+) -> Result<Type> {
     match output {
         syn::ReturnType::Default => Ok(Type::UNIT),
         syn::ReturnType::Type(_, ty) => syn_type_to_type(

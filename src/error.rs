@@ -21,16 +21,14 @@ pub type Result<T, E = Error> = std::result::Result<T, E>;
 macro_rules! ensure1 {
     ($condition:expr, $error:expr $(,)?) => {
         if !$condition {
-            return $crate::Result::Err($error);
+            return $crate::Result::Err($error.into());
         }
     };
     ($condition:expr, $level:expr, $message:expr $(,)?) => {
         if !$condition {
-            return $crate::Result::Err($crate::Error::new_spanless(
-                $crate::ErrorId::Internal,
-                $message,
-                $level,
-            ));
+            return $crate::Result::Err(
+                $crate::Error::new_spanless($crate::ErrorId::Internal, $message, $level).into(),
+            );
         }
     };
 }
@@ -38,14 +36,12 @@ macro_rules! ensure1 {
 #[macro_export]
 macro_rules! bail1 {
     ($error:expr $(,)?) => {
-        return $crate::Result::Err($error)
+        return $crate::Result::Err($error.into())
     };
     ($level:expr, $message:expr $(,)?) => {
-        return $crate::Result::Err($crate::Error::new_spanless(
-            $crate::ErrorId::Internal,
-            $message,
-            $level,
-        ))
+        return $crate::Result::Err(
+            $crate::Error::new_spanless($crate::ErrorId::Internal, $message, $level).into(),
+        )
     };
 }
 
@@ -403,13 +399,18 @@ impl Error {
         }
     }
 
+    /// Bridge for code that still calls into `anyhow`-returning functions.
+    ///
+    /// A plain `anyhow` error has no span, so it becomes a *spanless* error. Using
+    /// `Span::call_site()` as a fallback would make it render as an empty code snippet at
+    /// `:1:1` instead of as plain text.
     pub fn from_anyhow_shim(error: anyhow::Error) -> Self {
-        Self::from_anyhow(
-            error,
-            ErrorId::Internal,
-            &Span::call_site(),
-            ErrorLevel::Detailed,
-        )
+        match error.downcast::<Self>() {
+            Ok(error) => error,
+            Err(error) => {
+                Error::new_spanless(ErrorId::Internal, error.to_string(), ErrorLevel::Detailed)
+            }
+        }
     }
 
     /// Add a detail to the error.
@@ -597,6 +598,12 @@ pub fn unsupported(span: &impl Spanned, what: impl Display, level: ErrorLevel) -
 
 #[derive(Debug, Default, thiserror::Error)]
 pub struct Errors(pub Vec<Error>);
+
+impl From<Error> for Errors {
+    fn from(error: Error) -> Self {
+        Self(vec![error])
+    }
+}
 
 impl Errors {
     pub fn new() -> Self {

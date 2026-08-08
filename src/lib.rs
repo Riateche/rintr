@@ -245,7 +245,7 @@ impl Interpreter {
             .filter_map(|v| v.kind.as_function())
             .map(|v| v.definition(&self.context, ErrorLevel::Detailed))
             .filter(|v| v.as_ref().is_ok_and(|v| v.is_test()))
-            .collect::<anyhow::Result<Vec<_>>>()?;
+            .collect::<Result<Vec<_>>>()?;
 
         let count = test_fns.len();
         self.context.print_to_stdout(format!(

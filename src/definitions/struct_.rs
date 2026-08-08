@@ -8,12 +8,11 @@ use {
             FieldsDefinitionKind, FunctionDefinition, TypeParameter, TypeParameters,
             bounds::Bounds, function::FunctionImplementation,
         },
-        error::ErrorLevel,
+        error::{Context1, ErrorLevel, Result},
         scope_path::ScopePath,
         type_::{FnType, StructType, Type, TypeHint},
         value::{FieldsValueKind, FnValue, StructValue, ValueBox},
     },
-    anyhow::Context,
     indexmap::IndexMap,
     parking_lot::Mutex,
     proc_macro2::Span,
@@ -82,7 +81,7 @@ impl StructItem {
         &self,
         context: &InterpreterContext,
         error_level: ErrorLevel,
-    ) -> anyhow::Result<StructDefinition> {
+    ) -> Result<StructDefinition> {
         let mut lock = self.0.definition.lock();
         if let Some(value) = &*lock {
             return Ok(value.clone());
@@ -142,7 +141,7 @@ impl StructDefinition {
         item: &syn::ItemStruct,
         type_parameters: Vec<TypeParameter>,
         error_level: ErrorLevel,
-    ) -> anyhow::Result<Self> {
+    ) -> Result<Self> {
         let bounds = Bounds::parse(context, struct_scope_path, &item.generics, error_level)?;
         let mut binding_frames = BindingFrames::new();
         let frame =
@@ -214,11 +213,13 @@ impl StructDefinition {
         span: &Span,
         type_hint: &TypeHint,
         error_level: ErrorLevel,
-    ) -> anyhow::Result<Option<ValueBox>> {
+    ) -> Result<Option<ValueBox>> {
         match &self.0.fields {
             FieldsDefinitionKind::Named { .. } => Ok(None),
             FieldsDefinitionKind::Unnamed(_) => {
-                let func = self.as_function().context("expected function")?;
+                let func = self
+                    .as_function()
+                    .context1(error_level, "expected function")?;
                 Ok(Some(ValueBox::new(FnValue(func))))
             }
             FieldsDefinitionKind::Unit => {
@@ -259,7 +260,7 @@ impl StructDefinition {
         span: &Span,
         mapping: &IndexMap<Type, Type>,
         error_level: ErrorLevel,
-    ) -> anyhow::Result<Self> {
+    ) -> Result<Self> {
         Ok(Self(Arc::new(StructDefinitionInner {
             type_params: self.0.type_params.substitute_params(
                 context,
@@ -327,7 +328,7 @@ impl StructValueItem {
         &self,
         context: &InterpreterContext,
         error_level: ErrorLevel,
-    ) -> anyhow::Result<StructDefinition> {
+    ) -> Result<StructDefinition> {
         let mut lock = self.0.definition.lock();
         if let Some(value) = &*lock {
             return Ok(value.clone());

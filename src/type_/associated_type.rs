@@ -41,8 +41,7 @@ impl UnresolvedAssociatedType {
                 .substitute_params(context, span, mapping, error_level)?;
         let new_trait = self
             .trait_
-            .substitute_params(context, span, mapping, error_level)
-            .map_err(Error::from_anyhow_shim)?;
+            .substitute_params(context, span, mapping, error_level)?;
         if !new_self_type.has_type_params() {
             let impl_ = context
                 .scopes
@@ -62,8 +61,7 @@ impl UnresolvedAssociatedType {
                     )
                 })?;
             let resolved = impl_
-                .item(&self.ident)
-                .map_err(Error::from_anyhow_shim)?
+                .item(&self.ident)?
                 .as_type()
                 .context1(error_level, "item type mismatch: expected associated type")?
                 .type_()

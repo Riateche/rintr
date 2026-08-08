@@ -1,15 +1,15 @@
 use {
     crate::{
-        Error, ErrorId, ScopePath,
+        ScopePath, bail1,
         context::InterpreterContext,
         definitions::TraitInstance,
-        error::ErrorLevel,
+        ensure1,
+        error::{Error, ErrorId, ErrorLevel, Result},
         executor::syn_type_to_type,
         name_resolver::{PathContext, resolve_path_as_trait},
         operators::WELL_KNOWN_TRAITS,
         type_::Type,
     },
-    anyhow::{bail, ensure},
     indexmap::IndexMap,
     proc_macro2::Span,
     serde::{Deserialize, Serialize},
@@ -39,7 +39,7 @@ impl Bound {
         bounds: &Punctuated<syn::TypeParamBound, Token![+]>,
         span: Span,
         error_level: ErrorLevel,
-    ) -> anyhow::Result<Self> {
+    ) -> Result<Self> {
         let type_ = syn_type_to_type(
             context,
             scope_path,
@@ -52,11 +52,16 @@ impl Bound {
             #[expect(clippy::single_match)]
             match bound {
                 syn::TypeParamBound::Trait(bound) => {
-                    ensure!(
+                    ensure1!(
                         bound.modifier == syn::TraitBoundModifier::None,
+                        error_level,
                         "unsupported maybe trait bound"
                     );
-                    ensure!(bound.lifetimes.is_none(), "unsupported for<> trait bound");
+                    ensure1!(
+                        bound.lifetimes.is_none(),
+                        error_level,
+                        "unsupported for<> trait bound"
+                    );
                     let trait_ = resolve_path_as_trait(
                         context,
                         None,
@@ -87,7 +92,7 @@ impl Bound {
         scope_path: &ScopePath,
         param: &syn::TypeParam,
         error_level: ErrorLevel,
-    ) -> anyhow::Result<Self> {
+    ) -> Result<Self> {
         let type_ = syn::Type::Path(syn::TypePath {
             qself: None,
             path: syn::Path {
@@ -130,7 +135,7 @@ impl Bounds {
         scope_path: &ScopePath,
         syn_generics: &syn::Generics,
         error_level: ErrorLevel,
-    ) -> anyhow::Result<Self> {
+    ) -> Result<Self> {
         let mut items = Vec::new();
         for param in &syn_generics.params {
             match param {
@@ -150,7 +155,11 @@ impl Bounds {
             match item {
                 syn::WherePredicate::Lifetime(_) => {}
                 syn::WherePredicate::Type(item) => {
-                    ensure!(item.lifetimes.is_none(), "unsupported for<> trait bound");
+                    ensure1!(
+                        item.lifetimes.is_none(),
+                        error_level,
+                        "unsupported for<> trait bound"
+                    );
                     items.push(Bound::parse(
                         context,
                         scope_path,
@@ -181,7 +190,7 @@ impl Bounds {
         context: &InterpreterContext,
         call_site: &Span,
         error_level: ErrorLevel,
-    ) -> anyhow::Result<Bounds> {
+    ) -> Result<Bounds> {
         let mut new_items = Vec::new();
         for bound in &self.items {
             let (type_, requirements, span) = match bound {
@@ -236,17 +245,21 @@ impl Bounds {
                                 .any(|p| p.has_type_params())
                         {
                             new_requirements.push(Requirement::Trait(new_trait_instance));
-                        } else if let Some(trait_impl) = context.scopes.trait_impl(
-                            context,
-                            &new_type,
-                            (&new_trait_instance).into(),
-                            call_site,
-                            None,
-                            error_level,
-                        )? {
+                        } else if let Some(trait_impl) = context
+                            .scopes
+                            .trait_impl(
+                                context,
+                                &new_type,
+                                (&new_trait_instance).into(),
+                                call_site,
+                                None,
+                                error_level,
+                            )
+                            .map_err(Error::from_anyhow_shim)?
+                        {
                             new_items.extend_from_slice(trait_impl.generics().bounds().items());
                         } else {
-                            bail!(
+                            bail1!(
                                 Error::new(
                                     ErrorId::TraitBoundNotSatisfied,
                                     call_site,

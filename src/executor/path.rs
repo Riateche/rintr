@@ -1,7 +1,7 @@
 use {
     crate::{
-        executor::ExecutionContext, name_resolver::resolve_path_as_value, scope_path::ScopePath,
-        type_::TypeHint, value::ValueBox,
+        error::Result, executor::ExecutionContext, name_resolver::resolve_path_as_value,
+        scope_path::ScopePath, type_::TypeHint, value::ValueBox,
     },
     syn::ExprPath,
 };
@@ -11,7 +11,7 @@ pub fn execute_path_expression(
     scope_path: &ScopePath,
     expr_path: &ExprPath,
     type_hint: &TypeHint,
-) -> anyhow::Result<ValueBox> {
+) -> Result<ValueBox> {
     resolve_path_as_value(
         context,
         scope_path,

@@ -5,13 +5,12 @@ use {
             ConstDefinition, ImplItemDefinition, MethodDefinition, TraitImplItemKind,
             TypeParameter, TypeParameters, bounds::Bounds, trait_impl::AssociatedTypeDefinition,
         },
-        error::{ErrorLevel, Result},
+        error::{Context1, Error, ErrorLevel, Result},
         namespace::NamespaceKind,
         scope::ScopeKind,
         scope_path::{ScopePath, ScopePathComponent},
         type_::Type,
     },
-    anyhow::Context,
     derivative::Derivative,
     derive_more::PartialEq,
     foldhash::HashSet,
@@ -143,7 +142,7 @@ impl TraitInstance {
         span: &Span,
         mapping: &IndexMap<Type, Type>,
         error_level: ErrorLevel,
-    ) -> anyhow::Result<Self> {
+    ) -> Result<Self> {
         Ok(Self {
             trait_: self.trait_.clone(),
             arguments: self
@@ -247,7 +246,7 @@ impl TraitItem {
         &self,
         context: &InterpreterContext,
         error_level: ErrorLevel,
-    ) -> anyhow::Result<TraitDefinition> {
+    ) -> Result<TraitDefinition> {
         let mut lock = self.0.definition.lock();
         if let Some(value) = &*lock {
             return Ok(value.clone());
@@ -262,11 +261,7 @@ impl TraitItem {
         Ok(definition)
     }
 
-    pub fn is_in_scope(
-        &self,
-        ctx: &InterpreterContext,
-        scope_path: &ScopePath,
-    ) -> anyhow::Result<bool> {
+    pub fn is_in_scope(&self, ctx: &InterpreterContext, scope_path: &ScopePath) -> Result<bool> {
         let mut visited_scopes = HashSet::default();
         visited_scopes.insert(scope_path.clone());
         if self.is_available_from_scope(ctx, scope_path, scope_path, &mut visited_scopes)? {
@@ -283,8 +278,11 @@ impl TraitItem {
         base_scope_path: &ScopePath,
         from_scope_path: &ScopePath,
         visited_scopes: &mut HashSet<ScopePath>,
-    ) -> anyhow::Result<bool> {
-        let scope = ctx.scopes.get(base_scope_path)?;
+    ) -> Result<bool> {
+        let scope = ctx
+            .scopes
+            .get(base_scope_path)
+            .map_err(Error::from_anyhow_shim)?;
         if scope.type_namespace.all().any(|item| {
             item.kind.as_trait() == Some(self) && item.visibility.is_visible_in(from_scope_path)
         }) {
@@ -376,7 +374,7 @@ impl TraitDefinition {
         trait_item: &TraitItem,
         syn_item: Arc<syn::ItemTrait>,
         error_level: ErrorLevel,
-    ) -> anyhow::Result<Self> {
+    ) -> Result<Self> {
         let mut default_items = Vec::new();
         let trait_scope_path = trait_item.trait_path().clone().into();
         let params = trait_item.all_generics();
@@ -386,7 +384,7 @@ impl TraitDefinition {
             trait_item
                 .all_generics()
                 .first()
-                .context("missing Self param")?
+                .context1(error_level, "missing Self param")?
                 .clone(),
         );
         for item in &syn_item.items {

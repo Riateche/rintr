@@ -1,18 +1,17 @@
 use {
     crate::{
-        Error, ErrorId, ScopePath,
+        ScopePath,
         context::InterpreterContext,
         definitions::{
             Bounds, ConstDefinition, ImplItemDefinition, ImplItemDefinitionOrError,
             MethodDefinition, TypeParameter, TypeParameters, as_mut_unwrap,
         },
-        error::ErrorLevel,
+        error::{Context1, Error, ErrorId, ErrorLevel, Result},
         executor::{parse_visibility, syn_type_to_type},
         name_resolver::PathContext,
         namespace::Visibility,
         type_::Type,
     },
-    anyhow::Context,
     indexmap::IndexMap,
     parking_lot::{MappedMutexGuard, Mutex, MutexGuard},
     proc_macro2::Span,
@@ -140,8 +139,13 @@ impl InherentImpl {
         impl_scope_path: &ScopePath,
         item: Arc<syn::ItemImpl>,
         error_level: ErrorLevel,
-    ) -> anyhow::Result<Self> {
-        let impl_generics = context.scopes.get(impl_scope_path)?.type_params.clone();
+    ) -> Result<Self> {
+        let impl_generics = context
+            .scopes
+            .get(impl_scope_path)
+            .map_err(Error::from_anyhow_shim)?
+            .type_params
+            .clone();
         let self_type = syn_type_to_type(
             context,
             impl_scope_path,
@@ -211,7 +215,7 @@ impl InherentImpl {
         &self,
         context: &InterpreterContext,
         error_level: ErrorLevel,
-    ) -> anyhow::Result<ResolvedInherentImpl> {
+    ) -> Result<ResolvedInherentImpl> {
         let lock = self.resolved_mut(context, error_level)?;
         Ok(lock.clone())
     }
@@ -220,7 +224,7 @@ impl InherentImpl {
         &self,
         context: &InterpreterContext,
         error_level: ErrorLevel,
-    ) -> anyhow::Result<MappedMutexGuard<'_, ResolvedInherentImpl>> {
+    ) -> Result<MappedMutexGuard<'_, ResolvedInherentImpl>> {
         let mut lock = self.0.resolved.lock();
         if lock.is_some() {
             return Ok(MutexGuard::map(lock, as_mut_unwrap));
@@ -230,12 +234,12 @@ impl InherentImpl {
             self.0
                 .impl_scope_path
                 .as_ref()
-                .context("cannot resolve built-in impl")?,
+                .context1(error_level, "cannot resolve built-in impl")?,
             &self.0.self_type,
             self.0
                 .syn_item
                 .as_ref()
-                .context("cannot resolve built-in impl")?
+                .context1(error_level, "cannot resolve built-in impl")?
                 .clone(),
             error_level,
         )?;
@@ -314,8 +318,13 @@ impl ResolvedInherentImpl {
         self_type: &Type,
         syn_item: Arc<syn::ItemImpl>,
         error_level: ErrorLevel,
-    ) -> anyhow::Result<Self> {
-        let type_params = context.scopes.get(impl_scope_path)?.type_params.clone();
+    ) -> Result<Self> {
+        let type_params = context
+            .scopes
+            .get(impl_scope_path)
+            .map_err(Error::from_anyhow_shim)?
+            .type_params
+            .clone();
         let bounds = Bounds::parse(context, impl_scope_path, &syn_item.generics, error_level)?;
         let type_params = TypeParameters::new(type_params, bounds);
 
@@ -342,12 +351,7 @@ impl ResolvedInherentImpl {
                             tracing::trace!(?error, "failed to parse impl method");
                             inner.items.push(ImplItemDefinitionOrError::Error(
                                 item.sig.ident.clone(),
-                                Error::from_anyhow(
-                                    error,
-                                    ErrorId::SyntaxError,
-                                    &item.sig.ident,
-                                    error_level,
-                                ),
+                                error,
                             ));
                         }
                     }
@@ -364,15 +368,9 @@ impl ResolvedInherentImpl {
                         Ok(const_) => inner.items.push(ImplItemDefinition::Const(const_).into()),
                         Err(error) => {
                             tracing::trace!(?error, "failed to parse impl const");
-                            inner.items.push(ImplItemDefinitionOrError::Error(
-                                item.ident.clone(),
-                                Error::from_anyhow(
-                                    error,
-                                    ErrorId::SyntaxError,
-                                    &item.ident,
-                                    error_level,
-                                ),
-                            ));
+                            inner
+                                .items
+                                .push(ImplItemDefinitionOrError::Error(item.ident.clone(), error));
                         }
                     }
                 }
@@ -395,12 +393,12 @@ impl ResolvedInherentImpl {
         &self.0.self_type
     }
 
-    pub fn item(&self, ident: &Ident) -> anyhow::Result<&ImplItemDefinition> {
+    pub fn item(&self, ident: &Ident) -> Result<&ImplItemDefinition> {
         self.0
             .items
             .iter()
             .find(|item| item.ident() == ident)
-            .context("item not found by name in trait impl")?
+            .context1(ErrorLevel::Detailed, "item not found by name in trait impl")?
             .to_result()
     }
 
@@ -415,7 +413,7 @@ impl ResolvedInherentImpl {
         span: &Span,
         mapping: &IndexMap<Type, Type>,
         error_level: ErrorLevel,
-    ) -> anyhow::Result<ResolvedInherentImpl> {
+    ) -> Result<ResolvedInherentImpl> {
         if mapping.is_empty() && self.0.type_params.params().is_empty() {
             return Ok(self.clone());
         }
@@ -432,29 +430,17 @@ impl ResolvedInherentImpl {
                     ImplItemDefinition::Method(method) => {
                         match method.substitute_params(context, span, mapping, error_level) {
                             Ok(new_method) => ImplItemDefinition::Method(new_method).into(),
-                            Err(err) => ImplItemDefinitionOrError::Error(
-                                method.ident().clone(),
-                                Error::from_anyhow(
-                                    err,
-                                    ErrorId::SyntaxError,
-                                    &method.ident(),
-                                    error_level,
-                                ),
-                            ),
+                            Err(err) => {
+                                ImplItemDefinitionOrError::Error(method.ident().clone(), err)
+                            }
                         }
                     }
                     ImplItemDefinition::Const(const_) => {
                         match const_.substitute_params(context, span, mapping, error_level) {
                             Ok(new_const) => ImplItemDefinition::Const(new_const).into(),
-                            Err(err) => ImplItemDefinitionOrError::Error(
-                                const_.ident().clone(),
-                                Error::from_anyhow(
-                                    err,
-                                    ErrorId::SyntaxError,
-                                    &const_.ident(),
-                                    error_level,
-                                ),
-                            ),
+                            Err(err) => {
+                                ImplItemDefinitionOrError::Error(const_.ident().clone(), err)
+                            }
                         }
                     }
                     ImplItemDefinition::Type(type_definition) => {
@@ -463,12 +449,7 @@ impl ResolvedInherentImpl {
                             Ok(new_definition) => ImplItemDefinition::Type(new_definition).into(),
                             Err(err) => ImplItemDefinitionOrError::Error(
                                 type_definition.ident().clone(),
-                                Error::from_anyhow(
-                                    err,
-                                    ErrorId::SyntaxError,
-                                    &type_definition.ident(),
-                                    error_level,
-                                ),
+                                err,
                             ),
                         }
                     }
@@ -491,21 +472,25 @@ impl ResolvedInherentImpl {
     }
 
     #[expect(dead_code)]
-    pub fn method(&self, ident: &Ident) -> anyhow::Result<&MethodDefinition> {
+    pub fn method(&self, ident: &Ident) -> Result<&MethodDefinition> {
         self.item(ident)?
             .as_method()
-            .context("item is not a method")
+            .context1(ErrorLevel::Detailed, "item is not a method")
     }
 
     #[expect(dead_code)]
-    pub fn method_mut(&mut self, name: &str) -> anyhow::Result<&mut MethodDefinition> {
+    pub fn method_mut(&mut self, name: &str) -> Result<&mut MethodDefinition> {
         let this = Arc::make_mut(&mut self.0);
         this.items
             .iter_mut()
             .find(|m| m.ident() == name)
-            .with_context(|| format!("no method {:?} in impl {}", name, this.self_type))?
+            .with_context1(ErrorLevel::Detailed, || {
+                format!("no method {:?} in impl {}", name, this.self_type)
+            })?
             .to_result_mut()?
             .as_method_mut()
-            .with_context(|| format!("{:?} is not a method in impl {}", name, this.self_type))
+            .with_context1(ErrorLevel::Detailed, || {
+                format!("{:?} is not a method in impl {}", name, this.self_type)
+            })
     }
 }

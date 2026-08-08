@@ -1,20 +1,20 @@
 use {
     crate::{
-        Error, ErrorId,
+        bail1,
         context::InterpreterContext,
         definitions::{
             ConstDefinition, ImplItemDefinition, ImplItemDefinitionOrError, MethodDefinition,
             TraitDefinition, TraitInstance, TraitPath, TypeParameter, TypeParameters,
             as_mut_unwrap, bounds::Bounds,
         },
-        error::ErrorLevel,
+        ensure1,
+        error::{Context1, Error, ErrorLevel, Result},
         executor::syn_type_to_type,
         name_resolver::{PathContext, resolve_path_as_trait},
         namespace::NamespaceKind,
         scope_path::{ScopePath, ScopePathComponent},
         type_::Type,
     },
-    anyhow::{Context, bail, ensure},
     derivative::Derivative,
     foldhash::HashSet,
     indexmap::IndexMap,
@@ -149,8 +149,13 @@ impl TraitImpl {
         impl_scope_path: &ScopePath,
         item: Arc<syn::ItemImpl>,
         error_level: ErrorLevel,
-    ) -> anyhow::Result<Self> {
-        let type_params = context.scopes.get(impl_scope_path)?.type_params.clone();
+    ) -> Result<Self> {
+        let type_params = context
+            .scopes
+            .get(impl_scope_path)
+            .map_err(Error::from_anyhow_shim)?
+            .type_params
+            .clone();
         let self_type = syn_type_to_type(
             context,
             impl_scope_path,
@@ -158,9 +163,12 @@ impl TraitImpl {
             PathContext::Declaration,
             error_level,
         )?;
-        let (negative, trait_path, _for) = item.trait_.as_ref().context("expected trait impl")?;
+        let (negative, trait_path, _for) = item
+            .trait_
+            .as_ref()
+            .context1(error_level, "expected trait impl")?;
         if negative.is_some() {
-            bail!("unsupported negative trait impl");
+            bail1!(error_level, "unsupported negative trait impl");
         }
         let trait_instance = resolve_path_as_trait(
             context,
@@ -184,10 +192,13 @@ impl TraitImpl {
                         remaining_trait_items.remove(pos);
                     } else {
                         // TODO: propagate trait impl parse errors to ui
-                        bail!(
-                            "const `{}` is not a member of trait `{}`",
-                            item.ident,
-                            trait_instance.trait_.ident()
+                        bail1!(
+                            error_level,
+                            format!(
+                                "const `{}` is not a member of trait `{}`",
+                                item.ident,
+                                trait_instance.trait_.ident()
+                            )
                         );
                     }
                     items.push(TraitImplItemInfo {
@@ -204,10 +215,13 @@ impl TraitImpl {
                         remaining_trait_items.remove(pos);
                     } else {
                         // TODO: propagate trait impl parse errors to ui
-                        bail!(
-                            "method `{}` is not a member of trait `{}`",
-                            item.sig.ident,
-                            trait_instance.trait_.ident()
+                        bail1!(
+                            error_level,
+                            format!(
+                                "method `{}` is not a member of trait `{}`",
+                                item.sig.ident,
+                                trait_instance.trait_.ident()
+                            )
                         );
                     }
                     items.push(TraitImplItemInfo {
@@ -229,10 +243,13 @@ impl TraitImpl {
                         remaining_trait_items.remove(pos);
                     } else {
                         // TODO: propagate trait impl parse errors to ui
-                        bail!(
-                            "const `{}` is not a member of trait `{}`",
-                            item.ident,
-                            trait_instance.trait_.ident()
+                        bail1!(
+                            error_level,
+                            format!(
+                                "const `{}` is not a member of trait `{}`",
+                                item.ident,
+                                trait_instance.trait_.ident()
+                            )
                         );
                     }
                     items.push(TraitImplItemInfo {
@@ -262,9 +279,12 @@ impl TraitImpl {
 
         if !missing_items.is_empty() {
             // TODO: propagate trait impl parse errors to ui
-            bail!(
-                "not all trait items implemented, missing: {:?}",
-                missing_items
+            bail1!(
+                error_level,
+                format!(
+                    "not all trait items implemented, missing: {:?}",
+                    missing_items
+                )
             );
         }
 
@@ -283,7 +303,7 @@ impl TraitImpl {
         &self,
         context: &InterpreterContext,
         error_level: ErrorLevel,
-    ) -> anyhow::Result<ResolvedTraitImpl> {
+    ) -> Result<ResolvedTraitImpl> {
         let lock = self.resolved_mut(context, error_level)?;
         Ok(lock.clone())
     }
@@ -292,7 +312,7 @@ impl TraitImpl {
         &self,
         context: &InterpreterContext,
         error_level: ErrorLevel,
-    ) -> anyhow::Result<MappedMutexGuard<'_, ResolvedTraitImpl>> {
+    ) -> Result<MappedMutexGuard<'_, ResolvedTraitImpl>> {
         tracing::trace!(
             "parse impl {} for {}",
             &self.0.trait_instance,
@@ -301,10 +321,12 @@ impl TraitImpl {
         if !CURRENTLY_RESOLVING_TRAIT_IMPLS
             .with(|current| current.borrow_mut().insert(self.clone()))
         {
-            bail!(
-                "already resolving `impl {} for {}`",
-                &self.0.trait_instance,
-                &self.0.self_type
+            bail1!(
+                error_level,
+                format!(
+                    "already resolving `impl {} for {}`",
+                    &self.0.trait_instance, &self.0.self_type
+                )
             );
         }
         defer! {
@@ -320,13 +342,13 @@ impl TraitImpl {
             self.0
                 .impl_scope_path
                 .as_ref()
-                .context("cannot resolve built-in trait impl")?,
+                .context1(error_level, "cannot resolve built-in trait impl")?,
             &self.0.trait_instance,
             &self.0.self_type,
             self.0
                 .syn_item
                 .as_ref()
-                .context("cannot resolve built-in trait impl")?
+                .context1(error_level, "cannot resolve built-in trait impl")?
                 .clone(),
             error_level,
         )?;
@@ -426,7 +448,7 @@ impl AssociatedTypeDefinition {
         syn_generics: &syn::Generics,
         syn_type: &syn::Type,
         error_level: ErrorLevel,
-    ) -> anyhow::Result<Self> {
+    ) -> Result<Self> {
         let type_ = syn_type_to_type(
             context,
             type_scope_path,
@@ -434,7 +456,11 @@ impl AssociatedTypeDefinition {
             PathContext::Declaration,
             error_level,
         )?;
-        let params = &context.scopes.get(type_scope_path)?.type_params;
+        let params = &context
+            .scopes
+            .get(type_scope_path)
+            .map_err(Error::from_anyhow_shim)?
+            .type_params;
         let bounds = Bounds::parse(context, type_scope_path, syn_generics, error_level)?;
         let type_params = TypeParameters::new(params.to_vec(), bounds.clone());
         Ok(Self(Arc::new(AssociatedTypeDefinitionInner {
@@ -467,7 +493,7 @@ impl AssociatedTypeDefinition {
         span: &Span,
         mapping: &IndexMap<Type, Type>,
         error_level: ErrorLevel,
-    ) -> anyhow::Result<Self> {
+    ) -> Result<Self> {
         let inner = AssociatedTypeDefinitionInner {
             type_params: self.0.type_params.substitute_params(
                 context,
@@ -526,20 +552,26 @@ impl ResolvedTraitImpl {
         self_type: &Type,
         syn_item: Arc<syn::ItemImpl>,
         error_level: ErrorLevel,
-    ) -> anyhow::Result<Self> {
-        let type_params = context.scopes.get(impl_scope_path)?.type_params.clone();
+    ) -> Result<Self> {
+        let type_params = context
+            .scopes
+            .get(impl_scope_path)
+            .map_err(Error::from_anyhow_shim)?
+            .type_params
+            .clone();
         let bounds = Bounds::parse(context, impl_scope_path, &syn_item.generics, error_level)?;
         let type_params = TypeParameters::new(type_params, bounds);
         let trait_parent_scope_path = trait_instance.trait_.trait_path().parent_scope_path.clone();
         let resolved_trait = context
             .scopes
-            .get(&trait_parent_scope_path)?
+            .get(&trait_parent_scope_path)
+            .map_err(Error::from_anyhow_shim)?
             .type_namespace
             .get(trait_instance.trait_.ident())
-            .context("missing trait item")?
+            .context1(error_level, "missing trait item")?
             .kind
             .as_trait()
-            .context("expected trait item")?
+            .context1(error_level, "expected trait item")?
             .clone();
 
         let trait_definition = resolved_trait.definition(context, error_level)?;
@@ -565,10 +597,13 @@ impl ResolvedTraitImpl {
                         remaining_trait_items.remove(pos);
                     } else {
                         // TODO: propagate trait impl parse errors to ui
-                        bail!(
-                            "method `{}` is not a member of trait `{}`",
-                            item.sig.ident,
-                            trait_instance.trait_.ident()
+                        bail1!(
+                            error_level,
+                            format!(
+                                "method `{}` is not a member of trait `{}`",
+                                item.sig.ident,
+                                trait_instance.trait_.ident()
+                            )
                         );
                     }
 
@@ -586,12 +621,7 @@ impl ResolvedTraitImpl {
                             tracing::trace!(?error, "failed to parse trait impl method");
                             inner.items.push(ImplItemDefinitionOrError::Error(
                                 item.sig.ident.clone(),
-                                Error::from_anyhow(
-                                    error,
-                                    ErrorId::SyntaxError,
-                                    &item.sig.ident,
-                                    error_level,
-                                ),
+                                error,
                             ));
                         }
                     }
@@ -604,10 +634,13 @@ impl ResolvedTraitImpl {
                         remaining_trait_items.remove(pos);
                     } else {
                         // TODO: propagate trait impl parse errors to ui
-                        bail!(
-                            "const `{}` is not a member of trait `{}`",
-                            item.ident,
-                            trait_instance.trait_.ident()
+                        bail1!(
+                            error_level,
+                            format!(
+                                "const `{}` is not a member of trait `{}`",
+                                item.ident,
+                                trait_instance.trait_.ident()
+                            )
                         );
                     }
 
@@ -623,15 +656,9 @@ impl ResolvedTraitImpl {
                         Ok(const_) => inner.items.push(ImplItemDefinition::Const(const_).into()),
                         Err(error) => {
                             tracing::trace!(?error, "failed to parse impl const");
-                            inner.items.push(ImplItemDefinitionOrError::Error(
-                                item.ident.clone(),
-                                Error::from_anyhow(
-                                    error,
-                                    ErrorId::SyntaxError,
-                                    &item.ident,
-                                    error_level,
-                                ),
-                            ));
+                            inner
+                                .items
+                                .push(ImplItemDefinitionOrError::Error(item.ident.clone(), error));
                         }
                     }
                 }
@@ -643,10 +670,13 @@ impl ResolvedTraitImpl {
                         remaining_trait_items.remove(pos);
                     } else {
                         // TODO: propagate trait impl parse errors to ui
-                        bail!(
-                            "associated type `{}` is not a member of trait `{}`",
-                            item.ident,
-                            trait_instance.trait_.ident()
+                        bail1!(
+                            error_level,
+                            format!(
+                                "associated type `{}` is not a member of trait `{}`",
+                                item.ident,
+                                trait_instance.trait_.ident()
+                            )
                         );
                     }
 
@@ -665,15 +695,9 @@ impl ResolvedTraitImpl {
                         Ok(item) => inner.items.push(ImplItemDefinition::Type(item).into()),
                         Err(error) => {
                             tracing::trace!(?error, "failed to parse impl associated type");
-                            inner.items.push(ImplItemDefinitionOrError::Error(
-                                item.ident.clone(),
-                                Error::from_anyhow(
-                                    error,
-                                    ErrorId::SyntaxError,
-                                    &item.ident,
-                                    error_level,
-                                ),
-                            ));
+                            inner
+                                .items
+                                .push(ImplItemDefinitionOrError::Error(item.ident.clone(), error));
                         }
                     }
                 }
@@ -684,8 +708,9 @@ impl ResolvedTraitImpl {
 
         let mut missing_items = Vec::new();
         let mut mapping = IndexMap::new();
-        ensure!(
+        ensure1!(
             trait_instance.trait_.all_generics().len() == 1 + trait_instance.arguments.len(),
+            error_level,
             "trait generics count mismatch"
         );
         for (from, to) in trait_instance
@@ -704,7 +729,7 @@ impl ResolvedTraitImpl {
                     .default_items()
                     .iter()
                     .find(|i| *i.ident() == item.ident)
-                    .context("missing default item in trait definition")?;
+                    .context1(error_level, "missing default item in trait definition")?;
                 match item.substitute_params(
                     context,
                     &syn_item.impl_token.span,
@@ -712,10 +737,9 @@ impl ResolvedTraitImpl {
                     error_level,
                 ) {
                     Ok(item) => inner.items.push(item.into()),
-                    Err(err) => inner.items.push(ImplItemDefinitionOrError::Error(
-                        item.ident().clone(),
-                        Error::from_anyhow(err, ErrorId::SyntaxError, item.ident(), error_level),
-                    )),
+                    Err(err) => inner
+                        .items
+                        .push(ImplItemDefinitionOrError::Error(item.ident().clone(), err)),
                 };
             } else {
                 missing_items.push(item);
@@ -724,9 +748,12 @@ impl ResolvedTraitImpl {
 
         if !missing_items.is_empty() {
             // TODO: propagate trait impl parse errors to ui
-            bail!(
-                "not all trait items implemented, missing: {:?}",
-                missing_items
+            bail1!(
+                error_level,
+                format!(
+                    "not all trait items implemented, missing: {:?}",
+                    missing_items
+                )
             );
         }
         Ok(Self(Arc::new(inner)))
@@ -749,12 +776,12 @@ impl ResolvedTraitImpl {
         &self.0.generics
     }
 
-    pub fn item(&self, ident: &Ident) -> anyhow::Result<&ImplItemDefinition> {
+    pub fn item(&self, ident: &Ident) -> Result<&ImplItemDefinition> {
         self.0
             .items
             .iter()
             .find(|item| item.ident() == ident)
-            .context("item not found by name in trait impl")?
+            .context1(ErrorLevel::Detailed, "item not found by name in trait impl")?
             .to_result()
     }
 
@@ -769,7 +796,7 @@ impl ResolvedTraitImpl {
         span: &Span,
         mapping: &IndexMap<Type, Type>,
         error_level: ErrorLevel,
-    ) -> anyhow::Result<ResolvedTraitImpl> {
+    ) -> Result<ResolvedTraitImpl> {
         if mapping.is_empty() && self.0.generics.params().is_empty() {
             return Ok(self.clone());
         }
@@ -785,15 +812,7 @@ impl ResolvedTraitImpl {
                 ImplItemDefinitionOrError::Definition(item) => {
                     match item.substitute_params(context, span, mapping, error_level) {
                         Ok(item) => item.into(),
-                        Err(err) => ImplItemDefinitionOrError::Error(
-                            item.ident().clone(),
-                            Error::from_anyhow(
-                                err,
-                                ErrorId::SyntaxError,
-                                &item.ident(),
-                                error_level,
-                            ),
-                        ),
+                        Err(err) => ImplItemDefinitionOrError::Error(item.ident().clone(), err),
                     }
                 }
                 ImplItemDefinitionOrError::Error(..) => item.clone(),
@@ -820,18 +839,18 @@ impl ResolvedTraitImpl {
         Ok(Self(Arc::new(inner)))
     }
 
-    pub fn method(&self, ident: &Ident) -> anyhow::Result<&MethodDefinition> {
+    pub fn method(&self, ident: &Ident) -> Result<&MethodDefinition> {
         self.item(ident)?
             .as_method()
-            .context("item is not a method")
+            .context1(ErrorLevel::Detailed, "item is not a method")
     }
 
-    pub fn method_mut(&mut self, name: &str) -> anyhow::Result<&mut MethodDefinition> {
+    pub fn method_mut(&mut self, name: &str) -> Result<&mut MethodDefinition> {
         let this = Arc::make_mut(&mut self.0);
         this.items
             .iter_mut()
             .find(|m| m.ident() == name)
-            .with_context(|| {
+            .with_context1(ErrorLevel::Detailed, || {
                 format!(
                     "no method {:?} in impl {} for {}",
                     name,
@@ -841,7 +860,7 @@ impl ResolvedTraitImpl {
             })?
             .to_result_mut()?
             .as_method_mut()
-            .with_context(|| {
+            .with_context1(ErrorLevel::Detailed, || {
                 format!(
                     "{:?} is not a method in impl {} for {}",
                     name,

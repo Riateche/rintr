@@ -23,8 +23,7 @@ use {
             ConstDefinition, EnumVariantDefinition, FieldsDefinitionKind, StructDefinition,
             TraitInstance, TypeParameters,
         },
-        error::ErrorLevel,
-        error::unsupported,
+        error::{ErrorLevel, Result, unsupported},
         type_::{FloatType, IntegerType, NumericType, Type},
     },
     anyhow::bail,
@@ -117,7 +116,7 @@ impl StructOrVariantDefinition {
         span: &Span,
         mapping: &IndexMap<Type, Type>,
         error_level: ErrorLevel,
-    ) -> anyhow::Result<Self> {
+    ) -> Result<Self> {
         match self {
             StructOrVariantDefinition::Struct(definition) => definition
                 .substitute_params(context, span, mapping, error_level)
