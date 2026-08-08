@@ -4,12 +4,12 @@ use {
             Block, Literal, LocalBindingIdent, ParameterDependentConst, ParameterDependentMethod,
             StructOrVariantDefinition, function::FunctionAnalysisContext, pattern::Pattern,
         },
-        bail1,
+        bail,
         definitions::{
             ConstDefinition, FieldsDefinitionKind, FunctionDefinition, StructDefinition,
         },
-        ensure1,
-        error::{Context1, Error, ErrorId, ErrorLevel, Result, unsupported},
+        ensure,
+        error::{Context, Error, ErrorId, ErrorLevel, Result, unsupported},
         executor::{binary_op_to_trait, find_matching_method, member_text},
         name_resolver::{
             PathContext, ValueDefinition, resolve_path_as_struct_variant_or_union,
@@ -77,15 +77,15 @@ impl Expression {
             kind: match &syn_repr {
                 syn::Expr::Array(expr) => ArrayExpression::new(expr.clone(), context)?.into(),
                 syn::Expr::Assign(expr) => AssignExpression::new(expr.clone(), context)?.into(),
-                syn::Expr::Async(expr) => bail1!(unsupported(expr, "async", context.error_level)),
-                syn::Expr::Await(expr) => bail1!(unsupported(expr, "await", context.error_level)),
+                syn::Expr::Async(expr) => bail!(unsupported(expr, "async", context.error_level)),
+                syn::Expr::Await(expr) => bail!(unsupported(expr, "await", context.error_level)),
                 syn::Expr::Binary(expr) => BinaryExpression::new(expr.clone(), context)?.into(),
                 syn::Expr::Block(expr) => BlockExpression::new(expr.clone(), context)?.into(),
                 syn::Expr::Break(expr) => BreakExpression::new(expr.clone(), context)?.into(),
                 syn::Expr::Call(expr) => CallExpression::from_call(expr.clone(), context)?.into(),
                 syn::Expr::Cast(expr) => CastExpression::new(expr.clone(), context)?.into(),
                 syn::Expr::Closure(expr) => {
-                    bail1!(unsupported(expr, "closure", context.error_level))
+                    bail!(unsupported(expr, "closure", context.error_level))
                 }
                 syn::Expr::Const(expr) => BlockExpression::new(expr.clone(), context)?.into(),
                 syn::Expr::Continue(expr) => expr.clone().into(),
@@ -95,9 +95,9 @@ impl Expression {
                 syn::Expr::If(expr) => IfExpression::new(expr.clone(), context)?.into(),
                 syn::Expr::Index(expr) => IndexExpression::new(expr.clone(), context)?.into(),
                 syn::Expr::Infer(expr) => {
-                    bail1!(unsupported(expr, "const generics", context.error_level))
+                    bail!(unsupported(expr, "const generics", context.error_level))
                 }
-                syn::Expr::Let(_expr) => bail1!(context.error_level, "unexpected let expression"),
+                syn::Expr::Let(_expr) => bail!(context.error_level, "unexpected let expression"),
                 syn::Expr::Lit(expr) => LiteralExpression::new(expr.clone(), context)?.into(),
                 syn::Expr::Loop(expr) => LoopExpression::new(expr.clone(), context)?.into(),
                 syn::Expr::Macro(_expr) => {
@@ -125,7 +125,7 @@ impl Expression {
                 syn::Expr::Path(expr) => parse_path_expression(expr.clone(), context)?,
                 syn::Expr::Range(expr) => RangeExpression::new(expr.clone(), context)?.into(),
                 syn::Expr::RawAddr(expr) => {
-                    bail1!(unsupported(
+                    bail!(unsupported(
                         expr,
                         "raw addr expression",
                         context.error_level
@@ -135,29 +135,29 @@ impl Expression {
                     ReferenceExpression::new(expr.clone(), context)?.into()
                 }
                 syn::Expr::Repeat(expr) => {
-                    bail1!(unsupported(expr, "repeat expression", context.error_level))
+                    bail!(unsupported(expr, "repeat expression", context.error_level))
                 }
                 syn::Expr::Return(expr) => ReturnExpression::new(expr.clone(), context)?.into(),
                 syn::Expr::Struct(expr) => {
                     StructOrVariantExpression::new(expr.clone(), context)?.into()
                 }
                 syn::Expr::Try(expr) => {
-                    bail1!(unsupported(expr, "? operator", context.error_level))
+                    bail!(unsupported(expr, "? operator", context.error_level))
                 }
                 syn::Expr::TryBlock(expr) => {
-                    bail1!(unsupported(expr, "unstable try block", context.error_level))
+                    bail!(unsupported(expr, "unstable try block", context.error_level))
                 }
                 syn::Expr::Tuple(expr) => TupleExpression::new(expr.clone(), context)?.into(),
                 syn::Expr::Unary(expr) => UnaryExpression::new(expr.clone(), context)?.into(),
                 syn::Expr::Unsafe(expr) => BlockExpression::new(expr.clone(), context)?.into(),
                 syn::Expr::While(expr) => WhileLoopExpression::new(expr.clone(), context)?.into(),
-                syn::Expr::Yield(expr) => bail1!(unsupported(
+                syn::Expr::Yield(expr) => bail!(unsupported(
                     expr,
                     "unstable yield expression",
                     context.error_level
                 )),
                 syn::Expr::Verbatim(_) | _ => {
-                    bail1!(unsupported(&syn_repr, "expression", context.error_level))
+                    bail!(unsupported(&syn_repr, "expression", context.error_level))
                 }
             },
             type_: Type::Unknown(context.create_unknown_type()),
@@ -521,7 +521,7 @@ impl BinaryExpression {
                         })
                         .collect_vec();
                     if impls.len() == 1 {
-                        let arg_type = impls[0].trait_instance().arguments.first().context1(
+                        let arg_type = impls[0].trait_instance().arguments.first().context(
                             context.error_level,
                             "missing generic arg in binary operator trait",
                         )?;
@@ -562,7 +562,7 @@ impl BinaryExpression {
             | syn::BinOp::ShrAssign(_) => {
                 context.equalize_types(self_type, &self.syn_repr.span(), &Type::UNIT, None)?;
             }
-            _ => bail1!(context.error_level, "unknown operator"),
+            _ => bail!(context.error_level, "unknown operator"),
         }
 
         Ok(())
@@ -621,7 +621,7 @@ impl UnaryExpression {
                     )?;
                 }
             }
-            _ => bail1!(context.error_level, "unknown unary operator"),
+            _ => bail!(context.error_level, "unknown unary operator"),
         }
         Ok(())
     }
@@ -687,7 +687,7 @@ impl IndexExpression {
                 .trait_instance()
                 .arguments
                 .first()
-                .context1(context.error_level, "missing generic arg in index trait")?;
+                .context(context.error_level, "missing generic arg in index trait")?;
             context.equalize_types(
                 &self.index.type_,
                 &self.index.syn_repr.span(),
@@ -885,7 +885,7 @@ impl CallExpression {
         if let Type::Fn(fn_type) = &self.callable.type_ {
             if fn_type.arguments().len() != self.arguments.len() {
                 let argument_count_adjustment = if self.syn_repr.is_method_call() { 1 } else { 0 };
-                bail1!(Error::new(
+                bail!(Error::new(
                     ErrorId::InvalidNumberOfArguments,
                     &self.syn_repr.span(),
                     format!(
@@ -1042,7 +1042,7 @@ impl FieldAccessExpression {
                 }
             }
             Type::Unknown(_) => return Ok(()),
-            _ => bail1!(Error::new(
+            _ => bail!(Error::new(
                 ErrorId::ExpectedStruct,
                 &self.syn_repr.base,
                 format!("{} doesn't have fields", self.base.type_()),
@@ -1451,7 +1451,7 @@ impl MethodCallExpression {
             );
             if context.error_level == ErrorLevel::Minimal {
                 // Nobody will read the details; skip the second search.
-                bail1!(error);
+                bail!(error);
             }
             let second_output = find_matching_method(
                 context.interpreter,
@@ -1461,12 +1461,12 @@ impl MethodCallExpression {
                 Some(&mut error),
                 context.error_level,
             )?;
-            ensure1!(
+            ensure!(
                 second_output.is_none(),
                 context.error_level,
                 "same find operation should return None again"
             );
-            bail1!(error);
+            bail!(error);
         };
 
         let callable = FunctionPointerExpression {
@@ -1476,7 +1476,7 @@ impl MethodCallExpression {
 
         let method_receiver_type = method
             .receiver_type()
-            .context1(context.error_level, "missing receiver type")?;
+            .context(context.error_level, "missing receiver type")?;
         let receiver_expr = match method_receiver_type {
             _ if method_receiver_type == &self.receiver.type_ => (*self.receiver).clone(),
             Type::Ref { target } | Type::RefMut { target } if **target == self.receiver.type_ => {
@@ -1492,7 +1492,7 @@ impl MethodCallExpression {
                     syn_repr: self.receiver.syn_repr.clone(),
                 }
             }
-            _ => bail1!(unsupported(
+            _ => bail!(unsupported(
                 &self.receiver.syn_repr,
                 format!(
                     "receiver type: declared `{}`, actual `{}`",
@@ -1616,7 +1616,7 @@ impl FunctionPointerExpression {
         let fn_type = match &self.kind {
             FunctionPointerExpressionKind::Function(definition) => definition.fn_type(),
             FunctionPointerExpressionKind::ParameterDependent(_method) => {
-                bail1!(unsupported(
+                bail!(unsupported(
                     &self.syn_repr.span(),
                     "ParameterDependentMethod type",
                     context.error_level
@@ -1706,7 +1706,7 @@ impl ConstExpression {
         let type_ = match &self.kind {
             ConstKind::Resolved(definition) => definition.type_(),
             ConstKind::ParameterDependent(_item) => {
-                bail1!(unsupported(
+                bail!(unsupported(
                     &self.syn_repr,
                     "ParameterDependentConst type",
                     context.error_level
@@ -1752,7 +1752,7 @@ impl RangeExpression {
         context: &mut FunctionAnalysisContext<'_>,
         _self_type: &Type,
     ) -> Result<()> {
-        bail1!(unsupported(
+        bail!(unsupported(
             &self.syn_repr,
             "range expression",
             context.error_level
@@ -1974,7 +1974,7 @@ pub fn parse_path_expression(
             )?;
 
             match definition.fields() {
-                FieldsDefinitionKind::Named(_) => bail1!(Error::new(
+                FieldsDefinitionKind::Named(_) => bail!(Error::new(
                     ErrorId::ExpectedValue,
                     &syn_repr.span(),
                     format!(
@@ -1987,7 +1987,7 @@ pub fn parse_path_expression(
                 FieldsDefinitionKind::Unnamed(_) => {
                     let definition = definition
                         .as_function()
-                        .context1(context.error_level, "expected function")?;
+                        .context(context.error_level, "expected function")?;
                     FunctionPointerExpression::new(definition, syn_repr).into()
                 }
                 FieldsDefinitionKind::Unit => UnitStructOrVariantValueExpression {
@@ -2007,14 +2007,14 @@ pub fn parse_path_expression(
             )?;
 
             match definition.fields() {
-                FieldsDefinitionKind::Named(_) => bail1!(
+                FieldsDefinitionKind::Named(_) => bail!(
                     context.error_level,
                     "expected tuple variant or unit variant"
                 ),
                 FieldsDefinitionKind::Unnamed(_) => {
                     let definition = definition
                         .as_function()
-                        .context1(context.error_level, "expected function")?;
+                        .context(context.error_level, "expected function")?;
                     FunctionPointerExpression::new(definition, syn_repr).into()
                 }
                 FieldsDefinitionKind::Unit => UnitStructOrVariantValueExpression {

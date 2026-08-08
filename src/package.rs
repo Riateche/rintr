@@ -1,6 +1,6 @@
 use {
     crate::{
-        bail1,
+        bail,
         context::Digest,
         definitions::{InherentImpl, TraitImpl},
         error::{ErrorLevel, Result},
@@ -125,7 +125,7 @@ impl Package {
     ) -> Result<()> {
         let entry = self.config.dependencies.entry(name.into());
         let btree_map::Entry::Vacant(entry) = entry else {
-            bail1!(
+            bail!(
                 ErrorLevel::Detailed,
                 format!(
                     "package {:?} already has a dependency named {:?}",

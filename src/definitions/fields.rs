@@ -4,8 +4,8 @@ use {
     crate::{
         binding::BindingFrames,
         context::InterpreterContext,
-        ensure1,
-        error::{Context1, ErrorLevel, Result},
+        ensure,
+        error::{Context, ErrorLevel, Result},
         executor::syn_type_to_type_with_binding_frames,
         name_resolver::PathContext,
         scope_path::ScopePath,
@@ -139,21 +139,21 @@ impl FieldsDefinitionKind {
                     let size = field
                         .type_
                         .byte_size(context, span)?
-                        .context1(ErrorLevel::Detailed, "unsized type")?;
+                        .context(ErrorLevel::Detailed, "unsized type")?;
                     let field_bytes = bytes
                         .get(pos..pos + size)
-                        .context1(ErrorLevel::Detailed, "too few bytes")?;
+                        .context(ErrorLevel::Detailed, "too few bytes")?;
                     let value = field.type_.value_from_bytes(context, span, field_bytes)?;
                     values.insert(
                         field
                             .ident()
-                            .context1(ErrorLevel::Detailed, "missing ident for named field")?
+                            .context(ErrorLevel::Detailed, "missing ident for named field")?
                             .clone(),
                         ValueBox::from_boxed(value),
                     );
                     pos += size;
                 }
-                ensure1!(pos == bytes.len(), ErrorLevel::Detailed, "too many bytes");
+                ensure!(pos == bytes.len(), ErrorLevel::Detailed, "too many bytes");
                 Ok(FieldsValueKind::Named(values))
             }
             FieldsDefinitionKind::Unnamed(fields) => {
@@ -163,19 +163,19 @@ impl FieldsDefinitionKind {
                     let size = field
                         .type_
                         .byte_size(context, span)?
-                        .context1(ErrorLevel::Detailed, "unsized type")?;
+                        .context(ErrorLevel::Detailed, "unsized type")?;
                     let field_bytes = bytes
                         .get(pos..pos + size)
-                        .context1(ErrorLevel::Detailed, "too few bytes")?;
+                        .context(ErrorLevel::Detailed, "too few bytes")?;
                     let value = field.type_.value_from_bytes(context, span, field_bytes)?;
                     values.push(ValueBox::from_boxed(value));
                     pos += size;
                 }
-                ensure1!(pos == bytes.len(), ErrorLevel::Detailed, "too many bytes");
+                ensure!(pos == bytes.len(), ErrorLevel::Detailed, "too many bytes");
                 Ok(FieldsValueKind::Unnamed(values))
             }
             FieldsDefinitionKind::Unit => {
-                ensure1!(bytes.is_empty(), ErrorLevel::Detailed, "too many bytes");
+                ensure!(bytes.is_empty(), ErrorLevel::Detailed, "too many bytes");
                 Ok(FieldsValueKind::Unit)
             }
         }

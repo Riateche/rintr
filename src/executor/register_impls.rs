@@ -1,6 +1,6 @@
 use {
     crate::{
-        ScopePath, bail1,
+        ScopePath, bail,
         context::InterpreterContext,
         definitions::{InherentImpl, TraitImpl},
         error::{ErrorLevel, Result, unsupported},
@@ -101,7 +101,7 @@ pub fn register_impls<'a>(
                 if let Some((_brace, content)) = &item_mod.content {
                     register_impls(context, &new_scope_path, content.iter())?;
                 } else {
-                    bail1!(unsupported(
+                    bail!(unsupported(
                         &item_mod,
                         "external module file",
                         ErrorLevel::Detailed

@@ -1,12 +1,12 @@
 use {
     crate::{
-        bail1,
+        bail,
         context::InterpreterContext,
         definitions::{
             ConstItem, EnumItem, EnumVariantItem, EnumVariantValueItem, FunctionItem, StaticItem,
             StructItem, StructValueItem, TraitItem, TraitPath, TypeParameter,
         },
-        ensure1,
+        ensure,
         error::{Error, ErrorId, ErrorLevel, Result},
         import::{Import, ImportTargetPath, ResolveState, flatten_imports},
         name_resolver::{PathContext, resolve_path_as_module},
@@ -60,7 +60,7 @@ pub fn parse_visibility(
                         )
                     })?
                 } else {
-                    bail1!(
+                    bail!(
                         Error::new(
                             ErrorId::IncorrectVisibility,
                             &visibility.path,
@@ -85,7 +85,7 @@ pub fn parse_visibility(
                     error_level,
                 )?;
                 if !path.is_ancestor_of(scope_path) {
-                    bail1!(Error::new(
+                    bail!(Error::new(
                         ErrorId::VisibilityNotAncestorModule,
                         &visibility.path,
                         "visibilities can only be restricted to ancestor modules",
@@ -190,7 +190,7 @@ fn init_scopes_for_item(
                 rename.clone()
             } else {
                 if item.ident == "self" {
-                    bail1!(Error::new(
+                    bail!(Error::new(
                         ErrorId::UnnamedImport,
                         &item,
                         "`extern crate self;` requires renaming",
@@ -211,7 +211,7 @@ fn init_scopes_for_item(
             {
                 target.package_id.clone()
             } else {
-                bail1!(Error::new(
+                bail!(Error::new(
                     ErrorId::UnresolvedName,
                     &item.ident,
                     format!(
@@ -799,7 +799,7 @@ fn init_scopes_for_impl_item(
     match item {
         syn::ImplItem::Const(item) => {
             if item.ident == "_" {
-                bail1!(Error::new(
+                bail!(Error::new(
                     ErrorId::UnnamedConst,
                     &item.ident,
                     "`const` items in this context need a name",
@@ -841,7 +841,7 @@ fn register_generic_params(
     scope: &mut Scope,
     generics: &syn::Generics,
 ) -> Result<Vec<TypeParameter>> {
-    ensure1!(
+    ensure!(
         scope.type_params.is_empty(),
         ErrorLevel::Detailed,
         "scope already has generics"

@@ -1,6 +1,6 @@
 use {
     crate::{
-        ScopePath, bail1,
+        ScopePath, bail,
         binding::BindingFrames,
         context::InterpreterContext,
         definitions::TypeParameter,
@@ -23,7 +23,7 @@ pub fn check_type(
     if let TypeHint::Exact(expected_type) = type_hint {
         let value_type = value.type_();
         if value_type != expected_type {
-            bail1!(Error::new(
+            bail!(Error::new(
                 ErrorId::TypeMismatch,
                 expr,
                 format!(
@@ -264,7 +264,7 @@ fn infer_generic_params_from_param_and_other(
         }
         indexmap::map::Entry::Occupied(entry) => {
             if entry.get() != other {
-                bail1!(Error::new(
+                bail!(Error::new(
                     ErrorId::TypeMismatch,
                     provided_span,
                     format!(

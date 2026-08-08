@@ -6,7 +6,7 @@ use {
         binding::BindingFrameKind,
         context::InterpreterContext,
         definitions::TypeParameters,
-        error::{Context1, ErrorLevel, Result},
+        error::{Context, ErrorLevel, Result},
         executor::{ExecutionContext, ExpressionOutput, execute_expression, syn_type_to_type},
         name_resolver::PathContext,
         type_::{Type, TypeHint},
@@ -193,7 +193,7 @@ impl ConstDefinition {
             expr: Arc::new(
                 item.default
                     .clone()
-                    .context1(error_level, "missing default expr for trait const")?
+                    .context(error_level, "missing default expr for trait const")?
                     .1,
             ),
         };

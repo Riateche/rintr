@@ -2,12 +2,12 @@ use {
     crate::{
         ScopePath,
         analysis::{Block, Local, LocalBindingIdent, Statement, pattern::Pattern},
-        bail1,
+        bail,
         binding::{Binding, BindingFrameKind, BindingFrames},
         context::InterpreterContext,
         definitions::{FunctionDefinition, TypeParameters},
-        ensure1,
-        error::{Context1, Error, ErrorDetail, ErrorId, ErrorLevel, Result},
+        ensure,
+        error::{Context, Error, ErrorDetail, ErrorId, ErrorLevel, Result},
         executor::syn_type_to_type_with_binding_frames,
         name_resolver::PathContext,
         scope_path::ScopePathComponent,
@@ -81,7 +81,7 @@ impl<'a> FunctionAnalysisContext<'a> {
         self.locals
             .get(ident)
             .cloned()
-            .context1(ErrorLevel::Detailed, "unknown local ident")
+            .context(ErrorLevel::Detailed, "unknown local ident")
     }
 
     pub fn equalize_types(
@@ -116,7 +116,7 @@ impl<'a> FunctionAnalysisContext<'a> {
                 if EXTRA_DETAILS {
                     err.add_details(self.details);
                 }
-                bail1!(err);
+                bail!(err);
             };
 
         // These details are only ever attached to an error that gets shown, so there is
@@ -324,7 +324,7 @@ pub fn resolve_function(context: &InterpreterContext, function: &FunctionDefinit
     let Some(signature) = function.implementation().signature() else {
         return Ok(());
     };
-    ensure1!(
+    ensure!(
         signature.inputs.len() == function.fn_type().arguments().len(),
         ErrorLevel::Detailed,
         "argument count mismatch in signature"
@@ -420,7 +420,7 @@ pub fn resolve_function(context: &InterpreterContext, function: &FunctionDefinit
                         &function.implementation().return_type_span(),
                     )),
                 );
-                ensure1!(
+                ensure!(
                     detailed.is_err(),
                     ErrorLevel::Detailed,
                     format!(

@@ -1,9 +1,9 @@
 use {
     crate::{
-        ScopePath, bail1,
+        ScopePath, bail,
         context::InterpreterContext,
         definitions::TraitInstance,
-        ensure1,
+        ensure,
         error::{Error, ErrorId, ErrorLevel, Result},
         executor::syn_type_to_type,
         name_resolver::{PathContext, resolve_path_as_trait},
@@ -52,12 +52,12 @@ impl Bound {
             #[expect(clippy::single_match)]
             match bound {
                 syn::TypeParamBound::Trait(bound) => {
-                    ensure1!(
+                    ensure!(
                         bound.modifier == syn::TraitBoundModifier::None,
                         error_level,
                         "unsupported maybe trait bound"
                     );
-                    ensure1!(
+                    ensure!(
                         bound.lifetimes.is_none(),
                         error_level,
                         "unsupported for<> trait bound"
@@ -155,7 +155,7 @@ impl Bounds {
             match item {
                 syn::WherePredicate::Lifetime(_) => {}
                 syn::WherePredicate::Type(item) => {
-                    ensure1!(
+                    ensure!(
                         item.lifetimes.is_none(),
                         error_level,
                         "unsupported for<> trait bound"
@@ -255,7 +255,7 @@ impl Bounds {
                         )? {
                             new_items.extend_from_slice(trait_impl.generics().bounds().items());
                         } else {
-                            bail1!(
+                            bail!(
                                 Error::new(
                                     ErrorId::TraitBoundNotSatisfied,
                                     call_site,

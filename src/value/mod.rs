@@ -19,7 +19,7 @@ pub use {
 
 use {
     crate::{
-        bail1,
+        bail,
         context::InterpreterContext,
         definitions::FunctionDefinition,
         error::{ErrorLevel, Result, unsupported},
@@ -68,7 +68,7 @@ impl Value for FnValue {
     }
 
     fn to_bytes(&self, _context: &InterpreterContext, span: &Span) -> Result<Vec<u8>> {
-        bail1!(unsupported(
+        bail!(unsupported(
             span,
             "fn byte representation",
             ErrorLevel::Detailed

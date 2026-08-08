@@ -1,7 +1,10 @@
 use {
     clap::Parser,
     proc_macro2::Span,
-    rintr::{ALLOC_PACKAGE_ID, CORE_PACKAGE_ID, DEFAULT_PACKAGE_ID, Interpreter, PackageConfig},
+    rintr::{
+        ALLOC_PACKAGE_ID, CORE_PACKAGE_ID, Context, DEFAULT_PACKAGE_ID, ErrorLevel, Interpreter,
+        PackageConfig, Result,
+    },
     std::path::PathBuf,
     syn::Ident,
     tracing::level_filters::LevelFilter,
@@ -13,7 +16,7 @@ struct Cli {
     file: PathBuf,
 }
 
-fn main() -> anyhow::Result<()> {
+fn main() -> Result<()> {
     let cli = Cli::parse();
 
     tracing_subscriber::fmt()
@@ -27,7 +30,8 @@ fn main() -> anyhow::Result<()> {
 
     let mut interpreter = Interpreter::builder().set_cache_enabled(false).build();
 
-    let code = fs_err::read_to_string(&cli.file)?;
+    let code = fs_err::read_to_string(&cli.file)
+        .context(ErrorLevel::Detailed, "failed to read source file")?;
     let core_dependency_config = interpreter.package_as_dependency_config(&CORE_PACKAGE_ID)?;
     let alloc_dependency_config = interpreter.package_as_dependency_config(&ALLOC_PACKAGE_ID)?;
     interpreter.load_package(

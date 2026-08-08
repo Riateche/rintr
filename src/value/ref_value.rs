@@ -1,6 +1,6 @@
 use {
     crate::{
-        bail1,
+        bail,
         context::InterpreterContext,
         error::{Error, ErrorLevel, Result, unsupported},
         perwlock::{PerwLockError, PerwLockReadPermit, PerwLockWritePermit},
@@ -43,7 +43,7 @@ impl Value for RefValue {
     }
 
     fn to_bytes(&self, _context: &InterpreterContext, span: &Span) -> Result<Vec<u8>> {
-        bail1!(unsupported(
+        bail!(unsupported(
             span,
             "ref byte representation",
             ErrorLevel::Detailed
@@ -92,7 +92,7 @@ impl Value for RefMutValue {
     }
 
     fn to_bytes(&self, _context: &InterpreterContext, span: &Span) -> Result<Vec<u8>> {
-        bail1!(unsupported(
+        bail!(unsupported(
             span,
             "ref byte representation",
             ErrorLevel::Detailed

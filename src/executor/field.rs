@@ -1,6 +1,6 @@
 use {
     crate::{
-        ScopePath, bail1,
+        ScopePath, bail,
         error::{Error, ErrorId, Result},
         executor::{ExecutionContext, ExpressionOutput, execute_expression, member_text},
         pass_control_flow,
@@ -64,7 +64,7 @@ pub fn execute_field_access(
                 .and_then(|index| base.fields().get(index)),
         }
     } else {
-        bail1!(Error::new(
+        bail!(Error::new(
             ErrorId::ExpectedStruct,
             &expr.base,
             format!("{} doesn't have fields", base_type),

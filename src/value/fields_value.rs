@@ -1,9 +1,9 @@
 use {
     crate::{
-        bail1,
+        bail,
         context::InterpreterContext,
         definitions::FieldsDefinitionKind,
-        error::{Context1, ErrorLevel, Result},
+        error::{Context, ErrorLevel, Result},
         value::ValueBox,
     },
     proc_macro2::Span,
@@ -57,15 +57,15 @@ impl FieldsValueKind {
         match self {
             FieldsValueKind::Named(items) => {
                 let FieldsDefinitionKind::Named(fields) = definition else {
-                    bail1!(ErrorLevel::Detailed, "field definition/value kind mismatch");
+                    bail!(ErrorLevel::Detailed, "field definition/value kind mismatch");
                 };
                 for field in fields.values() {
                     let ident = field
                         .ident()
-                        .context1(ErrorLevel::Detailed, "missing ident in named field")?;
+                        .context(ErrorLevel::Detailed, "missing ident in named field")?;
                     let item = items
                         .get(ident)
-                        .context1(ErrorLevel::Detailed, "missing field in FieldsValueKind")?;
+                        .context(ErrorLevel::Detailed, "missing field in FieldsValueKind")?;
                     let bytes = item.with(span, |item| item.to_bytes(context, span))??;
                     out.extend(bytes);
                 }

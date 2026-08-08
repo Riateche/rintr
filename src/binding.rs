@@ -1,9 +1,9 @@
 use {
     crate::{
         analysis::LocalBindingIdent,
-        bail1,
+        bail,
         definitions::{Bounds, TypeParameter},
-        error::{Context1, ErrorLevel, Result},
+        error::{Context, ErrorLevel, Result},
         scope_path::ScopePath,
         type_::Type,
         value::ValueBox,
@@ -156,20 +156,20 @@ impl BindingFrames {
     pub fn pop_frame(&mut self) -> Result<()> {
         self.0
             .pop()
-            .context1(ErrorLevel::Detailed, "no binding frame to remove")?;
+            .context(ErrorLevel::Detailed, "no binding frame to remove")?;
         Ok(())
     }
 
     pub fn last(&self) -> Result<&BindingFrame> {
         self.0
             .last()
-            .context1(ErrorLevel::Detailed, "no binding frames")
+            .context(ErrorLevel::Detailed, "no binding frames")
     }
 
     pub fn last_mut(&mut self) -> Result<&mut BindingFrame> {
         self.0
             .last_mut()
-            .context1(ErrorLevel::Detailed, "no binding frames")
+            .context(ErrorLevel::Detailed, "no binding frames")
     }
 
     pub fn iter(&self) -> impl DoubleEndedIterator<Item = &BindingFrame> {
@@ -178,7 +178,7 @@ impl BindingFrames {
 
     pub fn close(&self) -> Result<()> {
         if !self.0.is_empty() {
-            bail1!(
+            bail!(
                 ErrorLevel::Detailed,
                 format!("found leftover binding frames: {:?}", self.0)
             );

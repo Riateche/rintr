@@ -1,7 +1,7 @@
 use {
     crate::{
-        ScopePath, bail1,
-        error::{Context1, Error, ErrorId, ErrorLevel, Result},
+        ScopePath, bail,
+        error::{Context, Error, ErrorId, ErrorLevel, Result},
         executor::{
             ExecutionContext, ExpressionOutput, execute_expression,
             syn_type_to_type_with_binding_frames,
@@ -49,7 +49,7 @@ pub fn execute_cast_expression(
         }
     }
 
-    bail1!(Error::new(
+    bail!(Error::new(
         ErrorId::InvalidCast,
         expr,
         format!(
@@ -92,62 +92,62 @@ impl CastSourceValue {
             IntegerType::I8 => Self::I8(
                 *source
                     .downcast_ref::<i8>()
-                    .context1(ErrorLevel::Detailed, err)?,
+                    .context(ErrorLevel::Detailed, err)?,
             ),
             IntegerType::I16 => Self::I16(
                 *source
                     .downcast_ref::<i16>()
-                    .context1(ErrorLevel::Detailed, err)?,
+                    .context(ErrorLevel::Detailed, err)?,
             ),
             IntegerType::I32 => Self::I32(
                 *source
                     .downcast_ref::<i32>()
-                    .context1(ErrorLevel::Detailed, err)?,
+                    .context(ErrorLevel::Detailed, err)?,
             ),
             IntegerType::I64 => Self::I64(
                 *source
                     .downcast_ref::<i64>()
-                    .context1(ErrorLevel::Detailed, err)?,
+                    .context(ErrorLevel::Detailed, err)?,
             ),
             IntegerType::I128 => Self::I128(
                 *source
                     .downcast_ref::<i128>()
-                    .context1(ErrorLevel::Detailed, err)?,
+                    .context(ErrorLevel::Detailed, err)?,
             ),
             IntegerType::U8 => Self::U8(
                 *source
                     .downcast_ref::<u8>()
-                    .context1(ErrorLevel::Detailed, err)?,
+                    .context(ErrorLevel::Detailed, err)?,
             ),
             IntegerType::U16 => Self::U16(
                 *source
                     .downcast_ref::<u16>()
-                    .context1(ErrorLevel::Detailed, err)?,
+                    .context(ErrorLevel::Detailed, err)?,
             ),
             IntegerType::U32 => Self::U32(
                 *source
                     .downcast_ref::<u32>()
-                    .context1(ErrorLevel::Detailed, err)?,
+                    .context(ErrorLevel::Detailed, err)?,
             ),
             IntegerType::U64 => Self::U64(
                 *source
                     .downcast_ref::<u64>()
-                    .context1(ErrorLevel::Detailed, err)?,
+                    .context(ErrorLevel::Detailed, err)?,
             ),
             IntegerType::U128 => Self::U128(
                 *source
                     .downcast_ref::<u128>()
-                    .context1(ErrorLevel::Detailed, err)?,
+                    .context(ErrorLevel::Detailed, err)?,
             ),
             IntegerType::ISize => Self::ISize(
                 *source
                     .downcast_ref::<isize>()
-                    .context1(ErrorLevel::Detailed, err)?,
+                    .context(ErrorLevel::Detailed, err)?,
             ),
             IntegerType::USize => Self::USize(
                 *source
                     .downcast_ref::<usize>()
-                    .context1(ErrorLevel::Detailed, err)?,
+                    .context(ErrorLevel::Detailed, err)?,
             ),
         };
 

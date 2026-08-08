@@ -1,10 +1,10 @@
 use {
     crate::{
-        bail1,
+        bail,
         context::InterpreterContext,
         definitions::{ImplItemDefinition, MethodDefinition},
-        ensure1,
-        error::{Context1, Error, ErrorId, ErrorLevel, Result, unsupported},
+        ensure,
+        error::{Context, Error, ErrorId, ErrorLevel, Result, unsupported},
         executor::{
             ExecutionContext, ExpressionOutput, execute_expression,
             function_call::{ExecuteFunctionCallInput, execute_function_or_method_call},
@@ -53,7 +53,7 @@ pub fn execute_method_call(
         );
         if context.error_level == ErrorLevel::Minimal {
             // Nobody will read the details; skip the second search.
-            bail1!(error);
+            bail!(error);
         }
         let second_output = find_matching_method(
             context.interpreter,
@@ -63,16 +63,16 @@ pub fn execute_method_call(
             Some(&mut error),
             context.error_level,
         )?;
-        ensure1!(
+        ensure!(
             second_output.is_none(),
             context.error_level,
             "same find operation should return None again"
         );
-        bail1!(error);
+        bail!(error);
     };
 
     if method.arguments_excluding_receiver().len() != expr_call.args.len() {
-        bail1!(Error::new(
+        bail!(Error::new(
             ErrorId::InvalidNumberOfArguments,
             expr_call,
             format!(
@@ -88,7 +88,7 @@ pub fn execute_method_call(
     // TODO: actual receiver autoref/deref rules are more complicated.
     let receiver_type = method
         .receiver_type()
-        .context1(context.error_level, "missing receiver type")?;
+        .context(context.error_level, "missing receiver type")?;
     let receiver_value = match receiver_type {
         _ if receiver_type == receiver.type_() => receiver,
         Type::Ref { target } if &**target == receiver.type_() => {
@@ -97,7 +97,7 @@ pub fn execute_method_call(
         Type::RefMut { target } if &**target == receiver.type_() => {
             ValueBox::new(RefMutValue::new(&expr_call.receiver, &receiver)?)
         }
-        _ => bail1!(unsupported(
+        _ => bail!(unsupported(
             &expr_call.receiver,
             format!(
                 "receiver type: declared `{}`, actual `{}`",
@@ -146,8 +146,8 @@ pub fn find_matching_method(
     };
     let method = match item {
         ImplItemDefinition::Method(method) => method,
-        ImplItemDefinition::Const(_) => bail1!(error_level, "requested method, got const"),
-        ImplItemDefinition::Type(..) => bail1!(error_level, "requested method, got type"),
+        ImplItemDefinition::Const(_) => bail!(error_level, "requested method, got const"),
+        ImplItemDefinition::Type(..) => bail!(error_level, "requested method, got type"),
     };
     Ok(Some(method))
 }

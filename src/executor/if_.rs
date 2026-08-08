@@ -1,6 +1,6 @@
 use {
     crate::{
-        bail1,
+        bail,
         binding::BindingFrameKind,
         error::{Error, ErrorId, Result},
         executor::{
@@ -94,7 +94,7 @@ pub fn execute_if_expression(
                 )?)
             }
             _ => {
-                bail1!(Error::new(
+                bail!(Error::new(
                     ErrorId::Tokenizer,
                     else_branch,
                     "syntax error",
