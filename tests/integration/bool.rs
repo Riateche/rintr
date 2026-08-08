@@ -88,7 +88,7 @@ fn boolean_eq_method_assertion_fails() {
         }
         "#,
         @"
-    assertion failed: `(left == right)`
+    Error: assertion failed: `(left == right)`
       left: `false`
      right: `true`
     "

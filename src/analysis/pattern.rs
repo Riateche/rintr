@@ -1,13 +1,14 @@
 use {
     crate::{
-        Error, ErrorId,
         analysis::{
             Expression, Literal, LocalBindingIdent, StructOrVariantDefinition,
             function::FunctionAnalysisContext,
         },
+        bail1,
         binding::Binding,
         definitions::{ConstDefinition, FieldDefinition, FieldsDefinitionKind},
-        error::unsupported,
+        ensure1,
+        error::{Error, ErrorId, Result, unsupported},
         executor::member_text,
         name_resolver::{
             PathContext, StructVariantOrUnion, ValueDefinition,
@@ -16,7 +17,6 @@ use {
         type_::{TupleType, Type},
         value::ValueBox,
     },
-    anyhow::{bail, ensure},
     cadd::convert::IntoType,
     derive_more::From,
     proc_macro2::Span,
@@ -49,10 +49,7 @@ pub struct Pattern {
 }
 
 impl Pattern {
-    pub fn new(
-        syn_repr: syn::Pat,
-        context: &mut FunctionAnalysisContext<'_>,
-    ) -> anyhow::Result<Self> {
+    pub fn new(syn_repr: syn::Pat, context: &mut FunctionAnalysisContext<'_>) -> Result<Self> {
         Ok(Self {
             kind: match &syn_repr {
                 syn::Pat::Lit(pattern) => LiteralPattern::new(pattern.clone(), context)?.into(),
@@ -67,7 +64,7 @@ impl Pattern {
                 syn::Pat::Slice(pattern) => SlicePattern::new(pattern.clone(), context)?.into(),
                 syn::Pat::Tuple(pattern) => TuplePattern::new(pattern.clone(), context)?.into(),
                 syn::Pat::Wild(expr) => PatternKind::Wild(expr.clone()),
-                syn::Pat::Const(pattern) => bail!(Error::new(
+                syn::Pat::Const(pattern) => bail1!(Error::new(
                     ErrorId::SyntaxError,
                     pattern,
                     "const blocks cannot be used as patterns",
@@ -75,17 +72,17 @@ impl Pattern {
                     context.error_level
                 )),
                 syn::Pat::Ident(pattern) => parse_ident_pattern(pattern.clone(), context)?,
-                syn::Pat::Type(_pattern) => bail!("unexpected Pat::Type"),
+                syn::Pat::Type(_pattern) => bail1!(context.error_level, "unexpected Pat::Type"),
                 syn::Pat::Path(pattern) => parse_path_pattern(pattern.clone(), context)?,
                 syn::Pat::Range(pattern) => {
-                    bail!(unsupported(pattern, "range pattern", context.error_level))
+                    bail1!(unsupported(pattern, "range pattern", context.error_level))
                 }
                 syn::Pat::Struct(pattern) => parse_struct_pattern(pattern.clone(), context)?,
                 syn::Pat::TupleStruct(pattern) => {
                     parse_tuple_struct_pattern(pattern.clone(), context)?
                 }
                 syn::Pat::Macro(_) | syn::Pat::Verbatim(_) | _ => {
-                    bail!(unsupported(&syn_repr, "pattern", context.error_level))
+                    bail1!(unsupported(&syn_repr, "pattern", context.error_level))
                 }
             },
             type_: Type::Unknown(context.create_unknown_type()),
@@ -93,7 +90,7 @@ impl Pattern {
         })
     }
 
-    pub fn resolve(&mut self, context: &mut FunctionAnalysisContext<'_>) -> anyhow::Result<()> {
+    pub fn resolve(&mut self, context: &mut FunctionAnalysisContext<'_>) -> Result<()> {
         self.type_ = self.type_.substitute_params(
             context.interpreter,
             &self.syn_repr.span(),
@@ -109,7 +106,7 @@ impl Pattern {
             PatternKind::Or(pattern) => pattern.resolve(context, &self.type_),
             PatternKind::Parenthesized(pattern) => pattern.resolve(context, &self.type_),
             PatternKind::Range(pattern) => {
-                bail!(unsupported(&pattern.syn_repr, "range", context.error_level))
+                bail1!(unsupported(&pattern.syn_repr, "range", context.error_level))
             }
             PatternKind::Reference(pattern) => pattern.resolve(context, &self.type_),
             PatternKind::Rest(_pattern) => Ok(()),
@@ -168,7 +165,7 @@ impl ConstPattern {
         &mut self,
         context: &mut FunctionAnalysisContext<'_>,
         self_type: &Type,
-    ) -> anyhow::Result<()> {
+    ) -> Result<()> {
         self.const_definition = self.const_definition.substitute_params(
             context.interpreter,
             &self.syn_repr.span(),
@@ -196,7 +193,7 @@ impl StructOrVariantPattern {
         &mut self,
         context: &mut FunctionAnalysisContext<'_>,
         self_type: &Type,
-    ) -> anyhow::Result<()> {
+    ) -> Result<()> {
         self.definition = self.definition.substitute_params(
             context.interpreter,
             &self.syn_repr.span(),
@@ -223,7 +220,7 @@ pub struct PatternField {
 }
 
 impl PatternField {
-    pub fn resolve(&mut self, context: &mut FunctionAnalysisContext<'_>) -> anyhow::Result<()> {
+    pub fn resolve(&mut self, context: &mut FunctionAnalysisContext<'_>) -> Result<()> {
         self.pattern.resolve(context)?;
         context.equalize_types(
             &self.pattern.type_,
@@ -265,10 +262,10 @@ impl PatternFields {
         syn_repr: syn::PatTupleStruct,
         definition: &StructOrVariantDefinition,
         context: &mut FunctionAnalysisContext<'_>,
-    ) -> anyhow::Result<Self> {
+    ) -> Result<Self> {
         if let FieldsDefinitionKind::Unnamed(fields) = definition.fields() {
             if fields.len() != syn_repr.elems.len() {
-                bail!(Error::new(
+                bail1!(Error::new(
                     ErrorId::InvalidPattern,
                     &syn_repr.elems,
                     format!(
@@ -294,7 +291,7 @@ impl PatternFields {
                 syn_repr: syn_repr.clone().into(),
             })
         } else {
-            bail!(Error::new(
+            bail1!(Error::new(
                 ErrorId::ExpectedTupleStructOrVariant,
                 &syn_repr,
                 format!(
@@ -311,7 +308,7 @@ impl PatternFields {
         syn_repr: syn::PatStruct,
         definition: &StructOrVariantDefinition,
         context: &mut FunctionAnalysisContext<'_>,
-    ) -> anyhow::Result<Self> {
+    ) -> Result<Self> {
         match definition.fields() {
             FieldsDefinitionKind::Named(fields) => {
                 let mut seen = HashSet::new();
@@ -340,7 +337,7 @@ impl PatternFields {
                         syn_repr: field.clone().into(),
                     });
                     if !seen.insert(&field.member) {
-                        bail!(Error::new(
+                        bail1!(Error::new(
                             ErrorId::DuplicateField,
                             &field.member,
                             format!(
@@ -388,7 +385,7 @@ impl PatternFields {
                         syn_repr: field.clone().into(),
                     });
                     if !seen.insert(&field.member) {
-                        bail!(Error::new(
+                        bail1!(Error::new(
                             ErrorId::DuplicateField,
                             &field.member,
                             format!(
@@ -407,7 +404,7 @@ impl PatternFields {
             }
             FieldsDefinitionKind::Unit => {
                 if let Some(field) = syn_repr.fields.first() {
-                    bail!(Error::new(
+                    bail1!(Error::new(
                         ErrorId::NoSuchField,
                         &field.member,
                         format!(
@@ -446,7 +443,7 @@ impl NewBindingPattern {
         &mut self,
         context: &mut FunctionAnalysisContext<'_>,
         self_type: &Type,
-    ) -> anyhow::Result<()> {
+    ) -> Result<()> {
         let frame = context.binding_frames.last_mut()?;
         frame.add_binding(Binding::new(self.ident.clone(), ValueBox::unit()));
         let type_ = context.local_type(&self.ident)?;
@@ -461,10 +458,7 @@ pub struct LiteralPattern {
 }
 
 impl LiteralPattern {
-    pub fn new(
-        syn_repr: syn::PatLit,
-        context: &mut FunctionAnalysisContext<'_>,
-    ) -> anyhow::Result<Self> {
+    pub fn new(syn_repr: syn::PatLit, context: &mut FunctionAnalysisContext<'_>) -> Result<Self> {
         Ok(Self {
             literal: Literal::new(syn_repr.lit.clone(), context)?,
             syn_repr,
@@ -475,7 +469,7 @@ impl LiteralPattern {
         &mut self,
         context: &mut FunctionAnalysisContext<'_>,
         self_type: &Type,
-    ) -> anyhow::Result<()> {
+    ) -> Result<()> {
         self.literal.type_ = self.literal.type_.substitute_params(
             context.interpreter,
             &self.syn_repr.span(),
@@ -494,17 +488,14 @@ pub struct OrPattern {
 }
 
 impl OrPattern {
-    pub fn new(
-        syn_repr: syn::PatOr,
-        context: &mut FunctionAnalysisContext<'_>,
-    ) -> anyhow::Result<Self> {
+    pub fn new(syn_repr: syn::PatOr, context: &mut FunctionAnalysisContext<'_>) -> Result<Self> {
         Ok(Self {
             cases: syn_repr
                 .cases
                 .iter()
                 .cloned()
                 .map(|p| Pattern::new(p, context))
-                .collect::<anyhow::Result<Vec<_>>>()?,
+                .collect::<Result<Vec<_>>>()?,
             syn_repr,
         })
     }
@@ -513,7 +504,7 @@ impl OrPattern {
         &mut self,
         context: &mut FunctionAnalysisContext<'_>,
         self_type: &Type,
-    ) -> anyhow::Result<()> {
+    ) -> Result<()> {
         for case in &mut self.cases {
             case.resolve(context)?;
             context.equalize_types(
@@ -534,17 +525,14 @@ pub struct SlicePattern {
 }
 
 impl SlicePattern {
-    pub fn new(
-        syn_repr: syn::PatSlice,
-        context: &mut FunctionAnalysisContext<'_>,
-    ) -> anyhow::Result<Self> {
+    pub fn new(syn_repr: syn::PatSlice, context: &mut FunctionAnalysisContext<'_>) -> Result<Self> {
         Ok(Self {
             elements: syn_repr
                 .elems
                 .iter()
                 .cloned()
                 .map(|p| Pattern::new(p, context))
-                .collect::<anyhow::Result<Vec<_>>>()?,
+                .collect::<Result<Vec<_>>>()?,
             syn_repr,
         })
     }
@@ -553,7 +541,7 @@ impl SlicePattern {
         &mut self,
         context: &mut FunctionAnalysisContext<'_>,
         _self_type: &Type,
-    ) -> anyhow::Result<()> {
+    ) -> Result<()> {
         for element in &mut self.elements {
             element.resolve(context)?;
         }
@@ -569,17 +557,14 @@ pub struct TuplePattern {
 }
 
 impl TuplePattern {
-    pub fn new(
-        syn_repr: syn::PatTuple,
-        context: &mut FunctionAnalysisContext<'_>,
-    ) -> anyhow::Result<Self> {
+    pub fn new(syn_repr: syn::PatTuple, context: &mut FunctionAnalysisContext<'_>) -> Result<Self> {
         Ok(Self {
             fields: syn_repr
                 .elems
                 .iter()
                 .cloned()
                 .map(|p| Pattern::new(p, context))
-                .collect::<anyhow::Result<Vec<_>>>()?,
+                .collect::<Result<Vec<_>>>()?,
             syn_repr,
         })
     }
@@ -588,14 +573,15 @@ impl TuplePattern {
         &mut self,
         context: &mut FunctionAnalysisContext<'_>,
         self_type: &Type,
-    ) -> anyhow::Result<()> {
+    ) -> Result<()> {
         for field in &mut self.fields {
             field.resolve(context)?;
         }
 
         if let Type::Tuple(tuple_type) = self_type {
-            ensure!(
+            ensure1!(
                 tuple_type.fields().len() == self.fields.len(),
+                context.error_level,
                 "tuple length mismatch"
             );
             for (field_pattern, self_field_type) in self.fields.iter().zip(tuple_type.fields()) {
@@ -626,10 +612,7 @@ pub struct ParenthesizedPattern {
 }
 
 impl ParenthesizedPattern {
-    pub fn new(
-        syn_repr: syn::PatParen,
-        context: &mut FunctionAnalysisContext<'_>,
-    ) -> anyhow::Result<Self> {
+    pub fn new(syn_repr: syn::PatParen, context: &mut FunctionAnalysisContext<'_>) -> Result<Self> {
         Ok(Self {
             inner: Box::new(Pattern::new((*syn_repr.pat).clone(), context)?),
             syn_repr,
@@ -640,7 +623,7 @@ impl ParenthesizedPattern {
         &mut self,
         context: &mut FunctionAnalysisContext<'_>,
         self_type: &Type,
-    ) -> anyhow::Result<()> {
+    ) -> Result<()> {
         self.inner.resolve(context)?;
         context.equalize_types(&self.inner.type_, &self.syn_repr.span(), self_type, None)
     }
@@ -665,7 +648,7 @@ impl ReferencePattern {
     pub fn new(
         syn_repr: syn::PatReference,
         context: &mut FunctionAnalysisContext<'_>,
-    ) -> anyhow::Result<Self> {
+    ) -> Result<Self> {
         Ok(Self {
             inner: Box::new(Pattern::new((*syn_repr.pat).clone(), context)?),
             syn_repr,
@@ -676,7 +659,7 @@ impl ReferencePattern {
         &mut self,
         context: &mut FunctionAnalysisContext<'_>,
         self_type: &Type,
-    ) -> anyhow::Result<()> {
+    ) -> Result<()> {
         self.inner.resolve(context)?;
         let target = Box::new(self.inner.type_.clone());
         let expected_type = if self.syn_repr.mutability.is_some() {
@@ -691,7 +674,7 @@ impl ReferencePattern {
 pub fn parse_ident_pattern(
     syn_repr: syn::PatIdent,
     context: &mut FunctionAnalysisContext<'_>,
-) -> anyhow::Result<PatternKind> {
+) -> Result<PatternKind> {
     let fake_path = syn::Path {
         leading_colon: None,
         segments: [syn::PathSegment {
@@ -713,7 +696,10 @@ pub fn parse_ident_pattern(
     let kind: Option<PatternKind> = match resolved {
         Err(_) => None,
         Ok(ValueDefinition::Local(_)) => {
-            bail!("requested ignoring locals, got local anyway");
+            bail1!(
+                context.error_level,
+                "requested ignoring locals, got local anyway"
+            );
         }
         // Functions cannot be used in patterns, but they can shadow another
         // struct/variant/const that would be used otherwise, so we can't ignore them
@@ -759,7 +745,7 @@ pub fn parse_ident_pattern(
             PatternKind::Const(_) => "consts",
             _ => unreachable!(),
         };
-        bail!(Error::new(
+        bail1!(Error::new(
             ErrorId::InvalidPattern,
             &syn_repr.ident,
             format!("patterns cannot shadow {item_text}"),
@@ -792,7 +778,7 @@ pub fn parse_ident_pattern(
 pub fn parse_path_pattern(
     syn_repr: syn::PatPath,
     context: &mut FunctionAnalysisContext<'_>,
-) -> anyhow::Result<PatternKind> {
+) -> Result<PatternKind> {
     let resolved = resolve_path_as_value_definition(
         context.interpreter,
         context.binding_frames,
@@ -804,12 +790,15 @@ pub fn parse_path_pattern(
     )?;
     match resolved {
         ValueDefinition::Local(_) => {
-            bail!("requested ignoring locals, got local anyway");
+            bail1!(
+                context.error_level,
+                "requested ignoring locals, got local anyway"
+            );
         }
         // Functions cannot be used in patterns, but they can shadow another
         // struct/variant/const that would be used otherwise, so we can't ignore them
         // during path resolution.
-        ValueDefinition::Function(definition) => bail!(Error::new(
+        ValueDefinition::Function(definition) => bail1!(Error::new(
             ErrorId::InvalidPattern,
             &syn_repr,
             format!(
@@ -827,7 +816,7 @@ pub fn parse_path_pattern(
                     syn_repr: syn_repr.clone().into(),
                 }))
             } else {
-                bail!(Error::new(
+                bail1!(Error::new(
                     ErrorId::InvalidPattern,
                     &syn_repr,
                     format!(
@@ -847,7 +836,7 @@ pub fn parse_path_pattern(
                     syn_repr: syn_repr.clone().into(),
                 }))
             } else {
-                bail!(Error::new(
+                bail1!(Error::new(
                     ErrorId::InvalidPattern,
                     &syn_repr,
                     format!(
@@ -869,7 +858,7 @@ pub fn parse_path_pattern(
 pub fn parse_tuple_struct_pattern(
     syn_repr: syn::PatTupleStruct,
     context: &mut FunctionAnalysisContext<'_>,
-) -> anyhow::Result<PatternKind> {
+) -> Result<PatternKind> {
     let resolved = resolve_path_as_value_definition(
         context.interpreter,
         context.binding_frames,
@@ -881,12 +870,15 @@ pub fn parse_tuple_struct_pattern(
     )?;
     let definition: StructOrVariantDefinition = match resolved {
         ValueDefinition::Local(_) => {
-            bail!("requested ignoring locals, got local anyway");
+            bail1!(
+                context.error_level,
+                "requested ignoring locals, got local anyway"
+            );
         }
         // Functions cannot be used in patterns, but they can shadow another
         // struct/variant/const that would be used otherwise, so we can't ignore them
         // during path resolution.
-        ValueDefinition::Function(definition) => bail!(Error::new(
+        ValueDefinition::Function(definition) => bail1!(Error::new(
             ErrorId::ExpectedTupleStructOrVariant,
             &syn_repr,
             format!(
@@ -898,7 +890,7 @@ pub fn parse_tuple_struct_pattern(
         )),
         ValueDefinition::Struct(definition) => definition.into(),
         ValueDefinition::Variant(definition) => definition.into(),
-        ValueDefinition::Const(definition) => bail!(Error::new(
+        ValueDefinition::Const(definition) => bail1!(Error::new(
             ErrorId::ExpectedTupleStructOrVariant,
             &syn_repr,
             format!(
@@ -919,7 +911,7 @@ pub fn parse_tuple_struct_pattern(
 pub fn parse_struct_pattern(
     syn_repr: syn::PatStruct,
     context: &mut FunctionAnalysisContext<'_>,
-) -> anyhow::Result<PatternKind> {
+) -> Result<PatternKind> {
     let resolved = resolve_path_as_struct_variant_or_union(
         context.interpreter,
         context.binding_frames,

@@ -1,6 +1,7 @@
 use {
     crate::{
         ScopePath,
+        error::Result,
         executor::{
             ExecutionContext, ExpressionOutput, control_flow::ReturnRequest, execute_expression,
         },
@@ -14,7 +15,7 @@ pub fn execute_return_expression(
     context: ExecutionContext<'_, '_>,
     scope_path: &ScopePath,
     expr_return: &syn::ExprReturn,
-) -> anyhow::Result<ExpressionOutput> {
+) -> Result<ExpressionOutput> {
     let value = if let Some(value_expr) = &expr_return.expr {
         // TODO: pass expected return types of loops
         Some(pass_control_flow!(execute_expression(

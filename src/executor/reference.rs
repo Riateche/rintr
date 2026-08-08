@@ -1,5 +1,6 @@
 use {
     crate::{
+        error::Result,
         executor::{ExecutionContext, ExpressionOutput, execute_expression},
         pass_control_flow,
         scope_path::ScopePath,
@@ -14,7 +15,7 @@ pub fn execute_reference_expression(
     scope_path: &ScopePath,
     expr: &ExprReference,
     type_hint: &TypeHint,
-) -> anyhow::Result<ExpressionOutput> {
+) -> Result<ExpressionOutput> {
     let expected_target_type = &type_hint.map_type(|expected_type| match expected_type {
         Type::Ref { target } | Type::RefMut { target } => Some((**target).clone()),
         _ => None,

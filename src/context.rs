@@ -1,9 +1,9 @@
 use {
     crate::{
-        ALLOC_PACKAGE_ID, CORE_PACKAGE_ID, Error, ErrorId,
+        ALLOC_PACKAGE_ID, CORE_PACKAGE_ID, bail1,
         builder::InterpreterConfig,
         builtins::{override_builtins, register_language_prelude},
-        error::ErrorLevel,
+        error::{Context1, Error, ErrorId, ErrorLevel, Result},
         executor::{init_scopes_for_items, register_impls},
         import::resolve_imports,
         package::Package,
@@ -13,7 +13,6 @@ use {
         scope_path::ScopePath,
         scopes::Scopes,
     },
-    anyhow::{Context, bail},
     fs_err::PathExt,
     proc_macro2::Span,
     serde::{Deserialize, Serialize},
@@ -49,16 +48,20 @@ impl std::fmt::Debug for InterpreterContext {
     }
 }
 
-fn init_config_dir() -> anyhow::Result<PathBuf> {
+fn init_config_dir() -> Result<PathBuf> {
     let dir = dirs::cache_dir()
-        .context("failed to determine cache dir location")?
+        .context1(
+            ErrorLevel::Detailed,
+            "failed to determine cache dir location",
+        )?
         .join("rintr");
-    fs_err::create_dir_all(&dir)?;
+    fs_err::create_dir_all(&dir)
+        .context1(ErrorLevel::Detailed, "failed to create cache directory")?;
     Ok(dir)
 }
 
 impl InterpreterContext {
-    pub fn new(config: InterpreterConfig) -> anyhow::Result<Self> {
+    pub fn new(config: InterpreterConfig) -> Result<Self> {
         let cache_dir = if config.enable_cache {
             config.cache_dir.or_else(|| {
                 init_config_dir()
@@ -123,9 +126,12 @@ impl InterpreterContext {
         file_name: &str,
         content: &str,
         use_cache: bool,
-    ) -> anyhow::Result<()> {
+    ) -> Result<()> {
         if self.scopes.has_package(&config.package_id) {
-            bail!("package {} already exists", config.package_id.display());
+            bail1!(
+                ErrorLevel::Detailed,
+                format!("package {} already exists", config.package_id.display())
+            );
         }
 
         let digest = Digest::of((&config, file_name, content));
@@ -182,7 +188,7 @@ impl InterpreterContext {
         scope_path: &ScopePath,
         name: &str,
         content: &str,
-    ) -> anyhow::Result<()> {
+    ) -> Result<()> {
         let tokens = parse_tokens(name, content)?;
         let ast: syn::File = syn::parse2(tokens).map_err(|e| {
             Error::new(
@@ -196,7 +202,7 @@ impl InterpreterContext {
         self.load_parsed_file(scope_path, &ast)
     }
 
-    fn load_parsed_file(&mut self, scope_path: &ScopePath, ast: &syn::File) -> anyhow::Result<()> {
+    fn load_parsed_file(&mut self, scope_path: &ScopePath, ast: &syn::File) -> Result<()> {
         init_scopes_for_items(self, scope_path, &ast.items)?;
         resolve_imports(self, scope_path.package_id())?;
         // TODO: handle impls inside fns, etc.
@@ -204,12 +210,18 @@ impl InterpreterContext {
         Ok(())
     }
 
-    pub fn print_to_stdout(&self, data: impl AsRef<[u8]>) -> anyhow::Result<()> {
+    pub fn print_to_stdout(&self, data: impl AsRef<[u8]>) -> Result<()> {
         if self.capture_stdout {
-            self.stdout_sender.send(data.as_ref().to_vec())?;
+            self.stdout_sender
+                .send(data.as_ref().to_vec())
+                .context1(ErrorLevel::Detailed, "failed to send captured stdout")?;
         } else {
-            stdout().write_all(data.as_ref())?;
-            stdout().flush()?;
+            stdout()
+                .write_all(data.as_ref())
+                .context1(ErrorLevel::Detailed, "failed to write to stdout")?;
+            stdout()
+                .flush()
+                .context1(ErrorLevel::Detailed, "failed to flush stdout")?;
         }
         Ok(())
     }
@@ -234,28 +246,42 @@ impl Digest {
     }
 }
 
-fn load_package_from_cache(file_path: &Path) -> anyhow::Result<Option<Package>> {
-    if !file_path.fs_err_try_exists()? {
+fn load_package_from_cache(file_path: &Path) -> Result<Option<Package>> {
+    if !file_path
+        .fs_err_try_exists()
+        .context1(ErrorLevel::Detailed, "failed to check cache file")?
+    {
         return Ok(None);
     }
     // TODO: use mmap
-    let content = fs_err::read(file_path)?;
-    let package = postcard::from_bytes::<Package>(&content)?;
+    let content =
+        fs_err::read(file_path).context1(ErrorLevel::Detailed, "failed to read cache file")?;
+    let package = postcard::from_bytes::<Package>(&content)
+        .context1(ErrorLevel::Detailed, "failed to decode cached package")?;
     info!("loaded package {} from cache", package.id().display());
 
     Ok(Some(package))
 }
 
-fn save_package_to_cache(package: &Package, file_path: &Path) -> anyhow::Result<()> {
-    let mut writer = BufWriter::new(fs_err::File::create(file_path)?);
-    postcard::to_io(package, &mut writer)?;
-    writer.flush()?;
-    writer.get_mut().sync_all()?;
+fn save_package_to_cache(package: &Package, file_path: &Path) -> Result<()> {
+    let mut writer = BufWriter::new(
+        fs_err::File::create(file_path)
+            .context1(ErrorLevel::Detailed, "failed to create cache file")?,
+    );
+    postcard::to_io(package, &mut writer)
+        .context1(ErrorLevel::Detailed, "failed to encode package for cache")?;
+    writer
+        .flush()
+        .context1(ErrorLevel::Detailed, "failed to flush cache file")?;
+    writer
+        .get_mut()
+        .sync_all()
+        .context1(ErrorLevel::Detailed, "operation failed")?;
     info!("saved package {} to cache", package.id().display());
     Ok(())
 }
 
-fn parse_source_code(name: &str, content: &str) -> anyhow::Result<syn::File> {
+fn parse_source_code(name: &str, content: &str) -> Result<syn::File> {
     let tokens = parse_tokens(name, content)?;
     syn::parse2(tokens).map_err(|e| {
         Error::new(
@@ -265,6 +291,5 @@ fn parse_source_code(name: &str, content: &str) -> anyhow::Result<syn::File> {
             "invalid syntax",
             ErrorLevel::Detailed,
         )
-        .into()
     })
 }

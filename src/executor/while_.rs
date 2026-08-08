@@ -1,7 +1,8 @@
 use {
     crate::{
-        Error, ErrorId, ScopePath,
+        ScopePath, bail1,
         binding::BindingFrameKind,
+        error::{Error, ErrorId, Result},
         executor::{
             ExecutionContext, ExpressionOutput,
             block::execute_block_inner,
@@ -13,7 +14,6 @@ use {
         type_::{Type, TypeHint},
         value::ValueBox,
     },
-    anyhow::bail,
     syn::spanned::Spanned,
 };
 
@@ -22,7 +22,7 @@ pub fn execute_while_expression(
     scope_path: &ScopePath,
     expr_while: &syn::ExprWhile,
     type_hint: &TypeHint,
-) -> anyhow::Result<ExpressionOutput> {
+) -> Result<ExpressionOutput> {
     // Scope for both the condition (and any binding it might introduce)
     // and the loop body.
     let new_scope_path = scope_path.join(ScopePathComponent::while_(expr_while));
@@ -92,7 +92,7 @@ pub fn execute_while_iteration(
     new_scope_path: &ScopePath,
     expr_while: &syn::ExprWhile,
     type_hint: &TypeHint,
-) -> anyhow::Result<ExpressionOutput> {
+) -> Result<ExpressionOutput> {
     let condition_value = execute_expression(
         context.reborrow(),
         new_scope_path,
@@ -104,7 +104,7 @@ pub fn execute_while_iteration(
         ExpressionOutput::Value(value) => value,
         ExpressionOutput::Break(request) => {
             if request.label.is_none() {
-                bail!(Error::new(
+                bail1!(Error::new(
                     ErrorId::BreakWithoutLabelInCondition,
                     &request.span,
                     "`break` with no label in the condition of a `while` loop",
@@ -119,7 +119,7 @@ pub fn execute_while_iteration(
         }
         ExpressionOutput::Continue(request) => {
             if request.label.is_none() {
-                bail!(Error::new(
+                bail1!(Error::new(
                     ErrorId::ContinueWithoutLabelInCondition,
                     &request.span,
                     "`continue` with no label in the condition of a `while` loop",

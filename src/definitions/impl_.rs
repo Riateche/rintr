@@ -6,7 +6,7 @@ use {
             Bounds, ConstDefinition, ImplItemDefinition, ImplItemDefinitionOrError,
             MethodDefinition, TypeParameter, TypeParameters, as_mut_unwrap,
         },
-        error::{Context1, Error, ErrorId, ErrorLevel, Result},
+        error::{Context1, Error, ErrorLevel, Result},
         executor::{parse_visibility, syn_type_to_type},
         name_resolver::PathContext,
         namespace::Visibility,
@@ -153,15 +153,8 @@ impl InherentImpl {
         for impl_item in &item.items {
             match impl_item {
                 syn::ImplItem::Const(item) => {
-                    let visibility = parse_visibility(
-                        context,
-                        impl_scope_path,
-                        &item.vis,
-                        error_level,
-                    )
-                    .map_err(|e| {
-                        Error::from_anyhow(e, ErrorId::IncorrectVisibility, &item.vis, error_level)
-                    });
+                    let visibility =
+                        parse_visibility(context, impl_scope_path, &item.vis, error_level);
 
                     items.push(InherentImplItemInfo {
                         visibility,
@@ -170,15 +163,8 @@ impl InherentImpl {
                     });
                 }
                 syn::ImplItem::Fn(item) => {
-                    let visibility = parse_visibility(
-                        context,
-                        impl_scope_path,
-                        &item.vis,
-                        error_level,
-                    )
-                    .map_err(|e| {
-                        Error::from_anyhow(e, ErrorId::IncorrectVisibility, &item.vis, error_level)
-                    });
+                    let visibility =
+                        parse_visibility(context, impl_scope_path, &item.vis, error_level);
                     items.push(InherentImplItemInfo {
                         visibility,
                         ident: item.sig.ident.clone(),

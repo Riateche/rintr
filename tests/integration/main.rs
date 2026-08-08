@@ -64,7 +64,7 @@ fn no_main() {
             println!("{}", 1_u32);
         }
         "#,
-        @"no main function"
+        @"Error: no main function"
     );
 }
 

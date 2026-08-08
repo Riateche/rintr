@@ -1,9 +1,10 @@
 use {
     crate::{
+        bail1,
         definitions::{
             EnumVariantDefinition, FieldsDefinitionKind, StructDefinition, TypeParameters,
         },
-        error::{Error, ErrorId, unsupported},
+        error::{Context1, Error, ErrorId, Result, unsupported},
         executor::{
             ExecutionContext, ExpressionOutput, execute_expression, missing_fields_error_text,
             type_inference::{InferencePoint, infer_generic_params},
@@ -16,7 +17,6 @@ use {
         type_::{Type, TypeHint},
         value::{EnumValue, FieldsValueKind, StructValue, ValueBox},
     },
-    anyhow::{Context, bail},
     cadd::convert::IntoType,
     indexmap::IndexMap,
     itertools::Itertools,
@@ -78,9 +78,9 @@ pub fn execute_struct_expression(
     scope_path: &ScopePath,
     expr: &ExprStruct,
     type_hint: &TypeHint,
-) -> anyhow::Result<ExpressionOutput> {
+) -> Result<ExpressionOutput> {
     if let Some(qself) = &expr.qself {
-        bail!(unsupported(
+        bail1!(unsupported(
             qself,
             "qualified type path",
             context.error_level
@@ -110,10 +110,10 @@ pub fn execute_struct_expression(
                 .get(&variant.item.path().enum_scope)?
                 .type_namespace
                 .get(&variant.item.path().variant)
-                .context("missing enum variant definition")?
+                .context1(context.error_level, "missing enum variant definition")?
                 .kind
                 .as_enum_variant()
-                .context("expected enum variant definition")?
+                .context1(context.error_level, "expected enum variant definition")?
                 .definition(context.interpreter, context.error_level)?,
         ),
     };
@@ -138,7 +138,7 @@ pub fn execute_struct_expression(
                 match &field.member {
                     syn::Member::Named(ident) => {
                         let Some(field_definition) = fields.get(ident) else {
-                            bail!(Error::new(
+                            bail1!(Error::new(
                                 ErrorId::NoSuchField,
                                 ident,
                                 format!(
@@ -170,7 +170,7 @@ pub fn execute_struct_expression(
                         )?);
                         if definition.type_params().params().is_empty() {
                             if value.type_() != &expected_field_type {
-                                bail!(Error::new(
+                                bail1!(Error::new(
                                     ErrorId::TypeMismatch,
                                     &field.expr,
                                     format!(
@@ -191,11 +191,11 @@ pub fn execute_struct_expression(
                         }
                         let canonical_ident = field_definition
                             .ident()
-                            .context("missing ident in named field")?
+                            .context1(context.error_level, "missing ident in named field")?
                             .clone();
                         let old = values.insert(canonical_ident, value);
                         if old.is_some() {
-                            bail!(Error::new(
+                            bail1!(Error::new(
                                 ErrorId::DuplicateField,
                                 ident,
                                 format!("field `{}` specified more than once", ident,),
@@ -205,7 +205,7 @@ pub fn execute_struct_expression(
                         }
                     }
                     syn::Member::Unnamed(index) => {
-                        bail!(Error::new(
+                        bail1!(Error::new(
                             ErrorId::FieldsKindMismatch,
                             index,
                             format!(
@@ -225,7 +225,7 @@ pub fn execute_struct_expression(
                     .keys()
                     .filter(|key| !values.contains_key(*key))
                     .collect_vec();
-                bail!(Error::new(
+                bail1!(Error::new(
                     ErrorId::MissingField,
                     &expr.path,
                     format!(
@@ -246,7 +246,7 @@ pub fn execute_struct_expression(
             for field in &expr.fields {
                 match &field.member {
                     syn::Member::Named(ident) => {
-                        bail!(Error::new(
+                        bail1!(Error::new(
                             ErrorId::FieldsKindMismatch,
                             ident,
                             format!(
@@ -259,9 +259,12 @@ pub fn execute_struct_expression(
                         ));
                     }
                     syn::Member::Unnamed(index) => {
-                        let index_value = index.index.cinto_type::<usize>()?;
+                        let index_value = index
+                            .index
+                            .cinto_type::<usize>()
+                            .context1(context.error_level, "invalid tuple field index")?;
                         let Some(field_definition) = field_definitions.get(index_value) else {
-                            bail!(Error::new(
+                            bail1!(Error::new(
                                 ErrorId::NoSuchField,
                                 index,
                                 format!(
@@ -292,7 +295,7 @@ pub fn execute_struct_expression(
                         )?);
                         if definition.type_params().params().is_empty() {
                             if value.type_() != &expected_field_type {
-                                bail!(Error::new(
+                                bail1!(Error::new(
                                     ErrorId::TypeMismatch,
                                     &field.expr,
                                     format!(
@@ -313,7 +316,7 @@ pub fn execute_struct_expression(
                         }
                         let old = values.insert(index_value, value);
                         if old.is_some() {
-                            bail!(Error::new(
+                            bail1!(Error::new(
                                 ErrorId::DuplicateField,
                                 index,
                                 format!("field `{}` specified more than once", index.index),
@@ -329,7 +332,7 @@ pub fn execute_struct_expression(
                 let missing = (0..field_definitions.len())
                     .filter(|key| !values.contains_key(key))
                     .collect_vec();
-                bail!(Error::new(
+                bail1!(Error::new(
                     ErrorId::MissingField,
                     &expr.path,
                     format!(
@@ -346,7 +349,7 @@ pub fn execute_struct_expression(
         }
         FieldsDefinitionKind::Unit => {
             if let Some(field) = expr.fields.first() {
-                bail!(Error::new(
+                bail1!(Error::new(
                     ErrorId::FieldsKindMismatch,
                     &field.member,
                     format!(

@@ -1,12 +1,13 @@
 use {
     crate::{
-        Error, ErrorId,
+        bail1,
         context::InterpreterContext,
         definitions::{
             ConstItem, EnumItem, EnumVariantItem, EnumVariantValueItem, FunctionItem, StaticItem,
             StructItem, StructValueItem, TraitItem, TraitPath, TypeParameter,
         },
-        error::ErrorLevel,
+        ensure1,
+        error::{Error, ErrorId, ErrorLevel, Result},
         import::{Import, ImportTargetPath, ResolveState, flatten_imports},
         name_resolver::{PathContext, resolve_path_as_module},
         namespace::{
@@ -18,7 +19,6 @@ use {
         scope_path::{EnumVariantPath, ScopePath, ScopePathComponent},
         type_::Type,
     },
-    anyhow::{bail, ensure},
     parking_lot::Mutex,
     std::sync::Arc,
     strum::IntoEnumIterator,
@@ -30,7 +30,7 @@ pub fn init_scopes_for_items(
     context: &mut InterpreterContext,
     scope_path: &ScopePath,
     items: &[syn::Item],
-) -> anyhow::Result<()> {
+) -> Result<()> {
     for item in items {
         init_scopes_for_item(context, scope_path, item)?;
     }
@@ -42,7 +42,7 @@ pub fn parse_visibility(
     scope_path: &ScopePath,
     visibility: &syn::Visibility,
     error_level: ErrorLevel,
-) -> anyhow::Result<Visibility> {
+) -> Result<Visibility> {
     match visibility {
         syn::Visibility::Public(_) => Ok(Visibility::Public),
         syn::Visibility::Restricted(visibility) => {
@@ -60,7 +60,7 @@ pub fn parse_visibility(
                         )
                     })?
                 } else {
-                    bail!(
+                    bail1!(
                         Error::new(
                             ErrorId::IncorrectVisibility,
                             &visibility.path,
@@ -85,7 +85,7 @@ pub fn parse_visibility(
                     error_level,
                 )?;
                 if !path.is_ancestor_of(scope_path) {
-                    bail!(Error::new(
+                    bail1!(Error::new(
                         ErrorId::VisibilityNotAncestorModule,
                         &visibility.path,
                         "visibilities can only be restricted to ancestor modules",
@@ -108,7 +108,7 @@ fn init_scopes_for_item(
     context: &mut InterpreterContext,
     scope_path: &ScopePath,
     item: &syn::Item,
-) -> anyhow::Result<()> {
+) -> Result<()> {
     match item {
         syn::Item::Const(item) => {
             if item.ident != "_" {
@@ -190,7 +190,7 @@ fn init_scopes_for_item(
                 rename.clone()
             } else {
                 if item.ident == "self" {
-                    bail!(Error::new(
+                    bail1!(Error::new(
                         ErrorId::UnnamedImport,
                         &item,
                         "`extern crate self;` requires renaming",
@@ -211,7 +211,7 @@ fn init_scopes_for_item(
             {
                 target.package_id.clone()
             } else {
-                bail!(Error::new(
+                bail1!(Error::new(
                     ErrorId::UnresolvedName,
                     &item.ident,
                     format!(
@@ -584,7 +584,7 @@ fn init_scopes_for_expr(
     context: &mut InterpreterContext,
     scope_path: &ScopePath,
     expr: &syn::Expr,
-) -> anyhow::Result<()> {
+) -> Result<()> {
     match expr {
         syn::Expr::Array(expr) => {
             for expr in &expr.elems {
@@ -755,7 +755,7 @@ fn init_scopes_for_block(
     context: &mut InterpreterContext,
     scope_path: &ScopePath,
     block: &syn::Block,
-) -> anyhow::Result<()> {
+) -> Result<()> {
     let impl_scope_path =
         context
             .scopes
@@ -770,7 +770,7 @@ fn init_scopes_for_statement(
     context: &mut InterpreterContext,
     scope_path: &ScopePath,
     statement: &syn::Stmt,
-) -> anyhow::Result<()> {
+) -> Result<()> {
     match statement {
         syn::Stmt::Local(local) => {
             if let Some(init) = &local.init {
@@ -795,11 +795,11 @@ fn init_scopes_for_impl_item(
     context: &mut InterpreterContext,
     scope_path: &ScopePath,
     item: &syn::ImplItem,
-) -> anyhow::Result<()> {
+) -> Result<()> {
     match item {
         syn::ImplItem::Const(item) => {
             if item.ident == "_" {
-                bail!(Error::new(
+                bail1!(Error::new(
                     ErrorId::UnnamedConst,
                     &item.ident,
                     "`const` items in this context need a name",
@@ -840,8 +840,12 @@ fn init_scopes_for_impl_item(
 fn register_generic_params(
     scope: &mut Scope,
     generics: &syn::Generics,
-) -> anyhow::Result<Vec<TypeParameter>> {
-    ensure!(scope.type_params.is_empty(), "scope already has generics");
+) -> Result<Vec<TypeParameter>> {
+    ensure1!(
+        scope.type_params.is_empty(),
+        ErrorLevel::Detailed,
+        "scope already has generics"
+    );
     let mut output = Vec::new();
     if let Some(ScopePathComponent::Trait(ident)) = scope.path.last() {
         let param = TypeParameter::new(

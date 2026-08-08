@@ -1,14 +1,13 @@
 use {
     crate::{
-        ScopePath,
+        ScopePath, bail1,
         context::InterpreterContext,
         definitions::{InherentImpl, TraitImpl},
-        error::{ErrorLevel, unsupported},
+        error::{ErrorLevel, Result, unsupported},
         executor::syn_type_to_type,
         name_resolver::PathContext,
         scope_path::ScopePathComponent,
     },
-    anyhow::bail,
     quote::ToTokens,
     std::sync::Arc,
 };
@@ -21,7 +20,7 @@ pub fn register_impls<'a>(
     context: &mut InterpreterContext,
     scope_path: &ScopePath,
     items: impl Iterator<Item = &'a syn::Item>,
-) -> anyhow::Result<()> {
+) -> Result<()> {
     for item in items {
         match item {
             syn::Item::Impl(item_impl) => {
@@ -102,7 +101,7 @@ pub fn register_impls<'a>(
                 if let Some((_brace, content)) = &item_mod.content {
                     register_impls(context, &new_scope_path, content.iter())?;
                 } else {
-                    bail!(unsupported(
+                    bail1!(unsupported(
                         &item_mod,
                         "external module file",
                         ErrorLevel::Detailed

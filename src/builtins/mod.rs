@@ -2,10 +2,11 @@
 
 use {
     crate::{
-        ALLOC_PACKAGE_ID, CORE_PACKAGE_ID, Error, ErrorId, PackageId, STD_PACKAGE_ID,
+        ALLOC_PACKAGE_ID, CORE_PACKAGE_ID, PackageId, STD_PACKAGE_ID, bail1,
         context::InterpreterContext,
         definitions::TraitPath,
-        error::ErrorLevel,
+        ensure1,
+        error::{Context1, Error, ErrorId, ErrorLevel, Result},
         executor::{ExecutionContext, call_function},
         name_resolver::{PathContext, resolve_path_as_module},
         operators::WELL_KNOWN_TRAITS,
@@ -16,7 +17,6 @@ use {
         type_::{IntegerType, Type},
         value::{FnValue, RefValue, TupleValue, TypeToConstRintrType, Value, ValueBox},
     },
-    anyhow::{Context, bail, ensure},
     itertools::Itertools,
     proc_macro2::Span,
     std::{
@@ -44,27 +44,32 @@ pub struct BuiltinFunctionInput<'a, 'b> {
 }
 
 impl<'a, 'b> BuiltinFunctionInput<'a, 'b> {
-    pub fn ensure_arg_count(&self, generics: usize, args: usize) -> anyhow::Result<()> {
+    pub fn ensure_arg_count(&self, generics: usize, args: usize) -> Result<()> {
         // Function call normally checks for argument count before the function's
         // implementation is called, so failing here is an internal error.
-        ensure!(
+        ensure1!(
             self.generic_arguments.len() == generics,
-            "invalid number of generic arguments: expected {}, provided {}",
-            generics,
-            self.generic_arguments.len()
+            ErrorLevel::Detailed,
+            format!(
+                "invalid number of generic arguments: expected {}, provided {}",
+                generics,
+                self.generic_arguments.len()
+            )
         );
-        ensure!(
+        ensure1!(
             self.arguments.len() == args,
-            "invalid number of generic arguments: expected {}, provided {}",
-            args,
-            self.arguments.len()
+            ErrorLevel::Detailed,
+            format!(
+                "invalid number of generic arguments: expected {}, provided {}",
+                args,
+                self.arguments.len()
+            )
         );
         Ok(())
     }
 }
 
-pub type BuiltinFn =
-    Arc<dyn Fn(BuiltinFunctionInput<'_, '_>) -> anyhow::Result<ValueBox> + Send + Sync>;
+pub type BuiltinFn = Arc<dyn Fn(BuiltinFunctionInput<'_, '_>) -> Result<ValueBox> + Send + Sync>;
 
 /// Create a built-in function with signature `fn(T1) -> T2`.
 fn builtin_unary_fn<T1, T2, F>(f: F) -> BuiltinFn
@@ -582,20 +587,25 @@ impl TraitImplOverride {
 fn override_fn(
     context: &mut InterpreterContext,
     path: &str,
-    f: impl Fn(BuiltinFunctionInput<'_, '_>) -> anyhow::Result<ValueBox> + Send + Sync + 'static,
-) -> anyhow::Result<()> {
-    let mut syn_path = syn::parse_str::<syn::Path>(path)?;
-    ensure!(
+    f: impl Fn(BuiltinFunctionInput<'_, '_>) -> Result<ValueBox> + Send + Sync + 'static,
+) -> Result<()> {
+    let mut syn_path = syn::parse_str::<syn::Path>(path)
+        .context1(ErrorLevel::Detailed, "invalid built-in path")?;
+    ensure1!(
         syn_path.segments.len() >= 2,
+        ErrorLevel::Detailed,
         "expected at least 2 path segments"
     );
     let package_id: &PackageId = match syn_path.segments[0].ident.to_string().as_str() {
         "core" => &CORE_PACKAGE_ID,
         "alloc" => &ALLOC_PACKAGE_ID,
         "std" => &STD_PACKAGE_ID,
-        _ => bail!("invalid path"),
+        _ => bail1!(ErrorLevel::Detailed, "invalid path"),
     };
-    let last = syn_path.segments.pop().context("empty path")?;
+    let last = syn_path
+        .segments
+        .pop()
+        .context1(ErrorLevel::Detailed, "empty path")?;
 
     let parent_scope_path = resolve_path_as_module(
         context,
@@ -609,10 +619,10 @@ fn override_fn(
         .get_mut(&parent_scope_path)?
         .value_namespace
         .get_mut(&last.value().ident)
-        .context("invalid fn path: item not found")?
+        .context1(ErrorLevel::Detailed, "invalid fn path: item not found")?
         .kind
         .as_function_mut()
-        .context("invalid fn path: not a function")?
+        .context1(ErrorLevel::Detailed, "invalid fn path: not a function")?
         .clone();
     let mut fn_definition = fn_item.definition_mut(context, ErrorLevel::Detailed)?;
     fn_definition.set_builtin(Some(Arc::new(f)));
@@ -633,10 +643,7 @@ fn override_fn(
 ///
 /// As built-ins are not serializable, this function should also be called after
 /// deserializing packages.
-pub fn override_builtins(
-    context: &mut InterpreterContext,
-    overflow_checks: bool,
-) -> anyhow::Result<()> {
+pub fn override_builtins(context: &mut InterpreterContext, overflow_checks: bool) -> Result<()> {
     macro_rules! integer_builtins {
         ($ty:ty) => {
             [
@@ -756,11 +763,14 @@ pub fn override_builtins(
                 override_,
             );
         if let Some(old) = old {
-            bail!(
-                "duplicate override: `impl {}<{}> for {}`",
-                old.trait_path.ident,
-                old.trait_arguments.iter().format(", "),
-                old.self_type
+            bail1!(
+                ErrorLevel::Detailed,
+                format!(
+                    "duplicate override: `impl {}<{}> for {}`",
+                    old.trait_path.ident,
+                    old.trait_arguments.iter().format(", "),
+                    old.self_type
+                )
             );
         }
     }
@@ -794,7 +804,12 @@ pub fn override_builtins(
                 .keys()
                 .map(|(path, args)| format!("`{}<{}>`", path, args.iter().format(", ")))
                 .join(", ");
-            bail!("trait impls not found for `{self_type}`: {missing}\nexisting impls: {existing}");
+            bail1!(
+                ErrorLevel::Detailed,
+                format!(
+                    "trait impls not found for `{self_type}`: {missing}\nexisting impls: {existing}"
+                )
+            );
         }
     }
 
@@ -820,7 +835,7 @@ pub fn override_builtins(
 /// Create a package and scopes for [language prelude](https://doc.rust-lang.org/reference/names/preludes.html#language-prelude).
 ///
 /// See also: [`LANGUAGE_PRELUDE_PACKAGE_ID`] docs.
-pub fn register_language_prelude(context: &mut InterpreterContext) -> anyhow::Result<()> {
+pub fn register_language_prelude(context: &mut InterpreterContext) -> Result<()> {
     let package = Package::new(
         PackageConfig {
             package_id: LANGUAGE_PRELUDE_PACKAGE_ID.clone(),
@@ -848,7 +863,7 @@ pub fn register_language_prelude(context: &mut InterpreterContext) -> anyhow::Re
     Ok(())
 }
 
-fn ctpop(input: BuiltinFunctionInput<'_, '_>) -> anyhow::Result<ValueBox> {
+fn ctpop(input: BuiltinFunctionInput<'_, '_>) -> Result<ValueBox> {
     input.ensure_arg_count(1, 1)?;
     let type_ = &input.generic_arguments[0];
     let type_ = type_
@@ -874,74 +889,77 @@ fn ctpop(input: BuiltinFunctionInput<'_, '_>) -> anyhow::Result<ValueBox> {
     let output: u32 = match type_ {
         IntegerType::I8 => arg1
             .downcast_ref::<i8>()
-            .context("type mismatch")?
+            .context1(ErrorLevel::Detailed, "type mismatch")?
             .count_ones(),
         IntegerType::I16 => arg1
             .downcast_ref::<i16>()
-            .context("type mismatch")?
+            .context1(ErrorLevel::Detailed, "type mismatch")?
             .count_ones(),
         IntegerType::I32 => arg1
             .downcast_ref::<i32>()
-            .context("type mismatch")?
+            .context1(ErrorLevel::Detailed, "type mismatch")?
             .count_ones(),
         IntegerType::I64 => arg1
             .downcast_ref::<i64>()
-            .context("type mismatch")?
+            .context1(ErrorLevel::Detailed, "type mismatch")?
             .count_ones(),
         IntegerType::I128 => arg1
             .downcast_ref::<i128>()
-            .context("type mismatch")?
+            .context1(ErrorLevel::Detailed, "type mismatch")?
             .count_ones(),
         IntegerType::U8 => arg1
             .downcast_ref::<u8>()
-            .context("type mismatch")?
+            .context1(ErrorLevel::Detailed, "type mismatch")?
             .count_ones(),
         IntegerType::U16 => arg1
             .downcast_ref::<u16>()
-            .context("type mismatch")?
+            .context1(ErrorLevel::Detailed, "type mismatch")?
             .count_ones(),
         IntegerType::U32 => arg1
             .downcast_ref::<u32>()
-            .context("type mismatch")?
+            .context1(ErrorLevel::Detailed, "type mismatch")?
             .count_ones(),
         IntegerType::U64 => arg1
             .downcast_ref::<u64>()
-            .context("type mismatch")?
+            .context1(ErrorLevel::Detailed, "type mismatch")?
             .count_ones(),
         IntegerType::U128 => arg1
             .downcast_ref::<u128>()
-            .context("type mismatch")?
+            .context1(ErrorLevel::Detailed, "type mismatch")?
             .count_ones(),
         IntegerType::ISize => arg1
             .downcast_ref::<isize>()
-            .context("type mismatch")?
+            .context1(ErrorLevel::Detailed, "type mismatch")?
             .count_ones(),
         IntegerType::USize => arg1
             .downcast_ref::<usize>()
-            .context("type mismatch")?
+            .context1(ErrorLevel::Detailed, "type mismatch")?
             .count_ones(),
     };
 
     Ok(ValueBox::new(output))
 }
 
-fn const_eval_select(input: BuiltinFunctionInput<'_, '_>) -> anyhow::Result<ValueBox> {
+fn const_eval_select(input: BuiltinFunctionInput<'_, '_>) -> Result<ValueBox> {
     input.ensure_arg_count(4, 3)?;
     let args = &input.arguments[0];
     let _called_in_const = &input.arguments[1];
     let called_at_rt = &input.arguments[2];
 
     let args_value = args.value.try_read(&args.span)?;
-    let args_value = args_value
-        .downcast_ref::<TupleValue>()
-        .context("value type mismatch: args is not tuple")?;
+    let args_value = args_value.downcast_ref::<TupleValue>().context1(
+        ErrorLevel::Detailed,
+        "value type mismatch: args is not tuple",
+    )?;
 
     let called_at_rt = called_at_rt.value.try_read(&called_at_rt.span)?;
-    let called_at_rt = called_at_rt
-        .downcast_ref::<FnValue>()
-        .context("value type mismatch: called_at_rt is not fn")?;
-    ensure!(
+    let called_at_rt = called_at_rt.downcast_ref::<FnValue>().context1(
+        ErrorLevel::Detailed,
+        "value type mismatch: called_at_rt is not fn",
+    )?;
+    ensure1!(
         args_value.fields().len() == called_at_rt.0.fn_type().arguments().len(),
+        ErrorLevel::Detailed,
         "const_eval_select arg count mismatch"
     );
 
@@ -958,19 +976,26 @@ fn const_eval_select(input: BuiltinFunctionInput<'_, '_>) -> anyhow::Result<Valu
     )
 }
 
-fn transmute(input: BuiltinFunctionInput<'_, '_>) -> anyhow::Result<ValueBox> {
+fn transmute(input: BuiltinFunctionInput<'_, '_>) -> Result<ValueBox> {
     input.ensure_arg_count(2, 1)?;
     let src_type = &input.generic_arguments[0];
     let dst_type = &input.generic_arguments[1];
     let src_size = src_type
         .byte_size(input.context.interpreter, input.call_span)?
-        .with_context(|| format!("unsized type: {}", src_type.description_for_error()))?;
+        .with_context1(ErrorLevel::Detailed, || {
+            format!("unsized type: {}", src_type.description_for_error())
+        })?;
     let dst_size = dst_type
         .byte_size(input.context.interpreter, input.call_span)?
-        .with_context(|| format!("unsized type: {}", dst_type.description_for_error()))?;
+        .with_context1(ErrorLevel::Detailed, || {
+            format!("unsized type: {}", dst_type.description_for_error())
+        })?;
     if src_size != dst_size {
-        bail!(
-            "invalid transmute from `{src_type}` ({src_size} bytes) to `{dst_type}` ({dst_size} bytes)"
+        bail1!(
+            ErrorLevel::Detailed,
+            format!(
+                "invalid transmute from `{src_type}` ({src_size} bytes) to `{dst_type}` ({dst_size} bytes)"
+            )
         );
     }
     let arg = &input.arguments[0];
@@ -985,7 +1010,7 @@ fn transmute(input: BuiltinFunctionInput<'_, '_>) -> anyhow::Result<ValueBox> {
     Ok(ValueBox::from_boxed(value))
 }
 
-fn unchecked_sub(input: BuiltinFunctionInput<'_, '_>) -> anyhow::Result<ValueBox> {
+fn unchecked_sub(input: BuiltinFunctionInput<'_, '_>) -> Result<ValueBox> {
     input.ensure_arg_count(1, 2)?;
     let type_ = &input.generic_arguments[0];
     let type_ = type_
@@ -1015,10 +1040,17 @@ fn unchecked_sub(input: BuiltinFunctionInput<'_, '_>) -> anyhow::Result<ValueBox
         arg1: &dyn Value,
         arg2: &dyn Value,
         checked: impl Fn(T, T) -> Option<T>,
-    ) -> anyhow::Result<ValueBox> {
-        let arg1 = arg1.downcast_ref::<T>().context("value type mismatch")?;
-        let arg2 = arg2.downcast_ref::<T>().context("value type mismatch")?;
-        let output = checked(*arg1, *arg2).context("overflow in `unchecked_sub` intrinsic")?;
+    ) -> Result<ValueBox> {
+        let arg1 = arg1
+            .downcast_ref::<T>()
+            .context1(ErrorLevel::Detailed, "value type mismatch")?;
+        let arg2 = arg2
+            .downcast_ref::<T>()
+            .context1(ErrorLevel::Detailed, "value type mismatch")?;
+        let output = checked(*arg1, *arg2).context1(
+            ErrorLevel::Detailed,
+            "overflow in `unchecked_sub` intrinsic",
+        )?;
         Ok(ValueBox::new(output))
     }
 

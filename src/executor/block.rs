@@ -1,8 +1,8 @@
 use {
     crate::{
-        Error, ErrorId,
+        bail1,
         binding::BindingFrameKind,
-        error::unsupported,
+        error::{Error, ErrorId, Result, unsupported},
         executor::{
             ExecutionContext, ExpressionOutput, check_type, execute_expression,
             macro_::execute_macro, match_::try_match,
@@ -12,7 +12,6 @@ use {
         type_::{Type, TypeHint},
         value::ValueBox,
     },
-    anyhow::bail,
     syn::{Block, ExprBlock},
 };
 
@@ -24,7 +23,7 @@ pub fn execute_block_inner(
     scope_path: &ScopePath,
     block: &Block,
     type_hint: &TypeHint,
-) -> anyhow::Result<ExpressionOutput> {
+) -> Result<ExpressionOutput> {
     let mut iter = block.stmts.iter().peekable();
     while let Some(stmt) = iter.next() {
         let is_last = iter.peek().is_none();
@@ -65,7 +64,7 @@ pub fn execute_block_inner(
                             diverge,
                             &TypeHint::Exact(Type::Never)
                         )?);
-                        bail!(Error::new(
+                        bail1!(Error::new(
                             ErrorId::NonDivergingElse,
                             &local.pat,
                             "`else` clause of `let...else` does not diverge",
@@ -133,7 +132,7 @@ pub fn execute_block(
     scope_path: &ScopePath,
     block: &Block,
     type_hint: &TypeHint,
-) -> anyhow::Result<ExpressionOutput> {
+) -> Result<ExpressionOutput> {
     let new_scope_path = scope_path.join(ScopePathComponent::block(block));
 
     context
@@ -149,12 +148,12 @@ pub fn execute_block_expression(
     scope_path: &ScopePath,
     expr_block: &ExprBlock,
     type_hint: &TypeHint,
-) -> anyhow::Result<ExpressionOutput> {
+) -> Result<ExpressionOutput> {
     if let Some(label) = &expr_block.label {
-        bail!(unsupported(&label, "labeled blocks", context.error_level));
+        bail1!(unsupported(&label, "labeled blocks", context.error_level));
     }
     if let Some(attr) = expr_block.attrs.first() {
-        bail!(unsupported(
+        bail1!(unsupported(
             attr,
             "attributes on blocks",
             context.error_level

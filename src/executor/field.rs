@@ -1,12 +1,12 @@
 use {
     crate::{
-        Error, ErrorId, ScopePath,
+        ScopePath, bail1,
+        error::{Error, ErrorId, Result},
         executor::{ExecutionContext, ExpressionOutput, execute_expression, member_text},
         pass_control_flow,
         type_::TypeHint,
         value::{FieldsValueKind, RefMutValue, RefValue, StructValue, TupleValue},
     },
-    anyhow::bail,
     cadd::convert::IntoType,
 };
 
@@ -15,7 +15,7 @@ pub fn execute_field_access(
     scope_path: &ScopePath,
     expr: &syn::ExprField,
     _type_hint: &TypeHint,
-) -> anyhow::Result<ExpressionOutput> {
+) -> Result<ExpressionOutput> {
     let error_level = context.error_level;
     let base = pass_control_flow!(execute_expression(
         context,
@@ -64,7 +64,7 @@ pub fn execute_field_access(
                 .and_then(|index| base.fields().get(index)),
         }
     } else {
-        bail!(Error::new(
+        bail1!(Error::new(
             ErrorId::ExpectedStruct,
             &expr.base,
             format!("{} doesn't have fields", base_type),

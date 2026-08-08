@@ -1,13 +1,13 @@
 use {
     crate::{
-        error::unsupported,
+        bail1, ensure1,
+        error::{Context1, Error, ErrorId, Result, unsupported},
         executor::{ExecutionContext, ExpressionOutput, check_type, execute_expression},
         pass_control_flow,
         scope_path::ScopePath,
         type_::{Type, TypeHint},
         value::ValueBox,
     },
-    anyhow::{Context, bail, ensure},
     syn::{Expr, Macro},
 };
 
@@ -16,13 +16,21 @@ pub fn execute_macro(
     scope_path: &ScopePath,
     mac: &Macro,
     type_hint: &TypeHint,
-) -> anyhow::Result<ExpressionOutput> {
+) -> Result<ExpressionOutput> {
     if mac.path.is_ident("println") {
-        let args = mac.parse_body_with(
-            syn::punctuated::Punctuated::<Expr, syn::Token![,]>::parse_terminated,
-        )?;
+        let args = mac
+            .parse_body_with(syn::punctuated::Punctuated::<Expr, syn::Token![,]>::parse_terminated)
+            .map_err(|e| {
+                Error::new(
+                    ErrorId::SyntaxError,
+                    &e.span(),
+                    e.to_string(),
+                    "invalid syntax",
+                    context.error_level,
+                )
+            })?;
         if args.len() != 2 {
-            bail!(unsupported(
+            bail1!(unsupported(
                 mac,
                 "only `println!(\"{}\", x)` form is supported for now",
                 context.error_level
@@ -34,7 +42,7 @@ pub fn execute_macro(
                 ..
             }) => s.value(),
             _ => {
-                bail!(unsupported(
+                bail1!(unsupported(
                     &args[0],
                     "first argument to `println!` must be a string literal",
                     context.error_level,
@@ -42,7 +50,7 @@ pub fn execute_macro(
             }
         };
         if format_str != "{}" {
-            bail!(unsupported(
+            bail1!(unsupported(
                 &args[0],
                 "only `\"{}\"` format string is supported for now",
                 context.error_level
@@ -54,14 +62,26 @@ pub fn execute_macro(
             &args[1],
             &TypeHint::Infer
         )?);
-        let mut output = value.display()?;
+        let mut output = value.display().map_err(|e| e.with_span(mac))?;
         output.push('\n');
         context.interpreter.print_to_stdout(output)?;
     } else if mac.path.is_ident("assert_eq") {
-        let args = mac.parse_body_with(
-            syn::punctuated::Punctuated::<Expr, syn::Token![,]>::parse_terminated,
-        )?;
-        ensure!(args.len() == 2, "assert_eq! takes 2 arguments");
+        let args = mac
+            .parse_body_with(syn::punctuated::Punctuated::<Expr, syn::Token![,]>::parse_terminated)
+            .map_err(|e| {
+                Error::new(
+                    ErrorId::SyntaxError,
+                    &e.span(),
+                    e.to_string(),
+                    "invalid syntax",
+                    context.error_level,
+                )
+            })?;
+        ensure1!(
+            args.len() == 2,
+            context.error_level,
+            "assert_eq! takes 2 arguments"
+        );
         let left = pass_control_flow!(execute_expression(
             context.reborrow(),
             scope_path,
@@ -74,17 +94,33 @@ pub fn execute_macro(
             &args[1],
             &TypeHint::Likely(left.type_().clone())
         )?);
-        ensure!(
-            left.display()? == right.display()?,
-            "assertion failed: `(left == right)`\n  left: `{}`\n right: `{}`",
-            left.display()?,
-            right.display()?,
+        ensure1!(
+            left.display().map_err(|e| e.with_span(mac))?
+                == right.display().map_err(|e| e.with_span(mac))?,
+            context.error_level,
+            format!(
+                "assertion failed: `(left == right)`\n  left: `{}`\n right: `{}`",
+                left.display().map_err(|e| e.with_span(mac))?,
+                right.display().map_err(|e| e.with_span(mac))?
+            )
         );
     } else if mac.path.is_ident("assert") {
-        let args = mac.parse_body_with(
-            syn::punctuated::Punctuated::<Expr, syn::Token![,]>::parse_terminated,
-        )?;
-        ensure!(args.len() == 1, "assert! takes 1 argument");
+        let args = mac
+            .parse_body_with(syn::punctuated::Punctuated::<Expr, syn::Token![,]>::parse_terminated)
+            .map_err(|e| {
+                Error::new(
+                    ErrorId::SyntaxError,
+                    &e.span(),
+                    e.to_string(),
+                    "invalid syntax",
+                    context.error_level,
+                )
+            })?;
+        ensure1!(
+            args.len() == 1,
+            context.error_level,
+            "assert! takes 1 argument"
+        );
         let value = pass_control_flow!(execute_expression(
             context.reborrow(),
             scope_path,
@@ -93,14 +129,14 @@ pub fn execute_macro(
         )?);
         let value = value
             .with(&args[0], |v| v.downcast_ref::<bool>().copied())?
-            .context("assert expected bool")?;
-        ensure!(value, "assertion failed");
+            .context1(context.error_level, "assert expected bool")?;
+        ensure1!(value, context.error_level, "assertion failed");
     } else {
         let name = mac
             .path
             .get_ident()
             .map_or_else(|| "?".to_string(), |i| i.to_string());
-        bail!(unsupported(
+        bail1!(unsupported(
             &mac.path,
             format!("macro `{name}`"),
             context.error_level

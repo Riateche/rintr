@@ -1,9 +1,9 @@
 use {
     crate::{
-        Error, ErrorId,
         analysis::LocalBindingIdent,
+        bail1,
         binding::BindingFrameKind,
-        error::unsupported,
+        error::{Context1, Error, ErrorId, Result, unsupported},
         executor::{
             ExecutionContext, ExpressionOutput, execute_expression, missing_fields_error_text,
         },
@@ -13,7 +13,6 @@ use {
         type_::{Type, TypeHint},
         value::{EnumValue, FieldsValueKind, ValueBox},
     },
-    anyhow::bail,
     cadd::convert::{IntoType, SaturatingInto},
     indexmap::IndexMap,
     proc_macro2::Span,
@@ -26,7 +25,7 @@ pub fn execute_match_expression(
     scope_path: &ScopePath,
     expr_match: &ExprMatch,
     type_hint: &TypeHint,
-) -> anyhow::Result<ExpressionOutput> {
+) -> Result<ExpressionOutput> {
     let value = pass_control_flow!(execute_expression(
         context.reborrow(),
         scope_path,
@@ -57,8 +56,7 @@ pub fn execute_match_expression(
         "non-exhaustive patterns",
         "value did not match any match arm",
         context.error_level,
-    )
-    .into())
+    ))
 }
 
 pub fn try_match(
@@ -67,7 +65,7 @@ pub fn try_match(
     value: &ValueBox,
     value_span: &impl Spanned,
     pattern: &syn::Pat,
-) -> anyhow::Result<Option<IndexMap<LocalBindingIdent, ValueBox>>> {
+) -> Result<Option<IndexMap<LocalBindingIdent, ValueBox>>> {
     let mut vars = IndexMap::default();
     let value_type = value.type_();
     match pattern {
@@ -84,14 +82,14 @@ pub fn try_match(
                 context.error_level,
             )?;
             let Type::Enum(value_type) = value_type else {
-                bail!(unsupported(
+                bail1!(unsupported(
                     &pattern,
                     "matching on non-enum",
                     context.error_level
                 ));
             };
             if value_type.enum_scope_path() != &enum_variant.enum_scope {
-                bail!(Error::new(
+                bail1!(Error::new(
                     ErrorId::TypeMismatch,
                     value_span,
                     format!(
@@ -105,13 +103,16 @@ pub fn try_match(
             let value = value.try_read(value_span)?;
             if let Some(value) = value.downcast_ref::<EnumValue>() {
                 if value.variant_definition().enum_scope_path() != &enum_variant.enum_scope {
-                    bail!("value stored in type doesn't match value returned by type_()");
+                    bail1!(
+                        context.error_level,
+                        "value stored in type doesn't match value returned by type_()"
+                    );
                 }
                 if value.variant_definition().ident() != &enum_variant.variant {
                     return Ok(None);
                 }
                 if !value.variant_definition().fields().is_unit() {
-                    bail!(Error::new(
+                    bail1!(Error::new(
                         ErrorId::PatternMismatch,
                         &pattern.path,
                         format!(
@@ -124,7 +125,7 @@ pub fn try_match(
                 }
                 Ok(Some(IndexMap::new()))
             } else {
-                bail!(Error::new(
+                bail1!(Error::new(
                     ErrorId::TypeMismatch,
                     value_span,
                     format!(
@@ -148,14 +149,14 @@ pub fn try_match(
                 context.error_level,
             )?;
             let Type::Enum(value_type) = value_type else {
-                bail!(unsupported(
+                bail1!(unsupported(
                     &pattern,
                     "matching on non-enum",
                     context.error_level
                 ));
             };
             if value_type.enum_scope_path() != &enum_variant.enum_scope {
-                bail!(Error::new(
+                bail1!(Error::new(
                     ErrorId::TypeMismatch,
                     value_span,
                     format!(
@@ -169,13 +170,16 @@ pub fn try_match(
             let value = value.try_read(value_span)?;
             if let Some(value) = value.downcast_ref::<EnumValue>() {
                 if value.variant_definition().enum_scope_path() != &enum_variant.enum_scope {
-                    bail!("value stored in type doesn't match value returned by type_()");
+                    bail1!(
+                        context.error_level,
+                        "value stored in type doesn't match value returned by type_()"
+                    );
                 }
                 if value.variant_definition().ident() != &enum_variant.variant {
                     return Ok(None);
                 };
                 let FieldsValueKind::Unnamed(fields) = value.fields() else {
-                    bail!(Error::new(
+                    bail1!(Error::new(
                         ErrorId::PatternMismatch,
                         &pattern.path,
                         format!(
@@ -196,7 +200,7 @@ pub fn try_match(
                 for elem in &pattern.elems {
                     if matches!(elem, syn::Pat::Rest(_)) {
                         if let Some(old_span) = &rest {
-                            bail!(
+                            bail1!(
                                 Error::new(
                                     ErrorId::InvalidPattern,
                                     value_span,
@@ -231,7 +235,7 @@ pub fn try_match(
                     }
                 }
                 if fields_iter.next().is_some() {
-                    bail!(Error::new(
+                    bail1!(Error::new(
                         ErrorId::InvalidPattern,
                         pattern,
                         format!(
@@ -248,7 +252,7 @@ pub fn try_match(
 
                 Ok(Some(vars))
             } else {
-                bail!(Error::new(
+                bail1!(Error::new(
                     ErrorId::TypeMismatch,
                     value_span,
                     format!(
@@ -272,14 +276,14 @@ pub fn try_match(
                 context.error_level,
             )?;
             let Type::Enum(value_type) = value_type else {
-                bail!(unsupported(
+                bail1!(unsupported(
                     &pattern,
                     "matching on non-enum",
                     context.error_level
                 ));
             };
             if value_type.enum_scope_path() != &enum_variant.enum_scope {
-                bail!(Error::new(
+                bail1!(Error::new(
                     ErrorId::TypeMismatch,
                     value_span,
                     format!(
@@ -293,7 +297,10 @@ pub fn try_match(
             let value = value.try_read(value_span)?;
             if let Some(value) = value.downcast_ref::<EnumValue>() {
                 if value.variant_definition().enum_scope_path() != &enum_variant.enum_scope {
-                    bail!("value stored in type doesn't match value returned by type_()");
+                    bail1!(
+                        context.error_level,
+                        "value stored in type doesn't match value returned by type_()"
+                    );
                 }
                 if value.variant_definition().ident() != &enum_variant.variant {
                     return Ok(None);
@@ -307,7 +314,7 @@ pub fn try_match(
                                 syn::Member::Named(ident) => ident.to_string(),
                                 syn::Member::Unnamed(index) => index.index.to_string(),
                             };
-                            bail!(
+                            bail1!(
                                 Error::new(
                                     ErrorId::InvalidPattern,
                                     &field_pattern.member,
@@ -327,7 +334,10 @@ pub fn try_match(
                             value.fields().as_named().and_then(|v| v.get(ident))
                         }
                         syn::Member::Unnamed(index) => {
-                            let index = index.index.cinto_type::<usize>()?;
+                            let index = index
+                                .index
+                                .cinto_type::<usize>()
+                                .context1(context.error_level, "invalid tuple field index")?;
                             value.fields().as_unnamed().and_then(|v| v.get(index))
                         }
                     };
@@ -382,7 +392,7 @@ pub fn try_match(
                         FieldsValueKind::Unit => Vec::new(),
                     };
 
-                    bail!(Error::new(
+                    bail1!(Error::new(
                         ErrorId::MissingField,
                         pattern,
                         format!(
@@ -397,7 +407,7 @@ pub fn try_match(
 
                 Ok(Some(vars))
             } else {
-                bail!(Error::new(
+                bail1!(Error::new(
                     ErrorId::TypeMismatch,
                     value_span,
                     format!(
@@ -430,7 +440,7 @@ pub fn try_match(
         // syn::Pat::TupleStruct(pat_tuple_struct) => todo!(),
         // syn::Pat::Type(pat_type) => todo!(),
         // syn::Pat::Verbatim(token_stream) => todo!(),
-        _ => bail!(unsupported(
+        _ => bail1!(unsupported(
             pattern,
             format!("pattern: {pattern:?}"),
             context.error_level

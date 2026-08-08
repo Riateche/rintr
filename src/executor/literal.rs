@@ -1,15 +1,15 @@
 use {
     crate::{
-        error::{Error, ErrorId, ErrorLevel, unsupported},
+        bail1,
+        error::{Error, ErrorId, ErrorLevel, Result, unsupported},
         type_::{FloatType, IntegerType, NumericType, Type, TypeHint},
         value::{Value, ValueBox},
     },
-    anyhow::bail,
     std::{fmt::Display, str::FromStr},
     syn::ExprLit,
 };
 
-fn handle_int_literal<T>(lit_int: &syn::LitInt, error_level: ErrorLevel) -> anyhow::Result<ValueBox>
+fn handle_int_literal<T>(lit_int: &syn::LitInt, error_level: ErrorLevel) -> Result<ValueBox>
 where
     T: FromStr + Value + Display + Clone + 'static,
     <T as FromStr>::Err: Display,
@@ -26,10 +26,7 @@ where
     Ok(ValueBox::new(v))
 }
 
-fn handle_float_literal<T>(
-    lit_float: &syn::LitFloat,
-    error_level: ErrorLevel,
-) -> anyhow::Result<ValueBox>
+fn handle_float_literal<T>(lit_float: &syn::LitFloat, error_level: ErrorLevel) -> Result<ValueBox>
 where
     T: FromStr + Value + Display + Clone + 'static,
     <T as FromStr>::Err: Display,
@@ -50,16 +47,16 @@ pub fn handle_literal_expression(
     expr: &ExprLit,
     type_hint: &TypeHint,
     error_level: ErrorLevel,
-) -> anyhow::Result<ValueBox> {
+) -> Result<ValueBox> {
     match &expr.lit {
-        syn::Lit::Str(lit_str) => Err(unsupported(lit_str, "string literal", error_level).into()),
-        syn::Lit::ByteStr(lit_byte_str) => {
-            Err(unsupported(lit_byte_str, "byte-string literal", error_level).into())
-        }
-        syn::Lit::CStr(lit_cstr) => {
-            Err(unsupported(lit_cstr, "C string literal", error_level).into())
-        }
-        syn::Lit::Byte(lit_byte) => Err(unsupported(lit_byte, "byte literal", error_level).into()),
+        syn::Lit::Str(lit_str) => Err(unsupported(lit_str, "string literal", error_level)),
+        syn::Lit::ByteStr(lit_byte_str) => Err(unsupported(
+            lit_byte_str,
+            "byte-string literal",
+            error_level,
+        )),
+        syn::Lit::CStr(lit_cstr) => Err(unsupported(lit_cstr, "C string literal", error_level)),
+        syn::Lit::Byte(lit_byte) => Err(unsupported(lit_byte, "byte literal", error_level)),
         syn::Lit::Char(lit_char) => Ok(ValueBox::new(lit_char.value())),
         syn::Lit::Int(lit_int) => match lit_int.suffix() {
             "i8" => handle_int_literal::<i8>(lit_int, error_level),
@@ -100,8 +97,7 @@ pub fn handle_literal_expression(
                 format!("invalid suffix `{unknown}` for number literal"),
                 "invalid suffix",
                 error_level,
-            )
-            .into()),
+            )),
         },
         syn::Lit::Float(lit_float) => match lit_float.suffix() {
             "f32" => handle_float_literal::<f32>(lit_float, error_level),
@@ -112,7 +108,7 @@ pub fn handle_literal_expression(
                         FloatType::F32 => handle_float_literal::<f32>(lit_float, error_level),
                         FloatType::F64 => handle_float_literal::<f64>(lit_float, error_level),
                         FloatType::F16 | FloatType::F128 => {
-                            bail!(unsupported(lit_float, "unstable float type", error_level));
+                            bail1!(unsupported(lit_float, "unstable float type", error_level));
                         }
                     },
                     _ => handle_float_literal::<f64>(lit_float, error_level),
@@ -125,13 +121,10 @@ pub fn handle_literal_expression(
                 format!("invalid suffix `{unknown}` for number literal"),
                 "invalid suffix",
                 error_level,
-            )
-            .into()),
+            )),
         },
         syn::Lit::Bool(lit_bool) => Ok(ValueBox::new(lit_bool.value)),
-        syn::Lit::Verbatim(literal) => {
-            Err(unsupported(literal, "verbatim literal", error_level).into())
-        }
-        other => Err(unsupported(other, "literal kind", error_level).into()),
+        syn::Lit::Verbatim(literal) => Err(unsupported(literal, "verbatim literal", error_level)),
+        other => Err(unsupported(other, "literal kind", error_level)),
     }
 }

@@ -1,18 +1,19 @@
 use {
     crate::{
-        Error, ErrorId, ScopePath,
+        ScopePath,
         analysis::{Block, Local, LocalBindingIdent, Statement, pattern::Pattern},
+        bail1,
         binding::{Binding, BindingFrameKind, BindingFrames},
         context::InterpreterContext,
         definitions::{FunctionDefinition, TypeParameters},
-        error::{ErrorDetail, ErrorLevel, Result},
+        ensure1,
+        error::{Context1, Error, ErrorDetail, ErrorId, ErrorLevel, Result},
         executor::syn_type_to_type_with_binding_frames,
         name_resolver::PathContext,
         scope_path::ScopePathComponent,
         type_::{Type, UnknownType},
         value::ValueBox,
     },
-    anyhow::{Context, bail, ensure},
     indexmap::IndexMap,
     itertools::{EitherOrBoth, Itertools},
     proc_macro2::{Ident, Span},
@@ -76,11 +77,11 @@ impl<'a> FunctionAnalysisContext<'a> {
         )
     }
 
-    pub fn local_type(&mut self, ident: &LocalBindingIdent) -> anyhow::Result<Type> {
+    pub fn local_type(&mut self, ident: &LocalBindingIdent) -> Result<Type> {
         self.locals
             .get(ident)
             .cloned()
-            .context("unknown local ident")
+            .context1(ErrorLevel::Detailed, "unknown local ident")
     }
 
     pub fn equalize_types(
@@ -89,7 +90,7 @@ impl<'a> FunctionAnalysisContext<'a> {
         span1: &Span,
         type2: &Type,
         span2: Option<&Span>,
-    ) -> anyhow::Result<()> {
+    ) -> Result<()> {
         if type1 == type2 {
             return Ok(());
         }
@@ -115,7 +116,7 @@ impl<'a> FunctionAnalysisContext<'a> {
                 if EXTRA_DETAILS {
                     err.add_details(self.details);
                 }
-                bail!(err);
+                bail1!(err);
             };
 
         // These details are only ever attached to an error that gets shown, so there is
@@ -272,10 +273,7 @@ fn type_substitutions(type1: &Type, type2: &Type) -> Option<Vec<(Type, Type)>> {
     }
 }
 
-pub fn resolve_function(
-    context: &InterpreterContext,
-    function: &FunctionDefinition,
-) -> anyhow::Result<()> {
+pub fn resolve_function(context: &InterpreterContext, function: &FunctionDefinition) -> Result<()> {
     tracing::trace!("analysing `{}`", function.fn_scope_path());
     let mut had_progress = false;
     let mut next_unknown_type_id = 1;
@@ -326,8 +324,9 @@ pub fn resolve_function(
     let Some(signature) = function.implementation().signature() else {
         return Ok(());
     };
-    ensure!(
+    ensure1!(
         signature.inputs.len() == function.fn_type().arguments().len(),
+        ErrorLevel::Detailed,
         "argument count mismatch in signature"
     );
 
@@ -421,10 +420,13 @@ pub fn resolve_function(
                         &function.implementation().return_type_span(),
                     )),
                 );
-                ensure!(
+                ensure1!(
                     detailed.is_err(),
-                    "unexpected success when re-resolving `{}` for diagnostics",
-                    function.fn_scope_path()
+                    ErrorLevel::Detailed,
+                    format!(
+                        "unexpected success when re-resolving `{}` for diagnostics",
+                        function.fn_scope_path()
+                    )
                 );
                 detailed?;
             }
