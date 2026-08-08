@@ -393,6 +393,7 @@ pub fn resolve_path_as_value(
     path: &syn::Path,
     type_hint: &TypeHint,
 ) -> anyhow::Result<ValueBox> {
+    let error_level = context.error_level;
     // First, check if it matches a local variable.
     if qself.is_none() && path.segments.len() == 1 && path.segments[0].arguments.is_none() {
         let segment = &path.segments[0];
@@ -431,23 +432,23 @@ pub fn resolve_path_as_value(
     )?;
     match resolved {
         ResolvedPath::ValueNamespaceItem(item) => match item {
-            ValueNamespaceItemKind::Function(item) => {
-                Ok(item.definition(context.interpreter)?.as_value())
-            }
+            ValueNamespaceItemKind::Function(item) => Ok(item
+                .definition(context.interpreter, context.error_level)?
+                .as_value()),
             ValueNamespaceItemKind::Struct(item) => {
                 let value = item
-                    .definition(context.interpreter)?
+                    .definition(context.interpreter, context.error_level)?
                     .as_value(context.interpreter, &path.span(), type_hint)?
                     .context("invalid value namespace item for struct")?;
                 Ok(value)
             }
             ValueNamespaceItemKind::Variant(item) => item
-                .definition(context.interpreter)?
+                .definition(context.interpreter, context.error_level)?
                 .as_value(context.interpreter, &path.span(), type_hint)?
                 .context("invalid value namespace item for variant"),
             ValueNamespaceItemKind::Const(item) => item
-                .definition(context.interpreter)?
-                .evaluate(context.reborrow(), &path.span()),
+                .definition(context.interpreter, context.error_level)?
+                .evaluate(context.reborrow(), &path.span(), error_level),
             ValueNamespaceItemKind::Static(_) => {
                 Err(unsupported(path, "static item", context.error_level).into())
             }
@@ -455,7 +456,7 @@ pub fn resolve_path_as_value(
         ResolvedPath::ImplItem(item) => match item {
             ImplItemDefinition::Method(definition) => Ok(definition.as_value()),
             ImplItemDefinition::Const(definition) => {
-                definition.evaluate(context.reborrow(), &path.span())
+                definition.evaluate(context.reborrow(), &path.span(), error_level)
             }
             ImplItemDefinition::Type(..) => bail!("expected value, got associated type"),
         },
@@ -476,7 +477,7 @@ pub fn resolve_path_as_value(
         ResolvedPath::Function(value) => Ok(value.as_value()),
         ResolvedPath::Type(type_) => match type_ {
             Type::Struct(type_) => type_
-                .struct_definition(context.interpreter, &path.span())?
+                .struct_definition(context.interpreter, &path.span(), error_level)?
                 .as_value(context.interpreter, &path.span(), type_hint)?
                 .context("requested resolve path as value, got non-value struct"),
             _ => bail!("requested resolve path as value, got {type_:?}"),
@@ -489,7 +490,7 @@ pub fn resolve_path_as_value(
         }
         ResolvedPath::EnumVariantValue(variant) => variant
             .item
-            .definition(context.interpreter)?
+            .definition(context.interpreter, context.error_level)?
             .as_value(
                 context.interpreter,
                 &path.span(),
@@ -558,10 +559,18 @@ pub fn resolve_path_as_value_definition(
     )?;
     match resolved {
         ResolvedPath::ValueNamespaceItem(item) => match item {
-            ValueNamespaceItemKind::Function(item) => Ok(item.definition(context)?.into()),
-            ValueNamespaceItemKind::Struct(item) => Ok(item.definition(context)?.into()),
-            ValueNamespaceItemKind::Variant(item) => Ok(item.definition(context)?.into()),
-            ValueNamespaceItemKind::Const(item) => Ok(item.definition(context)?.into()),
+            ValueNamespaceItemKind::Function(item) => {
+                Ok(item.definition(context, error_level)?.into())
+            }
+            ValueNamespaceItemKind::Struct(item) => {
+                Ok(item.definition(context, error_level)?.into())
+            }
+            ValueNamespaceItemKind::Variant(item) => {
+                Ok(item.definition(context, error_level)?.into())
+            }
+            ValueNamespaceItemKind::Const(item) => {
+                Ok(item.definition(context, error_level)?.into())
+            }
             ValueNamespaceItemKind::Static(_) => {
                 Err(unsupported(path, "static item", error_level).into())
             }
@@ -574,7 +583,9 @@ pub fn resolve_path_as_value_definition(
         ResolvedPath::SelfValue(definition) => Ok(definition.into()),
         ResolvedPath::Function(value) => Ok(value.into()),
         ResolvedPath::Type(type_) => match type_ {
-            Type::Struct(type_) => Ok(type_.struct_definition(context, &path.span())?.into()),
+            Type::Struct(type_) => Ok(type_
+                .struct_definition(context, &path.span(), error_level)?
+                .into()),
             _ => bail!("requested resolve path as value, got {type_:?}"),
         },
         ResolvedPath::TypeNamespaceItem(_)
@@ -583,7 +594,9 @@ pub fn resolve_path_as_value_definition(
         | ResolvedPath::EnumVariant(_) => {
             bail!("requested resolve path as value, got {resolved:?}");
         }
-        ResolvedPath::EnumVariantValue(variant) => Ok(variant.item.definition(context)?.into()),
+        ResolvedPath::EnumVariantValue(variant) => {
+            Ok(variant.item.definition(context, error_level)?.into())
+        }
     }
 }
 
@@ -1542,7 +1555,11 @@ fn resolve_self_type_segment(ctx: SegmentContext<'_>) -> anyhow::Result<Resolved
         NamespaceKind::Type => Ok(ResolvedPath::Type(self_type)),
         NamespaceKind::Value => match &self_type {
             Type::Struct(struct_) => {
-                let definition = struct_.struct_definition(ctx.interpreter, &ctx.path.span())?;
+                let definition = struct_.struct_definition(
+                    ctx.interpreter,
+                    &ctx.path.span(),
+                    ctx.error_level,
+                )?;
                 Ok(ResolvedPath::SelfValue(definition))
             }
             _ => {
@@ -1922,11 +1939,13 @@ fn resolve_path_inner(
                     match item {
                         ValueNamespaceItemKind::Function(item) => {
                             let mapping = params.create_mapping(&arguments)?;
-                            ResolvedPath::Function(item.definition(context)?.substitute_params(
-                                context,
-                                &ctx.segment.arguments.span(),
-                                &mapping,
-                            )?)
+                            ResolvedPath::Function(
+                                item.definition(context, error_level)?.substitute_params(
+                                    context,
+                                    &ctx.segment.arguments.span(),
+                                    &mapping,
+                                )?,
+                            )
                         }
                         ValueNamespaceItemKind::Struct(item) => ResolvedPath::Type(Type::Struct(
                             StructType::new(item.struct_scope_path().clone(), arguments),

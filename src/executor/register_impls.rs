@@ -15,10 +15,8 @@ use {
 
 /// Registers `impl` blocks, skipping the ones we can't parse yet.
 ///
-/// The three skipped-on-error calls below discard their error, so they ask for
-/// [`ErrorLevel::Minimal`]. `TraitImpl::parse` and `InherentImpl::parse` don't accept a
-/// level yet, so only `syn_type_to_type` is covered so far.
-// TODO: pass `ErrorLevel::Minimal` to `TraitImpl::parse`/`InherentImpl::parse` too.
+/// The three skipped-on-error calls below discard their error, so they all ask for
+/// [`ErrorLevel::Minimal`]: no message or backtrace is built for an impl we just skip.
 pub fn register_impls<'a>(
     context: &mut InterpreterContext,
     scope_path: &ScopePath,
@@ -53,7 +51,12 @@ pub fn register_impls<'a>(
                         continue; // unsupported for now
                     }
 
-                    match TraitImpl::parse(context, &impl_scope_path, Arc::new(item_impl.clone())) {
+                    match TraitImpl::parse(
+                        context,
+                        &impl_scope_path,
+                        Arc::new(item_impl.clone()),
+                        ErrorLevel::Minimal,
+                    ) {
                         Ok(trait_impl) => {
                             context
                                 .scopes
@@ -74,6 +77,7 @@ pub fn register_impls<'a>(
                         context,
                         &impl_scope_path,
                         Arc::new(item_impl.clone()),
+                        ErrorLevel::Minimal,
                     ) {
                         Ok(impl_) => {
                             context

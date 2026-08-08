@@ -43,7 +43,7 @@ use {
     crate::{
         binding::BindingFrames,
         builtins::override_builtins,
-        error::unsupported_with_detailed_level,
+        error::unsupported,
         executor::{ExecutionContext, call_function},
         namespace::ValueNamespaceItemKind,
         package::Package,
@@ -184,9 +184,11 @@ impl Interpreter {
             .get(&Ident::new("main", Span::call_site()))
             .context("no main function")?;
         let main_function = match &main.kind {
-            ValueNamespaceItemKind::Function(item) => item.definition(&self.context)?,
+            ValueNamespaceItemKind::Function(item) => {
+                item.definition(&self.context, ErrorLevel::Detailed)?
+            }
             _ => {
-                bail!(Error::new_with_detailed_level(
+                bail!(Error::new(
                     ErrorId::InvalidMain,
                     main.kind.ident(),
                     format!(
@@ -194,30 +196,33 @@ impl Interpreter {
                         main.kind.description_for_error()
                     ),
                     "not a function",
+                    ErrorLevel::Detailed,
                 ));
             }
         };
         if !main_function.fn_type().arguments().is_empty() {
-            bail!(Error::new_with_detailed_level(
+            bail!(Error::new(
                 ErrorId::InvalidMain,
                 &main_function.implementation().ident_span(),
                 "`main` function cannot have arguments",
                 "not allowed",
+                ErrorLevel::Detailed,
             ));
         }
         if main_function.fn_type().return_type() != &Type::UNIT {
             let span = main_function.implementation().return_type_span();
             // TODO: allow and handle types that implement `std::process::Termination`.
-            bail!(unsupported_with_detailed_level(
+            bail!(unsupported(
                 &span,
-                "non-unit return type"
+                "non-unit return type",
+                ErrorLevel::Detailed
             ));
         }
         let mut binding_frames = BindingFrames::new();
         let mut execution_context = ExecutionContext {
             interpreter: &self.context,
             binding_frames: &mut binding_frames,
-            error_level: ErrorLevel::TODO,
+            error_level: ErrorLevel::Detailed,
         };
         call_function(
             execution_context.reborrow(),
@@ -238,7 +243,7 @@ impl Interpreter {
             .value_namespace
             .all()
             .filter_map(|v| v.kind.as_function())
-            .map(|v| v.definition(&self.context))
+            .map(|v| v.definition(&self.context, ErrorLevel::Detailed))
             .filter(|v| v.as_ref().is_ok_and(|v| v.is_test()))
             .collect::<anyhow::Result<Vec<_>>>()?;
 
@@ -253,19 +258,21 @@ impl Interpreter {
 
         for test_fn in &test_fns {
             if !test_fn.fn_type().arguments().is_empty() {
-                bail!(Error::new_with_detailed_level(
+                bail!(Error::new(
                     ErrorId::InvalidMain,
                     &test_fn.implementation().ident_span(),
                     "test function cannot have arguments",
                     "not allowed",
+                    ErrorLevel::Detailed,
                 ));
             }
             if test_fn.fn_type().return_type() != &Type::UNIT {
                 let span = test_fn.implementation().ident_span();
                 // TODO: allow and handle types that implement `std::process::Termination`.
-                bail!(unsupported_with_detailed_level(
+                bail!(unsupported(
                     &span,
-                    "non-unit return type"
+                    "non-unit return type",
+                    ErrorLevel::Detailed
                 ));
             }
             let name = test_fn.ident().to_string();
@@ -276,7 +283,7 @@ impl Interpreter {
             let mut execution_context = ExecutionContext {
                 interpreter: &self.context,
                 binding_frames: &mut binding_frames,
-                error_level: ErrorLevel::TODO,
+                error_level: ErrorLevel::Detailed,
             };
             match call_function(
                 execution_context.reborrow(),

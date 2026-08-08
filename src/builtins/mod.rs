@@ -614,7 +614,7 @@ fn override_fn(
         .as_function_mut()
         .context("invalid fn path: not a function")?
         .clone();
-    let mut fn_definition = fn_item.definition_mut(context)?;
+    let mut fn_definition = fn_item.definition_mut(context, ErrorLevel::Detailed)?;
     fn_definition.set_builtin(Some(Arc::new(f)));
     tracing::trace!(
         "successfully overriden function `{}`",
@@ -775,7 +775,7 @@ pub fn override_builtins(
                 impl_.trait_path().clone(),
                 impl_.trait_instance().arguments.clone(),
             )) {
-                let mut resolved = impl_.resolved_mut(context)?;
+                let mut resolved = impl_.resolved_mut(context, ErrorLevel::Detailed)?;
                 for (name, f) in override_.methods {
                     resolved
                         .method_mut(name)?
@@ -855,7 +855,7 @@ fn ctpop(input: BuiltinFunctionInput<'_, '_>) -> anyhow::Result<ValueBox> {
         .as_numeric()
         .and_then(|t| t.as_integer())
         .ok_or_else(|| {
-            Error::new_with_detailed_level(
+            Error::new(
                 ErrorId::InvalidMonomorphization,
                 input.call_span,
                 format!(
@@ -864,6 +864,7 @@ fn ctpop(input: BuiltinFunctionInput<'_, '_>) -> anyhow::Result<ValueBox> {
                     type_.description_for_error()
                 ),
                 "invalid generic argument",
+                input.context.error_level,
             )
         })?;
 
@@ -991,7 +992,7 @@ fn unchecked_sub(input: BuiltinFunctionInput<'_, '_>) -> anyhow::Result<ValueBox
         .as_numeric()
         .and_then(|t| t.as_integer())
         .ok_or_else(|| {
-            Error::new_with_detailed_level(
+            Error::new(
                 ErrorId::InvalidMonomorphization,
                 input.call_span,
                 format!(
@@ -1000,6 +1001,7 @@ fn unchecked_sub(input: BuiltinFunctionInput<'_, '_>) -> anyhow::Result<ValueBox
                     type_.description_for_error()
                 ),
                 "invalid generic argument",
+                input.context.error_level,
             )
         })?;
 

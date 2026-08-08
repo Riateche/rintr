@@ -158,7 +158,7 @@ pub fn execute_binary_expression(
     // Missing method here is an internal error because normally we'll validate the impl
     // before adding it to `package.trait_impls`. It's not implemented right now though.
     let method = trait_impl
-        .resolved(context.interpreter)?
+        .resolved(context.interpreter, context.error_level)?
         .method(&Ident::new(method_name, expr.span().clone().into_owned()))
         .with_context(|| {
             format!(

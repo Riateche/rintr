@@ -1008,8 +1008,11 @@ impl FieldAccessExpression {
         self.base.resolve(context)?;
         let field_type = match self.base.type_() {
             Type::Struct(type_) => {
-                let definition =
-                    type_.struct_definition(context.interpreter, &self.syn_repr.base.span())?;
+                let definition = type_.struct_definition(
+                    context.interpreter,
+                    &self.syn_repr.base.span(),
+                    context.error_level,
+                )?;
                 self.kind = Some(FieldAccessKind::Struct(definition.clone()));
                 match definition.fields() {
                     FieldsDefinitionKind::Named(fields) => match &self.syn_repr.member {
@@ -1867,11 +1870,19 @@ impl StructOrVariantExpression {
         // TODO: make this conversion in name resolver
         let definition: StructOrVariantDefinition = match resolved {
             crate::name_resolver::StructVariantOrUnion::Struct(type_) => type_
-                .struct_definition(context.interpreter, &syn_repr.path.span())?
+                .struct_definition(
+                    context.interpreter,
+                    &syn_repr.path.span(),
+                    context.error_level,
+                )?
                 .into(),
             crate::name_resolver::StructVariantOrUnion::EnumVariant(item) => item
                 .type_
-                .enum_definition(context.interpreter, &syn_repr.path.span())?
+                .enum_definition(
+                    context.interpreter,
+                    &syn_repr.path.span(),
+                    context.error_level,
+                )?
                 .variant(item.item.ident())?
                 .into(),
         };

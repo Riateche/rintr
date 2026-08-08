@@ -38,13 +38,14 @@ impl Bound {
         type_: &syn::Type,
         bounds: &Punctuated<syn::TypeParamBound, Token![+]>,
         span: Span,
+        error_level: ErrorLevel,
     ) -> anyhow::Result<Self> {
         let type_ = syn_type_to_type(
             context,
             scope_path,
             type_,
             PathContext::Declaration,
-            ErrorLevel::TODO,
+            error_level,
         )?;
         let mut requirements = Vec::new();
         for bound in bounds {
@@ -63,7 +64,7 @@ impl Bound {
                         &bound.path,
                         &type_,
                         PathContext::Declaration,
-                        ErrorLevel::TODO,
+                        error_level,
                     )?;
                     requirements.push(Requirement::Trait(trait_));
                 }
@@ -85,6 +86,7 @@ impl Bound {
         context: &InterpreterContext,
         scope_path: &ScopePath,
         param: &syn::TypeParam,
+        error_level: ErrorLevel,
     ) -> anyhow::Result<Self> {
         let type_ = syn::Type::Path(syn::TypePath {
             qself: None,
@@ -104,6 +106,7 @@ impl Bound {
             &type_,
             &param.bounds,
             param.span().into_owned(),
+            error_level,
         )
     }
 }
@@ -126,12 +129,18 @@ impl Bounds {
         context: &InterpreterContext,
         scope_path: &ScopePath,
         syn_generics: &syn::Generics,
+        error_level: ErrorLevel,
     ) -> anyhow::Result<Self> {
         let mut items = Vec::new();
         for param in &syn_generics.params {
             match param {
                 syn::GenericParam::Type(param) => {
-                    items.push(Bound::parse_type_param(context, scope_path, param)?);
+                    items.push(Bound::parse_type_param(
+                        context,
+                        scope_path,
+                        param,
+                        error_level,
+                    )?);
                 }
                 syn::GenericParam::Lifetime(_) => {}
                 syn::GenericParam::Const(_) => {}
@@ -148,6 +157,7 @@ impl Bounds {
                         &item.bounded_ty,
                         &item.bounds,
                         item.span().into_owned(),
+                        error_level,
                     )?);
                 }
                 _ => {}
@@ -232,14 +242,15 @@ impl Bounds {
                             new_items.extend_from_slice(trait_impl.generics().bounds().items());
                         } else {
                             bail!(
-                                Error::new_with_detailed_level(
+                                Error::new(
                                     ErrorId::TraitBoundNotSatisfied,
                                     call_site,
                                     format!(
                                         "the trait bound `{}: {}` is not satisfied",
                                         new_type, new_trait_instance
                                     ),
-                                    "unsatisfied trait bound"
+                                    "unsatisfied trait bound",
+                                    ErrorLevel::TODO
                                 )
                                 .with_detail(span, "trait bound introduced here")
                             );

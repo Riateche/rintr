@@ -43,8 +43,8 @@ impl ErrorLevel {
     /// Placeholder for call sites that haven't been migrated to a deliberate error level yet.
     ///
     /// Behaves like [`ErrorLevel::Detailed`], so using it preserves the pre-refactor behavior.
-    /// Together with the `*_with_detailed_level` helpers, this tracks migration progress:
-    /// `grep -r 'with_detailed_level\|ErrorLevel::TODO' src/`.
+    /// Remaining uses are in the `substitute_params` family, which still has to be threaded.
+    /// Migration progress: `grep -r 'ErrorLevel::TODO' src/`.
     // TODO: remove once every call site picks a level deliberately.
     pub const TODO: ErrorLevel = ErrorLevel::Detailed;
 
@@ -162,21 +162,6 @@ impl ErrorDetail {
         }
     }
 
-    pub fn new_with_detailed_level(
-        id: ErrorId,
-        spanned: &impl Spanned,
-        message: impl Display,
-        secondary_message: Option<String>,
-    ) -> Self {
-        Self::new(
-            id,
-            spanned,
-            message,
-            secondary_message,
-            ErrorLevel::Detailed,
-        )
-    }
-
     pub fn new_spanless(id: ErrorId, message: impl Display, level: ErrorLevel) -> Self {
         ErrorDetail {
             id,
@@ -187,10 +172,6 @@ impl ErrorDetail {
             level,
             backtrace: capture_backtrace(level),
         }
-    }
-
-    pub fn new_spanless_with_detailed_level(id: ErrorId, message: impl Display) -> Self {
-        Self::new_spanless(id, message, ErrorLevel::Detailed)
     }
 
     pub fn new_without_snippet(
@@ -208,14 +189,6 @@ impl ErrorDetail {
             level,
             backtrace: capture_backtrace(level),
         }
-    }
-
-    pub fn new_without_snippet_with_detailed_level(
-        id: ErrorId,
-        spanned: &impl Spanned,
-        message: impl Display,
-    ) -> Self {
-        Self::new_without_snippet(id, spanned, message, ErrorLevel::Detailed)
     }
 
     pub fn id(&self) -> ErrorId {
@@ -277,22 +250,6 @@ impl Error {
         Self::from_details(vec![detail])
     }
 
-    /// Create an error with a single detail at the error location.
-    pub fn new_with_detailed_level(
-        id: ErrorId,
-        spanned: &impl Spanned,
-        message: impl Display,
-        secondary_message: impl Display,
-    ) -> Error {
-        Self::new(
-            id,
-            spanned,
-            message,
-            secondary_message,
-            ErrorLevel::Detailed,
-        )
-    }
-
     pub fn new_without_snippet(
         id: ErrorId,
         spanned: &impl Spanned,
@@ -303,22 +260,9 @@ impl Error {
         Self::from_details(vec![detail])
     }
 
-    pub fn new_without_snippet_with_detailed_level(
-        id: ErrorId,
-        spanned: &impl Spanned,
-        message: impl Display,
-    ) -> Error {
-        Self::new_without_snippet(id, spanned, message, ErrorLevel::Detailed)
-    }
-
     pub fn new_spanless(id: ErrorId, message: impl Display, level: ErrorLevel) -> Error {
         let detail = ErrorDetail::new_spanless(id, message, level);
         Self::from_details(vec![detail])
-    }
-
-    /// Create an error that is not attached to any span.
-    pub fn new_spanless_with_detailed_level(id: ErrorId, message: impl Display) -> Error {
-        Self::new_spanless(id, message, ErrorLevel::Detailed)
     }
 
     pub fn from_anyhow(
@@ -334,14 +278,6 @@ impl Error {
                 Error::new(fallback_id, fallback_span, str.clone(), str, fallback_level)
             }
         }
-    }
-
-    pub fn from_anyhow_with_detailed_level(
-        error: anyhow::Error,
-        fallback_id: ErrorId,
-        fallback_span: &impl Spanned,
-    ) -> Self {
-        Self::from_anyhow(error, fallback_id, fallback_span, ErrorLevel::Detailed)
     }
 
     /// Add a detail to the error.
@@ -520,10 +456,6 @@ pub fn unsupported(span: &impl Spanned, what: impl Display, level: ErrorLevel) -
         "unsupported",
         level,
     )
-}
-
-pub fn unsupported_with_detailed_level(span: &impl Spanned, what: impl Display) -> Error {
-    unsupported(span, what, ErrorLevel::Detailed)
 }
 
 #[derive(Debug, Default, thiserror::Error)]

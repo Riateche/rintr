@@ -17,6 +17,7 @@ use {
     crate::{
         context::InterpreterContext,
         definitions::{impl_::InherentImplItem, trait_impl::AssociatedTypeDefinition},
+        error::ErrorLevel,
         namespace::NamespaceKind,
         type_::Type,
     },
@@ -72,12 +73,20 @@ impl ImplItem {
         }
     }
 
-    pub fn resolved(&self, context: &InterpreterContext) -> anyhow::Result<ImplItemDefinition> {
+    pub fn resolved(
+        &self,
+        context: &InterpreterContext,
+        error_level: ErrorLevel,
+    ) -> anyhow::Result<ImplItemDefinition> {
         match self {
-            ImplItem::Inherent(item) => item.impl_().resolved(context)?.item(item.ident()).cloned(),
+            ImplItem::Inherent(item) => item
+                .impl_()
+                .resolved(context, error_level)?
+                .item(item.ident())
+                .cloned(),
             ImplItem::Trait(item) => item
                 .trait_impl()
-                .resolved(context)?
+                .resolved(context, error_level)?
                 .item(item.ident())
                 .cloned(),
         }

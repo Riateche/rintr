@@ -8,6 +8,7 @@ use {
             FieldsDefinitionKind, FunctionDefinition, TypeParameter, TypeParameters,
             bounds::Bounds, function::FunctionImplementation,
         },
+        error::ErrorLevel,
         scope_path::ScopePath,
         type_::{FnType, StructType, Type, TypeHint},
         value::{FieldsValueKind, FnValue, StructValue, ValueBox},
@@ -77,7 +78,11 @@ impl StructItem {
         &self.0.generics
     }
 
-    pub fn definition(&self, context: &InterpreterContext) -> anyhow::Result<StructDefinition> {
+    pub fn definition(
+        &self,
+        context: &InterpreterContext,
+        error_level: ErrorLevel,
+    ) -> anyhow::Result<StructDefinition> {
         let mut lock = self.0.definition.lock();
         if let Some(value) = &*lock {
             return Ok(value.clone());
@@ -87,6 +92,7 @@ impl StructItem {
             &self.0.struct_scope_path,
             &self.0.item,
             self.0.generics.clone(),
+            error_level,
         )?;
         *lock = Some(definition.clone());
         Ok(definition)
@@ -135,15 +141,21 @@ impl StructDefinition {
         struct_scope_path: &ScopePath,
         item: &syn::ItemStruct,
         type_parameters: Vec<TypeParameter>,
+        error_level: ErrorLevel,
     ) -> anyhow::Result<Self> {
-        let bounds = Bounds::parse(context, struct_scope_path, &item.generics)?;
+        let bounds = Bounds::parse(context, struct_scope_path, &item.generics, error_level)?;
         let mut binding_frames = BindingFrames::new();
         let frame =
             binding_frames.push_frame(BindingFrameKind::Declaration, struct_scope_path.clone());
         frame.add_bounds(&bounds);
 
-        let fields =
-            FieldsDefinitionKind::parse(context, struct_scope_path, &item.fields, &binding_frames)?;
+        let fields = FieldsDefinitionKind::parse(
+            context,
+            struct_scope_path,
+            &item.fields,
+            &binding_frames,
+            error_level,
+        )?;
 
         binding_frames.pop_frame()?;
         binding_frames.close()?;
@@ -303,7 +315,11 @@ impl StructValueItem {
         &self.0.struct_scope_path
     }
 
-    pub fn definition(&self, context: &InterpreterContext) -> anyhow::Result<StructDefinition> {
+    pub fn definition(
+        &self,
+        context: &InterpreterContext,
+        error_level: ErrorLevel,
+    ) -> anyhow::Result<StructDefinition> {
         let mut lock = self.0.definition.lock();
         if let Some(value) = &*lock {
             return Ok(value.clone());
@@ -313,6 +329,7 @@ impl StructValueItem {
             &self.0.struct_scope_path,
             &self.0.item,
             self.0.generics.clone(),
+            error_level,
         )?;
         *lock = Some(definition.clone());
         Ok(definition)

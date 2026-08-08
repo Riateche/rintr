@@ -927,11 +927,16 @@ pub fn parse_struct_pattern(
     )?;
     let definition: StructOrVariantDefinition = match resolved {
         StructVariantOrUnion::Struct(struct_type) => struct_type
-            .struct_definition(context.interpreter, &syn_repr.path.span())?
+            .struct_definition(
+                context.interpreter,
+                &syn_repr.path.span(),
+                context.error_level,
+            )?
             .into(),
-        StructVariantOrUnion::EnumVariant(variant) => {
-            variant.item.definition(context.interpreter)?.into()
-        }
+        StructVariantOrUnion::EnumVariant(variant) => variant
+            .item
+            .definition(context.interpreter, context.error_level)?
+            .into(),
     };
 
     Ok(PatternKind::StructOrVariant(StructOrVariantPattern {

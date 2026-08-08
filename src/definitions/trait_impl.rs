@@ -148,6 +148,7 @@ impl TraitImpl {
         context: &InterpreterContext,
         impl_scope_path: &ScopePath,
         item: Arc<syn::ItemImpl>,
+        error_level: ErrorLevel,
     ) -> anyhow::Result<Self> {
         let type_params = context.scopes.get(impl_scope_path)?.type_params.clone();
         let self_type = syn_type_to_type(
@@ -155,7 +156,7 @@ impl TraitImpl {
             impl_scope_path,
             &item.self_ty,
             PathContext::Declaration,
-            ErrorLevel::TODO,
+            error_level,
         )?;
         let (negative, trait_path, _for) = item.trait_.as_ref().context("expected trait impl")?;
         if negative.is_some() {
@@ -168,7 +169,7 @@ impl TraitImpl {
             trait_path,
             &self_type,
             PathContext::Declaration,
-            ErrorLevel::TODO,
+            error_level,
         )?;
 
         let mut remaining_trait_items = trait_instance.trait_.items().to_vec();
@@ -278,14 +279,19 @@ impl TraitImpl {
         })))
     }
 
-    pub fn resolved(&self, context: &InterpreterContext) -> anyhow::Result<ResolvedTraitImpl> {
-        let lock = self.resolved_mut(context)?;
+    pub fn resolved(
+        &self,
+        context: &InterpreterContext,
+        error_level: ErrorLevel,
+    ) -> anyhow::Result<ResolvedTraitImpl> {
+        let lock = self.resolved_mut(context, error_level)?;
         Ok(lock.clone())
     }
 
     pub fn resolved_mut(
         &self,
         context: &InterpreterContext,
+        error_level: ErrorLevel,
     ) -> anyhow::Result<MappedMutexGuard<'_, ResolvedTraitImpl>> {
         tracing::trace!(
             "parse impl {} for {}",
@@ -322,6 +328,7 @@ impl TraitImpl {
                 .as_ref()
                 .context("cannot resolve built-in trait impl")?
                 .clone(),
+            error_level,
         )?;
 
         *lock = Some(resolved.clone());
@@ -418,16 +425,17 @@ impl AssociatedTypeDefinition {
         ident: &Ident,
         syn_generics: &syn::Generics,
         syn_type: &syn::Type,
+        error_level: ErrorLevel,
     ) -> anyhow::Result<Self> {
         let type_ = syn_type_to_type(
             context,
             type_scope_path,
             syn_type,
             PathContext::Declaration,
-            ErrorLevel::TODO,
+            error_level,
         )?;
         let params = &context.scopes.get(type_scope_path)?.type_params;
-        let bounds = Bounds::parse(context, type_scope_path, syn_generics)?;
+        let bounds = Bounds::parse(context, type_scope_path, syn_generics, error_level)?;
         let type_params = TypeParameters::new(params.to_vec(), bounds.clone());
         Ok(Self(Arc::new(AssociatedTypeDefinitionInner {
             ident: ident.clone(),
@@ -508,9 +516,10 @@ impl ResolvedTraitImpl {
         trait_instance: &TraitInstance,
         self_type: &Type,
         syn_item: Arc<syn::ItemImpl>,
+        error_level: ErrorLevel,
     ) -> anyhow::Result<Self> {
         let type_params = context.scopes.get(impl_scope_path)?.type_params.clone();
-        let bounds = Bounds::parse(context, impl_scope_path, &syn_item.generics)?;
+        let bounds = Bounds::parse(context, impl_scope_path, &syn_item.generics, error_level)?;
         let type_params = TypeParameters::new(type_params, bounds);
         let trait_parent_scope_path = trait_instance.trait_.trait_path().parent_scope_path.clone();
         let resolved_trait = context
@@ -524,7 +533,7 @@ impl ResolvedTraitImpl {
             .context("expected trait item")?
             .clone();
 
-        let trait_definition = resolved_trait.definition(context)?;
+        let trait_definition = resolved_trait.definition(context, error_level)?;
 
         let mut inner = ResolvedTraitImplInner {
             type_: self_type.clone(),
@@ -561,16 +570,18 @@ impl ResolvedTraitImpl {
                         type_params.clone(),
                         self_type,
                         Arc::new(item.clone()),
+                        error_level,
                     ) {
                         Ok(method) => inner.items.push(ImplItemDefinition::Method(method).into()),
                         Err(error) => {
                             tracing::trace!(?error, "failed to parse trait impl method");
                             inner.items.push(ImplItemDefinitionOrError::Error(
                                 item.sig.ident.clone(),
-                                Error::from_anyhow_with_detailed_level(
+                                Error::from_anyhow(
                                     error,
                                     ErrorId::SyntaxError,
                                     &item.sig.ident,
+                                    error_level,
                                 ),
                             ));
                         }
@@ -598,16 +609,18 @@ impl ResolvedTraitImpl {
                         self_type,
                         type_params.clone(),
                         item,
+                        error_level,
                     ) {
                         Ok(const_) => inner.items.push(ImplItemDefinition::Const(const_).into()),
                         Err(error) => {
                             tracing::trace!(?error, "failed to parse impl const");
                             inner.items.push(ImplItemDefinitionOrError::Error(
                                 item.ident.clone(),
-                                Error::from_anyhow_with_detailed_level(
+                                Error::from_anyhow(
                                     error,
                                     ErrorId::SyntaxError,
                                     &item.ident,
+                                    error_level,
                                 ),
                             ));
                         }
@@ -638,16 +651,18 @@ impl ResolvedTraitImpl {
                         &item.ident,
                         &item.generics,
                         &item.ty,
+                        error_level,
                     ) {
                         Ok(item) => inner.items.push(ImplItemDefinition::Type(item).into()),
                         Err(error) => {
                             tracing::trace!(?error, "failed to parse impl associated type");
                             inner.items.push(ImplItemDefinitionOrError::Error(
                                 item.ident.clone(),
-                                Error::from_anyhow_with_detailed_level(
+                                Error::from_anyhow(
                                     error,
                                     ErrorId::SyntaxError,
                                     &item.ident,
+                                    error_level,
                                 ),
                             ));
                         }
@@ -685,11 +700,7 @@ impl ResolvedTraitImpl {
                     Ok(item) => inner.items.push(item.into()),
                     Err(err) => inner.items.push(ImplItemDefinitionOrError::Error(
                         item.ident().clone(),
-                        Error::from_anyhow_with_detailed_level(
-                            err,
-                            ErrorId::SyntaxError,
-                            item.ident(),
-                        ),
+                        Error::from_anyhow(err, ErrorId::SyntaxError, item.ident(), error_level),
                     )),
                 };
             } else {
@@ -758,10 +769,11 @@ impl ResolvedTraitImpl {
                         Ok(item) => item.into(),
                         Err(err) => ImplItemDefinitionOrError::Error(
                             item.ident().clone(),
-                            Error::from_anyhow_with_detailed_level(
+                            Error::from_anyhow(
                                 err,
                                 ErrorId::SyntaxError,
                                 &item.ident(),
+                                ErrorLevel::TODO,
                             ),
                         ),
                     }

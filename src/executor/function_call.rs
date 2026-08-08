@@ -35,9 +35,11 @@ pub fn call_function(
         function.fn_scope_path()
     );
     if let Some(generics) = function.impl_or_trait_generics() {
-        generics.ensure_all_set(span)?;
+        generics.ensure_all_set(span, context.error_level)?;
     }
-    function.generics().ensure_all_set(span)?;
+    function
+        .generics()
+        .ensure_all_set(span, context.error_level)?;
 
     // Check the number of arguments.
     if arguments.len() != function.fn_type().arguments().len() {
@@ -199,13 +201,18 @@ pub fn call_function(
         }
         FunctionImplementation::VariantConstructor(variant) => {
             let fields = arguments.into_iter().map(|(_span, value)| value).collect();
-            variant.enum_().type_params().ensure_all_set(span)?;
+            variant
+                .enum_()
+                .type_params()
+                .ensure_all_set(span, context.error_level)?;
             let value = EnumValue::new_validated(variant.clone(), FieldsValueKind::Unnamed(fields));
             Ok(ValueBox::new(value))
         }
         FunctionImplementation::StructConstructor(struct_) => {
             let fields = arguments.into_iter().map(|(_span, value)| value).collect();
-            struct_.type_params().ensure_all_set(span)?;
+            struct_
+                .type_params()
+                .ensure_all_set(span, context.error_level)?;
             let value =
                 StructValue::new_validated(struct_.clone(), FieldsValueKind::Unnamed(fields));
             Ok(ValueBox::new(value))

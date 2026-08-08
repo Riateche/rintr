@@ -64,13 +64,21 @@ impl ConstItem {
         &self.0.item.ident
     }
 
-    pub fn definition(&self, context: &InterpreterContext) -> anyhow::Result<ConstDefinition> {
+    pub fn definition(
+        &self,
+        context: &InterpreterContext,
+        error_level: ErrorLevel,
+    ) -> anyhow::Result<ConstDefinition> {
         let mut lock = self.0.definition.lock();
         if let Some(value) = &*lock {
             return Ok(value.clone());
         }
-        let definition =
-            ConstDefinition::parse_non_impl(context, &self.0.parent_scope_path, &self.0.item)?;
+        let definition = ConstDefinition::parse_non_impl(
+            context,
+            &self.0.parent_scope_path,
+            &self.0.item,
+            error_level,
+        )?;
         *lock = Some(definition.clone());
         Ok(definition)
     }
@@ -114,6 +122,7 @@ impl ConstDefinition {
         context: &InterpreterContext,
         parent_scope_path: &ScopePath,
         item: &syn::ItemConst,
+        error_level: ErrorLevel,
     ) -> anyhow::Result<Self> {
         let data = ConstDefinitionInner {
             parent_scope_path: parent_scope_path.clone(),
@@ -125,7 +134,7 @@ impl ConstDefinition {
                 parent_scope_path,
                 &item.ty,
                 PathContext::Declaration,
-                ErrorLevel::TODO,
+                error_level,
             )?,
             expr: Arc::new((*item.expr).clone()),
         };
@@ -140,6 +149,7 @@ impl ConstDefinition {
         self_type: &Type,
         impl_params: TypeParameters,
         item: &syn::ImplItemConst,
+        error_level: ErrorLevel,
     ) -> anyhow::Result<Self> {
         let data = ConstDefinitionInner {
             parent_scope_path: parent_scope_path.clone(),
@@ -151,7 +161,7 @@ impl ConstDefinition {
                 parent_scope_path,
                 &item.ty,
                 PathContext::Declaration,
-                ErrorLevel::TODO,
+                error_level,
             )?,
             expr: Arc::new(item.expr.clone()),
         };
@@ -167,6 +177,7 @@ impl ConstDefinition {
         self_type: &Type,
         trait_params: TypeParameters,
         item: &syn::TraitItemConst,
+        error_level: ErrorLevel,
     ) -> anyhow::Result<Self> {
         let data = ConstDefinitionInner {
             parent_scope_path: parent_scope_path.clone(),
@@ -178,7 +189,7 @@ impl ConstDefinition {
                 parent_scope_path,
                 &item.ty,
                 PathContext::Declaration,
-                ErrorLevel::TODO,
+                error_level,
             )?,
             expr: Arc::new(
                 item.default
@@ -236,13 +247,14 @@ impl ConstDefinition {
         &self,
         mut context: ExecutionContext<'_, '_>,
         span: &Span,
+        error_level: ErrorLevel,
     ) -> anyhow::Result<ValueBox> {
         let frame = context
             .binding_frames
             .push_frame(BindingFrameKind::Const, self.0.parent_scope_path.clone());
 
         if let Some(generics) = &self.0.impl_or_trait_params {
-            generics.ensure_all_set(span)?;
+            generics.ensure_all_set(span, error_level)?;
             for (key, value) in generics.params().iter().zip(generics.values()) {
                 frame.add_generic(key.clone(), value.clone());
             }

@@ -79,12 +79,17 @@ impl EnumItem {
         &self.0.type_params
     }
 
-    pub fn definition(&self, context: &InterpreterContext) -> anyhow::Result<EnumDefinition> {
+    pub fn definition(
+        &self,
+        context: &InterpreterContext,
+        error_level: ErrorLevel,
+    ) -> anyhow::Result<EnumDefinition> {
         let mut lock = self.0.definition.lock();
         if let Some(value) = &*lock {
             return Ok(value.clone());
         }
-        let definition = EnumDefinition::parse(context, &self.0.enum_scope_path, self)?;
+        let definition =
+            EnumDefinition::parse(context, &self.0.enum_scope_path, self, error_level)?;
         *lock = Some(definition.clone());
         Ok(definition)
     }
@@ -168,10 +173,16 @@ impl EnumDefinition {
         context: &InterpreterContext,
         enum_scope_path: &ScopePath,
         item: &EnumItem,
+        error_level: ErrorLevel,
     ) -> anyhow::Result<Self> {
         let repr_discriminant_type = parse_repr(&item.0.syn_item.attrs)?;
         let discriminant_type = repr_discriminant_type.unwrap_or(IntegerType::ISize);
-        let bounds = Bounds::parse(context, enum_scope_path, &item.0.syn_item.generics)?;
+        let bounds = Bounds::parse(
+            context,
+            enum_scope_path,
+            &item.0.syn_item.generics,
+            error_level,
+        )?;
         let type_params = TypeParameters::new(item.type_params().to_vec(), bounds);
         let mut variants = IndexMap::default();
         let mut previous_discriminant_value = None;
@@ -183,6 +194,7 @@ impl EnumDefinition {
                 type_params.clone(),
                 discriminant_type,
                 previous_discriminant_value,
+                error_level,
             )?;
             previous_discriminant_value = Some(definition.discriminant);
             variants.insert(variant_item.ident.clone(), SerdeRc(Arc::new(definition)));
@@ -403,9 +415,11 @@ impl EnumVariantItem {
     pub fn definition(
         &self,
         context: &InterpreterContext,
+        error_level: ErrorLevel,
     ) -> anyhow::Result<EnumVariantDefinition> {
         let item = context.scopes.enum_item(&self.0.path.enum_scope)?.clone();
-        item.definition(context)?.variant(&self.0.path.variant)
+        item.definition(context, error_level)?
+            .variant(&self.0.path.variant)
     }
 }
 
@@ -534,14 +548,20 @@ impl EnumVariantDefinitionInfo {
         enum_params: TypeParameters,
         discriminant_type: IntegerType,
         previous_discriminant_value: Option<EnumVariantDiscriminantValue>,
+        error_level: ErrorLevel,
     ) -> anyhow::Result<Self> {
         let mut binding_frames = BindingFrames::new();
         let frame =
             binding_frames.push_frame(BindingFrameKind::Declaration, enum_scope_path.clone());
         frame.add_bounds(enum_params.bounds());
 
-        let fields =
-            FieldsDefinitionKind::parse(context, enum_scope_path, &item.fields, &binding_frames)?;
+        let fields = FieldsDefinitionKind::parse(
+            context,
+            enum_scope_path,
+            &item.fields,
+            &binding_frames,
+            error_level,
+        )?;
 
         binding_frames.pop_frame()?;
         binding_frames.close()?;
@@ -555,6 +575,7 @@ impl EnumVariantDefinitionInfo {
                 item,
                 discriminant_type,
                 previous_discriminant_value,
+                error_level,
             )?,
         })
     }
@@ -685,6 +706,7 @@ fn parse_discriminant_repr(
     item: &syn::Variant,
     discriminant_type: IntegerType,
     previous: Option<EnumVariantDiscriminantValue>,
+    error_level: ErrorLevel,
 ) -> anyhow::Result<EnumVariantDiscriminantValue> {
     let Some((_eq, expr)) = &item.discriminant else {
         if let Some(previous) = previous {
@@ -701,7 +723,7 @@ fn parse_discriminant_repr(
     let execution_context = ExecutionContext {
         interpreter: context,
         binding_frames: &mut binding_frames,
-        error_level: ErrorLevel::TODO,
+        error_level,
     };
     // Using generics in discriminant values is forbidden,
     // so we don't need to add them to the frame.
@@ -711,13 +733,13 @@ fn parse_discriminant_repr(
     let value = match value? {
         ExpressionOutput::Value(value) => value,
         ExpressionOutput::Break(request) => {
-            bail!(request.break_outside_loop_error(ErrorLevel::TODO))
+            bail!(request.break_outside_loop_error(error_level))
         }
         ExpressionOutput::Continue(request) => {
-            bail!(request.continue_outside_loop_error(ErrorLevel::TODO))
+            bail!(request.continue_outside_loop_error(error_level))
         }
         ExpressionOutput::Return(request) => {
-            bail!(request.return_outside_fn_error(ErrorLevel::TODO))
+            bail!(request.return_outside_fn_error(error_level))
         }
     };
     let value = value.try_read(expr)?;
@@ -754,7 +776,8 @@ impl EnumVariantValueItem {
     pub fn definition(
         &self,
         context: &InterpreterContext,
+        error_level: ErrorLevel,
     ) -> anyhow::Result<EnumVariantDefinition> {
-        self.0.definition(context)
+        self.0.definition(context, error_level)
     }
 }
