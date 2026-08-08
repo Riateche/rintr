@@ -88,6 +88,57 @@ impl<T> Context1<T, Infallible> for Option<T> {
     }
 }
 
+/// Wrap `err` so that `context` becomes the main message.
+///
+/// When the original is already one of our [`Error`]s, its details are carried over intact so
+/// spans and ids survive. Any other error only has [`Display`], so it becomes a spanless detail.
+fn error_with_context<E>(err: E, context: impl Display, level: ErrorLevel) -> Error
+where
+    E: std::error::Error + 'static,
+{
+    let mut wrapped = Error::new_spanless(ErrorId::Internal, context, level);
+    // No specialization on stable, so distinguish our own error at runtime. This costs a
+    // downcast on the error path only.
+    if let Some(original) = (&err as &dyn std::any::Any).downcast_ref::<Error>() {
+        wrapped.add_details(original.details());
+    } else {
+        wrapped.add_spanless_detail(err);
+    }
+    wrapped
+}
+
+/// The context message becomes the error's main message; the original error is kept as
+/// detail(s) below it.
+///
+/// Note that `anyhow::Error` deliberately does not implement [`std::error::Error`], so a
+/// `Result<_, anyhow::Error>` needs `.map_err(Error::from_anyhow_shim)` before `context1`.
+/// That is intentional: it keeps the remaining anyhow boundaries greppable.
+impl<T, E> Context1<T, E> for Result<T, E>
+where
+    E: std::error::Error + 'static,
+{
+    fn context1<C>(self, level: ErrorLevel, context: C) -> Result<T, Error>
+    where
+        C: Display + Send + Sync + 'static,
+    {
+        match self {
+            Ok(ok) => Ok(ok),
+            Err(err) => Err(error_with_context(err, context, level)),
+        }
+    }
+
+    fn with_context1<C, F>(self, level: ErrorLevel, context: F) -> Result<T, Error>
+    where
+        C: Display + Send + Sync + 'static,
+        F: FnOnce() -> C,
+    {
+        match self {
+            Ok(ok) => Ok(ok),
+            Err(err) => Err(error_with_context(err, context(), level)),
+        }
+    }
+}
+
 #[derive(Debug, Clone, Copy, Default)]
 pub struct ThreadLocalConfig {
     pub suppress_color: bool,
@@ -575,5 +626,88 @@ impl Display for Errors {
             }
         }
         Ok(())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn suppressed<R>(f: impl FnOnce() -> R) -> R {
+        with_thread_local_config(
+            ThreadLocalConfig {
+                suppress_color: true,
+                suppress_backtrace: true,
+            },
+            f,
+        )
+    }
+
+    #[test]
+    fn context1_on_option() {
+        let err = None::<()>
+            .context1(ErrorLevel::Detailed, "no value")
+            .unwrap_err();
+        assert_eq!(err.id(), ErrorId::Internal);
+        assert_eq!(err.message(), "no value");
+        assert_eq!(err.details().len(), 1);
+    }
+
+    #[test]
+    fn context1_on_result_with_foreign_error() {
+        let inner: std::result::Result<(), _> = "x".parse::<i32>().map(|_| ());
+        let err = inner
+            .context1(ErrorLevel::Detailed, "while parsing config")
+            .unwrap_err();
+        assert_eq!(err.id(), ErrorId::Internal);
+        assert_eq!(err.message(), "while parsing config");
+        assert_eq!(err.details().len(), 2);
+        insta::assert_snapshot!(suppressed(|| err.to_string()), @r"
+        Error: while parsing config
+        * invalid digit found in string
+        ");
+    }
+
+    #[test]
+    fn context1_on_result_with_our_own_error_keeps_details() {
+        let err = suppressed(|| {
+            let inner: Result<()> = Err(Error::new_spanless(
+                ErrorId::UnresolvedName,
+                "cannot find `foo`",
+                ErrorLevel::Minimal,
+            )
+            .with_spanless_detail("did you mean `food`?"));
+            inner
+                .context1(ErrorLevel::Minimal, "while resolving import")
+                .unwrap_err()
+        });
+        assert_eq!(err.id(), ErrorId::Internal);
+        assert_eq!(err.message(), "while resolving import");
+        // Context detail + both details of the original, not one flattened string.
+        assert_eq!(err.details().len(), 3);
+        assert_eq!(err.details()[1].id(), ErrorId::UnresolvedName);
+        assert_eq!(err.details()[1].message(), "cannot find `foo`");
+        assert_eq!(err.details()[2].message(), "did you mean `food`?");
+    }
+
+    #[test]
+    fn context1_preserves_span_of_our_own_error() {
+        let inner: Result<()> = Err(Error::new(
+            ErrorId::UnresolvedName,
+            &Span::call_site(),
+            "cannot find `foo`",
+            "not found",
+            ErrorLevel::Minimal,
+        ));
+        let original_span = inner.as_ref().unwrap_err().span().cloned();
+        assert!(original_span.is_some());
+        let err = inner
+            .context1(ErrorLevel::Minimal, "while resolving import")
+            .unwrap_err();
+        // The span survives the wrap, so the report can still render a code snippet.
+        assert_eq!(
+            err.span().map(|s| s.byte_range()),
+            original_span.map(|s| s.byte_range())
+        );
     }
 }
