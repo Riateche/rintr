@@ -1,12 +1,13 @@
 use {
     crate::{
         analysis::LocalBindingIdent,
+        bail1,
         definitions::{Bounds, TypeParameter},
+        error::{Context1, ErrorLevel, Result},
         scope_path::ScopePath,
         type_::Type,
         value::ValueBox,
     },
-    anyhow::Context as _,
     indexmap::IndexMap,
 };
 
@@ -152,26 +153,35 @@ impl BindingFrames {
         self.0.last_mut().expect("new item was just added")
     }
 
-    pub fn pop_frame(&mut self) -> anyhow::Result<()> {
-        self.0.pop().context("no binding frame to remove")?;
+    pub fn pop_frame(&mut self) -> Result<()> {
+        self.0
+            .pop()
+            .context1(ErrorLevel::Detailed, "no binding frame to remove")?;
         Ok(())
     }
 
-    pub fn last(&self) -> anyhow::Result<&BindingFrame> {
-        self.0.last().context("no binding frames")
+    pub fn last(&self) -> Result<&BindingFrame> {
+        self.0
+            .last()
+            .context1(ErrorLevel::Detailed, "no binding frames")
     }
 
-    pub fn last_mut(&mut self) -> anyhow::Result<&mut BindingFrame> {
-        self.0.last_mut().context("no binding frames")
+    pub fn last_mut(&mut self) -> Result<&mut BindingFrame> {
+        self.0
+            .last_mut()
+            .context1(ErrorLevel::Detailed, "no binding frames")
     }
 
     pub fn iter(&self) -> impl DoubleEndedIterator<Item = &BindingFrame> {
         self.0.iter()
     }
 
-    pub fn close(&self) -> anyhow::Result<()> {
+    pub fn close(&self) -> Result<()> {
         if !self.0.is_empty() {
-            anyhow::bail!("found leftover binding frames: {:?}", self.0);
+            bail1!(
+                ErrorLevel::Detailed,
+                format!("found leftover binding frames: {:?}", self.0)
+            );
         }
         Ok(())
     }

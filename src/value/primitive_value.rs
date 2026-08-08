@@ -1,6 +1,7 @@
 use {
     crate::{
         context::InterpreterContext,
+        error::Result,
         type_::Type,
         value::{TypeToConstRintrType, Value},
     },
@@ -65,11 +66,7 @@ macro_rules! impl_primitive_value {
                 Self::RINTR_TYPE
             }
 
-            fn to_bytes(
-                &self,
-                _context: &InterpreterContext,
-                _span: &Span,
-            ) -> anyhow::Result<Vec<u8>> {
+            fn to_bytes(&self, _context: &InterpreterContext, _span: &Span) -> Result<Vec<u8>> {
                 Ok(self.to_ne_bytes().into())
             }
 
@@ -85,7 +82,7 @@ impl Value for bool {
         Self::RINTR_TYPE
     }
 
-    fn to_bytes(&self, _context: &InterpreterContext, _span: &Span) -> anyhow::Result<Vec<u8>> {
+    fn to_bytes(&self, _context: &InterpreterContext, _span: &Span) -> Result<Vec<u8>> {
         Ok(vec![u8::from(*self)])
     }
 
@@ -99,7 +96,7 @@ impl Value for char {
         Self::RINTR_TYPE
     }
 
-    fn to_bytes(&self, _context: &InterpreterContext, _span: &Span) -> anyhow::Result<Vec<u8>> {
+    fn to_bytes(&self, _context: &InterpreterContext, _span: &Span) -> Result<Vec<u8>> {
         Ok(u32::from(*self).to_ne_bytes().into())
     }
 

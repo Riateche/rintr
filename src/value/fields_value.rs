@@ -1,6 +1,11 @@
 use {
-    crate::{context::InterpreterContext, definitions::FieldsDefinitionKind, value::ValueBox},
-    anyhow::{Context, bail},
+    crate::{
+        bail1,
+        context::InterpreterContext,
+        definitions::FieldsDefinitionKind,
+        error::{Context1, ErrorLevel, Result},
+        value::ValueBox,
+    },
     proc_macro2::Span,
     std::{
         collections::HashMap,
@@ -48,17 +53,19 @@ impl FieldsValueKind {
         context: &InterpreterContext,
         span: &Span,
         out: &mut Vec<u8>,
-    ) -> anyhow::Result<()> {
+    ) -> Result<()> {
         match self {
             FieldsValueKind::Named(items) => {
                 let FieldsDefinitionKind::Named(fields) = definition else {
-                    bail!("field definition/value kind mismatch");
+                    bail1!(ErrorLevel::Detailed, "field definition/value kind mismatch");
                 };
                 for field in fields.values() {
-                    let ident = field.ident().context("missing ident in named field")?;
+                    let ident = field
+                        .ident()
+                        .context1(ErrorLevel::Detailed, "missing ident in named field")?;
                     let item = items
                         .get(ident)
-                        .context("missing field in FieldsValueKind")?;
+                        .context1(ErrorLevel::Detailed, "missing field in FieldsValueKind")?;
                     let bytes = item.with(span, |item| item.to_bytes(context, span))??;
                     out.extend(bytes);
                 }

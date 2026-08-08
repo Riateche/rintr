@@ -1,12 +1,12 @@
 use {
     crate::{
+        bail1,
         context::InterpreterContext,
-        error::{Error, ErrorLevel, unsupported},
+        error::{Error, ErrorLevel, Result, unsupported},
         perwlock::{PerwLockError, PerwLockReadPermit, PerwLockWritePermit},
         type_::Type,
         value::{Value, ValueBox},
     },
-    anyhow::bail,
     parking_lot::{ArcRwLockReadGuard, ArcRwLockWriteGuard, RawRwLock},
     proc_macro2::Span,
     std::fmt::Debug,
@@ -42,8 +42,8 @@ impl Value for RefValue {
         }
     }
 
-    fn to_bytes(&self, _context: &InterpreterContext, span: &Span) -> anyhow::Result<Vec<u8>> {
-        bail!(unsupported(
+    fn to_bytes(&self, _context: &InterpreterContext, span: &Span) -> Result<Vec<u8>> {
+        bail1!(unsupported(
             span,
             "ref byte representation",
             ErrorLevel::Detailed
@@ -91,8 +91,8 @@ impl Value for RefMutValue {
         }
     }
 
-    fn to_bytes(&self, _context: &InterpreterContext, span: &Span) -> anyhow::Result<Vec<u8>> {
-        bail!(unsupported(
+    fn to_bytes(&self, _context: &InterpreterContext, span: &Span) -> Result<Vec<u8>> {
+        bail1!(unsupported(
             span,
             "ref byte representation",
             ErrorLevel::Detailed

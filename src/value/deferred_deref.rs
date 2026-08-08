@@ -2,12 +2,12 @@
 
 use {
     crate::{
+        bail1,
         context::InterpreterContext,
-        error::{Error, ErrorId, ErrorLevel, unsupported},
+        error::{Error, ErrorId, ErrorLevel, Result, unsupported},
         type_::Type,
         value::{RefMutValue, RefValue, Value, ValueBox},
     },
-    anyhow::bail,
     proc_macro2::Span,
     std::fmt::Debug,
     syn::spanned::Spanned,
@@ -27,8 +27,8 @@ impl DeferredDeref {
         &mut self,
         span: &impl Spanned,
         for_assign: bool,
-        f: impl FnOnce(&mut Box<dyn Value>) -> anyhow::Result<R> + Send,
-    ) -> anyhow::Result<R> {
+        f: impl FnOnce(&mut Box<dyn Value>) -> Result<R> + Send,
+    ) -> Result<R> {
         let span = span.span();
         let mut source_lock = self.source.try_write(&span)?;
         if let Some(ref_) = source_lock.downcast_mut::<RefMutValue>() {
@@ -44,8 +44,7 @@ impl DeferredDeref {
                         .expect("expected RefMut");
                     let mut target = value.target_mut(&span)?;
                     f(&mut target)
-                })
-                    as Box<dyn FnOnce(&mut Box<dyn Value>) -> anyhow::Result<R> + Send>,
+                }) as Box<dyn FnOnce(&mut Box<dyn Value>) -> Result<R> + Send>,
             )
         } else if source_lock.is::<RefValue>() {
             if for_assign {
@@ -55,8 +54,7 @@ impl DeferredDeref {
                     "cannot assign to a value behind a `&` reference",
                     "it's a `&` reference",
                     ErrorLevel::Detailed,
-                )
-                .into())
+                ))
             } else {
                 Err(Error::new(
                     ErrorId::DerefMutFailed,
@@ -64,16 +62,14 @@ impl DeferredDeref {
                     "cannot mutate a value behind a `&` reference",
                     "it's a `&` reference",
                     ErrorLevel::Detailed,
-                )
-                .into())
+                ))
             }
         } else {
             Err(unsupported(
                 &span,
                 "deref operator for non-reference type",
                 ErrorLevel::Detailed,
-            )
-            .into())
+            ))
         }
     }
 }
@@ -85,8 +81,8 @@ impl Value for DeferredDeref {
         }
     }
 
-    fn to_bytes(&self, _context: &InterpreterContext, span: &Span) -> anyhow::Result<Vec<u8>> {
-        bail!(unsupported(
+    fn to_bytes(&self, _context: &InterpreterContext, span: &Span) -> Result<Vec<u8>> {
+        bail1!(unsupported(
             span,
             "deferred deref byte representation",
             ErrorLevel::Detailed

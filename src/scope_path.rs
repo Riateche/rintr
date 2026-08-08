@@ -1,5 +1,7 @@
 use {
     crate::{
+        bail1, ensure1,
+        error::{Context1, ErrorLevel, Result},
         package_id::{
             ALLOC_PACKAGE_ID, CORE_PACKAGE_ID, LANGUAGE_PRELUDE_PACKAGE_ID, PackageId,
             STD_PACKAGE_ID,
@@ -7,7 +9,6 @@ use {
         parser::parse_tokens,
         scope::UnnamedScopeId,
     },
-    anyhow::{Context, bail, ensure},
     serde::{Deserialize, Serialize},
     std::fmt::Display,
     syn::{Ident, spanned::Spanned},
@@ -234,24 +235,31 @@ impl ScopePath {
         self.components.is_empty()
     }
 
-    pub fn parse_std_module_path(path: &str) -> anyhow::Result<Self> {
-        let tokens = parse_tokens("<built-in>", path).context("invalid path")?;
-        let path: syn::Path = syn::parse2(tokens).context("invalid path")?;
+    pub fn parse_std_module_path(path: &str) -> Result<Self> {
+        let tokens =
+            parse_tokens("<built-in>", path).context1(ErrorLevel::Detailed, "invalid path")?;
+        let path: syn::Path = syn::parse2(tokens).context1(ErrorLevel::Detailed, "invalid path")?;
         Self::parse_std_module_path_from_syn(&path)
     }
 
-    pub fn parse_std_module_path_from_syn(path: &syn::Path) -> anyhow::Result<Self> {
-        ensure!(
+    pub fn parse_std_module_path_from_syn(path: &syn::Path) -> Result<Self> {
+        ensure1!(
             path.segments.iter().all(|s| s.arguments.is_empty()),
+            ErrorLevel::Detailed,
             "unsupported path arguments"
         );
         let mut path_segments = path.segments.iter().map(|s| &s.ident);
-        let crate_ = path_segments.next().context("empty scope")?;
+        let crate_ = path_segments
+            .next()
+            .context1(ErrorLevel::Detailed, "empty scope")?;
         let package_id = match crate_.to_string().as_str() {
             "core" => CORE_PACKAGE_ID.clone(),
             "alloc" => ALLOC_PACKAGE_ID.clone(),
             "std" => STD_PACKAGE_ID.clone(),
-            _ => bail!("unknown standard crate: {crate_:?}"),
+            _ => bail1!(
+                ErrorLevel::Detailed,
+                format!("unknown standard crate: {crate_:?}")
+            ),
         };
         let mut scope_path = ScopePath::new_package_root(package_id);
         for segment in path_segments {
