@@ -302,11 +302,15 @@ impl FunctionDefinition {
         context: &InterpreterContext,
         span: &Span,
         mapping: &IndexMap<Type, Type>,
+        error_level: ErrorLevel,
     ) -> anyhow::Result<FunctionDefinition> {
         if mapping.is_empty() {
             return Ok(self.clone());
         }
-        let new_generics = self.0.generics.substitute_params(context, span, mapping)?;
+        let new_generics =
+            self.0
+                .generics
+                .substitute_params(context, span, mapping, error_level)?;
 
         let inner = FunctionDefinitionInner {
             ident: self.0.ident.clone(),
@@ -321,30 +325,49 @@ impl FunctionDefinition {
                     trait_generics,
                 } => FunctionImplementation::TraitDefault {
                     item: item.clone(),
-                    trait_generics: trait_generics.substitute_params(context, span, mapping)?,
+                    trait_generics: trait_generics.substitute_params(
+                        context,
+                        span,
+                        mapping,
+                        error_level,
+                    )?,
                 },
                 FunctionImplementation::Associated {
                     item,
                     impl_generics,
                 } => FunctionImplementation::Associated {
                     item: item.clone(),
-                    impl_generics: impl_generics.substitute_params(context, span, mapping)?,
+                    impl_generics: impl_generics.substitute_params(
+                        context,
+                        span,
+                        mapping,
+                        error_level,
+                    )?,
                 },
                 FunctionImplementation::VariantConstructor(variant) => {
-                    FunctionImplementation::VariantConstructor(
-                        variant.substitute_params(context, span, mapping)?,
-                    )
+                    FunctionImplementation::VariantConstructor(variant.substitute_params(
+                        context,
+                        span,
+                        mapping,
+                        error_level,
+                    )?)
                 }
                 FunctionImplementation::StructConstructor(struct_) => {
-                    FunctionImplementation::StructConstructor(
-                        struct_.substitute_params(context, span, mapping)?,
-                    )
+                    FunctionImplementation::StructConstructor(struct_.substitute_params(
+                        context,
+                        span,
+                        mapping,
+                        error_level,
+                    )?)
                 }
                 FunctionImplementation::NoBody(item) => {
                     FunctionImplementation::NoBody(item.clone())
                 }
             },
-            fn_type: self.0.fn_type.substitute_params(context, span, mapping)?,
+            fn_type: self
+                .0
+                .fn_type
+                .substitute_params(context, span, mapping, error_level)?,
             fn_scope_path: self.0.fn_scope_path.clone(),
             builtin: self.0.builtin.clone(),
         };

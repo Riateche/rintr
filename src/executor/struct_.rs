@@ -155,6 +155,7 @@ pub fn execute_struct_expression(
                             context.interpreter,
                             &expr.span(),
                             &generics_mapping,
+                            context.error_level,
                         )?;
 
                         let value = pass_control_flow!(execute_expression(
@@ -277,6 +278,7 @@ pub fn execute_struct_expression(
                             context.interpreter,
                             &field.span(),
                             &generics_mapping,
+                            context.error_level,
                         )?;
                         let value = pass_control_flow!(execute_expression(
                             context.reborrow(),
@@ -370,6 +372,7 @@ pub fn execute_struct_expression(
         context.interpreter,
         &expr.span(),
         &generics_mapping,
+        context.error_level,
     )?;
     let final_generics = params.values().to_vec();
 
@@ -378,7 +381,12 @@ pub fn execute_struct_expression(
             let mapping = definition.type_params().create_mapping(&final_generics)?;
 
             let value = StructValue::new_validated(
-                definition.substitute_params(context.interpreter, &expr.span(), &mapping)?,
+                definition.substitute_params(
+                    context.interpreter,
+                    &expr.span(),
+                    &mapping,
+                    context.error_level,
+                )?,
                 fields,
             );
             Ok(ExpressionOutput::Value(ValueBox::new(value)))
@@ -390,7 +398,12 @@ pub fn execute_struct_expression(
                 .create_mapping(&final_generics)?;
 
             let value = EnumValue::new_validated(
-                definition.substitute_params(context.interpreter, &expr.span(), &mapping)?,
+                definition.substitute_params(
+                    context.interpreter,
+                    &expr.span(),
+                    &mapping,
+                    context.error_level,
+                )?,
                 fields,
             );
             Ok(ExpressionOutput::Value(ValueBox::new(value)))

@@ -23,6 +23,7 @@ use {
             ConstDefinition, EnumVariantDefinition, FieldsDefinitionKind, StructDefinition,
             TraitInstance, TypeParameters,
         },
+        error::ErrorLevel,
         error::unsupported,
         type_::{FloatType, IntegerType, NumericType, Type},
     },
@@ -54,12 +55,19 @@ impl ParameterDependentConst {
         context: &InterpreterContext,
         span: &Span,
         mapping: &IndexMap<Type, Type>,
+        error_level: ErrorLevel,
     ) -> anyhow::Result<Self> {
         Ok(Self {
-            self_type: self.self_type.substitute_params(context, span, mapping)?,
-            trait_: self.trait_.substitute_params(context, span, mapping)?,
+            self_type: self
+                .self_type
+                .substitute_params(context, span, mapping, error_level)?,
+            trait_: self
+                .trait_
+                .substitute_params(context, span, mapping, error_level)?,
             ident: self.ident.clone(),
-            type_: self.type_.substitute_params(context, span, mapping)?,
+            type_: self
+                .type_
+                .substitute_params(context, span, mapping, error_level)?,
         })
     }
 }
@@ -108,13 +116,14 @@ impl StructOrVariantDefinition {
         context: &InterpreterContext,
         span: &Span,
         mapping: &IndexMap<Type, Type>,
+        error_level: ErrorLevel,
     ) -> anyhow::Result<Self> {
         match self {
             StructOrVariantDefinition::Struct(definition) => definition
-                .substitute_params(context, span, mapping)
+                .substitute_params(context, span, mapping, error_level)
                 .map(Self::from),
             StructOrVariantDefinition::Variant(definition) => definition
-                .substitute_params(context, span, mapping)
+                .substitute_params(context, span, mapping, error_level)
                 .map(Self::from),
         }
     }
@@ -134,10 +143,15 @@ impl ParameterDependentMethod {
         context: &InterpreterContext,
         span: &Span,
         mapping: &IndexMap<Type, Type>,
+        error_level: ErrorLevel,
     ) -> anyhow::Result<Self> {
         Ok(Self {
-            self_type: self.self_type.substitute_params(context, span, mapping)?,
-            trait_: self.trait_.substitute_params(context, span, mapping)?,
+            self_type: self
+                .self_type
+                .substitute_params(context, span, mapping, error_level)?,
+            trait_: self
+                .trait_
+                .substitute_params(context, span, mapping, error_level)?,
             ident: self.ident.clone(),
         })
     }
@@ -271,6 +285,7 @@ impl Local {
                 context.interpreter,
                 &self.syn_repr.span(),
                 context.current_type_substitutions,
+                context.error_level,
             )?;
         }
         if let Some(init_value) = &mut self.init_value {

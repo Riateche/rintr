@@ -196,6 +196,7 @@ impl Expression {
             context.interpreter,
             &self.syn_repr.span(),
             context.current_type_substitutions,
+            context.error_level,
         )?;
 
         let result = match &mut self.kind {
@@ -962,6 +963,7 @@ impl CastExpression {
             context.interpreter,
             &self.syn_repr.span(),
             context.current_type_substitutions,
+            context.error_level,
         )?;
 
         self.inner.resolve(context)?;
@@ -1290,6 +1292,7 @@ impl LiteralExpression {
             context.interpreter,
             &self.syn_repr.span(),
             context.current_type_substitutions,
+            context.error_level,
         )?;
         // TODO: validate type after substitution
         context.equalize_types(
@@ -1432,6 +1435,7 @@ impl MethodCallExpression {
                 context.interpreter,
                 &self.syn_repr.span(),
                 context.current_type_substitutions,
+                context.error_level,
             )?;
         }
         self.receiver.resolve(context)?;
@@ -1609,6 +1613,7 @@ impl FunctionPointerExpression {
                     context.interpreter,
                     &self.syn_repr.span(),
                     context.current_type_substitutions,
+                    context.error_level,
                 )?;
             }
             FunctionPointerExpressionKind::ParameterDependent(method) => {
@@ -1617,6 +1622,7 @@ impl FunctionPointerExpression {
                     context.interpreter,
                     &self.syn_repr.span(),
                     context.current_type_substitutions,
+                    context.error_level,
                 )?;
             }
         };
@@ -1655,6 +1661,7 @@ impl UnitStructOrVariantValueExpression {
             context.interpreter,
             &self.syn_repr.span(),
             context.current_type_substitutions,
+            context.error_level,
         )?;
 
         context.equalize_types(
@@ -1697,6 +1704,7 @@ impl ConstExpression {
                     context.interpreter,
                     &self.syn_repr.span(),
                     context.current_type_substitutions,
+                    context.error_level,
                 )?;
             }
             ConstKind::ParameterDependent(const_) => {
@@ -1704,6 +1712,7 @@ impl ConstExpression {
                     context.interpreter,
                     &self.syn_repr.span(),
                     context.current_type_substitutions,
+                    context.error_level,
                 )?;
             }
         }
@@ -1888,8 +1897,12 @@ impl StructOrVariantExpression {
         };
 
         let mapping = context.insert_unknowns_mapping(definition.type_params());
-        let definition =
-            definition.substitute_params(context.interpreter, &syn_repr.span(), &mapping)?;
+        let definition = definition.substitute_params(
+            context.interpreter,
+            &syn_repr.span(),
+            &mapping,
+            context.error_level,
+        )?;
 
         Ok(Self {
             definition,
@@ -1917,6 +1930,7 @@ impl StructOrVariantExpression {
             context.interpreter,
             &self.syn_repr.span(),
             context.current_type_substitutions,
+            context.error_level,
         )?;
 
         for field in &mut self.fields {
@@ -1955,14 +1969,22 @@ pub fn parse_path_expression(
             if let Some(generics) = definition.impl_or_trait_generics() {
                 mapping.extend(context.insert_unknowns_mapping(generics));
             }
-            let definition =
-                definition.substitute_params(context.interpreter, &syn_repr.span(), &mapping)?;
+            let definition = definition.substitute_params(
+                context.interpreter,
+                &syn_repr.span(),
+                &mapping,
+                context.error_level,
+            )?;
             FunctionPointerExpression::new(definition, syn_repr).into()
         }
         ValueDefinition::Struct(definition) => {
             let mapping = context.insert_unknowns_mapping(definition.type_params());
-            let definition =
-                definition.substitute_params(context.interpreter, &syn_repr.span(), &mapping)?;
+            let definition = definition.substitute_params(
+                context.interpreter,
+                &syn_repr.span(),
+                &mapping,
+                context.error_level,
+            )?;
 
             match definition.fields() {
                 FieldsDefinitionKind::Named(_) => bail!(Error::new(
@@ -1988,8 +2010,12 @@ pub fn parse_path_expression(
         }
         ValueDefinition::Variant(definition) => {
             let mapping = context.insert_unknowns_mapping(definition.enum_().type_params());
-            let definition =
-                definition.substitute_params(context.interpreter, &syn_repr.span(), &mapping)?;
+            let definition = definition.substitute_params(
+                context.interpreter,
+                &syn_repr.span(),
+                &mapping,
+                context.error_level,
+            )?;
 
             match definition.fields() {
                 FieldsDefinitionKind::Named(_) => bail!("expected tuple variant or unit variant"),
@@ -2011,6 +2037,7 @@ pub fn parse_path_expression(
                     context.interpreter,
                     &syn_repr.span(),
                     &mapping,
+                    context.error_level,
                 )?;
             }
 

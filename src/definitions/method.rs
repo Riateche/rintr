@@ -109,10 +109,17 @@ impl MethodDefinition {
         context: &InterpreterContext,
         span: &Span,
         mapping: &IndexMap<Type, Type>,
+        error_level: ErrorLevel,
     ) -> anyhow::Result<MethodDefinition> {
         let inner = MethodDefinitionInner {
-            function: self.0.function.substitute_params(context, span, mapping)?,
-            self_type: self.0.self_type.substitute_params(context, span, mapping)?,
+            function: self
+                .0
+                .function
+                .substitute_params(context, span, mapping, error_level)?,
+            self_type: self
+                .0
+                .self_type
+                .substitute_params(context, span, mapping, error_level)?,
             trait_: self.0.trait_.clone(),
             has_receiver_argument: self.0.has_receiver_argument,
         };

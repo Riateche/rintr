@@ -142,13 +142,14 @@ impl TraitInstance {
         context: &InterpreterContext,
         span: &Span,
         mapping: &IndexMap<Type, Type>,
+        error_level: ErrorLevel,
     ) -> anyhow::Result<Self> {
         Ok(Self {
             trait_: self.trait_.clone(),
             arguments: self
                 .arguments
                 .iter()
-                .map(|arg| arg.substitute_params(context, span, mapping))
+                .map(|arg| arg.substitute_params(context, span, mapping, error_level))
                 .collect::<anyhow::Result<Vec<_>>>()?,
         })
     }

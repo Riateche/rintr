@@ -385,7 +385,8 @@ pub fn execute_function_or_method_call(
         });
     }
     let mapping = infer_generic_params(&inference_points, context.error_level)?;
-    let definition = definition.substitute_params(context.interpreter, span, &mapping)?;
+    let definition =
+        definition.substitute_params(context.interpreter, span, &mapping, context.error_level)?;
     let value = call_function(context, &definition, arguments, span)?;
     Ok(ExpressionOutput::Value(value))
 }

@@ -1,5 +1,5 @@
 use {
-    crate::{context::InterpreterContext, type_::Type},
+    crate::{context::InterpreterContext, error::ErrorLevel, type_::Type},
     indexmap::IndexMap,
     itertools::Itertools,
     proc_macro2::Span,
@@ -34,14 +34,17 @@ impl FnType {
         context: &InterpreterContext,
         span: &Span,
         mapping: &IndexMap<Type, Type>,
+        error_level: ErrorLevel,
     ) -> anyhow::Result<Self> {
         Ok(Self {
             arguments: self
                 .arguments
                 .iter()
-                .map(|arg| arg.substitute_params(context, span, mapping))
+                .map(|arg| arg.substitute_params(context, span, mapping, error_level))
                 .collect::<anyhow::Result<Vec<_>>>()?,
-            return_type: self.return_type.substitute_params(context, span, mapping)?,
+            return_type: self
+                .return_type
+                .substitute_params(context, span, mapping, error_level)?,
         })
     }
 
