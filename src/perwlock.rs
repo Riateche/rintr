@@ -2,7 +2,7 @@
 mod tests;
 
 use {
-    crate::{Error, ErrorId},
+    crate::{Error, ErrorId, error::ErrorLevel},
     parking_lot::{
         ArcRwLockReadGuard, ArcRwLockWriteGuard, RawRwLock, RwLock, RwLockReadGuard,
         RwLockWriteGuard,
@@ -178,12 +178,17 @@ pub enum BorrowError {
 }
 
 impl BorrowError {
+    /// Takes no [`ErrorLevel`] on purpose: a failed borrow always aborts execution and is
+    /// always reported, so there is no caller that would ask for anything but
+    /// [`ErrorLevel::Detailed`]. Threading a level through the ~80 `try_read`/`try_write`
+    /// call sites would buy nothing.
     pub fn with_span(self, span: &impl Spanned) -> Error {
-        Error::new_with_detailed_level(
+        Error::new(
             ErrorId::BorrowFailed,
             span,
             self.to_string(),
             "second borrow occurs here",
+            ErrorLevel::Detailed,
         )
     }
 }
@@ -200,11 +205,12 @@ impl PerwLockError {
     pub fn with_span(self, span: &impl Spanned) -> Error {
         match self {
             PerwLockError::Borrow(e) => e.with_span(span),
-            PerwLockError::BorrowAfterDrop => Error::new_with_detailed_level(
+            PerwLockError::BorrowAfterDrop => Error::new(
                 ErrorId::BorrowAfterDrop,
                 span,
                 "cannot borrow value because it was already dropped",
                 "borrow failed",
+                ErrorLevel::Detailed,
             ),
         }
     }

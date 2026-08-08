@@ -106,5 +106,5 @@ pub fn execute_macro(
             context.error_level
         ));
     }
-    check_type(ValueBox::unit(), type_hint, mac).map(ExpressionOutput::Value)
+    check_type(ValueBox::unit(), type_hint, mac, context.error_level).map(ExpressionOutput::Value)
 }

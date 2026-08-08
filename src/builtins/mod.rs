@@ -5,6 +5,7 @@ use {
         ALLOC_PACKAGE_ID, CORE_PACKAGE_ID, Error, ErrorId, PackageId, STD_PACKAGE_ID,
         context::InterpreterContext,
         definitions::TraitPath,
+        error::ErrorLevel,
         executor::{ExecutionContext, call_function},
         name_resolver::{PathContext, resolve_path_as_module},
         operators::WELL_KNOWN_TRAITS,
@@ -601,6 +602,7 @@ fn override_fn(
         &package_id.root_scope_path(),
         &syn_path,
         PathContext::Declaration,
+        ErrorLevel::Detailed,
     )?;
     let fn_item = context
         .scopes

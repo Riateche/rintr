@@ -39,7 +39,12 @@ pub fn execute_while_expression(
         match result? {
             ExpressionOutput::Value(value) => {
                 // TODO: annotate last statement if possible
-                check_type(value, &TypeHint::Exact(Type::UNIT), &expr_while.body)?;
+                check_type(
+                    value,
+                    &TypeHint::Exact(Type::UNIT),
+                    &expr_while.body,
+                    context.error_level,
+                )?;
             }
             ExpressionOutput::Break(break_request) => {
                 // A label was specified and it doesn't match the current loop.
@@ -54,6 +59,7 @@ pub fn execute_while_expression(
                         break_request.value.unwrap_or_else(ValueBox::unit),
                         type_hint,
                         expr_while,
+                        context.error_level,
                     )?;
                     return Ok(ExpressionOutput::Value(value));
                 }

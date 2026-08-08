@@ -1,5 +1,9 @@
 use {
-    crate::{error::unsupported_with_detailed_level, type_::UnknownType, value::Value},
+    crate::{
+        error::{ErrorLevel, unsupported},
+        type_::UnknownType,
+        value::Value,
+    },
     anyhow::{Context, bail, ensure},
     derive_more::From,
     proc_macro2::Span,
@@ -68,7 +72,7 @@ impl NumericType {
             }
             NumericType::Integer(type_) => type_.value_from_bytes(span, bytes),
             NumericType::Float(_type_) => {
-                bail!(unsupported_with_detailed_level(span, "float from bytes"))
+                bail!(unsupported(span, "float from bytes", ErrorLevel::Detailed))
             }
             NumericType::UnknownInteger(_) => bail!("unknown integer type"),
             NumericType::UnknownFloat(_) => bail!("unknown float type"),

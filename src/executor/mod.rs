@@ -184,9 +184,8 @@ pub fn execute_expression(
             Err(unsupported(expr_infer, "`_` placeholder", error_level).into())
         }
         Expr::Let(expr_let) => Err(unsupported(expr_let, "`let` expression", error_level).into()),
-        Expr::Lit(expr_lit) => {
-            literal::handle_literal_expression(expr_lit, type_hint).map(ExpressionOutput::Value)
-        }
+        Expr::Lit(expr_lit) => literal::handle_literal_expression(expr_lit, type_hint, error_level)
+            .map(ExpressionOutput::Value),
         Expr::Loop(expr_loop) => Err(unsupported(expr_loop, "loop expression", error_level).into()),
         Expr::Macro(expr_macro) => execute_macro(context, scope_path, &expr_macro.mac, type_hint),
         Expr::Match(expr_match) => {
@@ -234,7 +233,7 @@ pub fn execute_expression(
         }
         other => Err(unsupported(other, "unknown expression kind", error_level).into()),
     };
-    result?.check_type(type_hint, expr)
+    result?.check_type(type_hint, expr, error_level)
 }
 
 fn missing_fields_error_text<T: Display>(missing: &[T]) -> String {

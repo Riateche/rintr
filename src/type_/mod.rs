@@ -19,7 +19,7 @@ use {
         PackageId,
         context::InterpreterContext,
         definitions::TypeParameter,
-        error::unsupported_with_detailed_level,
+        error::{ErrorLevel, unsupported},
         package_id::LANGUAGE_PRELUDE_PACKAGE_ID,
         scope_path::{ScopePath, ScopePathComponent},
         value::Value,
@@ -400,29 +400,32 @@ impl Type {
     ) -> anyhow::Result<Box<dyn Value>> {
         match self {
             Type::Numeric(type_) => type_.value_from_bytes(span, bytes),
-            Type::Str => bail!(unsupported_with_detailed_level(span, "Str from bytes")),
-            Type::Never => bail!(unsupported_with_detailed_level(span, "Never from bytes")),
+            Type::Str => bail!(unsupported(span, "Str from bytes", ErrorLevel::Detailed)),
+            Type::Never => bail!(unsupported(span, "Never from bytes", ErrorLevel::Detailed)),
             Type::Slice { item: _ } => {
-                bail!(unsupported_with_detailed_level(span, "Slice from bytes"))
+                bail!(unsupported(span, "Slice from bytes", ErrorLevel::Detailed))
             }
-            Type::Tuple(_type_) => bail!(unsupported_with_detailed_level(span, "Tuple from bytes")),
+            Type::Tuple(_type_) => {
+                bail!(unsupported(span, "Tuple from bytes", ErrorLevel::Detailed))
+            }
             Type::Enum(type_) => type_
                 .value_from_bytes(context, span, bytes)
                 .map(|v| Box::new(v) as Box<dyn Value>),
             Type::Struct(type_) => type_
                 .value_from_bytes(context, span, bytes)
                 .map(|v| Box::new(v) as Box<dyn Value>),
-            Type::Fn(_type_) => bail!(unsupported_with_detailed_level(span, "Fn from bytes")),
+            Type::Fn(_type_) => bail!(unsupported(span, "Fn from bytes", ErrorLevel::Detailed)),
             Type::Ref { target: _ } => {
-                bail!(unsupported_with_detailed_level(span, "Ref from bytes"))
+                bail!(unsupported(span, "Ref from bytes", ErrorLevel::Detailed))
             }
             Type::RefMut { target: _ } => {
-                bail!(unsupported_with_detailed_level(span, "RefMut from bytes"))
+                bail!(unsupported(span, "RefMut from bytes", ErrorLevel::Detailed))
             }
             Type::DeferredDeref { target: _ } => {
-                bail!(unsupported_with_detailed_level(
+                bail!(unsupported(
                     span,
-                    "DeferredDeref from bytes"
+                    "DeferredDeref from bytes",
+                    ErrorLevel::Detailed
                 ))
             }
             Type::GenericParameter(_param) => {

@@ -4,6 +4,7 @@ use {
     crate::{
         binding::BindingFrames,
         context::InterpreterContext,
+        error::ErrorLevel,
         executor::syn_type_to_type_with_binding_frames,
         name_resolver::PathContext,
         scope_path::ScopePath,
@@ -218,6 +219,7 @@ impl FieldDefinition {
                 &item.ty,
                 Some(binding_frames),
                 PathContext::Declaration,
+                ErrorLevel::TODO,
             )?,
         })
     }

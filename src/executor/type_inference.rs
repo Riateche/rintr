@@ -4,7 +4,7 @@ use {
         binding::BindingFrames,
         context::InterpreterContext,
         definitions::TypeParameter,
-        error::unsupported_with_detailed_level,
+        error::{ErrorLevel, unsupported},
         name_resolver::{PathContext, resolve_path_as_type},
         type_::{Type, TypeHint},
         value::ValueBox,
@@ -19,11 +19,12 @@ pub fn check_type(
     value: ValueBox,
     type_hint: &TypeHint,
     expr: &impl Spanned,
+    error_level: ErrorLevel,
 ) -> anyhow::Result<ValueBox> {
     if let TypeHint::Exact(expected_type) = type_hint {
         let value_type = value.type_();
         if value_type != expected_type {
-            bail!(Error::new_with_detailed_level(
+            bail!(Error::new(
                 ErrorId::TypeMismatch,
                 expr,
                 format!(
@@ -32,6 +33,7 @@ pub fn check_type(
                     value_type
                 ),
                 "type mismatch",
+                error_level,
             ));
         }
     }
@@ -43,8 +45,16 @@ pub fn syn_type_to_type(
     scope_path: &ScopePath,
     type_: &syn::Type,
     path_context: PathContext,
+    error_level: ErrorLevel,
 ) -> anyhow::Result<Type> {
-    syn_type_to_type_with_binding_frames(context, scope_path, type_, None, path_context)
+    syn_type_to_type_with_binding_frames(
+        context,
+        scope_path,
+        type_,
+        None,
+        path_context,
+        error_level,
+    )
 }
 
 pub fn syn_type_to_type_with_binding_frames(
@@ -53,6 +63,7 @@ pub fn syn_type_to_type_with_binding_frames(
     type_: &syn::Type,
     binding_frames: Option<&BindingFrames>,
     path_context: PathContext,
+    error_level: ErrorLevel,
 ) -> anyhow::Result<Type> {
     match type_ {
         syn::Type::Path(path) => resolve_path_as_type(
@@ -62,6 +73,7 @@ pub fn syn_type_to_type_with_binding_frames(
             &path.path,
             binding_frames,
             path_context,
+            error_level,
         ),
         syn::Type::Slice(slice) => {
             let item = syn_type_to_type_with_binding_frames(
@@ -70,6 +82,7 @@ pub fn syn_type_to_type_with_binding_frames(
                 &slice.elem,
                 binding_frames,
                 path_context,
+                error_level,
             )?;
             Ok(Type::Slice {
                 item: Box::new(item),
@@ -83,6 +96,7 @@ pub fn syn_type_to_type_with_binding_frames(
                 &reference.elem,
                 binding_frames,
                 path_context,
+                error_level,
             )?;
             if reference.mutability.is_some() {
                 Ok(Type::RefMut {
@@ -95,7 +109,7 @@ pub fn syn_type_to_type_with_binding_frames(
             }
         }
         syn::Type::Never(_) => Ok(Type::Never),
-        _ => Err(unsupported_with_detailed_level(type_, "type {type_:?}").into()),
+        _ => Err(unsupported(type_, "type {type_:?}", error_level).into()),
     }
 }
 
@@ -103,12 +117,17 @@ pub fn syn_return_type_to_type(
     context: &InterpreterContext,
     scope_path: &ScopePath,
     output: &syn::ReturnType,
+    error_level: ErrorLevel,
 ) -> anyhow::Result<Type> {
     match output {
         syn::ReturnType::Default => Ok(Type::UNIT),
-        syn::ReturnType::Type(_, ty) => {
-            syn_type_to_type(context, scope_path, ty, PathContext::Declaration)
-        }
+        syn::ReturnType::Type(_, ty) => syn_type_to_type(
+            context,
+            scope_path,
+            ty,
+            PathContext::Declaration,
+            error_level,
+        ),
     }
 }
 
@@ -149,7 +168,10 @@ pub struct InferencePoint {
     pub span: Span,
 }
 
-pub fn infer_generic_params(points: &[InferencePoint]) -> anyhow::Result<IndexMap<Type, Type>> {
+pub fn infer_generic_params(
+    points: &[InferencePoint],
+    error_level: ErrorLevel,
+) -> anyhow::Result<IndexMap<Type, Type>> {
     tracing::trace!("infer_generic_params: {points:?}");
     let mut inferred = IndexMap::<Type, Type>::new();
     for point in points {
@@ -158,6 +180,7 @@ pub fn infer_generic_params(points: &[InferencePoint]) -> anyhow::Result<IndexMa
             &point.span,
             &point.provided_type,
             &mut inferred,
+            error_level,
         )?;
     }
     tracing::trace!("infer_generic_params inferred: {inferred:?}");
@@ -169,6 +192,7 @@ fn infer_generic_params_from_item(
     provided_span: &Span,
     provided: &Type,
     out: &mut IndexMap<Type, Type>,
+    error_level: ErrorLevel,
 ) -> anyhow::Result<()> {
     if expected == provided {
         return Ok(());
@@ -181,6 +205,7 @@ fn infer_generic_params_from_item(
                 provided_param,
                 expected,
                 out,
+                error_level,
             )?;
         }
         (Type::GenericParameter(expected_param), provided) => {
@@ -189,6 +214,7 @@ fn infer_generic_params_from_item(
                 expected_param,
                 provided,
                 out,
+                error_level,
             )?;
         }
         (Type::Enum(expected), Type::Enum(provided)) => {
@@ -196,7 +222,13 @@ fn infer_generic_params_from_item(
                 && expected.generics().len() == provided.generics().len()
             {
                 for (expected, provided) in expected.generics().iter().zip(provided.generics()) {
-                    infer_generic_params_from_item(expected, provided_span, provided, out)?;
+                    infer_generic_params_from_item(
+                        expected,
+                        provided_span,
+                        provided,
+                        out,
+                        error_level,
+                    )?;
                 }
             }
         }
@@ -205,7 +237,13 @@ fn infer_generic_params_from_item(
                 && expected.generics().len() == provided.generics().len()
             {
                 for (expected, provided) in expected.generics().iter().zip(provided.generics()) {
-                    infer_generic_params_from_item(expected, provided_span, provided, out)?;
+                    infer_generic_params_from_item(
+                        expected,
+                        provided_span,
+                        provided,
+                        out,
+                        error_level,
+                    )?;
                 }
             }
         }
@@ -219,6 +257,7 @@ fn infer_generic_params_from_param_and_other(
     param: &TypeParameter,
     other: &Type,
     out: &mut IndexMap<Type, Type>,
+    error_level: ErrorLevel,
 ) -> anyhow::Result<()> {
     match out.entry(Type::GenericParameter(param.clone())) {
         indexmap::map::Entry::Vacant(entry) => {
@@ -226,7 +265,7 @@ fn infer_generic_params_from_param_and_other(
         }
         indexmap::map::Entry::Occupied(entry) => {
             if entry.get() != other {
-                bail!(Error::new_with_detailed_level(
+                bail!(Error::new(
                     ErrorId::TypeMismatch,
                     provided_span,
                     format!(
@@ -235,6 +274,7 @@ fn infer_generic_params_from_param_and_other(
                         other
                     ),
                     "type mismatch",
+                    error_level,
                 ));
             }
         }

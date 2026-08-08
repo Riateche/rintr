@@ -110,6 +110,7 @@ pub fn execute_binary_expression(
         take_ref,
         &expr.right,
         &expr.span(),
+        context.error_level,
     )?;
 
     let right = pass_control_flow!(execute_expression(
@@ -187,11 +188,19 @@ fn right_operand_type_hint(
     _take_ref: bool, // TODO: handle refs
     right_expr: &syn::Expr,
     call_site: &Span,
+    error_level: ErrorLevel,
 ) -> anyhow::Result<TypeHint> {
     let impls =
         context
             .scopes
-            .trait_impls(context, left_type, trait_path.into(), call_site, None)?
+            .trait_impls(
+                context,
+                left_type,
+                trait_path.into(),
+                call_site,
+                None,
+                error_level,
+            )?
             .into_iter()
             .filter(|impl_| {
                 if is_int_literal(right_expr) {

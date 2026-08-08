@@ -120,11 +120,12 @@ pub fn execute_block_inner(
         // the binding frame should be immediately destroyed by the caller.
         context.binding_frames.last_mut()?.on_end_of_statement();
         if is_last {
-            return check_type(value, type_hint, block).map(ExpressionOutput::Value);
+            return check_type(value, type_hint, block, context.error_level)
+                .map(ExpressionOutput::Value);
         }
     }
     // Only reachable if the block is empty.
-    check_type(ValueBox::unit(), type_hint, block).map(ExpressionOutput::Value)
+    check_type(ValueBox::unit(), type_hint, block, context.error_level).map(ExpressionOutput::Value)
 }
 
 pub fn execute_block(

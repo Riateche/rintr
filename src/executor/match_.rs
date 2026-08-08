@@ -81,6 +81,7 @@ pub fn try_match(
                 pattern.qself.as_ref(),
                 &pattern.path,
                 PathContext::Expression,
+                context.error_level,
             )?;
             let Type::Enum(value_type) = value_type else {
                 bail!(unsupported(
@@ -144,6 +145,7 @@ pub fn try_match(
                 pattern.qself.as_ref(),
                 &pattern.path,
                 PathContext::Expression,
+                context.error_level,
             )?;
             let Type::Enum(value_type) = value_type else {
                 bail!(unsupported(
@@ -267,6 +269,7 @@ pub fn try_match(
                 pattern.qself.as_ref(),
                 &pattern.path,
                 PathContext::Expression,
+                context.error_level,
             )?;
             let Type::Enum(value_type) = value_type else {
                 bail!(unsupported(

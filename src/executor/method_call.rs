@@ -2,7 +2,7 @@ use {
     crate::{
         context::InterpreterContext,
         definitions::{ImplItemDefinition, MethodDefinition},
-        error::{Error, ErrorId, unsupported},
+        error::{Error, ErrorId, ErrorLevel, unsupported},
         executor::{
             ExecutionContext, ExpressionOutput, execute_expression,
             function_call::{ExecuteFunctionCallInput, execute_function_or_method_call},
@@ -36,6 +36,7 @@ pub fn execute_method_call(
         receiver.type_().clone(),
         &expr_call.method,
         None,
+        context.error_level,
     )?
     else {
         let mut error = Error::new(
@@ -55,6 +56,7 @@ pub fn execute_method_call(
             receiver.type_().clone(),
             &expr_call.method,
             Some(&mut error),
+            context.error_level,
         )?;
         ensure!(
             second_output.is_none(),
@@ -118,6 +120,7 @@ pub fn find_matching_method(
     receiver_type: Type,
     method_name: &Ident,
     diagnostics: Option<&mut Error>,
+    error_level: ErrorLevel,
 ) -> anyhow::Result<Option<MethodDefinition>> {
     let Some(item) = context.scopes.associated_item(AssociatedItemQuery {
         ctx: context,
@@ -128,6 +131,7 @@ pub fn find_matching_method(
         from_scope_path,
         diagnostics,
         namespace: None,
+        error_level,
     })?
     else {
         return Ok(None);

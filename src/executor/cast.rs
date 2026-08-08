@@ -29,6 +29,7 @@ pub fn execute_cast_expression(
         &expr.ty,
         Some(&*context.binding_frames),
         PathContext::Expression,
+        context.error_level,
     )?;
 
     let source = pass_control_flow!(execute_expression(

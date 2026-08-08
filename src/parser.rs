@@ -1,5 +1,5 @@
 use {
-    crate::{Error, ErrorId},
+    crate::{Error, ErrorId, error::ErrorLevel},
     proc_macro2::TokenStream,
     quote::ToTokens,
     serde::{Deserialize, Serialize},
@@ -16,11 +16,12 @@ pub fn parse_tokens(name: &str, content: &str) -> anyhow::Result<TokenStream> {
         Ok(tokens) => Ok(tokens),
         Err(err) => {
             let span = err.span();
-            Err(Error::new_with_detailed_level(
+            Err(Error::new(
                 ErrorId::Tokenizer,
                 span,
                 "syntax error",
                 "syntax error",
+                ErrorLevel::Detailed,
             )
             .into())
         }

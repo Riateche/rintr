@@ -19,8 +19,10 @@ pub use {
 
 use {
     crate::{
-        context::InterpreterContext, definitions::FunctionDefinition,
-        error::unsupported_with_detailed_level, type_::Type,
+        context::InterpreterContext,
+        definitions::FunctionDefinition,
+        error::{ErrorLevel, unsupported},
+        type_::Type,
     },
     anyhow::bail,
     proc_macro2::Span,
@@ -66,9 +68,10 @@ impl Value for FnValue {
     }
 
     fn to_bytes(&self, _context: &InterpreterContext, span: &Span) -> anyhow::Result<Vec<u8>> {
-        bail!(unsupported_with_detailed_level(
+        bail!(unsupported(
             span,
-            "fn byte representation"
+            "fn byte representation",
+            ErrorLevel::Detailed
         ));
     }
 
