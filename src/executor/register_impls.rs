@@ -3,7 +3,7 @@ use {
         ScopePath,
         context::InterpreterContext,
         definitions::{InherentImpl, TraitImpl},
-        error::unsupported_with_detailed_level,
+        error::{ErrorLevel, unsupported},
         executor::syn_type_to_type,
         name_resolver::PathContext,
         scope_path::ScopePathComponent,
@@ -13,6 +13,13 @@ use {
     std::sync::Arc,
 };
 
+/// Registers `impl` blocks, skipping the ones we can't parse yet.
+///
+/// The three skipped-on-error calls below discard their error, so they should ask for
+/// [`ErrorLevel::Minimal`]. They can't yet: `syn_type_to_type`, `TraitImpl::parse` and
+/// `InherentImpl::parse` don't accept a level, and giving them one means threading it
+/// through the name resolver first.
+// TODO: pass `ErrorLevel::Minimal` to the skipped-on-error calls once the callees take a level.
 pub fn register_impls<'a>(
     context: &mut InterpreterContext,
     scope_path: &ScopePath,
@@ -91,9 +98,10 @@ pub fn register_impls<'a>(
                 if let Some((_brace, content)) = &item_mod.content {
                     register_impls(context, &new_scope_path, content.iter())?;
                 } else {
-                    bail!(unsupported_with_detailed_level(
+                    bail!(unsupported(
                         &item_mod,
-                        "external module file"
+                        "external module file",
+                        ErrorLevel::Detailed
                     ));
                 }
             }
