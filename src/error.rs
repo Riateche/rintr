@@ -354,6 +354,15 @@ impl Error {
         }
     }
 
+    pub fn from_anyhow_shim(error: anyhow::Error) -> Self {
+        Self::from_anyhow(
+            error,
+            ErrorId::Internal,
+            &Span::call_site(),
+            ErrorLevel::Detailed,
+        )
+    }
+
     /// Add a detail to the error.
     ///
     /// Detail is a message attached to a code span.

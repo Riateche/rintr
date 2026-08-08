@@ -1,6 +1,7 @@
 use {
     crate::{
         analysis::LocalBindingIdent,
+        bail1,
         binding::{BindingFrameKind, BindingFrames},
         context::InterpreterContext,
         definitions::{
@@ -45,7 +46,7 @@ pub fn resolve_path_as_enum_variant(
     path: &syn::Path,
     path_context: PathContext,
     error_level: ErrorLevel,
-) -> anyhow::Result<EnumVariantPath> {
+) -> crate::Result<EnumVariantPath> {
     let resolved = resolve_path(
         context,
         Some(binding_frames),
@@ -55,17 +56,18 @@ pub fn resolve_path_as_enum_variant(
         NamespaceKind::Type,
         path_context,
         error_level,
-    )?;
+    )
+    .map_err(Error::from_anyhow_shim)?;
     match resolved {
         ResolvedPath::TypeNamespaceItem(resolved) => match resolved {
             TypeNamespaceItemKind::EnumVariant(item) => Ok(item.path().clone()),
-            _ => Err(expected_x_got_y_error(
+            _ => Err(Error::from_anyhow_shim(expected_x_got_y_error(
                 ErrorId::ExpectedEnumVariant,
                 "enum variant",
                 &resolved.description_for_error(),
                 path,
                 error_level,
-            )),
+            ))),
         },
         // TODO: use generic args
         ResolvedPath::EnumVariant(resolved) => Ok(resolved.item.path().clone()),
@@ -77,7 +79,10 @@ pub fn resolve_path_as_enum_variant(
         | ResolvedPath::Function(_)
         | ResolvedPath::ImplItem(_)
         | ResolvedPath::SelfValue(_) => {
-            bail!("requested resolve path as enum variant, got {resolved:?}");
+            bail1!(
+                error_level,
+                "requested resolve path as enum variant, got {resolved:?}"
+            );
         }
     }
 }
