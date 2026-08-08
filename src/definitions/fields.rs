@@ -186,13 +186,14 @@ impl FieldsDefinitionKind {
         context: &InterpreterContext,
         span: &Span,
         mapping: &IndexMap<Type, Type>,
+        error_level: ErrorLevel,
     ) -> anyhow::Result<Self> {
         match self {
             Self::Named(fields) => {
                 let fields = fields
                     .iter()
                     .map(|(k, v)| {
-                        v.substitute_params(context, span, mapping)
+                        v.substitute_params(context, span, mapping, error_level)
                             .map(|v| (k.clone(), v))
                     })
                     .collect::<anyhow::Result<IndexMap<_, _>>>()?;
@@ -201,7 +202,7 @@ impl FieldsDefinitionKind {
             Self::Unnamed(fields) => {
                 let fields = fields
                     .iter()
-                    .map(|f| f.substitute_params(context, span, mapping))
+                    .map(|f| f.substitute_params(context, span, mapping, error_level))
                     .collect::<anyhow::Result<Vec<_>>>()?;
                 Ok(Self::Unnamed(fields))
             }
@@ -257,10 +258,13 @@ impl FieldDefinition {
         context: &InterpreterContext,
         span: &Span,
         mapping: &IndexMap<Type, Type>,
+        error_level: ErrorLevel,
     ) -> anyhow::Result<Self> {
         Ok(Self {
             ident: self.ident.clone(),
-            type_: self.type_.substitute_params(context, span, mapping)?,
+            type_: self
+                .type_
+                .substitute_params(context, span, mapping, error_level)?,
             span: self.span.clone(),
         })
     }

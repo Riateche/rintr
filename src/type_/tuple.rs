@@ -1,5 +1,5 @@
 use {
-    crate::{context::InterpreterContext, type_::Type},
+    crate::{context::InterpreterContext, error::ErrorLevel, type_::Type},
     derive_more::From,
     indexmap::IndexMap,
     itertools::Itertools,
@@ -31,11 +31,12 @@ impl TupleType {
         context: &InterpreterContext,
         span: &Span,
         mapping: &IndexMap<Type, Type>,
+        error_level: ErrorLevel,
     ) -> anyhow::Result<TupleType> {
         Ok(TupleType(
             self.0
                 .iter()
-                .map(|t| t.substitute_params(context, span, mapping))
+                .map(|t| t.substitute_params(context, span, mapping, error_level))
                 .collect::<anyhow::Result<Vec<_>>>()?,
         ))
     }

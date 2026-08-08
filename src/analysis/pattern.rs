@@ -98,6 +98,7 @@ impl Pattern {
             context.interpreter,
             &self.syn_repr.span(),
             context.current_type_substitutions,
+            context.error_level,
         )?;
 
         match &mut self.kind {
@@ -172,6 +173,7 @@ impl ConstPattern {
             context.interpreter,
             &self.syn_repr.span(),
             context.current_type_substitutions,
+            context.error_level,
         )?;
         context.equalize_types(
             self.const_definition.type_(),
@@ -199,6 +201,7 @@ impl StructOrVariantPattern {
             context.interpreter,
             &self.syn_repr.span(),
             context.current_type_substitutions,
+            context.error_level,
         )?;
         for field in self.fields.fields_mut() {
             field.resolve(context)?;
@@ -477,6 +480,7 @@ impl LiteralPattern {
             context.interpreter,
             &self.syn_repr.span(),
             context.current_type_substitutions,
+            context.error_level,
         )?;
         // TODO: validate type after substitution
         context.equalize_types(&self.literal.type_, &self.syn_repr.span(), self_type, None)

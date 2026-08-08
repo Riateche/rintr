@@ -180,6 +180,7 @@ impl Bounds {
         mapping: &IndexMap<Type, Type>,
         context: &InterpreterContext,
         call_site: &Span,
+        error_level: ErrorLevel,
     ) -> anyhow::Result<Bounds> {
         let mut new_items = Vec::new();
         for bound in &self.items {
@@ -190,13 +191,17 @@ impl Bounds {
                     span,
                 } => (type_, requirements, span),
             };
-            let new_type = type_.substitute_params(context, call_site, mapping)?;
+            let new_type = type_.substitute_params(context, call_site, mapping, error_level)?;
             let mut new_requirements = Vec::new();
             for requirement in requirements {
                 match requirement {
                     Requirement::Trait(trait_instance) => {
-                        let new_trait_instance =
-                            trait_instance.substitute_params(context, span, mapping)?;
+                        let new_trait_instance = trait_instance.substitute_params(
+                            context,
+                            span,
+                            mapping,
+                            error_level,
+                        )?;
                         // TODO: replace with proper tuple support
                         if new_trait_instance.trait_.trait_path() == &WELL_KNOWN_TRAITS.copy
                             && new_type == Type::UNIT
@@ -237,7 +242,7 @@ impl Bounds {
                             (&new_trait_instance).into(),
                             call_site,
                             None,
-                            ErrorLevel::TODO,
+                            error_level,
                         )? {
                             new_items.extend_from_slice(trait_impl.generics().bounds().items());
                         } else {
@@ -250,7 +255,7 @@ impl Bounds {
                                         new_type, new_trait_instance
                                     ),
                                     "unsatisfied trait bound",
-                                    ErrorLevel::TODO
+                                    error_level
                                 )
                                 .with_detail(span, "trait bound introduced here")
                             );

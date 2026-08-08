@@ -438,13 +438,13 @@ pub fn resolve_path_as_value(
             ValueNamespaceItemKind::Struct(item) => {
                 let value = item
                     .definition(context.interpreter, context.error_level)?
-                    .as_value(context.interpreter, &path.span(), type_hint)?
+                    .as_value(context.interpreter, &path.span(), type_hint, error_level)?
                     .context("invalid value namespace item for struct")?;
                 Ok(value)
             }
             ValueNamespaceItemKind::Variant(item) => item
                 .definition(context.interpreter, context.error_level)?
-                .as_value(context.interpreter, &path.span(), type_hint)?
+                .as_value(context.interpreter, &path.span(), type_hint, error_level)?
                 .context("invalid value namespace item for variant"),
             ValueNamespaceItemKind::Const(item) => item
                 .definition(context.interpreter, context.error_level)?
@@ -461,7 +461,7 @@ pub fn resolve_path_as_value(
             ImplItemDefinition::Type(..) => bail!("expected value, got associated type"),
         },
         ResolvedPath::SelfValue(definition) => definition
-            .as_value(context.interpreter, &path.span(), type_hint)?
+            .as_value(context.interpreter, &path.span(), type_hint, error_level)?
             .ok_or_else(|| {
                 expected_x_got_y_error(
                     ErrorId::ExpectedValue,
@@ -478,7 +478,7 @@ pub fn resolve_path_as_value(
         ResolvedPath::Type(type_) => match type_ {
             Type::Struct(type_) => type_
                 .struct_definition(context.interpreter, &path.span(), error_level)?
-                .as_value(context.interpreter, &path.span(), type_hint)?
+                .as_value(context.interpreter, &path.span(), type_hint, error_level)?
                 .context("requested resolve path as value, got non-value struct"),
             _ => bail!("requested resolve path as value, got {type_:?}"),
         },
@@ -495,6 +495,7 @@ pub fn resolve_path_as_value(
                 context.interpreter,
                 &path.span(),
                 &TypeHint::Exact(Type::Enum(variant.type_.clone())),
+                error_level,
             )?
             .context("failed to create value from ResolvedEnumVariantValueItem"),
     }
@@ -1944,6 +1945,7 @@ fn resolve_path_inner(
                                     context,
                                     &ctx.segment.arguments.span(),
                                     &mapping,
+                                    error_level,
                                 )?,
                             )
                         }
@@ -1978,6 +1980,7 @@ fn resolve_path_inner(
                                 context,
                                 &ctx.segment.arguments.span(),
                                 &mapping,
+                                error_level,
                             )?;
                             ResolvedPath::ImplItem(ImplItemDefinition::Method(new_method))
                         }
@@ -1992,6 +1995,7 @@ fn resolve_path_inner(
                                 context,
                                 &ctx.segment.arguments.span(),
                                 &mapping,
+                                error_level,
                             )?;
                             ResolvedPath::ImplItem(ImplItemDefinition::Type(new_type))
                         }

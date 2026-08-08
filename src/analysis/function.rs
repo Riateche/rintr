@@ -367,10 +367,13 @@ pub fn resolve_function(
         *context.had_progress = false;
 
         for local in context.locals.values_mut() {
+            // This `?` escapes the loop and is reported, so it wants full detail even
+            // while the iterations below are running at `Minimal`.
             *local = local.substitute_params(
                 context.interpreter,
                 function.ident().span(),
                 context.current_type_substitutions,
+                ErrorLevel::Detailed,
             )?;
         }
 

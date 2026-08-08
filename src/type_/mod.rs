@@ -220,6 +220,7 @@ impl Type {
         context: &InterpreterContext,
         span: &Span,
         mapping: &IndexMap<Type, Type>,
+        error_level: ErrorLevel,
     ) -> anyhow::Result<Type> {
         if let Some(new_type) = mapping.get(self) {
             return Ok(new_type.clone());
@@ -231,36 +232,43 @@ impl Type {
             | Type::Unknown(_)
             | Type::GenericParameter(_) => self.clone(),
             Type::Slice { item } => Type::Slice {
-                item: Box::new(item.substitute_params(context, span, mapping)?),
+                item: Box::new(item.substitute_params(context, span, mapping, error_level)?),
             },
-            Type::Tuple(t) => Type::Tuple(t.substitute_params(context, span, mapping)?),
+            Type::Tuple(t) => {
+                Type::Tuple(t.substitute_params(context, span, mapping, error_level)?)
+            }
             Type::Enum(t) => Type::Enum(EnumType::new(
                 t.enum_scope_path().clone(),
                 t.generics()
                     .iter()
-                    .map(|g| g.substitute_params(context, span, mapping))
+                    .map(|g| g.substitute_params(context, span, mapping, error_level))
                     .collect::<anyhow::Result<Vec<_>>>()?,
             )),
             Type::Struct(t) => Type::Struct(StructType::new(
                 t.struct_scope_path().clone(),
                 t.generics()
                     .iter()
-                    .map(|g| g.substitute_params(context, span, mapping))
+                    .map(|g| g.substitute_params(context, span, mapping, error_level))
                     .collect::<anyhow::Result<Vec<_>>>()?,
             )),
-            Type::Fn(fn_type) => {
-                Type::Fn(Box::new(fn_type.substitute_params(context, span, mapping)?))
-            }
+            Type::Fn(fn_type) => Type::Fn(Box::new(fn_type.substitute_params(
+                context,
+                span,
+                mapping,
+                error_level,
+            )?)),
             Type::Ref { target } => Type::Ref {
-                target: Box::new(target.substitute_params(context, span, mapping)?),
+                target: Box::new(target.substitute_params(context, span, mapping, error_level)?),
             },
             Type::RefMut { target } => Type::RefMut {
-                target: Box::new(target.substitute_params(context, span, mapping)?),
+                target: Box::new(target.substitute_params(context, span, mapping, error_level)?),
             },
             Type::DeferredDeref { target } => Type::DeferredDeref {
-                target: Box::new(target.substitute_params(context, span, mapping)?),
+                target: Box::new(target.substitute_params(context, span, mapping, error_level)?),
             },
-            Type::AssociatedType(type_) => type_.substitute_params(context, span, mapping)?,
+            Type::AssociatedType(type_) => {
+                type_.substitute_params(context, span, mapping, error_level)?
+            }
         };
         Ok(output)
     }

@@ -40,14 +40,6 @@ pub enum ErrorLevel {
 }
 
 impl ErrorLevel {
-    /// Placeholder for call sites that haven't been migrated to a deliberate error level yet.
-    ///
-    /// Behaves like [`ErrorLevel::Detailed`], so using it preserves the pre-refactor behavior.
-    /// Remaining uses are in the `substitute_params` family, which still has to be threaded.
-    /// Migration progress: `grep -r 'ErrorLevel::TODO' src/`.
-    // TODO: remove once every call site picks a level deliberately.
-    pub const TODO: ErrorLevel = ErrorLevel::Detailed;
-
     pub fn backtrace_enabled(&self) -> bool {
         match self {
             ErrorLevel::Minimal | ErrorLevel::WithoutBacktrace => false,

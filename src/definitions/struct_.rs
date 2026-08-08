@@ -213,6 +213,7 @@ impl StructDefinition {
         context: &InterpreterContext,
         span: &Span,
         type_hint: &TypeHint,
+        error_level: ErrorLevel,
     ) -> anyhow::Result<Option<ValueBox>> {
         match &self.0.fields {
             FieldsDefinitionKind::Named { .. } => Ok(None),
@@ -240,7 +241,8 @@ impl StructDefinition {
                 }
                 let generics = generics.unwrap_or_else(|| self.0.type_params.values().to_vec());
                 let mapping = self.0.type_params.create_mapping(&generics)?;
-                let new_definition = self.substitute_params(context, span, &mapping)?;
+                let new_definition =
+                    self.substitute_params(context, span, &mapping, error_level)?;
                 let value = StructValue::new_validated(new_definition, FieldsValueKind::Unit);
                 Ok(Some(ValueBox::new(value)))
             }
@@ -256,15 +258,21 @@ impl StructDefinition {
         context: &InterpreterContext,
         span: &Span,
         mapping: &IndexMap<Type, Type>,
+        error_level: ErrorLevel,
     ) -> anyhow::Result<Self> {
         Ok(Self(Arc::new(StructDefinitionInner {
-            type_params: self
-                .0
-                .type_params
-                .substitute_params(context, span, mapping)?,
+            type_params: self.0.type_params.substitute_params(
+                context,
+                span,
+                mapping,
+                error_level,
+            )?,
             struct_scope_path: self.0.struct_scope_path.clone(),
             ident: self.0.ident.clone(),
-            fields: self.0.fields.substitute_params(context, span, mapping)?,
+            fields: self
+                .0
+                .fields
+                .substitute_params(context, span, mapping, error_level)?,
         })))
     }
 

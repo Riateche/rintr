@@ -32,9 +32,14 @@ impl UnresolvedAssociatedType {
         context: &InterpreterContext,
         span: &Span,
         mapping: &IndexMap<Type, Type>,
+        error_level: ErrorLevel,
     ) -> anyhow::Result<Type> {
-        let new_self_type = self.self_type.substitute_params(context, span, mapping)?;
-        let new_trait = self.trait_.substitute_params(context, span, mapping)?;
+        let new_self_type =
+            self.self_type
+                .substitute_params(context, span, mapping, error_level)?;
+        let new_trait = self
+            .trait_
+            .substitute_params(context, span, mapping, error_level)?;
         if !new_self_type.has_type_params() {
             let impl_ = context
                 .scopes
@@ -44,7 +49,7 @@ impl UnresolvedAssociatedType {
                     TraitRequest::Instance(&new_trait),
                     span,
                     None,
-                    ErrorLevel::TODO,
+                    error_level,
                 )?
                 .with_context(|| {
                     format!(

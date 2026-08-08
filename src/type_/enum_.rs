@@ -57,7 +57,7 @@ impl EnumType {
             .enum_item(&self.enum_scope_path)?
             .definition(context, error_level)?;
         let mapping = definition.type_params().create_mapping(&self.generics)?;
-        definition.substitute_params(context, span, &mapping)
+        definition.substitute_params(context, span, &mapping, error_level)
     }
 
     pub fn byte_size(

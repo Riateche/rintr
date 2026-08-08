@@ -175,17 +175,27 @@ impl ImplItemDefinition {
         context: &InterpreterContext,
         span: &Span,
         mapping: &IndexMap<Type, Type>,
+        error_level: ErrorLevel,
     ) -> anyhow::Result<Self> {
         match self {
-            Self::Method(definition) => Ok(Self::Method(
-                definition.substitute_params(context, span, mapping)?,
-            )),
-            Self::Const(definition) => Ok(Self::Const(
-                definition.substitute_params(context, span, mapping)?,
-            )),
-            Self::Type(definition) => Ok(Self::Type(
-                definition.substitute_params(context, span, mapping)?,
-            )),
+            Self::Method(definition) => Ok(Self::Method(definition.substitute_params(
+                context,
+                span,
+                mapping,
+                error_level,
+            )?)),
+            Self::Const(definition) => Ok(Self::Const(definition.substitute_params(
+                context,
+                span,
+                mapping,
+                error_level,
+            )?)),
+            Self::Type(definition) => Ok(Self::Type(definition.substitute_params(
+                context,
+                span,
+                mapping,
+                error_level,
+            )?)),
         }
     }
 

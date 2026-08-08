@@ -337,12 +337,15 @@ impl EnumDefinition {
         context: &InterpreterContext,
         span: &Span,
         mapping: &IndexMap<Type, Type>,
+        error_level: ErrorLevel,
     ) -> anyhow::Result<Self> {
         Ok(Self(Arc::new(EnumDefinitionInner {
-            type_params: self
-                .0
-                .type_params
-                .substitute_params(context, span, mapping)?,
+            type_params: self.0.type_params.substitute_params(
+                context,
+                span,
+                mapping,
+                error_level,
+            )?,
             enum_scope_path: self.0.enum_scope_path.clone(),
             ident: self.0.ident.clone(),
             discriminant_type: self.0.discriminant_type,
@@ -352,7 +355,7 @@ impl EnumDefinition {
                 .variants
                 .values()
                 .map(|v| {
-                    v.substitute_params(context, span, mapping)
+                    v.substitute_params(context, span, mapping, error_level)
                         .map(|v| (v.ident.clone(), SerdeRc(Arc::new(v))))
                 })
                 .collect::<anyhow::Result<IndexMap<_, _>>>()?,
@@ -585,11 +588,14 @@ impl EnumVariantDefinitionInfo {
         context: &InterpreterContext,
         span: &Span,
         mapping: &IndexMap<Type, Type>,
+        error_level: ErrorLevel,
     ) -> anyhow::Result<Self> {
         Ok(Self {
             ident: self.ident.clone(),
             discriminant: self.discriminant,
-            fields: self.fields.substitute_params(context, span, mapping)?,
+            fields: self
+                .fields
+                .substitute_params(context, span, mapping, error_level)?,
         })
     }
 }
@@ -652,6 +658,7 @@ impl EnumVariantDefinition {
         context: &InterpreterContext,
         span: &Span,
         type_hint: &TypeHint,
+        error_level: ErrorLevel,
     ) -> anyhow::Result<Option<ValueBox>> {
         match &self.info.fields {
             FieldsDefinitionKind::Named { .. } => Ok(None),
@@ -681,7 +688,8 @@ impl EnumVariantDefinition {
                     generics.unwrap_or_else(|| self.enum_.type_params().values().to_vec());
 
                 let mapping = self.enum_.type_params().create_mapping(&generics)?;
-                let new_definition = self.substitute_params(context, span, &mapping)?;
+                let new_definition =
+                    self.substitute_params(context, span, &mapping, error_level)?;
 
                 let value = EnumValue::new_validated(new_definition, FieldsValueKind::Unit);
                 Ok(Some(ValueBox::new(value)))
@@ -694,8 +702,11 @@ impl EnumVariantDefinition {
         context: &InterpreterContext,
         span: &Span,
         mapping: &IndexMap<Type, Type>,
+        error_level: ErrorLevel,
     ) -> anyhow::Result<Self> {
-        let enum_ = self.enum_.substitute_params(context, span, mapping)?;
+        let enum_ = self
+            .enum_
+            .substitute_params(context, span, mapping, error_level)?;
         enum_.variant(&self.info.ident)
     }
 }
