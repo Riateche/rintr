@@ -1,8 +1,18 @@
 use {
     crate::runner::try_execute,
     insta::assert_snapshot,
-    rintr::{ErrorId, suppress_color},
+    rintr::{ErrorId, ThreadLocalConfig, with_thread_local_config},
 };
+
+pub fn with_thread_local_config_for_test<R>(f: impl FnOnce() -> R) -> R {
+    with_thread_local_config(
+        ThreadLocalConfig {
+            suppress_color: true,
+            suppress_backtrace: true,
+        },
+        f,
+    )
+}
 
 #[test]
 fn error_debug_display() {
@@ -20,7 +30,7 @@ fn error_debug_display() {
     .unwrap_err();
     assert!(error.is::<rintr::Error>());
     let error = error.downcast::<rintr::Error>().unwrap();
-    let error_text = suppress_color(|| error.to_string());
+    let error_text = with_thread_local_config_for_test(|| error.to_string());
 
     assert_snapshot!(error_text, @"
     Error: type mismatch: expected `()`, provided `u32`
@@ -31,6 +41,9 @@ fn error_debug_display() {
        │           ╰──── type mismatch
     ───╯
     ");
-    assert_eq!(suppress_color(|| format!("{:?}", error)), error_text);
+    assert_eq!(
+        with_thread_local_config_for_test(|| format!("{:?}", error)),
+        error_text
+    );
     assert_eq!(error.id(), ErrorId::TypeMismatch);
 }

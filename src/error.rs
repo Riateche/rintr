@@ -1,5 +1,4 @@
 use {
-    anyhow::Context as _,
     ariadne::{Config, FnCache, Label, ReportKind},
     core::fmt,
     proc_macro2::Span,
@@ -8,6 +7,7 @@ use {
         backtrace::{Backtrace, BacktraceStatus},
         cell::Cell,
         collections::HashMap,
+        convert::Infallible,
         fmt::{Debug, Display},
         sync::Arc,
     },
@@ -15,16 +15,97 @@ use {
     tracing::error,
 };
 
+pub type Result<T, E = Error> = std::result::Result<T, E>;
+
+#[macro_export]
+macro_rules! ensure1 {
+    ($condition:expr, $error:expr $(,)?) => {
+        if !$condition {
+            return $crate::Result::Err($error);
+        }
+    };
+    ($condition:expr, $level:expr, $message:expr $(,)?) => {
+        if !$condition {
+            return $crate::Result::Err($crate::Error::new_spanless(
+                $crate::ErrorId::Internal,
+                $message,
+                $level,
+            ));
+        }
+    };
+}
+
+#[macro_export]
+macro_rules! bail1 {
+    ($error:expr $(,)?) => {
+        return $crate::Result::Err($error);
+    };
+    ($level:expr, $message:expr $(,)?) => {
+        return $crate::Result::Err($crate::Error::new_spanless(
+            $crate::ErrorId::Internal,
+            $message,
+            $level,
+        ))
+    };
+}
+
+pub trait Context1<T, E> {
+    /// Wrap the error value with additional context.
+    fn context1<C>(self, level: ErrorLevel, context: C) -> Result<T, Error>
+    where
+        C: Display + Send + Sync + 'static;
+
+    /// Wrap the error value with additional context that is evaluated lazily
+    /// only once an error does occur.
+    fn with_context1<C, F>(self, level: ErrorLevel, f: F) -> Result<T, Error>
+    where
+        C: Display + Send + Sync + 'static,
+        F: FnOnce() -> C;
+}
+
+impl<T> Context1<T, Infallible> for Option<T> {
+    fn context1<C>(self, level: ErrorLevel, context: C) -> Result<T, Error>
+    where
+        C: Display + Send + Sync + 'static,
+    {
+        // Not using ok_or_else to save 2 useless frames off the captured
+        // backtrace.
+        match self {
+            Some(ok) => Ok(ok),
+            None => Err(Error::new_spanless(ErrorId::Internal, context, level)),
+        }
+    }
+
+    fn with_context1<C, F>(self, level: ErrorLevel, context: F) -> Result<T, Error>
+    where
+        C: Display + Send + Sync + 'static,
+        F: FnOnce() -> C,
+    {
+        match self {
+            Some(ok) => Ok(ok),
+            None => Err(Error::new_spanless(ErrorId::Internal, context(), level)),
+        }
+    }
+}
+
+#[derive(Debug, Clone, Copy, Default)]
+pub struct ThreadLocalConfig {
+    pub suppress_color: bool,
+    pub suppress_backtrace: bool,
+}
+
 thread_local! {
-    static SUPPRESS_COLOR: Cell<bool> = const { Cell::new(false) };
+    static THREAD_LOCAL_CONFIG: Cell<ThreadLocalConfig> = const {
+        Cell::new(ThreadLocalConfig { suppress_color: false, suppress_backtrace: false })
+    };
 }
 
 /// Run `f` with colored error output suppressed on this thread.
 ///
 /// Nested calls restore the previous setting on exit, so this composes safely.
-pub fn suppress_color<R>(f: impl FnOnce() -> R) -> R {
-    let prev = SUPPRESS_COLOR.with(|s| s.replace(true));
-    let _guard = scopeguard::guard((), |_| SUPPRESS_COLOR.with(|s| s.set(prev)));
+pub fn with_thread_local_config<R>(config: ThreadLocalConfig, f: impl FnOnce() -> R) -> R {
+    let prev = THREAD_LOCAL_CONFIG.with(|s| s.replace(config));
+    let _guard = scopeguard::guard((), |_| THREAD_LOCAL_CONFIG.with(|s| s.set(prev)));
     f()
 }
 
@@ -50,6 +131,7 @@ impl ErrorLevel {
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
 pub enum ErrorId {
+    Internal,
     SyntaxError,
     UnresolvedName,
     InvalidNumberOfArguments,
@@ -355,6 +437,10 @@ impl Error {
 
 impl Display for Error {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        let (suppress_color, suppress_backtrace) = THREAD_LOCAL_CONFIG.with(|c| {
+            let config = c.get();
+            (config.suppress_color, config.suppress_backtrace)
+        });
         if let Some(span) = self.span() {
             let id = span.file().clone();
             let content = span.file_content().clone();
@@ -363,11 +449,10 @@ impl Display for Error {
             let mut sources = HashMap::new();
             sources.insert(id.clone(), content);
 
-            let color = !SUPPRESS_COLOR.with(Cell::get);
             let mut report = ariadne::Report::build(ReportKind::Error, (id.clone(), range))
                 .with_config(
                     Config::default()
-                        .with_color(color)
+                        .with_color(!suppress_color)
                         .with_index_type(ariadne::IndexType::Byte),
                 )
                 .with_message(self.message());
@@ -391,11 +476,12 @@ impl Display for Error {
                     };
                     report =
                         report.with_label(Label::new((id, range)).with_message(detail_message));
-                    // if let Some(backtrace) = detail.backtrace()
-                    //     && backtrace.status() == BacktraceStatus::Captured
-                    // {
-                    //     report = report.with_note(backtrace);
-                    // }
+                    if !suppress_backtrace
+                        && let Some(backtrace) = detail.backtrace()
+                        && backtrace.status() == BacktraceStatus::Captured
+                    {
+                        report = report.with_note(backtrace);
+                    }
                 } else {
                     report = report.with_note(detail.message());
                 }
@@ -404,7 +490,7 @@ impl Display for Error {
             let cache = FnCache::new(|id: &Arc<str>| {
                 sources
                     .get(id)
-                    .context("missing source when formatting error")
+                    .context1(ErrorLevel::Detailed, "missing source when formatting error")
             });
             let mut output_buffer = Vec::new();
             report.write(cache, &mut output_buffer).map_err(|err| {
@@ -421,11 +507,12 @@ impl Display for Error {
                 if i != 0 {
                     writeln!(f, "* {}", detail.message())?;
                 }
-                // if let Some(backtrace) = detail.backtrace()
-                //     && backtrace.status() == BacktraceStatus::Captured
-                // {
-                //     writeln!(f, "{}", backtrace)?;
-                // }
+                if !suppress_backtrace
+                    && let Some(backtrace) = detail.backtrace()
+                    && backtrace.status() == BacktraceStatus::Captured
+                {
+                    writeln!(f, "{}", backtrace)?;
+                }
             }
         }
         Ok(())

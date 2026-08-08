@@ -1,11 +1,9 @@
 use {
+    crate::error::with_thread_local_config_for_test,
     itertools::Itertools,
     parking_lot::{Mutex, MutexGuard},
     proc_macro2::Span,
-    rintr::{
-        ALLOC_PACKAGE_ID, CORE_PACKAGE_ID, DEFAULT_PACKAGE_ID, Interpreter, PackageConfig,
-        suppress_color,
-    },
+    rintr::{ALLOC_PACKAGE_ID, CORE_PACKAGE_ID, DEFAULT_PACKAGE_ID, Interpreter, PackageConfig},
     std::{path::Path, sync::OnceLock},
     syn::Ident,
 };
@@ -112,7 +110,7 @@ pub fn execute_expecting_error(code: &str) -> String {
         ),
         Err(err) => {
             println!("err: {err:?}");
-            suppress_color(|| err.to_string())
+            with_thread_local_config_for_test(|| err.to_string())
         }
     }
 }
@@ -182,7 +180,7 @@ pub fn execute_tests_expecting_error(code: &str) -> String {
         ),
         Err(err) => {
             println!("err: {err:?}");
-            suppress_color(|| err.to_string())
+            with_thread_local_config_for_test(|| err.to_string())
         }
     }
 }
