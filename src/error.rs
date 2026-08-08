@@ -537,7 +537,8 @@ impl Display for Error {
                     {
                         report = report.with_note(backtrace);
                     }
-                } else {
+                } else if i != 0 {
+                    // `details[0]` is already the report message.
                     report = report.with_note(detail.message());
                 }
             }
@@ -590,46 +591,6 @@ pub fn unsupported(span: &impl Spanned, what: impl Display, level: ErrorLevel) -
         "unsupported",
         level,
     )
-}
-
-#[derive(Debug, Default, thiserror::Error)]
-pub struct Errors(pub Vec<Error>);
-
-impl From<Error> for Errors {
-    fn from(error: Error) -> Self {
-        Self(vec![error])
-    }
-}
-
-impl Errors {
-    pub fn new() -> Self {
-        Self(Vec::new())
-    }
-
-    pub fn push(&mut self, error: Error) {
-        self.0.push(error);
-    }
-
-    pub fn is_empty(&self) -> bool {
-        self.0.is_empty()
-    }
-
-    pub fn extend(&mut self, errors: Errors) {
-        self.0.extend(errors.0);
-    }
-}
-
-impl Display for Errors {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        if self.0.len() == 1 {
-            write!(f, "{}", self.0[0])?;
-        } else {
-            for error in &self.0 {
-                writeln!(f, "{error}")?;
-            }
-        }
-        Ok(())
-    }
 }
 
 #[cfg(test)]

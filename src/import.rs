@@ -3,7 +3,7 @@ use {
         bail1,
         context::InterpreterContext,
         ensure1,
-        error::{Context1, Error, ErrorId, ErrorLevel, Errors, Result},
+        error::{Context1, Error, ErrorId, ErrorLevel, Result},
         name_resolver::{PathContext, ResolvedImportPath, ResolvedPath, resolve_path},
         namespace::{
             MacroNamespaceItem, NamespaceKind, TypeNamespaceItem, TypeNamespaceItemKind,
@@ -303,10 +303,10 @@ fn resolve_imports_once_in_scope(
     context: &mut InterpreterContext,
     scope_path: &ScopePath,
     return_resolve_errors: bool,
-) -> Result<Vec<(ScopePath, Vec<ImportResolveResult>)>, Errors> {
+    errors: &mut Vec<Error>,
+) -> Result<Vec<(ScopePath, Vec<ImportResolveResult>)>> {
     let scope = context.scopes.get(scope_path)?;
     let mut resolved_in_scope = Vec::new();
-    let mut errors = Errors::new();
     for (import_index, import) in scope.imports.imports.iter().enumerate() {
         let mut any_resolved = false;
         for (namespace, state) in &import.resolve_state {
@@ -357,31 +357,38 @@ fn resolve_imports_once_in_scope(
         .map(|scope| scope.path.clone())
         .collect();
     for scope_path in child_scope_paths {
-        let result = resolve_imports_once_in_scope(context, &scope_path, return_resolve_errors);
-        match result {
-            Ok(imports) => resolved.extend(imports),
-            Err(err) => {
-                if return_resolve_errors {
-                    errors.extend(err);
-                } else {
-                    return Err(err);
-                }
-            }
-        }
-    }
-    if !errors.is_empty() {
-        bail1!(errors);
+        let imports =
+            resolve_imports_once_in_scope(context, &scope_path, return_resolve_errors, errors)?;
+        resolved.extend(imports);
     }
     Ok(resolved)
 }
 
-pub fn resolve_imports(
-    context: &mut InterpreterContext,
-    package_id: &PackageId,
-) -> Result<(), Errors> {
+/// Fold every import failure into one error, so the caller sees all of them at once.
+fn combine_import_errors(mut errors: Vec<Error>) -> Error {
+    // A lone failure is its own best headline; only a group needs a summary above it.
+    if errors.len() == 1 {
+        return errors.remove(0);
+    }
+    let mut combined = Error::new_spanless(
+        ErrorId::UnresolvedImport,
+        format!(
+            "{} issues encountered during import resolution",
+            errors.len()
+        ),
+        ErrorLevel::Detailed,
+    );
+    for error in &errors {
+        combined.add_details(error.details());
+    }
+    combined
+}
+
+pub fn resolve_imports(context: &mut InterpreterContext, package_id: &PackageId) -> Result<()> {
     let root_scope = ScopePath::new_package_root(package_id.clone());
+    let mut errors = Vec::new();
     loop {
-        let resolved = resolve_imports_once_in_scope(context, &root_scope, false)?;
+        let resolved = resolve_imports_once_in_scope(context, &root_scope, false, &mut errors)?;
         if resolved.is_empty() {
             break;
         }
@@ -532,7 +539,10 @@ pub fn resolve_imports(
             }
         }
     }
-    resolve_imports_once_in_scope(context, &root_scope, true)?;
+    resolve_imports_once_in_scope(context, &root_scope, true, &mut errors)?;
+    if !errors.is_empty() {
+        return Err(combine_import_errors(errors));
+    }
     Ok(())
 }
 
