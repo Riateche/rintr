@@ -3,7 +3,7 @@ use {
         ScopePath,
         context::InterpreterContext,
         definitions::StructDefinition,
-        error::ErrorLevel,
+        error::{Error, ErrorLevel, Result},
         type_::{SEARCHABLE_PLACEHOLDER, Type},
         value::StructValue,
     },
@@ -51,23 +51,27 @@ impl StructType {
         context: &InterpreterContext,
         span: &Span,
         error_level: ErrorLevel,
-    ) -> anyhow::Result<StructDefinition> {
+    ) -> Result<StructDefinition> {
         let definition = context
             .scopes
-            .struct_item(&self.struct_scope_path)?
-            .definition(context, error_level)?;
-        let mapping = definition.type_params().create_mapping(&self.generics)?;
-        definition.substitute_params(context, span, &mapping, error_level)
+            .struct_item(&self.struct_scope_path)
+            .map_err(Error::from_anyhow_shim)?
+            .definition(context, error_level)
+            .map_err(Error::from_anyhow_shim)?;
+        let mapping = definition
+            .type_params()
+            .create_mapping(&self.generics)
+            .map_err(Error::from_anyhow_shim)?;
+        definition
+            .substitute_params(context, span, &mapping, error_level)
+            .map_err(Error::from_anyhow_shim)
     }
 
-    pub fn byte_size(
-        &self,
-        context: &InterpreterContext,
-        span: &Span,
-    ) -> anyhow::Result<Option<usize>> {
+    pub fn byte_size(&self, context: &InterpreterContext, span: &Span) -> Result<Option<usize>> {
         self.struct_definition(context, span, ErrorLevel::Detailed)?
             .fields()
             .byte_size(context, span)
+            .map_err(Error::from_anyhow_shim)
     }
 
     pub fn value_from_bytes(
@@ -75,9 +79,12 @@ impl StructType {
         context: &InterpreterContext,
         span: &Span,
         bytes: &[u8],
-    ) -> anyhow::Result<StructValue> {
+    ) -> Result<StructValue> {
         let definition = self.struct_definition(context, span, ErrorLevel::Detailed)?;
-        let fields = definition.fields().value_from_bytes(context, span, bytes)?;
+        let fields = definition
+            .fields()
+            .value_from_bytes(context, span, bytes)
+            .map_err(Error::from_anyhow_shim)?;
         Ok(StructValue::new_validated(definition, fields))
     }
 

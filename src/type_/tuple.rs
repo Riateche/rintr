@@ -1,5 +1,9 @@
 use {
-    crate::{context::InterpreterContext, error::ErrorLevel, type_::Type},
+    crate::{
+        context::InterpreterContext,
+        error::{ErrorLevel, Result},
+        type_::Type,
+    },
     derive_more::From,
     indexmap::IndexMap,
     itertools::Itertools,
@@ -32,12 +36,12 @@ impl TupleType {
         span: &Span,
         mapping: &IndexMap<Type, Type>,
         error_level: ErrorLevel,
-    ) -> anyhow::Result<TupleType> {
+    ) -> Result<TupleType> {
         Ok(TupleType(
             self.0
                 .iter()
                 .map(|t| t.substitute_params(context, span, mapping, error_level))
-                .collect::<anyhow::Result<Vec<_>>>()?,
+                .collect::<Result<Vec<_>>>()?,
         ))
     }
 
@@ -49,11 +53,7 @@ impl TupleType {
         format!("tuple `{}`", self)
     }
 
-    pub fn byte_size(
-        &self,
-        context: &InterpreterContext,
-        span: &Span,
-    ) -> anyhow::Result<Option<usize>> {
+    pub fn byte_size(&self, context: &InterpreterContext, span: &Span) -> Result<Option<usize>> {
         let mut sum = 0;
         for field in &self.0 {
             let Some(field_size) = field.byte_size(context, span)? else {

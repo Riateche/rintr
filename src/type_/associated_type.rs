@@ -1,9 +1,11 @@
 use {
     crate::{
-        context::InterpreterContext, definitions::TraitInstance, error::ErrorLevel,
-        scopes::TraitRequest, type_::Type,
+        context::InterpreterContext,
+        definitions::TraitInstance,
+        error::{Context1, Error, ErrorLevel, Result},
+        scopes::TraitRequest,
+        type_::Type,
     },
-    anyhow::Context,
     indexmap::IndexMap,
     proc_macro2::Span,
     serde::{Deserialize, Serialize},
@@ -33,13 +35,14 @@ impl UnresolvedAssociatedType {
         span: &Span,
         mapping: &IndexMap<Type, Type>,
         error_level: ErrorLevel,
-    ) -> anyhow::Result<Type> {
+    ) -> Result<Type> {
         let new_self_type =
             self.self_type
                 .substitute_params(context, span, mapping, error_level)?;
         let new_trait = self
             .trait_
-            .substitute_params(context, span, mapping, error_level)?;
+            .substitute_params(context, span, mapping, error_level)
+            .map_err(Error::from_anyhow_shim)?;
         if !new_self_type.has_type_params() {
             let impl_ = context
                 .scopes
@@ -50,17 +53,19 @@ impl UnresolvedAssociatedType {
                     span,
                     None,
                     error_level,
-                )?
-                .with_context(|| {
+                )
+                .map_err(Error::from_anyhow_shim)?
+                .with_context1(error_level, || {
                     format!(
                         "cannot resolve associated type: \
                         missing `impl {new_trait} for {new_self_type}`"
                     )
                 })?;
             let resolved = impl_
-                .item(&self.ident)?
+                .item(&self.ident)
+                .map_err(Error::from_anyhow_shim)?
                 .as_type()
-                .context("item type mismatch: expected associated type")?
+                .context1(error_level, "item type mismatch: expected associated type")?
                 .type_()
                 .clone();
             return Ok(resolved);
