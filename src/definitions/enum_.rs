@@ -9,7 +9,7 @@ use {
             bounds::Bounds, function::FunctionImplementation,
         },
         ensure1,
-        error::{Context1, Error, ErrorLevel, Result},
+        error::{Context1, ErrorLevel, Result},
         executor::{ExecutionContext, ExpressionOutput, execute_expression},
         scope_path::{EnumVariantPath, ScopePath},
         type_::{EnumType, FnType, IntegerType, Type, TypeHint},
@@ -804,7 +804,7 @@ fn parse_discriminant_repr(
     // (We can do it later to improve error message.)
     let value = execute_expression(execution_context, enum_scope_path, expr, &type_hint);
     binding_frames.pop_frame()?;
-    let value = match value.map_err(Error::from_anyhow_shim)? {
+    let value = match value? {
         ExpressionOutput::Value(value) => value,
         ExpressionOutput::Break(request) => {
             bail1!(request.break_outside_loop_error(error_level))

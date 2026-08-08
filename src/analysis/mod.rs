@@ -16,17 +16,16 @@ pub use self::function::resolve_function;
 
 use {
     crate::{
-        Error, ErrorId,
         analysis::{expression::Expression, function::FunctionAnalysisContext, pattern::Pattern},
+        bail1,
         context::InterpreterContext,
         definitions::{
             ConstDefinition, EnumVariantDefinition, FieldsDefinitionKind, StructDefinition,
             TraitInstance, TypeParameters,
         },
-        error::{ErrorLevel, Result, unsupported},
+        error::{Error, ErrorId, ErrorLevel, Result, unsupported},
         type_::{FloatType, IntegerType, NumericType, Type},
     },
-    anyhow::bail,
     derive_more::From,
     indexmap::IndexMap,
     proc_macro2::Span,
@@ -55,7 +54,7 @@ impl ParameterDependentConst {
         span: &Span,
         mapping: &IndexMap<Type, Type>,
         error_level: ErrorLevel,
-    ) -> anyhow::Result<Self> {
+    ) -> Result<Self> {
         Ok(Self {
             self_type: self
                 .self_type
@@ -143,7 +142,7 @@ impl ParameterDependentMethod {
         span: &Span,
         mapping: &IndexMap<Type, Type>,
         error_level: ErrorLevel,
-    ) -> anyhow::Result<Self> {
+    ) -> Result<Self> {
         Ok(Self {
             self_type: self
                 .self_type
@@ -169,14 +168,11 @@ pub struct Literal {
 }
 
 impl Literal {
-    pub fn new(
-        syn_repr: syn::Lit,
-        context: &mut FunctionAnalysisContext<'_>,
-    ) -> anyhow::Result<Self> {
+    pub fn new(syn_repr: syn::Lit, context: &mut FunctionAnalysisContext<'_>) -> Result<Self> {
         let type_ = match &syn_repr {
             syn::Lit::Str(_) => Type::Str,
             syn::Lit::ByteStr(_) | syn::Lit::CStr(_) => {
-                bail!(unsupported(&syn_repr, "literal", context.error_level))
+                bail1!(unsupported(&syn_repr, "literal", context.error_level))
             }
             syn::Lit::Byte(_) => Type::Numeric(NumericType::Integer(IntegerType::U8)),
             syn::Lit::Char(_) => Type::CHAR,
@@ -194,7 +190,7 @@ impl Literal {
                 "u128" => Type::Numeric(NumericType::Integer(IntegerType::U128)),
                 "usize" => Type::Numeric(NumericType::Integer(IntegerType::USize)),
                 "" => Type::Numeric(NumericType::UnknownInteger(context.create_unknown_type())),
-                unknown => bail!(Error::new(
+                unknown => bail1!(Error::new(
                     ErrorId::InvalidLiteralSuffix,
                     &literal,
                     format!("invalid suffix `{unknown}` for number literal"),
@@ -208,7 +204,7 @@ impl Literal {
                 "f64" => Type::Numeric(NumericType::Float(FloatType::F64)),
                 "f128" => Type::Numeric(NumericType::Float(FloatType::F128)),
                 "" => Type::Numeric(NumericType::UnknownFloat(context.create_unknown_type())),
-                unknown => bail!(Error::new(
+                unknown => bail1!(Error::new(
                     ErrorId::InvalidLiteralSuffix,
                     &literal,
                     format!("invalid suffix `{unknown}` for number literal"),
@@ -218,7 +214,7 @@ impl Literal {
             },
             syn::Lit::Bool(_) => Type::BOOL,
             syn::Lit::Verbatim(_) | _ => {
-                bail!(unsupported(&syn_repr, "literal", context.error_level))
+                bail1!(unsupported(&syn_repr, "literal", context.error_level))
             }
         };
         Ok(Self { type_, syn_repr })
@@ -250,10 +246,7 @@ impl SynLocalOrArg {
 }
 
 impl Local {
-    pub fn new(
-        syn_repr: syn::Local,
-        context: &mut FunctionAnalysisContext<'_>,
-    ) -> anyhow::Result<Self> {
+    pub fn new(syn_repr: syn::Local, context: &mut FunctionAnalysisContext<'_>) -> Result<Self> {
         let (pattern, type_ascription) = if let syn::Pat::Type(pat_type) = &syn_repr.pat {
             let type_ = context.parse_type(&pat_type.ty)?;
             ((*pat_type.pat).clone(), Some(type_))
@@ -278,7 +271,7 @@ impl Local {
         })
     }
 
-    pub fn resolve(&mut self, context: &mut FunctionAnalysisContext<'_>) -> anyhow::Result<()> {
+    pub fn resolve(&mut self, context: &mut FunctionAnalysisContext<'_>) -> Result<()> {
         if let Some(type_ascription) = &mut self.type_ascription {
             *type_ascription = type_ascription.substitute_params(
                 context.interpreter,
@@ -355,7 +348,7 @@ impl Statement {
     fn new(
         syn_repr: syn::Stmt,
         context: &mut FunctionAnalysisContext<'_>,
-    ) -> anyhow::Result<Option<Statement>> {
+    ) -> Result<Option<Statement>> {
         match syn_repr {
             syn::Stmt::Local(local) => Ok(Some(Self::Local(Box::new(Local::new(local, context)?)))),
             syn::Stmt::Item(_) => Ok(None),
@@ -401,10 +394,7 @@ pub struct Block {
 }
 
 impl Block {
-    pub fn new(
-        syn_repr: syn::Block,
-        context: &mut FunctionAnalysisContext<'_>,
-    ) -> anyhow::Result<Self> {
+    pub fn new(syn_repr: syn::Block, context: &mut FunctionAnalysisContext<'_>) -> Result<Self> {
         let mut statements = Vec::new();
         for statement in &syn_repr.stmts {
             if let Some(statement) = Statement::new(statement.clone(), context)? {
@@ -421,7 +411,7 @@ impl Block {
         &mut self,
         context: &mut FunctionAnalysisContext<'_>,
         require_return_type: Option<(&Type, &Span)>,
-    ) -> anyhow::Result<()> {
+    ) -> Result<()> {
         for statement in &mut self.statements {
             match statement {
                 Statement::Local(local) => {

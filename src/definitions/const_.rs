@@ -6,7 +6,7 @@ use {
         binding::BindingFrameKind,
         context::InterpreterContext,
         definitions::TypeParameters,
-        error::{Context1, Error, ErrorLevel, Result},
+        error::{Context1, ErrorLevel, Result},
         executor::{ExecutionContext, ExpressionOutput, execute_expression, syn_type_to_type},
         name_resolver::PathContext,
         type_::{Type, TypeHint},
@@ -270,7 +270,7 @@ impl ConstDefinition {
             &TypeHint::Exact(self.0.type_.clone()),
         );
         context.binding_frames.pop_frame()?;
-        match value.map_err(Error::from_anyhow_shim)? {
+        match value? {
             ExpressionOutput::Value(value) => Ok(value),
             ExpressionOutput::Break(request) => {
                 Err(request.break_outside_loop_error(context.error_level))

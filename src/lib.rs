@@ -49,14 +49,12 @@ use {
         package::Package,
         type_::Type,
     },
-    anyhow::bail,
     proc_macro2::Span,
     syn::Ident,
 };
 
 use {
     crate::context::InterpreterContext,
-    anyhow::Context,
     std::{
         io::{Write, stdout},
         path::Path,
@@ -96,8 +94,8 @@ impl Interpreter {
         self.context.scopes.has_package(id)
     }
 
-    pub fn remove_package(&mut self, id: &PackageId) -> anyhow::Result<()> {
-        self.context.scopes.remove_package(id).map_err(Into::into)
+    pub fn remove_package(&mut self, id: &PackageId) -> Result<()> {
+        self.context.scopes.remove_package(id)
     }
 
     pub fn load_package(
@@ -106,7 +104,7 @@ impl Interpreter {
         file_name: &str,
         content: &str,
         use_cache: bool,
-    ) -> anyhow::Result<()> {
+    ) -> Result<()> {
         self.context
             .load_crate(config, file_name, content, use_cache)
     }
@@ -114,20 +112,18 @@ impl Interpreter {
     pub fn package_as_dependency_config(
         &self,
         package_id: &PackageId,
-    ) -> anyhow::Result<PackageDependencyConfig> {
-        self.context
-            .scopes
-            .package_as_dependency_config(package_id)
-            .map_err(Into::into)
+    ) -> Result<PackageDependencyConfig> {
+        self.context.scopes.package_as_dependency_config(package_id)
     }
 
     pub fn load_source_file(
         &mut self,
         scope: &ScopePath,
         file_path: impl AsRef<Path>,
-    ) -> anyhow::Result<()> {
+    ) -> Result<()> {
         let name = file_path.as_ref().display().to_string();
-        let content = fs_err::read_to_string(file_path.as_ref())?;
+        let content = fs_err::read_to_string(file_path.as_ref())
+            .context1(ErrorLevel::Detailed, "failed to read source file")?;
         self.context.load_str_from_source(scope, &name, &content)
     }
 
@@ -136,25 +132,22 @@ impl Interpreter {
         scope: &ScopePath,
         name: Option<&str>,
         content: &str,
-    ) -> anyhow::Result<()> {
+    ) -> Result<()> {
         let name = name.unwrap_or("<unnamed>");
         self.context.load_str_from_source(scope, name, content)
     }
 
-    pub fn add_empty_crate(&mut self, package_id: PackageId) -> anyhow::Result<()> {
-        self.context
-            .scopes
-            .add_package(Package::new(
-                PackageConfig {
-                    package_id: package_id.clone(),
-                    crate_name: Ident::new(package_id.display(), Span::call_site()),
-                    overflow_checks: self.context.overflow_checks,
-                    test: false,
-                    dependencies: Default::default(),
-                },
-                None,
-            )?)
-            .map_err(Into::into)
+    pub fn add_empty_crate(&mut self, package_id: PackageId) -> Result<()> {
+        self.context.scopes.add_package(Package::new(
+            PackageConfig {
+                package_id: package_id.clone(),
+                crate_name: Ident::new(package_id.display(), Span::call_site()),
+                overflow_checks: self.context.overflow_checks,
+                test: false,
+                dependencies: Default::default(),
+            },
+            None,
+        )?)
     }
 
     pub fn add_dependency(
@@ -162,14 +155,13 @@ impl Interpreter {
         dependant: &PackageId,
         dependency: &PackageId,
         dependency_crate_name: &str,
-    ) -> anyhow::Result<()> {
+    ) -> Result<()> {
         self.context
             .scopes
             .add_dependency(dependant, dependency, dependency_crate_name)
-            .map_err(Into::into)
     }
 
-    pub fn execute_entry_point(&mut self) -> anyhow::Result<()> {
+    pub fn execute_entry_point(&mut self) -> Result<()> {
         if self
             .context
             .scopes
@@ -183,19 +175,19 @@ impl Interpreter {
         }
     }
 
-    fn run_main(&mut self) -> anyhow::Result<()> {
+    fn run_main(&mut self) -> Result<()> {
         let scope_path = DEFAULT_PACKAGE_ID.root_scope_path();
         let scope = self.context.scopes.get(&scope_path)?;
         let main = scope
             .value_namespace
             .get(&Ident::new("main", Span::call_site()))
-            .context("no main function")?;
+            .context1(ErrorLevel::Detailed, "no main function")?;
         let main_function = match &main.kind {
             ValueNamespaceItemKind::Function(item) => {
                 item.definition(&self.context, ErrorLevel::Detailed)?
             }
             _ => {
-                bail!(Error::new(
+                bail1!(Error::new(
                     ErrorId::InvalidMain,
                     main.kind.ident(),
                     format!(
@@ -208,7 +200,7 @@ impl Interpreter {
             }
         };
         if !main_function.fn_type().arguments().is_empty() {
-            bail!(Error::new(
+            bail1!(Error::new(
                 ErrorId::InvalidMain,
                 &main_function.implementation().ident_span(),
                 "`main` function cannot have arguments",
@@ -219,7 +211,7 @@ impl Interpreter {
         if main_function.fn_type().return_type() != &Type::UNIT {
             let span = main_function.implementation().return_type_span();
             // TODO: allow and handle types that implement `std::process::Termination`.
-            bail!(unsupported(
+            bail1!(unsupported(
                 &span,
                 "non-unit return type",
                 ErrorLevel::Detailed
@@ -241,7 +233,7 @@ impl Interpreter {
         Ok(())
     }
 
-    fn run_tests(&mut self) -> anyhow::Result<()> {
+    fn run_tests(&mut self) -> Result<()> {
         let scope_path = DEFAULT_PACKAGE_ID.root_scope_path();
         let scope = self.context.scopes.get(&scope_path)?;
 
@@ -261,11 +253,11 @@ impl Interpreter {
         ))?;
 
         let mut passed = 0usize;
-        let mut failures: Vec<(String, anyhow::Error)> = Vec::new();
+        let mut failures: Vec<(String, Error)> = Vec::new();
 
         for test_fn in &test_fns {
             if !test_fn.fn_type().arguments().is_empty() {
-                bail!(Error::new(
+                bail1!(Error::new(
                     ErrorId::InvalidMain,
                     &test_fn.implementation().ident_span(),
                     "test function cannot have arguments",
@@ -276,7 +268,7 @@ impl Interpreter {
             if test_fn.fn_type().return_type() != &Type::UNIT {
                 let span = test_fn.implementation().ident_span();
                 // TODO: allow and handle types that implement `std::process::Termination`.
-                bail!(unsupported(
+                bail1!(unsupported(
                     &span,
                     "non-unit return type",
                     ErrorLevel::Detailed
@@ -284,7 +276,9 @@ impl Interpreter {
             }
             let name = test_fn.ident().to_string();
             self.context.print_to_stdout(format!("test {name} ... "))?;
-            stdout().flush()?;
+            stdout()
+                .flush()
+                .context1(ErrorLevel::Detailed, "failed to flush stdout")?;
 
             let mut binding_frames = BindingFrames::new();
             let mut execution_context = ExecutionContext {
@@ -333,17 +327,14 @@ impl Interpreter {
         ))?;
 
         if failed > 0 {
-            anyhow::bail!("{failed} test(s) failed");
+            bail1!(ErrorLevel::Detailed, format!("{failed} test(s) failed"));
         }
 
         Ok(())
     }
 
-    pub fn remove_crate(&mut self, package_id: &PackageId) -> anyhow::Result<()> {
-        self.context
-            .scopes
-            .remove_package(package_id)
-            .map_err(Into::into)
+    pub fn remove_crate(&mut self, package_id: &PackageId) -> Result<()> {
+        self.context.scopes.remove_package(package_id)
     }
 
     pub fn set_overflow_checks_enabled(&mut self, value: bool) {

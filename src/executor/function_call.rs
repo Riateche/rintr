@@ -2,10 +2,11 @@ use {
     super::ExpressionOutput,
     crate::{
         analysis::{LocalBindingIdent, resolve_function},
+        bail1,
         binding::{Binding, BindingFrameKind},
         builtins::{BuiltinFunctionArgument, BuiltinFunctionInput},
         definitions::{FunctionDefinition, FunctionImplementation},
-        error::{Error, ErrorId, unsupported},
+        error::{Context1, Error, ErrorId, Result, unsupported},
         executor::{
             ExecutionContext,
             block::execute_block_inner,
@@ -17,7 +18,6 @@ use {
         type_::TypeHint,
         value::{EnumValue, FieldsValueKind, FnValue, StructValue, ValueBox},
     },
-    anyhow::{Context, bail},
     proc_macro2::Span,
     std::borrow::Cow,
     syn::{ExprCall, punctuated::Punctuated, spanned::Spanned},
@@ -28,7 +28,7 @@ pub fn call_function(
     function: &FunctionDefinition,
     arguments: Vec<(Cow<'_, Span>, ValueBox)>,
     span: &Span,
-) -> anyhow::Result<ValueBox> {
+) -> Result<ValueBox> {
     tracing::trace!(
         "call fn {} ({})",
         function.ident(),
@@ -43,7 +43,7 @@ pub fn call_function(
 
     // Check the number of arguments.
     if arguments.len() != function.fn_type().arguments().len() {
-        bail!(Error::new(
+        bail1!(Error::new(
             ErrorId::InvalidNumberOfArguments,
             &Span::call_site(),
             format!(
@@ -63,7 +63,7 @@ pub fn call_function(
     {
         if provided_arg.type_() != expected_arg_type {
             let arg_span = function.implementation().arg_span(arg_index)?;
-            bail!(
+            bail1!(
                 Error::new(
                     ErrorId::TypeMismatch,
                     &**provided_arg_span,
@@ -83,7 +83,7 @@ pub fn call_function(
     for ((span, provided_arg), expected_arg) in arguments.iter().zip(function.fn_type().arguments())
     {
         if provided_arg.type_() != expected_arg {
-            bail!(Error::new(
+            bail1!(Error::new(
                 ErrorId::TypeMismatch,
                 span,
                 format!(
@@ -126,7 +126,10 @@ pub fn call_function(
                     ..
                 } => {
                     if !impl_generics.is_set() {
-                        bail!("attempted to call generic method without instantiating impl");
+                        bail1!(
+                            context.error_level,
+                            "attempted to call generic method without instantiating impl"
+                        );
                     }
                     (&item.sig, &item.block)
                 }
@@ -136,13 +139,17 @@ pub fn call_function(
                     ..
                 } => {
                     if !trait_generics.is_set() {
-                        bail!("attempted to call trait default method without instantiating trait");
+                        bail1!(
+                            context.error_level,
+                            "attempted to call trait default method without instantiating trait"
+                        );
                     }
                     (
                         &item.sig,
-                        item.default
-                            .as_ref()
-                            .context("missing block in trait default method")?,
+                        item.default.as_ref().context1(
+                            context.error_level,
+                            "missing block in trait default method",
+                        )?,
                     )
                 }
                 _ => unreachable!(),
@@ -164,7 +171,7 @@ pub fn call_function(
                     }
                     syn::FnArg::Typed(pat_type) => match &*pat_type.pat {
                         syn::Pat::Ident(pi) => pi.ident.clone(),
-                        _ => bail!(unsupported(
+                        _ => bail1!(unsupported(
                             &pat_type.pat,
                             "argument pattern",
                             context.error_level
@@ -186,11 +193,11 @@ pub fn call_function(
             match result? {
                 ExpressionOutput::Value(value) => Ok(value),
                 ExpressionOutput::Break(request) => {
-                    Err(request.break_outside_loop_error(context.error_level).into())
+                    Err(request.break_outside_loop_error(context.error_level))
                 }
-                ExpressionOutput::Continue(request) => Err(request
-                    .continue_outside_loop_error(context.error_level)
-                    .into()),
+                ExpressionOutput::Continue(request) => {
+                    Err(request.continue_outside_loop_error(context.error_level))
+                }
                 ExpressionOutput::Return(request) => check_type(
                     request.value.unwrap_or_else(ValueBox::unit),
                     &TypeHint::Exact(function.fn_type().return_type().clone()),
@@ -218,7 +225,7 @@ pub fn call_function(
             Ok(ValueBox::new(value))
         }
         FunctionImplementation::NoBody(item) => {
-            bail!(Error::new(
+            bail1!(Error::new(
                 ErrorId::Unsupported,
                 &item.sig,
                 format!(
@@ -237,7 +244,7 @@ pub fn execute_function_call(
     scope_path: &ScopePath,
     expr_call: &ExprCall,
     type_hint: &TypeHint,
-) -> anyhow::Result<ExpressionOutput> {
+) -> Result<ExpressionOutput> {
     let callable = pass_control_flow!(execute_expression(
         context.reborrow(),
         scope_path,
@@ -254,12 +261,12 @@ pub fn execute_function_call(
                 context.error_level,
             )
         })?;
-        anyhow::Ok(function.0.clone())
+        crate::error::Result::Ok(function.0.clone())
     })??;
 
     // Check the number of arguments.
     if expr_call.args.len() != definition.fn_type().arguments().len() {
-        bail!(Error::new(
+        bail1!(Error::new(
             ErrorId::InvalidNumberOfArguments,
             expr_call,
             format!(
@@ -301,7 +308,7 @@ pub struct ExecuteFunctionCallInput<'a> {
 pub fn execute_function_or_method_call(
     mut context: ExecutionContext<'_, '_>,
     input: ExecuteFunctionCallInput<'_>,
-) -> anyhow::Result<ExpressionOutput> {
+) -> Result<ExpressionOutput> {
     let ExecuteFunctionCallInput {
         scope_path,
         definition,
@@ -325,7 +332,7 @@ pub fn execute_function_or_method_call(
                 .fn_type()
                 .arguments()
                 .first()
-                .context("missing first arg")?
+                .context1(context.error_level, "missing first arg")?
                 .clone(),
             provided_type: receiver_value.type_().clone(),
             span: receiver_span.clone().into_owned(),
@@ -354,7 +361,7 @@ pub fn execute_function_or_method_call(
             },
         )?);
         if !has_generics && value.type_() != expected_arg_type {
-            bail!(Error::new(
+            bail1!(Error::new(
                 ErrorId::TypeMismatch,
                 provided_arg,
                 format!(

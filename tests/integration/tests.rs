@@ -21,7 +21,7 @@ fn basic_test_success() {
 fn basic_test_failure() {
     let error = execute_tests_from_file("../inputs/test_failure.rs", true).unwrap_err();
     let error = with_thread_local_config_for_test(|| error.to_string());
-    assert_snapshot!(error, @"1 test(s) failed");
+    assert_snapshot!(error, @"Error: 1 test(s) failed");
 }
 
 #[test]

@@ -1,8 +1,8 @@
 use {
     crate::{
-        CORE_PACKAGE_ID,
+        CORE_PACKAGE_ID, bail1,
         definitions::TraitPath,
-        error::{Error, ErrorId, ErrorLevel, unsupported},
+        error::{Context1, Error, ErrorId, ErrorLevel, Result, unsupported},
         executor::{
             ExecutionContext, ExpressionOutput, call_function, execute_expression, is_int_literal,
         },
@@ -13,7 +13,6 @@ use {
         type_::{NumericType, Type, TypeHint},
         value::{DeferredDeref, ValueBox},
     },
-    anyhow::{Context, bail},
     syn::{ExprUnary, Ident, UnOp, spanned::Spanned},
 };
 
@@ -22,7 +21,7 @@ pub fn execute_unary_expression(
     scope_path: &ScopePath,
     expr: &ExprUnary,
     type_hint: &TypeHint,
-) -> anyhow::Result<ExpressionOutput> {
+) -> Result<ExpressionOutput> {
     let mut source_hint = TypeHint::Infer;
     if let Some(Type::Numeric(NumericType::Integer(type_))) = type_hint.as_type()
         && is_int_literal(&expr.expr)
@@ -81,7 +80,7 @@ pub fn execute_unary_expression(
     // before adding it to `package.trait_impls`. It's not implemented right now though.
     let method = trait_impl
         .method(&Ident::new(method_name, expr.span().clone().into_owned()))
-        .with_context(|| {
+        .with_context1(context.error_level, || {
             format!(
                 "missing method {:?} in well known trait {:?}",
                 method_name, trait_path.ident
@@ -95,7 +94,7 @@ pub fn execute_unary_expression(
 pub fn unary_op_to_trait(
     op: &syn::UnOp,
     error_level: ErrorLevel,
-) -> anyhow::Result<(&'static TraitPath, &'static str)> {
+) -> Result<(&'static TraitPath, &'static str)> {
     let traits = &WELL_KNOWN_TRAITS;
 
     let (trait_path, method_name) = match op {
@@ -103,7 +102,7 @@ pub fn unary_op_to_trait(
         syn::UnOp::Not(_) => (&traits.not, "not"),
         syn::UnOp::Neg(_) => (&traits.neg, "neg"),
         _ => {
-            bail!(unsupported(op, "unary operation", error_level));
+            bail1!(unsupported(op, "unary operation", error_level));
         }
     };
 

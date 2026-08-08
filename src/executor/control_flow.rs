@@ -1,6 +1,8 @@
 use {
     crate::{
-        Error, ErrorId, error::ErrorLevel, executor::type_inference::check_type, type_::TypeHint,
+        error::{Error, ErrorId, ErrorLevel, Result},
+        executor::type_inference::check_type,
+        type_::TypeHint,
         value::ValueBox,
     },
     proc_macro2::Span,
@@ -101,7 +103,7 @@ impl ExpressionOutput {
         type_hint: &TypeHint,
         expr: &impl Spanned,
         error_level: ErrorLevel,
-    ) -> anyhow::Result<Self> {
+    ) -> Result<Self> {
         match self {
             ExpressionOutput::Value(value) => Ok(ExpressionOutput::Value(check_type(
                 value,

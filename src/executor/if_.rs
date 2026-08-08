@@ -1,7 +1,8 @@
 use {
     crate::{
+        bail1,
         binding::BindingFrameKind,
-        error::{Error, ErrorId},
+        error::{Error, ErrorId, Result},
         executor::{
             ExecutionContext, ExpressionOutput,
             block::{execute_block, execute_block_inner},
@@ -12,7 +13,6 @@ use {
         type_::{Type, TypeHint},
         value::ValueBox,
     },
-    anyhow::bail,
     syn::{Expr, ExprIf},
 };
 
@@ -22,7 +22,7 @@ fn execute_if_then(
     expr_if: &ExprIf,
     type_hint: &TypeHint,
     condition_value: &mut bool,
-) -> anyhow::Result<ExpressionOutput> {
+) -> Result<ExpressionOutput> {
     let error_level = context.error_level;
     let condition = pass_control_flow!(execute_expression(
         context.reborrow(),
@@ -60,7 +60,7 @@ pub fn execute_if_expression(
     scope_path: &ScopePath,
     expr_if: &ExprIf,
     type_hint: &TypeHint,
-) -> anyhow::Result<ExpressionOutput> {
+) -> Result<ExpressionOutput> {
     let error_level = context.error_level;
     let if_then_scope_path = scope_path.join(ScopePathComponent::if_then(expr_if));
     let mut condition_value = false;
@@ -94,7 +94,7 @@ pub fn execute_if_expression(
                 )?)
             }
             _ => {
-                bail!(Error::new(
+                bail1!(Error::new(
                     ErrorId::Tokenizer,
                     else_branch,
                     "syntax error",

@@ -1,5 +1,6 @@
 use crate::{
     ScopePath,
+    error::Result,
     executor::{ExecutionContext, ExpressionOutput, execute_expression},
     pass_control_flow,
     type_::TypeHint,
@@ -11,7 +12,7 @@ pub fn execute_tuple_expression(
     scope_path: &ScopePath,
     expr: &syn::ExprTuple,
     type_hint: &TypeHint,
-) -> anyhow::Result<ExpressionOutput> {
+) -> Result<ExpressionOutput> {
     if expr.elems.is_empty() {
         return Ok(ExpressionOutput::Value(ValueBox::unit()));
     }

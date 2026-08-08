@@ -1,8 +1,9 @@
 use {
     crate::{
+        bail1,
         context::InterpreterContext,
         definitions::{TraitInstance, TraitPath},
-        error::{Error, ErrorId, ErrorLevel, unsupported},
+        error::{Context1, Error, ErrorId, ErrorLevel, Result, unsupported},
         executor::{
             ExecutionContext, ExpressionOutput, bool_value, call_function, execute_expression,
             is_int_literal,
@@ -13,7 +14,6 @@ use {
         type_::{NumericType, Type, TypeHint},
         value::{RefValue, ValueBox},
     },
-    anyhow::{Context, bail},
     itertools::Itertools,
     proc_macro2::Span,
     syn::{BinOp, ExprBinary, Ident, spanned::Spanned},
@@ -24,7 +24,7 @@ pub fn execute_binary_expression(
     scope_path: &ScopePath,
     expr: &ExprBinary,
     type_hint: &TypeHint,
-) -> anyhow::Result<ExpressionOutput> {
+) -> Result<ExpressionOutput> {
     // Handle && and || separately due to special behavior:
     // * Short circuiting (second part is not always evaluated)
     // * No overloading with traits
@@ -143,7 +143,7 @@ pub fn execute_binary_expression(
         .all_trait_impls(&self_type)
         .find(|impl_| impl_.trait_instance() == &trait_instance);
     let Some(trait_impl) = trait_impl else {
-        bail!(Error::new(
+        bail1!(Error::new(
             ErrorId::MissingOperatorTraitImplementation,
             &expr.op,
             format!(
@@ -160,7 +160,7 @@ pub fn execute_binary_expression(
     let method = trait_impl
         .resolved(context.interpreter, context.error_level)?
         .method(&Ident::new(method_name, expr.span().clone().into_owned()))
-        .with_context(|| {
+        .with_context1(context.error_level, || {
             format!(
                 "missing method {:?} in well known trait {:?}",
                 method_name, trait_path.ident
@@ -189,7 +189,7 @@ fn right_operand_type_hint(
     right_expr: &syn::Expr,
     call_site: &Span,
     error_level: ErrorLevel,
-) -> anyhow::Result<TypeHint> {
+) -> Result<TypeHint> {
     let impls =
         context
             .scopes
@@ -217,7 +217,7 @@ fn right_operand_type_hint(
             .trait_instance()
             .arguments
             .first()
-            .context("missing generic arg in binary operator trait")?;
+            .context1(error_level, "missing generic arg in binary operator trait")?;
         Ok(TypeHint::Likely(arg_type.clone()))
     } else {
         Ok(TypeHint::Infer)
@@ -227,7 +227,7 @@ fn right_operand_type_hint(
 pub fn binary_op_to_trait(
     op: &syn::BinOp,
     error_level: ErrorLevel,
-) -> anyhow::Result<(&'static TraitPath, &'static str, bool)> {
+) -> Result<(&'static TraitPath, &'static str, bool)> {
     let traits = &WELL_KNOWN_TRAITS;
     let (trait_path, method_name, take_ref) = match op {
         BinOp::Add(_) => (&traits.add, "add", false),
@@ -257,10 +257,10 @@ pub fn binary_op_to_trait(
         BinOp::ShlAssign(_) => (&traits.shl_assign, "shl_assign", false),
         BinOp::ShrAssign(_) => (&traits.shr_assign, "shr_assign", false),
         BinOp::And(_) | BinOp::Or(_) => {
-            bail!("{op:?} is not a trait-based operator");
+            bail1!(error_level, format!("{op:?} is not a trait-based operator"));
         }
         _ => {
-            bail!(unsupported(&op, "binary operation", error_level));
+            bail1!(unsupported(&op, "binary operation", error_level));
         }
     };
 

@@ -1,15 +1,14 @@
 use {
     crate::{
-        Error, ErrorId, ScopePath,
+        ScopePath, bail1,
         binding::BindingFrames,
         context::InterpreterContext,
         definitions::TypeParameter,
-        error::{ErrorLevel, Result, unsupported},
+        error::{Error, ErrorId, ErrorLevel, Result, unsupported},
         name_resolver::{PathContext, resolve_path_as_type},
         type_::{Type, TypeHint},
         value::ValueBox,
     },
-    anyhow::bail,
     indexmap::IndexMap,
     proc_macro2::Span,
     syn::spanned::Spanned,
@@ -20,11 +19,11 @@ pub fn check_type(
     type_hint: &TypeHint,
     expr: &impl Spanned,
     error_level: ErrorLevel,
-) -> anyhow::Result<ValueBox> {
+) -> Result<ValueBox> {
     if let TypeHint::Exact(expected_type) = type_hint {
         let value_type = value.type_();
         if value_type != expected_type {
-            bail!(Error::new(
+            bail1!(Error::new(
                 ErrorId::TypeMismatch,
                 expr,
                 format!(
@@ -171,7 +170,7 @@ pub struct InferencePoint {
 pub fn infer_generic_params(
     points: &[InferencePoint],
     error_level: ErrorLevel,
-) -> anyhow::Result<IndexMap<Type, Type>> {
+) -> Result<IndexMap<Type, Type>> {
     tracing::trace!("infer_generic_params: {points:?}");
     let mut inferred = IndexMap::<Type, Type>::new();
     for point in points {
@@ -193,7 +192,7 @@ fn infer_generic_params_from_item(
     provided: &Type,
     out: &mut IndexMap<Type, Type>,
     error_level: ErrorLevel,
-) -> anyhow::Result<()> {
+) -> Result<()> {
     if expected == provided {
         return Ok(());
     }
@@ -258,14 +257,14 @@ fn infer_generic_params_from_param_and_other(
     other: &Type,
     out: &mut IndexMap<Type, Type>,
     error_level: ErrorLevel,
-) -> anyhow::Result<()> {
+) -> Result<()> {
     match out.entry(Type::GenericParameter(param.clone())) {
         indexmap::map::Entry::Vacant(entry) => {
             entry.insert(other.clone());
         }
         indexmap::map::Entry::Occupied(entry) => {
             if entry.get() != other {
-                bail!(Error::new(
+                bail1!(Error::new(
                     ErrorId::TypeMismatch,
                     provided_span,
                     format!(
