@@ -16,15 +16,14 @@ pub use self::{
 
 use {
     crate::{
-        PackageId,
+        PackageId, bail1,
         context::InterpreterContext,
         definitions::TypeParameter,
-        error::{ErrorLevel, unsupported},
+        error::{ErrorLevel, Result, unsupported},
         package_id::LANGUAGE_PRELUDE_PACKAGE_ID,
         scope_path::{ScopePath, ScopePathComponent},
         value::Value,
     },
-    anyhow::bail,
     derive_more::From,
     indexmap::IndexMap,
     proc_macro2::Span,
@@ -221,7 +220,7 @@ impl Type {
         span: &Span,
         mapping: &IndexMap<Type, Type>,
         error_level: ErrorLevel,
-    ) -> anyhow::Result<Type> {
+    ) -> Result<Type> {
         if let Some(new_type) = mapping.get(self) {
             return Ok(new_type.clone());
         }
@@ -242,14 +241,14 @@ impl Type {
                 t.generics()
                     .iter()
                     .map(|g| g.substitute_params(context, span, mapping, error_level))
-                    .collect::<anyhow::Result<Vec<_>>>()?,
+                    .collect::<Result<Vec<_>>>()?,
             )),
             Type::Struct(t) => Type::Struct(StructType::new(
                 t.struct_scope_path().clone(),
                 t.generics()
                     .iter()
                     .map(|g| g.substitute_params(context, span, mapping, error_level))
-                    .collect::<anyhow::Result<Vec<_>>>()?,
+                    .collect::<Result<Vec<_>>>()?,
             )),
             Type::Fn(fn_type) => Type::Fn(Box::new(fn_type.substitute_params(
                 context,
@@ -379,11 +378,7 @@ impl Type {
         matches!(self, Self::Tuple(..))
     }
 
-    pub fn byte_size(
-        &self,
-        context: &InterpreterContext,
-        span: &Span,
-    ) -> anyhow::Result<Option<usize>> {
+    pub fn byte_size(&self, context: &InterpreterContext, span: &Span) -> Result<Option<usize>> {
         match self {
             Type::Numeric(type_) => Ok(Some(type_.byte_size()?)),
             Type::Str => Ok(None),
@@ -393,9 +388,11 @@ impl Type {
             Type::Enum(type_) => type_.byte_size(context, span),
             Type::Struct(type_) => type_.byte_size(context, span),
             Type::Fn(fn_type) => Ok(fn_type.byte_size()),
-            Type::Ref { .. } => bail!("unsupported Ref byte repr"),
-            Type::RefMut { .. } => bail!("unsupported RefMut byte repr"),
-            Type::DeferredDeref { .. } => bail!("unsupported DeferredDeref byte repr"),
+            Type::Ref { .. } => bail1!(ErrorLevel::Detailed, "unsupported Ref byte repr"),
+            Type::RefMut { .. } => bail1!(ErrorLevel::Detailed, "unsupported RefMut byte repr"),
+            Type::DeferredDeref { .. } => {
+                bail1!(ErrorLevel::Detailed, "unsupported DeferredDeref byte repr")
+            }
             Type::GenericParameter(_) | Type::AssociatedType(_) | Type::Unknown(_) => Ok(None),
         }
     }
@@ -405,16 +402,16 @@ impl Type {
         context: &InterpreterContext,
         span: &Span,
         bytes: &[u8],
-    ) -> anyhow::Result<Box<dyn Value>> {
+    ) -> Result<Box<dyn Value>> {
         match self {
             Type::Numeric(type_) => type_.value_from_bytes(span, bytes),
-            Type::Str => bail!(unsupported(span, "Str from bytes", ErrorLevel::Detailed)),
-            Type::Never => bail!(unsupported(span, "Never from bytes", ErrorLevel::Detailed)),
+            Type::Str => bail1!(unsupported(span, "Str from bytes", ErrorLevel::Detailed)),
+            Type::Never => bail1!(unsupported(span, "Never from bytes", ErrorLevel::Detailed)),
             Type::Slice { item: _ } => {
-                bail!(unsupported(span, "Slice from bytes", ErrorLevel::Detailed))
+                bail1!(unsupported(span, "Slice from bytes", ErrorLevel::Detailed))
             }
             Type::Tuple(_type_) => {
-                bail!(unsupported(span, "Tuple from bytes", ErrorLevel::Detailed))
+                bail1!(unsupported(span, "Tuple from bytes", ErrorLevel::Detailed))
             }
             Type::Enum(type_) => type_
                 .value_from_bytes(context, span, bytes)
@@ -422,28 +419,34 @@ impl Type {
             Type::Struct(type_) => type_
                 .value_from_bytes(context, span, bytes)
                 .map(|v| Box::new(v) as Box<dyn Value>),
-            Type::Fn(_type_) => bail!(unsupported(span, "Fn from bytes", ErrorLevel::Detailed)),
+            Type::Fn(_type_) => bail1!(unsupported(span, "Fn from bytes", ErrorLevel::Detailed)),
             Type::Ref { target: _ } => {
-                bail!(unsupported(span, "Ref from bytes", ErrorLevel::Detailed))
+                bail1!(unsupported(span, "Ref from bytes", ErrorLevel::Detailed))
             }
             Type::RefMut { target: _ } => {
-                bail!(unsupported(span, "RefMut from bytes", ErrorLevel::Detailed))
+                bail1!(unsupported(span, "RefMut from bytes", ErrorLevel::Detailed))
             }
             Type::DeferredDeref { target: _ } => {
-                bail!(unsupported(
+                bail1!(unsupported(
                     span,
                     "DeferredDeref from bytes",
                     ErrorLevel::Detailed
                 ))
             }
             Type::GenericParameter(_param) => {
-                bail!("cannot convert bytes to type parameter")
+                bail1!(
+                    ErrorLevel::Detailed,
+                    "cannot convert bytes to type parameter"
+                )
             }
             Type::AssociatedType(_param) => {
-                bail!("cannot convert bytes to associated type")
+                bail1!(
+                    ErrorLevel::Detailed,
+                    "cannot convert bytes to associated type"
+                )
             }
             Type::Unknown(_param) => {
-                bail!("cannot convert bytes to unknown type")
+                bail1!(ErrorLevel::Detailed, "cannot convert bytes to unknown type")
             }
         }
     }

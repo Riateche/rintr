@@ -38,7 +38,7 @@ macro_rules! ensure1 {
 #[macro_export]
 macro_rules! bail1 {
     ($error:expr $(,)?) => {
-        return $crate::Result::Err($error);
+        return $crate::Result::Err($error)
     };
     ($level:expr, $message:expr $(,)?) => {
         return $crate::Result::Err($crate::Error::new_spanless(

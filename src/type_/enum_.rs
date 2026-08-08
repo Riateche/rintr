@@ -3,7 +3,7 @@ use {
         ScopePath,
         context::InterpreterContext,
         definitions::EnumDefinition,
-        error::ErrorLevel,
+        error::{Error, ErrorLevel, Result},
         type_::{SEARCHABLE_PLACEHOLDER, Type},
         value::EnumValue,
     },
@@ -51,22 +51,26 @@ impl EnumType {
         context: &InterpreterContext,
         span: &Span,
         error_level: ErrorLevel,
-    ) -> anyhow::Result<EnumDefinition> {
+    ) -> Result<EnumDefinition> {
         let definition = context
             .scopes
-            .enum_item(&self.enum_scope_path)?
-            .definition(context, error_level)?;
-        let mapping = definition.type_params().create_mapping(&self.generics)?;
-        definition.substitute_params(context, span, &mapping, error_level)
+            .enum_item(&self.enum_scope_path)
+            .map_err(Error::from_anyhow_shim)?
+            .definition(context, error_level)
+            .map_err(Error::from_anyhow_shim)?;
+        let mapping = definition
+            .type_params()
+            .create_mapping(&self.generics)
+            .map_err(Error::from_anyhow_shim)?;
+        definition
+            .substitute_params(context, span, &mapping, error_level)
+            .map_err(Error::from_anyhow_shim)
     }
 
-    pub fn byte_size(
-        &self,
-        context: &InterpreterContext,
-        span: &Span,
-    ) -> anyhow::Result<Option<usize>> {
+    pub fn byte_size(&self, context: &InterpreterContext, span: &Span) -> Result<Option<usize>> {
         self.enum_definition(context, span, ErrorLevel::Detailed)?
             .byte_size(context, span)
+            .map_err(Error::from_anyhow_shim)
     }
 
     pub fn value_from_bytes(
@@ -74,9 +78,10 @@ impl EnumType {
         context: &InterpreterContext,
         span: &Span,
         bytes: &[u8],
-    ) -> anyhow::Result<EnumValue> {
+    ) -> Result<EnumValue> {
         self.enum_definition(context, span, ErrorLevel::Detailed)?
             .value_from_bytes(context, span, bytes)
+            .map_err(Error::from_anyhow_shim)
     }
 
     pub fn description_for_error(&self) -> String {

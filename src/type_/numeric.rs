@@ -1,10 +1,10 @@
 use {
     crate::{
-        error::{ErrorLevel, unsupported},
+        bail1, ensure1,
+        error::{Context1, ErrorLevel, Result, unsupported},
         type_::UnknownType,
         value::Value,
     },
-    anyhow::{Context, bail, ensure},
     derive_more::From,
     proc_macro2::Span,
     serde::{Deserialize, Serialize},
@@ -42,40 +42,52 @@ impl NumericType {
         }
     }
 
-    pub fn byte_size(&self) -> anyhow::Result<usize> {
+    pub fn byte_size(&self) -> Result<usize> {
         match self {
             NumericType::Bool => Ok(size_of::<bool>()),
             NumericType::Char => Ok(size_of::<char>()),
             NumericType::Integer(type_) => Ok(type_.byte_size()),
             NumericType::Float(type_) => Ok(type_.byte_size()),
             // These types should not appear during execution.
-            NumericType::UnknownInteger(_) => bail!("unknown integer type"),
-            NumericType::UnknownFloat(_) => bail!("unknown float type"),
+            NumericType::UnknownInteger(_) => bail1!(ErrorLevel::Detailed, "unknown integer type"),
+            NumericType::UnknownFloat(_) => bail1!(ErrorLevel::Detailed, "unknown float type"),
         }
     }
 
-    pub fn value_from_bytes(&self, span: &Span, bytes: &[u8]) -> anyhow::Result<Box<dyn Value>> {
+    pub fn value_from_bytes(&self, span: &Span, bytes: &[u8]) -> Result<Box<dyn Value>> {
         match self {
             NumericType::Bool => {
-                ensure!(bytes.len() == 1, "invalid bytes length");
+                ensure1!(
+                    bytes.len() == 1,
+                    ErrorLevel::Detailed,
+                    "invalid bytes length"
+                );
                 let value = match bytes[0] {
                     1 => true,
                     0 => false,
-                    _ => bail!("invalid byte value for bool: {}", bytes[0]),
+                    _ => bail1!(
+                        ErrorLevel::Detailed,
+                        format!("invalid byte value for bool: {}", bytes[0])
+                    ),
                 };
                 Ok(Box::new(value))
             }
             NumericType::Char => {
-                let value = u32::from_ne_bytes(bytes.try_into()?);
-                let value = char::try_from(value)?;
+                let value = u32::from_ne_bytes(
+                    bytes
+                        .try_into()
+                        .context1(ErrorLevel::Detailed, "invalid bytes length")?,
+                );
+                let value =
+                    char::try_from(value).context1(ErrorLevel::Detailed, "invalid char value")?;
                 Ok(Box::new(value))
             }
             NumericType::Integer(type_) => type_.value_from_bytes(span, bytes),
             NumericType::Float(_type_) => {
-                bail!(unsupported(span, "float from bytes", ErrorLevel::Detailed))
+                bail1!(unsupported(span, "float from bytes", ErrorLevel::Detailed))
             }
-            NumericType::UnknownInteger(_) => bail!("unknown integer type"),
-            NumericType::UnknownFloat(_) => bail!("unknown float type"),
+            NumericType::UnknownInteger(_) => bail1!(ErrorLevel::Detailed, "unknown integer type"),
+            NumericType::UnknownFloat(_) => bail1!(ErrorLevel::Detailed, "unknown float type"),
         }
     }
 
@@ -146,43 +158,67 @@ impl IntegerType {
         }
     }
 
-    pub fn value_from_bytes(&self, _span: &Span, bytes: &[u8]) -> anyhow::Result<Box<dyn Value>> {
+    pub fn value_from_bytes(&self, _span: &Span, bytes: &[u8]) -> Result<Box<dyn Value>> {
         match self {
             IntegerType::I8 => Ok(Box::new(i8::from_ne_bytes(
-                bytes.try_into().context("invalid bytes length")?,
+                bytes
+                    .try_into()
+                    .context1(ErrorLevel::Detailed, "invalid bytes length")?,
             ))),
             IntegerType::I16 => Ok(Box::new(i16::from_ne_bytes(
-                bytes.try_into().context("invalid bytes length")?,
+                bytes
+                    .try_into()
+                    .context1(ErrorLevel::Detailed, "invalid bytes length")?,
             ))),
             IntegerType::I32 => Ok(Box::new(i32::from_ne_bytes(
-                bytes.try_into().context("invalid bytes length")?,
+                bytes
+                    .try_into()
+                    .context1(ErrorLevel::Detailed, "invalid bytes length")?,
             ))),
             IntegerType::I64 => Ok(Box::new(i64::from_ne_bytes(
-                bytes.try_into().context("invalid bytes length")?,
+                bytes
+                    .try_into()
+                    .context1(ErrorLevel::Detailed, "invalid bytes length")?,
             ))),
             IntegerType::I128 => Ok(Box::new(i128::from_ne_bytes(
-                bytes.try_into().context("invalid bytes length")?,
+                bytes
+                    .try_into()
+                    .context1(ErrorLevel::Detailed, "invalid bytes length")?,
             ))),
             IntegerType::U8 => Ok(Box::new(u8::from_ne_bytes(
-                bytes.try_into().context("invalid bytes length")?,
+                bytes
+                    .try_into()
+                    .context1(ErrorLevel::Detailed, "invalid bytes length")?,
             ))),
             IntegerType::U16 => Ok(Box::new(u16::from_ne_bytes(
-                bytes.try_into().context("invalid bytes length")?,
+                bytes
+                    .try_into()
+                    .context1(ErrorLevel::Detailed, "invalid bytes length")?,
             ))),
             IntegerType::U32 => Ok(Box::new(u32::from_ne_bytes(
-                bytes.try_into().context("invalid bytes length")?,
+                bytes
+                    .try_into()
+                    .context1(ErrorLevel::Detailed, "invalid bytes length")?,
             ))),
             IntegerType::U64 => Ok(Box::new(u64::from_ne_bytes(
-                bytes.try_into().context("invalid bytes length")?,
+                bytes
+                    .try_into()
+                    .context1(ErrorLevel::Detailed, "invalid bytes length")?,
             ))),
             IntegerType::U128 => Ok(Box::new(u128::from_ne_bytes(
-                bytes.try_into().context("invalid bytes length")?,
+                bytes
+                    .try_into()
+                    .context1(ErrorLevel::Detailed, "invalid bytes length")?,
             ))),
             IntegerType::ISize => Ok(Box::new(isize::from_ne_bytes(
-                bytes.try_into().context("invalid bytes length")?,
+                bytes
+                    .try_into()
+                    .context1(ErrorLevel::Detailed, "invalid bytes length")?,
             ))),
             IntegerType::USize => Ok(Box::new(usize::from_ne_bytes(
-                bytes.try_into().context("invalid bytes length")?,
+                bytes
+                    .try_into()
+                    .context1(ErrorLevel::Detailed, "invalid bytes length")?,
             ))),
         }
     }

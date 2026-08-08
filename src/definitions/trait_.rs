@@ -5,7 +5,7 @@ use {
             ConstDefinition, ImplItemDefinition, MethodDefinition, TraitImplItemKind,
             TypeParameter, TypeParameters, bounds::Bounds, trait_impl::AssociatedTypeDefinition,
         },
-        error::ErrorLevel,
+        error::{ErrorLevel, Result},
         namespace::NamespaceKind,
         scope::ScopeKind,
         scope_path::{ScopePath, ScopePathComponent},
@@ -150,7 +150,7 @@ impl TraitInstance {
                 .arguments
                 .iter()
                 .map(|arg| arg.substitute_params(context, span, mapping, error_level))
-                .collect::<anyhow::Result<Vec<_>>>()?,
+                .collect::<Result<Vec<_>>>()?,
         })
     }
 
