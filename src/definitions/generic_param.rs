@@ -3,7 +3,7 @@
 use {
     crate::{
         Error, ErrorId, ScopePath, context::InterpreterContext, definitions::bounds::Bounds,
-        type_::Type,
+        error::ErrorLevel, type_::Type,
     },
     anyhow::{bail, ensure},
     indexmap::IndexMap,
@@ -125,10 +125,10 @@ impl TypeParameters {
     }
 
     /// Returns an error if there are any parameters that are not set to concrete types.
-    pub fn ensure_all_set(&self, span: &Span) -> anyhow::Result<()> {
+    pub fn ensure_all_set(&self, span: &Span, error_level: ErrorLevel) -> anyhow::Result<()> {
         if let Some(unset_param) = self.first_unset_param() {
             bail!(
-                Error::new_with_detailed_level(
+                Error::new(
                     ErrorId::CannotInferType,
                     span,
                     "type annotation needed",
@@ -136,6 +136,7 @@ impl TypeParameters {
                         "cannot infer type of the type parameter `{}`",
                         unset_param.ident(),
                     ),
+                    error_level,
                 )
                 .with_detail(unset_param.ident(), "type parameter defined here")
             );

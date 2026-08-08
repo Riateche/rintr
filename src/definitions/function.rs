@@ -112,20 +112,26 @@ impl FunctionItem {
         &self.0.fn_scope_path
     }
 
-    pub fn definition(&self, context: &InterpreterContext) -> anyhow::Result<FunctionDefinition> {
-        let lock = self.definition_mut(context)?;
+    pub fn definition(
+        &self,
+        context: &InterpreterContext,
+        error_level: ErrorLevel,
+    ) -> anyhow::Result<FunctionDefinition> {
+        let lock = self.definition_mut(context, error_level)?;
         Ok(lock.clone())
     }
 
     pub fn definition_mut(
         &self,
         context: &InterpreterContext,
+        error_level: ErrorLevel,
     ) -> anyhow::Result<MappedMutexGuard<'_, FunctionDefinition>> {
         let mut lock = self.0.definition.lock();
         if lock.is_some() {
             return Ok(MutexGuard::map(lock, as_mut_unwrap));
         }
-        let definition = FunctionDefinition::parse(context, &self.0.fn_scope_path, &self.0.item)?;
+        let definition =
+            FunctionDefinition::parse(context, &self.0.fn_scope_path, &self.0.item, error_level)?;
         *lock = Some(definition);
         Ok(MutexGuard::map(lock, as_mut_unwrap))
     }
@@ -169,6 +175,7 @@ impl FunctionDefinition {
         context: &InterpreterContext,
         fn_scope_path: &ScopePath,
         item: &FunctionItemKind,
+        error_level: ErrorLevel,
     ) -> anyhow::Result<Self> {
         let arguments = item
             .sig()
@@ -180,21 +187,21 @@ impl FunctionDefinition {
                     fn_scope_path,
                     &pat_type.ty,
                     PathContext::Declaration,
-                    ErrorLevel::TODO,
+                    error_level,
                 ),
                 syn::FnArg::Receiver(receiver) => syn_type_to_type(
                     context,
                     fn_scope_path,
                     &receiver.ty,
                     PathContext::Declaration,
-                    ErrorLevel::TODO,
+                    error_level,
                 ),
             })
             .collect::<anyhow::Result<Vec<_>>>()?;
         let return_type =
-            syn_return_type_to_type(context, fn_scope_path, &item.sig().output, ErrorLevel::TODO)?;
+            syn_return_type_to_type(context, fn_scope_path, &item.sig().output, error_level)?;
         let generics = context.scopes.get(fn_scope_path)?.type_params.clone();
-        let bounds = Bounds::parse(context, fn_scope_path, &item.sig().generics)?;
+        let bounds = Bounds::parse(context, fn_scope_path, &item.sig().generics, error_level)?;
         Ok(FunctionDefinition::new(
             item.sig().ident.clone(),
             TypeParameters::new(generics, bounds),

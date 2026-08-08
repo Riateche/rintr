@@ -3,6 +3,7 @@ use {
         ScopePath,
         context::InterpreterContext,
         definitions::StructDefinition,
+        error::ErrorLevel,
         type_::{SEARCHABLE_PLACEHOLDER, Type},
         value::StructValue,
     },
@@ -49,11 +50,12 @@ impl StructType {
         &self,
         context: &InterpreterContext,
         span: &Span,
+        error_level: ErrorLevel,
     ) -> anyhow::Result<StructDefinition> {
         let definition = context
             .scopes
             .struct_item(&self.struct_scope_path)?
-            .definition(context)?;
+            .definition(context, error_level)?;
         let mapping = definition.type_params().create_mapping(&self.generics)?;
         definition.substitute_params(context, span, &mapping)
     }
@@ -63,7 +65,7 @@ impl StructType {
         context: &InterpreterContext,
         span: &Span,
     ) -> anyhow::Result<Option<usize>> {
-        self.struct_definition(context, span)?
+        self.struct_definition(context, span, ErrorLevel::Detailed)?
             .fields()
             .byte_size(context, span)
     }
@@ -74,7 +76,7 @@ impl StructType {
         span: &Span,
         bytes: &[u8],
     ) -> anyhow::Result<StructValue> {
-        let definition = self.struct_definition(context, span)?;
+        let definition = self.struct_definition(context, span, ErrorLevel::Detailed)?;
         let fields = definition.fields().value_from_bytes(context, span, bytes)?;
         Ok(StructValue::new_validated(definition, fields))
     }

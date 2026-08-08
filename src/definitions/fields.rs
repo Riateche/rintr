@@ -34,6 +34,7 @@ impl FieldsDefinitionKind {
         enum_scope_path: &ScopePath,
         item: &syn::Fields,
         binding_frames: &BindingFrames,
+        error_level: ErrorLevel,
     ) -> anyhow::Result<Self> {
         match item {
             syn::Fields::Named(fields) => {
@@ -42,8 +43,14 @@ impl FieldsDefinitionKind {
                     .named
                     .iter()
                     .map(|f| {
-                        FieldDefinition::parse(context, enum_scope_path, f, binding_frames)
-                            .map(|f| (f.ident().expect("missing name for named field").clone(), f))
+                        FieldDefinition::parse(
+                            context,
+                            enum_scope_path,
+                            f,
+                            binding_frames,
+                            error_level,
+                        )
+                        .map(|f| (f.ident().expect("missing name for named field").clone(), f))
                     })
                     .collect::<anyhow::Result<IndexMap<_, _>>>()?;
 
@@ -53,7 +60,15 @@ impl FieldsDefinitionKind {
                 fields
                     .unnamed
                     .iter()
-                    .map(|f| FieldDefinition::parse(context, enum_scope_path, f, binding_frames))
+                    .map(|f| {
+                        FieldDefinition::parse(
+                            context,
+                            enum_scope_path,
+                            f,
+                            binding_frames,
+                            error_level,
+                        )
+                    })
                     .collect::<anyhow::Result<Vec<_>>>()?,
             )),
             syn::Fields::Unit => Ok(Self::Unit),
@@ -209,6 +224,7 @@ impl FieldDefinition {
         scope_path: &ScopePath,
         item: &syn::Field,
         binding_frames: &BindingFrames,
+        error_level: ErrorLevel,
     ) -> anyhow::Result<Self> {
         Ok(Self {
             span: item.span().into_owned(),
@@ -219,7 +235,7 @@ impl FieldDefinition {
                 &item.ty,
                 Some(binding_frames),
                 PathContext::Declaration,
-                ErrorLevel::TODO,
+                error_level,
             )?,
         })
     }

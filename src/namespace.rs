@@ -207,15 +207,19 @@ impl ValueNamespaceItemKind {
 
     pub fn type_params(&self, context: &InterpreterContext) -> anyhow::Result<TypeParameters> {
         match self {
-            ValueNamespaceItemKind::Function(item) => {
-                Ok(item.definition(context)?.generics().clone())
-            }
-            ValueNamespaceItemKind::Struct(item) => {
-                Ok(item.definition(context)?.type_params().clone())
-            }
-            ValueNamespaceItemKind::Variant(item) => {
-                Ok(item.definition(context)?.enum_().type_params().clone())
-            }
+            ValueNamespaceItemKind::Function(item) => Ok(item
+                .definition(context, ErrorLevel::Detailed)?
+                .generics()
+                .clone()),
+            ValueNamespaceItemKind::Struct(item) => Ok(item
+                .definition(context, ErrorLevel::Detailed)?
+                .type_params()
+                .clone()),
+            ValueNamespaceItemKind::Variant(item) => Ok(item
+                .definition(context, ErrorLevel::Detailed)?
+                .enum_()
+                .type_params()
+                .clone()),
             ValueNamespaceItemKind::Const(_) | ValueNamespaceItemKind::Static(_) => {
                 Ok(TypeParameters::empty())
             }

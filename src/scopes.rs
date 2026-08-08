@@ -301,7 +301,7 @@ impl Scopes {
             }
         }
 
-        let resolved_item = item.resolved(ctx)?;
+        let resolved_item = item.resolved(ctx, error_level)?;
         if only_methods_with_receiver {
             if let ImplItemDefinition::Method(method) = &resolved_item {
                 ensure!(
@@ -382,13 +382,13 @@ impl Scopes {
         let item = match item {
             ImplItem::Inherent(item) => item
                 .impl_()
-                .resolved(ctx)?
+                .resolved(ctx, error_level)?
                 .substitute_params(ctx, ident.span(), &mapping)?
                 .item(item.ident())?
                 .clone(),
             ImplItem::Trait(item) => item
                 .trait_impl()
-                .resolved(ctx)?
+                .resolved(ctx, error_level)?
                 .substitute_params(ctx, ident.span(), &mapping)?
                 .item(item.ident())?
                 .clone(),
@@ -560,7 +560,7 @@ impl Scopes {
         call_site: &Span,
         error_level: ErrorLevel,
     ) -> anyhow::Result<ResolvedTraitImpl> {
-        let trait_impl = trait_impl.resolved(ctx)?;
+        let trait_impl = trait_impl.resolved(ctx, error_level)?;
         if trait_impl.type_() == type_ && trait_.matches(trait_impl.trait_instance()) {
             return Ok(trait_impl);
         }

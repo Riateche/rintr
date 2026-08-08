@@ -5,6 +5,7 @@ use {
         definitions::{
             FunctionDefinition, TraitDefinition, TypeParameters, function::FunctionItemKind,
         },
+        error::ErrorLevel,
         scope_path::ScopePathComponent,
         type_::Type,
         value::{FnValue, ValueBox},
@@ -73,6 +74,7 @@ impl MethodDefinition {
         impl_or_trait_params: TypeParameters,
         self_type: &Type,
         item: impl Into<TraitFnItem>,
+        error_level: ErrorLevel,
     ) -> anyhow::Result<Self> {
         let item = item.into();
         let has_receiver_argument =
@@ -92,6 +94,7 @@ impl MethodDefinition {
                     trait_params: impl_or_trait_params,
                 },
             },
+            error_level,
         )?;
         Ok(Self(Arc::new(MethodDefinitionInner {
             function,

@@ -139,6 +139,7 @@ impl InherentImpl {
         context: &InterpreterContext,
         impl_scope_path: &ScopePath,
         item: Arc<syn::ItemImpl>,
+        error_level: ErrorLevel,
     ) -> anyhow::Result<Self> {
         let impl_generics = context.scopes.get(impl_scope_path)?.type_params.clone();
         let self_type = syn_type_to_type(
@@ -146,22 +147,22 @@ impl InherentImpl {
             impl_scope_path,
             &item.self_ty,
             PathContext::Declaration,
-            ErrorLevel::TODO,
+            error_level,
         )?;
 
         let mut items = Vec::new();
         for impl_item in &item.items {
             match impl_item {
                 syn::ImplItem::Const(item) => {
-                    let visibility =
-                        parse_visibility(context, impl_scope_path, &item.vis, ErrorLevel::TODO)
-                            .map_err(|e| {
-                                Error::from_anyhow_with_detailed_level(
-                                    e,
-                                    ErrorId::IncorrectVisibility,
-                                    &item.vis,
-                                )
-                            });
+                    let visibility = parse_visibility(
+                        context,
+                        impl_scope_path,
+                        &item.vis,
+                        error_level,
+                    )
+                    .map_err(|e| {
+                        Error::from_anyhow(e, ErrorId::IncorrectVisibility, &item.vis, error_level)
+                    });
 
                     items.push(InherentImplItemInfo {
                         visibility,
@@ -170,15 +171,15 @@ impl InherentImpl {
                     });
                 }
                 syn::ImplItem::Fn(item) => {
-                    let visibility =
-                        parse_visibility(context, impl_scope_path, &item.vis, ErrorLevel::TODO)
-                            .map_err(|e| {
-                                Error::from_anyhow_with_detailed_level(
-                                    e,
-                                    ErrorId::IncorrectVisibility,
-                                    &item.vis,
-                                )
-                            });
+                    let visibility = parse_visibility(
+                        context,
+                        impl_scope_path,
+                        &item.vis,
+                        error_level,
+                    )
+                    .map_err(|e| {
+                        Error::from_anyhow(e, ErrorId::IncorrectVisibility, &item.vis, error_level)
+                    });
                     items.push(InherentImplItemInfo {
                         visibility,
                         ident: item.sig.ident.clone(),
@@ -206,14 +207,19 @@ impl InherentImpl {
         })))
     }
 
-    pub fn resolved(&self, context: &InterpreterContext) -> anyhow::Result<ResolvedInherentImpl> {
-        let lock = self.resolved_mut(context)?;
+    pub fn resolved(
+        &self,
+        context: &InterpreterContext,
+        error_level: ErrorLevel,
+    ) -> anyhow::Result<ResolvedInherentImpl> {
+        let lock = self.resolved_mut(context, error_level)?;
         Ok(lock.clone())
     }
 
     pub fn resolved_mut(
         &self,
         context: &InterpreterContext,
+        error_level: ErrorLevel,
     ) -> anyhow::Result<MappedMutexGuard<'_, ResolvedInherentImpl>> {
         let mut lock = self.0.resolved.lock();
         if lock.is_some() {
@@ -231,6 +237,7 @@ impl InherentImpl {
                 .as_ref()
                 .context("cannot resolve built-in impl")?
                 .clone(),
+            error_level,
         )?;
 
         *lock = Some(resolved.clone());
@@ -306,9 +313,10 @@ impl ResolvedInherentImpl {
         impl_scope_path: &ScopePath,
         self_type: &Type,
         syn_item: Arc<syn::ItemImpl>,
+        error_level: ErrorLevel,
     ) -> anyhow::Result<Self> {
         let type_params = context.scopes.get(impl_scope_path)?.type_params.clone();
-        let bounds = Bounds::parse(context, impl_scope_path, &syn_item.generics)?;
+        let bounds = Bounds::parse(context, impl_scope_path, &syn_item.generics, error_level)?;
         let type_params = TypeParameters::new(type_params, bounds);
 
         let mut inner = ResolvedInherentImplInner {
@@ -327,16 +335,18 @@ impl ResolvedInherentImpl {
                         type_params.clone(),
                         self_type,
                         Arc::new(item.clone()),
+                        error_level,
                     ) {
                         Ok(method) => inner.items.push(ImplItemDefinition::Method(method).into()),
                         Err(error) => {
                             tracing::trace!(?error, "failed to parse impl method");
                             inner.items.push(ImplItemDefinitionOrError::Error(
                                 item.sig.ident.clone(),
-                                Error::from_anyhow_with_detailed_level(
+                                Error::from_anyhow(
                                     error,
                                     ErrorId::SyntaxError,
                                     &item.sig.ident,
+                                    error_level,
                                 ),
                             ));
                         }
@@ -349,16 +359,18 @@ impl ResolvedInherentImpl {
                         self_type,
                         type_params.clone(),
                         item,
+                        error_level,
                     ) {
                         Ok(const_) => inner.items.push(ImplItemDefinition::Const(const_).into()),
                         Err(error) => {
                             tracing::trace!(?error, "failed to parse impl const");
                             inner.items.push(ImplItemDefinitionOrError::Error(
                                 item.ident.clone(),
-                                Error::from_anyhow_with_detailed_level(
+                                Error::from_anyhow(
                                     error,
                                     ErrorId::SyntaxError,
                                     &item.ident,
+                                    error_level,
                                 ),
                             ));
                         }
@@ -421,10 +433,11 @@ impl ResolvedInherentImpl {
                             Ok(new_method) => ImplItemDefinition::Method(new_method).into(),
                             Err(err) => ImplItemDefinitionOrError::Error(
                                 method.ident().clone(),
-                                Error::from_anyhow_with_detailed_level(
+                                Error::from_anyhow(
                                     err,
                                     ErrorId::SyntaxError,
                                     &method.ident(),
+                                    ErrorLevel::TODO,
                                 ),
                             ),
                         }
@@ -434,10 +447,11 @@ impl ResolvedInherentImpl {
                             Ok(new_const) => ImplItemDefinition::Const(new_const).into(),
                             Err(err) => ImplItemDefinitionOrError::Error(
                                 const_.ident().clone(),
-                                Error::from_anyhow_with_detailed_level(
+                                Error::from_anyhow(
                                     err,
                                     ErrorId::SyntaxError,
                                     &const_.ident(),
+                                    ErrorLevel::TODO,
                                 ),
                             ),
                         }
@@ -447,10 +461,11 @@ impl ResolvedInherentImpl {
                             Ok(new_definition) => ImplItemDefinition::Type(new_definition).into(),
                             Err(err) => ImplItemDefinitionOrError::Error(
                                 type_definition.ident().clone(),
-                                Error::from_anyhow_with_detailed_level(
+                                Error::from_anyhow(
                                     err,
                                     ErrorId::SyntaxError,
                                     &type_definition.ident(),
+                                    ErrorLevel::TODO,
                                 ),
                             ),
                         }

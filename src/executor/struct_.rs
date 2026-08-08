@@ -101,7 +101,7 @@ pub fn execute_struct_expression(
                 .interpreter
                 .scopes
                 .struct_item(type_.struct_scope_path())?
-                .definition(context.interpreter)?,
+                .definition(context.interpreter, context.error_level)?,
         ),
         StructVariantOrUnion::EnumVariant(variant) => StructVariantOrUnionDefinition::EnumVariant(
             context
@@ -114,7 +114,7 @@ pub fn execute_struct_expression(
                 .kind
                 .as_enum_variant()
                 .context("expected enum variant definition")?
-                .definition(context.interpreter)?,
+                .definition(context.interpreter, context.error_level)?,
         ),
     };
 

@@ -5,6 +5,7 @@ use {
             ConstDefinition, ImplItemDefinition, MethodDefinition, TraitImplItemKind,
             TypeParameter, TypeParameters, bounds::Bounds, trait_impl::AssociatedTypeDefinition,
         },
+        error::ErrorLevel,
         namespace::NamespaceKind,
         scope::ScopeKind,
         scope_path::{ScopePath, ScopePathComponent},
@@ -241,12 +242,21 @@ impl TraitItem {
         &self.0.items
     }
 
-    pub fn definition(&self, context: &InterpreterContext) -> anyhow::Result<TraitDefinition> {
+    pub fn definition(
+        &self,
+        context: &InterpreterContext,
+        error_level: ErrorLevel,
+    ) -> anyhow::Result<TraitDefinition> {
         let mut lock = self.0.definition.lock();
         if let Some(value) = &*lock {
             return Ok(value.clone());
         }
-        let definition = TraitDefinition::parse(context, self, Arc::new(self.0.syn_item.clone()))?;
+        let definition = TraitDefinition::parse(
+            context,
+            self,
+            Arc::new(self.0.syn_item.clone()),
+            error_level,
+        )?;
         *lock = Some(definition.clone());
         Ok(definition)
     }
@@ -364,11 +374,12 @@ impl TraitDefinition {
         context: &InterpreterContext,
         trait_item: &TraitItem,
         syn_item: Arc<syn::ItemTrait>,
+        error_level: ErrorLevel,
     ) -> anyhow::Result<Self> {
         let mut default_items = Vec::new();
         let trait_scope_path = trait_item.trait_path().clone().into();
         let params = trait_item.all_generics();
-        let bounds = Bounds::parse(context, &trait_scope_path, &syn_item.generics)?;
+        let bounds = Bounds::parse(context, &trait_scope_path, &syn_item.generics, error_level)?;
         let type_params = TypeParameters::new(params.to_vec(), bounds.clone());
         let self_type = Type::GenericParameter(
             trait_item
@@ -387,6 +398,7 @@ impl TraitDefinition {
                             &self_type,
                             type_params.clone(),
                             item,
+                            error_level,
                         )?;
                         default_items.push(ImplItemDefinition::Const(const_));
                     }
@@ -399,6 +411,7 @@ impl TraitDefinition {
                             type_params.clone(),
                             &self_type,
                             Arc::new(item.clone()),
+                            error_level,
                         )?;
                         default_items.push(ImplItemDefinition::Method(method));
                     }
@@ -415,6 +428,7 @@ impl TraitDefinition {
                                 &item.ident,
                                 &item.generics,
                                 default,
+                                error_level,
                             )?,
                         ));
                     }
