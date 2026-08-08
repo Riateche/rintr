@@ -114,8 +114,6 @@ pub enum ErrorLevel {
     /// If an error occurs, it won't be shown to the user.
     /// Any message and diagnostic generation can be skipped.
     Minimal,
-    /// Error should be generated normally, but backtraces should not be captured.
-    WithoutBacktrace,
     /// Error should be generated normally and backtraces should be captured (if enabled globally).
     Detailed,
 }
@@ -123,7 +121,7 @@ pub enum ErrorLevel {
 impl ErrorLevel {
     pub fn backtrace_enabled(&self) -> bool {
         match self {
-            ErrorLevel::Minimal | ErrorLevel::WithoutBacktrace => false,
+            ErrorLevel::Minimal => false,
             ErrorLevel::Detailed => true,
         }
     }
