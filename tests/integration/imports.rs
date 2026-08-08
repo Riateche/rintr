@@ -101,20 +101,16 @@ fn invalid_recursive_import() {
         }
         "#,
         @"
-    Error: cannot find `something` in `crate::bar`
+    Error: 2 issues encountered during import resolution
        ╭─[ main.rs:2:25 ]
        │
      2 │     pub use super::bar::something;
        │                         ────┬────
-       │                             ╰────── not found
-    ───╯
-
-    Error: cannot find `something` in `crate::foo`
-       ╭─[ main.rs:5:25 ]
+       │                             ╰────── cannot find `something` in `crate::bar`
        │
      5 │     pub use super::foo::something;
        │                         ────┬────
-       │                             ╰────── not found
+       │                             ╰────── cannot find `something` in `crate::foo`
     ───╯
     "
     );
