@@ -6,7 +6,7 @@ use {
             ConstItem, EnumItem, EnumVariantItem, EnumVariantValueItem, FunctionItem, StaticItem,
             StructItem, StructValueItem, TraitItem, TypeParameters,
         },
-        ensure1,
+        ensure,
         error::{Error, ErrorId, ErrorLevel, Result},
         scope_path::ScopePath,
         type_::Type,
@@ -295,7 +295,7 @@ impl<ItemType> Namespace<ItemType> {
 
     pub fn remove(&mut self, ident: &Ident) -> Result<()> {
         let old = self.items.swap_remove(ident);
-        ensure1!(
+        ensure!(
             old.is_some(),
             ErrorLevel::Detailed,
             format!("namespace item not found: {ident}")

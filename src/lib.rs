@@ -31,7 +31,7 @@ pub use crate::error::with_thread_local_config;
 
 pub use crate::{
     builder::InterpreterBuilder,
-    error::{Context1, Error, ErrorId, ErrorLevel, Result, ThreadLocalConfig},
+    error::{Context, Error, ErrorId, ErrorLevel, Result, ThreadLocalConfig},
     package_config::{PackageConfig, PackageDependencyConfig},
     package_id::{
         ALLOC_PACKAGE_ID, CORE_PACKAGE_ID, DEFAULT_PACKAGE_ID, PackageId, STD_PACKAGE_ID,
@@ -123,7 +123,7 @@ impl Interpreter {
     ) -> Result<()> {
         let name = file_path.as_ref().display().to_string();
         let content = fs_err::read_to_string(file_path.as_ref())
-            .context1(ErrorLevel::Detailed, "failed to read source file")?;
+            .context(ErrorLevel::Detailed, "failed to read source file")?;
         self.context.load_str_from_source(scope, &name, &content)
     }
 
@@ -181,13 +181,13 @@ impl Interpreter {
         let main = scope
             .value_namespace
             .get(&Ident::new("main", Span::call_site()))
-            .context1(ErrorLevel::Detailed, "no main function")?;
+            .context(ErrorLevel::Detailed, "no main function")?;
         let main_function = match &main.kind {
             ValueNamespaceItemKind::Function(item) => {
                 item.definition(&self.context, ErrorLevel::Detailed)?
             }
             _ => {
-                bail1!(Error::new(
+                bail!(Error::new(
                     ErrorId::InvalidMain,
                     main.kind.ident(),
                     format!(
@@ -200,7 +200,7 @@ impl Interpreter {
             }
         };
         if !main_function.fn_type().arguments().is_empty() {
-            bail1!(Error::new(
+            bail!(Error::new(
                 ErrorId::InvalidMain,
                 &main_function.implementation().ident_span(),
                 "`main` function cannot have arguments",
@@ -211,7 +211,7 @@ impl Interpreter {
         if main_function.fn_type().return_type() != &Type::UNIT {
             let span = main_function.implementation().return_type_span();
             // TODO: allow and handle types that implement `std::process::Termination`.
-            bail1!(unsupported(
+            bail!(unsupported(
                 &span,
                 "non-unit return type",
                 ErrorLevel::Detailed
@@ -257,7 +257,7 @@ impl Interpreter {
 
         for test_fn in &test_fns {
             if !test_fn.fn_type().arguments().is_empty() {
-                bail1!(Error::new(
+                bail!(Error::new(
                     ErrorId::InvalidMain,
                     &test_fn.implementation().ident_span(),
                     "test function cannot have arguments",
@@ -268,7 +268,7 @@ impl Interpreter {
             if test_fn.fn_type().return_type() != &Type::UNIT {
                 let span = test_fn.implementation().ident_span();
                 // TODO: allow and handle types that implement `std::process::Termination`.
-                bail1!(unsupported(
+                bail!(unsupported(
                     &span,
                     "non-unit return type",
                     ErrorLevel::Detailed
@@ -278,7 +278,7 @@ impl Interpreter {
             self.context.print_to_stdout(format!("test {name} ... "))?;
             stdout()
                 .flush()
-                .context1(ErrorLevel::Detailed, "failed to flush stdout")?;
+                .context(ErrorLevel::Detailed, "failed to flush stdout")?;
 
             let mut binding_frames = BindingFrames::new();
             let mut execution_context = ExecutionContext {
@@ -327,7 +327,7 @@ impl Interpreter {
         ))?;
 
         if failed > 0 {
-            bail1!(ErrorLevel::Detailed, format!("{failed} test(s) failed"));
+            bail!(ErrorLevel::Detailed, format!("{failed} test(s) failed"));
         }
 
         Ok(())

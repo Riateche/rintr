@@ -1,6 +1,6 @@
 use {
     crate::{
-        bail1,
+        bail,
         error::{Error, ErrorId, ErrorLevel, Result, unsupported},
         type_::{FloatType, IntegerType, NumericType, Type, TypeHint},
         value::{Value, ValueBox},
@@ -108,7 +108,7 @@ pub fn handle_literal_expression(
                         FloatType::F32 => handle_float_literal::<f32>(lit_float, error_level),
                         FloatType::F64 => handle_float_literal::<f64>(lit_float, error_level),
                         FloatType::F16 | FloatType::F128 => {
-                            bail1!(unsupported(lit_float, "unstable float type", error_level));
+                            bail!(unsupported(lit_float, "unstable float type", error_level));
                         }
                     },
                     _ => handle_float_literal::<f64>(lit_float, error_level),

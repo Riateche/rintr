@@ -2,14 +2,14 @@
 
 use {
     crate::{
-        bail1,
+        bail,
         builtins::BuiltinFn,
         context::InterpreterContext,
         definitions::{
             EnumVariantDefinition, FieldsDefinitionKind, StructDefinition, TypeParameter,
             as_mut_unwrap, bounds::Bounds, generic_param::TypeParameters,
         },
-        error::{Context1, ErrorLevel, Result},
+        error::{Context, ErrorLevel, Result},
         executor::{syn_return_type_to_type, syn_type_to_type},
         name_resolver::PathContext,
         parser::ItemFnNoBody,
@@ -427,29 +427,29 @@ impl FunctionImplementation {
             | FunctionImplementation::TraitDefault { .. }
             | FunctionImplementation::NoBody(_) => self
                 .signature()
-                .context1(ErrorLevel::Detailed, "unexpected lack of signature")?
+                .context(ErrorLevel::Detailed, "unexpected lack of signature")?
                 .inputs
                 .get(index)
-                .context1(ErrorLevel::Detailed, "invalid argument index")?
+                .context(ErrorLevel::Detailed, "invalid argument index")?
                 .span()
                 .clone(),
             FunctionImplementation::VariantConstructor(variant) => {
                 let FieldsDefinitionKind::Unnamed(args) = variant.fields() else {
-                    bail1!(ErrorLevel::Detailed, "expected unnamed args");
+                    bail!(ErrorLevel::Detailed, "expected unnamed args");
                 };
                 Cow::Borrowed(
                     args.get(index)
-                        .context1(ErrorLevel::Detailed, "invalid argument index")?
+                        .context(ErrorLevel::Detailed, "invalid argument index")?
                         .span(),
                 )
             }
             FunctionImplementation::StructConstructor(struct_) => {
                 let FieldsDefinitionKind::Unnamed(args) = struct_.fields() else {
-                    bail1!(ErrorLevel::Detailed, "expected unnamed args");
+                    bail!(ErrorLevel::Detailed, "expected unnamed args");
                 };
                 Cow::Borrowed(
                     args.get(index)
-                        .context1(ErrorLevel::Detailed, "invalid argument index")?
+                        .context(ErrorLevel::Detailed, "invalid argument index")?
                         .span(),
                 )
             }

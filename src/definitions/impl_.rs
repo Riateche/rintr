@@ -6,7 +6,7 @@ use {
             Bounds, ConstDefinition, ImplItemDefinition, ImplItemDefinitionOrError,
             MethodDefinition, TypeParameter, TypeParameters, as_mut_unwrap,
         },
-        error::{Context1, Error, ErrorLevel, Result},
+        error::{Context, Error, ErrorLevel, Result},
         executor::{parse_visibility, syn_type_to_type},
         name_resolver::PathContext,
         namespace::Visibility,
@@ -215,12 +215,12 @@ impl InherentImpl {
             self.0
                 .impl_scope_path
                 .as_ref()
-                .context1(error_level, "cannot resolve built-in impl")?,
+                .context(error_level, "cannot resolve built-in impl")?,
             &self.0.self_type,
             self.0
                 .syn_item
                 .as_ref()
-                .context1(error_level, "cannot resolve built-in impl")?
+                .context(error_level, "cannot resolve built-in impl")?
                 .clone(),
             error_level,
         )?;
@@ -374,7 +374,7 @@ impl ResolvedInherentImpl {
             .items
             .iter()
             .find(|item| item.ident() == ident)
-            .context1(ErrorLevel::Detailed, "item not found by name in trait impl")?
+            .context(ErrorLevel::Detailed, "item not found by name in trait impl")?
             .to_result()
     }
 
@@ -451,7 +451,7 @@ impl ResolvedInherentImpl {
     pub fn method(&self, ident: &Ident) -> Result<&MethodDefinition> {
         self.item(ident)?
             .as_method()
-            .context1(ErrorLevel::Detailed, "item is not a method")
+            .context(ErrorLevel::Detailed, "item is not a method")
     }
 
     #[expect(dead_code)]
@@ -460,12 +460,12 @@ impl ResolvedInherentImpl {
         this.items
             .iter_mut()
             .find(|m| m.ident() == name)
-            .with_context1(ErrorLevel::Detailed, || {
+            .with_context(ErrorLevel::Detailed, || {
                 format!("no method {:?} in impl {}", name, this.self_type)
             })?
             .to_result_mut()?
             .as_method_mut()
-            .with_context1(ErrorLevel::Detailed, || {
+            .with_context(ErrorLevel::Detailed, || {
                 format!("{:?} is not a method in impl {}", name, this.self_type)
             })
     }

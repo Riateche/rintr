@@ -5,7 +5,7 @@ use {
             ConstDefinition, ImplItemDefinition, MethodDefinition, TraitImplItemKind,
             TypeParameter, TypeParameters, bounds::Bounds, trait_impl::AssociatedTypeDefinition,
         },
-        error::{Context1, ErrorLevel, Result},
+        error::{Context, ErrorLevel, Result},
         namespace::NamespaceKind,
         scope::ScopeKind,
         scope_path::{ScopePath, ScopePathComponent},
@@ -381,7 +381,7 @@ impl TraitDefinition {
             trait_item
                 .all_generics()
                 .first()
-                .context1(error_level, "missing Self param")?
+                .context(error_level, "missing Self param")?
                 .clone(),
         );
         for item in &syn_item.items {

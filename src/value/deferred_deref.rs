@@ -2,7 +2,7 @@
 
 use {
     crate::{
-        bail1,
+        bail,
         context::InterpreterContext,
         error::{Error, ErrorId, ErrorLevel, Result, unsupported},
         type_::Type,
@@ -82,7 +82,7 @@ impl Value for DeferredDeref {
     }
 
     fn to_bytes(&self, _context: &InterpreterContext, span: &Span) -> Result<Vec<u8>> {
-        bail1!(unsupported(
+        bail!(unsupported(
             span,
             "deferred deref byte representation",
             ErrorLevel::Detailed

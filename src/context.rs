@@ -1,9 +1,9 @@
 use {
     crate::{
-        ALLOC_PACKAGE_ID, CORE_PACKAGE_ID, bail1,
+        ALLOC_PACKAGE_ID, CORE_PACKAGE_ID, bail,
         builder::InterpreterConfig,
         builtins::{override_builtins, register_language_prelude},
-        error::{Context1, Error, ErrorId, ErrorLevel, Result},
+        error::{Context, Error, ErrorId, ErrorLevel, Result},
         executor::{init_scopes_for_items, register_impls},
         import::resolve_imports,
         package::Package,
@@ -50,13 +50,13 @@ impl std::fmt::Debug for InterpreterContext {
 
 fn init_config_dir() -> Result<PathBuf> {
     let dir = dirs::cache_dir()
-        .context1(
+        .context(
             ErrorLevel::Detailed,
             "failed to determine cache dir location",
         )?
         .join("rintr");
     fs_err::create_dir_all(&dir)
-        .context1(ErrorLevel::Detailed, "failed to create cache directory")?;
+        .context(ErrorLevel::Detailed, "failed to create cache directory")?;
     Ok(dir)
 }
 
@@ -128,7 +128,7 @@ impl InterpreterContext {
         use_cache: bool,
     ) -> Result<()> {
         if self.scopes.has_package(&config.package_id) {
-            bail1!(
+            bail!(
                 ErrorLevel::Detailed,
                 format!("package {} already exists", config.package_id.display())
             );
@@ -214,14 +214,14 @@ impl InterpreterContext {
         if self.capture_stdout {
             self.stdout_sender
                 .send(data.as_ref().to_vec())
-                .context1(ErrorLevel::Detailed, "failed to send captured stdout")?;
+                .context(ErrorLevel::Detailed, "failed to send captured stdout")?;
         } else {
             stdout()
                 .write_all(data.as_ref())
-                .context1(ErrorLevel::Detailed, "failed to write to stdout")?;
+                .context(ErrorLevel::Detailed, "failed to write to stdout")?;
             stdout()
                 .flush()
-                .context1(ErrorLevel::Detailed, "failed to flush stdout")?;
+                .context(ErrorLevel::Detailed, "failed to flush stdout")?;
         }
         Ok(())
     }
@@ -249,15 +249,15 @@ impl Digest {
 fn load_package_from_cache(file_path: &Path) -> Result<Option<Package>> {
     if !file_path
         .fs_err_try_exists()
-        .context1(ErrorLevel::Detailed, "failed to check cache file")?
+        .context(ErrorLevel::Detailed, "failed to check cache file")?
     {
         return Ok(None);
     }
     // TODO: use mmap
     let content =
-        fs_err::read(file_path).context1(ErrorLevel::Detailed, "failed to read cache file")?;
+        fs_err::read(file_path).context(ErrorLevel::Detailed, "failed to read cache file")?;
     let package = postcard::from_bytes::<Package>(&content)
-        .context1(ErrorLevel::Detailed, "failed to decode cached package")?;
+        .context(ErrorLevel::Detailed, "failed to decode cached package")?;
     info!("loaded package {} from cache", package.id().display());
 
     Ok(Some(package))
@@ -266,17 +266,17 @@ fn load_package_from_cache(file_path: &Path) -> Result<Option<Package>> {
 fn save_package_to_cache(package: &Package, file_path: &Path) -> Result<()> {
     let mut writer = BufWriter::new(
         fs_err::File::create(file_path)
-            .context1(ErrorLevel::Detailed, "failed to create cache file")?,
+            .context(ErrorLevel::Detailed, "failed to create cache file")?,
     );
     postcard::to_io(package, &mut writer)
-        .context1(ErrorLevel::Detailed, "failed to encode package for cache")?;
+        .context(ErrorLevel::Detailed, "failed to encode package for cache")?;
     writer
         .flush()
-        .context1(ErrorLevel::Detailed, "failed to flush cache file")?;
+        .context(ErrorLevel::Detailed, "failed to flush cache file")?;
     writer
         .get_mut()
         .sync_all()
-        .context1(ErrorLevel::Detailed, "operation failed")?;
+        .context(ErrorLevel::Detailed, "operation failed")?;
     info!("saved package {} to cache", package.id().display());
     Ok(())
 }

@@ -16,7 +16,7 @@ pub use self::{
 
 use {
     crate::{
-        PackageId, bail1,
+        PackageId, bail,
         context::InterpreterContext,
         definitions::TypeParameter,
         error::{ErrorLevel, Result, unsupported},
@@ -388,10 +388,10 @@ impl Type {
             Type::Enum(type_) => type_.byte_size(context, span),
             Type::Struct(type_) => type_.byte_size(context, span),
             Type::Fn(fn_type) => Ok(fn_type.byte_size()),
-            Type::Ref { .. } => bail1!(ErrorLevel::Detailed, "unsupported Ref byte repr"),
-            Type::RefMut { .. } => bail1!(ErrorLevel::Detailed, "unsupported RefMut byte repr"),
+            Type::Ref { .. } => bail!(ErrorLevel::Detailed, "unsupported Ref byte repr"),
+            Type::RefMut { .. } => bail!(ErrorLevel::Detailed, "unsupported RefMut byte repr"),
             Type::DeferredDeref { .. } => {
-                bail1!(ErrorLevel::Detailed, "unsupported DeferredDeref byte repr")
+                bail!(ErrorLevel::Detailed, "unsupported DeferredDeref byte repr")
             }
             Type::GenericParameter(_) | Type::AssociatedType(_) | Type::Unknown(_) => Ok(None),
         }
@@ -405,13 +405,13 @@ impl Type {
     ) -> Result<Box<dyn Value>> {
         match self {
             Type::Numeric(type_) => type_.value_from_bytes(span, bytes),
-            Type::Str => bail1!(unsupported(span, "Str from bytes", ErrorLevel::Detailed)),
-            Type::Never => bail1!(unsupported(span, "Never from bytes", ErrorLevel::Detailed)),
+            Type::Str => bail!(unsupported(span, "Str from bytes", ErrorLevel::Detailed)),
+            Type::Never => bail!(unsupported(span, "Never from bytes", ErrorLevel::Detailed)),
             Type::Slice { item: _ } => {
-                bail1!(unsupported(span, "Slice from bytes", ErrorLevel::Detailed))
+                bail!(unsupported(span, "Slice from bytes", ErrorLevel::Detailed))
             }
             Type::Tuple(_type_) => {
-                bail1!(unsupported(span, "Tuple from bytes", ErrorLevel::Detailed))
+                bail!(unsupported(span, "Tuple from bytes", ErrorLevel::Detailed))
             }
             Type::Enum(type_) => type_
                 .value_from_bytes(context, span, bytes)
@@ -419,34 +419,34 @@ impl Type {
             Type::Struct(type_) => type_
                 .value_from_bytes(context, span, bytes)
                 .map(|v| Box::new(v) as Box<dyn Value>),
-            Type::Fn(_type_) => bail1!(unsupported(span, "Fn from bytes", ErrorLevel::Detailed)),
+            Type::Fn(_type_) => bail!(unsupported(span, "Fn from bytes", ErrorLevel::Detailed)),
             Type::Ref { target: _ } => {
-                bail1!(unsupported(span, "Ref from bytes", ErrorLevel::Detailed))
+                bail!(unsupported(span, "Ref from bytes", ErrorLevel::Detailed))
             }
             Type::RefMut { target: _ } => {
-                bail1!(unsupported(span, "RefMut from bytes", ErrorLevel::Detailed))
+                bail!(unsupported(span, "RefMut from bytes", ErrorLevel::Detailed))
             }
             Type::DeferredDeref { target: _ } => {
-                bail1!(unsupported(
+                bail!(unsupported(
                     span,
                     "DeferredDeref from bytes",
                     ErrorLevel::Detailed
                 ))
             }
             Type::GenericParameter(_param) => {
-                bail1!(
+                bail!(
                     ErrorLevel::Detailed,
                     "cannot convert bytes to type parameter"
                 )
             }
             Type::AssociatedType(_param) => {
-                bail1!(
+                bail!(
                     ErrorLevel::Detailed,
                     "cannot convert bytes to associated type"
                 )
             }
             Type::Unknown(_param) => {
-                bail1!(ErrorLevel::Detailed, "cannot convert bytes to unknown type")
+                bail!(ErrorLevel::Detailed, "cannot convert bytes to unknown type")
             }
         }
     }

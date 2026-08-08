@@ -2,10 +2,10 @@
 
 use {
     crate::{
-        ScopePath, bail1,
+        ScopePath, bail,
         context::InterpreterContext,
         definitions::bounds::Bounds,
-        ensure1,
+        ensure,
         error::{Error, ErrorId, ErrorLevel, Result},
         type_::Type,
     },
@@ -130,7 +130,7 @@ impl TypeParameters {
     /// Returns an error if there are any parameters that are not set to concrete types.
     pub fn ensure_all_set(&self, span: &Span, error_level: ErrorLevel) -> Result<()> {
         if let Some(unset_param) = self.first_unset_param() {
-            bail1!(
+            bail!(
                 Error::new(
                     ErrorId::CannotInferType,
                     span,
@@ -196,7 +196,7 @@ impl TypeParameters {
     }
 
     pub fn create_mapping(&self, new_values: &[Type]) -> Result<IndexMap<Type, Type>> {
-        ensure1!(
+        ensure!(
             self.params.len() == new_values.len(),
             ErrorLevel::Detailed,
             "generic argument count mismatch"

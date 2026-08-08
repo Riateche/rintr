@@ -1,6 +1,6 @@
 use {
     crate::{
-        bail1,
+        bail,
         binding::BindingFrameKind,
         error::{Error, ErrorId, Result, unsupported},
         executor::{
@@ -64,7 +64,7 @@ pub fn execute_block_inner(
                             diverge,
                             &TypeHint::Exact(Type::Never)
                         )?);
-                        bail1!(Error::new(
+                        bail!(Error::new(
                             ErrorId::NonDivergingElse,
                             &local.pat,
                             "`else` clause of `let...else` does not diverge",
@@ -150,10 +150,10 @@ pub fn execute_block_expression(
     type_hint: &TypeHint,
 ) -> Result<ExpressionOutput> {
     if let Some(label) = &expr_block.label {
-        bail1!(unsupported(&label, "labeled blocks", context.error_level));
+        bail!(unsupported(&label, "labeled blocks", context.error_level));
     }
     if let Some(attr) = expr_block.attrs.first() {
-        bail1!(unsupported(
+        bail!(unsupported(
             attr,
             "attributes on blocks",
             context.error_level

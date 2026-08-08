@@ -18,7 +18,7 @@ use {
 pub type Result<T, E = Error> = std::result::Result<T, E>;
 
 #[macro_export]
-macro_rules! ensure1 {
+macro_rules! ensure {
     ($condition:expr, $error:expr $(,)?) => {
         if !$condition {
             return $crate::Result::Err($error.into());
@@ -34,7 +34,7 @@ macro_rules! ensure1 {
 }
 
 #[macro_export]
-macro_rules! bail1 {
+macro_rules! bail {
     ($error:expr $(,)?) => {
         return $crate::Result::Err($error.into())
     };
@@ -45,22 +45,22 @@ macro_rules! bail1 {
     };
 }
 
-pub trait Context1<T, E> {
+pub trait Context<T, E> {
     /// Wrap the error value with additional context.
-    fn context1<C>(self, level: ErrorLevel, context: C) -> Result<T, Error>
+    fn context<C>(self, level: ErrorLevel, context: C) -> Result<T, Error>
     where
         C: Display + Send + Sync + 'static;
 
     /// Wrap the error value with additional context that is evaluated lazily
     /// only once an error does occur.
-    fn with_context1<C, F>(self, level: ErrorLevel, f: F) -> Result<T, Error>
+    fn with_context<C, F>(self, level: ErrorLevel, f: F) -> Result<T, Error>
     where
         C: Display + Send + Sync + 'static,
         F: FnOnce() -> C;
 }
 
-impl<T> Context1<T, Infallible> for Option<T> {
-    fn context1<C>(self, level: ErrorLevel, context: C) -> Result<T, Error>
+impl<T> Context<T, Infallible> for Option<T> {
+    fn context<C>(self, level: ErrorLevel, context: C) -> Result<T, Error>
     where
         C: Display + Send + Sync + 'static,
     {
@@ -72,7 +72,7 @@ impl<T> Context1<T, Infallible> for Option<T> {
         }
     }
 
-    fn with_context1<C, F>(self, level: ErrorLevel, context: F) -> Result<T, Error>
+    fn with_context<C, F>(self, level: ErrorLevel, context: F) -> Result<T, Error>
     where
         C: Display + Send + Sync + 'static,
         F: FnOnce() -> C,
@@ -105,15 +105,11 @@ where
 
 /// The context message becomes the error's main message; the original error is kept as
 /// detail(s) below it.
-///
-/// Note that `anyhow::Error` deliberately does not implement [`std::error::Error`], so a
-/// `Result<_, anyhow::Error>` needs `.map_err(Error::from_anyhow_shim)` before `context1`.
-/// That is intentional: it keeps the remaining anyhow boundaries greppable.
-impl<T, E> Context1<T, E> for Result<T, E>
+impl<T, E> Context<T, E> for Result<T, E>
 where
     E: std::error::Error + 'static,
 {
-    fn context1<C>(self, level: ErrorLevel, context: C) -> Result<T, Error>
+    fn context<C>(self, level: ErrorLevel, context: C) -> Result<T, Error>
     where
         C: Display + Send + Sync + 'static,
     {
@@ -123,7 +119,7 @@ where
         }
     }
 
-    fn with_context1<C, F>(self, level: ErrorLevel, context: F) -> Result<T, Error>
+    fn with_context<C, F>(self, level: ErrorLevel, context: F) -> Result<T, Error>
     where
         C: Display + Send + Sync + 'static,
         F: FnOnce() -> C,
@@ -384,35 +380,6 @@ impl Error {
         Self::from_details(vec![detail])
     }
 
-    pub fn from_anyhow(
-        error: anyhow::Error,
-        fallback_id: ErrorId,
-        fallback_span: &impl Spanned,
-        fallback_level: ErrorLevel,
-    ) -> Self {
-        match error.downcast::<Self>() {
-            Ok(v) => v,
-            Err(err) => {
-                let str = err.to_string();
-                Error::new(fallback_id, fallback_span, str.clone(), str, fallback_level)
-            }
-        }
-    }
-
-    /// Bridge for code that still calls into `anyhow`-returning functions.
-    ///
-    /// A plain `anyhow` error has no span, so it becomes a *spanless* error. Using
-    /// `Span::call_site()` as a fallback would make it render as an empty code snippet at
-    /// `:1:1` instead of as plain text.
-    pub fn from_anyhow_shim(error: anyhow::Error) -> Self {
-        match error.downcast::<Self>() {
-            Ok(error) => error,
-            Err(error) => {
-                Error::new_spanless(ErrorId::Internal, error.to_string(), ErrorLevel::Detailed)
-            }
-        }
-    }
-
     /// Add a detail to the error.
     ///
     /// Detail is a message attached to a code span.
@@ -546,7 +513,7 @@ impl Display for Error {
             let cache = FnCache::new(|id: &Arc<str>| {
                 sources
                     .get(id)
-                    .context1(ErrorLevel::Detailed, "missing source when formatting error")
+                    .context(ErrorLevel::Detailed, "missing source when formatting error")
             });
             let mut output_buffer = Vec::new();
             report.write(cache, &mut output_buffer).map_err(|err| {
@@ -608,9 +575,9 @@ mod tests {
     }
 
     #[test]
-    fn context1_on_option() {
+    fn context_on_option() {
         let err = None::<()>
-            .context1(ErrorLevel::Detailed, "no value")
+            .context(ErrorLevel::Detailed, "no value")
             .unwrap_err();
         assert_eq!(err.id(), ErrorId::Internal);
         assert_eq!(err.message(), "no value");
@@ -618,10 +585,10 @@ mod tests {
     }
 
     #[test]
-    fn context1_on_result_with_foreign_error() {
+    fn context_on_result_with_foreign_error() {
         let inner: std::result::Result<(), _> = "x".parse::<i32>().map(|_| ());
         let err = inner
-            .context1(ErrorLevel::Detailed, "while parsing config")
+            .context(ErrorLevel::Detailed, "while parsing config")
             .unwrap_err();
         assert_eq!(err.id(), ErrorId::Internal);
         assert_eq!(err.message(), "while parsing config");
@@ -633,7 +600,7 @@ mod tests {
     }
 
     #[test]
-    fn context1_on_result_with_our_own_error_keeps_details() {
+    fn context_on_result_with_our_own_error_keeps_details() {
         let err = suppressed(|| {
             let inner: Result<()> = Err(Error::new_spanless(
                 ErrorId::UnresolvedName,
@@ -642,7 +609,7 @@ mod tests {
             )
             .with_spanless_detail("did you mean `food`?"));
             inner
-                .context1(ErrorLevel::Minimal, "while resolving import")
+                .context(ErrorLevel::Minimal, "while resolving import")
                 .unwrap_err()
         });
         assert_eq!(err.id(), ErrorId::Internal);
@@ -655,7 +622,7 @@ mod tests {
     }
 
     #[test]
-    fn context1_preserves_span_of_our_own_error() {
+    fn context_preserves_span_of_our_own_error() {
         let inner: Result<()> = Err(Error::new(
             ErrorId::UnresolvedName,
             &Span::call_site(),
@@ -666,7 +633,7 @@ mod tests {
         let original_span = inner.as_ref().unwrap_err().span().cloned();
         assert!(original_span.is_some());
         let err = inner
-            .context1(ErrorLevel::Minimal, "while resolving import")
+            .context(ErrorLevel::Minimal, "while resolving import")
             .unwrap_err();
         // The span survives the wrap, so the report can still render a code snippet.
         assert_eq!(

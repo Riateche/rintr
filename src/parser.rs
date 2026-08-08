@@ -101,7 +101,7 @@ impl Parse for ItemFnNoBody {
 mod tests {
     use {
         super::parse_tokens,
-        crate::error::{Context1, ErrorLevel, Result},
+        crate::error::{Context, ErrorLevel, Result},
         syn::spanned::Spanned,
     };
 
@@ -110,14 +110,14 @@ mod tests {
         crate::tracing::init_for_test();
         let content = "enum A { B, C }";
         let tokens = parse_tokens("/a/b/enums.rs", content)?;
-        let ast: syn::File = syn::parse2(tokens).context1(ErrorLevel::Detailed, "parse error")?;
+        let ast: syn::File = syn::parse2(tokens).context(ErrorLevel::Detailed, "parse error")?;
         let span = ast.span();
         assert_eq!(&**span.file_content(), content);
         assert_eq!(&**span.file(), "/a/b/enums.rs");
 
         let content2 = "struct S {}";
         let tokens2 = parse_tokens("/a/b/structs.rs", content2)?;
-        let ast2: syn::File = syn::parse2(tokens2).context1(ErrorLevel::Detailed, "parse error")?;
+        let ast2: syn::File = syn::parse2(tokens2).context(ErrorLevel::Detailed, "parse error")?;
         let span2 = ast2.span();
         assert_eq!(&**span2.file_content(), content2);
         assert_eq!(&**span2.file(), "/a/b/structs.rs");
@@ -127,7 +127,7 @@ mod tests {
 
         let content3 = "trait T {}";
         let tokens3 = parse_tokens("<unnamed>", content3)?;
-        let ast3: syn::File = syn::parse2(tokens3).context1(ErrorLevel::Detailed, "parse error")?;
+        let ast3: syn::File = syn::parse2(tokens3).context(ErrorLevel::Detailed, "parse error")?;
         let span3 = ast3.span();
         assert_eq!(&**span3.file_content(), content3);
         assert_eq!(&**span3.file(), "<unnamed>");

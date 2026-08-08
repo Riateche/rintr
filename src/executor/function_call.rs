@@ -2,11 +2,11 @@ use {
     super::ExpressionOutput,
     crate::{
         analysis::{LocalBindingIdent, resolve_function},
-        bail1,
+        bail,
         binding::{Binding, BindingFrameKind},
         builtins::{BuiltinFunctionArgument, BuiltinFunctionInput},
         definitions::{FunctionDefinition, FunctionImplementation},
-        error::{Context1, Error, ErrorId, Result, unsupported},
+        error::{Context, Error, ErrorId, Result, unsupported},
         executor::{
             ExecutionContext,
             block::execute_block_inner,
@@ -43,7 +43,7 @@ pub fn call_function(
 
     // Check the number of arguments.
     if arguments.len() != function.fn_type().arguments().len() {
-        bail1!(Error::new(
+        bail!(Error::new(
             ErrorId::InvalidNumberOfArguments,
             &Span::call_site(),
             format!(
@@ -63,7 +63,7 @@ pub fn call_function(
     {
         if provided_arg.type_() != expected_arg_type {
             let arg_span = function.implementation().arg_span(arg_index)?;
-            bail1!(
+            bail!(
                 Error::new(
                     ErrorId::TypeMismatch,
                     &**provided_arg_span,
@@ -83,7 +83,7 @@ pub fn call_function(
     for ((span, provided_arg), expected_arg) in arguments.iter().zip(function.fn_type().arguments())
     {
         if provided_arg.type_() != expected_arg {
-            bail1!(Error::new(
+            bail!(Error::new(
                 ErrorId::TypeMismatch,
                 span,
                 format!(
@@ -126,7 +126,7 @@ pub fn call_function(
                     ..
                 } => {
                     if !impl_generics.is_set() {
-                        bail1!(
+                        bail!(
                             context.error_level,
                             "attempted to call generic method without instantiating impl"
                         );
@@ -139,14 +139,14 @@ pub fn call_function(
                     ..
                 } => {
                     if !trait_generics.is_set() {
-                        bail1!(
+                        bail!(
                             context.error_level,
                             "attempted to call trait default method without instantiating trait"
                         );
                     }
                     (
                         &item.sig,
-                        item.default.as_ref().context1(
+                        item.default.as_ref().context(
                             context.error_level,
                             "missing block in trait default method",
                         )?,
@@ -171,7 +171,7 @@ pub fn call_function(
                     }
                     syn::FnArg::Typed(pat_type) => match &*pat_type.pat {
                         syn::Pat::Ident(pi) => pi.ident.clone(),
-                        _ => bail1!(unsupported(
+                        _ => bail!(unsupported(
                             &pat_type.pat,
                             "argument pattern",
                             context.error_level
@@ -225,7 +225,7 @@ pub fn call_function(
             Ok(ValueBox::new(value))
         }
         FunctionImplementation::NoBody(item) => {
-            bail1!(Error::new(
+            bail!(Error::new(
                 ErrorId::Unsupported,
                 &item.sig,
                 format!(
@@ -266,7 +266,7 @@ pub fn execute_function_call(
 
     // Check the number of arguments.
     if expr_call.args.len() != definition.fn_type().arguments().len() {
-        bail1!(Error::new(
+        bail!(Error::new(
             ErrorId::InvalidNumberOfArguments,
             expr_call,
             format!(
@@ -332,7 +332,7 @@ pub fn execute_function_or_method_call(
                 .fn_type()
                 .arguments()
                 .first()
-                .context1(context.error_level, "missing first arg")?
+                .context(context.error_level, "missing first arg")?
                 .clone(),
             provided_type: receiver_value.type_().clone(),
             span: receiver_span.clone().into_owned(),
@@ -361,7 +361,7 @@ pub fn execute_function_or_method_call(
             },
         )?);
         if !has_generics && value.type_() != expected_arg_type {
-            bail1!(Error::new(
+            bail!(Error::new(
                 ErrorId::TypeMismatch,
                 provided_arg,
                 format!(

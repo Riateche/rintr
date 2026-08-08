@@ -1,9 +1,9 @@
 use {
     crate::{
-        bail1,
+        bail,
         context::InterpreterContext,
         definitions::{TraitInstance, TraitPath},
-        error::{Context1, Error, ErrorId, ErrorLevel, Result, unsupported},
+        error::{Context, Error, ErrorId, ErrorLevel, Result, unsupported},
         executor::{
             ExecutionContext, ExpressionOutput, bool_value, call_function, execute_expression,
             is_int_literal,
@@ -143,7 +143,7 @@ pub fn execute_binary_expression(
         .all_trait_impls(&self_type)
         .find(|impl_| impl_.trait_instance() == &trait_instance);
     let Some(trait_impl) = trait_impl else {
-        bail1!(Error::new(
+        bail!(Error::new(
             ErrorId::MissingOperatorTraitImplementation,
             &expr.op,
             format!(
@@ -160,7 +160,7 @@ pub fn execute_binary_expression(
     let method = trait_impl
         .resolved(context.interpreter, context.error_level)?
         .method(&Ident::new(method_name, expr.span().clone().into_owned()))
-        .with_context1(context.error_level, || {
+        .with_context(context.error_level, || {
             format!(
                 "missing method {:?} in well known trait {:?}",
                 method_name, trait_path.ident
@@ -217,7 +217,7 @@ fn right_operand_type_hint(
             .trait_instance()
             .arguments
             .first()
-            .context1(error_level, "missing generic arg in binary operator trait")?;
+            .context(error_level, "missing generic arg in binary operator trait")?;
         Ok(TypeHint::Likely(arg_type.clone()))
     } else {
         Ok(TypeHint::Infer)
@@ -257,10 +257,10 @@ pub fn binary_op_to_trait(
         BinOp::ShlAssign(_) => (&traits.shl_assign, "shl_assign", false),
         BinOp::ShrAssign(_) => (&traits.shr_assign, "shr_assign", false),
         BinOp::And(_) | BinOp::Or(_) => {
-            bail1!(error_level, format!("{op:?} is not a trait-based operator"));
+            bail!(error_level, format!("{op:?} is not a trait-based operator"));
         }
         _ => {
-            bail1!(unsupported(&op, "binary operation", error_level));
+            bail!(unsupported(&op, "binary operation", error_level));
         }
     };
 

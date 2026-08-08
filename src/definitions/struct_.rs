@@ -8,7 +8,7 @@ use {
             FieldsDefinitionKind, FunctionDefinition, TypeParameter, TypeParameters,
             bounds::Bounds, function::FunctionImplementation,
         },
-        error::{Context1, ErrorLevel, Result},
+        error::{Context, ErrorLevel, Result},
         scope_path::ScopePath,
         type_::{FnType, StructType, Type, TypeHint},
         value::{FieldsValueKind, FnValue, StructValue, ValueBox},
@@ -219,7 +219,7 @@ impl StructDefinition {
             FieldsDefinitionKind::Unnamed(_) => {
                 let func = self
                     .as_function()
-                    .context1(error_level, "expected function")?;
+                    .context(error_level, "expected function")?;
                 Ok(Some(ValueBox::new(FnValue(func))))
             }
             FieldsDefinitionKind::Unit => {

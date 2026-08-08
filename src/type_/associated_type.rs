@@ -2,7 +2,7 @@ use {
     crate::{
         context::InterpreterContext,
         definitions::TraitInstance,
-        error::{Context1, ErrorLevel, Result},
+        error::{Context, ErrorLevel, Result},
         scopes::TraitRequest,
         type_::Type,
     },
@@ -53,7 +53,7 @@ impl UnresolvedAssociatedType {
                     None,
                     error_level,
                 )?
-                .with_context1(error_level, || {
+                .with_context(error_level, || {
                     format!(
                         "cannot resolve associated type: \
                         missing `impl {new_trait} for {new_self_type}`"
@@ -62,7 +62,7 @@ impl UnresolvedAssociatedType {
             let resolved = impl_
                 .item(&self.ident)?
                 .as_type()
-                .context1(error_level, "item type mismatch: expected associated type")?
+                .context(error_level, "item type mismatch: expected associated type")?
                 .type_()
                 .clone();
             return Ok(resolved);

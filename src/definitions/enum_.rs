@@ -1,15 +1,15 @@
 //! `enum` types.
 use {
     crate::{
-        bail1,
+        bail,
         binding::{BindingFrameKind, BindingFrames},
         context::InterpreterContext,
         definitions::{
             FieldsDefinitionKind, FunctionDefinition, TypeParameter, TypeParameters,
             bounds::Bounds, function::FunctionImplementation,
         },
-        ensure1,
-        error::{Context1, ErrorLevel, Result},
+        ensure,
+        error::{Context, ErrorLevel, Result},
         executor::{ExecutionContext, ExpressionOutput, execute_expression},
         scope_path::{EnumVariantPath, ScopePath},
         type_::{EnumType, FnType, IntegerType, Type, TypeHint},
@@ -137,7 +137,7 @@ fn parse_repr(attrs: &[syn::Attribute]) -> Result<Option<IntegerType>> {
 
                 Ok(())
             })
-            .context1(ErrorLevel::Detailed, "invalid `repr` attribute")?;
+            .context(ErrorLevel::Detailed, "invalid `repr` attribute")?;
         }
     }
     Ok(repr_type)
@@ -252,13 +252,13 @@ impl EnumDefinition {
         bytes: &[u8],
     ) -> Result<EnumValue> {
         if self.0.variants.is_empty() {
-            bail1!(
+            bail!(
                 ErrorLevel::Detailed,
                 "enums with no variants have no valid value"
             );
         }
         if !self.has_discriminant_bytes() {
-            ensure1!(
+            ensure!(
                 self.0.variants.len() == 1,
                 ErrorLevel::Detailed,
                 "assertion failed: self.0.variants.len() == 1"
@@ -281,15 +281,15 @@ impl EnumDefinition {
             .variants
             .values()
             .find(|v| v.0.discriminant == discriminant)
-            .context1(ErrorLevel::Detailed, "invalid discriminant value")?;
+            .context(ErrorLevel::Detailed, "invalid discriminant value")?;
         let payload_byte_size = variant
             .fields
             .byte_size(context, span)?
-            .context1(ErrorLevel::Detailed, "unsized type")?;
+            .context(ErrorLevel::Detailed, "unsized type")?;
 
         let payload_bytes = bytes
             .get(discriminant_bytes..discriminant_bytes + payload_byte_size)
-            .context1(ErrorLevel::Detailed, "not enough bytes")?;
+            .context(ErrorLevel::Detailed, "not enough bytes")?;
 
         let fields = variant
             .fields
@@ -302,8 +302,8 @@ impl EnumDefinition {
 
         let total_byte_size = self
             .byte_size(context, span)?
-            .context1(ErrorLevel::Detailed, "unsized type")?;
-        ensure1!(
+            .context(ErrorLevel::Detailed, "unsized type")?;
+        ensure!(
             bytes.len() == total_byte_size,
             ErrorLevel::Detailed,
             "too many bytes"
@@ -329,7 +329,7 @@ impl EnumDefinition {
         self.0
             .variants
             .get(ident)
-            .context1(ErrorLevel::Detailed, "variant not found in enum")
+            .context(ErrorLevel::Detailed, "variant not found in enum")
             .map(|v| EnumVariantDefinition {
                 info: (**v).clone(),
                 enum_: self.clone(),
@@ -476,62 +476,62 @@ impl EnumVariantDiscriminantValue {
             Self::I8(value) => Self::I8(
                 value
                     .cadd(1)
-                    .context1(ErrorLevel::Detailed, "enum discriminant overflow")?,
+                    .context(ErrorLevel::Detailed, "enum discriminant overflow")?,
             ),
             Self::I16(value) => Self::I16(
                 value
                     .cadd(1)
-                    .context1(ErrorLevel::Detailed, "enum discriminant overflow")?,
+                    .context(ErrorLevel::Detailed, "enum discriminant overflow")?,
             ),
             Self::I32(value) => Self::I32(
                 value
                     .cadd(1)
-                    .context1(ErrorLevel::Detailed, "enum discriminant overflow")?,
+                    .context(ErrorLevel::Detailed, "enum discriminant overflow")?,
             ),
             Self::I64(value) => Self::I64(
                 value
                     .cadd(1)
-                    .context1(ErrorLevel::Detailed, "enum discriminant overflow")?,
+                    .context(ErrorLevel::Detailed, "enum discriminant overflow")?,
             ),
             Self::I128(value) => Self::I128(
                 value
                     .cadd(1)
-                    .context1(ErrorLevel::Detailed, "enum discriminant overflow")?,
+                    .context(ErrorLevel::Detailed, "enum discriminant overflow")?,
             ),
             Self::U8(value) => Self::U8(
                 value
                     .cadd(1)
-                    .context1(ErrorLevel::Detailed, "enum discriminant overflow")?,
+                    .context(ErrorLevel::Detailed, "enum discriminant overflow")?,
             ),
             Self::U16(value) => Self::U16(
                 value
                     .cadd(1)
-                    .context1(ErrorLevel::Detailed, "enum discriminant overflow")?,
+                    .context(ErrorLevel::Detailed, "enum discriminant overflow")?,
             ),
             Self::U32(value) => Self::U32(
                 value
                     .cadd(1)
-                    .context1(ErrorLevel::Detailed, "enum discriminant overflow")?,
+                    .context(ErrorLevel::Detailed, "enum discriminant overflow")?,
             ),
             Self::U64(value) => Self::U64(
                 value
                     .cadd(1)
-                    .context1(ErrorLevel::Detailed, "enum discriminant overflow")?,
+                    .context(ErrorLevel::Detailed, "enum discriminant overflow")?,
             ),
             Self::U128(value) => Self::U128(
                 value
                     .cadd(1)
-                    .context1(ErrorLevel::Detailed, "enum discriminant overflow")?,
+                    .context(ErrorLevel::Detailed, "enum discriminant overflow")?,
             ),
             Self::ISize(value) => Self::ISize(
                 value
                     .cadd(1)
-                    .context1(ErrorLevel::Detailed, "enum discriminant overflow")?,
+                    .context(ErrorLevel::Detailed, "enum discriminant overflow")?,
             ),
             Self::USize(value) => Self::USize(
                 value
                     .cadd(1)
-                    .context1(ErrorLevel::Detailed, "enum discriminant overflow")?,
+                    .context(ErrorLevel::Detailed, "enum discriminant overflow")?,
             ),
         };
         Ok(value)
@@ -541,7 +541,7 @@ impl EnumVariantDiscriminantValue {
         let size = type_.byte_size();
         let bytes = bytes
             .get(..size)
-            .context1(ErrorLevel::Detailed, "not enough bytes")?;
+            .context(ErrorLevel::Detailed, "not enough bytes")?;
         let value = match type_ {
             IntegerType::I8 => Self::I8(i8::from_ne_bytes(bytes.try_into().unwrap())),
             IntegerType::I16 => Self::I16(i16::from_ne_bytes(bytes.try_into().unwrap())),
@@ -726,7 +726,7 @@ impl EnumVariantDefinition {
             FieldsDefinitionKind::Unnamed(_) => {
                 let func = self
                     .as_function()
-                    .context1(error_level, "expected function")?;
+                    .context(error_level, "expected function")?;
                 Ok(Some(ValueBox::new(FnValue(func))))
             }
             FieldsDefinitionKind::Unit => {
@@ -807,64 +807,64 @@ fn parse_discriminant_repr(
     let value = match value? {
         ExpressionOutput::Value(value) => value,
         ExpressionOutput::Break(request) => {
-            bail1!(request.break_outside_loop_error(error_level))
+            bail!(request.break_outside_loop_error(error_level))
         }
         ExpressionOutput::Continue(request) => {
-            bail1!(request.continue_outside_loop_error(error_level))
+            bail!(request.continue_outside_loop_error(error_level))
         }
         ExpressionOutput::Return(request) => {
-            bail1!(request.return_outside_fn_error(error_level))
+            bail!(request.return_outside_fn_error(error_level))
         }
     };
     let value = value.try_read(expr)?;
     let value = match discriminant_type {
         IntegerType::I8 => (*value
             .downcast_ref::<i8>()
-            .context1(error_level, "type mismatch")?)
+            .context(error_level, "type mismatch")?)
         .into(),
         IntegerType::I16 => (*value
             .downcast_ref::<i16>()
-            .context1(error_level, "type mismatch")?)
+            .context(error_level, "type mismatch")?)
         .into(),
         IntegerType::I32 => (*value
             .downcast_ref::<i32>()
-            .context1(error_level, "type mismatch")?)
+            .context(error_level, "type mismatch")?)
         .into(),
         IntegerType::I64 => (*value
             .downcast_ref::<i64>()
-            .context1(error_level, "type mismatch")?)
+            .context(error_level, "type mismatch")?)
         .into(),
         IntegerType::I128 => (*value
             .downcast_ref::<i128>()
-            .context1(error_level, "type mismatch")?)
+            .context(error_level, "type mismatch")?)
         .into(),
         IntegerType::U8 => (*value
             .downcast_ref::<u8>()
-            .context1(error_level, "type mismatch")?)
+            .context(error_level, "type mismatch")?)
         .into(),
         IntegerType::U16 => (*value
             .downcast_ref::<u16>()
-            .context1(error_level, "type mismatch")?)
+            .context(error_level, "type mismatch")?)
         .into(),
         IntegerType::U32 => (*value
             .downcast_ref::<u32>()
-            .context1(error_level, "type mismatch")?)
+            .context(error_level, "type mismatch")?)
         .into(),
         IntegerType::U64 => (*value
             .downcast_ref::<u64>()
-            .context1(error_level, "type mismatch")?)
+            .context(error_level, "type mismatch")?)
         .into(),
         IntegerType::U128 => (*value
             .downcast_ref::<u128>()
-            .context1(error_level, "type mismatch")?)
+            .context(error_level, "type mismatch")?)
         .into(),
         IntegerType::ISize => (*value
             .downcast_ref::<isize>()
-            .context1(error_level, "type mismatch")?)
+            .context(error_level, "type mismatch")?)
         .into(),
         IntegerType::USize => (*value
             .downcast_ref::<usize>()
-            .context1(error_level, "type mismatch")?)
+            .context(error_level, "type mismatch")?)
         .into(),
     };
 

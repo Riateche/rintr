@@ -1,13 +1,13 @@
 use {
     crate::{
-        CORE_PACKAGE_ID, bail1,
+        CORE_PACKAGE_ID, bail,
         context::InterpreterContext,
         definitions::{
             EnumItem, ImplItem, ImplItemDefinition, InherentImpl, ResolvedTraitImpl, StructItem,
             TraitImpl, TraitInstance, TraitItem, TraitPath,
         },
-        ensure1,
-        error::{Context1, Error, ErrorId, ErrorLevel, Result, unsupported},
+        ensure,
+        error::{Context, Error, ErrorId, ErrorLevel, Result, unsupported},
         executor::{InferencePoint, infer_generic_params},
         namespace::NamespaceKind,
         package::Package,
@@ -37,7 +37,7 @@ impl Scopes {
         let mut scope = self
             .0
             .get(path.package_id())
-            .with_context1(ErrorLevel::Detailed, || {
+            .with_context(ErrorLevel::Detailed, || {
                 format!("unknown package id: {:?}", path.package_id())
             })?
             .root_scope();
@@ -45,7 +45,7 @@ impl Scopes {
             scope = scope
                 .child_scopes
                 .get(item)
-                .with_context1(ErrorLevel::Detailed, || {
+                .with_context(ErrorLevel::Detailed, || {
                     format!("scope {} not found in {}", item, scope.path)
                 })?;
         }
@@ -56,7 +56,7 @@ impl Scopes {
         let mut scope = self
             .0
             .get_mut(path.package_id())
-            .with_context1(ErrorLevel::Detailed, || {
+            .with_context(ErrorLevel::Detailed, || {
                 format!("unknown package id: {:?}", path.package_id())
             })?
             .root_scope_mut();
@@ -64,7 +64,7 @@ impl Scopes {
             scope = scope
                 .child_scopes
                 .get_mut(item)
-                .with_context1(ErrorLevel::Detailed, || {
+                .with_context(ErrorLevel::Detailed, || {
                     format!("scope {} not found in {}", item, scope.path)
                 })?;
         }
@@ -82,7 +82,7 @@ impl Scopes {
         let digest = self
             .0
             .get(package_id)
-            .with_context1(ErrorLevel::Detailed, || {
+            .with_context(ErrorLevel::Detailed, || {
                 format!("unknown package id: {package_id:?}")
             })?
             .input_digest();
@@ -95,7 +95,7 @@ impl Scopes {
     pub fn add_package(&mut self, package: Package) -> Result<()> {
         let entry = self.0.entry(package.id().clone());
         let indexmap::map::Entry::Vacant(entry) = entry else {
-            bail1!(
+            bail!(
                 ErrorLevel::Detailed,
                 format!("package {:?} already exists", package.id())
             );
@@ -111,20 +111,20 @@ impl Scopes {
     pub fn package(&self, package_id: &PackageId) -> Result<&Package> {
         self.0
             .get(package_id)
-            .with_context1(ErrorLevel::Detailed, || {
+            .with_context(ErrorLevel::Detailed, || {
                 format!("unknown package id: {package_id:?}")
             })
     }
 
     pub fn remove_package(&mut self, package_id: &PackageId) -> Result<()> {
         if !self.has_package(package_id) {
-            bail1!(
+            bail!(
                 ErrorLevel::Detailed,
                 format!("package not found: {}", package_id.display())
             );
         }
         if self.0.values().any(|p| p.depends_on(package_id)) {
-            bail1!(
+            bail!(
                 ErrorLevel::Detailed,
                 format!(
                     "cannot remove package {} because other packages depend on it",
@@ -146,7 +146,7 @@ impl Scopes {
         let package = self
             .0
             .get_mut(dependant)
-            .with_context1(ErrorLevel::Detailed, || {
+            .with_context(ErrorLevel::Detailed, || {
                 format!("unknown package id: {dependant:?}")
             })?;
         package.add_dependency(dependency_crate_name, dependency_config)?;
@@ -159,7 +159,7 @@ impl Scopes {
     ) -> Result<&BTreeMap<String, PackageDependencyConfig>> {
         self.0
             .get(package_id)
-            .with_context1(ErrorLevel::Detailed, || {
+            .with_context(ErrorLevel::Detailed, || {
                 format!("unknown package id: {package_id:?}")
             })
             .map(|v| v.dependencies())
@@ -192,7 +192,7 @@ impl Scopes {
         let entry = match entry {
             indexmap::map::Entry::Vacant(entry) => entry,
             indexmap::map::Entry::Occupied(entry) => {
-                let ident = ident.context1(
+                let ident = ident.context(
                     ErrorLevel::Detailed,
                     "attempted to create duplicate unnamed scope",
                 )?;
@@ -209,7 +209,7 @@ impl Scopes {
                 } else {
                     error.with_detail(span, format!("`{}` redefined here", ident))
                 };
-                bail1!(error);
+                bail!(error);
             }
         };
         entry.insert(Scope::new(
@@ -223,7 +223,7 @@ impl Scopes {
     pub fn extern_prelude(&self, package_id: &PackageId) -> Result<&IndexMap<Ident, PackageId>> {
         self.0
             .get(package_id)
-            .with_context1(ErrorLevel::Detailed, || {
+            .with_context(ErrorLevel::Detailed, || {
                 format!("unknown package id: {package_id:?}")
             })
             .map(|v| v.extern_prelude())
@@ -238,7 +238,7 @@ impl Scopes {
         let package = self
             .0
             .get_mut(package_id)
-            .with_context1(ErrorLevel::Detailed, || {
+            .with_context(ErrorLevel::Detailed, || {
                 format!("unknown package id: {package_id:?}")
             })?;
         if package_id != &target_package_id
@@ -247,7 +247,7 @@ impl Scopes {
                 .values()
                 .any(|d| d.package_id == target_package_id)
         {
-            bail1!(
+            bail!(
                 ErrorLevel::Detailed,
                 "cannot add extern prelude item referencing unreachable package"
             );
@@ -263,7 +263,7 @@ impl Scopes {
         let package = self
             .0
             .get_mut(package_id)
-            .with_context1(ErrorLevel::Detailed, || {
+            .with_context(ErrorLevel::Detailed, || {
                 format!("unknown package id: {package_id:?}")
             })?;
         package.add_impl(item)
@@ -273,7 +273,7 @@ impl Scopes {
         let package = self
             .0
             .get_mut(package_id)
-            .with_context1(ErrorLevel::Detailed, || {
+            .with_context(ErrorLevel::Detailed, || {
                 format!("unknown package id: {package_id:?}")
             })?;
         package.add_trait_impl(trait_impl)
@@ -283,10 +283,10 @@ impl Scopes {
         self.get(&trait_path.parent_scope_path)?
             .type_namespace
             .get(&trait_path.ident)
-            .context1(ErrorLevel::Detailed, "invalid trait path: item not found")?
+            .context(ErrorLevel::Detailed, "invalid trait path: item not found")?
             .kind
             .as_trait()
-            .context1(ErrorLevel::Detailed, "invalid trait path: not a trait")
+            .context(ErrorLevel::Detailed, "invalid trait path: not a trait")
     }
 
     fn check_associated_item(
@@ -310,7 +310,7 @@ impl Scopes {
             match item.visibility() {
                 Ok(visibility) => {
                     if !visibility.is_visible_in(from_scope_path) {
-                        bail1!(Error::new(
+                        bail!(Error::new(
                             ErrorId::PrivateItem,
                             ident.span(),
                             format!("{} is private", item.description_for_error()),
@@ -326,9 +326,9 @@ impl Scopes {
         if let Some(namespace) = namespace {
             if namespace != item.namespace() {
                 match namespace {
-                    NamespaceKind::Type => bail1!(ErrorLevel::Detailed, "this is not a type"),
-                    NamespaceKind::Value => bail1!(ErrorLevel::Detailed, "this is not a value"),
-                    NamespaceKind::Macro => bail1!(ErrorLevel::Detailed, "this is not a macro"),
+                    NamespaceKind::Type => bail!(ErrorLevel::Detailed, "this is not a type"),
+                    NamespaceKind::Value => bail!(ErrorLevel::Detailed, "this is not a value"),
+                    NamespaceKind::Macro => bail!(ErrorLevel::Detailed, "this is not a macro"),
                 };
             }
         }
@@ -336,22 +336,22 @@ impl Scopes {
         let resolved_item = item.resolved(ctx, error_level)?;
         if only_methods_with_receiver {
             if let ImplItemDefinition::Method(method) = &resolved_item {
-                ensure1!(
+                ensure!(
                     method.has_receiver_argument(),
                     ErrorLevel::Detailed,
                     "this is an associated function, not a method"
                 );
             } else {
-                bail1!(ErrorLevel::Detailed, "this is not a method");
+                bail!(ErrorLevel::Detailed, "this is not a method");
             }
         }
         let item_self_or_receiver_type = if only_methods_with_receiver {
             resolved_item
                 .as_method()
-                .context1(ErrorLevel::Detailed, "this is not a method")?
+                .context(ErrorLevel::Detailed, "this is not a method")?
                 .arguments()
                 .first()
-                .context1(ErrorLevel::Detailed, "missing receiver arg")?
+                .context(ErrorLevel::Detailed, "missing receiver arg")?
                 .clone()
         } else {
             match &resolved_item {
@@ -359,7 +359,7 @@ impl Scopes {
                 ImplItemDefinition::Const(definition) => definition
                     .self_type()
                     .cloned()
-                    .context1(ErrorLevel::Detailed, "missing self type for impl const")?,
+                    .context(ErrorLevel::Detailed, "missing self type for impl const")?,
                 ImplItemDefinition::Type(definition) => definition.self_type().clone(),
             }
         };
@@ -375,7 +375,7 @@ impl Scopes {
         }
         if item.impl_generics().is_empty() {
             if resolved_item.is_method() {
-                bail1!(
+                bail!(
                     ErrorLevel::Detailed,
                     format!(
                         "this method can be called on a value of type `{}`, not `{}`",
@@ -383,7 +383,7 @@ impl Scopes {
                     )
                 );
             } else {
-                bail1!(
+                bail!(
                     ErrorLevel::Detailed,
                     format!(
                         "this item is only available on type `{}`, not `{}`",
@@ -441,10 +441,10 @@ impl Scopes {
 
         let item_self_or_receiver_type = if only_methods_with_receiver {
             item.as_method()
-                .context1(ErrorLevel::Detailed, "this is not a method")?
+                .context(ErrorLevel::Detailed, "this is not a method")?
                 .arguments()
                 .first()
-                .context1(ErrorLevel::Detailed, "missing receiver arg")?
+                .context(ErrorLevel::Detailed, "missing receiver arg")?
                 .clone()
         } else {
             match &item {
@@ -452,7 +452,7 @@ impl Scopes {
                 ImplItemDefinition::Const(definition) => definition
                     .self_type()
                     .cloned()
-                    .context1(ErrorLevel::Detailed, "missing self type for impl const")?,
+                    .context(ErrorLevel::Detailed, "missing self type for impl const")?,
                 ImplItemDefinition::Type(definition) => definition.self_type().clone(),
             }
         };
@@ -465,7 +465,7 @@ impl Scopes {
 
         if !type_matches {
             if item.is_method() {
-                bail1!(
+                bail!(
                     ErrorLevel::Detailed,
                     format!(
                         "this method can be called on a value of type `{}`, not `{}`",
@@ -473,7 +473,7 @@ impl Scopes {
                     )
                 );
             } else {
-                bail1!(
+                bail!(
                     ErrorLevel::Detailed,
                     format!(
                         "this item is only available on type `{}`, not `{}`",
@@ -505,7 +505,7 @@ impl Scopes {
         let self_type_as_searchable = self_type.to_searchable();
         let mut candidates = Vec::new();
         for package_id in possible_packages {
-            let package = self.0.get(package_id).with_context1(error_level, || {
+            let package = self.0.get(package_id).with_context(error_level, || {
                 format!("unknown package id: {package_id:?}")
             })?;
             let items = package
@@ -594,7 +594,7 @@ impl Scopes {
             for candidate in candidates {
                 error = error.with_detail(candidate.ident(), "possible item here");
             }
-            bail1!(error);
+            bail!(error);
         }
         Ok(candidates.into_iter().next())
     }
@@ -615,7 +615,7 @@ impl Scopes {
 
         if trait_impl.generics().params().is_empty() {
             if trait_impl.type_() != type_ {
-                bail1!(
+                bail!(
                     error_level,
                     format!(
                         "this `impl` is for `{}`, not `{}`",
@@ -624,7 +624,7 @@ impl Scopes {
                     )
                 );
             } else {
-                bail1!(
+                bail!(
                     error_level,
                     format!(
                         "`{}` implements trait `{}`, not `{}`",
@@ -664,7 +664,7 @@ impl Scopes {
         if trait_impl.type_() == type_ && trait_.matches(trait_impl.trait_instance()) {
             Ok(trait_impl)
         } else if trait_impl.type_() != type_ {
-            bail1!(
+            bail!(
                 error_level,
                 format!(
                     "this `impl` is not applicable: type mismatch after substitution: looking for `{}`, got `{}`",
@@ -673,7 +673,7 @@ impl Scopes {
                 )
             );
         } else {
-            bail1!(
+            bail!(
                 error_level,
                 format!(
                     "this `impl` is not applicable: trait mismatch after substitution: looking for `{}`, got `{}`",
@@ -700,7 +700,7 @@ impl Scopes {
         }
         let mut candidates = Vec::new();
         for package_id in package_ids {
-            let package = self.0.get(package_id).with_context1(error_level, || {
+            let package = self.0.get(package_id).with_context(error_level, || {
                 format!("unknown package id: {package_id:?}")
             })?;
             for impl_ in package
@@ -759,7 +759,7 @@ impl Scopes {
                     "matching implementation here",
                 );
             }
-            bail1!(error);
+            bail!(error);
         }
         Ok(candidates.into_iter().next())
     }
@@ -772,7 +772,7 @@ impl Scopes {
         let package = self
             .0
             .get(package_id)
-            .with_context1(ErrorLevel::Detailed, || {
+            .with_context(ErrorLevel::Detailed, || {
                 format!("unknown package id: {package_id:?}")
             })?;
         Ok(package
@@ -797,29 +797,29 @@ impl Scopes {
     pub fn struct_item(&self, struct_scope_path: &ScopePath) -> Result<&StructItem> {
         let Some((parent_path, ScopePathComponent::Type(ident))) = struct_scope_path.split_last()
         else {
-            bail1!(ErrorLevel::Detailed, "invalid struct path");
+            bail!(ErrorLevel::Detailed, "invalid struct path");
         };
         self.get(&parent_path)?
             .type_namespace
             .get(&ident)
-            .context1(ErrorLevel::Detailed, "invalid struct path (not found)")?
+            .context(ErrorLevel::Detailed, "invalid struct path (not found)")?
             .kind
             .as_struct()
-            .context1(ErrorLevel::Detailed, "invalid struct path (not a struct)")
+            .context(ErrorLevel::Detailed, "invalid struct path (not a struct)")
     }
 
     pub fn enum_item(&self, enum_scope_path: &ScopePath) -> Result<&EnumItem> {
         let Some((parent_path, ScopePathComponent::Type(ident))) = enum_scope_path.split_last()
         else {
-            bail1!(ErrorLevel::Detailed, "invalid enum path");
+            bail!(ErrorLevel::Detailed, "invalid enum path");
         };
         self.get(&parent_path)?
             .type_namespace
             .get(&ident)
-            .context1(ErrorLevel::Detailed, "invalid enum path (not found)")?
+            .context(ErrorLevel::Detailed, "invalid enum path (not found)")?
             .kind
             .as_enum()
-            .context1(ErrorLevel::Detailed, "invalid enum path (not an enum)")
+            .context(ErrorLevel::Detailed, "invalid enum path (not an enum)")
     }
 }
 

@@ -2,8 +2,8 @@ use {
     crate::{
         context::InterpreterContext,
         definitions::{EnumVariantDefinition, FieldsDefinitionKind},
-        ensure1,
-        error::{Context1, ErrorLevel, Result},
+        ensure,
+        error::{Context, ErrorLevel, Result},
         type_::Type,
         value::{FieldsValueKind, Value, fields_value::DebugFieldFormatter},
     },
@@ -47,14 +47,14 @@ impl Value for EnumValue {
         let definition = self.variant_definition.enum_();
         let total_size = definition
             .byte_size(context, span)?
-            .context1(ErrorLevel::Detailed, "unsized type")?;
+            .context(ErrorLevel::Detailed, "unsized type")?;
         let mut buf = Vec::with_capacity(total_size);
         if definition.has_discriminant_bytes() {
             buf.extend(self.variant_definition.discriminant().to_bytes());
         }
         self.fields
             .to_bytes(self.variant_definition.fields(), context, span, &mut buf)?;
-        ensure1!(
+        ensure!(
             buf.len() <= total_size,
             ErrorLevel::Detailed,
             "enum repr too long"

@@ -1,7 +1,7 @@
 use {
     crate::{
-        bail1, ensure1,
-        error::{Context1, Error, ErrorId, Result, unsupported},
+        bail, ensure,
+        error::{Context, Error, ErrorId, Result, unsupported},
         executor::{ExecutionContext, ExpressionOutput, check_type, execute_expression},
         pass_control_flow,
         scope_path::ScopePath,
@@ -30,7 +30,7 @@ pub fn execute_macro(
                 )
             })?;
         if args.len() != 2 {
-            bail1!(unsupported(
+            bail!(unsupported(
                 mac,
                 "only `println!(\"{}\", x)` form is supported for now",
                 context.error_level
@@ -42,7 +42,7 @@ pub fn execute_macro(
                 ..
             }) => s.value(),
             _ => {
-                bail1!(unsupported(
+                bail!(unsupported(
                     &args[0],
                     "first argument to `println!` must be a string literal",
                     context.error_level,
@@ -50,7 +50,7 @@ pub fn execute_macro(
             }
         };
         if format_str != "{}" {
-            bail1!(unsupported(
+            bail!(unsupported(
                 &args[0],
                 "only `\"{}\"` format string is supported for now",
                 context.error_level
@@ -77,7 +77,7 @@ pub fn execute_macro(
                     context.error_level,
                 )
             })?;
-        ensure1!(
+        ensure!(
             args.len() == 2,
             context.error_level,
             "assert_eq! takes 2 arguments"
@@ -94,7 +94,7 @@ pub fn execute_macro(
             &args[1],
             &TypeHint::Likely(left.type_().clone())
         )?);
-        ensure1!(
+        ensure!(
             left.display().map_err(|e| e.with_span(mac))?
                 == right.display().map_err(|e| e.with_span(mac))?,
             context.error_level,
@@ -116,7 +116,7 @@ pub fn execute_macro(
                     context.error_level,
                 )
             })?;
-        ensure1!(
+        ensure!(
             args.len() == 1,
             context.error_level,
             "assert! takes 1 argument"
@@ -129,14 +129,14 @@ pub fn execute_macro(
         )?);
         let value = value
             .with(&args[0], |v| v.downcast_ref::<bool>().copied())?
-            .context1(context.error_level, "assert expected bool")?;
-        ensure1!(value, context.error_level, "assertion failed");
+            .context(context.error_level, "assert expected bool")?;
+        ensure!(value, context.error_level, "assertion failed");
     } else {
         let name = mac
             .path
             .get_ident()
             .map_or_else(|| "?".to_string(), |i| i.to_string());
-        bail1!(unsupported(
+        bail!(unsupported(
             &mac.path,
             format!("macro `{name}`"),
             context.error_level

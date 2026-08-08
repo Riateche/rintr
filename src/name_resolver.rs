@@ -1,7 +1,7 @@
 use {
     crate::{
         analysis::LocalBindingIdent,
-        bail1,
+        bail,
         binding::{BindingFrameKind, BindingFrames},
         context::InterpreterContext,
         definitions::{
@@ -9,8 +9,8 @@ use {
             EnumVariantValueItem, FunctionDefinition, ImplItemDefinition, StructDefinition,
             StructItem, TraitInstance, TraitItem, TypeParameter,
         },
-        ensure1,
-        error::{Context1, Error, ErrorId, ErrorLevel, Result, unsupported},
+        ensure,
+        error::{Context, Error, ErrorId, ErrorLevel, Result, unsupported},
         executor::{ExecutionContext, syn_type_to_type, syn_type_to_type_with_binding_frames},
         namespace::{
             MacroNamespaceItem, NamespaceKind, TypeNamespaceItemKind, ValueNamespaceItemKind,
@@ -78,7 +78,7 @@ pub fn resolve_path_as_enum_variant(
         | ResolvedPath::Function(_)
         | ResolvedPath::ImplItem(_)
         | ResolvedPath::SelfValue(_) => {
-            bail1!(
+            bail!(
                 error_level,
                 format!("requested resolve path as enum variant, got {resolved:?}")
             );
@@ -145,7 +145,7 @@ pub fn resolve_path_as_type(
             let mut error = err;
             args.diagnostics = Some(&mut error);
             let r = resolve_path_as_type_inner2(args);
-            ensure1!(
+            ensure!(
                 r.is_err(),
                 error_level,
                 "unexpected success on diagnostics run"
@@ -215,7 +215,7 @@ fn resolve_path_as_type_inner(
         },
         ResolvedPath::ImplItem(item) => match item {
             item @ (ImplItemDefinition::Method(_) | ImplItemDefinition::Const(_)) => {
-                bail1!(
+                bail!(
                     error_level,
                     format!("requested resolve path as type, got {item:?}")
                 )
@@ -230,7 +230,7 @@ fn resolve_path_as_type_inner(
         | ResolvedPath::EnumVariantValue(_)
         | ResolvedPath::Function(_)
         | ResolvedPath::SelfValue(_) => {
-            bail1!(
+            bail!(
                 error_level,
                 format!("requested resolve path as type, got {resolved:?}")
             );
@@ -275,7 +275,7 @@ pub fn resolve_path_as_module(
         | ResolvedPath::Function(_)
         | ResolvedPath::ImplItem(_)
         | ResolvedPath::SelfValue(_) => {
-            bail1!(
+            bail!(
                 error_level,
                 format!("requested resolve path as module, got {resolved:?}")
             );
@@ -348,7 +348,7 @@ pub fn resolve_path_as_struct_variant_or_union(
         | ResolvedPath::Function(_)
         | ResolvedPath::ImplItem(_)
         | ResolvedPath::SelfValue(_) => {
-            bail1!(
+            bail!(
                 error_level,
                 format!("requested resolve path a struct, variant or union, got {resolved:?}")
             );
@@ -397,7 +397,7 @@ pub fn resolve_path_as_trait(
         | ResolvedPath::Function(_)
         | ResolvedPath::ImplItem(_)
         | ResolvedPath::SelfValue(_) => {
-            bail1!(
+            bail!(
                 error_level,
                 format!("requested resolve path as trait, got {resolved:?}")
             );
@@ -458,7 +458,7 @@ pub fn resolve_path_as_value(
                 let value = item
                     .definition(context.interpreter, context.error_level)?
                     .as_value(context.interpreter, &path.span(), type_hint, error_level)?
-                    .context1(
+                    .context(
                         context.error_level,
                         "invalid value namespace item for struct",
                     )?;
@@ -467,7 +467,7 @@ pub fn resolve_path_as_value(
             ValueNamespaceItemKind::Variant(item) => item
                 .definition(context.interpreter, context.error_level)?
                 .as_value(context.interpreter, &path.span(), type_hint, error_level)?
-                .context1(
+                .context(
                     context.error_level,
                     "invalid value namespace item for variant",
                 ),
@@ -484,7 +484,7 @@ pub fn resolve_path_as_value(
                 definition.evaluate(context.reborrow(), &path.span(), error_level)
             }
             ImplItemDefinition::Type(..) => {
-                bail1!(context.error_level, "expected value, got associated type")
+                bail!(context.error_level, "expected value, got associated type")
             }
         },
         ResolvedPath::SelfValue(definition) => definition
@@ -506,11 +506,11 @@ pub fn resolve_path_as_value(
             Type::Struct(type_) => type_
                 .struct_definition(context.interpreter, &path.span(), error_level)?
                 .as_value(context.interpreter, &path.span(), type_hint, error_level)?
-                .context1(
+                .context(
                     context.error_level,
                     "requested resolve path as value, got non-value struct",
                 ),
-            _ => bail1!(
+            _ => bail!(
                 context.error_level,
                 format!("requested resolve path as value, got {type_:?}")
             ),
@@ -519,7 +519,7 @@ pub fn resolve_path_as_value(
         | ResolvedPath::MacroNamespaceItem(_)
         | ResolvedPath::Trait(_)
         | ResolvedPath::EnumVariant(_) => {
-            bail1!(
+            bail!(
                 context.error_level,
                 format!("requested resolve path as value, got {resolved:?}")
             );
@@ -533,7 +533,7 @@ pub fn resolve_path_as_value(
                 &TypeHint::Exact(Type::Enum(variant.type_.clone())),
                 error_level,
             )?
-            .context1(
+            .context(
                 context.error_level,
                 "failed to create value from ResolvedEnumVariantValueItem",
             ),
@@ -617,7 +617,7 @@ pub fn resolve_path_as_value_definition(
             ImplItemDefinition::Method(definition) => Ok(definition.as_function().clone().into()),
             ImplItemDefinition::Const(definition) => Ok(definition.into()),
             ImplItemDefinition::Type(..) => {
-                bail1!(error_level, "expected value, got associated type")
+                bail!(error_level, "expected value, got associated type")
             }
         },
         ResolvedPath::SelfValue(definition) => Ok(definition.into()),
@@ -626,7 +626,7 @@ pub fn resolve_path_as_value_definition(
             Type::Struct(type_) => Ok(type_
                 .struct_definition(context, &path.span(), error_level)?
                 .into()),
-            _ => bail1!(
+            _ => bail!(
                 error_level,
                 format!("requested resolve path as value, got {type_:?}")
             ),
@@ -635,7 +635,7 @@ pub fn resolve_path_as_value_definition(
         | ResolvedPath::MacroNamespaceItem(_)
         | ResolvedPath::Trait(_)
         | ResolvedPath::EnumVariant(_) => {
-            bail1!(
+            bail!(
                 error_level,
                 format!("requested resolve path as value, got {resolved:?}")
             );
@@ -715,7 +715,7 @@ fn trait_to_instance(
     let self_param = trait_
         .all_generics()
         .first()
-        .context1(error_level, "missing Self generic param for trait")?;
+        .context(error_level, "missing Self generic param for trait")?;
 
     let mut binding_frames = BindingFrames::new();
     let binding_frame = binding_frames.push_frame(
@@ -814,7 +814,7 @@ fn ensure_no_leading_colon(
             .span()
             .join(first_segment.ident.span())
             .unwrap_or_else(|| first_segment.ident.span().clone());
-        bail1!(Error::new(
+        bail!(Error::new(
             ErrorId::KeywordInGlobalPath,
             &span,
             format!("global paths cannot start with `{}`", first_segment.ident),
@@ -875,7 +875,7 @@ fn ensure_keyword_is_first_segment(
     error_level: ErrorLevel,
 ) -> Result<()> {
     if !is_first_segment {
-        bail1!(Error::new(
+        bail!(Error::new(
             ErrorId::KeywordNotAtStartOfPath,
             &segment.ident,
             format!(
@@ -1047,7 +1047,7 @@ fn scope_to_type(
         .get(&parent_path)?
         .type_namespace
         .get(&ident)
-        .context1(error_level, "missing item")?;
+        .context(error_level, "missing item")?;
     match &item.kind {
         TypeNamespaceItemKind::Enum(item) => Ok(Some(Type::Enum(enum_to_type(
             ctx,
@@ -1079,10 +1079,10 @@ fn scope_to_trait(ctx: &SegmentContext, scope_path: &ScopePath) -> Result<Option
         .get(&parent_path)?
         .type_namespace
         .get(&ident)
-        .context1(ctx.error_level, "missing item")?
+        .context(ctx.error_level, "missing item")?
         .kind
         .as_trait()
-        .context1(ctx.error_level, "item is not trait")?;
+        .context(ctx.error_level, "item is not trait")?;
     Ok(Some(trait_to_instance(
         ctx.interpreter,
         item.clone(),
@@ -1281,13 +1281,13 @@ fn lookup_segment_in_scope(
                         // println!("got impl: {:#?}", impl_);
                         let item = impl_
                             .item(&ctx.segment.ident)
-                            .context1(ctx.error_level, "missing expected item")?;
+                            .context(ctx.error_level, "missing expected item")?;
                         if item.namespace() == ctx.segment_namespace {
                             // println!("resolved to item: {:#?}", item);
                             return Ok(Some(ResolvedPath::ImplItem(item.clone())));
                         }
                     } else {
-                        bail1!(unsupported(ctx.path, "path to trait item", error_level));
+                        bail!(unsupported(ctx.path, "path to trait item", error_level));
                     }
                 }
             }
@@ -1543,7 +1543,7 @@ fn resolve_super_segment(
     // `super` is only allowed at the start of a path or following `self` or
     // another `super`.
     if !super_allowed {
-        bail1!(Error::new(
+        bail!(Error::new(
             ErrorId::KeywordNotAtStartOfPath,
             &ctx.segment.ident,
             format!(
@@ -1555,7 +1555,7 @@ fn resolve_super_segment(
         ));
     }
     let ResolutionPos::Scope(pos) = pos else {
-        bail1!(ctx.error_level, "unexpected super in non-scope position");
+        bail!(ctx.error_level, "unexpected super in non-scope position");
     };
     let current_module = if ctx.is_first_segment {
         // Initial scope can be (for example) inside an impl or a function,
@@ -1564,7 +1564,7 @@ fn resolve_super_segment(
     } else {
         // Previous segments could only be `self` or `super`, so
         // `pos` cannot point at anything other than a module or root.
-        ensure1!(
+        ensure!(
             pos.is_module() || pos.is_package_root(),
             ctx.error_level,
             format!("unexpected pos while handling super: {pos:?}")
@@ -1614,7 +1614,7 @@ fn resolve_self_type_segment(ctx: SegmentContext<'_>) -> Result<ResolvedPath> {
                 Ok(ResolvedPath::SelfValue(definition))
             }
             _ => {
-                bail1!(expected_x_got_y_error(
+                bail!(expected_x_got_y_error(
                     ErrorId::ExpectedValue,
                     "value",
                     &self_type.description_for_error(),
@@ -1623,7 +1623,7 @@ fn resolve_self_type_segment(ctx: SegmentContext<'_>) -> Result<ResolvedPath> {
                 ));
             }
         },
-        NamespaceKind::Macro => bail1!(unsupported(&ctx.segment, "macro", ctx.error_level)),
+        NamespaceKind::Macro => bail!(unsupported(&ctx.segment, "macro", ctx.error_level)),
     }
 }
 
@@ -1668,7 +1668,7 @@ pub fn resolve_path(
                 diagnostics: Some(&mut error),
                 error_level,
             });
-            ensure1!(
+            ensure!(
                 r.is_err(),
                 error_level,
                 "unexpected success on diagnostics run"
@@ -1765,7 +1765,7 @@ fn resolve_path_inner(args: ResolvePathInnerArgs, stage: ResolveStage) -> Result
 
     let segment_count = path.segments.len();
     if path.segments.is_empty() {
-        bail1!(ErrorLevel::Detailed, "cannot resolve empty path");
+        bail!(ErrorLevel::Detailed, "cannot resolve empty path");
     }
 
     let qself_type = if let Some(qself) = qself {
@@ -1852,7 +1852,7 @@ fn resolve_path_inner(args: ResolvePathInnerArgs, stage: ResolveStage) -> Result
                         original_scope_path.current_module_or_root(),
                     ))
                 } else {
-                    bail1!(expected_x_got_y_error(
+                    bail!(expected_x_got_y_error(
                         ErrorId::ExpectedValue,
                         "value",
                         "module `self`",
@@ -1870,14 +1870,14 @@ fn resolve_path_inner(args: ResolvePathInnerArgs, stage: ResolveStage) -> Result
                 super_allowed = false;
                 match path_context {
                     PathContext::Declaration | PathContext::Expression => {}
-                    PathContext::Import => bail1!(Error::new(
+                    PathContext::Import => bail!(Error::new(
                         ErrorId::UnresolvedImport,
                         ctx.segment,
                         "`Self` cannot be used in imports",
                         "cannot use `Self` in imports",
                         error_level
                     )),
-                    PathContext::VisibilitySpecifier => bail1!(Error::new(
+                    PathContext::VisibilitySpecifier => bail!(Error::new(
                         ErrorId::IncorrectVisibility,
                         ctx.segment,
                         "`Self` cannot be used in a visibility specifier",
@@ -1908,7 +1908,7 @@ fn resolve_path_inner(args: ResolvePathInnerArgs, stage: ResolveStage) -> Result
                             ScopePath::new_package_root(dep_package_id.clone()),
                         ))
                     } else {
-                        bail1!(Error::new(
+                        bail!(Error::new(
                             ErrorId::UnresolvedName,
                             &ctx.segment,
                             format!(
@@ -1950,7 +1950,7 @@ fn resolve_path_inner(args: ResolvePathInnerArgs, stage: ResolveStage) -> Result
                         )))
                     }
                     TypeNamespaceItemKind::Union(_) => {
-                        bail1!(unsupported(segment, "union generic arguments", error_level));
+                        bail!(unsupported(segment, "union generic arguments", error_level));
                     }
                     TypeNamespaceItemKind::ExternCrate(_)
                     | TypeNamespaceItemKind::Module(_)
@@ -1969,14 +1969,14 @@ fn resolve_path_inner(args: ResolvePathInnerArgs, stage: ResolveStage) -> Result
                         })
                     }
                     TypeNamespaceItemKind::TraitAlias(_) => {
-                        bail1!(unsupported(
+                        bail!(unsupported(
                             segment,
                             "trait alias generic arguments",
                             error_level
                         ));
                     }
                     TypeNamespaceItemKind::TypeAlias(_scope_path) => {
-                        bail1!(unsupported(
+                        bail!(unsupported(
                             segment,
                             "type alias generic arguments",
                             error_level
@@ -2052,7 +2052,7 @@ fn resolve_path_inner(args: ResolvePathInnerArgs, stage: ResolveStage) -> Result
                     }
                 }
                 ResolvedPath::SelfValue(_) => {
-                    bail1!(Error::new(
+                    bail!(Error::new(
                         ErrorId::InvalidNumberOfGenericArguments,
                         &ctx.segment.arguments,
                         "type arguments are not allowed on self constructor",
@@ -2061,18 +2061,18 @@ fn resolve_path_inner(args: ResolvePathInnerArgs, stage: ResolveStage) -> Result
                     ));
                 }
                 ResolvedPath::MacroNamespaceItem(_) => {
-                    bail1!(unsupported(segment, "macro generic arguments", error_level));
+                    bail!(unsupported(segment, "macro generic arguments", error_level));
                 }
                 ResolvedPath::Type(_)
                 | ResolvedPath::Trait(_)
                 | ResolvedPath::EnumVariant(_)
                 | ResolvedPath::EnumVariantValue(_) => {
-                    bail1!(
+                    bail!(
                         ErrorLevel::Detailed,
                         format!("unexpected generic arguments on {resolved:?}")
                     )
                 }
-                ResolvedPath::Function(_) => bail1!(
+                ResolvedPath::Function(_) => bail!(
                     ErrorLevel::Detailed,
                     format!(
                         "unexpected generic arguments on {resolved:?} (already applied arguments)"
@@ -2112,7 +2112,7 @@ fn resolve_path_inner(args: ResolvePathInnerArgs, stage: ResolveStage) -> Result
                     }
                     TypeNamespaceItemKind::EnumVariant(variant) => {
                         let next_segment = &path.segments[segment_index + 1];
-                        bail1!(Error::new(
+                        bail!(Error::new(
                             ErrorId::UnresolvedNameInPath,
                             &next_segment.ident,
                             format!(
@@ -2134,7 +2134,7 @@ fn resolve_path_inner(args: ResolvePathInnerArgs, stage: ResolveStage) -> Result
                 },
                 ResolvedPath::EnumVariant(variant) => {
                     let next_segment = &path.segments[segment_index + 1];
-                    bail1!(Error::new(
+                    bail!(Error::new(
                         ErrorId::UnresolvedNameInPath,
                         &next_segment.ident,
                         format!(
@@ -2148,7 +2148,7 @@ fn resolve_path_inner(args: ResolvePathInnerArgs, stage: ResolveStage) -> Result
                 }
                 ResolvedPath::EnumVariantValue(variant) => {
                     let next_segment = &path.segments[segment_index + 1];
-                    bail1!(Error::new(
+                    bail!(Error::new(
                         ErrorId::UnresolvedNameInPath,
                         &next_segment.ident,
                         format!(
@@ -2164,7 +2164,7 @@ fn resolve_path_inner(args: ResolvePathInnerArgs, stage: ResolveStage) -> Result
                 | ResolvedPath::MacroNamespaceItem(_)
                 | ResolvedPath::Function(_)
                 | ResolvedPath::ImplItem(_)
-                | ResolvedPath::SelfValue(_) => bail1!(
+                | ResolvedPath::SelfValue(_) => bail!(
                     ErrorLevel::Detailed,
                     "expected ResolvedPath::TypeNamespaceItem for all segments except the last one"
                 ),
@@ -2179,10 +2179,10 @@ fn resolve_path_inner(args: ResolvePathInnerArgs, stage: ResolveStage) -> Result
 fn parse_generic_args(ctx: &SegmentContext, item_generics: &[TypeParameter]) -> Result<Vec<Type>> {
     let error_level = ctx.error_level;
     let arguments = match &ctx.segment.arguments {
-        syn::PathArguments::None => bail1!(ctx.error_level, "unexpected empty generics"),
+        syn::PathArguments::None => bail!(ctx.error_level, "unexpected empty generics"),
         syn::PathArguments::AngleBracketed(arguments) => arguments,
         syn::PathArguments::Parenthesized(_) => {
-            bail1!(ctx.error_level, "unexpected parenthesized generics")
+            bail!(ctx.error_level, "unexpected parenthesized generics")
         }
     };
     let mut type_arguments = Vec::new();
@@ -2204,7 +2204,7 @@ fn parse_generic_args(ctx: &SegmentContext, item_generics: &[TypeParameter]) -> 
         .count();
     let max_generics = item_generics.len();
     if type_arguments.len() < min_generics || type_arguments.len() > max_generics {
-        bail1!(Error::new(
+        bail!(Error::new(
             ErrorId::InvalidNumberOfGenericArguments,
             arguments,
             format!(
@@ -2238,7 +2238,7 @@ fn parse_generic_args(ctx: &SegmentContext, item_generics: &[TypeParameter]) -> 
                 param.declaration_scope_path(),
                 param
                     .default()
-                    .context1(ctx.error_level, "expected param with default value")?,
+                    .context(ctx.error_level, "expected param with default value")?,
                 ctx.binding_frames,
                 PathContext::Declaration,
                 error_level,

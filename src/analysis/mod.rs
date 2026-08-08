@@ -17,7 +17,7 @@ pub use self::function::resolve_function;
 use {
     crate::{
         analysis::{expression::Expression, function::FunctionAnalysisContext, pattern::Pattern},
-        bail1,
+        bail,
         context::InterpreterContext,
         definitions::{
             ConstDefinition, EnumVariantDefinition, FieldsDefinitionKind, StructDefinition,
@@ -172,7 +172,7 @@ impl Literal {
         let type_ = match &syn_repr {
             syn::Lit::Str(_) => Type::Str,
             syn::Lit::ByteStr(_) | syn::Lit::CStr(_) => {
-                bail1!(unsupported(&syn_repr, "literal", context.error_level))
+                bail!(unsupported(&syn_repr, "literal", context.error_level))
             }
             syn::Lit::Byte(_) => Type::Numeric(NumericType::Integer(IntegerType::U8)),
             syn::Lit::Char(_) => Type::CHAR,
@@ -190,7 +190,7 @@ impl Literal {
                 "u128" => Type::Numeric(NumericType::Integer(IntegerType::U128)),
                 "usize" => Type::Numeric(NumericType::Integer(IntegerType::USize)),
                 "" => Type::Numeric(NumericType::UnknownInteger(context.create_unknown_type())),
-                unknown => bail1!(Error::new(
+                unknown => bail!(Error::new(
                     ErrorId::InvalidLiteralSuffix,
                     &literal,
                     format!("invalid suffix `{unknown}` for number literal"),
@@ -204,7 +204,7 @@ impl Literal {
                 "f64" => Type::Numeric(NumericType::Float(FloatType::F64)),
                 "f128" => Type::Numeric(NumericType::Float(FloatType::F128)),
                 "" => Type::Numeric(NumericType::UnknownFloat(context.create_unknown_type())),
-                unknown => bail1!(Error::new(
+                unknown => bail!(Error::new(
                     ErrorId::InvalidLiteralSuffix,
                     &literal,
                     format!("invalid suffix `{unknown}` for number literal"),
@@ -214,7 +214,7 @@ impl Literal {
             },
             syn::Lit::Bool(_) => Type::BOOL,
             syn::Lit::Verbatim(_) | _ => {
-                bail1!(unsupported(&syn_repr, "literal", context.error_level))
+                bail!(unsupported(&syn_repr, "literal", context.error_level))
             }
         };
         Ok(Self { type_, syn_repr })

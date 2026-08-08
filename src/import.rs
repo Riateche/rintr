@@ -1,9 +1,9 @@
 use {
     crate::{
-        bail1,
+        bail,
         context::InterpreterContext,
-        ensure1,
-        error::{Context1, Error, ErrorId, ErrorLevel, Result},
+        ensure,
+        error::{Context, Error, ErrorId, ErrorLevel, Result},
         name_resolver::{PathContext, ResolvedImportPath, ResolvedPath, resolve_path},
         namespace::{
             MacroNamespaceItem, NamespaceKind, TypeNamespaceItem, TypeNamespaceItemKind,
@@ -42,7 +42,7 @@ impl NaiveImport {
         span: Span,
     ) -> Result<Self> {
         let import_as = if let Some(import_as) = import_as {
-            ensure1!(
+            ensure!(
                 !path.is_glob(),
                 ErrorLevel::Detailed,
                 "glob import cannot be renamed"
@@ -72,7 +72,7 @@ impl NaiveImport {
         };
 
         if import_as.as_ref().is_some_and(|i| i == "self") {
-            bail1!(Error::new(
+            bail!(Error::new(
                 ErrorId::UnnamedImport,
                 &import_as,
                 "imports need to be explicitly named",
@@ -83,7 +83,7 @@ impl NaiveImport {
 
         if path.starts_with_colon && path.segments.is_empty() {
             if path.is_glob() {
-                bail1!(Error::new(
+                bail!(Error::new(
                     ErrorId::ExternPreludeGlobImport,
                     &span,
                     "cannot glob-import all possible crates",
@@ -91,7 +91,7 @@ impl NaiveImport {
                     ErrorLevel::Detailed,
                 ));
             } else {
-                bail1!(Error::new(
+                bail!(Error::new(
                     ErrorId::ExternPreludeImport,
                     &span,
                     "extern prelude cannot be imported",
@@ -338,7 +338,7 @@ fn resolve_imports_once_in_scope(
                 NamespaceKind::Type,
                 true,
             ) {
-                Ok(_) => bail1!(
+                Ok(_) => bail!(
                     ErrorLevel::Detailed,
                     "expected resolve_import to fail because it failed before"
                 ),
@@ -400,7 +400,7 @@ pub fn resolve_imports(context: &mut InterpreterContext, package_id: &PackageId)
                     let ResolvedImportPath::TypeNamespaceItem(kind) =
                         &resolved_import.resolved_path
                     else {
-                        bail1!(
+                        bail!(
                             ErrorLevel::Detailed,
                             "expected Type namespace resolution for glob import"
                         );
@@ -419,13 +419,13 @@ pub fn resolve_imports(context: &mut InterpreterContext, package_id: &PackageId)
                         | TypeNamespaceItemKind::TypeAlias(_)
                         | TypeNamespaceItemKind::EnumVariant(_)
                         | TypeNamespaceItemKind::PrimitiveType(_) => {
-                            bail1!(Error::new(
+                            bail!(Error::new(
                                 ErrorId::InvalidGlobImportBase,
                                 &import
                                     .target
                                     .segments
                                     .last()
-                                    .context1(ErrorLevel::Detailed, "empty path")?,
+                                    .context(ErrorLevel::Detailed, "empty path")?,
                                 format!("cannot glob-import from {}", kind.description_for_error()),
                                 "expected module or enum",
                                 ErrorLevel::Detailed,
@@ -439,7 +439,7 @@ pub fn resolve_imports(context: &mut InterpreterContext, package_id: &PackageId)
                 } else if let Some(ident) = import.ident.clone() {
                     match resolved_import.resolved_path.clone() {
                         ResolvedImportPath::TypeNamespaceItem(item) => {
-                            ensure1!(
+                            ensure!(
                                 resolved_import.namespace == NamespaceKind::Type,
                                 ErrorLevel::Detailed,
                                 format!(
@@ -462,7 +462,7 @@ pub fn resolve_imports(context: &mut InterpreterContext, package_id: &PackageId)
                             tracing::trace!("imported type item {} to scope {}", ident, scope_path);
                         }
                         ResolvedImportPath::ValueNamespaceItem(kind) => {
-                            ensure1!(
+                            ensure!(
                                 resolved_import.namespace == NamespaceKind::Value,
                                 ErrorLevel::Detailed,
                                 "namespace kind mismatch"
@@ -477,7 +477,7 @@ pub fn resolve_imports(context: &mut InterpreterContext, package_id: &PackageId)
                             )?;
                         }
                         ResolvedImportPath::MacroNamespaceItem(item) => {
-                            ensure1!(
+                            ensure!(
                                 resolved_import.namespace == NamespaceKind::Macro,
                                 ErrorLevel::Detailed,
                                 "namespace kind mismatch"
@@ -507,7 +507,7 @@ pub fn resolve_imports(context: &mut InterpreterContext, package_id: &PackageId)
                     if let ResolvedImportPath::TypeNamespaceItem(item) =
                         resolved_import.resolved_path.clone()
                     {
-                        ensure1!(
+                        ensure!(
                             resolved_import.namespace == NamespaceKind::Type,
                             ErrorLevel::Detailed,
                             format!(
@@ -582,12 +582,12 @@ fn resolve_import(
                 };
 
                 if is_same {
-                    bail1!(Error::new(
+                    bail!(Error::new(
                         ErrorId::InvalidGlobImportBase,
                         target
                             .segments
                             .last()
-                            .context1(ErrorLevel::Detailed, "empty path")?,
+                            .context(ErrorLevel::Detailed, "empty path")?,
                         "cannot glob-import a module into itself",
                         "cannot glob-import a module into itself",
                         ErrorLevel::Detailed,
@@ -605,10 +605,10 @@ fn resolve_import(
                     ResolvedImportPath::ValueNamespaceItem(item)
                 }
                 ResolvedPath::SelfValue(_) => {
-                    bail1!(ErrorLevel::Detailed, "`Self` cannot be used in imports");
+                    bail!(ErrorLevel::Detailed, "`Self` cannot be used in imports");
                 }
                 ResolvedPath::ImplItem(_) => {
-                    bail1!(ErrorLevel::Detailed, "impl items cannot be used in imports")
+                    bail!(ErrorLevel::Detailed, "impl items cannot be used in imports")
                 }
                 ResolvedPath::MacroNamespaceItem(item) => {
                     ResolvedImportPath::MacroNamespaceItem(item)
@@ -630,30 +630,30 @@ fn resolve_import(
                     | Type::GenericParameter(..)
                     | Type::AssociatedType(_)
                     | Type::Unknown(_) => {
-                        bail1!(
+                        bail!(
                             ErrorLevel::Detailed,
                             format!("unexpected resolution of type in import: {type_:?}")
                         )
                     }
                 },
-                ResolvedPath::Trait(_) => bail1!(
+                ResolvedPath::Trait(_) => bail!(
                     ErrorLevel::Detailed,
                     "unexpected resolution of trait in import"
                 ),
                 ResolvedPath::EnumVariant(_) => {
-                    bail1!(
+                    bail!(
                         ErrorLevel::Detailed,
                         "unexpected resolution of enum variant in import"
                     )
                 }
                 ResolvedPath::EnumVariantValue(_) => {
-                    bail1!(
+                    bail!(
                         ErrorLevel::Detailed,
                         "unexpected resolution of enum variant value in import"
                     )
                 }
                 ResolvedPath::Function(_) => {
-                    bail1!(
+                    bail!(
                         ErrorLevel::Detailed,
                         "unexpected resolution of function in import"
                     )

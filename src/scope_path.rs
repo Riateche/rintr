@@ -1,7 +1,7 @@
 use {
     crate::{
-        bail1, ensure1,
-        error::{Context1, ErrorLevel, Result},
+        bail, ensure,
+        error::{Context, ErrorLevel, Result},
         package_id::{
             ALLOC_PACKAGE_ID, CORE_PACKAGE_ID, LANGUAGE_PRELUDE_PACKAGE_ID, PackageId,
             STD_PACKAGE_ID,
@@ -237,13 +237,13 @@ impl ScopePath {
 
     pub fn parse_std_module_path(path: &str) -> Result<Self> {
         let tokens =
-            parse_tokens("<built-in>", path).context1(ErrorLevel::Detailed, "invalid path")?;
-        let path: syn::Path = syn::parse2(tokens).context1(ErrorLevel::Detailed, "invalid path")?;
+            parse_tokens("<built-in>", path).context(ErrorLevel::Detailed, "invalid path")?;
+        let path: syn::Path = syn::parse2(tokens).context(ErrorLevel::Detailed, "invalid path")?;
         Self::parse_std_module_path_from_syn(&path)
     }
 
     pub fn parse_std_module_path_from_syn(path: &syn::Path) -> Result<Self> {
-        ensure1!(
+        ensure!(
             path.segments.iter().all(|s| s.arguments.is_empty()),
             ErrorLevel::Detailed,
             "unsupported path arguments"
@@ -251,12 +251,12 @@ impl ScopePath {
         let mut path_segments = path.segments.iter().map(|s| &s.ident);
         let crate_ = path_segments
             .next()
-            .context1(ErrorLevel::Detailed, "empty scope")?;
+            .context(ErrorLevel::Detailed, "empty scope")?;
         let package_id = match crate_.to_string().as_str() {
             "core" => CORE_PACKAGE_ID.clone(),
             "alloc" => ALLOC_PACKAGE_ID.clone(),
             "std" => STD_PACKAGE_ID.clone(),
-            _ => bail1!(
+            _ => bail!(
                 ErrorLevel::Detailed,
                 format!("unknown standard crate: {crate_:?}")
             ),

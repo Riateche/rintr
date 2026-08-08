@@ -1,6 +1,6 @@
 use {
     crate::{
-        ScopePath, bail1,
+        ScopePath, bail,
         binding::BindingFrameKind,
         error::{Error, ErrorId, Result},
         executor::{
@@ -104,7 +104,7 @@ pub fn execute_while_iteration(
         ExpressionOutput::Value(value) => value,
         ExpressionOutput::Break(request) => {
             if request.label.is_none() {
-                bail1!(Error::new(
+                bail!(Error::new(
                     ErrorId::BreakWithoutLabelInCondition,
                     &request.span,
                     "`break` with no label in the condition of a `while` loop",
@@ -119,7 +119,7 @@ pub fn execute_while_iteration(
         }
         ExpressionOutput::Continue(request) => {
             if request.label.is_none() {
-                bail1!(Error::new(
+                bail!(Error::new(
                     ErrorId::ContinueWithoutLabelInCondition,
                     &request.span,
                     "`continue` with no label in the condition of a `while` loop",
