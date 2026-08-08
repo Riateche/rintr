@@ -314,10 +314,7 @@ pub fn resolve_path_as_struct_variant_or_union(
                 struct_to_type(context, item, true, error_level)?,
             )),
             TypeNamespaceItemKind::EnumVariant(item) => {
-                let enum_item = context
-                    .scopes
-                    .enum_item(&item.path().enum_scope)
-                    .map_err(Error::from_anyhow_shim)?;
+                let enum_item = context.scopes.enum_item(&item.path().enum_scope)?;
                 Ok(StructVariantOrUnion::EnumVariant(ResolvedEnumVariantItem {
                     item: item.clone(),
                     type_: enum_to_type(context, enum_item, true, error_level)?,
@@ -1047,8 +1044,7 @@ fn scope_to_type(
     };
     let item = ctx
         .scopes
-        .get(&parent_path)
-        .map_err(Error::from_anyhow_shim)?
+        .get(&parent_path)?
         .type_namespace
         .get(&ident)
         .context1(error_level, "missing item")?;
@@ -1080,8 +1076,7 @@ fn scope_to_trait(ctx: &SegmentContext, scope_path: &ScopePath) -> Result<Option
     let item = ctx
         .interpreter
         .scopes
-        .get(&parent_path)
-        .map_err(Error::from_anyhow_shim)?
+        .get(&parent_path)?
         .type_namespace
         .get(&ident)
         .context1(ctx.error_level, "missing item")?
@@ -1120,11 +1115,7 @@ fn lookup_segment_in_scope(
                         _ => None,
                     };
                     if let Some(current_scope_path) = current_scope_path {
-                        let scope = ctx
-                            .interpreter
-                            .scopes
-                            .get(current_scope_path)
-                            .map_err(Error::from_anyhow_shim)?;
+                        let scope = ctx.interpreter.scopes.get(current_scope_path)?;
                         if ctx.is_first_segment
                             && let Some(param) = scope.find_generic_param(&ctx.segment.ident)
                         {
@@ -1160,11 +1151,7 @@ fn lookup_segment_in_scope(
                         _ => None,
                     };
                     if let Some(current_scope_path) = current_scope_path {
-                        let scope = ctx
-                            .interpreter
-                            .scopes
-                            .get(current_scope_path)
-                            .map_err(Error::from_anyhow_shim)?;
+                        let scope = ctx.interpreter.scopes.get(current_scope_path)?;
                         if let Some(item) = scope.value_namespace.get(&ctx.segment.ident) {
                             if item.visibility.is_visible_in(ctx.original_scope_path) {
                                 if let (
@@ -1188,11 +1175,7 @@ fn lookup_segment_in_scope(
                 }
                 NamespaceKind::Macro => {
                     if let ResolutionPos::Scope(pos) = pos {
-                        let scope = ctx
-                            .interpreter
-                            .scopes
-                            .get(pos)
-                            .map_err(Error::from_anyhow_shim)?;
+                        let scope = ctx.interpreter.scopes.get(pos)?;
                         if let Some(item) = scope.macro_namespace.get(&ctx.segment.ident) {
                             if item.visibility.is_visible_in(ctx.original_scope_path) {
                                 return Ok(Some(ResolvedPath::MacroNamespaceItem(item.clone())));
@@ -1214,21 +1197,20 @@ fn lookup_segment_in_scope(
                     ResolutionPos::Trait(_) => None,
                 };
                 if let Some(type_) = current_type {
-                    if let Some(impl_item) = ctx
-                        .interpreter
-                        .scopes
-                        .associated_item(AssociatedItemQuery {
-                            ctx: ctx.interpreter,
-                            self_type: &type_,
-                            ident: &ctx.segment.ident,
-                            only_methods_with_receiver: false,
-                            only_in_scope: true,
-                            from_scope_path: ctx.original_scope_path,
-                            error_level,
-                            diagnostics: diagnostics.as_deref_mut(),
-                            namespace: Some(ctx.segment_namespace),
-                        })
-                        .map_err(Error::from_anyhow_shim)?
+                    if let Some(impl_item) =
+                        ctx.interpreter
+                            .scopes
+                            .associated_item(AssociatedItemQuery {
+                                ctx: ctx.interpreter,
+                                self_type: &type_,
+                                ident: &ctx.segment.ident,
+                                only_methods_with_receiver: false,
+                                only_in_scope: true,
+                                from_scope_path: ctx.original_scope_path,
+                                error_level,
+                                diagnostics: diagnostics.as_deref_mut(),
+                                namespace: Some(ctx.segment_namespace),
+                            })?
                     {
                         return Ok(Some(ResolvedPath::ImplItem(impl_item)));
                     }
@@ -1282,8 +1264,7 @@ fn lookup_segment_in_scope(
                                 &ctx.segment.span(),
                                 diagnostics.as_deref_mut(),
                                 error_level,
-                            )
-                            .map_err(Error::from_anyhow_shim)?
+                            )?
                             .ok_or_else(|| {
                                 Error::new(
                                     ErrorId::MissingTraitImpl,
@@ -1317,19 +1298,11 @@ fn lookup_segment_in_scope(
             let ResolutionPos::Scope(pos) = pos else {
                 return Ok(None);
             };
-            let scope = ctx
-                .interpreter
-                .scopes
-                .get(pos)
-                .map_err(Error::from_anyhow_shim)?;
+            let scope = ctx.interpreter.scopes.get(pos)?;
             let mut candidates = Vec::new();
             for import in &scope.glob_imports {
                 if visited_scopes.insert(import.base_scope.clone()) {
-                    let base_scope = ctx
-                        .interpreter
-                        .scopes
-                        .get(&import.base_scope)
-                        .map_err(Error::from_anyhow_shim)?;
+                    let base_scope = ctx.interpreter.scopes.get(&import.base_scope)?;
                     if let Some(output) = lookup_segment_in_scope(
                         ctx,
                         &ResolutionPos::Scope(base_scope.path.clone()),
@@ -1378,11 +1351,7 @@ fn lookup_segment_in_scope(
             let ResolutionPos::Scope(pos) = pos else {
                 return Ok(None);
             };
-            let scope = ctx
-                .interpreter
-                .scopes
-                .get(pos)
-                .map_err(Error::from_anyhow_shim)?;
+            let scope = ctx.interpreter.scopes.get(pos)?;
             if ctx.stage == ResolveStage::Normal {
                 if ctx.segment_namespace == NamespaceKind::Type {
                     // Search in extern prelude.
@@ -1390,8 +1359,7 @@ fn lookup_segment_in_scope(
                     if let Some(dep_package_id) = ctx
                         .interpreter
                         .scopes
-                        .extern_prelude(package_id)
-                        .map_err(Error::from_anyhow_shim)?
+                        .extern_prelude(package_id)?
                         .get(&ctx.segment.ident)
                     {
                         return Ok(Some(ResolvedPath::TypeNamespaceItem(
@@ -1933,8 +1901,7 @@ fn resolve_path_inner(args: ResolvePathInnerArgs, stage: ResolveStage) -> Result
                     if let Some(dep_package_id) = ctx
                         .interpreter
                         .scopes
-                        .extern_prelude(package_id)
-                        .map_err(Error::from_anyhow_shim)?
+                        .extern_prelude(package_id)?
                         .get(&ctx.segment.ident)
                     {
                         ResolvedPath::TypeNamespaceItem(TypeNamespaceItemKind::Module(

@@ -3,7 +3,7 @@ use {
         ScopePath,
         context::InterpreterContext,
         definitions::StructDefinition,
-        error::{Error, ErrorLevel, Result},
+        error::{ErrorLevel, Result},
         type_::{SEARCHABLE_PLACEHOLDER, Type},
         value::StructValue,
     },
@@ -54,8 +54,7 @@ impl StructType {
     ) -> Result<StructDefinition> {
         let definition = context
             .scopes
-            .struct_item(&self.struct_scope_path)
-            .map_err(Error::from_anyhow_shim)?
+            .struct_item(&self.struct_scope_path)?
             .definition(context, error_level)?;
         let mapping = definition.type_params().create_mapping(&self.generics)?;
         definition.substitute_params(context, span, &mapping, error_level)

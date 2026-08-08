@@ -304,10 +304,7 @@ fn resolve_imports_once_in_scope(
     scope_path: &ScopePath,
     return_resolve_errors: bool,
 ) -> Result<Vec<(ScopePath, Vec<ImportResolveResult>)>, Errors> {
-    let scope = context
-        .scopes
-        .get(scope_path)
-        .map_err(Error::from_anyhow_shim)?;
+    let scope = context.scopes.get(scope_path)?;
     let mut resolved_in_scope = Vec::new();
     let mut errors = Errors::new();
     for (import_index, import) in scope.imports.imports.iter().enumerate() {
@@ -389,10 +386,7 @@ pub fn resolve_imports(
             break;
         }
         for (scope_path, resolved_imports) in resolved {
-            let scope = context
-                .scopes
-                .get_mut(&scope_path)
-                .map_err(Error::from_anyhow_shim)?;
+            let scope = context.scopes.get_mut(&scope_path)?;
             for resolved_import in resolved_imports {
                 let import = &mut scope.imports.imports[resolved_import.import_index];
                 if let Some(glob) = import.target.glob.clone() {

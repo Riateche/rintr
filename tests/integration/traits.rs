@@ -703,7 +703,7 @@ fn trait_const_is_not_method() {
        │
      6 │     const C: u32 = 1;
        │           ┬
-       │           ╰── this is not a method
+       │           ╰── associated const `C` from trait `crate::B` is unavailable: this is not a method
     ───╯
     "
     );

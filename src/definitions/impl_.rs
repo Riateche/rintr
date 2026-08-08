@@ -140,12 +140,7 @@ impl InherentImpl {
         item: Arc<syn::ItemImpl>,
         error_level: ErrorLevel,
     ) -> Result<Self> {
-        let impl_generics = context
-            .scopes
-            .get(impl_scope_path)
-            .map_err(Error::from_anyhow_shim)?
-            .type_params
-            .clone();
+        let impl_generics = context.scopes.get(impl_scope_path)?.type_params.clone();
         let self_type = syn_type_to_type(
             context,
             impl_scope_path,
@@ -319,12 +314,7 @@ impl ResolvedInherentImpl {
         syn_item: Arc<syn::ItemImpl>,
         error_level: ErrorLevel,
     ) -> Result<Self> {
-        let type_params = context
-            .scopes
-            .get(impl_scope_path)
-            .map_err(Error::from_anyhow_shim)?
-            .type_params
-            .clone();
+        let type_params = context.scopes.get(impl_scope_path)?.type_params.clone();
         let bounds = Bounds::parse(context, impl_scope_path, &syn_item.generics, error_level)?;
         let type_params = TypeParameters::new(type_params, bounds);
 

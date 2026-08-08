@@ -1,14 +1,15 @@
 use {
     crate::{
+        bail1,
         context::Digest,
         definitions::{InherentImpl, TraitImpl},
+        error::{ErrorLevel, Result},
         package_config::{PackageConfig, PackageDependencyConfig},
         package_id::PackageId,
         scope::{Scope, ScopeKind},
         scope_path::ScopePath,
         type_::Type,
     },
-    anyhow::bail,
     indexmap::IndexMap,
     proc_macro2::Span,
     serde::{Deserialize, Serialize},
@@ -46,7 +47,7 @@ pub struct Package {
 }
 
 impl Package {
-    pub fn new(config: PackageConfig, input_digest: Option<Digest>) -> anyhow::Result<Self> {
+    pub fn new(config: PackageConfig, input_digest: Option<Digest>) -> Result<Self> {
         let root_path = ScopePath::new_package_root(config.package_id.clone());
         let root_scope = Scope::new(None, root_path.clone(), ScopeKind::PackageRoot);
         let mut extern_prelude = IndexMap::new();
@@ -121,13 +122,16 @@ impl Package {
         &mut self,
         name: &str,
         dependency: PackageDependencyConfig,
-    ) -> anyhow::Result<()> {
+    ) -> Result<()> {
         let entry = self.config.dependencies.entry(name.into());
         let btree_map::Entry::Vacant(entry) = entry else {
-            bail!(
-                "package {:?} already has a dependency named {:?}",
-                self.config.package_id.display(),
-                name
+            bail1!(
+                ErrorLevel::Detailed,
+                format!(
+                    "package {:?} already has a dependency named {:?}",
+                    self.config.package_id.display(),
+                    name
+                )
             );
         };
         entry.insert(dependency.clone());
@@ -151,7 +155,7 @@ impl Package {
         self.input_digest
     }
 
-    pub fn add_impl(&mut self, impl_: InherentImpl) -> anyhow::Result<()> {
+    pub fn add_impl(&mut self, impl_: InherentImpl) -> Result<()> {
         for item in impl_.items_info() {
             let key = (impl_.self_type().to_searchable(), item.ident().to_string());
             self.impls.entry(key).or_default().push(impl_.clone());
@@ -159,7 +163,7 @@ impl Package {
         Ok(())
     }
 
-    pub fn add_trait_impl(&mut self, trait_impl: TraitImpl) -> anyhow::Result<()> {
+    pub fn add_trait_impl(&mut self, trait_impl: TraitImpl) -> Result<()> {
         // TODO: check impl conflicts
         self.trait_impls
             .entry(trait_impl.self_type().to_searchable())
