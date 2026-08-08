@@ -540,7 +540,13 @@ fn resolve_import(
         &target.to_syn_path(),
         namespace,
         PathContext::Import,
-        ErrorLevel::Detailed,
+        // Import resolution iterates to a fixpoint. Every attempt but the last discards its
+        // error (see the `Err` arm below), so only the final reporting pass needs details.
+        if return_resolve_errors {
+            ErrorLevel::Detailed
+        } else {
+            ErrorLevel::Minimal
+        },
     ) {
         Ok(output) => {
             if target.is_glob() {

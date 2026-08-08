@@ -8,7 +8,7 @@ use {
         definitions::{
             ConstDefinition, FieldsDefinitionKind, FunctionDefinition, StructDefinition,
         },
-        error::unsupported,
+        error::{ErrorLevel, unsupported},
         executor::{binary_op_to_trait, find_matching_method, member_text},
         name_resolver::{
             PathContext, ValueDefinition, resolve_path_as_struct_variant_or_union,
@@ -1469,6 +1469,10 @@ impl MethodCallExpression {
                 "unresolved name",
                 context.error_level,
             );
+            if context.error_level == ErrorLevel::Minimal {
+                // Nobody will read the details; skip the second search.
+                bail!(error);
+            }
             let second_output = find_matching_method(
                 context.interpreter,
                 &context.scope_path,

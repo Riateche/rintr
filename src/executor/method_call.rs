@@ -50,6 +50,10 @@ pub fn execute_method_call(
             "unresolved name",
             context.error_level,
         );
+        if context.error_level == ErrorLevel::Minimal {
+            // Nobody will read the details; skip the second search.
+            bail!(error);
+        }
         let second_output = find_matching_method(
             context.interpreter,
             scope_path,
