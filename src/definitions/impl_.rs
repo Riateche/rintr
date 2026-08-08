@@ -6,6 +6,7 @@ use {
             Bounds, ConstDefinition, ImplItemDefinition, ImplItemDefinitionOrError,
             MethodDefinition, TypeParameter, TypeParameters, as_mut_unwrap,
         },
+        error::ErrorLevel,
         executor::{parse_visibility, syn_type_to_type},
         name_resolver::PathContext,
         namespace::Visibility,
@@ -152,13 +153,14 @@ impl InherentImpl {
             match impl_item {
                 syn::ImplItem::Const(item) => {
                     let visibility =
-                        parse_visibility(context, impl_scope_path, &item.vis).map_err(|e| {
-                            Error::from_anyhow_with_detailed_level(
-                                e,
-                                ErrorId::IncorrectVisibility,
-                                &item.vis,
-                            )
-                        });
+                        parse_visibility(context, impl_scope_path, &item.vis, ErrorLevel::TODO)
+                            .map_err(|e| {
+                                Error::from_anyhow_with_detailed_level(
+                                    e,
+                                    ErrorId::IncorrectVisibility,
+                                    &item.vis,
+                                )
+                            });
 
                     items.push(InherentImplItemInfo {
                         visibility,
@@ -168,13 +170,14 @@ impl InherentImpl {
                 }
                 syn::ImplItem::Fn(item) => {
                     let visibility =
-                        parse_visibility(context, impl_scope_path, &item.vis).map_err(|e| {
-                            Error::from_anyhow_with_detailed_level(
-                                e,
-                                ErrorId::IncorrectVisibility,
-                                &item.vis,
-                            )
-                        });
+                        parse_visibility(context, impl_scope_path, &item.vis, ErrorLevel::TODO)
+                            .map_err(|e| {
+                                Error::from_anyhow_with_detailed_level(
+                                    e,
+                                    ErrorId::IncorrectVisibility,
+                                    &item.vis,
+                                )
+                            });
                     items.push(InherentImplItemInfo {
                         visibility,
                         ident: item.sig.ident.clone(),

@@ -2,7 +2,7 @@ use {
     crate::{
         Error, ErrorId,
         context::InterpreterContext,
-        error::Errors,
+        error::{ErrorLevel, Errors},
         name_resolver::{PathContext, ResolvedImportPath, ResolvedPath, resolve_path},
         namespace::{
             MacroNamespaceItem, NamespaceKind, TypeNamespaceItem, TypeNamespaceItemKind,
@@ -55,11 +55,12 @@ impl NaiveImport {
                 path.segments
                     .last()
                     .ok_or_else(|| {
-                        Error::new_with_detailed_level(
+                        Error::new(
                             ErrorId::UnnamedImport,
                             &span,
                             "imports need to be explicitly named",
                             "unnamed import",
+                            ErrorLevel::Detailed,
                         )
                     })?
                     .clone(),
@@ -67,28 +68,31 @@ impl NaiveImport {
         };
 
         if import_as.as_ref().is_some_and(|i| i == "self") {
-            bail!(Error::new_with_detailed_level(
+            bail!(Error::new(
                 ErrorId::UnnamedImport,
                 &import_as,
                 "imports need to be explicitly named",
                 "unnamed import",
+                ErrorLevel::Detailed,
             ));
         }
 
         if path.starts_with_colon && path.segments.is_empty() {
             if path.is_glob() {
-                bail!(Error::new_with_detailed_level(
+                bail!(Error::new(
                     ErrorId::ExternPreludeGlobImport,
                     &span,
                     "cannot glob-import all possible crates",
                     "glob import from extern prelude",
+                    ErrorLevel::Detailed,
                 ));
             } else {
-                bail!(Error::new_with_detailed_level(
+                bail!(Error::new(
                     ErrorId::ExternPreludeImport,
                     &span,
                     "extern prelude cannot be imported",
                     "extern prelude import",
+                    ErrorLevel::Detailed,
                 ));
             }
         }
@@ -407,11 +411,12 @@ pub fn resolve_imports(
                         | TypeNamespaceItemKind::TypeAlias(_)
                         | TypeNamespaceItemKind::EnumVariant(_)
                         | TypeNamespaceItemKind::PrimitiveType(_) => {
-                            bail!(Error::new_with_detailed_level(
+                            bail!(Error::new(
                                 ErrorId::InvalidGlobImportBase,
                                 &import.target.segments.last().context("empty path")?,
                                 format!("cannot glob-import from {}", kind.description_for_error()),
                                 "expected module or enum",
+                                ErrorLevel::Detailed,
                             ));
                         }
                     };
@@ -549,11 +554,12 @@ fn resolve_import(
                 };
 
                 if is_same {
-                    bail!(Error::new_with_detailed_level(
+                    bail!(Error::new(
                         ErrorId::InvalidGlobImportBase,
                         target.segments.last().context("empty path")?,
                         "cannot glob-import a module into itself",
                         "cannot glob-import a module into itself",
+                        ErrorLevel::Detailed,
                     ));
                 }
             }
