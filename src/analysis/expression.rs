@@ -502,6 +502,7 @@ impl BinaryExpression {
                             TraitRequest::Path(trait_path),
                             &self.syn_repr.span(),
                             None,
+                            context.error_level,
                         )?
                         .into_iter()
                         .filter(|impl_| {
@@ -664,6 +665,7 @@ impl IndexExpression {
                 TraitRequest::Path(trait_path),
                 &self.syn_repr.span(),
                 None,
+                context.error_level,
             )?
             .into_iter()
             .filter(|impl_| {
@@ -1446,6 +1448,7 @@ impl MethodCallExpression {
             self.receiver.type_.clone(),
             &self.syn_repr.method,
             None,
+            context.error_level,
         )?
         else {
             let mut error = Error::new(
@@ -1465,6 +1468,7 @@ impl MethodCallExpression {
                 self.receiver.type_.clone(),
                 &self.syn_repr.method,
                 Some(&mut error),
+                context.error_level,
             )?;
             ensure!(
                 second_output.is_none(),
@@ -1857,6 +1861,7 @@ impl StructOrVariantExpression {
             syn_repr.qself.as_ref(),
             &syn_repr.path,
             PathContext::Declaration,
+            context.error_level,
         )?;
 
         // TODO: make this conversion in name resolver
@@ -1926,6 +1931,7 @@ pub fn parse_path_expression(
         syn_repr.qself.as_ref(),
         &syn_repr.path,
         true,
+        context.error_level,
     )?;
     let kind: ExpressionKind = match resolved {
         ValueDefinition::Local(ident) => LocalBindingValueExpression {

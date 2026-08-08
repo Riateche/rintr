@@ -15,11 +15,10 @@ use {
 
 /// Registers `impl` blocks, skipping the ones we can't parse yet.
 ///
-/// The three skipped-on-error calls below discard their error, so they should ask for
-/// [`ErrorLevel::Minimal`]. They can't yet: `syn_type_to_type`, `TraitImpl::parse` and
-/// `InherentImpl::parse` don't accept a level, and giving them one means threading it
-/// through the name resolver first.
-// TODO: pass `ErrorLevel::Minimal` to the skipped-on-error calls once the callees take a level.
+/// The three skipped-on-error calls below discard their error, so they ask for
+/// [`ErrorLevel::Minimal`]. `TraitImpl::parse` and `InherentImpl::parse` don't accept a
+/// level yet, so only `syn_type_to_type` is covered so far.
+// TODO: pass `ErrorLevel::Minimal` to `TraitImpl::parse`/`InherentImpl::parse` too.
 pub fn register_impls<'a>(
     context: &mut InterpreterContext,
     scope_path: &ScopePath,
@@ -35,6 +34,7 @@ pub fn register_impls<'a>(
                     &impl_scope_path,
                     &item_impl.self_ty,
                     PathContext::Declaration,
+                    ErrorLevel::Minimal,
                 ) {
                     Ok(t) => t,
                     Err(err) => {

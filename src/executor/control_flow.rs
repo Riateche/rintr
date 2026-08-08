@@ -96,11 +96,19 @@ impl ExpressionOutput {
         Self::Value(ValueBox::unit())
     }
 
-    pub fn check_type(self, type_hint: &TypeHint, expr: &impl Spanned) -> anyhow::Result<Self> {
+    pub fn check_type(
+        self,
+        type_hint: &TypeHint,
+        expr: &impl Spanned,
+        error_level: ErrorLevel,
+    ) -> anyhow::Result<Self> {
         match self {
-            ExpressionOutput::Value(value) => {
-                Ok(ExpressionOutput::Value(check_type(value, type_hint, expr)?))
-            }
+            ExpressionOutput::Value(value) => Ok(ExpressionOutput::Value(check_type(
+                value,
+                type_hint,
+                expr,
+                error_level,
+            )?)),
             _ => Ok(self),
         }
     }

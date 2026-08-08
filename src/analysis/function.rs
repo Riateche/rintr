@@ -72,6 +72,7 @@ impl<'a> FunctionAnalysisContext<'a> {
             type_,
             Some(self.binding_frames),
             PathContext::Expression,
+            self.error_level,
         )
     }
 

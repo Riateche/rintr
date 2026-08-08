@@ -540,6 +540,7 @@ fn resolve_import(
         &target.to_syn_path(),
         namespace,
         PathContext::Import,
+        ErrorLevel::Detailed,
     ) {
         Ok(output) => {
             if target.is_glob() {

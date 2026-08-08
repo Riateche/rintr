@@ -6,7 +6,7 @@ use {
             EnumItem, ImplItem, ImplItemDefinition, InherentImpl, ResolvedTraitImpl, StructItem,
             TraitImpl, TraitInstance, TraitItem, TraitPath,
         },
-        error::{Error, ErrorId, unsupported_with_detailed_level},
+        error::{Error, ErrorId, ErrorLevel, unsupported},
         executor::{InferencePoint, infer_generic_params},
         namespace::NamespaceKind,
         package::Package,
@@ -168,10 +168,11 @@ impl Scopes {
             indexmap::map::Entry::Vacant(entry) => entry,
             indexmap::map::Entry::Occupied(entry) => {
                 let ident = ident.context("attempted to create duplicate unnamed scope")?;
-                let error = Error::new_without_snippet_with_detailed_level(
+                let error = Error::new_without_snippet(
                     ErrorId::DuplicateName,
                     span,
                     format!("the name `{}` is defined multiple times", ident),
+                    ErrorLevel::Detailed,
                 );
                 let error = if let Some(ident) = &entry.get().ident {
                     error
@@ -270,17 +271,19 @@ impl Scopes {
             from_scope_path,
             diagnostics: _,
             namespace,
+            error_level,
         } = query;
 
         if let ImplItem::Inherent(item) = &item {
             match item.visibility() {
                 Ok(visibility) => {
                     if !visibility.is_visible_in(from_scope_path) {
-                        bail!(Error::new_with_detailed_level(
+                        bail!(Error::new(
                             ErrorId::PrivateItem,
                             ident.span(),
                             format!("{} is private", item.description_for_error()),
                             "private item",
+                            error_level,
                         ));
                     }
                 }
@@ -359,6 +362,7 @@ impl Scopes {
                 provided_type: item_self_or_receiver_type.clone(),
                 span: resolved_item.ident().span().clone(),
             }],
+            error_level,
         ).map_err(|_err| {
             if only_methods_with_receiver {
                 format_err!(
@@ -437,6 +441,7 @@ impl Scopes {
         &self,
         mut query: AssociatedItemQuery<'_>,
     ) -> anyhow::Result<Option<ImplItemDefinition>> {
+        let error_level = query.error_level;
         let ctx = query.ctx;
         let self_type = query.self_type;
         let ident = query.ident;
@@ -537,7 +542,7 @@ impl Scopes {
 
         if candidates.len() > 1 {
             let mut error =
-                unsupported_with_detailed_level(ident, "multiple impl items with the same name");
+                unsupported(ident, "multiple impl items with the same name", error_level);
             for candidate in candidates {
                 error = error.with_detail(candidate.ident(), "possible item here");
             }
@@ -553,6 +558,7 @@ impl Scopes {
         trait_: TraitRequest<'_>,
         trait_impl: &TraitImpl,
         call_site: &Span,
+        error_level: ErrorLevel,
     ) -> anyhow::Result<ResolvedTraitImpl> {
         let trait_impl = trait_impl.resolved(ctx)?;
         if trait_impl.type_() == type_ && trait_.matches(trait_impl.trait_instance()) {
@@ -593,7 +599,7 @@ impl Scopes {
                 });
             }
         }
-        let mapping = infer_generic_params(&points).map_err(|_err| {
+        let mapping = infer_generic_params(&points, error_level).map_err(|_err| {
             format_err!("this `impl` is not applicable (cannot infer generic params)")
         })?;
         let trait_impl = trait_impl.substitute_params(ctx, call_site, &mapping)?;
@@ -621,6 +627,7 @@ impl Scopes {
         trait_: TraitRequest<'_>,
         call_site: &Span,
         mut diagnostics: Option<&mut Error>,
+        error_level: ErrorLevel,
     ) -> anyhow::Result<Vec<ResolvedTraitImpl>> {
         let mut package_ids = vec![type_.owner_package()];
         let trait_package_id = trait_.trait_path().parent_scope_path.package_id();
@@ -641,7 +648,7 @@ impl Scopes {
                 .flatten()
                 .filter(|impl_| impl_.trait_instance().trait_.trait_path() == trait_.trait_path())
             {
-                match self.check_trait_impl(ctx, type_, trait_, impl_, call_site) {
+                match self.check_trait_impl(ctx, type_, trait_, impl_, call_site, error_level) {
                     Ok(item) => {
                         candidates.push(item);
                     }
@@ -669,16 +676,19 @@ impl Scopes {
         trait_: TraitRequest<'_>,
         call_site: &Span,
         diagnostics: Option<&mut Error>,
+        error_level: ErrorLevel,
     ) -> anyhow::Result<Option<ResolvedTraitImpl>> {
-        let candidates = self.trait_impls(ctx, type_, trait_, call_site, diagnostics)?;
+        let candidates =
+            self.trait_impls(ctx, type_, trait_, call_site, diagnostics, error_level)?;
         if candidates.len() > 1 {
-            let mut error = Error::new_without_snippet_with_detailed_level(
+            let mut error = Error::new_without_snippet(
                 ErrorId::ConflictingTraitImpl,
                 &candidates[0].syn_item().impl_token,
                 format!(
                     "conflicting implementations of trait `{}` for type `{}`",
                     trait_, type_
                 ),
+                ErrorLevel::Detailed,
             );
             for candidate in candidates {
                 error = error.with_detail(
@@ -757,6 +767,7 @@ pub struct AssociatedItemQuery<'a> {
     pub from_scope_path: &'a ScopePath,
     pub diagnostics: Option<&'a mut Error>,
     pub namespace: Option<NamespaceKind>,
+    pub error_level: ErrorLevel,
 }
 
 impl<'a> AssociatedItemQuery<'a> {
@@ -770,6 +781,7 @@ impl<'a> AssociatedItemQuery<'a> {
             from_scope_path: self.from_scope_path,
             diagnostics: self.diagnostics.as_deref_mut(),
             namespace: self.namespace,
+            error_level: self.error_level,
         }
     }
 }

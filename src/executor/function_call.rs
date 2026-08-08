@@ -193,6 +193,7 @@ pub fn call_function(
                     request.value.unwrap_or_else(ValueBox::unit),
                     &TypeHint::Exact(function.fn_type().return_type().clone()),
                     &request.span,
+                    context.error_level,
                 ),
             }
         }
@@ -376,7 +377,7 @@ pub fn execute_function_or_method_call(
             span: span.clone(),
         });
     }
-    let mapping = infer_generic_params(&inference_points)?;
+    let mapping = infer_generic_params(&inference_points, context.error_level)?;
     let definition = definition.substitute_params(context.interpreter, span, &mapping)?;
     let value = call_function(context, &definition, arguments, span)?;
     Ok(ExpressionOutput::Value(value))

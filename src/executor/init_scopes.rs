@@ -82,6 +82,7 @@ pub fn parse_visibility(
                     scope_path,
                     &visibility.path,
                     PathContext::VisibilitySpecifier,
+                    error_level,
                 )?;
                 if !path.is_ancestor_of(scope_path) {
                     bail!(Error::new(

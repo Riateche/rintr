@@ -704,6 +704,7 @@ pub fn parse_ident_pattern(
         None,
         &fake_path,
         false,
+        context.error_level,
     );
     let kind: Option<PatternKind> = match resolved {
         Err(_) => None,
@@ -795,6 +796,7 @@ pub fn parse_path_pattern(
         syn_repr.qself.as_ref(),
         &syn_repr.path,
         false,
+        context.error_level,
     )?;
     match resolved {
         ValueDefinition::Local(_) => {
@@ -871,6 +873,7 @@ pub fn parse_tuple_struct_pattern(
         syn_repr.qself.as_ref(),
         &syn_repr.path,
         false,
+        context.error_level,
     )?;
     let definition: StructOrVariantDefinition = match resolved {
         ValueDefinition::Local(_) => {
@@ -920,6 +923,7 @@ pub fn parse_struct_pattern(
         syn_repr.qself.as_ref(),
         &syn_repr.path,
         PathContext::Expression,
+        context.error_level,
     )?;
     let definition: StructOrVariantDefinition = match resolved {
         StructVariantOrUnion::Struct(struct_type) => struct_type

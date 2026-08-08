@@ -23,13 +23,14 @@ fn execute_if_then(
     type_hint: &TypeHint,
     condition_value: &mut bool,
 ) -> anyhow::Result<ExpressionOutput> {
+    let error_level = context.error_level;
     let condition = pass_control_flow!(execute_expression(
         context.reborrow(),
         if_then_scope_path,
         &expr_if.cond,
         &TypeHint::Exact(Type::BOOL)
     )?);
-    *condition_value = bool_value(&condition, &expr_if.cond, context.error_level)?;
+    *condition_value = bool_value(&condition, &expr_if.cond, error_level)?;
     if !*condition_value {
         return Ok(ExpressionOutput::Value(ValueBox::unit()));
     }
@@ -45,7 +46,12 @@ fn execute_if_then(
         &expr_if.then_branch,
         &new_type_hint,
     )?);
-    let then_value = check_type(then_value, &new_type_hint, &expr_if.then_branch)?;
+    let then_value = check_type(
+        then_value,
+        &new_type_hint,
+        &expr_if.then_branch,
+        error_level,
+    )?;
     Ok(ExpressionOutput::Value(then_value))
 }
 
@@ -55,6 +61,7 @@ pub fn execute_if_expression(
     expr_if: &ExprIf,
     type_hint: &TypeHint,
 ) -> anyhow::Result<ExpressionOutput> {
+    let error_level = context.error_level;
     let if_then_scope_path = scope_path.join(ScopePathComponent::if_then(expr_if));
     let mut condition_value = false;
     context
@@ -99,5 +106,5 @@ pub fn execute_if_expression(
     } else {
         ValueBox::unit()
     };
-    check_type(value, type_hint, expr_if).map(ExpressionOutput::Value)
+    check_type(value, type_hint, expr_if, error_level).map(ExpressionOutput::Value)
 }

@@ -93,6 +93,7 @@ pub fn execute_struct_expression(
         expr.qself.as_ref(),
         &expr.path,
         PathContext::Expression,
+        context.error_level,
     )?;
     let definition = match resolved {
         StructVariantOrUnion::Struct(type_) => StructVariantOrUnionDefinition::Struct(
@@ -127,7 +128,7 @@ pub fn execute_struct_expression(
             provided_type: definition.as_type().clone(),
             span: expr.span().clone().into_owned(),
         });
-        generics_mapping = infer_generic_params(&inference_points)?;
+        generics_mapping = infer_generic_params(&inference_points, context.error_level)?;
     }
 
     let fields = match definition.fields() {
@@ -363,7 +364,7 @@ pub fn execute_struct_expression(
     };
 
     if !definition.type_params().params().is_empty() {
-        generics_mapping = infer_generic_params(&inference_points)?;
+        generics_mapping = infer_generic_params(&inference_points, context.error_level)?;
     }
     let params = definition.type_params().substitute_params(
         context.interpreter,

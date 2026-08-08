@@ -3,6 +3,7 @@ use {
         Error, ErrorId, ScopePath,
         context::InterpreterContext,
         definitions::TraitInstance,
+        error::ErrorLevel,
         executor::syn_type_to_type,
         name_resolver::{PathContext, resolve_path_as_trait},
         operators::WELL_KNOWN_TRAITS,
@@ -38,7 +39,13 @@ impl Bound {
         bounds: &Punctuated<syn::TypeParamBound, Token![+]>,
         span: Span,
     ) -> anyhow::Result<Self> {
-        let type_ = syn_type_to_type(context, scope_path, type_, PathContext::Declaration)?;
+        let type_ = syn_type_to_type(
+            context,
+            scope_path,
+            type_,
+            PathContext::Declaration,
+            ErrorLevel::TODO,
+        )?;
         let mut requirements = Vec::new();
         for bound in bounds {
             #[expect(clippy::single_match)]
@@ -56,6 +63,7 @@ impl Bound {
                         &bound.path,
                         &type_,
                         PathContext::Declaration,
+                        ErrorLevel::TODO,
                     )?;
                     requirements.push(Requirement::Trait(trait_));
                 }
@@ -219,6 +227,7 @@ impl Bounds {
                             (&new_trait_instance).into(),
                             call_site,
                             None,
+                            ErrorLevel::TODO,
                         )? {
                             new_items.extend_from_slice(trait_impl.generics().bounds().items());
                         } else {

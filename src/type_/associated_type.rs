@@ -1,6 +1,7 @@
 use {
     crate::{
-        context::InterpreterContext, definitions::TraitInstance, scopes::TraitRequest, type_::Type,
+        context::InterpreterContext, definitions::TraitInstance, error::ErrorLevel,
+        scopes::TraitRequest, type_::Type,
     },
     anyhow::Context,
     indexmap::IndexMap,
@@ -43,6 +44,7 @@ impl UnresolvedAssociatedType {
                     TraitRequest::Instance(&new_trait),
                     span,
                     None,
+                    ErrorLevel::TODO,
                 )?
                 .with_context(|| {
                     format!(

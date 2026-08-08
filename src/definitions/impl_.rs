@@ -146,6 +146,7 @@ impl InherentImpl {
             impl_scope_path,
             &item.self_ty,
             PathContext::Declaration,
+            ErrorLevel::TODO,
         )?;
 
         let mut items = Vec::new();

@@ -6,6 +6,7 @@ use {
         binding::BindingFrameKind,
         context::InterpreterContext,
         definitions::TypeParameters,
+        error::ErrorLevel,
         executor::{ExecutionContext, ExpressionOutput, execute_expression, syn_type_to_type},
         name_resolver::PathContext,
         type_::{Type, TypeHint},
@@ -124,6 +125,7 @@ impl ConstDefinition {
                 parent_scope_path,
                 &item.ty,
                 PathContext::Declaration,
+                ErrorLevel::TODO,
             )?,
             expr: Arc::new((*item.expr).clone()),
         };
@@ -149,6 +151,7 @@ impl ConstDefinition {
                 parent_scope_path,
                 &item.ty,
                 PathContext::Declaration,
+                ErrorLevel::TODO,
             )?,
             expr: Arc::new(item.expr.clone()),
         };
@@ -175,6 +178,7 @@ impl ConstDefinition {
                 parent_scope_path,
                 &item.ty,
                 PathContext::Declaration,
+                ErrorLevel::TODO,
             )?,
             expr: Arc::new(
                 item.default

@@ -1,6 +1,7 @@
 use {
     crate::{
         Error, ErrorId,
+        error::ErrorLevel,
         perwlock::{
             PerwLock, PerwLockError, PerwLockReadGuard, PerwLockReadPermit, PerwLockWriteGuard,
             PerwLockWritePermit,
@@ -61,11 +62,12 @@ impl ValueBox {
         Arc::into_inner(self.0)
             .and_then(|v| v.value.into_inner())
             .ok_or_else(|| {
-                Error::new_with_detailed_level(
+                Error::new(
                     ErrorId::MoveFailed,
                     span,
                     "cannot move out the value because it is borrowed",
                     "move occurs here",
+                    ErrorLevel::Detailed,
                 )
             })
     }

@@ -7,6 +7,7 @@ use {
             TraitDefinition, TraitInstance, TraitPath, TypeParameter, TypeParameters,
             as_mut_unwrap, bounds::Bounds,
         },
+        error::ErrorLevel,
         executor::syn_type_to_type,
         name_resolver::{PathContext, resolve_path_as_trait},
         namespace::NamespaceKind,
@@ -154,6 +155,7 @@ impl TraitImpl {
             impl_scope_path,
             &item.self_ty,
             PathContext::Declaration,
+            ErrorLevel::TODO,
         )?;
         let (negative, trait_path, _for) = item.trait_.as_ref().context("expected trait impl")?;
         if negative.is_some() {
@@ -166,6 +168,7 @@ impl TraitImpl {
             trait_path,
             &self_type,
             PathContext::Declaration,
+            ErrorLevel::TODO,
         )?;
 
         let mut remaining_trait_items = trait_instance.trait_.items().to_vec();
@@ -416,7 +419,13 @@ impl AssociatedTypeDefinition {
         syn_generics: &syn::Generics,
         syn_type: &syn::Type,
     ) -> anyhow::Result<Self> {
-        let type_ = syn_type_to_type(context, type_scope_path, syn_type, PathContext::Declaration)?;
+        let type_ = syn_type_to_type(
+            context,
+            type_scope_path,
+            syn_type,
+            PathContext::Declaration,
+            ErrorLevel::TODO,
+        )?;
         let params = &context.scopes.get(type_scope_path)?.type_params;
         let bounds = Bounds::parse(context, type_scope_path, syn_generics)?;
         let type_params = TypeParameters::new(params.to_vec(), bounds.clone());
