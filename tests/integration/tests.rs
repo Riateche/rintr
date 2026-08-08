@@ -1,7 +1,9 @@
 use {
-    crate::runner::{execute_tests_expecting_error, execute_tests_from_file},
+    crate::{
+        error::with_thread_local_config_for_test,
+        runner::{execute_tests_expecting_error, execute_tests_from_file},
+    },
     insta::assert_snapshot,
-    rintr::suppress_color,
 };
 
 #[test]
@@ -18,7 +20,7 @@ fn basic_test_success() {
 #[test]
 fn basic_test_failure() {
     let error = execute_tests_from_file("../inputs/test_failure.rs", true).unwrap_err();
-    let error = suppress_color(|| error.to_string());
+    let error = with_thread_local_config_for_test(|| error.to_string());
     assert_snapshot!(error, @"1 test(s) failed");
 }
 
