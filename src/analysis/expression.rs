@@ -8,7 +8,7 @@ use {
         definitions::{
             ConstDefinition, FieldsDefinitionKind, FunctionDefinition, StructDefinition,
         },
-        error::{Context, Error, ErrorId, Result, unsupported},
+        error::{Context, Error, ErrorId, Result, ResultCollector, unsupported},
         executor::{binary_op_to_trait, find_matching_method, member_text},
         name_resolver::{
             PathContext, ValueDefinition, resolve_path_as_struct_variant_or_union,
@@ -262,16 +262,17 @@ impl ArrayExpression {
         context: &mut FunctionAnalysisContext<'_>,
         self_type: &Type,
     ) -> Result<()> {
+        let mut results = ResultCollector::new(context.error_level, &self.syn_repr.span());
         for item in &mut self.elements {
-            item.resolve(context)?;
-            context.equalize_types(
+            results.add(item.resolve(context));
+            results.add(context.equalize_types(
                 &item.type_,
                 &item.syn_repr.span(),
                 self_type,
                 Some(&self.syn_repr.span()),
-            )?;
+            ));
         }
-        Ok(())
+        results.into()
     }
 }
 

@@ -37,7 +37,6 @@ pub struct FunctionAnalysisContext<'a> {
     pub error_level: ErrorLevel,
 
     pub scope_path: ScopePath,
-    // pub expected_return_type: Option<&'a Type>,
 }
 
 impl<'a> FunctionAnalysisContext<'a> {
@@ -56,7 +55,6 @@ impl<'a> FunctionAnalysisContext<'a> {
             scope_path: self.scope_path.clone(),
             pop_frame_on_drop: false,
             error_level: self.error_level,
-            // expected_return_type: self.expected_return_type,
         }
     }
 
