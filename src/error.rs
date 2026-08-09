@@ -9,7 +9,7 @@ use {
         collections::HashMap,
         convert::Infallible,
         fmt::{Debug, Display},
-        sync::Arc,
+        sync::{Arc, LazyLock},
     },
     syn::spanned::Spanned,
     tracing::error,
@@ -238,6 +238,8 @@ pub enum ErrorId {
     InvalidCast,
     ExpectedTupleStructOrVariant,
     MethodTraitBoundNotSatisfied,
+    MultipleErrors,
+    Unknown,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -341,6 +343,14 @@ pub struct Error {
     // is never empty
     details: Vec<ErrorDetail>,
 }
+
+pub static MINIMAL_ERROR: LazyLock<Error> = LazyLock::new(|| {
+    Error::new_spanless(
+        ErrorId::Unknown,
+        "error (details omitted due to error level)",
+        ErrorLevel::Minimal,
+    )
+});
 
 impl Error {
     pub fn from_details(details: Vec<ErrorDetail>) -> Self {
@@ -589,6 +599,60 @@ pub fn unsupported(span: &impl Spanned, what: impl Display, level: ErrorLevel) -
         "unsupported",
         level,
     )
+}
+
+pub struct ResultCollector {
+    span: Span,
+    level: ErrorLevel,
+    details: Vec<ErrorDetail>,
+    num_errors: usize,
+}
+
+impl ResultCollector {
+    pub fn new(level: ErrorLevel, spanned: &impl Spanned) -> Self {
+        Self {
+            num_errors: 0,
+            level,
+            span: spanned.span().into_owned(),
+            details: Vec::new(),
+        }
+    }
+
+    pub fn add(&mut self, result: Result<()>) {
+        match result {
+            Ok(()) => {}
+            Err(err) => {
+                self.num_errors += 1;
+                if self.level == ErrorLevel::Detailed {
+                    self.details
+                        .extend_from_slice(err.details_filtering_first(ErrorId::MultipleErrors));
+                }
+            }
+        }
+    }
+}
+
+impl From<ResultCollector> for Result<()> {
+    fn from(value: ResultCollector) -> Self {
+        if value.num_errors == 1 {
+            Err(Error::from_details(value.details))
+        } else if value.num_errors > 0 {
+            if value.level == ErrorLevel::Detailed {
+                Err(Error::new(
+                    ErrorId::MultipleErrors,
+                    &value.span,
+                    format!("{} errors encountered", value.num_errors),
+                    "multiple errors",
+                    value.level,
+                )
+                .with_details(&value.details))
+            } else {
+                Err(MINIMAL_ERROR.clone())
+            }
+        } else {
+            Ok(())
+        }
+    }
 }
 
 #[cfg(test)]
