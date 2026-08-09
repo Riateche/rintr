@@ -7,7 +7,7 @@ use {
             TraitImpl, TraitInstance, TraitItem, TraitPath,
         },
         ensure,
-        error::{Context, Error, ErrorId, ErrorLevel, Result, unsupported},
+        error::{Context, Error, ErrorDetail, ErrorId, ErrorLevel, Result, unsupported},
         executor::{InferencePoint, infer_generic_params},
         namespace::NamespaceKind,
         package::Package,
@@ -21,7 +21,7 @@ use {
     derive_more::From,
     indexmap::IndexMap,
     proc_macro2::Span,
-    std::{collections::BTreeMap, fmt::Display},
+    std::{backtrace::Backtrace, collections::BTreeMap, fmt::Display},
     syn::{Ident, spanned::Spanned},
 };
 
@@ -301,7 +301,6 @@ impl Scopes {
             only_methods_with_receiver,
             only_in_scope: _,
             from_scope_path,
-            diagnostics: _,
             namespace,
             error_level,
         } = query;
@@ -489,7 +488,7 @@ impl Scopes {
     pub fn associated_item(
         &self,
         mut query: AssociatedItemQuery<'_>,
-    ) -> Result<Option<ImplItemDefinition>> {
+    ) -> Result<ImplItemDefinition> {
         let error_level = query.error_level;
         let ctx = query.ctx;
         let self_type = query.self_type;
@@ -504,6 +503,7 @@ impl Scopes {
         }
         let self_type_as_searchable = self_type.to_searchable();
         let mut candidates = Vec::new();
+        let mut error_details = Vec::new();
         for package_id in possible_packages {
             let package = self.0.get(package_id).with_context(error_level, || {
                 format!("unknown package id: {package_id:?}")
@@ -522,12 +522,19 @@ impl Scopes {
                         candidates.push(item);
                     }
                     Err(err) => {
-                        if let Some(diagnostics) = query.diagnostics.as_deref_mut() {
-                            diagnostics.add_details_from(
-                                &err,
+                        if error_level == ErrorLevel::Detailed {
+                            error_details.push(ErrorDetail::new(
+                                ErrorId::UnresolvedName,
                                 item.ident(),
-                                format!("{} is unavailable", item.description_for_error()),
-                            );
+                                format!(
+                                    "{} is unavailable: {}",
+                                    item.description_for_error(),
+                                    err.message(),
+                                ),
+                                None,
+                                error_level,
+                            ));
+                            error_details.extend_from_slice(&err.details()[1..]);
                         }
                     }
                 }
@@ -557,30 +564,37 @@ impl Scopes {
                                     .trait_
                                     .is_in_scope(ctx, from_scope_path)?
                             {
-                                if let Some(diagnostics) = query.diagnostics.as_deref_mut() {
-                                    diagnostics.add_new_detail(
+                                if error_level == ErrorLevel::Detailed {
+                                    error_details.push(ErrorDetail::new(
+                                        ErrorId::UnresolvedName,
                                         item.ident(),
                                         format!(
                                             "unavailable because trait `{}` is not in scope",
                                             item.trait_impl().trait_instance().trait_.ident()
                                         ),
-                                    );
+                                        None,
+                                        error_level,
+                                    ));
                                 }
                                 continue;
                             }
                             candidates.push(found_item);
                         }
                         Err(err) => {
-                            if let Some(diagnostics) = query.diagnostics.as_deref_mut() {
-                                diagnostics.add_details_from(
-                                    &err,
+                            if error_level == ErrorLevel::Detailed {
+                                error_details.push(ErrorDetail::new(
+                                    ErrorId::UnresolvedName,
                                     item.ident(),
                                     format!(
-                                        "{} from {} is unavailable",
+                                        "{} from {} is unavailable: {}",
                                         item.description_for_error(),
-                                        item.trait_impl().trait_instance().description_for_error()
+                                        item.trait_impl().trait_instance().description_for_error(),
+                                        err.message(),
                                     ),
-                                );
+                                    None,
+                                    error_level,
+                                ));
+                                error_details.extend_from_slice(&err.details()[1..]);
                             }
                         }
                     }
@@ -588,15 +602,33 @@ impl Scopes {
             }
         }
 
-        if candidates.len() > 1 {
+        if candidates.is_empty() {
+            println!(
+                "ok1 level: {:?}, details: {:?}\nok1 backtrace: {}",
+                error_level,
+                error_details,
+                Backtrace::capture()
+            );
+            bail!(
+                Error::new(
+                    ErrorId::UnresolvedName,
+                    &ident,
+                    "associated item not found",
+                    "unresolved name",
+                    error_level,
+                )
+                .with_details(&error_details)
+            );
+        } else if candidates.len() > 1 {
             let mut error =
                 unsupported(ident, "multiple impl items with the same name", error_level);
             for candidate in candidates {
                 error = error.with_detail(candidate.ident(), "possible item here");
             }
             bail!(error);
+        } else {
+            Ok(candidates.remove(0))
         }
-        Ok(candidates.into_iter().next())
     }
 
     fn check_trait_impl(
@@ -690,7 +722,6 @@ impl Scopes {
         type_: &Type,
         trait_: TraitRequest<'_>,
         call_site: &Span,
-        mut diagnostics: Option<&mut Error>,
         error_level: ErrorLevel,
     ) -> Result<Vec<ResolvedTraitImpl>> {
         let mut package_ids = vec![type_.owner_package()];
@@ -699,6 +730,7 @@ impl Scopes {
             package_ids.push(trait_package_id);
         }
         let mut candidates = Vec::new();
+        let mut error_details = Vec::new();
         for package_id in package_ids {
             let package = self.0.get(package_id).with_context(error_level, || {
                 format!("unknown package id: {package_id:?}")
@@ -716,20 +748,31 @@ impl Scopes {
                         candidates.push(item);
                     }
                     Err(err) => {
-                        if let Some(diagnostics) = &mut diagnostics {
-                            diagnostics.add_new_detail(
-                                impl_
-                                    .syn_item()
-                                    .map(|i| &i.impl_token.span)
-                                    .unwrap_or(call_site),
-                                err.to_string(),
-                            );
+                        if error_level == ErrorLevel::Detailed {
+                            error_details.extend_from_slice(err.details());
                         }
                     }
                 }
             }
         }
-        Ok(candidates)
+        if !candidates.is_empty() {
+            Ok(candidates)
+        } else {
+            bail!(
+                Error::new(
+                    ErrorId::UnresolvedName,
+                    call_site,
+                    format!(
+                        "{} is not implemented for {}",
+                        trait_.description_for_error(),
+                        type_.description_for_error()
+                    ),
+                    "trait not implemented",
+                    error_level,
+                )
+                .with_details(&error_details)
+            );
+        }
     }
 
     pub fn trait_impl(
@@ -738,11 +781,9 @@ impl Scopes {
         type_: &Type,
         trait_: TraitRequest<'_>,
         call_site: &Span,
-        diagnostics: Option<&mut Error>,
         error_level: ErrorLevel,
-    ) -> Result<Option<ResolvedTraitImpl>> {
-        let candidates =
-            self.trait_impls(ctx, type_, trait_, call_site, diagnostics, error_level)?;
+    ) -> Result<ResolvedTraitImpl> {
+        let candidates = self.trait_impls(ctx, type_, trait_, call_site, error_level)?;
         if candidates.len() > 1 {
             let mut error = Error::new_without_snippet(
                 ErrorId::ConflictingTraitImpl,
@@ -761,7 +802,11 @@ impl Scopes {
             }
             bail!(error);
         }
-        Ok(candidates.into_iter().next())
+
+        candidates
+            .into_iter()
+            .next()
+            .context(error_level, "unexpected empty vec")
     }
 
     pub fn trait_impls_for_type<'a>(
@@ -830,7 +875,6 @@ pub struct AssociatedItemQuery<'a> {
     pub only_methods_with_receiver: bool,
     pub only_in_scope: bool,
     pub from_scope_path: &'a ScopePath,
-    pub diagnostics: Option<&'a mut Error>,
     pub namespace: Option<NamespaceKind>,
     pub error_level: ErrorLevel,
 }
@@ -844,7 +888,6 @@ impl<'a> AssociatedItemQuery<'a> {
             only_methods_with_receiver: self.only_methods_with_receiver,
             only_in_scope: self.only_in_scope,
             from_scope_path: self.from_scope_path,
-            diagnostics: self.diagnostics.as_deref_mut(),
             namespace: self.namespace,
             error_level: self.error_level,
         }
@@ -869,6 +912,13 @@ impl<'a> TraitRequest<'a> {
         match self {
             TraitRequest::Instance(trait_instance) => trait_instance == instance,
             TraitRequest::Path(trait_path) => trait_path == instance.trait_.trait_path(),
+        }
+    }
+
+    fn description_for_error(&self) -> String {
+        match self {
+            TraitRequest::Instance(trait_instance) => trait_instance.description_for_error(),
+            TraitRequest::Path(trait_path) => format!("trait `{}`", trait_path),
         }
     }
 }

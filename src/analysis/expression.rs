@@ -8,7 +8,6 @@ use {
         definitions::{
             ConstDefinition, FieldsDefinitionKind, FunctionDefinition, StructDefinition,
         },
-        ensure,
         error::{Context, Error, ErrorId, ErrorLevel, Result, unsupported},
         executor::{binary_op_to_trait, find_matching_method, member_text},
         name_resolver::{
@@ -500,10 +499,12 @@ impl BinaryExpression {
                             context.interpreter,
                             &self.left.type_,
                             TraitRequest::Path(trait_path),
-                            &self.syn_repr.span(),
-                            None,
+                            &self.syn_repr.op.span(),
                             context.error_level,
-                        )?
+                        )
+                        .map_err(|err| {
+                            err.with_secondary_message(Some("unsupported operator".into()))
+                        })?
                         .into_iter()
                         .filter(|impl_| {
                             if self
@@ -663,7 +664,6 @@ impl IndexExpression {
                 &self.base.type_,
                 TraitRequest::Path(trait_path),
                 &self.syn_repr.span(),
-                None,
                 context.error_level,
             )?
             .into_iter()
@@ -1429,45 +1429,13 @@ impl MethodCallExpression {
     }
 
     pub fn try_promote(&self, context: &mut FunctionAnalysisContext<'_>) -> Result<CallExpression> {
-        let Some(method) = find_matching_method(
+        let method = find_matching_method(
             context.interpreter,
             &context.scope_path,
-            self.receiver.type_.clone(),
+            &self.receiver.type_,
             &self.syn_repr.method,
-            None,
             context.error_level,
-        )?
-        else {
-            let mut error = Error::new(
-                ErrorId::UnresolvedName,
-                &self.syn_repr.method,
-                format!(
-                    "no method `{}` found for {} in the current scope",
-                    &self.syn_repr.method,
-                    self.receiver.type_.description_for_error()
-                ),
-                "unresolved name",
-                context.error_level,
-            );
-            if context.error_level == ErrorLevel::Minimal {
-                // Nobody will read the details; skip the second search.
-                bail!(error);
-            }
-            let second_output = find_matching_method(
-                context.interpreter,
-                &context.scope_path,
-                self.receiver.type_.clone(),
-                &self.syn_repr.method,
-                Some(&mut error),
-                context.error_level,
-            )?;
-            ensure!(
-                second_output.is_none(),
-                context.error_level,
-                "same find operation should return None again"
-            );
-            bail!(error);
-        };
+        )?;
 
         let callable = FunctionPointerExpression {
             kind: FunctionPointerExpressionKind::Function(method.as_function().clone()),

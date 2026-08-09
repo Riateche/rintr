@@ -170,6 +170,10 @@ fn generic_fn_unsatisfied_bound() {
      1 │ fn x<T: Clone>(value: T) {}
        │      ────┬───
        │          ╰───── trait bound introduced here
+       │
+     4 │     x(S);
+       │     ┬
+       │     ╰── trait `core::clone::Clone` is not implemented for struct `crate::S`
     ───╯
     "
     );
@@ -198,6 +202,10 @@ fn generic_fn_unsatisfied_bound_in_where() {
      1 │ fn x<T>(value: T) where T: Clone {}
        │                         ────┬───
        │                             ╰───── trait bound introduced here
+       │
+     4 │     x(S);
+       │     ┬
+       │     ╰── trait `core::clone::Clone` is not implemented for struct `crate::S`
     ───╯
     "
     );
@@ -408,6 +416,10 @@ fn generic_method_unsatisfied_bound() {
       6 │     fn x<T: Tr>(self, value: T) {
         │          ──┬──
         │            ╰──── trait bound introduced here
+        │
+     13 │     A.x(S);
+        │     ───┬──
+        │        ╰──── trait `crate::Tr` is not implemented for struct `crate::S`
     ────╯
     "
     );
@@ -479,6 +491,10 @@ fn generic_method_unsatisfied_impl_bound() {
       5 │ impl<T: Tr> A<T> {
         │      ──┬──
         │        ╰──── trait bound introduced here
+        │
+     13 │     A(S).x();
+        │          ┬
+        │          ╰── trait `crate::Tr` is not implemented for struct `crate::S`
     ────╯
     "
     );
@@ -565,6 +581,10 @@ fn generic_trait_impl_unsatisfied_impl_bound() {
      12 │ impl<T: Tr> Tr2 for A<T> {
         │      ──┬──
         │        ╰──── trait bound introduced here
+        │
+     21 │     A(S).f2();
+        │          ─┬
+        │           ╰── trait `crate::Tr` is not implemented for struct `crate::S`
     ────╯
     "
     );
@@ -640,6 +660,10 @@ fn generic_method_unsatisfied_trait_bound_referencing_impl_param() {
       8 │         T: Tr,
         │         ──┬──
         │           ╰──── trait bound introduced here
+        │
+     16 │     A(S).x(S);
+        │          ┬
+        │          ╰── trait `crate::Tr` is not implemented for struct `crate::S`
     ────╯
     "
     );

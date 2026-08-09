@@ -1,6 +1,6 @@
 use {
     crate::{
-        ScopePath, bail,
+        ScopePath,
         context::InterpreterContext,
         definitions::TraitInstance,
         ensure,
@@ -245,29 +245,31 @@ impl Bounds {
                                 .any(|p| p.has_type_params())
                         {
                             new_requirements.push(Requirement::Trait(new_trait_instance));
-                        } else if let Some(trait_impl) = context.scopes.trait_impl(
-                            context,
-                            &new_type,
-                            (&new_trait_instance).into(),
-                            call_site,
-                            None,
-                            error_level,
-                        )? {
-                            new_items.extend_from_slice(trait_impl.generics().bounds().items());
                         } else {
-                            bail!(
-                                Error::new(
-                                    ErrorId::TraitBoundNotSatisfied,
+                            let trait_impl = context
+                                .scopes
+                                .trait_impl(
+                                    context,
+                                    &new_type,
+                                    (&new_trait_instance).into(),
                                     call_site,
-                                    format!(
-                                        "the trait bound `{}: {}` is not satisfied",
-                                        new_type, new_trait_instance
-                                    ),
-                                    "unsatisfied trait bound",
-                                    error_level
+                                    error_level,
                                 )
-                                .with_detail(span, "trait bound introduced here")
-                            );
+                                .map_err(|err| {
+                                    Error::new(
+                                        ErrorId::TraitBoundNotSatisfied,
+                                        call_site,
+                                        format!(
+                                            "the trait bound `{}: {}` is not satisfied",
+                                            new_type, new_trait_instance
+                                        ),
+                                        "unsatisfied trait bound",
+                                        error_level,
+                                    )
+                                    .with_detail(span, "trait bound introduced here")
+                                    .with_details(err.details())
+                                })?;
+                            new_items.extend_from_slice(trait_impl.generics().bounds().items());
                         }
                     }
                 }

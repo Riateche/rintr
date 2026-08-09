@@ -3,7 +3,6 @@ use {
         bail,
         context::InterpreterContext,
         definitions::{ImplItemDefinition, MethodDefinition},
-        ensure,
         error::{Context, Error, ErrorId, ErrorLevel, Result, unsupported},
         executor::{
             ExecutionContext, ExpressionOutput, execute_expression,
@@ -31,45 +30,13 @@ pub fn execute_method_call(
         &TypeHint::Infer
     )?);
 
-    let Some(method) = find_matching_method(
+    let method = find_matching_method(
         context.interpreter,
         scope_path,
-        receiver.type_().clone(),
+        receiver.type_(),
         &expr_call.method,
-        None,
         context.error_level,
-    )?
-    else {
-        let mut error = Error::new(
-            ErrorId::UnresolvedName,
-            &expr_call.method,
-            format!(
-                "no method `{}` found for {} in the current scope",
-                expr_call.method,
-                receiver.type_().description_for_error()
-            ),
-            "unresolved name",
-            context.error_level,
-        );
-        if context.error_level == ErrorLevel::Minimal {
-            // Nobody will read the details; skip the second search.
-            bail!(error);
-        }
-        let second_output = find_matching_method(
-            context.interpreter,
-            scope_path,
-            receiver.type_().clone(),
-            &expr_call.method,
-            Some(&mut error),
-            context.error_level,
-        )?;
-        ensure!(
-            second_output.is_none(),
-            context.error_level,
-            "same find operation should return None again"
-        );
-        bail!(error);
-    };
+    )?;
 
     if method.arguments_excluding_receiver().len() != expr_call.args.len() {
         bail!(Error::new(
@@ -125,29 +92,70 @@ pub fn execute_method_call(
 pub fn find_matching_method(
     context: &InterpreterContext,
     from_scope_path: &ScopePath,
-    receiver_type: Type,
+    receiver_type: &Type,
     method_name: &Ident,
-    diagnostics: Option<&mut Error>,
     error_level: ErrorLevel,
-) -> Result<Option<MethodDefinition>> {
-    let Some(item) = context.scopes.associated_item(AssociatedItemQuery {
+) -> Result<MethodDefinition> {
+    match find_matching_method_inner(
+        context,
+        from_scope_path,
+        receiver_type,
+        method_name,
+        ErrorLevel::Minimal,
+    ) {
+        Ok(method) => Ok(method),
+        Err(error) => {
+            match error_level {
+                ErrorLevel::Minimal => {
+                    // Nobody will read the details; skip the second search.
+                    bail!(error);
+                }
+                ErrorLevel::Detailed => {
+                    let Err(error) = find_matching_method_inner(
+                        context,
+                        from_scope_path,
+                        receiver_type,
+                        method_name,
+                        error_level,
+                    ) else {
+                        bail!(error_level, "same find operation should return None again");
+                    };
+
+                    bail!(error.with_first_message(
+                        format!(
+                            "no method `{}` found for {} in the current scope",
+                            method_name,
+                            receiver_type.description_for_error()
+                        ),
+                        Some("unresolved name".into())
+                    ));
+                }
+            }
+        }
+    }
+}
+
+fn find_matching_method_inner(
+    context: &InterpreterContext,
+    from_scope_path: &ScopePath,
+    receiver_type: &Type,
+    method_name: &Ident,
+    error_level: ErrorLevel,
+) -> Result<MethodDefinition> {
+    let item = context.scopes.associated_item(AssociatedItemQuery {
         ctx: context,
         self_type: &receiver_type,
         ident: method_name,
         only_methods_with_receiver: true,
         only_in_scope: true,
         from_scope_path,
-        diagnostics,
         namespace: None,
         error_level,
-    })?
-    else {
-        return Ok(None);
-    };
+    })?;
     let method = match item {
         ImplItemDefinition::Method(method) => method,
         ImplItemDefinition::Const(_) => bail!(error_level, "requested method, got const"),
         ImplItemDefinition::Type(..) => bail!(error_level, "requested method, got type"),
     };
-    Ok(Some(method))
+    Ok(method)
 }

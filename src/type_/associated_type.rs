@@ -50,13 +50,15 @@ impl UnresolvedAssociatedType {
                     &new_self_type,
                     TraitRequest::Instance(&new_trait),
                     span,
-                    None,
                     error_level,
-                )?
-                .with_context(error_level, || {
-                    format!(
-                        "cannot resolve associated type: \
+                )
+                .map_err(|err| {
+                    err.with_first_message(
+                        format!(
+                            "cannot resolve associated type: \
                         missing `impl {new_trait} for {new_self_type}`"
+                        ),
+                        Some("missing trait implementation".into()),
                     )
                 })?;
             let resolved = impl_

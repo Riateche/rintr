@@ -425,6 +425,12 @@ impl Error {
         self
     }
 
+    #[must_use]
+    pub fn with_details(mut self, details: &[ErrorDetail]) -> Self {
+        self.add_details(details);
+        self
+    }
+
     /// Add a note to the error.
     #[must_use]
     pub fn with_spanless_detail(mut self, note: impl Display) -> Self {
@@ -454,6 +460,29 @@ impl Error {
 
     pub fn backtrace(&self) -> Option<&Backtrace> {
         self.details.iter().find_map(|d| d.backtrace())
+    }
+
+    pub fn set_first_message(&mut self, message: impl Display, secondary_message: Option<String>) {
+        self.details[0].message = message.to_string();
+        self.details[0].secondary_message = secondary_message;
+    }
+
+    pub fn with_first_message(
+        mut self,
+        message: impl Display,
+        secondary_message: Option<String>,
+    ) -> Self {
+        self.set_first_message(message, secondary_message);
+        self
+    }
+
+    pub fn set_secondary_message(&mut self, secondary_message: Option<String>) {
+        self.details[0].secondary_message = secondary_message;
+    }
+
+    pub fn with_secondary_message(mut self, secondary_message: Option<String>) -> Self {
+        self.set_secondary_message(secondary_message);
+        self
     }
 }
 
@@ -502,7 +531,8 @@ impl Display for Error {
                         && let Some(backtrace) = detail.backtrace()
                         && backtrace.status() == BacktraceStatus::Captured
                     {
-                        report = report.with_note(backtrace);
+                        report = report
+                            .with_note(format!("Backtrace for {detail_message:?}:\n{backtrace}"));
                     }
                 } else if i != 0 {
                     // `details[0]` is already the report message.
@@ -534,7 +564,7 @@ impl Display for Error {
                     && let Some(backtrace) = detail.backtrace()
                     && backtrace.status() == BacktraceStatus::Captured
                 {
-                    writeln!(f, "{}", backtrace)?;
+                    writeln!(f, "Backtrace:\n{}", backtrace)?;
                 }
             }
         }
