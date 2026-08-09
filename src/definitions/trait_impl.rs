@@ -394,6 +394,7 @@ impl TraitImpl {
         &self.0.type_params
     }
 
+    #[expect(dead_code)]
     pub fn syn_item(&self) -> Option<&Arc<syn::ItemImpl>> {
         self.0.syn_item.as_ref()
     }

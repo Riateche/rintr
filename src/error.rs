@@ -408,16 +408,6 @@ impl Error {
         self.details.extend_from_slice(details);
     }
 
-    pub fn add_details_from(
-        &mut self,
-        other: &Error,
-        spanned: &impl Spanned,
-        prefix: impl Display,
-    ) {
-        self.add_new_detail(spanned, format!("{}: {}", prefix, other.details[0].message));
-        self.add_details(&other.details[1..]);
-    }
-
     /// Add a detail to the error.
     ///
     /// Detail is a message attached to a code span.
