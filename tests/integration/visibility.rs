@@ -321,38 +321,56 @@ fn private_not_available_outside_two_modules() {
     assert_snapshot!(
         execute_expecting_error(&code.replace("$vis", PRIVATE_VISIBILITIES[0])),
         @"
-        Error: cannot find `func` in `crate::a::b`
-           ╭─[ main.rs:9:11 ]
-           │
-         9 │     a::b::func();
-           │           ──┬─
-           │             ╰─── not found
-        ───╯
-        "
+    Error: cannot find `func` in `crate::a::b`
+       ╭─[ main.rs:9:11 ]
+       │
+     9 │     a::b::func();
+       │           ──┬─
+       │             ╰─── not found
+       │
+       ├─[ main.rs:9:11 ]
+       │
+     3 │         fn func() {
+       │            ──┬─
+       │              ╰─── function `crate::a::b::func` is unavailable due to visibility specifier
+    ───╯
+    "
     );
     assert_snapshot!(
         execute_expecting_error(&code.replace("$vis", PRIVATE_VISIBILITIES[1])),
         @"
-        Error: cannot find `func` in `crate::a::b`
-           ╭─[ main.rs:9:11 ]
-           │
-         9 │     a::b::func();
-           │           ──┬─
-           │             ╰─── not found
-        ───╯
-        "
+    Error: cannot find `func` in `crate::a::b`
+       ╭─[ main.rs:9:11 ]
+       │
+     9 │     a::b::func();
+       │           ──┬─
+       │             ╰─── not found
+       │
+       ├─[ main.rs:9:11 ]
+       │
+     3 │         pub(in crate::a) fn func() {
+       │                             ──┬─
+       │                               ╰─── function `crate::a::b::func` is unavailable due to visibility specifier
+    ───╯
+    "
     );
     assert_snapshot!(
         execute_expecting_error(&code.replace("$vis", PRIVATE_VISIBILITIES[2])),
         @"
-        Error: cannot find `func` in `crate::a::b`
-           ╭─[ main.rs:9:11 ]
-           │
-         9 │     a::b::func();
-           │           ──┬─
-           │             ╰─── not found
-        ───╯
-        "
+    Error: cannot find `func` in `crate::a::b`
+       ╭─[ main.rs:9:11 ]
+       │
+     9 │     a::b::func();
+       │           ──┬─
+       │             ╰─── not found
+       │
+       ├─[ main.rs:9:11 ]
+       │
+     3 │         pub(in self) fn func() {
+       │                         ──┬─
+       │                           ╰─── function `crate::a::b::func` is unavailable due to visibility specifier
+    ───╯
+    "
     );
     assert_eq!(PRIVATE_VISIBILITIES.len(), 3, "update test if changed");
 }
@@ -385,6 +403,10 @@ fn private_not_available_outside_module() {
      3 │         b::func();
        │            ──┬─
        │              ╰─── not found
+       │
+     6 │         fn func() {
+       │            ──┬─
+       │              ╰─── function `crate::a::b::func` is unavailable due to visibility specifier
     ───╯
     "
     );
@@ -397,6 +419,10 @@ fn private_not_available_outside_module() {
      3 │         b::func();
        │            ──┬─
        │              ╰─── not found
+       │
+     6 │         fn func() {
+       │            ──┬─
+       │              ╰─── function `crate::a::b::func` is unavailable due to visibility specifier
     ───╯
     "
     );
@@ -409,6 +435,10 @@ fn private_not_available_outside_module() {
      3 │         b::func();
        │            ──┬─
        │              ╰─── not found
+       │
+     6 │         fn func() {
+       │            ──┬─
+       │              ╰─── function `crate::a::b::func` is unavailable due to visibility specifier
     ───╯
     "
     );
@@ -548,6 +578,12 @@ fn private_not_available_in_another_crate() {
      2 │     dep1::m::item();
        │              ──┬─
        │                ╰─── not found
+       │
+       ├─[ dep1/src/lib.rs:2:8 ]
+       │
+     2 │     fn item() {
+       │        ──┬─
+       │          ╰─── function `dep1::m::item` is unavailable due to visibility specifier
     ───╯
     ");
 }
@@ -618,6 +654,12 @@ fn pub_crate_not_available_in_another_crate() {
      2 │     dep1::m::item();
        │              ──┬─
        │                ╰─── not found
+       │
+       ├─[ dep1/src/lib.rs:2:19 ]
+       │
+     2 │     pub(crate) fn item() {
+       │                   ──┬─
+       │                     ╰─── function `dep1::m::item` is unavailable due to visibility specifier
     ───╯
     ");
 }
@@ -700,6 +742,12 @@ fn pub_super_not_visible_above_super() {
      9 │     a::b::item();
        │           ──┬─
        │             ╰─── not found
+       │
+       ├─[ main.rs:9:11 ]
+       │
+     3 │         pub(super) fn item() {
+       │                       ──┬─
+       │                         ╰─── function `crate::a::b::item` is unavailable due to visibility specifier
     ───╯
     "
     );
@@ -728,6 +776,12 @@ fn pub_super_not_available_in_another_crate() {
      2 │     dep1::a::b::item();
        │                 ──┬─
        │                   ╰─── not found
+       │
+       ├─[ dep1/src/lib.rs:3:23 ]
+       │
+     3 │         pub(super) fn item() {
+       │                       ──┬─
+       │                         ╰─── function `dep1::a::b::item` is unavailable due to visibility specifier
     ───╯
     ");
 }
@@ -814,6 +868,12 @@ fn pub_in_module_not_visible_above_module() {
      11 │     a::b::c::item();
         │              ──┬─
         │                ╰─── not found
+        │
+        ├─[ main.rs:11:14 ]
+        │
+      4 │             pub(in crate::a) fn item() {
+        │                                 ──┬─
+        │                                   ╰─── function `crate::a::b::c::item` is unavailable due to visibility specifier
     ────╯
     "
     );
@@ -844,6 +904,12 @@ fn pub_in_module_not_available_in_another_crate() {
      2 │     dep1::a::b::c::item();
        │                    ──┬─
        │                      ╰─── not found
+       │
+       ├─[ dep1/src/lib.rs:4:33 ]
+       │
+     4 │             pub(in crate::a) fn item() {
+       │                                 ──┬─
+       │                                   ╰─── function `dep1::a::b::c::item` is unavailable due to visibility specifier
     ───╯
     ");
 }

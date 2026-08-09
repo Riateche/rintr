@@ -289,6 +289,10 @@ impl<ItemType> Namespace<ItemType> {
         self.items.get(ident)
     }
 
+    pub fn get_key_value(&self, ident: &Ident) -> Option<(&Ident, &ItemType)> {
+        self.items.get_key_value(ident)
+    }
+
     pub fn get_mut(&mut self, ident: &Ident) -> Option<&mut ItemType> {
         self.items.get_mut(ident)
     }

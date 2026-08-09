@@ -611,7 +611,7 @@ impl Scopes {
             );
             bail!(
                 Error::new(
-                    ErrorId::UnresolvedName,
+                    ErrorId::AssociatedItemNotFound,
                     &ident,
                     "associated item not found",
                     "unresolved name",
@@ -760,7 +760,7 @@ impl Scopes {
         } else {
             bail!(
                 Error::new(
-                    ErrorId::UnresolvedName,
+                    ErrorId::MissingTraitImpl,
                     call_site,
                     format!(
                         "{} is not implemented for {}",

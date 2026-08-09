@@ -175,6 +175,7 @@ pub enum ErrorId {
     Internal,
     SyntaxError,
     UnresolvedName,
+    AssociatedItemNotFound,
     InvalidNumberOfArguments,
     TypeMismatch,
     Unsupported,
@@ -184,6 +185,7 @@ pub enum ErrorId {
     EmptyPath,
     TooManySuperInPath,
     UnresolvedNameInPath,
+    DescendIntoEnumVariant,
     DuplicateName,
     ExpectedExpression,
     ExpectedFunction,
@@ -452,6 +454,14 @@ impl Error {
 
     pub fn details(&self) -> &[ErrorDetail] {
         &self.details
+    }
+
+    pub fn details_filtering_first(&self, skip_first_if_id: ErrorId) -> &[ErrorDetail] {
+        if self.details[0].id == skip_first_if_id {
+            &self.details[1..]
+        } else {
+            &self.details
+        }
     }
 
     pub fn level(&self) -> ErrorLevel {
