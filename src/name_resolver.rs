@@ -132,7 +132,6 @@ pub fn resolve_path_as_type(
         binding_frames,
         path_context,
         namespace: NamespaceKind::Type,
-        diagnostics: None,
         error_level,
     };
     match resolve_path_as_type_inner2(args.reborrow()) {
@@ -142,15 +141,10 @@ pub fn resolve_path_as_type(
                 // Nobody will look at this error, so skip the whole diagnostics pass.
                 return Err(err);
             }
-            let mut error = err;
-            args.diagnostics = Some(&mut error);
-            let r = resolve_path_as_type_inner2(args);
-            ensure!(
-                r.is_err(),
-                error_level,
-                "unexpected success on diagnostics run"
-            );
-            Err(error)
+            match resolve_path_as_type_inner2(args) {
+                Ok(_) => bail!(error_level, "unexpected success on diagnostics run"),
+                Err(err) => Err(err),
+            }
         }
     }
 }
@@ -1313,7 +1307,9 @@ fn lookup_segment_in_scope(
                                     "missing trait implementation",
                                     error_level,
                                 )
-                                .with_details(&err.details()[1..])
+                                .with_details(
+                                    err.details_filtering_first(ErrorId::MissingTraitImpl),
+                                )
                             })?;
                         let item = impl_
                             .item(&ctx.segment.ident)
@@ -1753,7 +1749,6 @@ pub fn resolve_path(
         namespace,
         path_context,
         binding_frames,
-        diagnostics: None,
         error_level,
     }) {
         Ok(value) => Ok(value),
@@ -1762,8 +1757,7 @@ pub fn resolve_path(
                 // Nobody will look at this error, so skip the whole diagnostics pass.
                 return Err(err);
             }
-            let mut error = err;
-            let r = resolve_path_inner2(ResolvePathInnerArgs {
+            match resolve_path_inner2(ResolvePathInnerArgs {
                 context,
                 original_scope_path,
                 qself,
@@ -1771,15 +1765,11 @@ pub fn resolve_path(
                 namespace,
                 path_context,
                 binding_frames,
-                diagnostics: Some(&mut error),
                 error_level,
-            });
-            ensure!(
-                r.is_err(),
-                error_level,
-                "unexpected success on diagnostics run"
-            );
-            Err(error)
+            }) {
+                Ok(_) => bail!(error_level, "unexpected success on diagnostics run"),
+                Err(err) => Err(err),
+            }
         }
     }
 }
@@ -1812,7 +1802,6 @@ struct ResolvePathInnerArgs<'a> {
     namespace: NamespaceKind,
     path_context: PathContext,
     binding_frames: Option<&'a BindingFrames>,
-    diagnostics: Option<&'a mut Error>,
     error_level: ErrorLevel,
 }
 
@@ -1826,7 +1815,6 @@ impl<'a> ResolvePathInnerArgs<'a> {
             namespace: self.namespace,
             path_context: self.path_context,
             binding_frames: self.binding_frames,
-            diagnostics: self.diagnostics.as_deref_mut(),
             error_level: self.error_level,
         }
     }
@@ -1858,7 +1846,6 @@ fn resolve_path_inner(args: ResolvePathInnerArgs, stage: ResolveStage) -> Result
         namespace,
         path_context,
         binding_frames,
-        diagnostics,
         error_level,
     } = args;
     let mut pos = ResolutionPos::Scope(original_scope_path.clone());

@@ -21,7 +21,7 @@ use {
     derive_more::From,
     indexmap::IndexMap,
     proc_macro2::Span,
-    std::{backtrace::Backtrace, collections::BTreeMap, fmt::Display},
+    std::{collections::BTreeMap, fmt::Display},
     syn::{Ident, spanned::Spanned},
 };
 
@@ -603,12 +603,6 @@ impl Scopes {
         }
 
         if candidates.is_empty() {
-            println!(
-                "ok1 level: {:?}, details: {:?}\nok1 backtrace: {}",
-                error_level,
-                error_details,
-                Backtrace::capture()
-            );
             bail!(
                 Error::new(
                     ErrorId::AssociatedItemNotFound,

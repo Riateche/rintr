@@ -8,7 +8,7 @@ use {
         definitions::{
             ConstDefinition, FieldsDefinitionKind, FunctionDefinition, StructDefinition,
         },
-        error::{Context, Error, ErrorId, ErrorLevel, Result, unsupported},
+        error::{Context, Error, ErrorId, Result, unsupported},
         executor::{binary_op_to_trait, find_matching_method, member_text},
         name_resolver::{
             PathContext, ValueDefinition, resolve_path_as_struct_variant_or_union,

@@ -144,7 +144,7 @@ fn find_matching_method_inner(
 ) -> Result<MethodDefinition> {
     let item = context.scopes.associated_item(AssociatedItemQuery {
         ctx: context,
-        self_type: &receiver_type,
+        self_type: receiver_type,
         ident: method_name,
         only_methods_with_receiver: true,
         only_in_scope: true,
