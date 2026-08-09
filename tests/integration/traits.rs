@@ -393,7 +393,7 @@ fn missing_add_impl() {
         }
         "#,
         @"
-    Error: trait `core::ops::arith::Add<crate::S>` is not implemented for struct `crate::S`
+    Error: trait `core::ops::arith::Add` is not implemented for struct `crate::S`
        ╭─[ main.rs:3:10 ]
        │
      3 │     S(1) + S(2);
@@ -1059,6 +1059,10 @@ fn trait_blanket_impl_unsatisfied_bound() {
       7 │ impl<T: Tr1> Tr2 for T {
         │      ───┬──
         │         ╰──── trait bound introduced here
+        │
+     16 │     println!("{}", S(3).f2());
+        │                         ─┬
+        │                          ╰── trait `crate::Tr1` is not implemented for struct `crate::S`
     ────╯
     "#
     );

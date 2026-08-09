@@ -1101,7 +1101,6 @@ fn lookup_segment_in_scope(
     pos: &ResolutionPos,
     lookup_type: LookupType,
     visited_scopes: &mut HashSet<ScopePath>,
-    mut diagnostics: Option<&mut Error>,
 ) -> Result<Option<ResolvedPath>> {
     let error_level = ctx.error_level;
     match lookup_type {
@@ -1185,6 +1184,8 @@ fn lookup_segment_in_scope(
                 }
             }
 
+            let mut error_details = Vec::new();
+
             if !ctx.is_first_segment
                 && (ctx.path_context == PathContext::Expression
                     || ctx.path_context == PathContext::Declaration)
@@ -1197,22 +1198,23 @@ fn lookup_segment_in_scope(
                     ResolutionPos::Trait(_) => None,
                 };
                 if let Some(type_) = current_type {
-                    if let Some(impl_item) =
-                        ctx.interpreter
-                            .scopes
-                            .associated_item(AssociatedItemQuery {
-                                ctx: ctx.interpreter,
-                                self_type: &type_,
-                                ident: &ctx.segment.ident,
-                                only_methods_with_receiver: false,
-                                only_in_scope: true,
-                                from_scope_path: ctx.original_scope_path,
-                                error_level,
-                                diagnostics: diagnostics.as_deref_mut(),
-                                namespace: Some(ctx.segment_namespace),
-                            })?
-                    {
-                        return Ok(Some(ResolvedPath::ImplItem(impl_item)));
+                    let query = AssociatedItemQuery {
+                        ctx: ctx.interpreter,
+                        self_type: &type_,
+                        ident: &ctx.segment.ident,
+                        only_methods_with_receiver: false,
+                        only_in_scope: true,
+                        from_scope_path: ctx.original_scope_path,
+                        error_level,
+                        namespace: Some(ctx.segment_namespace),
+                    };
+                    match ctx.interpreter.scopes.associated_item(query) {
+                        Ok(impl_item) => return Ok(Some(ResolvedPath::ImplItem(impl_item))),
+                        Err(err) => {
+                            if error_level == ErrorLevel::Detailed {
+                                error_details.extend_from_slice(err.details());
+                            }
+                        }
                     }
                     if let Some(bindings) = ctx.binding_frames
                         && ctx.segment_namespace == NamespaceKind::Type
@@ -1262,10 +1264,9 @@ fn lookup_segment_in_scope(
                                 qself_type,
                                 (&trait_instance).into(),
                                 &ctx.segment.span(),
-                                diagnostics.as_deref_mut(),
                                 error_level,
-                            )?
-                            .ok_or_else(|| {
+                            )
+                            .map_err(|err| {
                                 Error::new(
                                     ErrorId::MissingTraitImpl,
                                     &ctx.qself_span(),
@@ -1277,6 +1278,7 @@ fn lookup_segment_in_scope(
                                     "missing trait implementation",
                                     error_level,
                                 )
+                                .with_details(&err.details()[1..])
                             })?;
                         // println!("got impl: {:#?}", impl_);
                         let item = impl_
@@ -1308,7 +1310,6 @@ fn lookup_segment_in_scope(
                         &ResolutionPos::Scope(base_scope.path.clone()),
                         LookupType::Regular,
                         visited_scopes,
-                        diagnostics.as_deref_mut(),
                     )? {
                         candidates.push((import, output));
                     } else if let Some(output) = lookup_segment_in_scope(
@@ -1316,7 +1317,6 @@ fn lookup_segment_in_scope(
                         &ResolutionPos::Scope(base_scope.path.clone()),
                         LookupType::GlobImports,
                         visited_scopes,
-                        diagnostics.as_deref_mut(),
                     )? {
                         candidates.push((import, output));
                     }
@@ -1381,7 +1381,6 @@ fn lookup_segment_in_scope(
                             &ResolutionPos::Scope(prelude_scope.path.clone()),
                             LookupType::Regular,
                             visited_scopes,
-                            diagnostics.as_deref_mut(),
                         )? {
                             return Ok(Some(output));
                         } else if let Some(output) = lookup_segment_in_scope(
@@ -1389,7 +1388,6 @@ fn lookup_segment_in_scope(
                             &ResolutionPos::Scope(prelude_scope.path.clone()),
                             LookupType::GlobImports,
                             visited_scopes,
-                            diagnostics,
                         )? {
                             return Ok(Some(output));
                         }
@@ -1416,44 +1414,28 @@ fn resolve_regular_segment(
     context: &InterpreterContext,
     pos: &ResolutionPos,
     ctx: SegmentContext<'_>,
-    mut diagnostics: Option<&mut Error>,
 ) -> Result<ResolvedPath> {
     if ctx.is_first_segment && ctx.stage == ResolveStage::LangPreludeFallback {
-        if let Some(output) = resolve_regular_segment_stage(
-            context,
-            pos,
-            ctx,
-            LookupType::Preludes,
-            diagnostics.as_deref_mut(),
-        )? {
+        if let Some(output) =
+            resolve_regular_segment_stage(context, pos, ctx, LookupType::Preludes)?
+        {
             return Ok(output);
         }
         return Err(unresolved_name_error(pos, ctx));
     }
 
-    if let Some(output) = resolve_regular_segment_stage(
-        context,
-        pos,
-        ctx,
-        LookupType::Regular,
-        diagnostics.as_deref_mut(),
-    )? {
+    if let Some(output) = resolve_regular_segment_stage(context, pos, ctx, LookupType::Regular)? {
         return Ok(output);
     }
 
-    if let Some(output) = resolve_regular_segment_stage(
-        context,
-        pos,
-        ctx,
-        LookupType::GlobImports,
-        diagnostics.as_deref_mut(),
-    )? {
+    if let Some(output) = resolve_regular_segment_stage(context, pos, ctx, LookupType::GlobImports)?
+    {
         return Ok(output);
     }
 
     if ctx.is_first_segment {
         if let Some(output) =
-            resolve_regular_segment_stage(context, pos, ctx, LookupType::Preludes, diagnostics)?
+            resolve_regular_segment_stage(context, pos, ctx, LookupType::Preludes)?
         {
             return Ok(output);
         }
@@ -1496,7 +1478,6 @@ fn resolve_regular_segment_stage(
     pos: &ResolutionPos,
     ctx: SegmentContext<'_>,
     lookup_type: LookupType,
-    mut diagnostics: Option<&mut Error>,
 ) -> Result<Option<ResolvedPath>> {
     if ctx.is_first_segment
         && ctx.stage == ResolveStage::Normal
@@ -1513,7 +1494,6 @@ fn resolve_regular_segment_stage(
                 &ResolutionPos::Scope(walker.current_path().clone()),
                 lookup_type,
                 &mut visited_scopes,
-                diagnostics.as_deref_mut(),
             )? {
                 return Ok(Some(resolved));
             }
@@ -1525,8 +1505,7 @@ fn resolve_regular_segment_stage(
         }
     } else {
         let mut visited_scopes = HashSet::new();
-        if let Some(resolved) =
-            lookup_segment_in_scope(ctx, pos, lookup_type, &mut visited_scopes, diagnostics)?
+        if let Some(resolved) = lookup_segment_in_scope(ctx, pos, lookup_type, &mut visited_scopes)?
         {
             Ok(Some(resolved))
         } else {
@@ -1752,7 +1731,7 @@ fn resolve_path_inner(args: ResolvePathInnerArgs, stage: ResolveStage) -> Result
         namespace,
         path_context,
         binding_frames,
-        mut diagnostics,
+        diagnostics,
         error_level,
     } = args;
     let mut pos = ResolutionPos::Scope(original_scope_path.clone());
@@ -1920,7 +1899,7 @@ fn resolve_path_inner(args: ResolvePathInnerArgs, stage: ResolveStage) -> Result
                         ));
                     }
                 } else {
-                    resolve_regular_segment(context, &pos, ctx, diagnostics.as_deref_mut())?
+                    resolve_regular_segment(context, &pos, ctx)?
                 }
             }
         };

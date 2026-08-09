@@ -198,7 +198,6 @@ fn right_operand_type_hint(
                 left_type,
                 trait_path.into(),
                 call_site,
-                None,
                 error_level,
             )?
             .into_iter()
