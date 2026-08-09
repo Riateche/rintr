@@ -619,38 +619,53 @@ impl ResultCollector {
     }
 
     pub fn add(&mut self, result: Result<()>) {
+        if let Err(err) = result {
+            self.add_error(err);
+        }
+    }
+
+    /// Collect the error, if any, and hand back the value on success.
+    ///
+    /// `None` means the caller should skip the work that depends on the value while
+    /// still going through with everything else it can report.
+    #[must_use]
+    pub fn add_value<T>(&mut self, result: Result<T>) -> Option<T> {
         match result {
-            Ok(()) => {}
+            Ok(value) => Some(value),
             Err(err) => {
-                self.num_errors += 1;
-                if self.level == ErrorLevel::Detailed {
-                    self.details
-                        .extend_from_slice(err.details_filtering_first(ErrorId::MultipleErrors));
-                }
+                self.add_error(err);
+                None
             }
+        }
+    }
+
+    fn add_error(&mut self, err: Error) {
+        self.num_errors += 1;
+        if self.level == ErrorLevel::Detailed {
+            self.details
+                .extend_from_slice(err.details_filtering_first(ErrorId::MultipleErrors));
         }
     }
 }
 
 impl From<ResultCollector> for Result<()> {
     fn from(value: ResultCollector) -> Self {
-        if value.num_errors == 1 {
-            Err(Error::from_details(value.details))
-        } else if value.num_errors > 0 {
-            if value.level == ErrorLevel::Detailed {
-                Err(Error::new(
-                    ErrorId::MultipleErrors,
-                    &value.span,
-                    format!("{} errors encountered", value.num_errors),
-                    "multiple errors",
-                    value.level,
-                )
-                .with_details(&value.details))
-            } else {
-                Err(MINIMAL_ERROR.clone())
-            }
-        } else {
+        if value.num_errors == 0 {
             Ok(())
+        } else if value.level != ErrorLevel::Detailed {
+            // No details were collected, so there is nothing to report beyond the failure.
+            Err(MINIMAL_ERROR.clone())
+        } else if value.num_errors == 1 {
+            Err(Error::from_details(value.details))
+        } else {
+            Err(Error::new(
+                ErrorId::MultipleErrors,
+                &value.span,
+                format!("{} errors encountered", value.num_errors),
+                "multiple errors",
+                value.level,
+            )
+            .with_details(&value.details))
         }
     }
 }
