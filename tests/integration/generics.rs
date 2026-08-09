@@ -404,14 +404,16 @@ fn generic_method_unsatisfied_bound() {
         }
         "#,
         @"
-    Error: the trait bound `crate::S: crate::Tr` is not satisfied
-        ╭─[ main.rs:13:5 ]
+    Error: the method `x` exists for struct `crate::A`, but its trait bounds were not satisfied
+        ╭─[ main.rs:13:7 ]
         │
      13 │     A.x(S);
-        │     ───┬──
-        │        ╰──── unsatisfied trait bound
+        │     ──┬┬──
+        │       ╰───── method cannot be called due to unsatisfied trait bounds
+        │        │
+        │        ╰──── the trait bound `crate::S: crate::Tr` is not satisfied
         │
-        ├─[ main.rs:13:5 ]
+        ├─[ main.rs:13:7 ]
         │
       6 │     fn x<T: Tr>(self, value: T) {
         │          ──┬──
@@ -473,18 +475,14 @@ fn generic_method_unsatisfied_impl_bound() {
         }
         "#,
         @"
-    Error: no method `x` found for struct `crate::A<crate::S>` in the current scope
+    Error: the method `x` exists for struct `crate::A<_>`, but its trait bounds were not satisfied
         ╭─[ main.rs:13:10 ]
         │
      13 │     A(S).x();
-        │          ┬
-        │          ╰── unresolved name
-        │
-        ├─[ main.rs:13:10 ]
-        │
-      6 │     fn x(self) {
-        │        ┬
-        │        ╰── method `x` is unavailable: the trait bound `crate::S: crate::Tr` is not satisfied
+        │     ────┬┬──
+        │         ╰───── the trait bound `crate::S: crate::Tr` is not satisfied
+        │          │
+        │          ╰──── method cannot be called due to unsatisfied trait bounds
         │
         ├─[ main.rs:13:10 ]
         │
@@ -493,8 +491,8 @@ fn generic_method_unsatisfied_impl_bound() {
         │        ╰──── trait bound introduced here
         │
      13 │     A(S).x();
-        │          ┬
-        │          ╰── trait `crate::Tr` is not implemented for struct `crate::S`
+        │     ────┬───
+        │         ╰───── trait `crate::Tr` is not implemented for struct `crate::S`
     ────╯
     "
     );
@@ -563,18 +561,14 @@ fn generic_trait_impl_unsatisfied_impl_bound() {
         }
         "#,
         @"
-    Error: no method `f2` found for struct `crate::A<crate::S>` in the current scope
+    Error: the method `f2` exists for struct `crate::A<_>`, but its trait bounds were not satisfied
         ╭─[ main.rs:21:10 ]
         │
      21 │     A(S).f2();
-        │          ─┬
-        │           ╰── unresolved name
-        │
-        ├─[ main.rs:21:10 ]
-        │
-     13 │     fn f2(self) {
-        │        ─┬
-        │         ╰── method `f2` from trait `crate::Tr2` is unavailable: the trait bound `crate::S: crate::Tr` is not satisfied
+        │     ────┬─┬──
+        │         ╰────── the trait bound `crate::S: crate::Tr` is not satisfied
+        │           │
+        │           ╰──── method cannot be called due to unsatisfied trait bounds
         │
         ├─[ main.rs:21:10 ]
         │
@@ -583,8 +577,8 @@ fn generic_trait_impl_unsatisfied_impl_bound() {
         │        ╰──── trait bound introduced here
         │
      21 │     A(S).f2();
-        │          ─┬
-        │           ╰── trait `crate::Tr` is not implemented for struct `crate::S`
+        │     ────┬────
+        │         ╰────── trait `crate::Tr` is not implemented for struct `crate::S`
     ────╯
     "
     );
@@ -644,26 +638,24 @@ fn generic_method_unsatisfied_trait_bound_referencing_impl_param() {
         }
         "#,
         @"
-    Error: no method `x` found for struct `crate::A<crate::S>` in the current scope
+    Error: the method `x` exists for struct `crate::A<_>`, but its trait bounds were not satisfied
         ╭─[ main.rs:16:10 ]
         │
      16 │     A(S).x(S);
-        │          ┬
-        │          ╰── unresolved name
+        │     ────┬┬───
+        │         ╰────── the trait bound `crate::S: crate::Tr` is not satisfied
+        │          │
+        │          ╰───── method cannot be called due to unsatisfied trait bounds
         │
         ├─[ main.rs:16:10 ]
-        │
-      6 │     fn x(self, value: T)
-        │        ┬
-        │        ╰── method `x` is unavailable: the trait bound `crate::S: crate::Tr` is not satisfied
         │
       8 │         T: Tr,
         │         ──┬──
         │           ╰──── trait bound introduced here
         │
      16 │     A(S).x(S);
-        │          ┬
-        │          ╰── trait `crate::Tr` is not implemented for struct `crate::S`
+        │     ────┬────
+        │         ╰────── trait `crate::Tr` is not implemented for struct `crate::S`
     ────╯
     "
     );

@@ -237,6 +237,7 @@ pub enum ErrorId {
     InvalidMonomorphization,
     InvalidCast,
     ExpectedTupleStructOrVariant,
+    MethodTraitBoundNotSatisfied,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]

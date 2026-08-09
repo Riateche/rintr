@@ -391,12 +391,12 @@ pub fn resolve_function(context: &InterpreterContext, function: &FunctionDefinit
             context.current_type_substitutions.clear();
             if !context.new_type_substitutions.is_empty() {
                 *context.had_progress = true;
+                tracing::trace!("result: {result:?}");
                 tracing::trace!("-------------------\nblock: {block:#?}");
                 tracing::trace!(
                     "new_type_substitutions: {:?}",
                     context.new_type_substitutions
                 );
-                tracing::trace!("result: {result:?}");
             }
             mem::swap(
                 context.current_type_substitutions,
