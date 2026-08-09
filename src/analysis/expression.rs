@@ -169,17 +169,15 @@ impl Expression {
         &self.type_
     }
 
-    fn try_promote(&mut self, _context: &mut FunctionAnalysisContext<'_>) -> Result<()> {
+    fn try_promote(&mut self, context: &mut FunctionAnalysisContext<'_>) -> Result<()> {
         match &self.kind {
             ExpressionKind::Binary(_) | ExpressionKind::Unary(_) | ExpressionKind::Index(_) => {
                 // TODO
             }
-            ExpressionKind::MethodCall(_expression) => {
-                // TODO: solve remaining error reporting issues
-                // let output = expression.try_promote(context)?;
-                // self.kind = output.into();
-                // *context.had_progress = true;
-                // println!("MethodCall promote success");
+            ExpressionKind::MethodCall(expression) => {
+                let output = expression.try_promote(context)?;
+                self.kind = output.into();
+                *context.had_progress = true;
             }
             _ => {}
         }
@@ -1437,6 +1435,17 @@ impl MethodCallExpression {
             context.error_level,
         )?;
 
+        let mut mapping = context.insert_unknowns_mapping(method.as_function().generics());
+        if let Some(generics) = method.as_function().impl_or_trait_generics() {
+            mapping.extend(context.insert_unknowns_mapping(generics));
+        }
+        let method = method.substitute_params(
+            context.interpreter,
+            self.syn_repr.method.span(),
+            &mapping,
+            context.error_level,
+        )?;
+
         let callable = FunctionPointerExpression {
             kind: FunctionPointerExpressionKind::Function(method.as_function().clone()),
             syn_repr: self.syn_repr.clone().into(),
@@ -1538,6 +1547,14 @@ impl SynExprFunctionPointer {
             SynExprFunctionPointer::Index(expr) => expr.span(),
         }
     }
+
+    pub fn as_method_call(&self) -> Option<&syn::ExprMethodCall> {
+        if let Self::MethodCall(v) = self {
+            Some(v)
+        } else {
+            None
+        }
+    }
 }
 
 #[derive(Debug, Clone)]
@@ -1564,12 +1581,39 @@ impl FunctionPointerExpression {
     ) -> Result<()> {
         match &mut self.kind {
             FunctionPointerExpressionKind::Function(definition) => {
-                *definition = definition.substitute_params(
-                    context.interpreter,
-                    &self.syn_repr.span(),
-                    context.current_type_substitutions,
-                    context.error_level,
-                )?;
+                *definition = definition
+                    .substitute_params(
+                        context.interpreter,
+                        &self.syn_repr.span(),
+                        context.current_type_substitutions,
+                        context.error_level,
+                    )
+                    .map_err(|err| {
+                        if let Some(syn_method) = self.syn_repr.as_method_call() {
+                            let Some(first_arg) = definition.fn_type().arguments().first() else {
+                                return Error::new_spanless(
+                                    ErrorId::Internal,
+                                    "missing first argument for method",
+                                    crate::ErrorLevel::Detailed,
+                                );
+                            };
+                            Error::new(
+                                ErrorId::MethodTraitBoundNotSatisfied,
+                                &syn_method.method,
+                                format!(
+                                    "the method `{}` exists for {}, \
+                                    but its trait bounds were not satisfied",
+                                    &syn_method.method,
+                                    first_arg.description_for_error(),
+                                ),
+                                "method cannot be called due to unsatisfied trait bounds",
+                                context.error_level,
+                            )
+                            .with_details(err.details())
+                        } else {
+                            err
+                        }
+                    })?;
             }
             FunctionPointerExpressionKind::ParameterDependent(method) => {
                 // TODO: verify bounds
