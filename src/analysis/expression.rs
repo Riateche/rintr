@@ -6,7 +6,8 @@ use {
         },
         bail,
         definitions::{
-            ConstDefinition, FieldsDefinitionKind, FunctionDefinition, StructDefinition,
+            ConstDefinition, FieldsDefinitionKind, FunctionDefinition, MethodDefinition,
+            StructDefinition,
         },
         error::{Context, Error, ErrorId, Result, ResultCollector, unsupported},
         executor::{binary_op_to_trait, find_matching_method, member_text},
@@ -907,6 +908,18 @@ pub enum SynExprCall {
     Index(syn::ExprIndex),
 }
 
+impl From<SynExprCall> for syn::Expr {
+    fn from(value: SynExprCall) -> Self {
+        match value {
+            SynExprCall::Call(expr) => syn::Expr::Call(expr),
+            SynExprCall::MethodCall(expr) => syn::Expr::MethodCall(expr),
+            SynExprCall::Binary(expr) => syn::Expr::Binary(expr),
+            SynExprCall::Unary(expr) => syn::Expr::Unary(expr),
+            SynExprCall::Index(expr) => syn::Expr::Index(expr),
+        }
+    }
+}
+
 impl SynExprCall {
     pub fn span(&self) -> Cow<'_, Span> {
         match self {
@@ -947,6 +960,65 @@ impl CallExpression {
                 .map(|element| Expression::new(element.clone(), context))
                 .collect::<Result<_>>()?,
             syn_repr: syn_repr.into(),
+        })
+    }
+
+    pub fn from_method(
+        method: &MethodDefinition,
+        arguments: Vec<Expression>,
+        syn_repr: impl Into<SynExprCall>,
+        context: &mut FunctionAnalysisContext<'_>,
+    ) -> Result<Self> {
+        let syn_repr = syn_repr.into();
+        let operation_span = match &syn_repr {
+            SynExprCall::Call(expr) => expr.func.span(),
+            SynExprCall::MethodCall(expr) => Cow::Borrowed(expr.method.span()),
+            SynExprCall::Binary(expr) => expr.op.span(),
+            SynExprCall::Unary(expr) => expr.op.span(),
+            SynExprCall::Index(expr) => Cow::Owned(expr.bracket_token.span.open()),
+        };
+        let callable_syn_expr = match &syn_repr {
+            SynExprCall::Call(expr) => (*expr.func).clone(),
+            SynExprCall::MethodCall(expr) => syn::Expr::MethodCall(expr.clone()),
+            SynExprCall::Binary(expr) => syn::Expr::Binary(expr.clone()),
+            SynExprCall::Unary(expr) => syn::Expr::Unary(expr.clone()),
+            SynExprCall::Index(expr) => syn::Expr::Index(expr.clone()),
+        };
+        let operation_repr = match &syn_repr {
+            SynExprCall::Call(_) => bail!(
+                context.error_level,
+                "SynExprCall::Call in CallExpression::from_method"
+            ),
+            SynExprCall::MethodCall(expr) => SynExprFunctionPointer::MethodCall(expr.clone()),
+            SynExprCall::Binary(expr) => SynExprFunctionPointer::Binary(expr.clone()),
+            SynExprCall::Unary(expr) => SynExprFunctionPointer::Unary(expr.clone()),
+            SynExprCall::Index(expr) => SynExprFunctionPointer::Index(expr.clone()),
+        };
+
+        let mut mapping = context.insert_unknowns_mapping(method.as_function().generics());
+        if let Some(generics) = method.as_function().impl_or_trait_generics() {
+            mapping.extend(context.insert_unknowns_mapping(generics));
+        }
+        let method = method.substitute_params(
+            context.interpreter,
+            &operation_span,
+            &mapping,
+            context.error_level,
+        )?;
+
+        let callable = FunctionPointerExpression {
+            kind: FunctionPointerExpressionKind::Function(method.as_function().clone()),
+            syn_repr: operation_repr,
+        };
+
+        Ok(CallExpression {
+            callable: Box::new(Expression {
+                kind: callable.into(),
+                type_: method.as_function().fn_type().clone().into(),
+                syn_repr: callable_syn_expr,
+            }),
+            arguments,
+            syn_repr,
         })
     }
 
@@ -1544,22 +1616,6 @@ impl MethodCallExpression {
             context.error_level,
         )?;
 
-        let mut mapping = context.insert_unknowns_mapping(method.as_function().generics());
-        if let Some(generics) = method.as_function().impl_or_trait_generics() {
-            mapping.extend(context.insert_unknowns_mapping(generics));
-        }
-        let method = method.substitute_params(
-            context.interpreter,
-            self.syn_repr.method.span(),
-            &mapping,
-            context.error_level,
-        )?;
-
-        let callable = FunctionPointerExpression {
-            kind: FunctionPointerExpressionKind::Function(method.as_function().clone()),
-            syn_repr: self.syn_repr.clone().into(),
-        };
-
         let method_receiver_type = method
             .receiver_type()
             .context(context.error_level, "missing receiver type")?;
@@ -1588,19 +1644,14 @@ impl MethodCallExpression {
             )),
         };
 
-        let output = CallExpression {
-            callable: Box::new(Expression {
-                kind: callable.into(),
-                type_: method.as_function().fn_type().clone().into(),
-                syn_repr: syn::Expr::MethodCall(self.syn_repr.clone()),
-            }),
-            arguments: once(receiver_expr)
+        CallExpression::from_method(
+            &method,
+            once(receiver_expr)
                 .chain(self.arguments.iter().cloned())
                 .collect(),
-            syn_repr: self.syn_repr.clone().into(),
-        };
-
-        Ok(output)
+            self.syn_repr.clone(),
+            context,
+        )
     }
 }
 
