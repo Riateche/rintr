@@ -231,10 +231,16 @@ impl Literal {
 }
 
 #[derive(Debug, Clone)]
+pub enum LocalInitValue {
+    Expression(Expression),
+    Argument(usize),
+}
+
+#[derive(Debug, Clone)]
 pub struct Local {
     pub pattern: Pattern,
     pub type_ascription: Option<Type>,
-    pub init_value: Option<Expression>,
+    pub init_value: Option<LocalInitValue>,
     pub diverge: Option<Expression>,
     pub syn_repr: SynLocalOrArg,
 }
@@ -269,7 +275,8 @@ impl Local {
                 .init
                 .as_ref()
                 .map(|init| Expression::new((*init.expr).clone(), context))
-                .transpose()?,
+                .transpose()?
+                .map(LocalInitValue::Expression),
             diverge: syn_repr
                 .init
                 .as_ref()
@@ -289,11 +296,11 @@ impl Local {
                 context.error_level,
             )?;
         }
-        if let Some(init_value) = &mut self.init_value {
+        if let Some(LocalInitValue::Expression(init_value)) = &mut self.init_value {
             init_value.resolve(context)?;
         }
         self.pattern.resolve(context)?;
-        if let Some(init_value) = &self.init_value {
+        if let Some(LocalInitValue::Expression(init_value)) = &self.init_value {
             context.equalize_types(
                 &self.pattern.type_,
                 &self.pattern.syn_repr.span(),
@@ -336,7 +343,12 @@ impl Local {
             init_value: self
                 .init_value
                 .as_ref()
-                .map(|value| value.substitute_params(context, span, mapping, error_level))
+                .map(|value| match value {
+                    LocalInitValue::Expression(expression) => Ok(LocalInitValue::Expression(
+                        expression.substitute_params(context, span, mapping, error_level)?,
+                    )),
+                    LocalInitValue::Argument(pos) => Ok(LocalInitValue::Argument(*pos)),
+                })
                 .transpose()?,
             diverge: self
                 .diverge
