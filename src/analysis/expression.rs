@@ -18,7 +18,7 @@ use {
         operators::WELL_KNOWN_TRAITS,
         scope_path::ScopePathComponent,
         scopes::TraitRequest,
-        type_::{FnType, TupleType, Type},
+        type_::{FloatType, FnType, IntegerType, NumericType, TupleType, Type},
     },
     cadd::convert::IntoType,
     derive_more::From,
@@ -41,6 +41,8 @@ pub enum ExpressionKind {
     ForLoop(ForLoopExpression),
     // Preseved to track attributes.
     Group(GroupExpression),
+    Parenthesized(ParenthesizedExpression),
+
     Loop(LoopExpression),
     If(IfExpression),
     Literal(LiteralExpression),
@@ -49,7 +51,6 @@ pub enum ExpressionKind {
     LocalBindingValue(LocalBindingValueExpression),
     UnitStructOrVariantValue(UnitStructOrVariantValueExpression),
     Const(ConstExpression),
-    Parenthesized(ParenthesizedExpression),
     Range(RangeExpression),
     Reference(ReferenceExpression),
     Return(ReturnExpression),
@@ -1609,19 +1610,42 @@ impl LiteralExpression {
         context: &mut FunctionAnalysisContext<'_>,
         self_type: &Type,
     ) -> Result<()> {
-        self.literal.type_ = self.literal.type_.substitute_params(
+        let mut results = ResultCollector::new(context.error_level, &self.syn_repr.span());
+        if let Some(new_type) = results.add_value(self.literal.type_.substitute_params(
             context.interpreter,
             &self.syn_repr.span(),
             context.current_type_substitutions,
             context.error_level,
-        )?;
+        )) {
+            self.literal.type_ = new_type;
+        }
+        if context.strength == 3 {
+            if let Type::Numeric(numeric) = &self.literal.type_ {
+                if numeric.is_unknown_integer() {
+                    results.add(context.equalize_types(
+                        &self.literal.type_,
+                        self.literal.syn_repr.span(),
+                        &Type::Numeric(NumericType::Integer(IntegerType::I32)),
+                        None,
+                    ));
+                } else if numeric.is_unknown_float() {
+                    results.add(context.equalize_types(
+                        &self.literal.type_,
+                        self.literal.syn_repr.span(),
+                        &Type::Numeric(NumericType::Float(FloatType::F64)),
+                        None,
+                    ));
+                }
+            }
+        }
         // TODO: validate type after substitution
-        context.equalize_types(
+        results.add(context.equalize_types(
             &self.literal.type_,
             self.literal.syn_repr.span(),
             self_type,
             None,
-        )
+        ));
+        results.into()
     }
 }
 

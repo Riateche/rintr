@@ -418,15 +418,6 @@ impl Block {
                     local.resolve(context)?;
                 }
                 Statement::Expr(expression, _semi) => {
-                    // let expected_type = if semi.is_some() {
-                    //     Some(Type::UNIT)
-                    // } else {
-                    //     None
-                    // };
-                    // let mut context = FunctionAnalysisContext {
-                    //     expected_return_type: expected_type.as_ref(),
-                    //     ..context.reborrow()
-                    // };
                     expression.resolve(context)?;
                 }
             }

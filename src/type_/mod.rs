@@ -467,6 +467,43 @@ impl Type {
         matches!(self, Self::Unknown(..))
     }
 
+    pub fn has_unknowns(&self, known_params: &[TypeParameter]) -> bool {
+        match self {
+            Type::Numeric(type_) => type_.is_unknown(),
+            Type::Str | Type::Never => false,
+            Type::Slice { item } => item.has_unknowns(known_params),
+            Type::Tuple(type_) => type_.fields().iter().any(|f| f.has_unknowns(known_params)),
+            Type::Enum(type_) => type_
+                .generics()
+                .iter()
+                .any(|f| f.has_unknowns(known_params)),
+            Type::Struct(type_) => type_
+                .generics()
+                .iter()
+                .any(|f| f.has_unknowns(known_params)),
+            Type::Fn(fn_type) => {
+                fn_type.return_type().has_unknowns(known_params)
+                    || fn_type
+                        .arguments()
+                        .iter()
+                        .any(|f| f.has_unknowns(known_params))
+            }
+            Type::Ref { target } | Type::RefMut { target } | Type::DeferredDeref { target } => {
+                target.has_unknowns(known_params)
+            }
+            Type::GenericParameter(param) => !known_params.iter().any(|t| t == param),
+            Type::Unknown(_) => true,
+            Type::AssociatedType(type_) => {
+                type_.self_type().has_unknowns(known_params)
+                    || type_
+                        .trait_()
+                        .arguments()
+                        .iter()
+                        .any(|f| f.has_unknowns(known_params))
+            }
+        }
+    }
+
     /// Returns `true` if the type is [`Never`].
     ///
     /// [`Never`]: Type::Never
@@ -481,6 +518,14 @@ impl Type {
     #[must_use]
     pub fn is_ref_mut(&self) -> bool {
         matches!(self, Self::RefMut { .. })
+    }
+
+    /// Returns `true` if the type is [`GenericParameter`].
+    ///
+    /// [`GenericParameter`]: Type::GenericParameter
+    #[must_use]
+    pub fn is_generic_parameter(&self) -> bool {
+        matches!(self, Self::GenericParameter(..))
     }
 }
 

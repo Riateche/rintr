@@ -5,9 +5,9 @@ use {
         bail,
         binding::{Binding, BindingFrameKind, BindingFrames},
         context::InterpreterContext,
-        definitions::{FunctionDefinition, TypeParameters},
+        definitions::{FunctionDefinition, TypeParameter, TypeParameters},
         ensure,
-        error::{Context, Error, ErrorDetail, ErrorId, ErrorLevel, Result},
+        error::{Context, Error, ErrorDetail, ErrorId, ErrorLevel, Result, ResultCollector},
         executor::syn_type_to_type_with_binding_frames,
         name_resolver::PathContext,
         scope_path::ScopePathComponent,
@@ -20,12 +20,20 @@ use {
     std::{iter::once, mem},
 };
 
-const MAX_STRENGTH: u32 = 2;
+const MAX_STRENGTH: u32 = 3;
 
 pub struct FunctionAnalysisContext<'a> {
     pub definition: &'a FunctionDefinition,
     pub interpreter: &'a InterpreterContext,
+    pub known_params: &'a [TypeParameter],
     pub binding_frames: &'a mut BindingFrames,
+    /// ```text
+    /// ≥1 - infer left side of binary / base of unary based on return type;
+    /// ≥1 - infer right side of binary based on trait impls;
+    /// ≥1 - if condition;
+    /// <2 - promote errors ignored, ≥2 - promote errors returned;
+    /// 3 (max) - numeric type fallback.
+    /// ```
     pub strength: u32,
     pub had_progress: &'a mut bool,
     pub next_unknown_type_id: &'a mut u64,
@@ -34,6 +42,7 @@ pub struct FunctionAnalysisContext<'a> {
     pub details: &'a mut Vec<ErrorDetail>,
     pub locals: &'a mut IndexMap<LocalBindingIdent, Type>,
     pub pop_frame_on_drop: bool,
+    pub ensure_full_resolution: bool,
     pub error_level: ErrorLevel,
 
     pub scope_path: ScopePath,
@@ -45,6 +54,7 @@ impl<'a> FunctionAnalysisContext<'a> {
             definition: self.definition,
             interpreter: self.interpreter,
             binding_frames: self.binding_frames,
+            known_params: self.known_params,
             strength: self.strength,
             current_type_substitutions: self.current_type_substitutions,
             new_type_substitutions: self.new_type_substitutions,
@@ -54,6 +64,7 @@ impl<'a> FunctionAnalysisContext<'a> {
             next_unknown_type_id: self.next_unknown_type_id,
             scope_path: self.scope_path.clone(),
             pop_frame_on_drop: false,
+            ensure_full_resolution: false,
             error_level: self.error_level,
         }
     }
@@ -89,6 +100,26 @@ impl<'a> FunctionAnalysisContext<'a> {
         type2: &Type,
         span2: Option<&Span>,
     ) -> Result<()> {
+        if self.ensure_full_resolution {
+            let types_spans = [(type1, span1), (type2, span2.unwrap_or(span1))];
+            for (type_, span) in types_spans {
+                if type_.has_unknowns(self.known_params) {
+                    let message = if type_.is_unknown() || type_.is_generic_parameter() {
+                        "cannot infer type of this expression".to_owned()
+                    } else {
+                        format!("cannot fully infer type `{type_}`")
+                    };
+                    bail!(Error::new(
+                        ErrorId::CannotInferType,
+                        span,
+                        message,
+                        "unknown type",
+                        self.error_level
+                    ));
+                }
+            }
+        }
+
         if type1 == type2 {
             return Ok(());
         }
@@ -209,7 +240,7 @@ fn type_substitutions(type1: &Type, type2: &Type) -> Option<Vec<(Type, Type)>> {
         // This is fine even if type1 is also unknown.
         return Some(vec![(type2.clone(), type1.clone())]);
     }
-    if !type1.is_never() && type2.is_never() {
+    if !type1.is_never() && !type1.is_unknown() && type2.is_never() {
         // Never can coerce to any other type.
         return Some(vec![]);
     }
@@ -267,6 +298,7 @@ fn type_substitutions(type1: &Type, type2: &Type) -> Option<Vec<(Type, Type)>> {
         }
         // They could be the same, but we don't have enough information yet.
         (Type::AssociatedType(_), _) | (_, Type::AssociatedType(_)) => Some(Vec::new()),
+        (Type::Unknown(_), Type::Never) => Some(vec![(type1.clone(), type2.clone())]),
         _ => None,
     }
 }
@@ -294,14 +326,22 @@ pub fn resolve_function(context: &InterpreterContext, function: &FunctionDefinit
     let mut new_type_substitutions = IndexMap::new();
     let mut locals = IndexMap::new();
     let mut details = Vec::new();
-    // TODO: init argument patterns
+    let known_params = function
+        .impl_or_trait_generics()
+        .into_iter()
+        .flat_map(|g| g.params())
+        .chain(function.generics().params())
+        .cloned()
+        .collect_vec();
 
     let mut context = FunctionAnalysisContext {
         interpreter: context,
         definition: function,
         binding_frames: &mut binding_frames,
+        known_params: &known_params,
         strength: 0,
         pop_frame_on_drop: true,
+        ensure_full_resolution: false,
         current_type_substitutions: &mut current_type_substitutions,
         new_type_substitutions: &mut new_type_substitutions,
         details: &mut details,
@@ -363,27 +403,10 @@ pub fn resolve_function(context: &InterpreterContext, function: &FunctionDefinit
     loop {
         *context.had_progress = false;
 
-        for local in context.locals.values_mut() {
-            // This `?` escapes the loop and is reported, so it wants full detail even
-            // while the iterations below are running at `Minimal`.
-            *local = local.substitute_params(
-                context.interpreter,
-                function.ident().span(),
-                context.current_type_substitutions,
-                ErrorLevel::Detailed,
-            )?;
-        }
-
         // Failures are expected while iterating towards a fixpoint, and all but the last
         // one are discarded, so don't pay for messages we'll never show.
         context.error_level = ErrorLevel::Minimal;
-        let result = block.resolve(
-            &mut context,
-            Some((
-                function.fn_type().return_type(),
-                &function.implementation().return_type_span(),
-            )),
-        );
+        let result = resolve_locals_and_block(&mut block, &mut context);
 
         if result.is_ok() {
             context.current_type_substitutions.clear();
@@ -400,34 +423,22 @@ pub fn resolve_function(context: &InterpreterContext, function: &FunctionDefinit
                 context.current_type_substitutions,
                 context.new_type_substitutions,
             );
+        } else {
+            context
+                .current_type_substitutions
+                .extend(context.new_type_substitutions.drain(..));
         }
 
         if *context.had_progress {
             context.strength = 0;
         } else if context.strength == MAX_STRENGTH {
-            if result.is_err() {
-                // This error is the one that gets reported, so resolve once more to
-                // collect the diagnostics we skipped above. Substitutions are only
-                // updated on success, so the state is exactly what it was for the failed
-                // run and this must fail the same way.
-                context.error_level = ErrorLevel::Detailed;
-                let detailed = block.resolve(
-                    &mut context,
-                    Some((
-                        function.fn_type().return_type(),
-                        &function.implementation().return_type_span(),
-                    )),
-                );
-                ensure!(
-                    detailed.is_err(),
-                    ErrorLevel::Detailed,
-                    format!(
-                        "unexpected success when re-resolving `{}` for diagnostics",
-                        function.fn_scope_path()
-                    )
-                );
-                detailed?;
-            }
+            context.ensure_full_resolution = true;
+            // This error is the one that gets reported, so resolve once more to
+            // collect the diagnostics we skipped above. Substitutions are only
+            // updated on success, so the state is exactly what it was for the failed
+            // run and this must fail the same way.
+            context.error_level = ErrorLevel::Detailed;
+            resolve_locals_and_block(&mut block, &mut context)?;
             break;
         } else {
             context.strength += 1;
@@ -441,4 +452,29 @@ pub fn resolve_function(context: &InterpreterContext, function: &FunctionDefinit
 
     // TODO: check that everything is inferred
     Ok(())
+}
+
+fn resolve_locals_and_block(
+    block: &mut Block,
+    context: &mut FunctionAnalysisContext<'_>,
+) -> Result<()> {
+    let mut results = ResultCollector::new(context.error_level, context.definition.ident());
+    for (ident, local) in &mut *context.locals {
+        if let Some(new_local) = results.add_value(local.substitute_params(
+            context.interpreter,
+            ident.0.span(),
+            context.current_type_substitutions,
+            ErrorLevel::Detailed,
+        )) {
+            *local = new_local;
+        }
+    }
+    results.add(block.resolve(
+        context,
+        Some((
+            context.definition.fn_type().return_type(),
+            &context.definition.implementation().return_type_span(),
+        )),
+    ));
+    results.into()
 }
