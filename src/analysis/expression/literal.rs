@@ -1,0 +1,66 @@
+use {
+    crate::{
+        analysis::{Literal, function::FunctionAnalysisContext},
+        error::{Result, ResultCollector},
+        type_::{FloatType, IntegerType, NumericType, Type},
+    },
+    syn::spanned::Spanned,
+};
+
+#[derive(Debug, Clone)]
+pub struct LiteralExpression {
+    pub literal: Literal,
+    pub syn_repr: syn::ExprLit,
+}
+
+impl LiteralExpression {
+    pub fn new(syn_repr: syn::ExprLit, context: &mut FunctionAnalysisContext<'_>) -> Result<Self> {
+        Ok(Self {
+            literal: Literal::new(syn_repr.lit.clone(), context)?,
+            syn_repr,
+        })
+    }
+
+    pub fn resolve(
+        &mut self,
+        context: &mut FunctionAnalysisContext<'_>,
+        self_type: &Type,
+    ) -> Result<()> {
+        let mut results = ResultCollector::new(context.error_level, &self.syn_repr.span());
+        if let Some(new_type) = results.add_value(self.literal.type_.substitute_params(
+            context.interpreter,
+            &self.syn_repr.span(),
+            context.current_type_substitutions,
+            context.error_level,
+        )) {
+            self.literal.type_ = new_type;
+        }
+        if context.strength == 3 {
+            if let Type::Numeric(numeric) = &self.literal.type_ {
+                if numeric.is_unknown_integer() {
+                    results.add(context.equalize_types(
+                        &self.literal.type_,
+                        self.literal.syn_repr.span(),
+                        &Type::Numeric(NumericType::Integer(IntegerType::I32)),
+                        None,
+                    ));
+                } else if numeric.is_unknown_float() {
+                    results.add(context.equalize_types(
+                        &self.literal.type_,
+                        self.literal.syn_repr.span(),
+                        &Type::Numeric(NumericType::Float(FloatType::F64)),
+                        None,
+                    ));
+                }
+            }
+        }
+        // TODO: validate type after substitution
+        results.add(context.equalize_types(
+            &self.literal.type_,
+            self.literal.syn_repr.span(),
+            self_type,
+            None,
+        ));
+        results.into()
+    }
+}

@@ -1,0 +1,125 @@
+use {
+    crate::{
+        analysis::{
+            expression::{CallExpression, Expression},
+            function::FunctionAnalysisContext,
+        },
+        bail,
+        error::{Context, Result, ResultCollector, unsupported},
+        executor::find_matching_method,
+        type_::Type,
+    },
+    std::iter::once,
+    syn::spanned::Spanned,
+};
+
+// Temporary representation, should be replaced with `ResolvedCallExpression`.
+#[derive(Debug, Clone)]
+pub struct MethodCallExpression {
+    pub receiver: Box<Expression>,
+    pub generic_arguments: Vec<Type>,
+    pub arguments: Vec<Expression>,
+    pub syn_repr: syn::ExprMethodCall,
+}
+
+impl MethodCallExpression {
+    pub fn new(
+        syn_repr: syn::ExprMethodCall,
+        context: &mut FunctionAnalysisContext<'_>,
+    ) -> Result<Self> {
+        let mut generic_arguments = Vec::new();
+        if let Some(turbofish) = &syn_repr.turbofish {
+            for arg in &turbofish.args {
+                #[expect(clippy::single_match)]
+                match arg {
+                    syn::GenericArgument::Type(type_) => {
+                        generic_arguments.push(context.parse_type(type_)?);
+                    }
+                    // TODO: support other options
+                    _ => {}
+                }
+            }
+        }
+        Ok(Self {
+            receiver: Box::new(Expression::new((*syn_repr.receiver).clone(), context)?),
+            generic_arguments,
+            arguments: syn_repr
+                .args
+                .iter()
+                .map(|element| Expression::new(element.clone(), context))
+                .collect::<Result<_>>()?,
+            syn_repr,
+        })
+    }
+
+    pub fn resolve(
+        &mut self,
+        context: &mut FunctionAnalysisContext<'_>,
+        _self_type: &Type,
+    ) -> Result<()> {
+        let mut results = ResultCollector::new(context.error_level, &self.syn_repr.span());
+        for type_ in &mut self.generic_arguments {
+            let substituted = results.add_value(type_.substitute_params(
+                context.interpreter,
+                &self.syn_repr.span(),
+                context.current_type_substitutions,
+                context.error_level,
+            ));
+            if let Some(substituted) = substituted {
+                *type_ = substituted;
+            }
+        }
+        results.add(self.receiver.resolve(context));
+        for argument in &mut self.arguments {
+            results.add(argument.resolve(context));
+        }
+        results.into()
+    }
+
+    pub fn promote(&self, context: &mut FunctionAnalysisContext<'_>) -> Result<CallExpression> {
+        let method = find_matching_method(
+            context.interpreter,
+            &context.scope_path,
+            &self.receiver.type_,
+            &self.syn_repr.method,
+            context.error_level,
+        )?;
+
+        let method_receiver_type = method
+            .receiver_type()
+            .context(context.error_level, "missing receiver type")?;
+        let receiver_expr = match method_receiver_type {
+            _ if method_receiver_type == &self.receiver.type_ => (*self.receiver).clone(),
+            Type::Ref { target } | Type::RefMut { target } if **target == self.receiver.type_ => {
+                Expression::new_reference(
+                    (*self.receiver).clone(),
+                    method_receiver_type.is_ref_mut(),
+                )
+            }
+            _ => bail!(unsupported(
+                &self.receiver.syn_repr,
+                format!(
+                    "receiver type: declared `{}`, actual `{}`",
+                    method_receiver_type, &self.receiver.type_
+                ),
+                context.error_level
+            )),
+        };
+
+        CallExpression::from_method(
+            &method,
+            once(receiver_expr)
+                .chain(self.arguments.iter().cloned())
+                .collect(),
+            self.syn_repr.clone(),
+            context,
+        )
+    }
+}
+
+pub enum SynMethodCall {
+    MethodCall(syn::ExprMethodCall),
+    Binary(syn::ExprBinary),
+    Unary(syn::ExprUnary),
+    Index(syn::ExprIndex),
+}

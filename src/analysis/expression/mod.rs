@@ -1,0 +1,329 @@
+mod array;
+mod assign;
+mod binary;
+mod block;
+mod break_;
+mod call;
+mod cast;
+mod const_;
+mod field_access;
+mod for_loop;
+mod function_pointer;
+mod group;
+mod if_;
+mod index;
+mod literal;
+mod local_binding_value;
+mod loop_;
+mod match_;
+mod method_call;
+mod parenthesized;
+mod path;
+mod range;
+mod reference;
+mod return_;
+mod struct_or_variant;
+mod tuple;
+mod unary;
+mod unit_struct_or_variant_value;
+mod while_loop;
+
+// Re-exported to keep every expression type reachable as `analysis::expression::*`,
+// even the ones nothing outside its own submodule names yet.
+#[allow(unused_imports)]
+pub use self::{
+    array::ArrayExpression,
+    assign::AssignExpression,
+    binary::BinaryExpression,
+    block::{BlockExpression, SynExprBlock},
+    break_::BreakExpression,
+    call::{CallExpression, SynExprCall},
+    cast::CastExpression,
+    const_::{ConstExpression, ConstKind},
+    field_access::{FieldAccessExpression, FieldAccessKind},
+    for_loop::ForLoopExpression,
+    function_pointer::{
+        FunctionPointerExpression, FunctionPointerExpressionKind, SynExprFunctionPointer,
+    },
+    group::GroupExpression,
+    if_::IfExpression,
+    index::IndexExpression,
+    literal::LiteralExpression,
+    local_binding_value::LocalBindingValueExpression,
+    loop_::LoopExpression,
+    match_::{MatchArm, MatchExpression},
+    method_call::{MethodCallExpression, SynMethodCall},
+    parenthesized::ParenthesizedExpression,
+    path::parse_path_expression,
+    range::RangeExpression,
+    reference::{ReferenceExpression, SynReference},
+    return_::ReturnExpression,
+    struct_or_variant::{FieldValue, StructOrVariantExpression},
+    tuple::TupleExpression,
+    unary::UnaryExpression,
+    unit_struct_or_variant_value::UnitStructOrVariantValueExpression,
+    while_loop::WhileLoopExpression,
+};
+
+use {
+    crate::{
+        analysis::function::FunctionAnalysisContext,
+        bail,
+        error::{Result, ResultCollector, unsupported},
+        type_::Type,
+    },
+    derive_more::From,
+    syn::spanned::Spanned,
+};
+
+#[derive(Debug, Clone, From)]
+pub enum ExpressionKind {
+    Array(ArrayExpression),
+    Assign(AssignExpression),
+    Block(BlockExpression),
+    Break(BreakExpression),
+    Call(CallExpression),
+    Cast(CastExpression),
+    Continue(syn::ExprContinue),
+    FieldAccess(FieldAccessExpression),
+    ForLoop(ForLoopExpression),
+    // Preseved to track attributes.
+    Group(GroupExpression),
+    Parenthesized(ParenthesizedExpression),
+
+    Loop(LoopExpression),
+    If(IfExpression),
+    Literal(LiteralExpression),
+    Match(MatchExpression),
+    FunctionPointer(FunctionPointerExpression),
+    LocalBindingValue(LocalBindingValueExpression),
+    UnitStructOrVariantValue(UnitStructOrVariantValueExpression),
+    Const(ConstExpression),
+    Range(RangeExpression),
+    Reference(ReferenceExpression),
+    Return(ReturnExpression),
+    StructOrVariant(StructOrVariantExpression),
+    Tuple(TupleExpression),
+    WhileLoop(WhileLoopExpression),
+    // `BinaryExpression`, `UnaryExpression`, `IndexExpression`, `MethodCallExpression`
+    // should be replaced with `CallExpression` + `FunctionPointerExpression` (as `callable` field).
+    Binary(BinaryExpression),
+    Unary(UnaryExpression),
+    Index(IndexExpression),
+    MethodCall(MethodCallExpression),
+}
+
+#[derive(Debug, Clone)]
+pub struct Expression {
+    pub kind: ExpressionKind,
+    pub type_: Type,
+    pub syn_repr: syn::Expr,
+}
+
+impl Expression {
+    pub fn new(syn_repr: syn::Expr, context: &mut FunctionAnalysisContext<'_>) -> Result<Self> {
+        let expr = Self {
+            kind: match &syn_repr {
+                syn::Expr::Array(expr) => ArrayExpression::new(expr.clone(), context)?.into(),
+                syn::Expr::Assign(expr) => AssignExpression::new(expr.clone(), context)?.into(),
+                syn::Expr::Async(expr) => bail!(unsupported(expr, "async", context.error_level)),
+                syn::Expr::Await(expr) => bail!(unsupported(expr, "await", context.error_level)),
+                syn::Expr::Binary(expr) => BinaryExpression::new(expr.clone(), context)?.into(),
+                syn::Expr::Block(expr) => BlockExpression::new(expr.clone(), context)?.into(),
+                syn::Expr::Break(expr) => BreakExpression::new(expr.clone(), context)?.into(),
+                syn::Expr::Call(expr) => CallExpression::from_call(expr.clone(), context)?.into(),
+                syn::Expr::Cast(expr) => CastExpression::new(expr.clone(), context)?.into(),
+                syn::Expr::Closure(expr) => {
+                    bail!(unsupported(expr, "closure", context.error_level))
+                }
+                syn::Expr::Const(expr) => BlockExpression::new(expr.clone(), context)?.into(),
+                syn::Expr::Continue(expr) => expr.clone().into(),
+                syn::Expr::Field(expr) => FieldAccessExpression::new(expr.clone(), context)?.into(),
+                syn::Expr::ForLoop(expr) => ForLoopExpression::new(expr.clone(), context)?.into(),
+                syn::Expr::Group(expr) => GroupExpression::new(expr.clone(), context)?.into(),
+                syn::Expr::If(expr) => IfExpression::new(expr.clone(), context)?.into(),
+                syn::Expr::Index(expr) => IndexExpression::new(expr.clone(), context)?.into(),
+                syn::Expr::Infer(expr) => {
+                    bail!(unsupported(expr, "const generics", context.error_level))
+                }
+                syn::Expr::Let(_expr) => bail!(context.error_level, "unexpected let expression"),
+                syn::Expr::Lit(expr) => LiteralExpression::new(expr.clone(), context)?.into(),
+                syn::Expr::Loop(expr) => LoopExpression::new(expr.clone(), context)?.into(),
+                syn::Expr::Macro(_expr) => {
+                    // TODO: reject macros at this stage
+                    BlockExpression::new(
+                        syn::ExprBlock {
+                            attrs: Vec::new(),
+                            label: None,
+                            block: syn::Block {
+                                brace_token: Default::default(),
+                                stmts: Vec::new(),
+                            },
+                        },
+                        context,
+                    )?
+                    .into()
+                }
+                syn::Expr::Match(expr) => MatchExpression::new(expr.clone(), context)?.into(),
+                syn::Expr::MethodCall(expr) => {
+                    MethodCallExpression::new(expr.clone(), context)?.into()
+                }
+                syn::Expr::Paren(expr) => {
+                    ParenthesizedExpression::new(expr.clone(), context)?.into()
+                }
+                syn::Expr::Path(expr) => parse_path_expression(expr.clone(), context)?,
+                syn::Expr::Range(expr) => RangeExpression::new(expr.clone(), context)?.into(),
+                syn::Expr::RawAddr(expr) => {
+                    bail!(unsupported(
+                        expr,
+                        "raw addr expression",
+                        context.error_level
+                    ))
+                }
+                syn::Expr::Reference(expr) => {
+                    ReferenceExpression::new(expr.clone(), context)?.into()
+                }
+                syn::Expr::Repeat(expr) => {
+                    bail!(unsupported(expr, "repeat expression", context.error_level))
+                }
+                syn::Expr::Return(expr) => ReturnExpression::new(expr.clone(), context)?.into(),
+                syn::Expr::Struct(expr) => {
+                    StructOrVariantExpression::new(expr.clone(), context)?.into()
+                }
+                syn::Expr::Try(expr) => {
+                    bail!(unsupported(expr, "? operator", context.error_level))
+                }
+                syn::Expr::TryBlock(expr) => {
+                    bail!(unsupported(expr, "unstable try block", context.error_level))
+                }
+                syn::Expr::Tuple(expr) => TupleExpression::new(expr.clone(), context)?.into(),
+                syn::Expr::Unary(expr) => UnaryExpression::new(expr.clone(), context)?.into(),
+                syn::Expr::Unsafe(expr) => BlockExpression::new(expr.clone(), context)?.into(),
+                syn::Expr::While(expr) => WhileLoopExpression::new(expr.clone(), context)?.into(),
+                syn::Expr::Yield(expr) => bail!(unsupported(
+                    expr,
+                    "unstable yield expression",
+                    context.error_level
+                )),
+                syn::Expr::Verbatim(_) | _ => {
+                    bail!(unsupported(&syn_repr, "expression", context.error_level))
+                }
+            },
+            type_: Type::Unknown(context.create_unknown_type()),
+            syn_repr,
+        };
+        Ok(expr)
+    }
+
+    pub fn new_reference(target: Expression, is_mutable: bool) -> Self {
+        Expression {
+            type_: if is_mutable {
+                Type::RefMut {
+                    target: Box::new(target.type_.clone()),
+                }
+            } else {
+                Type::Ref {
+                    target: Box::new(target.type_.clone()),
+                }
+            },
+            syn_repr: target.syn_repr.clone(),
+            kind: ExpressionKind::Reference(ReferenceExpression {
+                syn_repr: SynReference::MethodReceiver {
+                    receiver_expression: target.syn_repr.clone(),
+                    is_mutable,
+                },
+                base: Box::new(target),
+            }),
+        }
+    }
+
+    pub fn type_(&self) -> &Type {
+        &self.type_
+    }
+
+    fn promote(&mut self, context: &mut FunctionAnalysisContext<'_>) -> Result<()> {
+        match &self.kind {
+            ExpressionKind::Binary(expression) => {
+                if let Some(output) = expression.promote(context)? {
+                    self.kind = output.into();
+                    *context.had_progress = true;
+                }
+            }
+            ExpressionKind::Unary(expression) => {
+                if let Some(output) = expression.promote(context)? {
+                    self.kind = output.into();
+                    *context.had_progress = true;
+                }
+            }
+            ExpressionKind::Index(_) => {
+                // TODO: impl index
+            }
+            ExpressionKind::MethodCall(expression) => {
+                let output = expression.promote(context)?;
+                self.kind = output.into();
+                *context.had_progress = true;
+            }
+            _ => {}
+        }
+        Ok(())
+    }
+
+    pub fn resolve(&mut self, context: &mut FunctionAnalysisContext<'_>) -> Result<()> {
+        let mut results = ResultCollector::new(context.error_level, &self.syn_repr.span());
+        if context.strength >= 2 {
+            results.add(self.promote(context));
+        }
+        let substituted_type = results.add_value(self.type_.substitute_params(
+            context.interpreter,
+            &self.syn_repr.span(),
+            context.current_type_substitutions,
+            context.error_level,
+        ));
+        let Some(type_) = substituted_type else {
+            // Resolving against a type we failed to substitute would only produce
+            // follow-up errors about types that were never meant to be compared.
+            return results.into();
+        };
+        self.type_ = type_;
+
+        let result = match &mut self.kind {
+            ExpressionKind::Array(e) => e.resolve(context, &self.type_),
+            ExpressionKind::Assign(e) => e.resolve(context, &self.type_),
+            ExpressionKind::Block(e) => e.resolve(context, &self.type_),
+            ExpressionKind::Break(e) => e.resolve(context, &self.type_),
+            ExpressionKind::Call(e) => e.resolve(context, &self.type_),
+            ExpressionKind::Cast(e) => e.resolve(context, &self.type_),
+            // TODO: verify label
+            ExpressionKind::Continue(_e) => Ok(()),
+            ExpressionKind::FieldAccess(e) => e.resolve(context, &self.type_),
+            ExpressionKind::ForLoop(e) => e.resolve(context, &self.type_),
+            ExpressionKind::Group(e) => e.resolve(context, &self.type_),
+            ExpressionKind::Loop(e) => e.resolve(context, &self.type_),
+            ExpressionKind::If(e) => e.resolve(context, &self.type_),
+            ExpressionKind::Literal(e) => e.resolve(context, &self.type_),
+            ExpressionKind::Match(e) => e.resolve(context, &self.type_),
+            ExpressionKind::FunctionPointer(e) => e.resolve(context, &self.type_),
+            ExpressionKind::LocalBindingValue(e) => e.resolve(context, &self.type_),
+            ExpressionKind::UnitStructOrVariantValue(e) => e.resolve(context, &self.type_),
+            ExpressionKind::Const(e) => e.resolve(context, &self.type_),
+            ExpressionKind::Parenthesized(e) => e.resolve(context, &self.type_),
+            ExpressionKind::Range(e) => e.resolve(context, &self.type_),
+            ExpressionKind::Reference(e) => e.resolve(context, &self.type_),
+            ExpressionKind::Return(e) => e.resolve(context, &self.type_),
+            ExpressionKind::StructOrVariant(e) => e.resolve(context, &self.type_),
+            ExpressionKind::Tuple(e) => e.resolve(context, &self.type_),
+            ExpressionKind::WhileLoop(e) => e.resolve(context, &self.type_),
+            ExpressionKind::Binary(e) => e.resolve(context, &self.type_),
+            ExpressionKind::Unary(e) => e.resolve(context, &self.type_),
+            ExpressionKind::Index(e) => e.resolve(context, &self.type_),
+            ExpressionKind::MethodCall(e) => e.resolve(context, &self.type_),
+        };
+        results.add(result);
+        if context.strength < 2 {
+            // TODO: return error?
+            let _ = self.promote(context);
+        }
+
+        results.into()
+    }
+}

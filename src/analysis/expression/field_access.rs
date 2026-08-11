@@ -1,0 +1,118 @@
+use {
+    crate::{
+        analysis::{expression::Expression, function::FunctionAnalysisContext},
+        definitions::{FieldsDefinitionKind, StructDefinition},
+        error::{Error, ErrorId, Result, ResultCollector},
+        executor::member_text,
+        type_::{TupleType, Type},
+    },
+    cadd::convert::IntoType,
+    syn::spanned::Spanned,
+};
+
+#[derive(Debug, Clone)]
+pub enum FieldAccessKind {
+    Struct(StructDefinition),
+    Tuple(TupleType),
+}
+
+#[derive(Debug, Clone)]
+pub struct FieldAccessExpression {
+    // from syn_repr: member
+    pub kind: Option<FieldAccessKind>,
+    pub base: Box<Expression>,
+    pub syn_repr: syn::ExprField,
+}
+
+impl FieldAccessExpression {
+    pub fn new(
+        syn_repr: syn::ExprField,
+        context: &mut FunctionAnalysisContext<'_>,
+    ) -> Result<Self> {
+        Ok(Self {
+            base: Box::new(Expression::new((*syn_repr.base).clone(), context)?),
+            kind: None,
+            syn_repr,
+        })
+    }
+
+    pub fn resolve(
+        &mut self,
+        context: &mut FunctionAnalysisContext<'_>,
+        self_type: &Type,
+    ) -> Result<()> {
+        let mut results = ResultCollector::new(context.error_level, &self.syn_repr.span());
+        results.add(self.base.resolve(context));
+        let field_type = match self.base.type_() {
+            Type::Struct(type_) => {
+                let definition = results.add_value(type_.struct_definition(
+                    context.interpreter,
+                    &self.syn_repr.base.span(),
+                    context.error_level,
+                ));
+                let Some(definition) = definition else {
+                    return results.into();
+                };
+                self.kind = Some(FieldAccessKind::Struct(definition.clone()));
+                match definition.fields() {
+                    FieldsDefinitionKind::Named(fields) => match &self.syn_repr.member {
+                        syn::Member::Named(ident) => {
+                            fields.get(ident).map(|field| field.type_().clone())
+                        }
+                        syn::Member::Unnamed(_) => None,
+                    },
+                    FieldsDefinitionKind::Unnamed(fields) => match &self.syn_repr.member {
+                        syn::Member::Named(_) => None,
+                        syn::Member::Unnamed(index) => index
+                            .index
+                            .try_into_type::<usize>()
+                            .ok()
+                            .and_then(|index| fields.get(index))
+                            .map(|field| field.type_().clone()),
+                    },
+                    FieldsDefinitionKind::Unit => None,
+                }
+            }
+            Type::Tuple(type_) => {
+                self.kind = Some(FieldAccessKind::Tuple(type_.clone()));
+                match &self.syn_repr.member {
+                    syn::Member::Named(_) => None,
+                    syn::Member::Unnamed(index) => index
+                        .index
+                        .try_into_type::<usize>()
+                        .ok()
+                        .and_then(|index| type_.fields().get(index).cloned()),
+                }
+            }
+            Type::Unknown(_) => return results.into(),
+            _ => {
+                results.add(Err(Error::new(
+                    ErrorId::ExpectedStruct,
+                    &self.syn_repr.base,
+                    format!("{} doesn't have fields", self.base.type_()),
+                    "invalid field access",
+                    context.error_level,
+                )));
+                return results.into();
+            }
+        };
+
+        let Some(field_type) = field_type else {
+            results.add(Err(Error::new(
+                ErrorId::UnresolvedName,
+                &self.syn_repr.base,
+                format!(
+                    "no field `{}` on {}",
+                    member_text(&self.syn_repr.member),
+                    self.base.type_().description_for_error(),
+                ),
+                "unknown field",
+                context.error_level,
+            )));
+            return results.into();
+        };
+
+        results.add(context.equalize_types(self_type, &self.syn_repr.span(), &field_type, None));
+        results.into()
+    }
+}
