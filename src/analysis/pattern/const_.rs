@@ -1,9 +1,13 @@
 use {
     crate::{
-        analysis::function::FunctionAnalysisContext, definitions::ConstDefinition, error::Result,
+        analysis::function::FunctionAnalysisContext,
+        context::InterpreterContext,
+        definitions::ConstDefinition,
+        error::{ErrorLevel, Result},
         type_::Type,
     },
     derive_more::From,
+    indexmap::IndexMap,
     proc_macro2::Span,
     std::borrow::Cow,
     syn::spanned::Spanned,
@@ -51,5 +55,23 @@ impl ConstPattern {
             self_type,
             None,
         )
+    }
+
+    pub fn substitute_params(
+        &self,
+        context: &InterpreterContext,
+        span: &Span,
+        mapping: &IndexMap<Type, Type>,
+        error_level: ErrorLevel,
+    ) -> Result<Self> {
+        Ok(Self {
+            const_definition: self.const_definition.substitute_params(
+                context,
+                span,
+                mapping,
+                error_level,
+            )?,
+            syn_repr: self.syn_repr.clone(),
+        })
     }
 }

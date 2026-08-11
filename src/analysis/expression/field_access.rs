@@ -1,12 +1,15 @@
 use {
     crate::{
         analysis::{expression::Expression, function::FunctionAnalysisContext},
+        context::InterpreterContext,
         definitions::{FieldsDefinitionKind, StructDefinition},
-        error::{Error, ErrorId, Result, ResultCollector},
+        error::{Error, ErrorId, ErrorLevel, Result, ResultCollector},
         executor::member_text,
         type_::{TupleType, Type},
     },
     cadd::convert::IntoType,
+    indexmap::IndexMap,
+    proc_macro2::Span,
     syn::spanned::Spanned,
 };
 
@@ -14,6 +17,28 @@ use {
 pub enum FieldAccessKind {
     Struct(StructDefinition),
     Tuple(TupleType),
+}
+
+impl FieldAccessKind {
+    pub fn substitute_params(
+        &self,
+        context: &InterpreterContext,
+        span: &Span,
+        mapping: &IndexMap<Type, Type>,
+        error_level: ErrorLevel,
+    ) -> Result<Self> {
+        Ok(match self {
+            FieldAccessKind::Struct(definition) => FieldAccessKind::Struct(
+                definition.substitute_params(context, span, mapping, error_level)?,
+            ),
+            FieldAccessKind::Tuple(type_) => FieldAccessKind::Tuple(type_.substitute_params(
+                context,
+                span,
+                mapping,
+                error_level,
+            )?),
+        })
+    }
 }
 
 #[derive(Debug, Clone)]
@@ -114,5 +139,26 @@ impl FieldAccessExpression {
 
         results.add(context.equalize_types(self_type, &self.syn_repr.span(), &field_type, None));
         results.into()
+    }
+
+    pub fn substitute_params(
+        &self,
+        context: &InterpreterContext,
+        span: &Span,
+        mapping: &IndexMap<Type, Type>,
+        error_level: ErrorLevel,
+    ) -> Result<Self> {
+        Ok(Self {
+            kind: self
+                .kind
+                .as_ref()
+                .map(|kind| kind.substitute_params(context, span, mapping, error_level))
+                .transpose()?,
+            base: Box::new(
+                self.base
+                    .substitute_params(context, span, mapping, error_level)?,
+            ),
+            syn_repr: self.syn_repr.clone(),
+        })
     }
 }

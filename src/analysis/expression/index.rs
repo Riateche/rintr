@@ -1,12 +1,15 @@
 use {
     crate::{
         analysis::{expression::Expression, function::FunctionAnalysisContext},
-        error::{Context, Result, ResultCollector},
+        context::InterpreterContext,
+        error::{Context, ErrorLevel, Result, ResultCollector},
         operators::WELL_KNOWN_TRAITS,
         scopes::TraitRequest,
         type_::Type,
     },
+    indexmap::IndexMap,
     itertools::Itertools,
+    proc_macro2::Span,
     syn::spanned::Spanned,
 };
 
@@ -90,5 +93,25 @@ impl IndexExpression {
             }
         }
         results.into()
+    }
+
+    pub fn substitute_params(
+        &self,
+        context: &InterpreterContext,
+        span: &Span,
+        mapping: &IndexMap<Type, Type>,
+        error_level: ErrorLevel,
+    ) -> Result<Self> {
+        Ok(Self {
+            base: Box::new(
+                self.base
+                    .substitute_params(context, span, mapping, error_level)?,
+            ),
+            index: Box::new(
+                self.index
+                    .substitute_params(context, span, mapping, error_level)?,
+            ),
+            syn_repr: self.syn_repr.clone(),
+        })
     }
 }

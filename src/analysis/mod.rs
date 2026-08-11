@@ -20,8 +20,8 @@ use {
         bail,
         context::InterpreterContext,
         definitions::{
-            ConstDefinition, EnumVariantDefinition, FieldsDefinitionKind, StructDefinition,
-            TraitInstance, TypeParameters,
+            EnumVariantDefinition, FieldsDefinitionKind, StructDefinition, TraitInstance,
+            TypeParameters,
         },
         error::{Error, ErrorId, ErrorLevel, Result, unsupported},
         type_::{FloatType, IntegerType, NumericType, Type},
@@ -156,12 +156,6 @@ impl ParameterDependentMethod {
 }
 
 #[derive(Debug, Clone)]
-pub enum ConstValue {
-    Resolved(ConstDefinition),
-    ParameterDependent(Box<ParameterDependentConst>),
-}
-
-#[derive(Debug, Clone)]
 pub struct Literal {
     pub type_: Type,
     pub syn_repr: syn::Lit,
@@ -218,6 +212,21 @@ impl Literal {
             }
         };
         Ok(Self { type_, syn_repr })
+    }
+
+    pub fn substitute_params(
+        &self,
+        context: &InterpreterContext,
+        span: &Span,
+        mapping: &IndexMap<Type, Type>,
+        error_level: ErrorLevel,
+    ) -> Result<Self> {
+        Ok(Self {
+            type_: self
+                .type_
+                .substitute_params(context, span, mapping, error_level)?,
+            syn_repr: self.syn_repr.clone(),
+        })
     }
 }
 
@@ -307,6 +316,36 @@ impl Local {
         }
         Ok(())
     }
+
+    pub fn substitute_params(
+        &self,
+        context: &InterpreterContext,
+        span: &Span,
+        mapping: &IndexMap<Type, Type>,
+        error_level: ErrorLevel,
+    ) -> Result<Self> {
+        Ok(Self {
+            pattern: self
+                .pattern
+                .substitute_params(context, span, mapping, error_level)?,
+            type_ascription: self
+                .type_ascription
+                .as_ref()
+                .map(|type_| type_.substitute_params(context, span, mapping, error_level))
+                .transpose()?,
+            init_value: self
+                .init_value
+                .as_ref()
+                .map(|value| value.substitute_params(context, span, mapping, error_level))
+                .transpose()?,
+            diverge: self
+                .diverge
+                .as_ref()
+                .map(|diverge| diverge.substitute_params(context, span, mapping, error_level))
+                .transpose()?,
+            syn_repr: self.syn_repr.clone(),
+        })
+    }
 }
 
 #[derive(Debug, Clone)]
@@ -385,6 +424,27 @@ impl Statement {
             Statement::Expr(expression, semi) => Some((expression, semi.as_ref())),
         }
     }
+
+    pub fn substitute_params(
+        &self,
+        context: &InterpreterContext,
+        span: &Span,
+        mapping: &IndexMap<Type, Type>,
+        error_level: ErrorLevel,
+    ) -> Result<Self> {
+        Ok(match self {
+            Statement::Local(local) => Statement::Local(Box::new(local.substitute_params(
+                context,
+                span,
+                mapping,
+                error_level,
+            )?)),
+            Statement::Expr(expression, semi) => Statement::Expr(
+                Box::new(expression.substitute_params(context, span, mapping, error_level)?),
+                semi.clone(),
+            ),
+        })
+    }
 }
 
 #[derive(Debug, Clone)]
@@ -443,5 +503,26 @@ impl Block {
     pub fn returned_types(&self) -> impl Iterator<Item = (Type, Span)> {
         // TODO: add output type of any matching break/return expression inside the block.
         once(self.last_expr_type())
+    }
+
+    pub fn substitute_params(
+        &self,
+        context: &InterpreterContext,
+        span: &Span,
+        mapping: &IndexMap<Type, Type>,
+        error_level: ErrorLevel,
+    ) -> Result<Self> {
+        // Walking the whole statement tree would rebuild it unchanged.
+        if mapping.is_empty() {
+            return Ok(self.clone());
+        }
+        Ok(Self {
+            statements: self
+                .statements
+                .iter()
+                .map(|statement| statement.substitute_params(context, span, mapping, error_level))
+                .collect::<Result<Vec<_>>>()?,
+            syn_repr: self.syn_repr.clone(),
+        })
     }
 }

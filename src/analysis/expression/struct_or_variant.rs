@@ -3,10 +3,13 @@ use {
         analysis::{
             StructOrVariantDefinition, expression::Expression, function::FunctionAnalysisContext,
         },
-        error::{Result, ResultCollector},
+        context::InterpreterContext,
+        error::{ErrorLevel, Result, ResultCollector},
         name_resolver::{PathContext, resolve_path_as_struct_variant_or_union},
         type_::Type,
     },
+    indexmap::IndexMap,
+    proc_macro2::Span,
     syn::spanned::Spanned,
 };
 
@@ -24,6 +27,22 @@ impl FieldValue {
         Ok(Self {
             value: Box::new(Expression::new(syn_repr.expr.clone(), context)?),
             syn_repr,
+        })
+    }
+
+    pub fn substitute_params(
+        &self,
+        context: &InterpreterContext,
+        span: &Span,
+        mapping: &IndexMap<Type, Type>,
+        error_level: ErrorLevel,
+    ) -> Result<Self> {
+        Ok(Self {
+            value: Box::new(
+                self.value
+                    .substitute_params(context, span, mapping, error_level)?,
+            ),
+            syn_repr: self.syn_repr.clone(),
         })
     }
 }
@@ -125,5 +144,31 @@ impl StructOrVariantExpression {
             ));
         }
         results.into()
+    }
+
+    pub fn substitute_params(
+        &self,
+        context: &InterpreterContext,
+        span: &Span,
+        mapping: &IndexMap<Type, Type>,
+        error_level: ErrorLevel,
+    ) -> Result<Self> {
+        Ok(Self {
+            definition: self
+                .definition
+                .substitute_params(context, span, mapping, error_level)?,
+            fields: self
+                .fields
+                .iter()
+                .map(|field| field.substitute_params(context, span, mapping, error_level))
+                .collect::<Result<Vec<_>>>()?,
+            rest: self
+                .rest
+                .as_ref()
+                .map(|rest| rest.substitute_params(context, span, mapping, error_level))
+                .transpose()?
+                .map(Box::new),
+            syn_repr: self.syn_repr.clone(),
+        })
     }
 }

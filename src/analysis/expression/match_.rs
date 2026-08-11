@@ -1,10 +1,13 @@
 use {
     crate::{
         analysis::{expression::Expression, function::FunctionAnalysisContext, pattern::Pattern},
-        error::{Result, ResultCollector},
+        context::InterpreterContext,
+        error::{ErrorLevel, Result, ResultCollector},
         scope_path::ScopePathComponent,
         type_::Type,
     },
+    indexmap::IndexMap,
+    proc_macro2::Span,
     syn::spanned::Spanned,
 };
 
@@ -45,6 +48,31 @@ impl MatchArm {
         }
         results.add(self.body.resolve(&mut new_context));
         results.into()
+    }
+
+    pub fn substitute_params(
+        &self,
+        context: &InterpreterContext,
+        span: &Span,
+        mapping: &IndexMap<Type, Type>,
+        error_level: ErrorLevel,
+    ) -> Result<Self> {
+        Ok(Self {
+            pattern: self
+                .pattern
+                .substitute_params(context, span, mapping, error_level)?,
+            guard: self
+                .guard
+                .as_ref()
+                .map(|guard| guard.substitute_params(context, span, mapping, error_level))
+                .transpose()?
+                .map(Box::new),
+            body: Box::new(
+                self.body
+                    .substitute_params(context, span, mapping, error_level)?,
+            ),
+            syn_repr: self.syn_repr.clone(),
+        })
     }
 }
 
@@ -88,5 +116,26 @@ impl MatchExpression {
             ));
         }
         results.into()
+    }
+
+    pub fn substitute_params(
+        &self,
+        context: &InterpreterContext,
+        span: &Span,
+        mapping: &IndexMap<Type, Type>,
+        error_level: ErrorLevel,
+    ) -> Result<Self> {
+        Ok(Self {
+            base: Box::new(
+                self.base
+                    .substitute_params(context, span, mapping, error_level)?,
+            ),
+            arms: self
+                .arms
+                .iter()
+                .map(|arm| arm.substitute_params(context, span, mapping, error_level))
+                .collect::<Result<Vec<_>>>()?,
+            syn_repr: self.syn_repr.clone(),
+        })
     }
 }

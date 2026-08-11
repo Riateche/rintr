@@ -1,10 +1,12 @@
 use {
     crate::{
         analysis::{expression::Expression, function::FunctionAnalysisContext},
-        error::{Result, ResultCollector},
+        context::InterpreterContext,
+        error::{ErrorLevel, Result, ResultCollector},
         type_::Type,
     },
     derive_more::From,
+    indexmap::IndexMap,
     proc_macro2::Span,
     std::borrow::Cow,
     syn::spanned::Spanned,
@@ -71,5 +73,21 @@ impl ReferenceExpression {
         };
         results.add(context.equalize_types(&type_, &self.syn_repr.span(), self_type, None));
         results.into()
+    }
+
+    pub fn substitute_params(
+        &self,
+        context: &InterpreterContext,
+        span: &Span,
+        mapping: &IndexMap<Type, Type>,
+        error_level: ErrorLevel,
+    ) -> Result<Self> {
+        Ok(Self {
+            base: Box::new(
+                self.base
+                    .substitute_params(context, span, mapping, error_level)?,
+            ),
+            syn_repr: self.syn_repr.clone(),
+        })
     }
 }

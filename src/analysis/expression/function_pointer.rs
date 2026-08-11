@@ -2,11 +2,13 @@ use {
     crate::{
         analysis::{ParameterDependentMethod, function::FunctionAnalysisContext},
         bail,
+        context::InterpreterContext,
         definitions::FunctionDefinition,
-        error::{Error, ErrorId, Result, unsupported},
+        error::{Error, ErrorId, ErrorLevel, Result, unsupported},
         type_::Type,
     },
     derive_more::From,
+    indexmap::IndexMap,
     proc_macro2::Span,
     std::borrow::Cow,
     syn::spanned::Spanned,
@@ -19,6 +21,35 @@ pub enum FunctionPointerExpressionKind {
     Function(FunctionDefinition),
     // Trait impl method on a type that is not yet substituted.
     ParameterDependent(ParameterDependentMethod),
+}
+
+impl FunctionPointerExpressionKind {
+    pub fn substitute_params(
+        &self,
+        context: &InterpreterContext,
+        span: &Span,
+        mapping: &IndexMap<Type, Type>,
+        error_level: ErrorLevel,
+    ) -> Result<Self> {
+        Ok(match self {
+            FunctionPointerExpressionKind::Function(definition) => {
+                FunctionPointerExpressionKind::Function(definition.substitute_params(
+                    context,
+                    span,
+                    mapping,
+                    error_level,
+                )?)
+            }
+            FunctionPointerExpressionKind::ParameterDependent(method) => {
+                FunctionPointerExpressionKind::ParameterDependent(method.substitute_params(
+                    context,
+                    span,
+                    mapping,
+                    error_level,
+                )?)
+            }
+        })
+    }
 }
 
 #[derive(Debug, Clone, From)]
@@ -134,5 +165,20 @@ impl FunctionPointerExpression {
             self_type,
             None,
         )
+    }
+
+    pub fn substitute_params(
+        &self,
+        context: &InterpreterContext,
+        span: &Span,
+        mapping: &IndexMap<Type, Type>,
+        error_level: ErrorLevel,
+    ) -> Result<Self> {
+        Ok(Self {
+            kind: self
+                .kind
+                .substitute_params(context, span, mapping, error_level)?,
+            syn_repr: self.syn_repr.clone(),
+        })
     }
 }

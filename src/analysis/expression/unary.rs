@@ -5,11 +5,14 @@ use {
             function::FunctionAnalysisContext,
         },
         bail,
+        context::InterpreterContext,
         definitions::TraitInstance,
-        error::{Context, Error, ErrorId, Result, ResultCollector},
+        error::{Context, Error, ErrorId, ErrorLevel, Result, ResultCollector},
         executor::unary_op_to_trait,
         type_::Type,
     },
+    indexmap::IndexMap,
+    proc_macro2::Span,
     syn::{Ident, UnOp, spanned::Spanned},
 };
 
@@ -135,5 +138,21 @@ impl UnaryExpression {
             self.syn_repr.clone(),
             context,
         )?))
+    }
+
+    pub fn substitute_params(
+        &self,
+        context: &InterpreterContext,
+        span: &Span,
+        mapping: &IndexMap<Type, Type>,
+        error_level: ErrorLevel,
+    ) -> Result<Self> {
+        Ok(Self {
+            base: Box::new(
+                self.base
+                    .substitute_params(context, span, mapping, error_level)?,
+            ),
+            syn_repr: self.syn_repr.clone(),
+        })
     }
 }

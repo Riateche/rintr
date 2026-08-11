@@ -40,10 +40,13 @@ use {
     crate::{
         analysis::function::FunctionAnalysisContext,
         bail,
-        error::{Error, ErrorId, Result, unsupported},
+        context::InterpreterContext,
+        error::{Error, ErrorId, ErrorLevel, Result, unsupported},
         type_::Type,
     },
     derive_more::From,
+    indexmap::IndexMap,
+    proc_macro2::Span,
     syn::spanned::Spanned,
 };
 
@@ -137,5 +140,68 @@ impl Pattern {
             PatternKind::Tuple(pattern) => pattern.resolve(context, &self.type_),
             PatternKind::Wild(_pattern) => Ok(()),
         }
+    }
+
+    pub fn substitute_params(
+        &self,
+        context: &InterpreterContext,
+        span: &Span,
+        mapping: &IndexMap<Type, Type>,
+        error_level: ErrorLevel,
+    ) -> Result<Self> {
+        Ok(Self {
+            kind: self
+                .kind
+                .substitute_params(context, span, mapping, error_level)?,
+            type_: self
+                .type_
+                .substitute_params(context, span, mapping, error_level)?,
+            syn_repr: self.syn_repr.clone(),
+        })
+    }
+}
+
+impl PatternKind {
+    pub fn substitute_params(
+        &self,
+        context: &InterpreterContext,
+        span: &Span,
+        mapping: &IndexMap<Type, Type>,
+        error_level: ErrorLevel,
+    ) -> Result<Self> {
+        Ok(match self {
+            PatternKind::Const(pattern) => pattern
+                .substitute_params(context, span, mapping, error_level)?
+                .into(),
+            PatternKind::StructOrVariant(pattern) => pattern
+                .substitute_params(context, span, mapping, error_level)?
+                .into(),
+            PatternKind::NewBinding(pattern) => pattern
+                .substitute_params(context, span, mapping, error_level)?
+                .into(),
+            PatternKind::Literal(pattern) => pattern
+                .substitute_params(context, span, mapping, error_level)?
+                .into(),
+            PatternKind::Or(pattern) => pattern
+                .substitute_params(context, span, mapping, error_level)?
+                .into(),
+            PatternKind::Parenthesized(pattern) => pattern
+                .substitute_params(context, span, mapping, error_level)?
+                .into(),
+            PatternKind::Range(pattern) => pattern
+                .substitute_params(context, span, mapping, error_level)?
+                .into(),
+            PatternKind::Reference(pattern) => pattern
+                .substitute_params(context, span, mapping, error_level)?
+                .into(),
+            PatternKind::Rest(pattern) => PatternKind::Rest(pattern.clone()),
+            PatternKind::Slice(pattern) => pattern
+                .substitute_params(context, span, mapping, error_level)?
+                .into(),
+            PatternKind::Tuple(pattern) => pattern
+                .substitute_params(context, span, mapping, error_level)?
+                .into(),
+            PatternKind::Wild(pattern) => PatternKind::Wild(pattern.clone()),
+        })
     }
 }

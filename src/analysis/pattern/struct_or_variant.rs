@@ -4,13 +4,15 @@ use {
             StructOrVariantDefinition, function::FunctionAnalysisContext, pattern::Pattern,
         },
         bail,
+        context::InterpreterContext,
         definitions::{FieldDefinition, FieldsDefinitionKind},
-        error::{Error, ErrorId, Result},
+        error::{Error, ErrorId, ErrorLevel, Result},
         executor::member_text,
         type_::Type,
     },
     cadd::convert::IntoType,
     derive_more::From,
+    indexmap::IndexMap,
     proc_macro2::Span,
     std::{borrow::Cow, collections::HashSet},
     syn::spanned::Spanned,
@@ -64,6 +66,24 @@ impl StructOrVariantPattern {
             None,
         )
     }
+
+    pub fn substitute_params(
+        &self,
+        context: &InterpreterContext,
+        span: &Span,
+        mapping: &IndexMap<Type, Type>,
+        error_level: ErrorLevel,
+    ) -> Result<Self> {
+        Ok(Self {
+            definition: self
+                .definition
+                .substitute_params(context, span, mapping, error_level)?,
+            fields: self
+                .fields
+                .substitute_params(context, span, mapping, error_level)?,
+            syn_repr: self.syn_repr.clone(),
+        })
+    }
 }
 
 #[derive(Debug, Clone)]
@@ -82,6 +102,30 @@ impl PatternField {
             self.field_definition.type_(),
             None,
         )
+    }
+
+    pub fn substitute_params(
+        &self,
+        context: &InterpreterContext,
+        span: &Span,
+        mapping: &IndexMap<Type, Type>,
+        error_level: ErrorLevel,
+    ) -> Result<Self> {
+        Ok(Self {
+            pattern: Box::new(self.pattern.substitute_params(
+                context,
+                span,
+                mapping,
+                error_level,
+            )?),
+            field_definition: self.field_definition.substitute_params(
+                context,
+                span,
+                mapping,
+                error_level,
+            )?,
+            syn_repr: self.syn_repr.clone(),
+        })
     }
 }
 
@@ -281,5 +325,31 @@ impl PatternFields {
             PatternFields::Unnamed { fields, .. } => fields,
             PatternFields::Unit => &mut [],
         }
+    }
+
+    pub fn substitute_params(
+        &self,
+        context: &InterpreterContext,
+        span: &Span,
+        mapping: &IndexMap<Type, Type>,
+        error_level: ErrorLevel,
+    ) -> Result<Self> {
+        let substitute_fields = |fields: &[PatternField]| {
+            fields
+                .iter()
+                .map(|field| field.substitute_params(context, span, mapping, error_level))
+                .collect::<Result<Vec<_>>>()
+        };
+        Ok(match self {
+            PatternFields::Named { fields, syn_repr } => PatternFields::Named {
+                fields: substitute_fields(fields)?,
+                syn_repr: syn_repr.clone(),
+            },
+            PatternFields::Unnamed { fields, syn_repr } => PatternFields::Unnamed {
+                fields: substitute_fields(fields)?,
+                syn_repr: syn_repr.clone(),
+            },
+            PatternFields::Unit => PatternFields::Unit,
+        })
     }
 }

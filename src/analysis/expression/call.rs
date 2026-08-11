@@ -8,11 +8,13 @@ use {
             function::FunctionAnalysisContext,
         },
         bail,
+        context::InterpreterContext,
         definitions::MethodDefinition,
-        error::{Error, ErrorId, Result, ResultCollector},
+        error::{Error, ErrorId, ErrorLevel, Result, ResultCollector},
         type_::{FnType, Type},
     },
     derive_more::From,
+    indexmap::IndexMap,
     proc_macro2::Span,
     std::borrow::Cow,
     syn::spanned::Spanned,
@@ -201,5 +203,28 @@ impl CallExpression {
             ));
         }
         results.into()
+    }
+
+    pub fn substitute_params(
+        &self,
+        context: &InterpreterContext,
+        span: &Span,
+        mapping: &IndexMap<Type, Type>,
+        error_level: ErrorLevel,
+    ) -> Result<Self> {
+        Ok(Self {
+            callable: Box::new(self.callable.substitute_params(
+                context,
+                span,
+                mapping,
+                error_level,
+            )?),
+            arguments: self
+                .arguments
+                .iter()
+                .map(|argument| argument.substitute_params(context, span, mapping, error_level))
+                .collect::<Result<Vec<_>>>()?,
+            syn_repr: self.syn_repr.clone(),
+        })
     }
 }

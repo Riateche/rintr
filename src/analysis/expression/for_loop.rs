@@ -3,10 +3,13 @@ use {
         analysis::{
             Block, expression::Expression, function::FunctionAnalysisContext, pattern::Pattern,
         },
-        error::{Result, ResultCollector},
+        context::InterpreterContext,
+        error::{ErrorLevel, Result, ResultCollector},
         scope_path::ScopePathComponent,
         type_::Type,
     },
+    indexmap::IndexMap,
+    proc_macro2::Span,
     syn::spanned::Spanned,
 };
 
@@ -49,5 +52,29 @@ impl ForLoopExpression {
         // TODO: forbid breaks with value inside for loop
         results.add(context.equalize_types(self_type, &self.syn_repr.span(), &Type::UNIT, None));
         results.into()
+    }
+
+    pub fn substitute_params(
+        &self,
+        context: &InterpreterContext,
+        span: &Span,
+        mapping: &IndexMap<Type, Type>,
+        error_level: ErrorLevel,
+    ) -> Result<Self> {
+        Ok(Self {
+            pattern: self
+                .pattern
+                .substitute_params(context, span, mapping, error_level)?,
+            iterator: Box::new(self.iterator.substitute_params(
+                context,
+                span,
+                mapping,
+                error_level,
+            )?),
+            body: self
+                .body
+                .substitute_params(context, span, mapping, error_level)?,
+            syn_repr: self.syn_repr.clone(),
+        })
     }
 }
