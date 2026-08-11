@@ -1,7 +1,7 @@
 use {
     crate::{
         ScopePath,
-        analysis::{Block, Local, LocalBindingIdent, Statement, pattern::Pattern},
+        analysis::{Block, Local, LocalBindingIdent, LocalInitValue, Statement, pattern::Pattern},
         bail,
         binding::{Binding, BindingFrameKind, BindingFrames},
         context::InterpreterContext,
@@ -368,8 +368,13 @@ pub fn resolve_function(context: &InterpreterContext, function: &FunctionDefinit
         "argument count mismatch in signature"
     );
 
-    let mut fake_locals = Vec::new();
-    for (input, type_) in signature.inputs.iter().zip(function.fn_type().arguments()) {
+    let mut arg_locals = Vec::new();
+    for (pos, (input, type_)) in signature
+        .inputs
+        .iter()
+        .zip(function.fn_type().arguments())
+        .enumerate()
+    {
         match input {
             syn::FnArg::Receiver(receiver) => {
                 let self_binding =
@@ -384,16 +389,16 @@ pub fn resolve_function(context: &InterpreterContext, function: &FunctionDefinit
                 let local = Local {
                     pattern: Pattern::new((*pat_type.pat).clone(), &mut context)?,
                     type_ascription: Some(type_.clone()),
-                    init_value: None,
+                    init_value: Some(LocalInitValue::Argument(pos)),
                     diverge: None,
                     syn_repr: pat_type.clone().into(),
                 };
-                fake_locals.push(local);
+                arg_locals.push(local);
             }
         }
     }
     let mut block = Block::new(block.clone(), &mut context)?;
-    block.statements = fake_locals
+    block.statements = arg_locals
         .into_iter()
         .map(Box::new)
         .map(Statement::Local)
