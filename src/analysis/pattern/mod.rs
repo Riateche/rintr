@@ -1,0 +1,141 @@
+mod const_;
+mod ident;
+mod literal;
+mod new_binding;
+mod or;
+mod parenthesized;
+mod path;
+mod range;
+mod reference;
+mod slice;
+mod struct_;
+mod struct_or_variant;
+mod tuple;
+mod tuple_struct;
+
+// Re-exported to keep every pattern type reachable as `analysis::pattern::*`,
+// even the ones nothing outside its own submodule names yet.
+#[allow(unused_imports)]
+pub use self::{
+    const_::{ConstPattern, SynPatIdentOrPath},
+    ident::parse_ident_pattern,
+    literal::LiteralPattern,
+    new_binding::NewBindingPattern,
+    or::OrPattern,
+    parenthesized::ParenthesizedPattern,
+    path::parse_path_pattern,
+    range::RangePattern,
+    reference::ReferencePattern,
+    slice::SlicePattern,
+    struct_::parse_struct_pattern,
+    struct_or_variant::{
+        PatternField, PatternFields, StructOrVariantPattern, SynPatOrPatField,
+        SynPatStructOrVariant, SynPatTupleOrNamedStruct,
+    },
+    tuple::TuplePattern,
+    tuple_struct::parse_tuple_struct_pattern,
+};
+
+use {
+    crate::{
+        analysis::function::FunctionAnalysisContext,
+        bail,
+        error::{Error, ErrorId, Result, unsupported},
+        type_::Type,
+    },
+    derive_more::From,
+    syn::spanned::Spanned,
+};
+
+#[derive(Debug, Clone, From)]
+pub enum PatternKind {
+    Const(ConstPattern),
+    StructOrVariant(StructOrVariantPattern),
+    NewBinding(NewBindingPattern),
+    Literal(LiteralPattern),
+    Or(OrPattern),
+    // Keep in representation to handle attributes if needed.
+    Parenthesized(ParenthesizedPattern),
+    Range(RangePattern),
+    Reference(ReferencePattern),
+    Rest(syn::PatRest),
+    Slice(SlicePattern),
+    Tuple(TuplePattern),
+    Wild(syn::PatWild),
+}
+
+#[derive(Debug, Clone)]
+pub struct Pattern {
+    pub kind: PatternKind,
+    pub type_: Type,
+    pub syn_repr: syn::Pat,
+}
+
+impl Pattern {
+    pub fn new(syn_repr: syn::Pat, context: &mut FunctionAnalysisContext<'_>) -> Result<Self> {
+        Ok(Self {
+            kind: match &syn_repr {
+                syn::Pat::Lit(pattern) => LiteralPattern::new(pattern.clone(), context)?.into(),
+                syn::Pat::Or(pattern) => OrPattern::new(pattern.clone(), context)?.into(),
+                syn::Pat::Paren(pattern) => {
+                    ParenthesizedPattern::new(pattern.clone(), context)?.into()
+                }
+                syn::Pat::Reference(pattern) => {
+                    ReferencePattern::new(pattern.clone(), context)?.into()
+                }
+                syn::Pat::Rest(pattern) => pattern.clone().into(),
+                syn::Pat::Slice(pattern) => SlicePattern::new(pattern.clone(), context)?.into(),
+                syn::Pat::Tuple(pattern) => TuplePattern::new(pattern.clone(), context)?.into(),
+                syn::Pat::Wild(expr) => PatternKind::Wild(expr.clone()),
+                syn::Pat::Const(pattern) => bail!(Error::new(
+                    ErrorId::SyntaxError,
+                    pattern,
+                    "const blocks cannot be used as patterns",
+                    "invalid syntax",
+                    context.error_level
+                )),
+                syn::Pat::Ident(pattern) => parse_ident_pattern(pattern.clone(), context)?,
+                syn::Pat::Type(_pattern) => bail!(context.error_level, "unexpected Pat::Type"),
+                syn::Pat::Path(pattern) => parse_path_pattern(pattern.clone(), context)?,
+                syn::Pat::Range(pattern) => {
+                    bail!(unsupported(pattern, "range pattern", context.error_level))
+                }
+                syn::Pat::Struct(pattern) => parse_struct_pattern(pattern.clone(), context)?,
+                syn::Pat::TupleStruct(pattern) => {
+                    parse_tuple_struct_pattern(pattern.clone(), context)?
+                }
+                syn::Pat::Macro(_) | syn::Pat::Verbatim(_) | _ => {
+                    bail!(unsupported(&syn_repr, "pattern", context.error_level))
+                }
+            },
+            type_: Type::Unknown(context.create_unknown_type()),
+            syn_repr,
+        })
+    }
+
+    pub fn resolve(&mut self, context: &mut FunctionAnalysisContext<'_>) -> Result<()> {
+        self.type_ = self.type_.substitute_params(
+            context.interpreter,
+            &self.syn_repr.span(),
+            context.current_type_substitutions,
+            context.error_level,
+        )?;
+
+        match &mut self.kind {
+            PatternKind::Const(pattern) => pattern.resolve(context, &self.type_),
+            PatternKind::StructOrVariant(pattern) => pattern.resolve(context, &self.type_),
+            PatternKind::NewBinding(pattern) => pattern.resolve(context, &self.type_),
+            PatternKind::Literal(pattern) => pattern.resolve(context, &self.type_),
+            PatternKind::Or(pattern) => pattern.resolve(context, &self.type_),
+            PatternKind::Parenthesized(pattern) => pattern.resolve(context, &self.type_),
+            PatternKind::Range(pattern) => {
+                bail!(unsupported(&pattern.syn_repr, "range", context.error_level))
+            }
+            PatternKind::Reference(pattern) => pattern.resolve(context, &self.type_),
+            PatternKind::Rest(_pattern) => Ok(()),
+            PatternKind::Slice(pattern) => pattern.resolve(context, &self.type_),
+            PatternKind::Tuple(pattern) => pattern.resolve(context, &self.type_),
+            PatternKind::Wild(_pattern) => Ok(()),
+        }
+    }
+}

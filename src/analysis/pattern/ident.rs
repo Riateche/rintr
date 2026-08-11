@@ -1,0 +1,123 @@
+//! Parsing of `syn::Pat::Ident`, which is a new binding unless the ident resolves
+//! to a unit struct/variant or a const.
+
+use crate::{
+    analysis::{
+        LocalBindingIdent, StructOrVariantDefinition,
+        function::FunctionAnalysisContext,
+        pattern::{
+            ConstPattern, NewBindingPattern, Pattern, PatternFields, PatternKind,
+            StructOrVariantPattern,
+        },
+    },
+    bail,
+    binding::Binding,
+    error::{Error, ErrorId, Result},
+    name_resolver::{ValueDefinition, resolve_path_as_value_definition},
+    type_::Type,
+    value::ValueBox,
+};
+
+pub fn parse_ident_pattern(
+    syn_repr: syn::PatIdent,
+    context: &mut FunctionAnalysisContext<'_>,
+) -> Result<PatternKind> {
+    let fake_path = syn::Path {
+        leading_colon: None,
+        segments: [syn::PathSegment {
+            ident: syn_repr.ident.clone(),
+            arguments: syn::PathArguments::None,
+        }]
+        .into_iter()
+        .collect(),
+    };
+    let resolved = resolve_path_as_value_definition(
+        context.interpreter,
+        context.binding_frames,
+        &context.scope_path,
+        None,
+        &fake_path,
+        false,
+        context.error_level,
+    );
+    let kind: Option<PatternKind> = match resolved {
+        Err(_) => None,
+        Ok(ValueDefinition::Local(_)) => {
+            bail!(
+                context.error_level,
+                "requested ignoring locals, got local anyway"
+            );
+        }
+        // Functions cannot be used in patterns, but they can shadow another
+        // struct/variant/const that would be used otherwise, so we can't ignore them
+        // during path resolution.
+        Ok(ValueDefinition::Function(_)) => None,
+        Ok(ValueDefinition::Struct(definition)) => {
+            if definition.fields().is_unit() {
+                Some(PatternKind::StructOrVariant(StructOrVariantPattern {
+                    definition: definition.clone().into(),
+                    fields: PatternFields::Unit,
+                    syn_repr: syn_repr.clone().into(),
+                }))
+            } else {
+                None
+            }
+        }
+        Ok(ValueDefinition::Variant(definition)) => {
+            if definition.fields().is_unit() {
+                Some(PatternKind::StructOrVariant(StructOrVariantPattern {
+                    definition: definition.clone().into(),
+                    fields: PatternFields::Unit,
+                    syn_repr: syn_repr.clone().into(),
+                }))
+            } else {
+                None
+            }
+        }
+        Ok(ValueDefinition::Const(definition)) => Some(PatternKind::Const(ConstPattern {
+            const_definition: definition.clone(),
+            syn_repr: syn_repr.clone().into(),
+        })),
+    };
+    let new_binding_is_forced =
+        syn_repr.by_ref.is_some() || syn_repr.mutability.is_some() || syn_repr.subpat.is_some();
+    if let Some(kind) = &kind
+        && new_binding_is_forced
+    {
+        let item_text = match kind {
+            PatternKind::StructOrVariant(pattern) => match &pattern.definition {
+                StructOrVariantDefinition::Struct(_) => "unit structs",
+                StructOrVariantDefinition::Variant(_) => "unit variants",
+            },
+            PatternKind::Const(_) => "consts",
+            _ => unreachable!(),
+        };
+        bail!(Error::new(
+            ErrorId::InvalidPattern,
+            &syn_repr.ident,
+            format!("patterns cannot shadow {item_text}"),
+            "name conflict",
+            context.error_level
+        ));
+    }
+    if let Some(kind) = kind {
+        Ok(kind)
+    } else {
+        let type_ = Type::Unknown(context.create_unknown_type());
+        let frame = context.binding_frames.last_mut()?;
+        let binding_ident = LocalBindingIdent::new(syn_repr.ident.clone());
+        context.locals.insert(binding_ident.clone(), type_.clone());
+        // TODO: don't set binding values during analysis
+        frame.add_binding(Binding::new(binding_ident.clone(), ValueBox::unit()));
+        Ok(PatternKind::NewBinding(NewBindingPattern {
+            ident: binding_ident,
+            subpattern: syn_repr
+                .subpat
+                .as_ref()
+                .map(|(_at, pattern)| Pattern::new((**pattern).clone(), context))
+                .transpose()?
+                .map(Box::new),
+            syn_repr,
+        }))
+    }
+}
