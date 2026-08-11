@@ -7,11 +7,12 @@ use {
     },
     indexmap::IndexMap,
     proc_macro2::Span,
+    serde::{Deserialize, Serialize},
 };
 
 // NOTE: range patterns are not supported yet, so this type is never constructed
 // and `Pattern::resolve` rejects it.
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct RangePattern {
     pub start: Option<Box<Expression>>,
     // from syn_repr: limits

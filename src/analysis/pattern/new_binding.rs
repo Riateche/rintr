@@ -9,10 +9,11 @@ use {
     },
     indexmap::IndexMap,
     proc_macro2::Span,
+    serde::{Deserialize, Serialize},
     syn::spanned::Spanned,
 };
 
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct NewBindingPattern {
     pub ident: LocalBindingIdent,
     // from syn_repr: by_ref, mutability

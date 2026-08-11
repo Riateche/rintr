@@ -16,11 +16,12 @@ use {
     derive_more::From,
     indexmap::IndexMap,
     proc_macro2::Span,
+    serde::{Deserialize, Serialize},
     std::borrow::Cow,
     syn::spanned::Spanned,
 };
 
-#[derive(Debug, Clone, From)]
+#[derive(Debug, Clone, From, Serialize, Deserialize)]
 pub enum SynExprCall {
     Call(syn::ExprCall),
     MethodCall(syn::ExprMethodCall),
@@ -61,7 +62,7 @@ impl SynExprCall {
     }
 }
 
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct CallExpression {
     pub callable: Box<Expression>,
     pub arguments: Vec<Expression>,

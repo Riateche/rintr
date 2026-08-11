@@ -9,11 +9,12 @@ use {
     derive_more::From,
     indexmap::IndexMap,
     proc_macro2::Span,
+    serde::{Deserialize, Serialize},
     syn::spanned::Spanned,
 };
 
 // Potentially with a label.
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct BlockExpression {
     // from syn_repr: label
     pub block: Block,
@@ -62,7 +63,7 @@ impl BlockExpression {
     }
 }
 
-#[derive(Debug, Clone, From)]
+#[derive(Debug, Clone, From, Serialize, Deserialize)]
 pub enum SynExprBlock {
     Block(syn::ExprBlock),
     Const(syn::ExprConst),

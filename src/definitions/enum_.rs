@@ -703,7 +703,7 @@ impl EnumVariantDefinition {
             fields.iter().map(|f| f.type_().clone()).collect(),
             Type::Enum(self.as_type()),
         );
-        Some(FunctionDefinition::new(
+        Some(FunctionDefinition::new_from_struct_or_variant(
             self.ident().clone(),
             self.enum_.type_params().clone(),
             false,

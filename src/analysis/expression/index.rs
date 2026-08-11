@@ -10,11 +10,12 @@ use {
     indexmap::IndexMap,
     itertools::Itertools,
     proc_macro2::Span,
+    serde::{Deserialize, Serialize},
     syn::spanned::Spanned,
 };
 
-// Temporary representation, should be replaced with `ResolvedCallExpression`.
-#[derive(Debug, Clone)]
+// Temporary representation, should be promoted to `CallExpression`.
+#[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct IndexExpression {
     pub base: Box<Expression>,
     pub index: Box<Expression>,

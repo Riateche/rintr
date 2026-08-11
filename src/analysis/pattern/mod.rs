@@ -47,10 +47,11 @@ use {
     derive_more::From,
     indexmap::IndexMap,
     proc_macro2::Span,
+    serde::{Deserialize, Serialize},
     syn::spanned::Spanned,
 };
 
-#[derive(Debug, Clone, From)]
+#[derive(Debug, Clone, From, Serialize, Deserialize)]
 pub enum PatternKind {
     Const(ConstPattern),
     StructOrVariant(StructOrVariantPattern),
@@ -67,7 +68,7 @@ pub enum PatternKind {
     Wild(syn::PatWild),
 }
 
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct Pattern {
     pub kind: PatternKind,
     pub type_: Type,

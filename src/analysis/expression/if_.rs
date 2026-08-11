@@ -8,10 +8,11 @@ use {
     },
     indexmap::IndexMap,
     proc_macro2::Span,
+    serde::{Deserialize, Serialize},
     syn::spanned::Spanned,
 };
 
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct IfExpression {
     pub condition: Box<Expression>,
     pub then: Block,

@@ -8,18 +8,19 @@ use {
     derive_more::From,
     indexmap::IndexMap,
     proc_macro2::Span,
+    serde::{Deserialize, Serialize},
     std::borrow::Cow,
     syn::spanned::Spanned,
 };
 
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct ReferenceExpression {
     // from syn_repr: mutability
     pub base: Box<Expression>,
     pub syn_repr: SynReference,
 }
 
-#[derive(Debug, Clone, From)]
+#[derive(Debug, Clone, From, Serialize, Deserialize)]
 pub enum SynReference {
     Reference(syn::ExprReference),
     MethodReceiver {

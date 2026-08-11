@@ -5,26 +5,30 @@ use {
         bail,
         binding::{Binding, BindingFrameKind, BindingFrames},
         context::InterpreterContext,
-        definitions::{FunctionDefinition, TypeParameter, TypeParameters},
+        definitions::{TypeParameter, TypeParameters},
         ensure,
         error::{Context, Error, ErrorDetail, ErrorId, ErrorLevel, Result, ResultCollector},
         executor::syn_type_to_type_with_binding_frames,
         name_resolver::PathContext,
         scope_path::ScopePathComponent,
-        type_::{Type, UnknownType},
+        type_::{FnType, Type, UnknownType},
         value::ValueBox,
     },
+    derive_more::From,
     indexmap::IndexMap,
     itertools::{EitherOrBoth, Itertools},
     proc_macro2::{Ident, Span},
-    std::{iter::once, mem},
+    serde::{Deserialize, Serialize},
+    std::{borrow::Cow, iter::once, mem, sync::Arc},
+    syn::spanned::Spanned,
 };
 
 const MAX_STRENGTH: u32 = 3;
 
 pub struct FunctionAnalysisContext<'a> {
-    pub definition: &'a FunctionDefinition,
     pub interpreter: &'a InterpreterContext,
+    pub syn_repr: &'a SynFn,
+    pub fn_type: &'a FnType,
     pub known_params: &'a [TypeParameter],
     pub binding_frames: &'a mut BindingFrames,
     /// ```text
@@ -51,8 +55,9 @@ pub struct FunctionAnalysisContext<'a> {
 impl<'a> FunctionAnalysisContext<'a> {
     pub fn reborrow(&mut self) -> FunctionAnalysisContext<'_> {
         FunctionAnalysisContext {
-            definition: self.definition,
             interpreter: self.interpreter,
+            syn_repr: self.syn_repr,
+            fn_type: self.fn_type,
             binding_frames: self.binding_frames,
             known_params: self.known_params,
             strength: self.strength,
@@ -303,22 +308,34 @@ fn type_substitutions(type1: &Type, type2: &Type) -> Option<Vec<(Type, Type)>> {
     }
 }
 
-pub fn resolve_function(context: &InterpreterContext, function: &FunctionDefinition) -> Result<()> {
-    tracing::trace!("analysing `{}`", function.fn_scope_path());
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct FunctionAnalysisInput {
+    #[serde(with = "serde_rc")]
+    pub syn_repr: Arc<SynFn>,
+    pub generics: TypeParameters,
+    pub impl_or_trait_generics: Option<TypeParameters>,
+    pub fn_type: FnType,
+    pub fn_scope_path: ScopePath,
+}
+
+pub fn resolve_function(
+    context: &InterpreterContext,
+    input: &FunctionAnalysisInput,
+) -> Result<FunctionBody> {
+    tracing::trace!("analysing `{}`", input.fn_scope_path);
     let mut had_progress = false;
     let mut next_unknown_type_id = 1;
     let mut binding_frames = BindingFrames::new();
-    let frame =
-        binding_frames.push_frame(BindingFrameKind::Function, function.fn_scope_path().clone());
-    if function.generics().current_mapping().next().is_some() {
+    let frame = binding_frames.push_frame(BindingFrameKind::Function, input.fn_scope_path.clone());
+    if input.generics.current_mapping().next().is_some() {
         // not analysing already instantiated function
-        return Ok(());
+        bail!(ErrorLevel::Detailed, "function is already instantiated");
     }
-    frame.add_bounds(function.generics().bounds());
-    if let Some(impl_generics) = function.impl_or_trait_generics() {
+    frame.add_bounds(input.generics.bounds());
+    if let Some(impl_generics) = &input.impl_or_trait_generics {
         if impl_generics.current_mapping().next().is_some() {
             // not analysing already instantiated function
-            return Ok(());
+            bail!(ErrorLevel::Detailed, "function is already instantiated");
         }
         frame.add_bounds(impl_generics.bounds());
     }
@@ -326,17 +343,19 @@ pub fn resolve_function(context: &InterpreterContext, function: &FunctionDefinit
     let mut new_type_substitutions = IndexMap::new();
     let mut locals = IndexMap::new();
     let mut details = Vec::new();
-    let known_params = function
-        .impl_or_trait_generics()
+    let known_params = input
+        .impl_or_trait_generics
+        .as_ref()
         .into_iter()
         .flat_map(|g| g.params())
-        .chain(function.generics().params())
+        .chain(input.generics.params())
         .cloned()
         .collect_vec();
 
     let mut context = FunctionAnalysisContext {
         interpreter: context,
-        definition: function,
+        syn_repr: &input.syn_repr,
+        fn_type: &input.fn_type,
         binding_frames: &mut binding_frames,
         known_params: &known_params,
         strength: 0,
@@ -346,7 +365,7 @@ pub fn resolve_function(context: &InterpreterContext, function: &FunctionDefinit
         new_type_substitutions: &mut new_type_substitutions,
         details: &mut details,
         locals: &mut locals,
-        scope_path: function.fn_scope_path().clone(),
+        scope_path: input.fn_scope_path.clone(),
         had_progress: &mut had_progress,
         next_unknown_type_id: &mut next_unknown_type_id,
         // Building the expression tree below happens once and its errors are reported
@@ -355,15 +374,13 @@ pub fn resolve_function(context: &InterpreterContext, function: &FunctionDefinit
         error_level: ErrorLevel::Detailed,
     };
 
-    let Some(block) = function.implementation().block() else {
-        return Ok(());
+    let Some(block) = input.syn_repr.block() else {
+        bail!(ErrorLevel::Detailed, "invalid function kind");
     };
 
-    let Some(signature) = function.implementation().signature() else {
-        return Ok(());
-    };
+    let signature = input.syn_repr.signature();
     ensure!(
-        signature.inputs.len() == function.fn_type().arguments().len(),
+        signature.inputs.len() == input.fn_type.arguments().len(),
         ErrorLevel::Detailed,
         "argument count mismatch in signature"
     );
@@ -372,7 +389,7 @@ pub fn resolve_function(context: &InterpreterContext, function: &FunctionDefinit
     for (pos, (input, type_)) in signature
         .inputs
         .iter()
-        .zip(function.fn_type().arguments())
+        .zip(input.fn_type.arguments())
         .enumerate()
     {
         match input {
@@ -455,19 +472,22 @@ pub fn resolve_function(context: &InterpreterContext, function: &FunctionDefinit
 
     tracing::trace!("resolved: {block:#?}");
 
-    // TODO: check that everything is inferred
-    Ok(())
+    Ok(FunctionBody {
+        locals,
+        block,
+        syn_repr: input.syn_repr.clone(),
+    })
 }
 
 fn resolve_locals_and_block(
     block: &mut Block,
     context: &mut FunctionAnalysisContext<'_>,
 ) -> Result<()> {
-    let mut results = ResultCollector::new(context.error_level, context.definition.ident());
+    let mut results = ResultCollector::new(context.error_level, context.syn_repr.ident());
     for (ident, local) in &mut *context.locals {
         if let Some(new_local) = results.add_value(local.substitute_params(
             context.interpreter,
-            ident.0.span(),
+            &ident.0.span(),
             context.current_type_substitutions,
             ErrorLevel::Detailed,
         )) {
@@ -477,9 +497,79 @@ fn resolve_locals_and_block(
     results.add(block.resolve(
         context,
         Some((
-            context.definition.fn_type().return_type(),
-            &context.definition.implementation().return_type_span(),
+            context.fn_type.return_type(),
+            &context.syn_repr.return_type_span(),
         )),
     ));
     results.into()
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct FunctionBody {
+    pub locals: IndexMap<LocalBindingIdent, Type>,
+    pub block: Block,
+    #[serde(with = "serde_rc")]
+    pub syn_repr: Arc<SynFn>,
+}
+
+#[derive(Debug, Clone, From, Serialize, Deserialize)]
+pub enum SynFn {
+    Regular(syn::ItemFn),
+    Associated(syn::ImplItemFn),
+    TraitDefault(syn::TraitItemFn),
+}
+
+impl SynFn {
+    pub fn signature(&self) -> &syn::Signature {
+        match self {
+            SynFn::Regular(item) => &item.sig,
+            SynFn::Associated(item) => &item.sig,
+            SynFn::TraitDefault(item) => &item.sig,
+        }
+    }
+
+    pub fn return_type_span(&self) -> Cow<'_, Span> {
+        let sig = self.signature();
+        match &sig.output {
+            syn::ReturnType::Default => Cow::Borrowed(sig.ident.span()),
+            syn::ReturnType::Type(_, type_) => type_.span(),
+        }
+    }
+
+    pub fn block(&self) -> Option<&syn::Block> {
+        match self {
+            SynFn::Regular(item) => Some(&item.block),
+            SynFn::Associated(item) => Some(&item.block),
+            SynFn::TraitDefault(item) => item.default.as_ref(),
+        }
+    }
+
+    pub fn ident(&self) -> &Ident {
+        &self.signature().ident
+    }
+}
+
+impl FunctionBody {
+    pub fn substitute_params(
+        &self,
+        context: &InterpreterContext,
+        span: &Span,
+        mapping: &IndexMap<Type, Type>,
+        error_level: ErrorLevel,
+    ) -> Result<Self> {
+        let mut new_locals = IndexMap::new();
+        for (ident, type_) in &self.locals {
+            new_locals.insert(
+                ident.clone(),
+                type_.substitute_params(context, span, mapping, error_level)?,
+            );
+        }
+        Ok(Self {
+            locals: new_locals,
+            block: self
+                .block
+                .substitute_params(context, span, mapping, error_level)?,
+            syn_repr: self.syn_repr.clone(),
+        })
+    }
 }

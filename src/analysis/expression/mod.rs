@@ -76,10 +76,11 @@ use {
     derive_more::From,
     indexmap::IndexMap,
     proc_macro2::Span,
+    serde::{Deserialize, Serialize},
     syn::spanned::Spanned,
 };
 
-#[derive(Debug, Clone, From)]
+#[derive(Debug, Clone, From, Serialize, Deserialize)]
 pub enum ExpressionKind {
     Array(ArrayExpression),
     Assign(AssignExpression),
@@ -109,14 +110,14 @@ pub enum ExpressionKind {
     Tuple(TupleExpression),
     WhileLoop(WhileLoopExpression),
     // `BinaryExpression`, `UnaryExpression`, `IndexExpression`, `MethodCallExpression`
-    // should be replaced with `CallExpression` + `FunctionPointerExpression` (as `callable` field).
+    // should be promoted to `CallExpression` + `FunctionPointerExpression` (as `callable` field).
     Binary(BinaryExpression),
     Unary(UnaryExpression),
     Index(IndexExpression),
     MethodCall(MethodCallExpression),
 }
 
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct Expression {
     pub kind: ExpressionKind,
     pub type_: Type,
