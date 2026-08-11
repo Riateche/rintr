@@ -1,7 +1,7 @@
 use {
     super::ExpressionOutput,
     crate::{
-        analysis::{LocalBindingIdent, resolve_function},
+        analysis::LocalBindingIdent,
         bail,
         binding::{Binding, BindingFrameKind},
         builtins::{BuiltinFunctionArgument, BuiltinFunctionInput},
@@ -110,14 +110,12 @@ pub fn call_function(
         return builtin(input);
     }
 
-    {
-        resolve_function(context.interpreter, function)?;
-    }
-
     match function.implementation() {
         FunctionImplementation::Regular(_)
         | FunctionImplementation::Associated { .. }
         | FunctionImplementation::TraitDefault { .. } => {
+            let _ = function.analyzed_body(context.interpreter, context.error_level)?;
+
             let (sig, block) = match function.implementation() {
                 FunctionImplementation::Regular(item) => (&item.sig, &*item.block),
                 FunctionImplementation::Associated {

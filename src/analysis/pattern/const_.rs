@@ -9,11 +9,12 @@ use {
     derive_more::From,
     indexmap::IndexMap,
     proc_macro2::Span,
+    serde::{Deserialize, Serialize},
     std::borrow::Cow,
     syn::spanned::Spanned,
 };
 
-#[derive(Debug, Clone, From)]
+#[derive(Debug, Clone, From, Serialize, Deserialize)]
 pub enum SynPatIdentOrPath {
     Ident(syn::PatIdent),
     Path(syn::PatPath),
@@ -28,7 +29,7 @@ impl SynPatIdentOrPath {
     }
 }
 
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct ConstPattern {
     // NOTE: const patterns cannot depend on type parameters,
     // so we should always be able to resolve it to a concrete const

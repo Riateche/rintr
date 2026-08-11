@@ -10,11 +10,12 @@ use {
     derive_more::From,
     indexmap::IndexMap,
     proc_macro2::Span,
+    serde::{Deserialize, Serialize},
     std::borrow::Cow,
     syn::spanned::Spanned,
 };
 
-#[derive(Debug, Clone, From)]
+#[derive(Debug, Clone, From, Serialize, Deserialize)]
 pub enum FunctionPointerExpressionKind {
     // Functions, methods (both inherent and trait impls),
     // tuple struct/variant constructors
@@ -52,7 +53,7 @@ impl FunctionPointerExpressionKind {
     }
 }
 
-#[derive(Debug, Clone, From)]
+#[derive(Debug, Clone, From, Serialize, Deserialize)]
 pub enum SynExprFunctionPointer {
     Path(syn::ExprPath),
     MethodCall(syn::ExprMethodCall),
@@ -81,7 +82,7 @@ impl SynExprFunctionPointer {
     }
 }
 
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct FunctionPointerExpression {
     pub kind: FunctionPointerExpressionKind,
     pub syn_repr: SynExprFunctionPointer,

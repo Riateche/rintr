@@ -197,7 +197,7 @@ impl StructDefinition {
             )),
         );
         let params = self.0.type_params.clone();
-        Some(FunctionDefinition::new(
+        Some(FunctionDefinition::new_from_struct_or_variant(
             self.ident().clone(),
             params.clone(),
             false,

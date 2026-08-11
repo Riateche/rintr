@@ -10,10 +10,11 @@ use {
     },
     indexmap::IndexMap,
     proc_macro2::Span,
+    serde::{Deserialize, Serialize},
     syn::spanned::Spanned,
 };
 
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct FieldValue {
     pub value: Box<Expression>,
     pub syn_repr: syn::FieldValue,
@@ -47,7 +48,7 @@ impl FieldValue {
     }
 }
 
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct StructOrVariantExpression {
     pub definition: StructOrVariantDefinition,
     pub fields: Vec<FieldValue>,

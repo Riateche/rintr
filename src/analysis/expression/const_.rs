@@ -10,10 +10,11 @@ use {
     derive_more::From,
     indexmap::IndexMap,
     proc_macro2::Span,
+    serde::{Deserialize, Serialize},
     syn::spanned::Spanned,
 };
 
-#[derive(Debug, Clone, From)]
+#[derive(Debug, Clone, From, Serialize, Deserialize)]
 pub enum ConstKind {
     Resolved(ConstDefinition),
     ParameterDependent(ParameterDependentConst),
@@ -41,7 +42,7 @@ impl ConstKind {
     }
 }
 
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct ConstExpression {
     pub kind: ConstKind,
     pub syn_repr: syn::ExprPath,

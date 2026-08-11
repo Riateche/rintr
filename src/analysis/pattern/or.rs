@@ -7,10 +7,11 @@ use {
     },
     indexmap::IndexMap,
     proc_macro2::Span,
+    serde::{Deserialize, Serialize},
     syn::spanned::Spanned,
 };
 
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct OrPattern {
     pub cases: Vec<Pattern>,
     pub syn_repr: syn::PatOr,

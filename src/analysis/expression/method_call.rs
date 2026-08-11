@@ -12,12 +12,13 @@ use {
     },
     indexmap::IndexMap,
     proc_macro2::Span,
+    serde::{Deserialize, Serialize},
     std::iter::once,
     syn::spanned::Spanned,
 };
 
-// Temporary representation, should be replaced with `ResolvedCallExpression`.
-#[derive(Debug, Clone)]
+// Temporary representation, should be promoted to `CallExpression`.
+#[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct MethodCallExpression {
     pub receiver: Box<Expression>,
     pub generic_arguments: Vec<Type>,

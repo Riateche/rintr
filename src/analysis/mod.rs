@@ -12,7 +12,7 @@ mod expression;
 mod function;
 mod pattern;
 
-pub use self::function::resolve_function;
+pub use self::function::{FunctionAnalysisInput, FunctionBody, SynFn, resolve_function};
 
 use {
     crate::{
@@ -29,6 +29,7 @@ use {
     derive_more::From,
     indexmap::IndexMap,
     proc_macro2::Span,
+    serde::{Deserialize, Serialize},
     std::{
         borrow::Cow,
         hash::{Hash, Hasher},
@@ -38,7 +39,7 @@ use {
     syn::{Ident, Token, spanned::Spanned},
 };
 
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct ParameterDependentConst {
     self_type: Type,
     trait_: TraitInstance,
@@ -70,7 +71,7 @@ impl ParameterDependentConst {
     }
 }
 
-#[derive(Debug, Clone, From)]
+#[derive(Debug, Clone, From, Serialize, Deserialize)]
 pub enum StructOrVariantDefinition {
     Struct(StructDefinition),
     Variant(EnumVariantDefinition),
@@ -127,7 +128,7 @@ impl StructOrVariantDefinition {
     }
 }
 
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct ParameterDependentMethod {
     self_type: Type,
     trait_: TraitInstance,
@@ -155,7 +156,7 @@ impl ParameterDependentMethod {
     }
 }
 
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct Literal {
     pub type_: Type,
     pub syn_repr: syn::Lit,
@@ -230,13 +231,13 @@ impl Literal {
     }
 }
 
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, Serialize, Deserialize)]
 pub enum LocalInitValue {
     Expression(Expression),
     Argument(usize),
 }
 
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct Local {
     pub pattern: Pattern,
     pub type_ascription: Option<Type>,
@@ -245,7 +246,7 @@ pub struct Local {
     pub syn_repr: SynLocalOrArg,
 }
 
-#[derive(Debug, Clone, From)]
+#[derive(Debug, Clone, From, Serialize, Deserialize)]
 pub enum SynLocalOrArg {
     Local(syn::Local),
     Arg(syn::PatType),
@@ -360,8 +361,8 @@ impl Local {
     }
 }
 
-#[derive(Debug, Clone)]
-pub struct LocalBindingIdent(Arc<Ident>);
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct LocalBindingIdent(#[serde(with = "serde_rc")] Arc<Ident>);
 
 impl PartialEq for LocalBindingIdent {
     fn eq(&self, other: &Self) -> bool {
@@ -389,7 +390,7 @@ impl PartialEq<Ident> for LocalBindingIdent {
     }
 }
 
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, Serialize, Deserialize)]
 pub enum Statement {
     Local(Box<Local>),
     Expr(Box<Expression>, Option<Token![;]>),
@@ -459,7 +460,7 @@ impl Statement {
     }
 }
 
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct Block {
     pub statements: Vec<Statement>,
     pub syn_repr: syn::Block,

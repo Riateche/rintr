@@ -8,9 +8,10 @@ use {
     },
     indexmap::IndexMap,
     proc_macro2::Span,
+    serde::{Deserialize, Serialize},
 };
 
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct RangeExpression {
     pub start: Option<Box<Expression>>,
     // from syn_repr: limits

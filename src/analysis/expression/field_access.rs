@@ -10,10 +10,11 @@ use {
     cadd::convert::IntoType,
     indexmap::IndexMap,
     proc_macro2::Span,
+    serde::{Deserialize, Serialize},
     syn::spanned::Spanned,
 };
 
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, Serialize, Deserialize)]
 pub enum FieldAccessKind {
     Struct(StructDefinition),
     Tuple(TupleType),
@@ -41,7 +42,7 @@ impl FieldAccessKind {
     }
 }
 
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct FieldAccessExpression {
     // from syn_repr: member
     pub kind: Option<FieldAccessKind>,

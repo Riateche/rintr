@@ -14,11 +14,12 @@ use {
     derive_more::From,
     indexmap::IndexMap,
     proc_macro2::Span,
+    serde::{Deserialize, Serialize},
     std::{borrow::Cow, collections::HashSet},
     syn::spanned::Spanned,
 };
 
-#[derive(Debug, Clone, From)]
+#[derive(Debug, Clone, From, Serialize, Deserialize)]
 pub enum SynPatStructOrVariant {
     Ident(syn::PatIdent),
     Path(syn::PatPath),
@@ -37,7 +38,7 @@ impl SynPatStructOrVariant {
     }
 }
 
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct StructOrVariantPattern {
     pub definition: StructOrVariantDefinition,
     pub fields: PatternFields,
@@ -86,7 +87,7 @@ impl StructOrVariantPattern {
     }
 }
 
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct PatternField {
     pub pattern: Box<Pattern>,
     pub field_definition: FieldDefinition,
@@ -129,13 +130,13 @@ impl PatternField {
     }
 }
 
-#[derive(Debug, Clone, From)]
+#[derive(Debug, Clone, From, Serialize, Deserialize)]
 pub enum SynPatOrPatField {
     Pat(syn::Pat),
     PatField(syn::FieldPat),
 }
 
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, Serialize, Deserialize)]
 pub enum PatternFields {
     Named {
         // in syn_repr: rest
@@ -149,7 +150,7 @@ pub enum PatternFields {
     Unit,
 }
 
-#[derive(Debug, Clone, From)]
+#[derive(Debug, Clone, From, Serialize, Deserialize)]
 pub enum SynPatTupleOrNamedStruct {
     Tuple(syn::PatTupleStruct),
     Named(syn::PatStruct),
