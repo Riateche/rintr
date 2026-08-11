@@ -61,7 +61,7 @@ fn add_no_type_hint_if_two_impls() {
 
         "#,
         @"
-    Error: trait `core::ops::arith::Add<i32>` is not implemented for struct `crate::S`
+    Error: trait `core::ops::arith::Add<i_>` is not implemented for struct `crate::S`
         ╭─[ main.rs:24:16 ]
         │
      24 │     let _a = S + 1;

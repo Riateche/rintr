@@ -55,6 +55,7 @@ pub use {
         InferencePoint, infer_generic_params, syn_return_type_to_type, syn_type_to_type,
         syn_type_to_type_with_binding_frames,
     },
+    unary::unary_op_to_trait,
 };
 
 use {
