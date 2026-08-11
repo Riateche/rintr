@@ -393,7 +393,7 @@ fn missing_add_impl() {
         }
         "#,
         @"
-    Error: trait `core::ops::arith::Add` is not implemented for struct `crate::S`
+    Error: trait `core::ops::arith::Add<crate::S>` is not implemented for struct `crate::S`
        ╭─[ main.rs:3:10 ]
        │
      3 │     S(1) + S(2);

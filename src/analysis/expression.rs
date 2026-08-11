@@ -7,10 +7,10 @@ use {
         bail,
         definitions::{
             ConstDefinition, FieldsDefinitionKind, FunctionDefinition, MethodDefinition,
-            StructDefinition,
+            StructDefinition, TraitInstance,
         },
         error::{Context, Error, ErrorId, Result, ResultCollector, unsupported},
-        executor::{binary_op_to_trait, find_matching_method, member_text},
+        executor::{binary_op_to_trait, find_matching_method, member_text, unary_op_to_trait},
         name_resolver::{
             PathContext, ValueDefinition, resolve_path_as_struct_variant_or_union,
             resolve_path_as_value_definition,
@@ -25,7 +25,7 @@ use {
     itertools::Itertools,
     proc_macro2::Span,
     std::{borrow::Cow, iter::once},
-    syn::spanned::Spanned,
+    syn::{BinOp, Ident, UnOp, spanned::Spanned},
 };
 
 #[derive(Debug, Clone, From)]
@@ -166,14 +166,48 @@ impl Expression {
         Ok(expr)
     }
 
+    pub fn new_reference(target: Expression, is_mutable: bool) -> Self {
+        Expression {
+            type_: if is_mutable {
+                Type::RefMut {
+                    target: Box::new(target.type_.clone()),
+                }
+            } else {
+                Type::Ref {
+                    target: Box::new(target.type_.clone()),
+                }
+            },
+            syn_repr: target.syn_repr.clone(),
+            kind: ExpressionKind::Reference(ReferenceExpression {
+                syn_repr: SynReference::MethodReceiver {
+                    receiver_expression: target.syn_repr.clone(),
+                    is_mutable,
+                },
+                base: Box::new(target),
+            }),
+        }
+    }
+
     pub fn type_(&self) -> &Type {
         &self.type_
     }
 
     fn promote(&mut self, context: &mut FunctionAnalysisContext<'_>) -> Result<()> {
         match &self.kind {
-            ExpressionKind::Binary(_) | ExpressionKind::Unary(_) | ExpressionKind::Index(_) => {
-                // TODO
+            ExpressionKind::Binary(expression) => {
+                if let Some(output) = expression.promote(context)? {
+                    self.kind = output.into();
+                    *context.had_progress = true;
+                }
+            }
+            ExpressionKind::Unary(expression) => {
+                if let Some(output) = expression.promote(context)? {
+                    self.kind = output.into();
+                    *context.had_progress = true;
+                }
+            }
+            ExpressionKind::Index(_) => {
+                // TODO: impl index
             }
             ExpressionKind::MethodCall(expression) => {
                 let output = expression.promote(context)?;
@@ -530,22 +564,19 @@ impl BinaryExpression {
                             Some(&self.syn_repr.span()),
                         ));
                     }
-                    let impls = results.add_value(
-                        context
-                            .interpreter
-                            .scopes
-                            .trait_impls(
-                                context.interpreter,
-                                &self.left.type_,
-                                TraitRequest::Path(trait_path),
-                                &self.syn_repr.op.span(),
-                                context.error_level,
-                            )
-                            .map_err(|err| {
-                                err.with_secondary_message(Some("unsupported operator".into()))
-                            }),
-                    );
-                    let impls = impls
+                    let impls = context
+                        .interpreter
+                        .scopes
+                        .trait_impls(
+                            context.interpreter,
+                            &self.left.type_,
+                            TraitRequest::Path(trait_path),
+                            &self.syn_repr.op.span(),
+                            context.error_level,
+                        )
+                        // NOTE: `BinaryExpression::promote` will return a better error if the trait impl
+                        // is missing, so we should ignore the error here.
+                        .ok()
                         .into_iter()
                         .flatten()
                         .filter(|impl_| {
@@ -627,6 +658,77 @@ impl BinaryExpression {
 
         results.into()
     }
+
+    pub fn promote(
+        &self,
+        context: &mut FunctionAnalysisContext<'_>,
+    ) -> Result<Option<CallExpression>> {
+        if matches!(self.syn_repr.op, BinOp::And(_) | BinOp::Or(_)) {
+            return Ok(None);
+        }
+
+        let (trait_path, method_name, take_ref) =
+            binary_op_to_trait(&self.syn_repr.op, context.error_level)?;
+
+        let trait_instance = TraitInstance {
+            trait_: context.interpreter.scopes.trait_item(trait_path)?.clone(),
+            arguments: vec![self.right.type_.clone()],
+        };
+        let trait_impl = context
+            .interpreter
+            .scopes
+            .all_trait_impls(&self.left.type_)
+            .find(|impl_| impl_.trait_instance() == &trait_instance);
+        let Some(trait_impl) = trait_impl else {
+            bail!(Error::new(
+                ErrorId::MissingOperatorTraitImplementation,
+                &self.syn_repr.op,
+                format!(
+                    "trait `{}` is not implemented for {}",
+                    trait_instance,
+                    self.left.type_.description_for_error()
+                ),
+                "unsupported operator",
+                context.error_level,
+            ));
+        };
+        // Missing method here is an internal error because we validate the impl
+        // before adding it to `package.trait_impls`.
+
+        let method = trait_impl
+            .resolved(context.interpreter, context.error_level)?
+            .method(&Ident::new(
+                method_name,
+                self.syn_repr.op.span().clone().into_owned(),
+            ))
+            .with_context(context.error_level, || {
+                format!(
+                    "missing method {:?} in well known trait {:?}",
+                    method_name, trait_path.ident
+                )
+            })?
+            .clone();
+
+        tracing::trace!(
+            "dispatching binary operator to `impl {} for {}`",
+            trait_instance,
+            self.left.type_,
+        );
+        let arguments = if take_ref {
+            vec![
+                Expression::new_reference((*self.left).clone(), false),
+                Expression::new_reference((*self.right).clone(), false),
+            ]
+        } else {
+            vec![(*self.left).clone(), (*self.right).clone()]
+        };
+        Ok(Some(CallExpression::from_method(
+            &method,
+            arguments,
+            self.syn_repr.clone(),
+            context,
+        )?))
+    }
 }
 
 // Temporary representation, should be replaced with `ResolvedCallExpression`.
@@ -689,6 +791,68 @@ impl UnaryExpression {
             ))),
         }
         results.into()
+    }
+
+    pub fn promote(
+        &self,
+        context: &mut FunctionAnalysisContext<'_>,
+    ) -> Result<Option<CallExpression>> {
+        if matches!(self.syn_repr.op, UnOp::Deref(_)) {
+            // TODO: we should promote derefs that use real `Deref` trait impl.
+            return Ok(None);
+        }
+
+        let (trait_path, method_name) = unary_op_to_trait(&self.syn_repr.op, context.error_level)?;
+
+        let trait_instance = TraitInstance {
+            trait_: context.interpreter.scopes.trait_item(trait_path)?.clone(),
+            arguments: Vec::new(),
+        };
+        let trait_impl = context
+            .interpreter
+            .scopes
+            .all_trait_impls(&self.base.type_)
+            .find(|impl_| impl_.trait_instance() == &trait_instance);
+        let Some(trait_impl) = trait_impl else {
+            bail!(Error::new(
+                ErrorId::MissingOperatorTraitImplementation,
+                &self.syn_repr.op,
+                format!(
+                    "trait `{}` is not implemented for {}",
+                    trait_instance,
+                    self.base.type_.description_for_error()
+                ),
+                "unsupported operator",
+                context.error_level,
+            ));
+        };
+        // Missing method here is an internal error because we validate the impl
+        // before adding it to `package.trait_impls`.
+        let method = trait_impl
+            .resolved(context.interpreter, context.error_level)?
+            .method(&Ident::new(
+                method_name,
+                self.syn_repr.op.span().clone().into_owned(),
+            ))
+            .with_context(context.error_level, || {
+                format!(
+                    "missing method {:?} in well known trait {:?}",
+                    method_name, trait_path.ident
+                )
+            })?
+            .clone();
+
+        tracing::trace!(
+            "dispatching unary operator to `impl {} for {}`",
+            trait_instance,
+            self.base.type_,
+        );
+        Ok(Some(CallExpression::from_method(
+            &method,
+            vec![(*self.base).clone()],
+            self.syn_repr.clone(),
+            context,
+        )?))
     }
 }
 
@@ -1622,17 +1786,10 @@ impl MethodCallExpression {
         let receiver_expr = match method_receiver_type {
             _ if method_receiver_type == &self.receiver.type_ => (*self.receiver).clone(),
             Type::Ref { target } | Type::RefMut { target } if **target == self.receiver.type_ => {
-                Expression {
-                    kind: ExpressionKind::Reference(ReferenceExpression {
-                        base: Box::new((*self.receiver).clone()),
-                        syn_repr: SynReference::MethodReceiver {
-                            receiver_expression: self.receiver.syn_repr.clone(),
-                            is_mutable: method_receiver_type.is_ref_mut(),
-                        },
-                    }),
-                    type_: method_receiver_type.clone(),
-                    syn_repr: self.receiver.syn_repr.clone(),
-                }
+                Expression::new_reference(
+                    (*self.receiver).clone(),
+                    method_receiver_type.is_ref_mut(),
+                )
             }
             _ => bail!(unsupported(
                 &self.receiver.syn_repr,
