@@ -1,0 +1,84 @@
+use {
+    crate::{
+        analysis::{Block, expression::Expression, function::FunctionAnalysisContext},
+        error::{Result, ResultCollector},
+        scope_path::ScopePathComponent,
+        type_::Type,
+    },
+    syn::spanned::Spanned,
+};
+
+#[derive(Debug, Clone)]
+pub struct IfExpression {
+    pub condition: Box<Expression>,
+    pub then: Block,
+    pub else_: Option<Box<Expression>>,
+    pub syn_repr: syn::ExprIf,
+}
+
+impl IfExpression {
+    pub fn new(syn_repr: syn::ExprIf, context: &mut FunctionAnalysisContext<'_>) -> Result<Self> {
+        let mut new_context = context.enter_scope(ScopePathComponent::if_then(&syn_repr));
+        let condition = Box::new(Expression::new((*syn_repr.cond).clone(), &mut new_context)?);
+        let then = Block::new(syn_repr.then_branch.clone(), &mut new_context)?;
+        drop(new_context);
+        Ok(Self {
+            condition,
+            then,
+            else_: syn_repr
+                .else_branch
+                .as_ref()
+                .map(|(_, expr)| Expression::new((**expr).clone(), context))
+                .transpose()?
+                .map(Box::new),
+            syn_repr,
+        })
+    }
+
+    pub fn resolve(
+        &mut self,
+        context: &mut FunctionAnalysisContext<'_>,
+        self_type: &Type,
+    ) -> Result<()> {
+        let mut results = ResultCollector::new(context.error_level, &self.syn_repr.span());
+        let mut new_context = context.enter_scope(ScopePathComponent::if_then(&self.syn_repr));
+        results.add(self.condition.resolve(&mut new_context));
+        results.add(self.then.resolve(&mut new_context, None));
+        drop(new_context);
+        if let Some(else_) = &mut self.else_ {
+            results.add(else_.resolve(context));
+        }
+        if context.strength >= 1 {
+            results.add(context.equalize_types(
+                &self.condition.type_,
+                &self.condition.syn_repr.span(),
+                &Type::BOOL,
+                None,
+            ));
+        }
+        let (then_last_expr_type, then_last_expr_span) = self.then.last_expr_type();
+
+        if let Some(else_) = &self.else_ {
+            results.add(context.equalize_types(
+                &then_last_expr_type,
+                &then_last_expr_span,
+                self_type,
+                Some(&self.syn_repr.span()),
+            ));
+            results.add(context.equalize_types(
+                &then_last_expr_type,
+                &then_last_expr_span,
+                &else_.type_,
+                Some(&else_.syn_repr.span()),
+            ));
+        } else {
+            results.add(context.equalize_types(
+                &then_last_expr_type,
+                &then_last_expr_span,
+                &Type::UNIT,
+                None,
+            ));
+        }
+        results.into()
+    }
+}

@@ -1,0 +1,75 @@
+use {
+    crate::{
+        analysis::{expression::Expression, function::FunctionAnalysisContext},
+        error::{Result, ResultCollector},
+        type_::Type,
+    },
+    derive_more::From,
+    proc_macro2::Span,
+    std::borrow::Cow,
+    syn::spanned::Spanned,
+};
+
+#[derive(Debug, Clone)]
+pub struct ReferenceExpression {
+    // from syn_repr: mutability
+    pub base: Box<Expression>,
+    pub syn_repr: SynReference,
+}
+
+#[derive(Debug, Clone, From)]
+pub enum SynReference {
+    Reference(syn::ExprReference),
+    MethodReceiver {
+        receiver_expression: syn::Expr,
+        is_mutable: bool,
+    },
+}
+
+impl SynReference {
+    pub fn is_mutable(&self) -> bool {
+        match self {
+            SynReference::Reference(expr) => expr.mutability.is_some(),
+            SynReference::MethodReceiver { is_mutable, .. } => *is_mutable,
+        }
+    }
+
+    pub fn span(&self) -> Cow<'_, Span> {
+        match self {
+            SynReference::Reference(expr) => expr.span(),
+            SynReference::MethodReceiver {
+                receiver_expression,
+                ..
+            } => receiver_expression.span(),
+        }
+    }
+}
+
+impl ReferenceExpression {
+    pub fn new(
+        syn_repr: syn::ExprReference,
+        context: &mut FunctionAnalysisContext<'_>,
+    ) -> Result<Self> {
+        Ok(Self {
+            base: Box::new(Expression::new((*syn_repr.expr).clone(), context)?),
+            syn_repr: syn_repr.into(),
+        })
+    }
+
+    pub fn resolve(
+        &mut self,
+        context: &mut FunctionAnalysisContext<'_>,
+        self_type: &Type,
+    ) -> Result<()> {
+        let mut results = ResultCollector::new(context.error_level, &self.syn_repr.span());
+        results.add(self.base.resolve(context));
+        let target = Box::new(self.base.type_.clone());
+        let type_ = if self.syn_repr.is_mutable() {
+            Type::RefMut { target }
+        } else {
+            Type::Ref { target }
+        };
+        results.add(context.equalize_types(&type_, &self.syn_repr.span(), self_type, None));
+        results.into()
+    }
+}

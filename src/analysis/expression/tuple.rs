@@ -1,0 +1,64 @@
+use {
+    crate::{
+        analysis::{expression::Expression, function::FunctionAnalysisContext},
+        error::{Result, ResultCollector},
+        type_::{TupleType, Type},
+    },
+    syn::spanned::Spanned,
+};
+
+#[derive(Debug, Clone)]
+pub struct TupleExpression {
+    pub fields: Vec<Expression>,
+    pub syn_repr: syn::ExprTuple,
+}
+
+impl TupleExpression {
+    pub fn new(
+        syn_repr: syn::ExprTuple,
+        context: &mut FunctionAnalysisContext<'_>,
+    ) -> Result<Self> {
+        Ok(Self {
+            fields: syn_repr
+                .elems
+                .iter()
+                .map(|element| Expression::new(element.clone(), context))
+                .collect::<Result<_>>()?,
+            syn_repr,
+        })
+    }
+
+    pub fn resolve(
+        &mut self,
+        context: &mut FunctionAnalysisContext<'_>,
+        self_type: &Type,
+    ) -> Result<()> {
+        let mut results = ResultCollector::new(context.error_level, &self.syn_repr.span());
+        for field in &mut self.fields {
+            results.add(field.resolve(context));
+        }
+        if let Type::Tuple(self_type) = self_type
+            && self_type.fields().len() == self.fields.len()
+        {
+            for (item, self_type_item) in self.fields.iter().zip(self_type.fields()) {
+                results.add(context.equalize_types(
+                    &item.type_,
+                    &item.syn_repr.span(),
+                    self_type_item,
+                    Some(&self.syn_repr.span()),
+                ));
+            }
+        } else {
+            let new_self_type = Type::Tuple(TupleType::new(
+                self.fields.iter().map(|e| e.type_.clone()).collect(),
+            ));
+            results.add(context.equalize_types(
+                self_type,
+                &self.syn_repr.span(),
+                &new_self_type,
+                None,
+            ));
+        }
+        results.into()
+    }
+}
