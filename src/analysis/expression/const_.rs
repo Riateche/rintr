@@ -2,11 +2,14 @@ use {
     crate::{
         analysis::{ParameterDependentConst, function::FunctionAnalysisContext},
         bail,
+        context::InterpreterContext,
         definitions::ConstDefinition,
-        error::{Result, unsupported},
+        error::{ErrorLevel, Result, unsupported},
         type_::Type,
     },
     derive_more::From,
+    indexmap::IndexMap,
+    proc_macro2::Span,
     syn::spanned::Spanned,
 };
 
@@ -14,6 +17,28 @@ use {
 pub enum ConstKind {
     Resolved(ConstDefinition),
     ParameterDependent(ParameterDependentConst),
+}
+
+impl ConstKind {
+    pub fn substitute_params(
+        &self,
+        context: &InterpreterContext,
+        span: &Span,
+        mapping: &IndexMap<Type, Type>,
+        error_level: ErrorLevel,
+    ) -> Result<Self> {
+        Ok(match self {
+            ConstKind::Resolved(definition) => ConstKind::Resolved(definition.substitute_params(
+                context,
+                span,
+                mapping,
+                error_level,
+            )?),
+            ConstKind::ParameterDependent(const_) => ConstKind::ParameterDependent(
+                const_.substitute_params(context, span, mapping, error_level)?,
+            ),
+        })
+    }
 }
 
 #[derive(Debug, Clone)]
@@ -64,5 +89,20 @@ impl ConstExpression {
             }
         };
         context.equalize_types(type_, &self.syn_repr.span(), self_type, None)
+    }
+
+    pub fn substitute_params(
+        &self,
+        context: &InterpreterContext,
+        span: &Span,
+        mapping: &IndexMap<Type, Type>,
+        error_level: ErrorLevel,
+    ) -> Result<Self> {
+        Ok(Self {
+            kind: self
+                .kind
+                .substitute_params(context, span, mapping, error_level)?,
+            syn_repr: self.syn_repr.clone(),
+        })
     }
 }

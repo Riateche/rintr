@@ -1,9 +1,12 @@
 use {
     crate::{
         analysis::{Literal, function::FunctionAnalysisContext},
-        error::{Result, ResultCollector},
+        context::InterpreterContext,
+        error::{ErrorLevel, Result, ResultCollector},
         type_::{FloatType, IntegerType, NumericType, Type},
     },
+    indexmap::IndexMap,
+    proc_macro2::Span,
     syn::spanned::Spanned,
 };
 
@@ -62,5 +65,20 @@ impl LiteralExpression {
             None,
         ));
         results.into()
+    }
+
+    pub fn substitute_params(
+        &self,
+        context: &InterpreterContext,
+        span: &Span,
+        mapping: &IndexMap<Type, Type>,
+        error_level: ErrorLevel,
+    ) -> Result<Self> {
+        Ok(Self {
+            literal: self
+                .literal
+                .substitute_params(context, span, mapping, error_level)?,
+            syn_repr: self.syn_repr.clone(),
+        })
     }
 }

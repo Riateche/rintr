@@ -1,9 +1,12 @@
 use {
     crate::{
         analysis::{expression::Expression, function::FunctionAnalysisContext},
-        error::{Result, ResultCollector},
+        context::InterpreterContext,
+        error::{ErrorLevel, Result, ResultCollector},
         type_::Type,
     },
+    indexmap::IndexMap,
+    proc_macro2::Span,
     syn::spanned::Spanned,
 };
 
@@ -38,5 +41,21 @@ impl ParenthesizedExpression {
             None,
         ));
         results.into()
+    }
+
+    pub fn substitute_params(
+        &self,
+        context: &InterpreterContext,
+        span: &Span,
+        mapping: &IndexMap<Type, Type>,
+        error_level: ErrorLevel,
+    ) -> Result<Self> {
+        Ok(Self {
+            inner: Box::new(
+                self.inner
+                    .substitute_params(context, span, mapping, error_level)?,
+            ),
+            syn_repr: self.syn_repr.clone(),
+        })
     }
 }

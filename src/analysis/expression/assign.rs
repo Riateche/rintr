@@ -1,9 +1,12 @@
 use {
     crate::{
         analysis::{expression::Expression, function::FunctionAnalysisContext},
-        error::{Result, ResultCollector},
+        context::InterpreterContext,
+        error::{ErrorLevel, Result, ResultCollector},
         type_::Type,
     },
+    indexmap::IndexMap,
+    proc_macro2::Span,
     syn::spanned::Spanned,
 };
 
@@ -43,5 +46,25 @@ impl AssignExpression {
         ));
         // TODO: verify that left is a valid place expression.
         results.into()
+    }
+
+    pub fn substitute_params(
+        &self,
+        context: &InterpreterContext,
+        span: &Span,
+        mapping: &IndexMap<Type, Type>,
+        error_level: ErrorLevel,
+    ) -> Result<Self> {
+        Ok(Self {
+            left: Box::new(
+                self.left
+                    .substitute_params(context, span, mapping, error_level)?,
+            ),
+            right: Box::new(
+                self.right
+                    .substitute_params(context, span, mapping, error_level)?,
+            ),
+            syn_repr: self.syn_repr.clone(),
+        })
     }
 }

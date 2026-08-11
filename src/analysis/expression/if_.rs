@@ -1,10 +1,13 @@
 use {
     crate::{
         analysis::{Block, expression::Expression, function::FunctionAnalysisContext},
-        error::{Result, ResultCollector},
+        context::InterpreterContext,
+        error::{ErrorLevel, Result, ResultCollector},
         scope_path::ScopePathComponent,
         type_::Type,
     },
+    indexmap::IndexMap,
+    proc_macro2::Span,
     syn::spanned::Spanned,
 };
 
@@ -80,5 +83,32 @@ impl IfExpression {
             ));
         }
         results.into()
+    }
+
+    pub fn substitute_params(
+        &self,
+        context: &InterpreterContext,
+        span: &Span,
+        mapping: &IndexMap<Type, Type>,
+        error_level: ErrorLevel,
+    ) -> Result<Self> {
+        Ok(Self {
+            condition: Box::new(self.condition.substitute_params(
+                context,
+                span,
+                mapping,
+                error_level,
+            )?),
+            then: self
+                .then
+                .substitute_params(context, span, mapping, error_level)?,
+            else_: self
+                .else_
+                .as_ref()
+                .map(|else_| else_.substitute_params(context, span, mapping, error_level))
+                .transpose()?
+                .map(Box::new),
+            syn_repr: self.syn_repr.clone(),
+        })
     }
 }

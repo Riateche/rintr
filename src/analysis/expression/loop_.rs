@@ -1,10 +1,13 @@
 use {
     crate::{
         analysis::{Block, function::FunctionAnalysisContext},
-        error::{Result, ResultCollector},
+        context::InterpreterContext,
+        error::{ErrorLevel, Result, ResultCollector},
         scope_path::ScopePathComponent,
         type_::Type,
     },
+    indexmap::IndexMap,
+    proc_macro2::Span,
     syn::spanned::Spanned,
 };
 
@@ -34,5 +37,20 @@ impl LoopExpression {
         results.add(context.equalize_types(&last_expr_type, &last_expr_span, &Type::UNIT, None));
         // TODO: look for matching breaks inside body and equalize break value types.
         results.into()
+    }
+
+    pub fn substitute_params(
+        &self,
+        context: &InterpreterContext,
+        span: &Span,
+        mapping: &IndexMap<Type, Type>,
+        error_level: ErrorLevel,
+    ) -> Result<Self> {
+        Ok(Self {
+            body: self
+                .body
+                .substitute_params(context, span, mapping, error_level)?,
+            syn_repr: self.syn_repr.clone(),
+        })
     }
 }

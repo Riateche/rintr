@@ -5,10 +5,13 @@ use {
             function::FunctionAnalysisContext,
         },
         bail,
-        error::{Context, Result, ResultCollector, unsupported},
+        context::InterpreterContext,
+        error::{Context, ErrorLevel, Result, ResultCollector, unsupported},
         executor::find_matching_method,
         type_::Type,
     },
+    indexmap::IndexMap,
+    proc_macro2::Span,
     std::iter::once,
     syn::spanned::Spanned,
 };
@@ -114,6 +117,34 @@ impl MethodCallExpression {
             self.syn_repr.clone(),
             context,
         )
+    }
+
+    pub fn substitute_params(
+        &self,
+        context: &InterpreterContext,
+        span: &Span,
+        mapping: &IndexMap<Type, Type>,
+        error_level: ErrorLevel,
+    ) -> Result<Self> {
+        Ok(Self {
+            receiver: Box::new(self.receiver.substitute_params(
+                context,
+                span,
+                mapping,
+                error_level,
+            )?),
+            generic_arguments: self
+                .generic_arguments
+                .iter()
+                .map(|type_| type_.substitute_params(context, span, mapping, error_level))
+                .collect::<Result<Vec<_>>>()?,
+            arguments: self
+                .arguments
+                .iter()
+                .map(|argument| argument.substitute_params(context, span, mapping, error_level))
+                .collect::<Result<Vec<_>>>()?,
+            syn_repr: self.syn_repr.clone(),
+        })
     }
 }
 
