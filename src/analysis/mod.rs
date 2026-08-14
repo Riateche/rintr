@@ -39,7 +39,7 @@ use {
     syn::{Ident, Token, spanned::Spanned},
 };
 
-#[derive(Debug, Clone, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct ParameterDependentConst {
     self_type: Type,
     trait_: TraitInstance,
@@ -49,6 +49,15 @@ pub struct ParameterDependentConst {
 }
 
 impl ParameterDependentConst {
+    pub fn new(self_type: Type, trait_: TraitInstance, ident: Ident, type_: Type) -> Self {
+        Self {
+            self_type,
+            trait_,
+            ident,
+            type_,
+        }
+    }
+
     pub fn substitute_params(
         &self,
         context: &InterpreterContext,
@@ -68,6 +77,10 @@ impl ParameterDependentConst {
                 .type_
                 .substitute_params(context, span, mapping, error_level)?,
         })
+    }
+
+    pub fn ident(&self) -> &Ident {
+        &self.ident
     }
 }
 
@@ -128,7 +141,7 @@ impl StructOrVariantDefinition {
     }
 }
 
-#[derive(Debug, Clone, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct ParameterDependentMethod {
     self_type: Type,
     trait_: TraitInstance,
@@ -137,6 +150,14 @@ pub struct ParameterDependentMethod {
 }
 
 impl ParameterDependentMethod {
+    pub fn new(self_type: Type, trait_: TraitInstance, ident: Ident) -> Self {
+        Self {
+            self_type,
+            trait_,
+            ident,
+        }
+    }
+
     pub fn substitute_params(
         &self,
         context: &InterpreterContext,
@@ -153,6 +174,10 @@ impl ParameterDependentMethod {
                 .substitute_params(context, span, mapping, error_level)?,
             ident: self.ident.clone(),
         })
+    }
+
+    pub fn ident(&self) -> &Ident {
+        &self.ident
     }
 }
 

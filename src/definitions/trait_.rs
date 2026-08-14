@@ -57,7 +57,6 @@ pub enum TraitItemItemKind {
 }
 
 impl TraitItemItemKind {
-    #[expect(dead_code)]
     pub fn namespace(&self) -> NamespaceKind {
         match self {
             TraitItemItemKind::Method { .. } | TraitItemItemKind::Const { .. } => {
@@ -73,6 +72,16 @@ impl TraitItemItemKind {
     #[must_use]
     pub fn is_type(&self) -> bool {
         matches!(self, Self::Type { .. })
+    }
+
+    pub fn is_method_with_receiver(&self) -> bool {
+        matches!(
+            self,
+            Self::Method {
+                has_receiver_argument: true,
+                ..
+            }
+        )
     }
 }
 
