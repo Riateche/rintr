@@ -1232,6 +1232,7 @@ fn lookup_segment_in_scope(
                         only_methods_with_receiver: false,
                         only_in_scope: true,
                         from_scope_path: ctx.original_scope_path,
+                        binding_frames: ctx.binding_frames,
                         error_level,
                         namespace: Some(ctx.segment_namespace),
                     };

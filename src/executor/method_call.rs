@@ -1,6 +1,7 @@
 use {
     crate::{
         bail,
+        binding::BindingFrames,
         context::InterpreterContext,
         definitions::{ImplItemDefinition, MethodDefinition},
         error::{Context, Error, ErrorId, ErrorLevel, Result, unsupported},
@@ -33,6 +34,7 @@ pub fn execute_method_call(
     let method = find_matching_method(
         context.interpreter,
         scope_path,
+        Some(context.binding_frames),
         receiver.type_(),
         &expr_call.method,
         context.error_level,
@@ -92,6 +94,7 @@ pub fn execute_method_call(
 pub fn find_matching_method(
     context: &InterpreterContext,
     from_scope_path: &ScopePath,
+    binding_frames: Option<&BindingFrames>,
     receiver_type: &Type,
     method_name: &Ident,
     error_level: ErrorLevel,
@@ -99,6 +102,7 @@ pub fn find_matching_method(
     match find_matching_method_inner(
         context,
         from_scope_path,
+        binding_frames,
         receiver_type,
         method_name,
         ErrorLevel::Minimal,
@@ -114,6 +118,7 @@ pub fn find_matching_method(
                     let Err(error) = find_matching_method_inner(
                         context,
                         from_scope_path,
+                        binding_frames,
                         receiver_type,
                         method_name,
                         error_level,
@@ -138,6 +143,7 @@ pub fn find_matching_method(
 fn find_matching_method_inner(
     context: &InterpreterContext,
     from_scope_path: &ScopePath,
+    binding_frames: Option<&BindingFrames>,
     receiver_type: &Type,
     method_name: &Ident,
     error_level: ErrorLevel,
@@ -149,6 +155,7 @@ fn find_matching_method_inner(
         only_methods_with_receiver: true,
         only_in_scope: true,
         from_scope_path,
+        binding_frames,
         namespace: None,
         error_level,
     })?;

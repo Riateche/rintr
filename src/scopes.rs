@@ -1,10 +1,13 @@
 use {
     crate::{
-        CORE_PACKAGE_ID, bail,
+        CORE_PACKAGE_ID,
+        analysis::ParameterDependentMethod,
+        bail,
+        binding::BindingFrames,
         context::InterpreterContext,
         definitions::{
             EnumItem, ImplItem, ImplItemDefinition, InherentImpl, ResolvedTraitImpl, StructItem,
-            TraitImpl, TraitInstance, TraitItem, TraitPath,
+            TraitImpl, TraitInstance, TraitItem, TraitItemItemKind, TraitPath,
         },
         ensure,
         error::{Context, Error, ErrorDetail, ErrorId, ErrorLevel, Result, unsupported},
@@ -301,6 +304,7 @@ impl Scopes {
             only_methods_with_receiver,
             only_in_scope: _,
             from_scope_path,
+            binding_frames: _,
             namespace,
             error_level,
         } = query;
@@ -489,12 +493,17 @@ impl Scopes {
         &self,
         mut query: AssociatedItemQuery<'_>,
     ) -> Result<ImplItemDefinition> {
-        let error_level = query.error_level;
-        let ctx = query.ctx;
-        let self_type = query.self_type;
-        let ident = query.ident;
-        let only_in_scope = query.only_in_scope;
-        let from_scope_path = query.from_scope_path;
+        let AssociatedItemQuery {
+            ctx,
+            self_type,
+            ident,
+            only_methods_with_receiver,
+            only_in_scope,
+            from_scope_path,
+            binding_frames,
+            namespace,
+            error_level,
+        } = query;
 
         let receiver_owner_package = self_type.owner_package();
         let mut possible_packages = vec![receiver_owner_package];
@@ -544,6 +553,59 @@ impl Scopes {
         // If there is an available inherent impl item, trait impls are never resolved
         // (even if they are in scope).
         if candidates.is_empty() {
+            if let Some(binding_frames) = binding_frames {
+                let items = binding_frames
+                    .iter()
+                    .rev()
+                    .find(|frame| !frame.kind().is_transparent())
+                    .context(error_level, "missing non-transparent frame")?
+                    .bounds()
+                    .trait_impls(self_type)
+                    .into_iter()
+                    .flat_map(|impl_| {
+                        impl_
+                            .trait_
+                            .items()
+                            .iter()
+                            .find(|item| {
+                                &item.ident == ident
+                                    && namespace
+                                        .is_none_or(|namespace| item.kind.namespace() == namespace)
+                                    && (!only_methods_with_receiver
+                                        || item.kind.is_method_with_receiver())
+                            })
+                            .and_then(|item| {
+                                match item.kind {
+                                    TraitItemItemKind::Method { .. } => {
+                                        Some(ParameterDependentMethod::new(
+                                            self_type.clone(),
+                                            impl_.clone(),
+                                            item.ident.clone(),
+                                        ))
+                                    }
+                                    // TODO: support others
+                                    TraitItemItemKind::Const { .. }
+                                    | TraitItemItemKind::Type { .. } => None,
+                                }
+                            })
+                    });
+
+                for item in items {
+                    // TODO
+                    if true {
+                        if error_level == ErrorLevel::Detailed {
+                            error_details.push(ErrorDetail::new(
+                                ErrorId::Unsupported,
+                                item.ident(),
+                                "not implemented yet",
+                                None,
+                                error_level,
+                            ));
+                        }
+                    }
+                }
+            }
+
             for package in self.0.values() {
                 let items = package
                     .trait_impls()
@@ -869,6 +931,7 @@ pub struct AssociatedItemQuery<'a> {
     pub only_methods_with_receiver: bool,
     pub only_in_scope: bool,
     pub from_scope_path: &'a ScopePath,
+    pub binding_frames: Option<&'a BindingFrames>,
     pub namespace: Option<NamespaceKind>,
     pub error_level: ErrorLevel,
 }
@@ -882,6 +945,7 @@ impl<'a> AssociatedItemQuery<'a> {
             only_methods_with_receiver: self.only_methods_with_receiver,
             only_in_scope: self.only_in_scope,
             from_scope_path: self.from_scope_path,
+            binding_frames: self.binding_frames,
             namespace: self.namespace,
             error_level: self.error_level,
         }

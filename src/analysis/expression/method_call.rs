@@ -84,6 +84,7 @@ impl MethodCallExpression {
         let method = find_matching_method(
             context.interpreter,
             &context.scope_path,
+            Some(context.binding_frames),
             &self.receiver.type_,
             &self.syn_repr.method,
             context.error_level,
