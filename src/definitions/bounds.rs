@@ -130,6 +130,10 @@ impl Bounds {
         self.items.extend_from_slice(&other.items);
     }
 
+    pub fn add(&mut self, bound: Bound) {
+        self.items.push(bound);
+    }
+
     pub fn parse(
         context: &InterpreterContext,
         scope_path: &ScopePath,

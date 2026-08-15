@@ -160,6 +160,7 @@ impl BindingFrames {
         Ok(())
     }
 
+    #[allow(dead_code)]
     pub fn last(&self) -> Result<&BindingFrame> {
         self.0
             .last()

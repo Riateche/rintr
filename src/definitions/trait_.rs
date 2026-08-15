@@ -1,9 +1,12 @@
 use {
+    super::Bound,
     crate::{
         context::InterpreterContext,
         definitions::{
             ConstDefinition, ImplItemDefinition, MethodDefinition, TraitImplItemKind,
-            TypeParameter, TypeParameters, bounds::Bounds, trait_impl::AssociatedTypeDefinition,
+            TypeParameter, TypeParameters,
+            bounds::{Bounds, Requirement},
+            trait_impl::AssociatedTypeDefinition,
         },
         error::{Context, ErrorLevel, Result},
         namespace::NamespaceKind,
@@ -33,6 +36,26 @@ pub struct TraitItemItem {
     pub ident: Ident,
     pub kind: TraitItemItemKind,
     pub has_default: bool,
+}
+
+impl TraitItemItem {
+    pub fn description_for_error(&self) -> String {
+        let ident = &self.ident;
+        match &self.kind {
+            TraitItemItemKind::Method {
+                has_receiver_argument,
+                ..
+            } => {
+                if *has_receiver_argument {
+                    format!("method `{ident}`")
+                } else {
+                    format!("associated function `{ident}`")
+                }
+            }
+            TraitItemItemKind::Const { .. } => format!("const `{ident}`"),
+            TraitItemItemKind::Type { .. } => format!("type `{ident}`"),
+        }
+    }
 }
 
 #[derive(Derivative, Clone, Serialize, Deserialize)]
@@ -74,6 +97,7 @@ impl TraitItemItemKind {
         matches!(self, Self::Type { .. })
     }
 
+    #[allow(dead_code)]
     pub fn is_method_with_receiver(&self) -> bool {
         matches!(
             self,
@@ -159,6 +183,25 @@ impl TraitInstance {
                 .map(|arg| arg.substitute_params(context, span, mapping, error_level))
                 .collect::<Result<Vec<_>>>()?,
         })
+    }
+
+    pub fn definition(
+        &self,
+        context: &InterpreterContext,
+        span: &Span,
+        error_level: ErrorLevel,
+    ) -> Result<TraitDefinition> {
+        let mapping = self
+            .trait_
+            .explicit_generics()
+            .iter()
+            .cloned()
+            .map(Type::GenericParameter)
+            .zip(self.arguments.iter().cloned())
+            .collect();
+        self.trait_
+            .definition(context, error_level)?
+            .substitute_params(context, span, &mapping, error_level)
     }
 
     pub fn arguments(&self) -> &[Type] {
@@ -255,18 +298,13 @@ impl TraitItem {
         context: &InterpreterContext,
         error_level: ErrorLevel,
     ) -> Result<TraitDefinition> {
-        let mut lock = self.0.definition.lock();
-        if let Some(value) = &*lock {
-            return Ok(value.clone());
-        }
-        let definition = TraitDefinition::parse(
+        TraitDefinition::parse(
+            &self.0.definition,
             context,
             self,
             Arc::new(self.0.syn_item.clone()),
             error_level,
-        )?;
-        *lock = Some(definition.clone());
-        Ok(definition)
+        )
     }
 
     pub fn is_in_scope(&self, ctx: &InterpreterContext, scope_path: &ScopePath) -> Result<bool> {
@@ -346,15 +384,15 @@ impl From<TraitPath> for ScopePath {
     }
 }
 
-#[derive(Derivative, Serialize, Deserialize)]
+#[derive(Derivative, Clone, Serialize, Deserialize)]
 #[derivative(Debug)]
 struct TraitDefinitionInner {
+    trait_instance: TraitInstance,
     items: Vec<ImplItemDefinition>,
     #[serde(with = "serde_rc")]
     #[derivative(Debug = "ignore")]
     syn_item: Arc<syn::ItemTrait>,
-    trait_item: TraitItem,
-    type_params: TypeParameters,
+    is_complete: bool,
 }
 
 /// `trait` item with resolved types.
@@ -375,15 +413,49 @@ impl Hash for TraitDefinition {
 
 impl TraitDefinition {
     pub fn parse(
+        slot: &Arc<Mutex<Option<TraitDefinition>>>,
         context: &InterpreterContext,
         trait_item: &TraitItem,
         syn_item: Arc<syn::ItemTrait>,
         error_level: ErrorLevel,
     ) -> Result<Self> {
-        let mut items = Vec::new();
+        let mut lock = slot.lock();
+        if let Some(value) = &*lock {
+            return Ok(value.clone());
+        }
+
         let trait_scope_path = trait_item.trait_path().clone().into();
+        let trait_instance = TraitInstance::new(
+            trait_item.clone(),
+            trait_item
+                .explicit_generics()
+                .iter()
+                .cloned()
+                .map(Type::GenericParameter)
+                .collect(),
+        );
+
+        *lock = Some(Self(Arc::new(TraitDefinitionInner {
+            trait_instance: trait_instance.clone(),
+            syn_item: syn_item.clone(),
+            items: Vec::new(),
+            is_complete: false,
+        })));
+        drop(lock);
+
         let params = trait_item.all_generics();
-        let bounds = Bounds::parse(context, &trait_scope_path, &syn_item.generics, error_level)?;
+        let mut bounds =
+            Bounds::parse(context, &trait_scope_path, &syn_item.generics, error_level)?;
+        bounds.add(Bound::Type {
+            type_: Type::GenericParameter(params[0].clone()),
+            requirements: vec![Requirement::Trait(trait_instance.clone())],
+            span: syn_item.ident.span().clone(),
+        });
+        context
+            .scopes
+            .get(&trait_scope_path)?
+            .set_bounds(bounds.clone());
+
         let type_params = TypeParameters::new(params.to_vec(), bounds.clone());
         let self_type = Type::GenericParameter(
             trait_item
@@ -392,8 +464,36 @@ impl TraitDefinition {
                 .context(error_level, "missing Self param")?
                 .clone(),
         );
+        // First pass: types only.
         for item in &syn_item.items {
-            match item {
+            if let syn::TraitItem::Type(item) = item {
+                let type_scope_path =
+                    trait_scope_path.join(ScopePathComponent::Type(item.ident.clone()));
+                let item = ImplItemDefinition::Type(AssociatedTypeDefinition::parse(
+                    context,
+                    &self_type,
+                    trait_instance.clone(),
+                    &type_scope_path,
+                    &item.ident,
+                    &item.generics,
+                    item.default.as_ref().map(|(_eq, t)| t),
+                    error_level,
+                )?);
+                lock = slot.lock();
+                Arc::make_mut(
+                    &mut lock
+                        .as_mut()
+                        .context(error_level, "missing trait definition in slot")?
+                        .0,
+                )
+                .items
+                .push(item);
+                drop(lock);
+            }
+        }
+        // Second pass: methods and consts.
+        for item in &syn_item.items {
+            let item = match item {
                 syn::TraitItem::Const(item) => {
                     let const_ = ConstDefinition::parse_trait(
                         context,
@@ -403,7 +503,7 @@ impl TraitDefinition {
                         item,
                         error_level,
                     )?;
-                    items.push(ImplItemDefinition::Const(const_));
+                    ImplItemDefinition::Const(const_)
                 }
                 syn::TraitItem::Fn(item) => {
                     let method = MethodDefinition::parse(
@@ -414,39 +514,29 @@ impl TraitDefinition {
                         Arc::new(item.clone()),
                         error_level,
                     )?;
-                    items.push(ImplItemDefinition::Method(method));
+                    ImplItemDefinition::Method(method)
                 }
-                syn::TraitItem::Type(item) => {
-                    let type_scope_path =
-                        trait_scope_path.join(ScopePathComponent::Type(item.ident.clone()));
-                    items.push(ImplItemDefinition::Type(AssociatedTypeDefinition::parse(
-                        context,
-                        &self_type,
-                        TraitInstance::new(
-                            trait_item.clone(),
-                            trait_item
-                                .explicit_generics()
-                                .iter()
-                                .cloned()
-                                .map(Type::GenericParameter)
-                                .collect(),
-                        ),
-                        &type_scope_path,
-                        &item.ident,
-                        &item.generics,
-                        item.default.as_ref().map(|(_eq, t)| t),
-                        error_level,
-                    )?));
-                }
-                syn::TraitItem::Macro(_) | syn::TraitItem::Verbatim(_) | _ => {}
-            }
+                syn::TraitItem::Type(_)
+                | syn::TraitItem::Macro(_)
+                | syn::TraitItem::Verbatim(_)
+                | _ => continue,
+            };
+
+            lock = slot.lock();
+            Arc::make_mut(
+                &mut lock
+                    .as_mut()
+                    .context(error_level, "missing trait definition in slot")?
+                    .0,
+            )
+            .items
+            .push(item);
+            drop(lock);
         }
-        Ok(Self(Arc::new(TraitDefinitionInner {
-            syn_item,
-            items,
-            trait_item: trait_item.clone(),
-            type_params,
-        })))
+        lock = slot.lock();
+        lock.as_ref()
+            .context(error_level, "missing trait definition in slot")
+            .cloned()
     }
 
     pub fn syn_item(&self) -> &Arc<syn::ItemTrait> {
@@ -455,5 +545,38 @@ impl TraitDefinition {
 
     pub fn items(&self) -> &[ImplItemDefinition] {
         &self.0.items
+    }
+
+    pub fn item(&self, ident: &Ident) -> Result<&ImplItemDefinition> {
+        self.0
+            .items
+            .iter()
+            .find(|i| i.ident() == ident)
+            .context(ErrorLevel::Detailed, "trait item not found by name")
+    }
+
+    pub fn substitute_params(
+        &self,
+        context: &InterpreterContext,
+        span: &Span,
+        mapping: &IndexMap<Type, Type>,
+        error_level: ErrorLevel,
+    ) -> Result<Self> {
+        Ok(TraitDefinition(Arc::new(TraitDefinitionInner {
+            trait_instance: self.0.trait_instance.substitute_params(
+                context,
+                span,
+                mapping,
+                error_level,
+            )?,
+            items: self
+                .0
+                .items
+                .iter()
+                .map(|item| item.substitute_params(context, span, mapping, error_level))
+                .collect::<Result<_>>()?,
+            syn_item: self.0.syn_item.clone(),
+            is_complete: self.0.is_complete,
+        })))
     }
 }

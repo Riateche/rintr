@@ -1,13 +1,12 @@
 use {
     crate::{
-        CORE_PACKAGE_ID,
-        analysis::ParameterDependentMethod,
-        bail,
+        CORE_PACKAGE_ID, bail,
         binding::BindingFrames,
         context::InterpreterContext,
         definitions::{
-            EnumItem, ImplItem, ImplItemDefinition, InherentImpl, ResolvedTraitImpl, StructItem,
-            TraitImpl, TraitInstance, TraitItem, TraitItemItemKind, TraitPath,
+            Bounds, EnumItem, ImplItem, ImplItemDefinition, InherentImpl, ResolvedTraitImpl,
+            StructItem, TraitImpl, TraitInstance, TraitItem, TraitItemItem, TraitPath,
+            TypeParameter,
         },
         ensure,
         error::{Context, Error, ErrorDetail, ErrorId, ErrorLevel, Result, unsupported},
@@ -16,13 +15,14 @@ use {
         package::Package,
         package_config::PackageDependencyConfig,
         package_id::{LANGUAGE_PRELUDE_PACKAGE_ID, PackageId},
-        scope::Scope,
+        scope::{Scope, ScopeKind},
         scope_path::{ScopePath, ScopePathComponent},
         scope_walker::ScopeWalker,
         type_::{SEARCHABLE_PLACEHOLDER, Type},
     },
     derive_more::From,
     indexmap::IndexMap,
+    itertools::Itertools,
     proc_macro2::Span,
     std::{collections::BTreeMap, fmt::Display},
     syn::{Ident, spanned::Spanned},
@@ -30,6 +30,43 @@ use {
 
 #[derive(Debug, Default)]
 pub struct Scopes(IndexMap<PackageId, Package>);
+
+#[derive(Debug, Clone, From)]
+enum AssociatedItem {
+    Impl(ImplItem),
+    Trait(TraitInstance, TraitItemItem),
+}
+
+impl AssociatedItem {
+    fn namespace(&self) -> NamespaceKind {
+        match self {
+            AssociatedItem::Impl(item) => item.namespace(),
+            AssociatedItem::Trait(_, item) => item.kind.namespace(),
+        }
+    }
+
+    fn resolved(
+        &self,
+        context: &InterpreterContext,
+        span: &Span,
+        error_level: ErrorLevel,
+    ) -> Result<ImplItemDefinition> {
+        match self {
+            AssociatedItem::Impl(item) => item.resolved(context, error_level),
+            AssociatedItem::Trait(trait_, item) => {
+                let trait_definition = trait_.definition(context, span, error_level)?;
+                trait_definition.item(&item.ident).cloned()
+            }
+        }
+    }
+
+    fn impl_generics(&self) -> &[TypeParameter] {
+        match self {
+            AssociatedItem::Impl(item) => item.impl_generics(),
+            AssociatedItem::Trait(trait_, _item) => trait_.trait_.all_generics(),
+        }
+    }
+}
 
 impl Scopes {
     pub fn new() -> Self {
@@ -295,7 +332,7 @@ impl Scopes {
     fn check_associated_item(
         &self,
         query: AssociatedItemQuery<'_>,
-        item: ImplItem,
+        item: AssociatedItem,
     ) -> Result<ImplItemDefinition> {
         let AssociatedItemQuery {
             ctx,
@@ -309,7 +346,7 @@ impl Scopes {
             error_level,
         } = query;
 
-        if let ImplItem::Inherent(item) = &item {
+        if let AssociatedItem::Impl(ImplItem::Inherent(item)) = &item {
             match item.visibility() {
                 Ok(visibility) => {
                     if !visibility.is_visible_in(from_scope_path) {
@@ -336,7 +373,7 @@ impl Scopes {
             }
         }
 
-        let resolved_item = item.resolved(ctx, error_level)?;
+        let resolved_item = item.resolved(ctx, ident.span(), error_level)?;
         if only_methods_with_receiver {
             if let ImplItemDefinition::Method(method) = &resolved_item {
                 ensure!(
@@ -428,17 +465,25 @@ impl Scopes {
         })?;
 
         let item = match item {
-            ImplItem::Inherent(item) => item
-                .impl_()
-                .resolved(ctx, error_level)?
+            AssociatedItem::Impl(item) => match item {
+                ImplItem::Inherent(item) => item
+                    .impl_()
+                    .resolved(ctx, error_level)?
+                    .substitute_params(ctx, ident.span(), &mapping, error_level)?
+                    .item(item.ident())?
+                    .clone(),
+                ImplItem::Trait(item) => item
+                    .trait_impl()
+                    .resolved(ctx, error_level)?
+                    .substitute_params(ctx, ident.span(), &mapping, error_level)?
+                    .item(item.ident())?
+                    .clone(),
+            },
+            AssociatedItem::Trait(trait_, item) => trait_
+                .trait_
+                .definition(ctx, error_level)?
                 .substitute_params(ctx, ident.span(), &mapping, error_level)?
-                .item(item.ident())?
-                .clone(),
-            ImplItem::Trait(item) => item
-                .trait_impl()
-                .resolved(ctx, error_level)?
-                .substitute_params(ctx, ident.span(), &mapping, error_level)?
-                .item(item.ident())?
+                .item(&item.ident)?
                 .clone(),
         };
 
@@ -497,11 +542,11 @@ impl Scopes {
             ctx,
             self_type,
             ident,
-            only_methods_with_receiver,
+            only_methods_with_receiver: _,
             only_in_scope,
             from_scope_path,
             binding_frames,
-            namespace,
+            namespace: _,
             error_level,
         } = query;
 
@@ -525,8 +570,10 @@ impl Scopes {
                 .flat_map(|impl_| impl_.item(ident));
 
             for item in items {
-                match self.check_associated_item(query.reborrow(), ImplItem::Inherent(item.clone()))
-                {
+                match self.check_associated_item(
+                    query.reborrow(),
+                    ImplItem::Inherent(item.clone()).into(),
+                ) {
                     Ok(item) => {
                         candidates.push(item);
                     }
@@ -553,54 +600,91 @@ impl Scopes {
         // If there is an available inherent impl item, trait impls are never resolved
         // (even if they are in scope).
         if candidates.is_empty() {
-            if let Some(binding_frames) = binding_frames {
-                let items = binding_frames
+            let bounds = if let Some(binding_frames) = binding_frames {
+                binding_frames
                     .iter()
                     .rev()
                     .find(|frame| !frame.kind().is_transparent())
                     .context(error_level, "missing non-transparent frame")?
                     .bounds()
-                    .trait_impls(self_type)
-                    .into_iter()
-                    .flat_map(|impl_| {
-                        impl_
-                            .trait_
-                            .items()
-                            .iter()
-                            .find(|item| {
-                                &item.ident == ident
-                                    && namespace
-                                        .is_none_or(|namespace| item.kind.namespace() == namespace)
-                                    && (!only_methods_with_receiver
-                                        || item.kind.is_method_with_receiver())
-                            })
-                            .and_then(|item| {
-                                match item.kind {
-                                    TraitItemItemKind::Method { .. } => {
-                                        Some(ParameterDependentMethod::new(
-                                            self_type.clone(),
-                                            impl_.clone(),
-                                            item.ident.clone(),
-                                        ))
-                                    }
-                                    // TODO: support others
-                                    TraitItemItemKind::Const { .. }
-                                    | TraitItemItemKind::Type { .. } => None,
-                                }
-                            })
-                    });
+                    .clone()
+            } else {
+                let mut walker = self.walker(from_scope_path.clone());
+                let mut bounds = Bounds::empty();
+                loop {
+                    let scope = walker.current()?;
+                    if let Some(new_bounds) = scope.bounds() {
+                        bounds.append(&new_bounds);
+                    }
+                    match scope.kind {
+                        ScopeKind::PackageRoot
+                        | ScopeKind::Module
+                        | ScopeKind::Impl
+                        | ScopeKind::Trait => break,
+                        ScopeKind::Function | ScopeKind::Type => {
+                            if !walker.go_to_parent() {
+                                break;
+                            }
+                            let next_scope = walker.current()?;
+                            if matches!(next_scope.kind, ScopeKind::Trait | ScopeKind::Impl)
+                                && let Some(new_bounds) = next_scope.bounds()
+                            {
+                                bounds.append(&new_bounds);
+                            }
+                            break;
+                        }
+                        ScopeKind::Closure
+                        | ScopeKind::Block
+                        | ScopeKind::MatchArm
+                        | ScopeKind::ForLoop
+                        | ScopeKind::IfThen
+                        | ScopeKind::WhileLoop => {
+                            if !walker.go_to_parent() {
+                                break;
+                            }
+                        }
+                    }
+                }
+                bounds
+            };
+            println!("ok1 looking for {ident} in {self_type:#?}");
+            println!("ok2 bounds: {bounds:#?}");
 
-                for item in items {
-                    // TODO
-                    if true {
+            let items = bounds.trait_impls(self_type).into_iter().flat_map(|impl_| {
+                println!("ok2a found impl: {impl_}");
+                impl_
+                    .trait_
+                    .items()
+                    .iter()
+                    .find(|item| &item.ident == ident)
+                    .map(|item| (impl_.clone(), item.clone()))
+            });
+
+            let items = items.collect_vec();
+            println!("ok3 items: {items:#?}");
+            for (trait_, item) in items {
+                match self.check_associated_item(
+                    query.reborrow(),
+                    AssociatedItem::Trait(trait_.clone(), item.clone()),
+                ) {
+                    Ok(found_item) => {
+                        candidates.push(found_item);
+                    }
+                    Err(err) => {
                         if error_level == ErrorLevel::Detailed {
                             error_details.push(ErrorDetail::new(
-                                ErrorId::Unsupported,
-                                item.ident(),
-                                "not implemented yet",
+                                ErrorId::UnresolvedName,
+                                &item.ident,
+                                format!(
+                                    "{} from {} is unavailable: {}",
+                                    item.description_for_error(),
+                                    trait_.description_for_error(),
+                                    err.message(),
+                                ),
                                 None,
                                 error_level,
                             ));
+                            error_details.extend_from_slice(&err.details()[1..]);
                         }
                     }
                 }
@@ -615,9 +699,10 @@ impl Scopes {
                     .flatten()
                     .flat_map(|impl_| impl_.item(ident));
                 for item in items {
-                    match self
-                        .check_associated_item(query.reborrow(), ImplItem::Trait(item.clone()))
-                    {
+                    match self.check_associated_item(
+                        query.reborrow(),
+                        ImplItem::Trait(item.clone()).into(),
+                    ) {
                         Ok(found_item) => {
                             if only_in_scope
                                 && !item
