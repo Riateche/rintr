@@ -462,6 +462,10 @@ impl AssociatedTypeDefinition {
         };
         let params = &context.scopes.get(type_scope_path)?.type_params;
         let bounds = Bounds::parse(context, type_scope_path, syn_generics, error_level)?;
+        context
+            .scopes
+            .get(type_scope_path)?
+            .set_bounds(bounds.clone());
         let type_params = TypeParameters::new(params.to_vec(), bounds.clone());
         Ok(Self(Arc::new(AssociatedTypeDefinitionInner {
             ident: ident.clone(),
@@ -566,6 +570,10 @@ impl ResolvedTraitImpl {
     ) -> Result<Self> {
         let type_params = context.scopes.get(impl_scope_path)?.type_params.clone();
         let bounds = Bounds::parse(context, impl_scope_path, &syn_item.generics, error_level)?;
+        context
+            .scopes
+            .get(impl_scope_path)?
+            .set_bounds(bounds.clone());
         let type_params = TypeParameters::new(type_params, bounds);
         let trait_parent_scope_path = trait_instance.trait_.trait_path().parent_scope_path.clone();
         let resolved_trait = context

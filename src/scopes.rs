@@ -24,7 +24,10 @@ use {
     indexmap::IndexMap,
     itertools::Itertools,
     proc_macro2::Span,
-    std::{collections::BTreeMap, fmt::Display},
+    std::{
+        collections::{BTreeMap, HashMap, HashSet},
+        fmt::Display,
+    },
     syn::{Ident, spanned::Spanned},
 };
 
@@ -549,6 +552,7 @@ impl Scopes {
             namespace: _,
             error_level,
         } = query;
+        println!("ok1 start associated item lookup for {ident} in {self_type}");
 
         let receiver_owner_package = self_type.owner_package();
         let mut possible_packages = vec![receiver_owner_package];
@@ -576,6 +580,7 @@ impl Scopes {
                 ) {
                     Ok(item) => {
                         candidates.push(item);
+                        println!("ok2 added candidate - inherent impl");
                     }
                     Err(err) => {
                         if error_level == ErrorLevel::Detailed {
@@ -596,6 +601,7 @@ impl Scopes {
                 }
             }
         }
+        let mut found_trait_impls = HashSet::new();
 
         // If there is an available inherent impl item, trait impls are never resolved
         // (even if they are in scope).
@@ -647,11 +653,10 @@ impl Scopes {
                 }
                 bounds
             };
-            println!("ok1 looking for {ident} in {self_type:#?}");
-            println!("ok2 bounds: {bounds:#?}");
+            println!("ok3 bounds: {bounds:?}");
 
             let items = bounds.trait_impls(self_type).into_iter().flat_map(|impl_| {
-                println!("ok2a found impl: {impl_}");
+                println!("ok4 found impl: {impl_}");
                 impl_
                     .trait_
                     .items()
@@ -661,14 +666,19 @@ impl Scopes {
             });
 
             let items = items.collect_vec();
-            println!("ok3 items: {items:#?}");
+            println!("ok5 items: {items:#?}");
+
             for (trait_, item) in items {
+                if !found_trait_impls.insert(trait_.clone()) {
+                    continue;
+                }
                 match self.check_associated_item(
                     query.reborrow(),
                     AssociatedItem::Trait(trait_.clone(), item.clone()),
                 ) {
                     Ok(found_item) => {
                         candidates.push(found_item);
+                        println!("ok2 added candidate - bounds");
                     }
                     Err(err) => {
                         if error_level == ErrorLevel::Detailed {
@@ -689,7 +699,9 @@ impl Scopes {
                     }
                 }
             }
+        }
 
+        if candidates.is_empty() {
             for package in self.0.values() {
                 let items = package
                     .trait_impls()
@@ -699,6 +711,9 @@ impl Scopes {
                     .flatten()
                     .flat_map(|impl_| impl_.item(ident));
                 for item in items {
+                    if !found_trait_impls.insert(item.trait_impl().trait_instance().clone()) {
+                        continue;
+                    }
                     match self.check_associated_item(
                         query.reborrow(),
                         ImplItem::Trait(item.clone()).into(),
@@ -726,6 +741,11 @@ impl Scopes {
                                 continue;
                             }
                             candidates.push(found_item);
+                            println!(
+                                "ok2 added candidate - trait impl {} for {}",
+                                item.trait_impl().trait_instance(),
+                                item.trait_impl().self_type(),
+                            );
                         }
                         Err(err) => {
                             if error_level == ErrorLevel::Detailed {
@@ -761,6 +781,8 @@ impl Scopes {
                 .with_details(&error_details)
             );
         } else if candidates.len() > 1 {
+            println!("ok6 multiple candidates {candidates:#?}");
+            println!("ok7 found impls: {}", found_trait_impls.iter().format(", "));
             let mut error =
                 unsupported(ident, "multiple impl items with the same name", error_level);
             for candidate in candidates {

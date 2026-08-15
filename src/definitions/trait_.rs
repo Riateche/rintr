@@ -534,9 +534,12 @@ impl TraitDefinition {
             drop(lock);
         }
         lock = slot.lock();
-        lock.as_ref()
-            .context(error_level, "missing trait definition in slot")
-            .cloned()
+        let definition = lock
+            .as_mut()
+            .context(error_level, "missing trait definition in slot")?;
+        let definition_inner = Arc::make_mut(&mut definition.0);
+        definition_inner.is_complete = true;
+        Ok(definition.clone())
     }
 
     pub fn syn_item(&self) -> &Arc<syn::ItemTrait> {

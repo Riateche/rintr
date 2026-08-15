@@ -302,6 +302,10 @@ impl ResolvedInherentImpl {
     ) -> Result<Self> {
         let type_params = context.scopes.get(impl_scope_path)?.type_params.clone();
         let bounds = Bounds::parse(context, impl_scope_path, &syn_item.generics, error_level)?;
+        context
+            .scopes
+            .get(&impl_scope_path)?
+            .set_bounds(bounds.clone());
         let type_params = TypeParameters::new(type_params, bounds);
 
         let mut inner = ResolvedInherentImplInner {
