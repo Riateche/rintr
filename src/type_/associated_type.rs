@@ -66,6 +66,7 @@ impl UnresolvedAssociatedType {
                 .as_type()
                 .context(error_level, "item type mismatch: expected associated type")?
                 .type_()
+                .context(error_level, "missing associated item type in impl")?
                 .clone();
             return Ok(resolved);
         }

@@ -416,8 +416,11 @@ impl Hash for TraitImpl {
 struct AssociatedTypeDefinitionInner {
     ident: Ident,
     type_params: TypeParameters,
-    type_: Type,
+    /// Absent for trait item without default.
+    /// Always present for trait impl items.
+    type_: Option<Type>,
     self_type: Type,
+    trait_: TraitInstance,
 }
 
 /// Function (not inside an `impl`) with resolved types.
@@ -439,19 +442,24 @@ impl AssociatedTypeDefinition {
     pub fn parse(
         context: &InterpreterContext,
         self_type: &Type,
+        trait_: TraitInstance,
         type_scope_path: &ScopePath,
         ident: &Ident,
         syn_generics: &syn::Generics,
-        syn_type: &syn::Type,
+        syn_type: Option<&syn::Type>,
         error_level: ErrorLevel,
     ) -> Result<Self> {
-        let type_ = syn_type_to_type(
-            context,
-            type_scope_path,
-            syn_type,
-            PathContext::Declaration,
-            error_level,
-        )?;
+        let type_ = if let Some(syn_type) = syn_type {
+            Some(syn_type_to_type(
+                context,
+                type_scope_path,
+                syn_type,
+                PathContext::Declaration,
+                error_level,
+            )?)
+        } else {
+            None
+        };
         let params = &context.scopes.get(type_scope_path)?.type_params;
         let bounds = Bounds::parse(context, type_scope_path, syn_generics, error_level)?;
         let type_params = TypeParameters::new(params.to_vec(), bounds.clone());
@@ -460,6 +468,7 @@ impl AssociatedTypeDefinition {
             type_params,
             type_,
             self_type: self_type.clone(),
+            trait_,
         })))
     }
 
@@ -471,12 +480,16 @@ impl AssociatedTypeDefinition {
         &self.0.type_params
     }
 
-    pub fn type_(&self) -> &Type {
-        &self.0.type_
+    pub fn type_(&self) -> Option<&Type> {
+        self.0.type_.as_ref()
     }
 
     pub fn self_type(&self) -> &Type {
         &self.0.self_type
+    }
+
+    pub fn trait_(&self) -> &TraitInstance {
+        &self.0.trait_
     }
 
     pub fn substitute_params(
@@ -493,11 +506,17 @@ impl AssociatedTypeDefinition {
                 mapping,
                 error_level,
             )?,
+            trait_: self
+                .0
+                .trait_
+                .substitute_params(context, span, mapping, error_level)?,
             ident: self.0.ident.clone(),
             type_: self
                 .0
                 .type_
-                .substitute_params(context, span, mapping, error_level)?,
+                .as_ref()
+                .map(|t| t.substitute_params(context, span, mapping, error_level))
+                .transpose()?,
             self_type: self
                 .0
                 .self_type
@@ -672,10 +691,11 @@ impl ResolvedTraitImpl {
                     match AssociatedTypeDefinition::parse(
                         context,
                         self_type,
+                        trait_instance.clone(),
                         &type_scope_path,
                         &item.ident,
                         &item.generics,
-                        &item.ty,
+                        Some(&item.ty),
                         error_level,
                     ) {
                         Ok(item) => inner.items.push(ImplItemDefinition::Type(item).into()),
@@ -712,9 +732,9 @@ impl ResolvedTraitImpl {
             if item.has_default {
                 let item = inner
                     .trait_
-                    .default_items()
+                    .items()
                     .iter()
-                    .find(|i| *i.ident() == item.ident)
+                    .find(|i| *i.ident() == item.ident && item.has_default)
                     .context(error_level, "missing default item in trait definition")?;
                 match item.substitute_params(
                     context,

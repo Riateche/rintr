@@ -136,7 +136,6 @@ impl Display for TraitInstance {
 }
 
 impl TraitInstance {
-    #[expect(dead_code)]
     pub fn new(trait_: TraitItem, arguments: Vec<Type>) -> Self {
         Self { trait_, arguments }
     }
@@ -350,7 +349,7 @@ impl From<TraitPath> for ScopePath {
 #[derive(Derivative, Serialize, Deserialize)]
 #[derivative(Debug)]
 struct TraitDefinitionInner {
-    default_items: Vec<ImplItemDefinition>,
+    items: Vec<ImplItemDefinition>,
     #[serde(with = "serde_rc")]
     #[derivative(Debug = "ignore")]
     syn_item: Arc<syn::ItemTrait>,
@@ -358,7 +357,7 @@ struct TraitDefinitionInner {
     type_params: TypeParameters,
 }
 
-/// `trait` item with resolved types (not yet though).
+/// `trait` item with resolved types.
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct TraitDefinition(#[serde(with = "serde_rc")] Arc<TraitDefinitionInner>);
 
@@ -381,7 +380,7 @@ impl TraitDefinition {
         syn_item: Arc<syn::ItemTrait>,
         error_level: ErrorLevel,
     ) -> Result<Self> {
-        let mut default_items = Vec::new();
+        let mut items = Vec::new();
         let trait_scope_path = trait_item.trait_path().clone().into();
         let params = trait_item.all_generics();
         let bounds = Bounds::parse(context, &trait_scope_path, &syn_item.generics, error_level)?;
@@ -396,54 +395,55 @@ impl TraitDefinition {
         for item in &syn_item.items {
             match item {
                 syn::TraitItem::Const(item) => {
-                    if item.default.is_some() {
-                        let const_ = ConstDefinition::parse_trait(
-                            context,
-                            &trait_scope_path,
-                            &self_type,
-                            type_params.clone(),
-                            item,
-                            error_level,
-                        )?;
-                        default_items.push(ImplItemDefinition::Const(const_));
-                    }
+                    let const_ = ConstDefinition::parse_trait(
+                        context,
+                        &trait_scope_path,
+                        &self_type,
+                        type_params.clone(),
+                        item,
+                        error_level,
+                    )?;
+                    items.push(ImplItemDefinition::Const(const_));
                 }
                 syn::TraitItem::Fn(item) => {
-                    if item.default.is_some() {
-                        let method = MethodDefinition::parse(
-                            context,
-                            &trait_scope_path,
-                            type_params.clone(),
-                            &self_type,
-                            Arc::new(item.clone()),
-                            error_level,
-                        )?;
-                        default_items.push(ImplItemDefinition::Method(method));
-                    }
+                    let method = MethodDefinition::parse(
+                        context,
+                        &trait_scope_path,
+                        type_params.clone(),
+                        &self_type,
+                        Arc::new(item.clone()),
+                        error_level,
+                    )?;
+                    items.push(ImplItemDefinition::Method(method));
                 }
                 syn::TraitItem::Type(item) => {
-                    if let Some((_eq, default)) = &item.default {
-                        let type_scope_path =
-                            trait_scope_path.join(ScopePathComponent::Type(item.ident.clone()));
-                        default_items.push(ImplItemDefinition::Type(
-                            AssociatedTypeDefinition::parse(
-                                context,
-                                &self_type,
-                                &type_scope_path,
-                                &item.ident,
-                                &item.generics,
-                                default,
-                                error_level,
-                            )?,
-                        ));
-                    }
+                    let type_scope_path =
+                        trait_scope_path.join(ScopePathComponent::Type(item.ident.clone()));
+                    items.push(ImplItemDefinition::Type(AssociatedTypeDefinition::parse(
+                        context,
+                        &self_type,
+                        TraitInstance::new(
+                            trait_item.clone(),
+                            trait_item
+                                .explicit_generics()
+                                .iter()
+                                .cloned()
+                                .map(Type::GenericParameter)
+                                .collect(),
+                        ),
+                        &type_scope_path,
+                        &item.ident,
+                        &item.generics,
+                        item.default.as_ref().map(|(_eq, t)| t),
+                        error_level,
+                    )?));
                 }
                 syn::TraitItem::Macro(_) | syn::TraitItem::Verbatim(_) | _ => {}
             }
         }
         Ok(Self(Arc::new(TraitDefinitionInner {
             syn_item,
-            default_items,
+            items,
             trait_item: trait_item.clone(),
             type_params,
         })))
@@ -453,7 +453,7 @@ impl TraitDefinition {
         &self.0.syn_item
     }
 
-    pub fn default_items(&self) -> &[ImplItemDefinition] {
-        &self.0.default_items
+    pub fn items(&self) -> &[ImplItemDefinition] {
+        &self.0.items
     }
 }
