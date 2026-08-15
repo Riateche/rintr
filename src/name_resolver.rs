@@ -214,7 +214,19 @@ fn resolve_path_as_type_inner(
                     format!("requested resolve path as type, got {item:?}")
                 )
             }
-            ImplItemDefinition::Type(item) => Ok(item.type_().clone()),
+            ImplItemDefinition::Type(item) => {
+                if let Some(type_) = item.type_() {
+                    Ok(type_.clone())
+                } else {
+                    Ok(Type::AssociatedType(Box::new(
+                        UnresolvedAssociatedType::new(
+                            item.self_type().clone(),
+                            item.trait_().clone(),
+                            item.ident().clone(),
+                        ),
+                    )))
+                }
+            }
         },
         ResolvedPath::Type(type_) => Ok(type_),
         ResolvedPath::ValueNamespaceItem(_)
