@@ -143,6 +143,10 @@ impl StructDefinition {
         error_level: ErrorLevel,
     ) -> Result<Self> {
         let bounds = Bounds::parse(context, struct_scope_path, &item.generics, error_level)?;
+        context
+            .scopes
+            .get(&struct_scope_path)?
+            .set_bounds(bounds.clone());
         let mut binding_frames = BindingFrames::new();
         let frame =
             binding_frames.push_frame(BindingFrameKind::Declaration, struct_scope_path.clone());

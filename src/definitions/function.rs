@@ -204,6 +204,11 @@ impl FunctionDefinition {
             syn_return_type_to_type(context, fn_scope_path, &item.sig().output, error_level)?;
         let generics = context.scopes.get(fn_scope_path)?.type_params.clone();
         let bounds = Bounds::parse(context, fn_scope_path, &item.sig().generics, error_level)?;
+        context
+            .scopes
+            .get(&fn_scope_path)?
+            .set_bounds(bounds.clone());
+
         let implementation = match item {
             FunctionItemKind::Regular(item) => {
                 FunctionImplementation::Regular(Arc::new(item.clone()))
