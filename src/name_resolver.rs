@@ -1261,7 +1261,14 @@ fn lookup_segment_in_scope(
                     if let Some(bindings) = ctx.binding_frames
                         && ctx.segment_namespace == NamespaceKind::Type
                     {
-                        for trait_ in bindings.last()?.bounds().trait_impls(&type_) {
+                        for trait_ in bindings
+                            .iter()
+                            .rev()
+                            .find(|frame| !frame.kind().is_transparent())
+                            .context(error_level, "missing non-transparent frame")?
+                            .bounds()
+                            .trait_impls(&type_)
+                        {
                             if let Some(item) = trait_
                                 .trait_
                                 .items()
