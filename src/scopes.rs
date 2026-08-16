@@ -601,6 +601,7 @@ impl Scopes {
                 }
             }
         }
+        println!("ok18 after inherent {}", candidates.len());
         let mut found_trait_impls = HashSet::new();
 
         // If there is an available inherent impl item, trait impls are never resolved
@@ -615,43 +616,7 @@ impl Scopes {
                     .bounds()
                     .clone()
             } else {
-                let mut walker = self.walker(from_scope_path.clone());
-                let mut bounds = Bounds::empty();
-                loop {
-                    let scope = walker.current()?;
-                    if let Some(new_bounds) = scope.bounds() {
-                        bounds.append(&new_bounds);
-                    }
-                    match scope.kind {
-                        ScopeKind::PackageRoot
-                        | ScopeKind::Module
-                        | ScopeKind::Impl
-                        | ScopeKind::Trait => break,
-                        ScopeKind::Function | ScopeKind::Type => {
-                            if !walker.go_to_parent() {
-                                break;
-                            }
-                            let next_scope = walker.current()?;
-                            if matches!(next_scope.kind, ScopeKind::Trait | ScopeKind::Impl)
-                                && let Some(new_bounds) = next_scope.bounds()
-                            {
-                                bounds.append(&new_bounds);
-                            }
-                            break;
-                        }
-                        ScopeKind::Closure
-                        | ScopeKind::Block
-                        | ScopeKind::MatchArm
-                        | ScopeKind::ForLoop
-                        | ScopeKind::IfThen
-                        | ScopeKind::WhileLoop => {
-                            if !walker.go_to_parent() {
-                                break;
-                            }
-                        }
-                    }
-                }
-                bounds
+                self.bounds(from_scope_path)?
             };
             println!("ok3 bounds: {bounds:?}");
 
@@ -701,8 +666,13 @@ impl Scopes {
             }
         }
 
+        println!("ok18 after bounds {}", candidates.len());
         if candidates.is_empty() {
             for package in self.0.values() {
+                println!(
+                    "ok19 searching in trait_impls for {self_type_as_searchable:?} in {:?}",
+                    package.id()
+                );
                 let items = package
                     .trait_impls()
                     .get(&self_type_as_searchable)
@@ -803,6 +773,11 @@ impl Scopes {
         call_site: &Span,
         error_level: ErrorLevel,
     ) -> Result<ResolvedTraitImpl> {
+        println!(
+            "ok22 check_trait_impl {} for {}",
+            trait_.description_for_error(),
+            trait_
+        );
         let trait_impl = trait_impl.resolved(ctx, error_level)?;
         if trait_impl.type_() == type_ && trait_.matches(trait_impl.trait_instance()) {
             return Ok(trait_impl);
@@ -887,6 +862,11 @@ impl Scopes {
         call_site: &Span,
         error_level: ErrorLevel,
     ) -> Result<Vec<ResolvedTraitImpl>> {
+        println!(
+            "ok20 searching trait impls of {} for {}",
+            trait_.description_for_error(),
+            type_
+        );
         let mut package_ids = vec![type_.owner_package()];
         let trait_package_id = trait_.trait_path().parent_scope_path.package_id();
         if type_.owner_package() != trait_package_id {
@@ -895,6 +875,7 @@ impl Scopes {
         let mut candidates = Vec::new();
         let mut error_details = Vec::new();
         for package_id in package_ids {
+            println!("ok21 searching in package {:?}", package_id);
             let package = self.0.get(package_id).with_context(error_level, || {
                 format!("unknown package id: {package_id:?}")
             })?;
@@ -906,6 +887,7 @@ impl Scopes {
                 .flatten()
                 .filter(|impl_| impl_.trait_instance().trait_.trait_path() == trait_.trait_path())
             {
+                println!("ok21 found impl in package {:?}", package_id);
                 match self.check_trait_impl(ctx, type_, trait_, impl_, call_site, error_level) {
                     Ok(item) => {
                         candidates.push(item);
@@ -1028,6 +1010,45 @@ impl Scopes {
             .kind
             .as_enum()
             .context(ErrorLevel::Detailed, "invalid enum path (not an enum)")
+    }
+
+    pub fn bounds(&self, scope_path: &ScopePath) -> Result<Bounds> {
+        let mut walker = self.walker(scope_path.clone());
+        let mut bounds = Bounds::empty();
+        loop {
+            let scope = walker.current()?;
+            if let Some(new_bounds) = scope.bounds() {
+                bounds.append(&new_bounds);
+            }
+            match scope.kind {
+                ScopeKind::PackageRoot | ScopeKind::Module | ScopeKind::Impl | ScopeKind::Trait => {
+                    break;
+                }
+                ScopeKind::Function | ScopeKind::Type => {
+                    if !walker.go_to_parent() {
+                        break;
+                    }
+                    let next_scope = walker.current()?;
+                    if matches!(next_scope.kind, ScopeKind::Trait | ScopeKind::Impl)
+                        && let Some(new_bounds) = next_scope.bounds()
+                    {
+                        bounds.append(&new_bounds);
+                    }
+                    break;
+                }
+                ScopeKind::Closure
+                | ScopeKind::Block
+                | ScopeKind::MatchArm
+                | ScopeKind::ForLoop
+                | ScopeKind::IfThen
+                | ScopeKind::WhileLoop => {
+                    if !walker.go_to_parent() {
+                        break;
+                    }
+                }
+            }
+        }
+        Ok(bounds)
     }
 }
 

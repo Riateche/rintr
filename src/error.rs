@@ -519,6 +519,14 @@ impl Display for Error {
                 )
                 .with_message(self.message());
             for (i, detail) in self.details.iter().enumerate() {
+                // Even though an error always contains a span, `ariadne` will not
+                // display a code snippet for it unless there is a label with that span.
+                let detail_message = if i == 0 {
+                    detail.secondary_message().unwrap_or(detail.message())
+                } else {
+                    detail.message()
+                };
+
                 if let Some(span) = detail.span() {
                     if !detail.show_snippet {
                         continue;
@@ -529,25 +537,19 @@ impl Display for Error {
                     // This can overwrite a previous entry, but that's okay because
                     // they all have the same value.
                     sources.insert(id.clone(), content);
-                    // Even though an error always contains a span, `ariadne` will not
-                    // display a code snippet for it unless there is a label with that span.
-                    let detail_message = if i == 0 {
-                        detail.secondary_message().unwrap_or(detail.message())
-                    } else {
-                        detail.message()
-                    };
+
                     report =
                         report.with_label(Label::new((id, range)).with_message(detail_message));
-                    if !suppress_backtrace
-                        && let Some(backtrace) = detail.backtrace()
-                        && backtrace.status() == BacktraceStatus::Captured
-                    {
-                        report = report
-                            .with_note(format!("Backtrace for {detail_message:?}:\n{backtrace}"));
-                    }
                 } else if i != 0 {
                     // `details[0]` is already the report message.
                     report = report.with_note(detail.message());
+                }
+                if !suppress_backtrace
+                    && let Some(backtrace) = detail.backtrace()
+                    && backtrace.status() == BacktraceStatus::Captured
+                {
+                    report =
+                        report.with_note(format!("Backtrace for {detail_message:?}:\n{backtrace}"));
                 }
             }
             let report = report.finish();
