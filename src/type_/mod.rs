@@ -125,7 +125,6 @@ impl Type {
     pub const F64: Type = Type::Numeric(NumericType::Float(FloatType::F64));
     pub const F128: Type = Type::Numeric(NumericType::Float(FloatType::F128));
 
-    #[expect(dead_code)]
     pub fn new_ref(target: Type) -> Type {
         Type::Ref {
             target: Box::new(target),

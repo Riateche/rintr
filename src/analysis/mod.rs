@@ -17,6 +17,7 @@ mod resolver;
 
 pub use self::{
     const_::{ConstAnalysisInput, ConstBody, SynConst},
+    context::type_substitutions,
     function::{FunctionAnalysisInput, FunctionBody, SynFn},
 };
 
@@ -26,12 +27,12 @@ use {
         bail,
         context::InterpreterContext,
         definitions::{
-            EnumVariantDefinition, FieldsDefinitionKind, StructDefinition, TypeParameters,
+            EnumVariantDefinition, FieldsDefinitionKind, StructDefinition, TypeParameter,
+            TypeParameters,
         },
         error::{Error, ErrorId, ErrorLevel, Result, unsupported},
-        execution::ExecutionContext,
-        execution::ExpressionOutput,
-        type_::{FloatType, IntegerType, NumericType, Type},
+        execution::{ExecutionContext, ExpressionOutput},
+        type_::{FloatType, IntegerType, NumericType, Type, UnknownType},
         value::{Value, ValueBox},
     },
     derive_more::From,
@@ -117,7 +118,7 @@ struct Literal {
 impl Literal {
     fn new(syn_repr: syn::Lit, context: &mut AnalysisContext<'_>) -> Result<Self> {
         let type_ = match &syn_repr {
-            syn::Lit::Str(_) => Type::Str,
+            syn::Lit::Str(_) => Type::new_ref(Type::Str),
             syn::Lit::ByteStr(_) | syn::Lit::CStr(_) => {
                 bail!(unsupported(&syn_repr, "literal", context.error_level))
             }
@@ -733,4 +734,42 @@ fn member_text(member: &syn::Member) -> String {
         syn::Member::Named(ident) => ident.to_string(),
         syn::Member::Unnamed(index) => index.index.to_string(),
     }
+}
+
+pub fn insert_unknowns_mapping(
+    params: &TypeParameters,
+    known_params: &[TypeParameter],
+    next_unknown_type_id: &mut u64,
+) -> IndexMap<Type, Type> {
+    let mut mapping = IndexMap::new();
+    for (param, value) in params.params().iter().zip(params.values()) {
+        let Some(value_param) = value.as_generic_parameter() else {
+            // Param is already set to a known type,
+            // so we don't need to map it to an unknown.
+            continue;
+        };
+        let placeholder = if value_param == param {
+            // The parameter was never instantiated.
+            param
+        } else if !known_params.contains(value_param) {
+            // The parameter was instantiated with a parameter declared elsewhere.
+            // That happens when a path resolves an item through a type that still
+            // carries its own parameters: `S::new` instantiates the `impl<T>`
+            // parameter with `S`'s `T`. Neither is in scope here, so from this use
+            // site it's just another type to infer.
+            value_param
+        } else {
+            // Param is already set to a known param.
+            continue;
+        };
+        let key = Type::GenericParameter(placeholder.clone());
+        if mapping.contains_key(&key) {
+            continue;
+        }
+
+        let new_unknown_type = UnknownType::new(*next_unknown_type_id);
+        *next_unknown_type_id += 1;
+        mapping.insert(key, new_unknown_type.into());
+    }
+    mapping
 }

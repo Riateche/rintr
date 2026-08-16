@@ -15,6 +15,7 @@ mod trait_impl;
 
 use {
     crate::{
+        Context, bail,
         context::InterpreterContext,
         definitions::{impl_::InherentImplItem, trait_impl::AssociatedTypeDefinition},
         error::{ErrorLevel, Result},
@@ -236,6 +237,31 @@ impl ImplItemDefinition {
         } else {
             None
         }
+    }
+
+    pub fn impl_or_trait_params(&self) -> Result<&TypeParameters> {
+        match self {
+            ImplItemDefinition::Method(item) => item
+                .as_function()
+                .impl_or_trait_generics()
+                .context(ErrorLevel::Detailed, "missing impl generics for method"),
+            ImplItemDefinition::Const(item) => item
+                .impl_or_trait_params()
+                .context(ErrorLevel::Detailed, "missing impl generics for impl const"),
+            // TODO: fetch (possibly instantiated) `TraitDefinition` for params.
+            ImplItemDefinition::Type(_item) => bail!(
+                ErrorLevel::Detailed,
+                "unsupported impl_or_trait_params for associated type"
+            ),
+        }
+    }
+
+    /// Returns `true` if the impl item definition is [`Type`].
+    ///
+    /// [`Type`]: ImplItemDefinition::Type
+    #[must_use]
+    pub fn is_type(&self) -> bool {
+        matches!(self, Self::Type(..))
     }
 }
 

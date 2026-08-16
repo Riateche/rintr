@@ -179,6 +179,10 @@ impl TypeParameters {
         })
     }
 
+    pub fn pairs(&self) -> impl Iterator<Item = (&TypeParameter, &Type)> {
+        self.params.iter().zip(&self.values)
+    }
+
     pub fn current_mapping(&self) -> impl Iterator<Item = (TypeParameter, Type)> {
         self.params
             .iter()

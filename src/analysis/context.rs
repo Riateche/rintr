@@ -1,7 +1,7 @@
 use {
     crate::{
         Context, Error, ErrorId, ErrorLevel, Result, ScopePath,
-        analysis::{LocalBindingIdent, resolver::SynFnOrConst},
+        analysis::{LocalBindingIdent, insert_unknowns_mapping, resolver::SynFnOrConst},
         bail,
         binding::{BindingFrameKind, BindingFrames},
         context::InterpreterContext,
@@ -144,7 +144,7 @@ impl<'a> AnalysisContext<'a> {
                     err =
                         err.with_detail(span2, format!("expected type `{}` based on this", type2));
                 }
-                const EXTRA_DETAILS: bool = false;
+                const EXTRA_DETAILS: bool = true;
                 if EXTRA_DETAILS {
                     err.add_details(self.details);
                 }
@@ -191,34 +191,7 @@ impl<'a> AnalysisContext<'a> {
     /// Turn the placeholder type parameters of a referenced item into fresh unknowns,
     /// so that they can be inferred at this use site.
     pub fn insert_unknowns_mapping(&mut self, params: &TypeParameters) -> IndexMap<Type, Type> {
-        let mut mapping = IndexMap::new();
-        for (param, value) in params.params().iter().zip(params.values()) {
-            let Some(value_param) = value.as_generic_parameter() else {
-                // Param is already set to a known type,
-                // so we don't need to map it to an unknown.
-                continue;
-            };
-            let placeholder = if value_param == param {
-                // The parameter was never instantiated.
-                param
-            } else if !self.known_params.contains(value_param) {
-                // The parameter was instantiated with a parameter declared elsewhere.
-                // That happens when a path resolves an item through a type that still
-                // carries its own parameters: `S::new` instantiates the `impl<T>`
-                // parameter with `S`'s `T`. Neither is in scope here, so from this use
-                // site it's just another type to infer.
-                value_param
-            } else {
-                // Param is already set to a known param.
-                continue;
-            };
-            let key = Type::GenericParameter(placeholder.clone());
-            if mapping.contains_key(&key) {
-                continue;
-            }
-            mapping.insert(key, self.create_unknown_type().into());
-        }
-        mapping
+        insert_unknowns_mapping(params, self.known_params, self.next_unknown_type_id)
     }
 }
 
@@ -261,7 +234,7 @@ fn type_substitutions_multi<'a>(
 }
 
 // type1 is assumed to be more narrow than type2
-fn type_substitutions(type1: &Type, type2: &Type) -> Option<Vec<(Type, Type)>> {
+pub fn type_substitutions(type1: &Type, type2: &Type) -> Option<Vec<(Type, Type)>> {
     if let (Type::Unknown(unknown1), Type::Unknown(unknown2)) = (type1, type2) {
         // Two inference variables: always rewrite the newer one to the older one. The
         // caller equalizes types in whichever order the expression happens to provide,

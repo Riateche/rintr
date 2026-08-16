@@ -1073,18 +1073,14 @@ fn trait_blanket_impl_unsatisfied_bound() {
         }
         "#,
         @r#"
-    Error: no method `f2` found for struct `crate::S` in the current scope
+    Error: the method `f2` exists for unknown type, but its trait bounds were not satisfied
         ╭─[ main.rs:16:25 ]
         │
      16 │     println!("{}", S(3).f2());
-        │                         ─┬
-        │                          ╰── unresolved name
-        │
-        ├─[ main.rs:16:25 ]
-        │
-      8 │     fn f2(self) -> u32 {
-        │        ─┬
-        │         ╰── method `f2` from trait `crate::Tr2` is unavailable: the trait bound `crate::S: crate::Tr1` is not satisfied
+        │                    ────┬─┬──
+        │                        ╰────── the trait bound `crate::S: crate::Tr1` is not satisfied
+        │                          │
+        │                          ╰──── method cannot be called due to unsatisfied trait bounds
         │
         ├─[ main.rs:16:25 ]
         │
@@ -1093,8 +1089,8 @@ fn trait_blanket_impl_unsatisfied_bound() {
         │         ╰──── trait bound introduced here
         │
      16 │     println!("{}", S(3).f2());
-        │                         ─┬
-        │                          ╰── trait `crate::Tr1` is not implemented for struct `crate::S`
+        │                    ────┬────
+        │                        ╰────── trait `crate::Tr1` is not implemented for struct `crate::S`
     ────╯
     "#
     );
