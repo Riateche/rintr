@@ -753,12 +753,12 @@ fn parse_discriminant_repr(
     // are no parameters to instantiate.
     let body = ConstBody::parse(
         context,
-        &ConstAnalysisInput {
-            syn_repr: Arc::new(SynConst::Discriminant(item.clone())),
-            impl_or_trait_generics: None,
-            type_: discriminant_type.into(),
-            parent_scope_path: enum_scope_path.clone(),
-        },
+        &ConstAnalysisInput::new(
+            Arc::new(SynConst::Discriminant(item.clone())),
+            None,
+            discriminant_type.into(),
+            enum_scope_path.clone(),
+        ),
     )?;
     let value = execute_const_body(context, &body, error_level)?;
     let value = value.try_read(expr)?;

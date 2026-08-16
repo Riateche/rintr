@@ -7,7 +7,7 @@ use {
             const_::{ConstBody, SynConst},
             context::{AnalysisContext, MAX_STRENGTH},
             expression::Expression,
-            pattern::{NewBindingPattern, Pattern},
+            pattern::Pattern,
         },
         bail,
         binding::{Binding, BindingFrameKind, BindingFrames},
@@ -166,16 +166,7 @@ pub fn resolve_function_or_const(
                         subpat: None,
                     };
                     arg_locals.push(Local {
-                        pattern: Pattern {
-                            kind: NewBindingPattern {
-                                ident: self_binding,
-                                subpattern: None,
-                                syn_repr: syn_pattern.clone(),
-                            }
-                            .into(),
-                            type_: type_.clone(),
-                            syn_repr: syn::Pat::Ident(syn_pattern),
-                        },
+                        pattern: Pattern::new_binding(self_binding, type_.clone(), syn_pattern),
                         type_ascription: Some(type_.clone()),
                         init_value: Some(LocalInitValue::Argument(pos)),
                         diverge: None,
@@ -274,23 +265,13 @@ pub fn resolve_function_or_const(
             let BlockOrExpression::Block(block) = block_or_expr else {
                 bail!(ErrorLevel::Detailed, "block_or_expr kind mismatch");
             };
-            Ok(FunctionBody {
-                locals,
-                block,
-                syn_repr: syn_repr.clone(),
-            }
-            .into())
+            Ok(FunctionBody::new(locals, block, syn_repr.clone()).into())
         }
         SynFnOrConst::Const(syn_repr) => {
             let BlockOrExpression::Expression(expression) = block_or_expr else {
                 bail!(ErrorLevel::Detailed, "block_or_expr kind mismatch");
             };
-            Ok(ConstBody {
-                locals,
-                expression,
-                syn_repr: syn_repr.clone(),
-            }
-            .into())
+            Ok(ConstBody::new(locals, expression, syn_repr.clone()).into())
         }
     }
 }

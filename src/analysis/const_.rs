@@ -10,6 +10,7 @@ use {
         bail,
         context::InterpreterContext,
         definitions::TypeParameters,
+        execution::{ExecutionContext, ExpressionOutput},
         type_::Type,
     },
     derive_more::From,
@@ -20,15 +21,33 @@ use {
     syn::Ident,
 };
 
+/// A const body with every path resolved and every expression typed.
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct ConstBody {
-    pub locals: IndexMap<LocalBindingIdent, Type>,
-    pub expression: Expression,
+    locals: IndexMap<LocalBindingIdent, Type>,
+    expression: Expression,
     #[serde(with = "serde_rc")]
-    pub syn_repr: Arc<SynConst>,
+    syn_repr: Arc<SynConst>,
 }
 
 impl ConstBody {
+    pub fn new(
+        locals: IndexMap<LocalBindingIdent, Type>,
+        expression: Expression,
+        syn_repr: Arc<SynConst>,
+    ) -> Self {
+        Self {
+            locals,
+            expression,
+            syn_repr,
+        }
+    }
+
+    /// Evaluate the body.
+    pub fn execute(&self, context: &mut ExecutionContext<'_, '_>) -> Result<ExpressionOutput> {
+        self.expression.execute(context)
+    }
+
     pub fn parse(context: &InterpreterContext, input: &ConstAnalysisInput) -> Result<ConstBody> {
         let output = resolve_function_or_const(
             context,
@@ -100,11 +119,28 @@ impl SynConst {
     }
 }
 
+/// Everything the analysis of one const needs to know about it.
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct ConstAnalysisInput {
     #[serde(with = "serde_rc")]
-    pub syn_repr: Arc<SynConst>,
-    pub impl_or_trait_generics: Option<TypeParameters>,
-    pub type_: Type,
-    pub parent_scope_path: ScopePath,
+    syn_repr: Arc<SynConst>,
+    impl_or_trait_generics: Option<TypeParameters>,
+    type_: Type,
+    parent_scope_path: ScopePath,
+}
+
+impl ConstAnalysisInput {
+    pub fn new(
+        syn_repr: Arc<SynConst>,
+        impl_or_trait_generics: Option<TypeParameters>,
+        type_: Type,
+        parent_scope_path: ScopePath,
+    ) -> Self {
+        Self {
+            syn_repr,
+            impl_or_trait_generics,
+            type_,
+            parent_scope_path,
+        }
+    }
 }

@@ -16,10 +16,32 @@ use {
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct NewBindingPattern {
-    pub ident: LocalBindingIdent,
+    ident: LocalBindingIdent,
     // from syn_repr: by_ref, mutability
-    pub subpattern: Option<Box<Pattern>>,
-    pub syn_repr: syn::PatIdent,
+    subpattern: Option<Box<Pattern>>,
+    syn_repr: syn::PatIdent,
+}
+
+impl NewBindingPattern {
+    pub fn new(
+        ident: LocalBindingIdent,
+        subpattern: Option<Box<Pattern>>,
+        syn_repr: syn::PatIdent,
+    ) -> Self {
+        Self {
+            ident,
+            subpattern,
+            syn_repr,
+        }
+    }
+
+    pub fn ident(&self) -> &LocalBindingIdent {
+        &self.ident
+    }
+
+    pub fn subpattern(&self) -> Option<&Pattern> {
+        self.subpattern.as_deref()
+    }
 }
 
 impl NewBindingPattern {

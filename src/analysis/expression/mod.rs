@@ -29,50 +29,47 @@ mod unary;
 mod unit_struct_or_variant_value;
 mod while_loop;
 
-// Re-exported to keep every expression type reachable as `analysis::expression::*`,
-// even the ones nothing outside its own submodule names yet.
-#[allow(unused_imports)]
-pub use self::{
-    array::ArrayExpression,
-    assign::AssignExpression,
-    binary::BinaryExpression,
-    block::{BlockExpression, SynExprBlock},
-    break_::BreakExpression,
-    call::{CallExpression, SynExprCall},
-    cast::CastExpression,
-    const_::ConstExpression,
-    field_access::{FieldAccessExpression, FieldAccessKind},
-    for_loop::ForLoopExpression,
-    function_pointer::{FunctionPointerExpression, SynExprFunctionPointer},
-    group::GroupExpression,
-    if_::IfExpression,
-    index::IndexExpression,
-    literal::LiteralExpression,
-    local_binding_value::LocalBindingValueExpression,
-    loop_::LoopExpression,
-    macro_::{MacroExpression, MacroKind},
-    match_::{MatchArm, MatchExpression},
-    method_call::{MethodCallExpression, SynMethodCall},
-    parenthesized::ParenthesizedExpression,
-    path::parse_path_expression,
-    range::RangeExpression,
-    reference::{ReferenceExpression, SynReference},
-    return_::ReturnExpression,
-    struct_or_variant::{FieldValue, StructOrVariantExpression},
-    tuple::TupleExpression,
-    unary::UnaryExpression,
-    unit_struct_or_variant_value::UnitStructOrVariantValueExpression,
-    while_loop::WhileLoopExpression,
-};
-
+// Every expression kind is named here to build `ExpressionKind`; the kinds themselves
+// stay inside this module.
 use {
+    self::{
+        array::ArrayExpression,
+        assign::AssignExpression,
+        binary::BinaryExpression,
+        block::BlockExpression,
+        break_::BreakExpression,
+        call::CallExpression,
+        cast::CastExpression,
+        const_::ConstExpression,
+        field_access::FieldAccessExpression,
+        for_loop::ForLoopExpression,
+        function_pointer::{FunctionPointerExpression, SynExprFunctionPointer},
+        group::GroupExpression,
+        if_::IfExpression,
+        index::IndexExpression,
+        literal::LiteralExpression,
+        local_binding_value::LocalBindingValueExpression,
+        loop_::LoopExpression,
+        macro_::MacroExpression,
+        match_::MatchExpression,
+        method_call::MethodCallExpression,
+        parenthesized::ParenthesizedExpression,
+        path::parse_path_expression,
+        range::RangeExpression,
+        reference::{ReferenceExpression, SynReference},
+        return_::ReturnExpression,
+        struct_or_variant::StructOrVariantExpression,
+        tuple::TupleExpression,
+        unary::UnaryExpression,
+        unit_struct_or_variant_value::UnitStructOrVariantValueExpression,
+        while_loop::WhileLoopExpression,
+    },
     crate::{
         analysis::context::AnalysisContext,
         bail,
         context::InterpreterContext,
         error::{ErrorLevel, Result, ResultCollector, unsupported},
-        execution::ExecutionContext,
-        execution::{ContinueRequest, ExpressionOutput},
+        execution::{ContinueRequest, ExecutionContext, ExpressionOutput},
         type_::Type,
     },
     derive_more::From,
@@ -84,7 +81,7 @@ use {
 };
 
 #[derive(Debug, Clone, From, Serialize, Deserialize)]
-pub enum ExpressionKind {
+enum ExpressionKind {
     Array(ArrayExpression),
     Assign(AssignExpression),
     Block(BlockExpression),
@@ -123,7 +120,7 @@ pub enum ExpressionKind {
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct Expression {
-    pub kind: ExpressionKind,
+    kind: ExpressionKind,
     pub type_: Type,
     pub syn_repr: syn::Expr,
 }

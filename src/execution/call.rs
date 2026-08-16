@@ -83,13 +83,13 @@ pub fn call_function(
 
     match function.implementation2() {
         FunctionImplementation2::Regular(input, _) => {
-            if input.syn_repr.block().is_none() {
+            if !input.has_body() {
                 // Substitution replaces a trait item with the implementation's item as
                 // soon as `Self` is known, so anything left without a body here was
                 // never resolved to an implementation.
                 bail!(Error::new(
                     ErrorId::Internal,
-                    &input.syn_repr.signature().ident,
+                    input.ident(),
                     format!(
                         "`{}` was not resolved to an implementation",
                         function.ident()
@@ -110,7 +110,7 @@ pub fn call_function(
                 error_level: context.error_level,
             };
 
-            match body.block.execute(&mut context)? {
+            match body.execute(&mut context)? {
                 ExpressionOutput::Value(value) => Ok(value),
                 ExpressionOutput::Break(request) => {
                     Err(request.break_outside_loop_error(context.error_level))
@@ -183,7 +183,7 @@ pub fn execute_const_body(
         frame: &mut frame,
         error_level,
     };
-    match body.expression.execute(&mut context)? {
+    match body.execute(&mut context)? {
         ExpressionOutput::Value(value) => Ok(value),
         ExpressionOutput::Break(request) => Err(request.break_outside_loop_error(error_level)),
         ExpressionOutput::Continue(request) => {
