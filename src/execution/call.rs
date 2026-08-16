@@ -4,8 +4,10 @@ use {
     crate::{
         bail,
         builtins::{BuiltinFunctionArgument, BuiltinFunctionInput},
+        analysis::ConstBody,
+        context::InterpreterContext,
         definitions::{ConstDefinition, FunctionDefinition, FunctionImplementation2},
-        error::{Error, ErrorId, Result},
+        error::{Error, ErrorId, ErrorLevel, Result},
         execution::{CallFrame, ExecutionContext},
         executor::ExpressionOutput,
         value::{EnumValue, FieldsValueKind, StructValue, ValueBox},
@@ -166,23 +168,31 @@ pub fn evaluate_const(
         generics.ensure_all_set(span, context.error_level)?;
     }
     let body = definition.analyzed_body(context.interpreter, context.error_level)?;
+    execute_const_body(context.interpreter, &body, context.error_level)
+}
 
+/// Evaluate an analyzed const body in a frame of its own.
+pub fn execute_const_body(
+    interpreter: &InterpreterContext,
+    body: &ConstBody,
+    error_level: ErrorLevel,
+) -> Result<ValueBox> {
     let mut frame = CallFrame::new();
     let mut context = ExecutionContext {
-        interpreter: context.interpreter,
+        interpreter,
         frame: &mut frame,
-        error_level: context.error_level,
+        error_level,
     };
     match body.expression.execute(&mut context)? {
         ExpressionOutput::Value(value) => Ok(value),
         ExpressionOutput::Break(request) => {
-            Err(request.break_outside_loop_error(context.error_level))
+            Err(request.break_outside_loop_error(error_level))
         }
         ExpressionOutput::Continue(request) => {
-            Err(request.continue_outside_loop_error(context.error_level))
+            Err(request.continue_outside_loop_error(error_level))
         }
         ExpressionOutput::Return(request) => {
-            Err(request.return_outside_fn_error(context.error_level))
+            Err(request.return_outside_fn_error(error_level))
         }
     }
 }

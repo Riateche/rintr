@@ -16,7 +16,7 @@ mod pattern;
 mod resolver;
 
 pub use self::{
-    const_::{ConstAnalysisInput, ConstBody},
+    const_::{ConstAnalysisInput, ConstBody, SynConst},
     function::{FunctionAnalysisInput, FunctionBody, SynFn},
 };
 

@@ -1,6 +1,7 @@
 //! `enum` types.
 use {
     crate::{
+        analysis::{ConstAnalysisInput, ConstBody, SynConst},
         bail,
         binding::{BindingFrameKind, BindingFrames},
         context::InterpreterContext,
@@ -10,7 +11,7 @@ use {
         },
         ensure,
         error::{Context, ErrorLevel, Result},
-        executor::{ExecutionContext, ExpressionOutput, execute_expression},
+        execution::execute_const_body,
         scope_path::{EnumVariantPath, ScopePath},
         type_::{EnumType, FnType, IntegerType, Type, TypeHint},
         value::{EnumValue, FieldsValueKind, FnValue, ValueBox},
@@ -794,32 +795,19 @@ fn parse_discriminant_repr(
         }
     };
 
-    let type_hint = TypeHint::Exact(discriminant_type.into());
-
-    let mut binding_frames = BindingFrames::new();
-    binding_frames.push_frame(BindingFrameKind::Const, enum_scope_path.clone());
-    let execution_context = ExecutionContext {
-        interpreter: context,
-        binding_frames: &mut binding_frames,
-        error_level,
-    };
-    // Using generics in discriminant values is forbidden,
-    // so we don't need to add them to the frame.
-    // (We can do it later to improve error message.)
-    let value = execute_expression(execution_context, enum_scope_path, expr, &type_hint);
-    binding_frames.pop_frame()?;
-    let value = match value? {
-        ExpressionOutput::Value(value) => value,
-        ExpressionOutput::Break(request) => {
-            bail!(request.break_outside_loop_error(error_level))
-        }
-        ExpressionOutput::Continue(request) => {
-            bail!(request.continue_outside_loop_error(error_level))
-        }
-        ExpressionOutput::Return(request) => {
-            bail!(request.return_outside_fn_error(error_level))
-        }
-    };
+    // A discriminant is analyzed and evaluated like a const: its declared type is the
+    // enum's discriminant type. Using generics in a discriminant is forbidden, so there
+    // are no parameters to instantiate.
+    let body = ConstBody::parse(
+        context,
+        &ConstAnalysisInput {
+            syn_repr: Arc::new(SynConst::Discriminant(item.clone())),
+            impl_or_trait_generics: None,
+            type_: discriminant_type.into(),
+            parent_scope_path: enum_scope_path.clone(),
+        },
+    )?;
+    let value = execute_const_body(context, &body, error_level)?;
     let value = value.try_read(expr)?;
     let value = match discriminant_type {
         IntegerType::I8 => (*value
