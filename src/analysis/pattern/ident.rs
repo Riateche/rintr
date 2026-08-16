@@ -4,7 +4,7 @@
 use crate::{
     analysis::{
         LocalBindingIdent, StructOrVariantDefinition,
-        function::FunctionAnalysisContext,
+        context::AnalysisContext,
         pattern::{
             ConstPattern, NewBindingPattern, Pattern, PatternFields, PatternKind,
             StructOrVariantPattern,
@@ -20,7 +20,7 @@ use crate::{
 
 pub fn parse_ident_pattern(
     syn_repr: syn::PatIdent,
-    context: &mut FunctionAnalysisContext<'_>,
+    context: &mut AnalysisContext<'_>,
 ) -> Result<PatternKind> {
     let fake_path = syn::Path {
         leading_colon: None,

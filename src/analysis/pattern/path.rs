@@ -2,7 +2,7 @@
 
 use crate::{
     analysis::{
-        function::FunctionAnalysisContext,
+        context::AnalysisContext,
         pattern::{ConstPattern, PatternFields, PatternKind, StructOrVariantPattern},
     },
     bail,
@@ -12,7 +12,7 @@ use crate::{
 
 pub fn parse_path_pattern(
     syn_repr: syn::PatPath,
-    context: &mut FunctionAnalysisContext<'_>,
+    context: &mut AnalysisContext<'_>,
 ) -> Result<PatternKind> {
     let resolved = resolve_path_as_value_definition(
         context.interpreter,

@@ -1,6 +1,6 @@
 use {
     crate::{
-        analysis::{Block, expression::Expression, function::FunctionAnalysisContext},
+        analysis::{Block, context::AnalysisContext, expression::Expression},
         context::InterpreterContext,
         error::{ErrorLevel, Result, ResultCollector},
         scope_path::ScopePathComponent,
@@ -20,10 +20,7 @@ pub struct WhileLoopExpression {
 }
 
 impl WhileLoopExpression {
-    pub fn new(
-        syn_repr: syn::ExprWhile,
-        context: &mut FunctionAnalysisContext<'_>,
-    ) -> Result<Self> {
+    pub fn new(syn_repr: syn::ExprWhile, context: &mut AnalysisContext<'_>) -> Result<Self> {
         let mut new_context = context.enter_scope(ScopePathComponent::while_(&syn_repr));
         let condition = Box::new(Expression::new((*syn_repr.cond).clone(), &mut new_context)?);
         let body = Block::new(syn_repr.body.clone(), &mut new_context)?;
@@ -34,11 +31,7 @@ impl WhileLoopExpression {
         })
     }
 
-    pub fn resolve(
-        &mut self,
-        context: &mut FunctionAnalysisContext<'_>,
-        _self_type: &Type,
-    ) -> Result<()> {
+    pub fn resolve(&mut self, context: &mut AnalysisContext<'_>, _self_type: &Type) -> Result<()> {
         let mut results = ResultCollector::new(context.error_level, &self.syn_repr.span());
         let mut new_context = context.enter_scope(ScopePathComponent::while_(&self.syn_repr));
         results.add(self.condition.resolve(&mut new_context));

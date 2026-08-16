@@ -1,6 +1,6 @@
 use {
     crate::{
-        analysis::{expression::Expression, function::FunctionAnalysisContext},
+        analysis::{context::AnalysisContext, expression::Expression},
         context::InterpreterContext,
         error::{ErrorLevel, Result, ResultCollector},
         type_::{TupleType, Type},
@@ -18,10 +18,7 @@ pub struct TupleExpression {
 }
 
 impl TupleExpression {
-    pub fn new(
-        syn_repr: syn::ExprTuple,
-        context: &mut FunctionAnalysisContext<'_>,
-    ) -> Result<Self> {
+    pub fn new(syn_repr: syn::ExprTuple, context: &mut AnalysisContext<'_>) -> Result<Self> {
         Ok(Self {
             fields: syn_repr
                 .elems
@@ -32,11 +29,7 @@ impl TupleExpression {
         })
     }
 
-    pub fn resolve(
-        &mut self,
-        context: &mut FunctionAnalysisContext<'_>,
-        self_type: &Type,
-    ) -> Result<()> {
+    pub fn resolve(&mut self, context: &mut AnalysisContext<'_>, self_type: &Type) -> Result<()> {
         let mut results = ResultCollector::new(context.error_level, &self.syn_repr.span());
         for field in &mut self.fields {
             results.add(field.resolve(context));

@@ -3,6 +3,8 @@
 use {
     crate::{
         ScopePath,
+        analysis::{ConstAnalysisInput, ConstBody},
+        bail,
         binding::BindingFrameKind,
         context::InterpreterContext,
         definitions::TypeParameters,
@@ -83,6 +85,13 @@ impl ConstItem {
     }
 }
 
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct ConstBodySlot {
+    input: ConstAnalysisInput,
+    #[serde(with = "serde_rc")]
+    body: Arc<Mutex<Option<ConstBody>>>,
+}
+
 #[derive(Derivative, Serialize, Deserialize)]
 #[derivative(Debug)]
 struct ConstDefinitionInner {
@@ -94,6 +103,7 @@ struct ConstDefinitionInner {
     #[serde(with = "serde_rc")]
     #[derivative(Debug = "ignore")]
     expr: Option<Arc<syn::Expr>>,
+    body: Option<ConstBodySlot>,
 }
 
 /// `const` item with resolved types.
@@ -123,19 +133,29 @@ impl ConstDefinition {
         item: &syn::ItemConst,
         error_level: ErrorLevel,
     ) -> Result<Self> {
+        let type_ = syn_type_to_type(
+            context,
+            parent_scope_path,
+            &item.ty,
+            PathContext::Declaration,
+            error_level,
+        )?;
         let data = ConstDefinitionInner {
             parent_scope_path: parent_scope_path.clone(),
             ident: item.ident.clone(),
             self_type: None,
             impl_or_trait_params: None,
-            type_: syn_type_to_type(
-                context,
-                parent_scope_path,
-                &item.ty,
-                PathContext::Declaration,
-                error_level,
-            )?,
+            type_: type_.clone(),
             expr: Some(Arc::new((*item.expr).clone())),
+            body: Some(ConstBodySlot {
+                input: ConstAnalysisInput {
+                    syn_repr: Arc::new(item.clone().into()),
+                    impl_or_trait_generics: None,
+                    type_,
+                    parent_scope_path: parent_scope_path.clone(),
+                },
+                body: Arc::new(Mutex::new(None)),
+            }),
         };
 
         Ok(Self(Arc::new(data)))
@@ -150,19 +170,29 @@ impl ConstDefinition {
         item: &syn::ImplItemConst,
         error_level: ErrorLevel,
     ) -> Result<Self> {
+        let type_ = syn_type_to_type(
+            context,
+            parent_scope_path,
+            &item.ty,
+            PathContext::Declaration,
+            error_level,
+        )?;
         let data = ConstDefinitionInner {
             parent_scope_path: parent_scope_path.clone(),
             ident: item.ident.clone(),
             self_type: Some(self_type.clone()),
-            impl_or_trait_params: Some(impl_params),
-            type_: syn_type_to_type(
-                context,
-                parent_scope_path,
-                &item.ty,
-                PathContext::Declaration,
-                error_level,
-            )?,
+            impl_or_trait_params: Some(impl_params.clone()),
+            type_: type_.clone(),
             expr: Some(Arc::new(item.expr.clone())),
+            body: Some(ConstBodySlot {
+                input: ConstAnalysisInput {
+                    syn_repr: Arc::new(item.clone().into()),
+                    impl_or_trait_generics: Some(impl_params),
+                    type_,
+                    parent_scope_path: parent_scope_path.clone(),
+                },
+                body: Arc::new(Mutex::new(None)),
+            }),
         };
 
         Ok(Self(Arc::new(data)))
@@ -178,22 +208,36 @@ impl ConstDefinition {
         item: &syn::TraitItemConst,
         error_level: ErrorLevel,
     ) -> Result<Self> {
+        let type_ = syn_type_to_type(
+            context,
+            parent_scope_path,
+            &item.ty,
+            PathContext::Declaration,
+            error_level,
+        )?;
         let data = ConstDefinitionInner {
             parent_scope_path: parent_scope_path.clone(),
             ident: item.ident.clone(),
             self_type: Some(self_type.clone()),
-            impl_or_trait_params: Some(trait_params),
-            type_: syn_type_to_type(
-                context,
-                parent_scope_path,
-                &item.ty,
-                PathContext::Declaration,
-                error_level,
-            )?,
+            impl_or_trait_params: Some(trait_params.clone()),
+            type_: type_.clone(),
             expr: item
                 .default
                 .as_ref()
                 .map(|(_eq, expr)| Arc::new(expr.clone())),
+            body: if item.default.is_some() {
+                Some(ConstBodySlot {
+                    input: ConstAnalysisInput {
+                        syn_repr: Arc::new(item.clone().into()),
+                        impl_or_trait_generics: Some(trait_params),
+                        type_,
+                        parent_scope_path: parent_scope_path.clone(),
+                    },
+                    body: Arc::new(Mutex::new(None)),
+                })
+            } else {
+                None
+            },
         };
 
         Ok(Self(Arc::new(data)))
@@ -241,6 +285,7 @@ impl ConstDefinition {
                 .map(|t| t.substitute_params(context, span, mapping, error_level))
                 .transpose()?,
             expr: self.0.expr.clone(),
+            body: self.0.body.clone(),
         })))
     }
 
@@ -266,6 +311,8 @@ impl ConstDefinition {
             .expr
             .as_ref()
             .context(error_level, "cannot evaluate const without default value")?;
+
+        let _ = self.analyzed_body(context.interpreter, error_level)?;
         let value = execute_expression(
             context.reborrow(),
             &self.0.parent_scope_path,
@@ -285,5 +332,37 @@ impl ConstDefinition {
                 Err(request.return_outside_fn_error(context.error_level))
             }
         }
+    }
+
+    pub fn analyzed_body(
+        &self,
+        context: &InterpreterContext,
+        error_level: ErrorLevel,
+    ) -> Result<ConstBody> {
+        let Some(ConstBodySlot { input, body }) = &self.0.body else {
+            bail!(
+                ErrorLevel::Detailed,
+                "cannot analyze trait const without default"
+            );
+        };
+
+        let mut mapping = IndexMap::new();
+        if let Some(impl_generics) = &self.0.impl_or_trait_params {
+            mapping.extend(
+                impl_generics
+                    .current_mapping()
+                    .map(|(t, v)| (Type::GenericParameter(t), v)),
+            );
+        }
+
+        let mut lock = body.lock();
+        if let Some(value) = &*lock {
+            return value.substitute_params(context, self.0.ident.span(), &mapping, error_level);
+        }
+        let value = ConstBody::parse(context, input)?;
+
+        let output = value.substitute_params(context, self.0.ident.span(), &mapping, error_level);
+        *lock = Some(value);
+        output
     }
 }

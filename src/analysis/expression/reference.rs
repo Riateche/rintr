@@ -1,6 +1,6 @@
 use {
     crate::{
-        analysis::{expression::Expression, function::FunctionAnalysisContext},
+        analysis::{context::AnalysisContext, expression::Expression},
         context::InterpreterContext,
         error::{ErrorLevel, Result, ResultCollector},
         type_::Type,
@@ -49,21 +49,14 @@ impl SynReference {
 }
 
 impl ReferenceExpression {
-    pub fn new(
-        syn_repr: syn::ExprReference,
-        context: &mut FunctionAnalysisContext<'_>,
-    ) -> Result<Self> {
+    pub fn new(syn_repr: syn::ExprReference, context: &mut AnalysisContext<'_>) -> Result<Self> {
         Ok(Self {
             base: Box::new(Expression::new((*syn_repr.expr).clone(), context)?),
             syn_repr: syn_repr.into(),
         })
     }
 
-    pub fn resolve(
-        &mut self,
-        context: &mut FunctionAnalysisContext<'_>,
-        self_type: &Type,
-    ) -> Result<()> {
+    pub fn resolve(&mut self, context: &mut AnalysisContext<'_>, self_type: &Type) -> Result<()> {
         let mut results = ResultCollector::new(context.error_level, &self.syn_repr.span());
         results.add(self.base.resolve(context));
         let target = Box::new(self.base.type_.clone());

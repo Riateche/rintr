@@ -1,6 +1,6 @@
 use {
     crate::{
-        analysis::{expression::Expression, function::FunctionAnalysisContext},
+        analysis::{context::AnalysisContext, expression::Expression},
         context::InterpreterContext,
         error::{Context, ErrorLevel, Result, ResultCollector},
         operators::WELL_KNOWN_TRAITS,
@@ -23,10 +23,7 @@ pub struct IndexExpression {
 }
 
 impl IndexExpression {
-    pub fn new(
-        syn_repr: syn::ExprIndex,
-        context: &mut FunctionAnalysisContext<'_>,
-    ) -> Result<Self> {
+    pub fn new(syn_repr: syn::ExprIndex, context: &mut AnalysisContext<'_>) -> Result<Self> {
         Ok(Self {
             base: Box::new(Expression::new((*syn_repr.expr).clone(), context)?),
             index: Box::new(Expression::new((*syn_repr.index).clone(), context)?),
@@ -34,11 +31,7 @@ impl IndexExpression {
         })
     }
 
-    pub fn resolve(
-        &mut self,
-        context: &mut FunctionAnalysisContext<'_>,
-        _self_type: &Type,
-    ) -> Result<()> {
+    pub fn resolve(&mut self, context: &mut AnalysisContext<'_>, _self_type: &Type) -> Result<()> {
         let mut results = ResultCollector::new(context.error_level, &self.syn_repr.span());
         results.add(self.base.resolve(context));
         results.add(self.index.resolve(context));

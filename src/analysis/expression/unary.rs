@@ -1,8 +1,8 @@
 use {
     crate::{
         analysis::{
+            context::AnalysisContext,
             expression::{CallExpression, Expression},
-            function::FunctionAnalysisContext,
         },
         bail,
         context::InterpreterContext,
@@ -25,21 +25,14 @@ pub struct UnaryExpression {
 }
 
 impl UnaryExpression {
-    pub fn new(
-        syn_repr: syn::ExprUnary,
-        context: &mut FunctionAnalysisContext<'_>,
-    ) -> Result<Self> {
+    pub fn new(syn_repr: syn::ExprUnary, context: &mut AnalysisContext<'_>) -> Result<Self> {
         Ok(Self {
             base: Box::new(Expression::new((*syn_repr.expr).clone(), context)?),
             syn_repr,
         })
     }
 
-    pub fn resolve(
-        &mut self,
-        context: &mut FunctionAnalysisContext<'_>,
-        self_type: &Type,
-    ) -> Result<()> {
+    pub fn resolve(&mut self, context: &mut AnalysisContext<'_>, self_type: &Type) -> Result<()> {
         let mut results = ResultCollector::new(context.error_level, &self.syn_repr.span());
         results.add(self.base.resolve(context));
         //let (trait_path, _method_name) = unary_op_to_trait(&self.syn_repr.op)?;
@@ -79,10 +72,7 @@ impl UnaryExpression {
         results.into()
     }
 
-    pub fn promote(
-        &self,
-        context: &mut FunctionAnalysisContext<'_>,
-    ) -> Result<Option<CallExpression>> {
+    pub fn promote(&self, context: &mut AnalysisContext<'_>) -> Result<Option<CallExpression>> {
         if matches!(self.syn_repr.op, UnOp::Deref(_)) {
             // TODO: we should promote derefs that use real `Deref` trait impl.
             return Ok(None);

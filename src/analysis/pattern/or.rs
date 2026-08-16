@@ -1,6 +1,6 @@
 use {
     crate::{
-        analysis::{function::FunctionAnalysisContext, pattern::Pattern},
+        analysis::{context::AnalysisContext, pattern::Pattern},
         context::InterpreterContext,
         error::{ErrorLevel, Result},
         type_::Type,
@@ -18,7 +18,7 @@ pub struct OrPattern {
 }
 
 impl OrPattern {
-    pub fn new(syn_repr: syn::PatOr, context: &mut FunctionAnalysisContext<'_>) -> Result<Self> {
+    pub fn new(syn_repr: syn::PatOr, context: &mut AnalysisContext<'_>) -> Result<Self> {
         Ok(Self {
             cases: syn_repr
                 .cases
@@ -30,11 +30,7 @@ impl OrPattern {
         })
     }
 
-    pub fn resolve(
-        &mut self,
-        context: &mut FunctionAnalysisContext<'_>,
-        self_type: &Type,
-    ) -> Result<()> {
+    pub fn resolve(&mut self, context: &mut AnalysisContext<'_>, self_type: &Type) -> Result<()> {
         for case in &mut self.cases {
             case.resolve(context)?;
             context.equalize_types(

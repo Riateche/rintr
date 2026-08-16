@@ -1,6 +1,6 @@
 use {
     crate::{
-        analysis::{StructOrVariantDefinition, function::FunctionAnalysisContext},
+        analysis::{StructOrVariantDefinition, context::AnalysisContext},
         context::InterpreterContext,
         error::{ErrorLevel, Result},
         type_::Type,
@@ -18,11 +18,7 @@ pub struct UnitStructOrVariantValueExpression {
 }
 
 impl UnitStructOrVariantValueExpression {
-    pub fn resolve(
-        &mut self,
-        context: &mut FunctionAnalysisContext<'_>,
-        self_type: &Type,
-    ) -> Result<()> {
+    pub fn resolve(&mut self, context: &mut AnalysisContext<'_>, self_type: &Type) -> Result<()> {
         self.definition = self.definition.substitute_params(
             context.interpreter,
             &self.syn_repr.span(),

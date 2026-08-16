@@ -1,6 +1,6 @@
 use {
     crate::{
-        analysis::{expression::Expression, function::FunctionAnalysisContext},
+        analysis::{context::AnalysisContext, expression::Expression},
         bail,
         context::InterpreterContext,
         error::{ErrorLevel, Result, unsupported},
@@ -20,10 +20,7 @@ pub struct RangeExpression {
 }
 
 impl RangeExpression {
-    pub fn new(
-        syn_repr: syn::ExprRange,
-        context: &mut FunctionAnalysisContext<'_>,
-    ) -> Result<Self> {
+    pub fn new(syn_repr: syn::ExprRange, context: &mut AnalysisContext<'_>) -> Result<Self> {
         Ok(Self {
             start: syn_repr
                 .start
@@ -41,11 +38,7 @@ impl RangeExpression {
         })
     }
 
-    pub fn resolve(
-        &mut self,
-        context: &mut FunctionAnalysisContext<'_>,
-        _self_type: &Type,
-    ) -> Result<()> {
+    pub fn resolve(&mut self, context: &mut AnalysisContext<'_>, _self_type: &Type) -> Result<()> {
         bail!(unsupported(
             &self.syn_repr,
             "range expression",

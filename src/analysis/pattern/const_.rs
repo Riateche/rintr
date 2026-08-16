@@ -1,6 +1,6 @@
 use {
     crate::{
-        analysis::function::FunctionAnalysisContext,
+        analysis::context::AnalysisContext,
         context::InterpreterContext,
         definitions::ConstDefinition,
         error::{ErrorLevel, Result},
@@ -39,11 +39,7 @@ pub struct ConstPattern {
 }
 
 impl ConstPattern {
-    pub fn resolve(
-        &mut self,
-        context: &mut FunctionAnalysisContext<'_>,
-        self_type: &Type,
-    ) -> Result<()> {
+    pub fn resolve(&mut self, context: &mut AnalysisContext<'_>, self_type: &Type) -> Result<()> {
         self.const_definition = self.const_definition.substitute_params(
             context.interpreter,
             &self.syn_repr.span(),

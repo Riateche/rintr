@@ -1,6 +1,6 @@
 use {
     crate::{
-        analysis::{LocalBindingIdent, function::FunctionAnalysisContext},
+        analysis::{LocalBindingIdent, context::AnalysisContext},
         context::InterpreterContext,
         error::{ErrorLevel, Result},
         type_::Type,
@@ -18,11 +18,7 @@ pub struct LocalBindingValueExpression {
 }
 
 impl LocalBindingValueExpression {
-    pub fn resolve(
-        &mut self,
-        context: &mut FunctionAnalysisContext<'_>,
-        self_type: &Type,
-    ) -> Result<()> {
+    pub fn resolve(&mut self, context: &mut AnalysisContext<'_>, self_type: &Type) -> Result<()> {
         let type_ = context.local_type(&self.binding_ident)?;
         context.equalize_types(&type_, &self.syn_repr.span(), self_type, None)
     }

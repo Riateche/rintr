@@ -2,7 +2,7 @@
 
 use {
     crate::{
-        analysis::{FunctionAnalysisInput, FunctionBody, SynFn, resolve_function},
+        analysis::{FunctionAnalysisInput, FunctionBody, SynFn},
         bail,
         builtins::BuiltinFn,
         context::InterpreterContext,
@@ -458,7 +458,7 @@ impl FunctionDefinition {
         if let Some(value) = &*lock {
             return value.substitute_params(context, self.0.ident.span(), &mapping, error_level);
         }
-        let value = resolve_function(context, input)?;
+        let value = FunctionBody::parse(context, input)?;
 
         let output = value.substitute_params(context, self.0.ident.span(), &mapping, error_level);
         *lock = Some(value);

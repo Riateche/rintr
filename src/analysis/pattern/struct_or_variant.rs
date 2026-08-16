@@ -1,8 +1,6 @@
 use {
     crate::{
-        analysis::{
-            StructOrVariantDefinition, function::FunctionAnalysisContext, pattern::Pattern,
-        },
+        analysis::{StructOrVariantDefinition, context::AnalysisContext, pattern::Pattern},
         bail,
         context::InterpreterContext,
         definitions::{FieldDefinition, FieldsDefinitionKind},
@@ -46,11 +44,7 @@ pub struct StructOrVariantPattern {
 }
 
 impl StructOrVariantPattern {
-    pub fn resolve(
-        &mut self,
-        context: &mut FunctionAnalysisContext<'_>,
-        self_type: &Type,
-    ) -> Result<()> {
+    pub fn resolve(&mut self, context: &mut AnalysisContext<'_>, self_type: &Type) -> Result<()> {
         self.definition = self.definition.substitute_params(
             context.interpreter,
             &self.syn_repr.span(),
@@ -95,7 +89,7 @@ pub struct PatternField {
 }
 
 impl PatternField {
-    pub fn resolve(&mut self, context: &mut FunctionAnalysisContext<'_>) -> Result<()> {
+    pub fn resolve(&mut self, context: &mut AnalysisContext<'_>) -> Result<()> {
         self.pattern.resolve(context)?;
         context.equalize_types(
             &self.pattern.type_,
@@ -160,7 +154,7 @@ impl PatternFields {
     pub fn from_tuple_struct_pattern(
         syn_repr: syn::PatTupleStruct,
         definition: &StructOrVariantDefinition,
-        context: &mut FunctionAnalysisContext<'_>,
+        context: &mut AnalysisContext<'_>,
     ) -> Result<Self> {
         if let FieldsDefinitionKind::Unnamed(fields) = definition.fields() {
             if fields.len() != syn_repr.elems.len() {
@@ -206,7 +200,7 @@ impl PatternFields {
     pub fn from_struct_pattern(
         syn_repr: syn::PatStruct,
         definition: &StructOrVariantDefinition,
-        context: &mut FunctionAnalysisContext<'_>,
+        context: &mut AnalysisContext<'_>,
     ) -> Result<Self> {
         match definition.fields() {
             FieldsDefinitionKind::Named(fields) => {

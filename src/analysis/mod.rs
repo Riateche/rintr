@@ -8,15 +8,21 @@
 //! * [later] Resolve value semantics.
 //! * [later] Resolve drops.
 
+mod const_;
+mod context;
 mod expression;
 mod function;
 mod pattern;
+mod resolver;
 
-pub use self::function::{FunctionAnalysisInput, FunctionBody, SynFn, resolve_function};
+pub use self::{
+    const_::{ConstAnalysisInput, ConstBody},
+    function::{FunctionAnalysisInput, FunctionBody, SynFn},
+};
 
 use {
     crate::{
-        analysis::{expression::Expression, function::FunctionAnalysisContext, pattern::Pattern},
+        analysis::{context::AnalysisContext, expression::Expression, pattern::Pattern},
         bail,
         context::InterpreterContext,
         definitions::{
@@ -102,7 +108,7 @@ pub struct Literal {
 }
 
 impl Literal {
-    pub fn new(syn_repr: syn::Lit, context: &mut FunctionAnalysisContext<'_>) -> Result<Self> {
+    pub fn new(syn_repr: syn::Lit, context: &mut AnalysisContext<'_>) -> Result<Self> {
         let type_ = match &syn_repr {
             syn::Lit::Str(_) => Type::Str,
             syn::Lit::ByteStr(_) | syn::Lit::CStr(_) => {
@@ -201,7 +207,7 @@ impl SynLocalOrArg {
 }
 
 impl Local {
-    pub fn new(syn_repr: syn::Local, context: &mut FunctionAnalysisContext<'_>) -> Result<Self> {
+    pub fn new(syn_repr: syn::Local, context: &mut AnalysisContext<'_>) -> Result<Self> {
         let (pattern, type_ascription) = if let syn::Pat::Type(pat_type) = &syn_repr.pat {
             let type_ = context.parse_type(&pat_type.ty)?;
             ((*pat_type.pat).clone(), Some(type_))
@@ -227,7 +233,7 @@ impl Local {
         })
     }
 
-    pub fn resolve(&mut self, context: &mut FunctionAnalysisContext<'_>) -> Result<()> {
+    pub fn resolve(&mut self, context: &mut AnalysisContext<'_>) -> Result<()> {
         if let Some(type_ascription) = &mut self.type_ascription {
             *type_ascription = type_ascription.substitute_params(
                 context.interpreter,
@@ -336,10 +342,7 @@ pub enum Statement {
 }
 
 impl Statement {
-    fn new(
-        syn_repr: syn::Stmt,
-        context: &mut FunctionAnalysisContext<'_>,
-    ) -> Result<Option<Statement>> {
+    fn new(syn_repr: syn::Stmt, context: &mut AnalysisContext<'_>) -> Result<Option<Statement>> {
         match syn_repr {
             syn::Stmt::Local(local) => Ok(Some(Self::Local(Box::new(Local::new(local, context)?)))),
             syn::Stmt::Item(_) => Ok(None),
@@ -406,7 +409,7 @@ pub struct Block {
 }
 
 impl Block {
-    pub fn new(syn_repr: syn::Block, context: &mut FunctionAnalysisContext<'_>) -> Result<Self> {
+    pub fn new(syn_repr: syn::Block, context: &mut AnalysisContext<'_>) -> Result<Self> {
         let mut statements = Vec::new();
         for statement in &syn_repr.stmts {
             if let Some(statement) = Statement::new(statement.clone(), context)? {
@@ -421,7 +424,7 @@ impl Block {
 
     pub fn resolve(
         &mut self,
-        context: &mut FunctionAnalysisContext<'_>,
+        context: &mut AnalysisContext<'_>,
         require_return_type: Option<(&Type, &Span)>,
     ) -> Result<()> {
         for statement in &mut self.statements {
@@ -477,4 +480,10 @@ impl Block {
             syn_repr: self.syn_repr.clone(),
         })
     }
+}
+
+#[derive(Debug, Clone, From, Serialize, Deserialize)]
+pub enum BlockOrExpression {
+    Block(Block),
+    Expression(Expression),
 }

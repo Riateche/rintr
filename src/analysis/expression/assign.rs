@@ -1,6 +1,6 @@
 use {
     crate::{
-        analysis::{expression::Expression, function::FunctionAnalysisContext},
+        analysis::{context::AnalysisContext, expression::Expression},
         context::InterpreterContext,
         error::{ErrorLevel, Result, ResultCollector},
         type_::Type,
@@ -19,10 +19,7 @@ pub struct AssignExpression {
 }
 
 impl AssignExpression {
-    pub fn new(
-        syn_repr: syn::ExprAssign,
-        context: &mut FunctionAnalysisContext<'_>,
-    ) -> Result<Self> {
+    pub fn new(syn_repr: syn::ExprAssign, context: &mut AnalysisContext<'_>) -> Result<Self> {
         Ok(Self {
             left: Box::new(Expression::new((*syn_repr.left).clone(), context)?),
             right: Box::new(Expression::new((*syn_repr.right).clone(), context)?),
@@ -30,11 +27,7 @@ impl AssignExpression {
         })
     }
 
-    pub fn resolve(
-        &mut self,
-        context: &mut FunctionAnalysisContext<'_>,
-        self_type: &Type,
-    ) -> Result<()> {
+    pub fn resolve(&mut self, context: &mut AnalysisContext<'_>, self_type: &Type) -> Result<()> {
         let mut results = ResultCollector::new(context.error_level, &self.syn_repr.span());
         results.add(self.left.resolve(context));
         results.add(self.right.resolve(context));

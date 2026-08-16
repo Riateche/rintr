@@ -1,8 +1,8 @@
 use {
     crate::{
         analysis::{
+            context::AnalysisContext,
             expression::{Expression, FunctionPointerExpression, SynExprFunctionPointer},
-            function::FunctionAnalysisContext,
         },
         bail,
         context::InterpreterContext,
@@ -67,10 +67,7 @@ pub struct CallExpression {
 }
 
 impl CallExpression {
-    pub fn from_call(
-        syn_repr: syn::ExprCall,
-        context: &mut FunctionAnalysisContext<'_>,
-    ) -> Result<Self> {
+    pub fn from_call(syn_repr: syn::ExprCall, context: &mut AnalysisContext<'_>) -> Result<Self> {
         Ok(Self {
             callable: Box::new(Expression::new((*syn_repr.func).clone(), context)?),
             arguments: syn_repr
@@ -86,7 +83,7 @@ impl CallExpression {
         method: &MethodDefinition,
         arguments: Vec<Expression>,
         syn_repr: impl Into<SynExprCall>,
-        context: &mut FunctionAnalysisContext<'_>,
+        context: &mut AnalysisContext<'_>,
     ) -> Result<Self> {
         let syn_repr = syn_repr.into();
         let operation_span = match &syn_repr {
@@ -141,11 +138,7 @@ impl CallExpression {
         })
     }
 
-    pub fn resolve(
-        &mut self,
-        context: &mut FunctionAnalysisContext<'_>,
-        self_type: &Type,
-    ) -> Result<()> {
+    pub fn resolve(&mut self, context: &mut AnalysisContext<'_>, self_type: &Type) -> Result<()> {
         let mut results = ResultCollector::new(context.error_level, &self.syn_repr.span());
         results.add(self.callable.resolve(context));
         for argument in &mut self.arguments {

@@ -38,7 +38,7 @@ pub use self::{
 
 use {
     crate::{
-        analysis::function::FunctionAnalysisContext,
+        analysis::context::AnalysisContext,
         bail,
         context::InterpreterContext,
         error::{Error, ErrorId, ErrorLevel, Result, unsupported},
@@ -76,7 +76,7 @@ pub struct Pattern {
 }
 
 impl Pattern {
-    pub fn new(syn_repr: syn::Pat, context: &mut FunctionAnalysisContext<'_>) -> Result<Self> {
+    pub fn new(syn_repr: syn::Pat, context: &mut AnalysisContext<'_>) -> Result<Self> {
         Ok(Self {
             kind: match &syn_repr {
                 syn::Pat::Lit(pattern) => LiteralPattern::new(pattern.clone(), context)?.into(),
@@ -117,7 +117,7 @@ impl Pattern {
         })
     }
 
-    pub fn resolve(&mut self, context: &mut FunctionAnalysisContext<'_>) -> Result<()> {
+    pub fn resolve(&mut self, context: &mut AnalysisContext<'_>) -> Result<()> {
         self.type_ = self.type_.substitute_params(
             context.interpreter,
             &self.syn_repr.span(),

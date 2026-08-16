@@ -65,7 +65,7 @@ pub use self::{
 
 use {
     crate::{
-        analysis::function::FunctionAnalysisContext,
+        analysis::context::AnalysisContext,
         bail,
         context::InterpreterContext,
         error::{ErrorLevel, Result, ResultCollector, unsupported},
@@ -123,7 +123,7 @@ pub struct Expression {
 }
 
 impl Expression {
-    pub fn new(syn_repr: syn::Expr, context: &mut FunctionAnalysisContext<'_>) -> Result<Self> {
+    pub fn new(syn_repr: syn::Expr, context: &mut AnalysisContext<'_>) -> Result<Self> {
         let expr = Self {
             kind: match &syn_repr {
                 syn::Expr::Array(expr) => ArrayExpression::new(expr.clone(), context)?.into(),
@@ -243,7 +243,7 @@ impl Expression {
         &self.type_
     }
 
-    fn promote(&mut self, context: &mut FunctionAnalysisContext<'_>) -> Result<()> {
+    fn promote(&mut self, context: &mut AnalysisContext<'_>) -> Result<()> {
         match &self.kind {
             ExpressionKind::Binary(expression) => {
                 if let Some(output) = expression.promote(context)? {
@@ -270,7 +270,7 @@ impl Expression {
         Ok(())
     }
 
-    pub fn resolve(&mut self, context: &mut FunctionAnalysisContext<'_>) -> Result<()> {
+    pub fn resolve(&mut self, context: &mut AnalysisContext<'_>) -> Result<()> {
         let mut results = ResultCollector::new(context.error_level, &self.syn_repr.span());
         if context.strength >= 2 {
             results.add(self.promote(context));

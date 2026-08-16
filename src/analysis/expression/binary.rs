@@ -1,8 +1,8 @@
 use {
     crate::{
         analysis::{
+            context::AnalysisContext,
             expression::{CallExpression, Expression},
-            function::FunctionAnalysisContext,
         },
         context::InterpreterContext,
         definitions::TraitInstance,
@@ -27,10 +27,7 @@ pub struct BinaryExpression {
 }
 
 impl BinaryExpression {
-    pub fn new(
-        syn_repr: syn::ExprBinary,
-        context: &mut FunctionAnalysisContext<'_>,
-    ) -> Result<Self> {
+    pub fn new(syn_repr: syn::ExprBinary, context: &mut AnalysisContext<'_>) -> Result<Self> {
         Ok(Self {
             left: Box::new(Expression::new((*syn_repr.left).clone(), context)?),
             right: Box::new(Expression::new((*syn_repr.right).clone(), context)?),
@@ -38,11 +35,7 @@ impl BinaryExpression {
         })
     }
 
-    pub fn resolve(
-        &mut self,
-        context: &mut FunctionAnalysisContext<'_>,
-        self_type: &Type,
-    ) -> Result<()> {
+    pub fn resolve(&mut self, context: &mut AnalysisContext<'_>, self_type: &Type) -> Result<()> {
         let mut results = ResultCollector::new(context.error_level, &self.syn_repr.span());
         results.add(self.left.resolve(context));
         results.add(self.right.resolve(context));
@@ -195,10 +188,7 @@ impl BinaryExpression {
         results.into()
     }
 
-    pub fn promote(
-        &self,
-        context: &mut FunctionAnalysisContext<'_>,
-    ) -> Result<Option<CallExpression>> {
+    pub fn promote(&self, context: &mut AnalysisContext<'_>) -> Result<Option<CallExpression>> {
         if matches!(self.syn_repr.op, BinOp::And(_) | BinOp::Or(_)) {
             return Ok(None);
         }

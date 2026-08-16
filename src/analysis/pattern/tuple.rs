@@ -1,6 +1,6 @@
 use {
     crate::{
-        analysis::{function::FunctionAnalysisContext, pattern::Pattern},
+        analysis::{context::AnalysisContext, pattern::Pattern},
         context::InterpreterContext,
         ensure,
         error::{ErrorLevel, Result},
@@ -19,7 +19,7 @@ pub struct TuplePattern {
 }
 
 impl TuplePattern {
-    pub fn new(syn_repr: syn::PatTuple, context: &mut FunctionAnalysisContext<'_>) -> Result<Self> {
+    pub fn new(syn_repr: syn::PatTuple, context: &mut AnalysisContext<'_>) -> Result<Self> {
         Ok(Self {
             fields: syn_repr
                 .elems
@@ -31,11 +31,7 @@ impl TuplePattern {
         })
     }
 
-    pub fn resolve(
-        &mut self,
-        context: &mut FunctionAnalysisContext<'_>,
-        self_type: &Type,
-    ) -> Result<()> {
+    pub fn resolve(&mut self, context: &mut AnalysisContext<'_>, self_type: &Type) -> Result<()> {
         for field in &mut self.fields {
             field.resolve(context)?;
         }
