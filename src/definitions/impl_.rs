@@ -304,7 +304,7 @@ impl ResolvedInherentImpl {
         let bounds = Bounds::parse(context, impl_scope_path, &syn_item.generics, error_level)?;
         context
             .scopes
-            .get(&impl_scope_path)?
+            .get(impl_scope_path)?
             .set_bounds(bounds.clone());
         let type_params = TypeParameters::new(type_params, bounds);
 

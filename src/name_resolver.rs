@@ -132,7 +132,7 @@ pub fn resolve_path_as_type(
         binding_frames,
         path_context,
         namespace: NamespaceKind::Type,
-        error_level,
+        error_level: ErrorLevel::Minimal,
     };
     match resolve_path_as_type_inner2(args.reborrow()) {
         Ok(value) => Ok(value),
@@ -141,8 +141,16 @@ pub fn resolve_path_as_type(
                 // Nobody will look at this error, so skip the whole diagnostics pass.
                 return Err(err);
             }
+            args.error_level = error_level;
             match resolve_path_as_type_inner2(args) {
-                Ok(_) => bail!(error_level, "unexpected success on diagnostics run"),
+                Ok(output) => bail!(
+                    error_level,
+                    format!(
+                        "unexpected success on diagnostics run\n\
+                        previously errored with: {err}\n\
+                        new output: {output:?}"
+                    )
+                ),
                 Err(err) => Err(err),
             }
         }
@@ -1769,7 +1777,7 @@ pub fn resolve_path(
         namespace,
         path_context,
         binding_frames,
-        error_level,
+        error_level: ErrorLevel::Minimal,
     }) {
         Ok(value) => Ok(value),
         Err(err) => {
@@ -1787,7 +1795,14 @@ pub fn resolve_path(
                 binding_frames,
                 error_level,
             }) {
-                Ok(_) => bail!(error_level, "unexpected success on diagnostics run"),
+                Ok(output) => bail!(
+                    error_level,
+                    format!(
+                        "unexpected success on diagnostics run\n\
+                        previously errored with: {err}\n\
+                        new output: {output:?}"
+                    )
+                ),
                 Err(err) => Err(err),
             }
         }

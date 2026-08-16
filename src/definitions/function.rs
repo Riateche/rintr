@@ -206,7 +206,7 @@ impl FunctionDefinition {
         let bounds = Bounds::parse(context, fn_scope_path, &item.sig().generics, error_level)?;
         context
             .scopes
-            .get(&fn_scope_path)?
+            .get(fn_scope_path)?
             .set_bounds(bounds.clone());
 
         let implementation = match item {

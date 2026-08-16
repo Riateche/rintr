@@ -145,7 +145,7 @@ impl StructDefinition {
         let bounds = Bounds::parse(context, struct_scope_path, &item.generics, error_level)?;
         context
             .scopes
-            .get(&struct_scope_path)?
+            .get(struct_scope_path)?
             .set_bounds(bounds.clone());
         let mut binding_frames = BindingFrames::new();
         let frame =
