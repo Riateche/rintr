@@ -140,3 +140,54 @@ fn enum_const_is_not_method() {
     "#
     );
 }
+
+#[test]
+fn enum_discriminants() {
+    // Discriminants are analyzed and evaluated like consts, so they can name other
+    // consts and do arithmetic. Their values are not observable yet — casting an enum
+    // to an integer is unsupported — but evaluating them must still succeed.
+    assert_output(
+        r#"
+        const BASE: isize = 10;
+        enum E {
+            A = 5,
+            B,
+            C = BASE,
+            D = 2 + 3,
+        }
+        fn main() {
+            println!("{}", E::A);
+            println!("{}", E::C);
+            println!("{}", E::D);
+        }
+        "#,
+        "
+        A
+        C
+        D
+        ",
+    );
+}
+
+#[test]
+fn enum_discriminant_type_mismatch() {
+    assert_error!(
+        r#"
+        enum E {
+            A = true,
+        }
+        fn main() {
+            let e = E::A;
+        }
+        "#,
+        @"
+    Error: type mismatch: expected `isize`, provided `bool`
+       ╭─[ main.rs:2:9 ]
+       │
+     2 │     A = true,
+       │         ──┬─
+       │           ╰─── type mismatch
+    ───╯
+    "
+    );
+}

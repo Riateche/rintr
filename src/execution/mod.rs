@@ -8,7 +8,7 @@
 
 mod call;
 
-pub use self::call::{call_function, evaluate_const};
+pub use self::call::{call_function, evaluate_const, execute_const_body};
 
 use {
     crate::{

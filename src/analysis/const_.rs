@@ -75,6 +75,9 @@ pub enum SynConst {
     Regular(syn::ItemConst),
     Impl(syn::ImplItemConst),
     Trait(syn::TraitItemConst),
+    /// Discriminant of an enum variant (`Variant = expr`). It is not a `const` item, but
+    /// it is analyzed and evaluated exactly like one.
+    Discriminant(syn::Variant),
 }
 
 impl SynConst {
@@ -83,6 +86,7 @@ impl SynConst {
             SynConst::Regular(item) => &item.ident,
             SynConst::Impl(item) => &item.ident,
             SynConst::Trait(item) => &item.ident,
+            SynConst::Discriminant(item) => &item.ident,
         }
     }
 
@@ -91,6 +95,9 @@ impl SynConst {
             SynConst::Regular(item) => Some(&item.expr),
             SynConst::Impl(item) => Some(&item.expr),
             SynConst::Trait(item) => item.default.as_ref().map(|(_eq, expr)| expr),
+            SynConst::Discriminant(item) => {
+                item.discriminant.as_ref().map(|(_eq, expr)| expr)
+            }
         }
     }
 }
