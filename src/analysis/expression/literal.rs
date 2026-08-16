@@ -37,18 +37,18 @@ impl LiteralExpression {
         }
         if context.strength == 3 {
             if let Type::Numeric(numeric) = &self.literal.type_ {
-                if numeric.is_unknown_integer() {
-                    results.add(context.equalize_types(
-                        &self.literal.type_,
-                        self.literal.syn_repr.span(),
-                        &Type::Numeric(NumericType::Integer(IntegerType::I32)),
-                        None,
-                    ));
+                let fallback = if numeric.is_unknown_integer() {
+                    Some(Type::Numeric(NumericType::Integer(IntegerType::I32)))
                 } else if numeric.is_unknown_float() {
+                    Some(Type::Numeric(NumericType::Float(FloatType::F64)))
+                } else {
+                    None
+                };
+                if let Some(fallback) = fallback {
                     results.add(context.equalize_types(
                         &self.literal.type_,
                         self.literal.syn_repr.span(),
-                        &Type::Numeric(NumericType::Float(FloatType::F64)),
+                        &fallback,
                         None,
                     ));
                 }

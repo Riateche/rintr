@@ -18,7 +18,7 @@ use {
     std::iter::once,
 };
 
-pub const MAX_STRENGTH: u32 = 3;
+pub const MAX_STRENGTH: u32 = 4;
 
 pub struct AnalysisContext<'a> {
     pub interpreter: &'a InterpreterContext,
@@ -31,7 +31,10 @@ pub struct AnalysisContext<'a> {
     /// ≥1 - infer right side of binary based on trait impls;
     /// ≥1 - if condition;
     /// <2 - promote errors ignored, ≥2 - promote errors returned;
-    /// 3 (max) - numeric type fallback.
+    /// 3 - numeric type fallback;
+    /// 4 (max) - lets promotion see the types the fallback settled on. Promotion reads
+    ///     operand types recorded by the previous pass, so `1 == 2` and `2.ne(x)` can
+    ///     only resolve an iteration after the fallback ran.
     /// ```
     pub strength: u32,
     pub had_progress: &'a mut bool,
@@ -185,14 +188,37 @@ impl<'a> AnalysisContext<'a> {
         scope
     }
 
+    /// Turn the placeholder type parameters of a referenced item into fresh unknowns,
+    /// so that they can be inferred at this use site.
     pub fn insert_unknowns_mapping(&mut self, params: &TypeParameters) -> IndexMap<Type, Type> {
-        params
-            .params()
-            .iter()
-            .zip(params.values())
-            .filter(|(a, b)| Some(*a) == b.as_generic_parameter())
-            .map(|(a, _)| (a.clone().into(), self.create_unknown_type().into()))
-            .collect()
+        let mut mapping = IndexMap::new();
+        for (param, value) in params.params().iter().zip(params.values()) {
+            let Some(value_param) = value.as_generic_parameter() else {
+                // Param is already set to a known type,
+                // so we don't need to map it to an unknown.
+                continue;
+            };
+            let placeholder = if value_param == param {
+                // The parameter was never instantiated.
+                param
+            } else if !self.known_params.contains(value_param) {
+                // The parameter was instantiated with a parameter declared elsewhere.
+                // That happens when a path resolves an item through a type that still
+                // carries its own parameters: `S::new` instantiates the `impl<T>`
+                // parameter with `S`'s `T`. Neither is in scope here, so from this use
+                // site it's just another type to infer.
+                value_param
+            } else {
+                // Param is already set to a known param.
+                continue;
+            };
+            let key = Type::GenericParameter(placeholder.clone());
+            if mapping.contains_key(&key) {
+                continue;
+            }
+            mapping.insert(key, self.create_unknown_type().into());
+        }
+        mapping
     }
 }
 
@@ -236,8 +262,18 @@ fn type_substitutions_multi<'a>(
 
 // type1 is assumed to be more narrow than type2
 fn type_substitutions(type1: &Type, type2: &Type) -> Option<Vec<(Type, Type)>> {
+    if let (Type::Unknown(unknown1), Type::Unknown(unknown2)) = (type1, type2) {
+        // Two inference variables: always rewrite the newer one to the older one. The
+        // caller equalizes types in whichever order the expression happens to provide,
+        // so without a fixed direction the two variables keep replacing each other and
+        // the resolution loop never reaches a fixpoint.
+        return Some(match unknown1.id().cmp(&unknown2.id()) {
+            std::cmp::Ordering::Less => vec![(type2.clone(), type1.clone())],
+            std::cmp::Ordering::Greater => vec![(type1.clone(), type2.clone())],
+            std::cmp::Ordering::Equal => Vec::new(),
+        });
+    }
     if type2.is_unknown() {
-        // This is fine even if type1 is also unknown.
         return Some(vec![(type2.clone(), type1.clone())]);
     }
     if !type1.is_never() && !type1.is_unknown() && type2.is_never() {

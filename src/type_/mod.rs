@@ -77,7 +77,6 @@ impl UnknownType {
         Self(id)
     }
 
-    #[expect(dead_code)]
     pub fn id(self) -> u64 {
         self.0
     }

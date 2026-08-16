@@ -7,7 +7,7 @@ use {
             const_::{ConstBody, SynConst},
             context::{AnalysisContext, MAX_STRENGTH},
             expression::Expression,
-            pattern::Pattern,
+            pattern::{NewBindingPattern, Pattern},
         },
         bail,
         binding::{Binding, BindingFrameKind, BindingFrames},
@@ -147,15 +147,41 @@ pub fn resolve_function_or_const(
         for (pos, (input, type_)) in signature.inputs.iter().zip(fn_type.arguments()).enumerate() {
             match input {
                 syn::FnArg::Receiver(receiver) => {
-                    let self_binding = LocalBindingIdent::new(Ident::new(
-                        "self",
-                        receiver.self_token.span.clone(),
-                    ));
+                    let self_ident = Ident::new("self", receiver.self_token.span.clone());
+                    let self_binding = LocalBindingIdent::new(self_ident.clone());
                     context
                         .binding_frames
                         .last_mut()?
                         .add_binding(Binding::new(self_binding.clone(), ValueBox::unit()));
-                    context.locals.insert(self_binding, type_.clone());
+                    context.locals.insert(self_binding.clone(), type_.clone());
+                    // `self` is an argument like any other. Giving it a local of its own
+                    // is what lets the body reach the receiver value by position; the
+                    // binding above only exists to resolve names during analysis.
+                    let syn_pattern = syn::PatIdent {
+                        attrs: Vec::new(),
+                        by_ref: None,
+                        // `receiver.mutability` is the `mut` of `&mut self`, which the
+                        // type already carries — it does not make the binding mutable.
+                        mutability: None,
+                        ident: self_ident,
+                        subpat: None,
+                    };
+                    arg_locals.push(Local {
+                        pattern: Pattern {
+                            kind: NewBindingPattern {
+                                ident: self_binding,
+                                subpattern: None,
+                                syn_repr: syn_pattern.clone(),
+                            }
+                            .into(),
+                            type_: type_.clone(),
+                            syn_repr: syn::Pat::Ident(syn_pattern),
+                        },
+                        type_ascription: Some(type_.clone()),
+                        init_value: Some(LocalInitValue::Argument(pos)),
+                        diverge: None,
+                        syn_repr: receiver.clone().into(),
+                    });
                 }
                 syn::FnArg::Typed(pat_type) => {
                     let local = Local {

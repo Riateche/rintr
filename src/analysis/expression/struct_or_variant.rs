@@ -2,15 +2,33 @@ use {
     crate::{
         analysis::{StructOrVariantDefinition, context::AnalysisContext, expression::Expression},
         context::InterpreterContext,
+        definitions::{FieldDefinition, FieldsDefinitionKind},
         error::{ErrorLevel, Result, ResultCollector},
         name_resolver::{PathContext, resolve_path_as_struct_variant_or_union},
         type_::Type,
     },
+    cadd::convert::IntoType,
     indexmap::IndexMap,
     proc_macro2::Span,
     serde::{Deserialize, Serialize},
     syn::spanned::Spanned,
 };
+
+/// Field of `definition` that `member` refers to, if any.
+fn field_definition<'a>(
+    fields: &'a FieldsDefinitionKind,
+    member: &syn::Member,
+) -> Option<&'a FieldDefinition> {
+    match (fields, member) {
+        (FieldsDefinitionKind::Named(fields), syn::Member::Named(ident)) => fields.get(ident),
+        (FieldsDefinitionKind::Unnamed(fields), syn::Member::Unnamed(index)) => index
+            .index
+            .try_into_type::<usize>()
+            .ok()
+            .and_then(|index| fields.get(index)),
+        _ => None,
+    }
+}
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct FieldValue {
@@ -131,6 +149,21 @@ impl StructOrVariantExpression {
                 self_type,
                 None,
             ));
+            for field in &self.fields {
+                // A member that matches no field is reported when the value is built;
+                // there is nothing to check against here.
+                let Some(field_definition) =
+                    field_definition(self.definition.fields(), &field.syn_repr.member)
+                else {
+                    continue;
+                };
+                results.add(context.equalize_types(
+                    &field.value.type_,
+                    &field.value.syn_repr.span(),
+                    field_definition.type_(),
+                    Some(field_definition.span()),
+                ));
+            }
         }
         results.into()
     }
