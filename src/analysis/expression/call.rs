@@ -1,10 +1,7 @@
 use {
     crate::{
         analysis::{
-            expression::{
-                Expression, FunctionPointerExpression, FunctionPointerExpressionKind,
-                SynExprFunctionPointer,
-            },
+            expression::{Expression, FunctionPointerExpression, SynExprFunctionPointer},
             function::FunctionAnalysisContext,
         },
         bail,
@@ -129,7 +126,7 @@ impl CallExpression {
         )?;
 
         let callable = FunctionPointerExpression {
-            kind: FunctionPointerExpressionKind::Function(method.as_function().clone()),
+            definition: method.as_function().clone(),
             syn_repr: operation_repr,
         };
 

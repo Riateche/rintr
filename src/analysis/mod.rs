@@ -20,8 +20,7 @@ use {
         bail,
         context::InterpreterContext,
         definitions::{
-            EnumVariantDefinition, FieldsDefinitionKind, StructDefinition, TraitInstance,
-            TypeParameters,
+            EnumVariantDefinition, FieldsDefinitionKind, StructDefinition, TypeParameters,
         },
         error::{Error, ErrorId, ErrorLevel, Result, unsupported},
         type_::{FloatType, IntegerType, NumericType, Type},
@@ -38,51 +37,6 @@ use {
     },
     syn::{Ident, Token, spanned::Spanned},
 };
-
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-pub struct ParameterDependentConst {
-    self_type: Type,
-    trait_: TraitInstance,
-    ident: Ident,
-    type_: Type,
-    // TODO: item that can substitute params and provides output type.
-}
-
-impl ParameterDependentConst {
-    pub fn new(self_type: Type, trait_: TraitInstance, ident: Ident, type_: Type) -> Self {
-        Self {
-            self_type,
-            trait_,
-            ident,
-            type_,
-        }
-    }
-
-    pub fn substitute_params(
-        &self,
-        context: &InterpreterContext,
-        span: &Span,
-        mapping: &IndexMap<Type, Type>,
-        error_level: ErrorLevel,
-    ) -> Result<Self> {
-        Ok(Self {
-            self_type: self
-                .self_type
-                .substitute_params(context, span, mapping, error_level)?,
-            trait_: self
-                .trait_
-                .substitute_params(context, span, mapping, error_level)?,
-            ident: self.ident.clone(),
-            type_: self
-                .type_
-                .substitute_params(context, span, mapping, error_level)?,
-        })
-    }
-
-    pub fn ident(&self) -> &Ident {
-        &self.ident
-    }
-}
 
 #[derive(Debug, Clone, From, Serialize, Deserialize)]
 pub enum StructOrVariantDefinition {
@@ -138,46 +92,6 @@ impl StructOrVariantDefinition {
                 .substitute_params(context, span, mapping, error_level)
                 .map(Self::from),
         }
-    }
-}
-
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-pub struct ParameterDependentMethod {
-    self_type: Type,
-    trait_: TraitInstance,
-    ident: Ident,
-    // TODO: item that can substitute params and provides argument types and output type.
-}
-
-impl ParameterDependentMethod {
-    pub fn new(self_type: Type, trait_: TraitInstance, ident: Ident) -> Self {
-        Self {
-            self_type,
-            trait_,
-            ident,
-        }
-    }
-
-    pub fn substitute_params(
-        &self,
-        context: &InterpreterContext,
-        span: &Span,
-        mapping: &IndexMap<Type, Type>,
-        error_level: ErrorLevel,
-    ) -> Result<Self> {
-        Ok(Self {
-            self_type: self
-                .self_type
-                .substitute_params(context, span, mapping, error_level)?,
-            trait_: self
-                .trait_
-                .substitute_params(context, span, mapping, error_level)?,
-            ident: self.ident.clone(),
-        })
-    }
-
-    pub fn ident(&self) -> &Ident {
-        &self.ident
     }
 }
 
