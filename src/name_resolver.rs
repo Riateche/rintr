@@ -655,7 +655,17 @@ pub fn resolve_path_as_value_definition(
             );
         }
         ResolvedPath::EnumVariantValue(variant) => {
-            Ok(variant.item.definition(context, error_level)?.into())
+            // The resolved path carries the enum's generic arguments (e.g. the
+            // turbofish in `E::<u32>::U`). Without applying them the definition would
+            // still hold the enum's own parameters as placeholders.
+            let definition = variant.item.definition(context, error_level)?;
+            let mapping = definition
+                .enum_()
+                .type_params()
+                .create_mapping(variant.type_.generics())?;
+            Ok(definition
+                .substitute_params(context, &path.span(), &mapping, error_level)?
+                .into())
         }
     }
 }
@@ -701,6 +711,7 @@ pub enum ResolvedPath {
     ImplItem(ImplItemDefinition),
     SelfValue(StructDefinition),
     Function(FunctionDefinition),
+    // TODO: use EnumVariantDefinition instead
     EnumVariantValue(ResolvedEnumVariantValueItem),
     MacroNamespaceItem(MacroNamespaceItem),
 }

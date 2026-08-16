@@ -46,6 +46,9 @@ impl FieldAccessKind {
 pub struct FieldAccessExpression {
     // from syn_repr: member
     pub kind: Option<FieldAccessKind>,
+    /// How many references the base has to be dereferenced through to reach the value
+    /// holding the field.
+    pub derefs: usize,
     pub base: Box<Expression>,
     pub syn_repr: syn::ExprField,
 }
@@ -55,6 +58,7 @@ impl FieldAccessExpression {
         Ok(Self {
             base: Box::new(Expression::new((*syn_repr.base).clone(), context)?),
             kind: None,
+            derefs: 0,
             syn_repr,
         })
     }
@@ -62,7 +66,16 @@ impl FieldAccessExpression {
     pub fn resolve(&mut self, context: &mut AnalysisContext<'_>, self_type: &Type) -> Result<()> {
         let mut results = ResultCollector::new(context.error_level, &self.syn_repr.span());
         results.add(self.base.resolve(context));
-        let field_type = match self.base.type_() {
+        // Field access auto-dereferences, so look past any references the base is
+        // wrapped in and remember how many, so that execution can unwrap the same
+        // number of them.
+        let mut base_type = self.base.type_();
+        self.derefs = 0;
+        while let Type::Ref { target } | Type::RefMut { target } = base_type {
+            base_type = target;
+            self.derefs += 1;
+        }
+        let field_type = match base_type {
             Type::Struct(type_) => {
                 let definition = results.add_value(type_.struct_definition(
                     context.interpreter,
@@ -148,6 +161,7 @@ impl FieldAccessExpression {
                 .as_ref()
                 .map(|kind| kind.substitute_params(context, span, mapping, error_level))
                 .transpose()?,
+            derefs: self.derefs,
             base: Box::new(
                 self.base
                     .substitute_params(context, span, mapping, error_level)?,

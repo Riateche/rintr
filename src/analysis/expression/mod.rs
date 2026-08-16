@@ -15,6 +15,7 @@ mod index;
 mod literal;
 mod local_binding_value;
 mod loop_;
+mod macro_;
 mod match_;
 mod method_call;
 mod parenthesized;
@@ -49,6 +50,7 @@ pub use self::{
     literal::LiteralExpression,
     local_binding_value::LocalBindingValueExpression,
     loop_::LoopExpression,
+    macro_::{MacroExpression, MacroKind},
     match_::{MatchArm, MatchExpression},
     method_call::{MethodCallExpression, SynMethodCall},
     parenthesized::ParenthesizedExpression,
@@ -96,6 +98,7 @@ pub enum ExpressionKind {
     Loop(LoopExpression),
     If(IfExpression),
     Literal(LiteralExpression),
+    Macro(MacroExpression),
     Match(MatchExpression),
     FunctionPointer(FunctionPointerExpression),
     LocalBindingValue(LocalBindingValueExpression),
@@ -151,20 +154,8 @@ impl Expression {
                 syn::Expr::Let(_expr) => bail!(context.error_level, "unexpected let expression"),
                 syn::Expr::Lit(expr) => LiteralExpression::new(expr.clone(), context)?.into(),
                 syn::Expr::Loop(expr) => LoopExpression::new(expr.clone(), context)?.into(),
-                syn::Expr::Macro(_expr) => {
-                    // TODO: reject macros at this stage
-                    BlockExpression::new(
-                        syn::ExprBlock {
-                            attrs: Vec::new(),
-                            label: None,
-                            block: syn::Block {
-                                brace_token: Default::default(),
-                                stmts: Vec::new(),
-                            },
-                        },
-                        context,
-                    )?
-                    .into()
+                syn::Expr::Macro(expr) => {
+                    MacroExpression::new(expr.mac.clone(), context)?.into()
                 }
                 syn::Expr::Match(expr) => MatchExpression::new(expr.clone(), context)?.into(),
                 syn::Expr::MethodCall(expr) => {
@@ -261,9 +252,10 @@ impl Expression {
                 // TODO: impl index
             }
             ExpressionKind::MethodCall(expression) => {
-                let output = expression.promote(context)?;
-                self.kind = output.into();
-                *context.had_progress = true;
+                if let Some(output) = expression.promote(context)? {
+                    self.kind = output.into();
+                    *context.had_progress = true;
+                }
             }
             _ => {}
         }
@@ -303,6 +295,7 @@ impl Expression {
             ExpressionKind::Loop(e) => e.resolve(context, &self.type_),
             ExpressionKind::If(e) => e.resolve(context, &self.type_),
             ExpressionKind::Literal(e) => e.resolve(context, &self.type_),
+            ExpressionKind::Macro(e) => e.resolve(context, &self.type_),
             ExpressionKind::Match(e) => e.resolve(context, &self.type_),
             ExpressionKind::FunctionPointer(e) => e.resolve(context, &self.type_),
             ExpressionKind::LocalBindingValue(e) => e.resolve(context, &self.type_),
@@ -321,10 +314,11 @@ impl Expression {
             ExpressionKind::MethodCall(e) => e.resolve(context, &self.type_),
         };
         results.add(result);
-        if context.strength < 2 {
-            // TODO: return error?
-            let _ = self.promote(context);
-        }
+        // Resolving the kind above is what brings the operand types up to date with the
+        // current substitutions, so this is the first point in the pass where promotion
+        // can see them. Any error was already reported by the attempt before the
+        // resolve, and this one only matters when it succeeds.
+        let _ = self.promote(context);
 
         results.into()
     }
@@ -395,6 +389,9 @@ impl ExpressionKind {
                 .substitute_params(context, span, mapping, error_level)?
                 .into(),
             ExpressionKind::Literal(e) => e
+                .substitute_params(context, span, mapping, error_level)?
+                .into(),
+            ExpressionKind::Macro(e) => e
                 .substitute_params(context, span, mapping, error_level)?
                 .into(),
             ExpressionKind::Match(e) => e

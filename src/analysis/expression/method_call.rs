@@ -73,7 +73,13 @@ impl MethodCallExpression {
         results.into()
     }
 
-    pub fn promote(&self, context: &mut AnalysisContext<'_>) -> Result<CallExpression> {
+    pub fn promote(&self, context: &mut AnalysisContext<'_>) -> Result<Option<CallExpression>> {
+        if self.receiver.type_.is_unknown() {
+            // Searching for the method now would match it against a type we haven't
+            // inferred yet and bind the call to whatever turned up. Wait for the
+            // receiver instead; if it never resolves, that is the error to report.
+            return Ok(None);
+        }
         let method = find_matching_method(
             context.interpreter,
             &context.scope_path,
@@ -112,6 +118,7 @@ impl MethodCallExpression {
             self.syn_repr.clone(),
             context,
         )
+        .map(Some)
     }
 
     pub fn substitute_params(

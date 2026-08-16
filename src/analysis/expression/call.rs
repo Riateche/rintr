@@ -2,13 +2,15 @@ use {
     crate::{
         analysis::{
             context::AnalysisContext,
-            expression::{Expression, FunctionPointerExpression, SynExprFunctionPointer},
+            expression::{
+                Expression, ExpressionKind, FunctionPointerExpression, SynExprFunctionPointer,
+            },
         },
         bail,
         context::InterpreterContext,
         definitions::MethodDefinition,
         error::{Error, ErrorId, ErrorLevel, Result, ResultCollector},
-        type_::{FnType, Type},
+        type_::Type,
     },
     derive_more::From,
     indexmap::IndexMap,
@@ -140,11 +142,28 @@ impl CallExpression {
 
     pub fn resolve(&mut self, context: &mut AnalysisContext<'_>, self_type: &Type) -> Result<()> {
         let mut results = ResultCollector::new(context.error_level, &self.syn_repr.span());
-        results.add(self.callable.resolve(context));
         for argument in &mut self.arguments {
             results.add(argument.resolve(context));
         }
-        if let Type::Fn(fn_type) = &self.callable.type_ {
+
+        // Once we fail to resolve the callable, its signature still holds unresolved
+        // parameters, and checking the arguments against those would only add
+        // follow-up errors about types nobody could have inferred.
+        let callable_result = self.callable.resolve(context);
+        let callable_resolved = callable_result.is_ok();
+        results.add(callable_result);
+
+        let callable_fn_type = if !callable_resolved {
+            None
+        } else if let ExpressionKind::FunctionPointer(callable) = &self.callable.kind {
+            // A resolved function pointer already knows its signature, while
+            // `self.callable.type_` only catches up on the next iteration.
+            Some(Cow::Owned(callable.definition.fn_type().clone()))
+        } else {
+            self.callable.type_.as_fn().map(Cow::Borrowed)
+        };
+
+        if let Some(fn_type) = callable_fn_type {
             if fn_type.arguments().len() != self.arguments.len() {
                 let argument_count_adjustment = if self.syn_repr.is_method_call() { 1 } else { 0 };
                 results.add(Err(Error::new(
@@ -181,17 +200,14 @@ impl CallExpression {
                 // TODO: fetch fn return type declaration span
                 None,
             ));
-        } else {
-            let expected_fn_type = FnType::new(
-                self.arguments.iter().map(|arg| arg.type_.clone()).collect(),
-                self_type.clone(),
-            );
-            results.add(context.equalize_types(
-                &self.callable.type_,
+        } else if callable_resolved && !self.callable.type_.is_unknown() {
+            results.add(Err(Error::new(
+                ErrorId::ExpectedFunction,
                 &self.callable.syn_repr.span(),
-                &Type::Fn(Box::new(expected_fn_type)),
-                None,
-            ));
+                format!("expected function, found {}", self.callable.type_),
+                "not a function",
+                context.error_level,
+            )));
         }
         results.into()
     }

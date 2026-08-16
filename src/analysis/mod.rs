@@ -195,6 +195,7 @@ pub struct Local {
 pub enum SynLocalOrArg {
     Local(syn::Local),
     Arg(syn::PatType),
+    Receiver(syn::Receiver),
 }
 
 impl SynLocalOrArg {
@@ -202,6 +203,7 @@ impl SynLocalOrArg {
         match self {
             SynLocalOrArg::Local(local) => local.span(),
             SynLocalOrArg::Arg(pat_type) => pat_type.span(),
+            SynLocalOrArg::Receiver(receiver) => receiver.span(),
         }
     }
 }
@@ -346,9 +348,17 @@ impl Statement {
         match syn_repr {
             syn::Stmt::Local(local) => Ok(Some(Self::Local(Box::new(Local::new(local, context)?)))),
             syn::Stmt::Item(_) => Ok(None),
-            syn::Stmt::Macro(_) => {
-                // TODO: reject macros at this stage
-                Ok(None)
+            syn::Stmt::Macro(stmt_macro) => {
+                // Macro statements are plain expression statements; the expression layer
+                // is the only place that knows how to handle a macro invocation.
+                let expr = syn::Expr::Macro(syn::ExprMacro {
+                    attrs: stmt_macro.attrs.clone(),
+                    mac: stmt_macro.mac.clone(),
+                });
+                Ok(Some(Self::Expr(
+                    Box::new(Expression::new(expr, context)?),
+                    stmt_macro.semi_token,
+                )))
             }
             syn::Stmt::Expr(expr, semi) => Ok(Some(Self::Expr(
                 Box::new(Expression::new(expr, context)?),
