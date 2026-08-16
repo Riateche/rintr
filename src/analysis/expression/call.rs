@@ -10,9 +10,8 @@ use {
         context::InterpreterContext,
         definitions::MethodDefinition,
         error::{Error, ErrorId, ErrorLevel, Result, ResultCollector},
+        execution::ExpressionOutput,
         execution::{ExecutionContext, call_function},
-        executor::ExpressionOutput,
-        pass_control_flow,
         type_::Type,
         value::FnValue,
     },
@@ -222,7 +221,7 @@ impl CallExpression {
         let definition = match &self.callable.kind {
             ExpressionKind::FunctionPointer(callable) => callable.definition.clone(),
             _ => {
-                let callable = pass_control_flow!(self.callable.execute(context)?);
+                let callable = crate::pass_control_flow!(self.callable.execute(context)?);
                 callable
                     .with(&self.callable.syn_repr, |value| {
                         value.downcast_ref::<FnValue>().map(|value| value.0.clone())
@@ -241,7 +240,7 @@ impl CallExpression {
 
         let mut arguments = Vec::with_capacity(self.arguments.len());
         for argument in &self.arguments {
-            let value = pass_control_flow!(argument.execute(context)?);
+            let value = crate::pass_control_flow!(argument.execute(context)?);
             arguments.push((argument.syn_repr.span(), value));
         }
 

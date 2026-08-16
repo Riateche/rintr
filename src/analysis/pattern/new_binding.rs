@@ -25,7 +25,7 @@ pub struct NewBindingPattern {
 impl NewBindingPattern {
     pub fn resolve(&mut self, context: &mut AnalysisContext<'_>, self_type: &Type) -> Result<()> {
         let frame = context.binding_frames.last_mut()?;
-        frame.add_binding(Binding::new(self.ident.clone(), ValueBox::unit()));
+        frame.add_binding(Binding::new(self.ident.clone()));
         let type_ = context.local_type(&self.ident)?;
         context.equalize_types(&type_, &self.syn_repr.span(), self_type, None)
     }

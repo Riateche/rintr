@@ -4,13 +4,12 @@ use {
         binding::BindingFrames,
         context::InterpreterContext,
         definitions::{
-            Bounds, EnumItem, ImplItem, ImplItemDefinition, InherentImpl, ResolvedTraitImpl,
-            StructItem, TraitImpl, TraitInstance, TraitItem, TraitItemItem, TraitPath,
-            TypeParameter,
+            Bounds, EnumItem, ImplItem, ImplItemDefinition, InherentImpl, MethodDefinition,
+            ResolvedTraitImpl, StructItem, TraitImpl, TraitInstance, TraitItem, TraitItemItem,
+            TraitPath, TypeParameter,
         },
         ensure,
         error::{Context, Error, ErrorDetail, ErrorId, ErrorLevel, Result, unsupported},
-        executor::{InferencePoint, infer_generic_params},
         namespace::NamespaceKind,
         package::Package,
         package_config::PackageDependencyConfig,
@@ -19,6 +18,7 @@ use {
         scope_path::{ScopePath, ScopePathComponent},
         scope_walker::ScopeWalker,
         type_::{SEARCHABLE_PLACEHOLDER, Type},
+        type_inference::{InferencePoint, infer_generic_params},
     },
     derive_more::From,
     indexmap::IndexMap,
@@ -1082,4 +1082,80 @@ impl Display for TraitRequest<'_> {
             TraitRequest::Path(trait_path) => write!(f, "{}", trait_path),
         }
     }
+}
+
+pub fn find_matching_method(
+    context: &InterpreterContext,
+    from_scope_path: &ScopePath,
+    binding_frames: Option<&BindingFrames>,
+    receiver_type: &Type,
+    method_name: &Ident,
+    error_level: ErrorLevel,
+) -> Result<MethodDefinition> {
+    match find_matching_method_inner(
+        context,
+        from_scope_path,
+        binding_frames,
+        receiver_type,
+        method_name,
+        ErrorLevel::Minimal,
+    ) {
+        Ok(method) => Ok(method),
+        Err(error) => {
+            match error_level {
+                ErrorLevel::Minimal => {
+                    // Nobody will read the details; skip the second search.
+                    bail!(error);
+                }
+                ErrorLevel::Detailed => {
+                    let Err(error) = find_matching_method_inner(
+                        context,
+                        from_scope_path,
+                        binding_frames,
+                        receiver_type,
+                        method_name,
+                        error_level,
+                    ) else {
+                        bail!(error_level, "same find operation should return None again");
+                    };
+
+                    bail!(error.with_first_message(
+                        format!(
+                            "no method `{}` found for {} in the current scope",
+                            method_name,
+                            receiver_type.description_for_error()
+                        ),
+                        Some("unresolved name".into())
+                    ));
+                }
+            }
+        }
+    }
+}
+
+fn find_matching_method_inner(
+    context: &InterpreterContext,
+    from_scope_path: &ScopePath,
+    binding_frames: Option<&BindingFrames>,
+    receiver_type: &Type,
+    method_name: &Ident,
+    error_level: ErrorLevel,
+) -> Result<MethodDefinition> {
+    let item = context.scopes.associated_item(AssociatedItemQuery {
+        ctx: context,
+        self_type: receiver_type,
+        ident: method_name,
+        only_methods_with_receiver: true,
+        only_in_scope: true,
+        from_scope_path,
+        binding_frames,
+        namespace: None,
+        error_level,
+    })?;
+    let method = match item {
+        ImplItemDefinition::Method(method) => method,
+        ImplItemDefinition::Const(_) => bail!(error_level, "requested method, got const"),
+        ImplItemDefinition::Type(..) => bail!(error_level, "requested method, got type"),
+    };
+    Ok(method)
 }

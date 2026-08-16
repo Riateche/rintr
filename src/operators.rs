@@ -1,6 +1,13 @@
 use {
-    crate::{definitions::TraitPath, parser::parse_tokens, scope_path::ScopePath},
+    crate::{
+        bail,
+        definitions::TraitPath,
+        error::{ErrorLevel, Result, unsupported},
+        parser::parse_tokens,
+        scope_path::ScopePath,
+    },
     std::sync::LazyLock,
+    syn::BinOp,
 };
 
 fn trait_(path: &str) -> TraitPath {
@@ -117,4 +124,68 @@ impl WellKnownTraits {
             pointee_sized: trait_("core::marker::PointeeSized"),
         }
     }
+}
+
+/// Trait and method a binary operator dispatches to, and whether the operands are
+/// passed by reference.
+pub fn binary_op_to_trait(
+    op: &syn::BinOp,
+    error_level: ErrorLevel,
+) -> Result<(&'static TraitPath, &'static str, bool)> {
+    let traits = &WELL_KNOWN_TRAITS;
+    let (trait_path, method_name, take_ref) = match op {
+        BinOp::Add(_) => (&traits.add, "add", false),
+        BinOp::Sub(_) => (&traits.sub, "sub", false),
+        BinOp::Mul(_) => (&traits.mul, "mul", false),
+        BinOp::Div(_) => (&traits.div, "div", false),
+        BinOp::Rem(_) => (&traits.rem, "rem", false),
+        BinOp::BitXor(_) => (&traits.bit_xor, "bitxor", false),
+        BinOp::BitAnd(_) => (&traits.bit_and, "bitand", false),
+        BinOp::BitOr(_) => (&traits.bit_or, "bitor", false),
+        BinOp::Shl(_) => (&traits.shl, "shl", false),
+        BinOp::Shr(_) => (&traits.shr, "shr", false),
+        BinOp::Eq(_) => (&traits.partial_eq, "eq", true),
+        BinOp::Ne(_) => (&traits.partial_eq, "ne", true),
+        BinOp::Lt(_) => (&traits.partial_ord, "lt", true),
+        BinOp::Le(_) => (&traits.partial_ord, "le", true),
+        BinOp::Ge(_) => (&traits.partial_ord, "ge", true),
+        BinOp::Gt(_) => (&traits.partial_ord, "gt", true),
+        BinOp::AddAssign(_) => (&traits.add_assign, "add_assign", false),
+        BinOp::SubAssign(_) => (&traits.sub_assign, "sub_assign", false),
+        BinOp::MulAssign(_) => (&traits.mul_assign, "mul_assign", false),
+        BinOp::DivAssign(_) => (&traits.div_assign, "div_assign", false),
+        BinOp::RemAssign(_) => (&traits.rem_assign, "rem_assign", false),
+        BinOp::BitXorAssign(_) => (&traits.bit_xor_assign, "bitxor_assign", false),
+        BinOp::BitAndAssign(_) => (&traits.bit_and_assign, "bitand_assign", false),
+        BinOp::BitOrAssign(_) => (&traits.bit_or_assign, "bitor_assign", false),
+        BinOp::ShlAssign(_) => (&traits.shl_assign, "shl_assign", false),
+        BinOp::ShrAssign(_) => (&traits.shr_assign, "shr_assign", false),
+        BinOp::And(_) | BinOp::Or(_) => {
+            bail!(error_level, format!("{op:?} is not a trait-based operator"));
+        }
+        _ => {
+            bail!(unsupported(&op, "binary operation", error_level));
+        }
+    };
+
+    Ok((trait_path, method_name, take_ref))
+}
+
+/// Trait and method a unary operator dispatches to.
+pub fn unary_op_to_trait(
+    op: &syn::UnOp,
+    error_level: ErrorLevel,
+) -> Result<(&'static TraitPath, &'static str)> {
+    let traits = &WELL_KNOWN_TRAITS;
+
+    let (trait_path, method_name) = match op {
+        syn::UnOp::Deref(_) => (&traits.deref, "deref"),
+        syn::UnOp::Not(_) => (&traits.not, "not"),
+        syn::UnOp::Neg(_) => (&traits.neg, "neg"),
+        _ => {
+            bail!(unsupported(op, "unary operation", error_level));
+        }
+    };
+
+    Ok((trait_path, method_name))
 }

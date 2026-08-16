@@ -2,14 +2,14 @@
 
 use {
     crate::{
+        analysis::ConstBody,
         bail,
         builtins::{BuiltinFunctionArgument, BuiltinFunctionInput},
-        analysis::ConstBody,
         context::InterpreterContext,
         definitions::{ConstDefinition, FunctionDefinition, FunctionImplementation2},
         error::{Error, ErrorId, ErrorLevel, Result},
+        execution::ExpressionOutput,
         execution::{CallFrame, ExecutionContext},
-        executor::ExpressionOutput,
         value::{EnumValue, FieldsValueKind, StructValue, ValueBox},
     },
     proc_macro2::Span,
@@ -185,14 +185,10 @@ pub fn execute_const_body(
     };
     match body.expression.execute(&mut context)? {
         ExpressionOutput::Value(value) => Ok(value),
-        ExpressionOutput::Break(request) => {
-            Err(request.break_outside_loop_error(error_level))
-        }
+        ExpressionOutput::Break(request) => Err(request.break_outside_loop_error(error_level)),
         ExpressionOutput::Continue(request) => {
             Err(request.continue_outside_loop_error(error_level))
         }
-        ExpressionOutput::Return(request) => {
-            Err(request.return_outside_fn_error(error_level))
-        }
+        ExpressionOutput::Return(request) => Err(request.return_outside_fn_error(error_level)),
     }
 }

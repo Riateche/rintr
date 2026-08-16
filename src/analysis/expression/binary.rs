@@ -9,9 +9,8 @@ use {
         definitions::TraitInstance,
         error::{Context, Error, ErrorId, ErrorLevel, Result, ResultCollector},
         execution::ExecutionContext,
-        executor::binary_op_to_trait,
-        executor::{ExpressionOutput, bool_value},
-        pass_control_flow,
+        execution::{ExpressionOutput, bool_value},
+        operators::binary_op_to_trait,
         scopes::TraitRequest,
         type_::Type,
         value::ValueBox,
@@ -281,12 +280,12 @@ impl BinaryExpression {
                 "binary operator was not resolved during analysis"
             ),
         };
-        let left = pass_control_flow!(self.left.execute(context)?);
+        let left = crate::pass_control_flow!(self.left.execute(context)?);
         let left = bool_value(&left, &self.syn_repr.left, context.error_level)?;
         if left != is_and {
             return Ok(ExpressionOutput::Value(ValueBox::new(left)));
         }
-        let right = pass_control_flow!(self.right.execute(context)?);
+        let right = crate::pass_control_flow!(self.right.execute(context)?);
         let right = bool_value(&right, &self.syn_repr.right, context.error_level)?;
         Ok(ExpressionOutput::Value(ValueBox::new(right)))
     }

@@ -4,7 +4,7 @@ use {
         context::InterpreterContext,
         error::{ErrorLevel, Result, ResultCollector},
         execution::ExecutionContext,
-        executor::ExpressionOutput,
+        execution::ExpressionOutput,
         scope_path::ScopePathComponent,
         type_::Type,
     },

@@ -4,8 +4,7 @@ use {
         context::InterpreterContext,
         error::{ErrorLevel, Result, ResultCollector},
         execution::ExecutionContext,
-        executor::{BreakRequest, ExpressionOutput},
-        pass_control_flow,
+        execution::{BreakRequest, ExpressionOutput},
         type_::Type,
     },
     indexmap::IndexMap,
@@ -44,7 +43,7 @@ impl BreakExpression {
 
     pub fn execute(&self, context: &mut ExecutionContext<'_, '_>) -> Result<ExpressionOutput> {
         let value = match &self.value {
-            Some(value) => Some(pass_control_flow!(value.execute(context)?)),
+            Some(value) => Some(crate::pass_control_flow!(value.execute(context)?)),
             None => None,
         };
         Ok(ExpressionOutput::Break(BreakRequest {

@@ -107,14 +107,6 @@ impl TypeParameters {
         }
     }
 
-    /// Returns `true` if the generic params is [`Set`].
-    ///
-    /// [`Set`]: GenericParams::Set
-    #[must_use]
-    pub fn is_set(&self) -> bool {
-        self.params.len() == self.values.len() && self.values.iter().all(|v| !v.has_type_params())
-    }
-
     /// Returns first parameter that has unset value or a value containing a type parameter.
     pub fn first_unset_param(&self) -> Option<&TypeParameter> {
         if self.params.len() != self.values.len() {

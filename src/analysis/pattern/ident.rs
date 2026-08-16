@@ -15,7 +15,6 @@ use crate::{
     error::{Error, ErrorId, Result},
     name_resolver::{ValueDefinition, resolve_path_as_value_definition},
     type_::Type,
-    value::ValueBox,
 };
 
 pub fn parse_ident_pattern(
@@ -107,8 +106,7 @@ pub fn parse_ident_pattern(
         let frame = context.binding_frames.last_mut()?;
         let binding_ident = LocalBindingIdent::new(syn_repr.ident.clone());
         context.locals.insert(binding_ident.clone(), type_.clone());
-        // TODO: don't set binding values during analysis
-        frame.add_binding(Binding::new(binding_ident.clone(), ValueBox::unit()));
+        frame.add_binding(Binding::new(binding_ident.clone()));
         Ok(PatternKind::NewBinding(NewBindingPattern {
             ident: binding_ident,
             subpattern: syn_repr

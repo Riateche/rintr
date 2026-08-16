@@ -16,7 +16,6 @@ use {
         ensure,
         error::ResultCollector,
         type_::Type,
-        value::ValueBox,
     },
     derive_more::From,
     indexmap::IndexMap,
@@ -152,7 +151,7 @@ pub fn resolve_function_or_const(
                     context
                         .binding_frames
                         .last_mut()?
-                        .add_binding(Binding::new(self_binding.clone(), ValueBox::unit()));
+                        .add_binding(Binding::new(self_binding.clone()));
                     context.locals.insert(self_binding.clone(), type_.clone());
                     // `self` is an argument like any other. Giving it a local of its own
                     // is what lets the body reach the receiver value by position; the

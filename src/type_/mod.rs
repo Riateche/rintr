@@ -588,35 +588,3 @@ impl fmt::Display for Type {
         }
     }
 }
-
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub enum TypeHint {
-    Exact(Type),
-    Likely(Type),
-    Infer,
-}
-
-impl TypeHint {
-    pub fn map_type(&self, f: impl FnOnce(&Type) -> Option<Type>) -> TypeHint {
-        match self {
-            TypeHint::Exact(t) => match f(t) {
-                Some(t) => TypeHint::Exact(t),
-                None => TypeHint::Infer,
-            },
-            TypeHint::Likely(t) => match f(t) {
-                Some(t) => TypeHint::Exact(t),
-                None => TypeHint::Infer,
-            },
-            TypeHint::Infer => TypeHint::Infer,
-        }
-    }
-
-    #[allow(dead_code)]
-    pub fn as_type(&self) -> Option<&Type> {
-        match self {
-            TypeHint::Exact(t) => Some(t),
-            TypeHint::Likely(t) => Some(t),
-            TypeHint::Infer => None,
-        }
-    }
-}

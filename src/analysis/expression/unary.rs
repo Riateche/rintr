@@ -9,8 +9,8 @@ use {
         definitions::TraitInstance,
         error::{Context, Error, ErrorId, ErrorLevel, Result, ResultCollector},
         execution::ExecutionContext,
-        executor::{ExpressionOutput, unary_op_to_trait},
-        pass_control_flow,
+        execution::ExpressionOutput,
+        operators::unary_op_to_trait,
         type_::Type,
         value::{DeferredDeref, ValueBox},
     },
@@ -143,7 +143,7 @@ impl UnaryExpression {
                 "unary operator was not resolved during analysis"
             );
         }
-        let source = pass_control_flow!(self.base.execute(context)?);
+        let source = crate::pass_control_flow!(self.base.execute(context)?);
         Ok(ExpressionOutput::Value(ValueBox::new(DeferredDeref::new(
             source,
         ))))

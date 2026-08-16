@@ -13,8 +13,8 @@ use {
         error::{Context, ErrorLevel, Result},
         execution::execute_const_body,
         scope_path::{EnumVariantPath, ScopePath},
-        type_::{EnumType, FnType, IntegerType, Type, TypeHint},
-        value::{EnumValue, FieldsValueKind, FnValue, ValueBox},
+        type_::{EnumType, FnType, IntegerType, Type},
+        value::EnumValue,
     },
     cadd::ops::Cadd,
     derive_more::From,
@@ -716,53 +716,6 @@ impl EnumVariantDefinition {
             fn_type,
             self.enum_scope_path().clone(),
         ))
-    }
-
-    // TODO: remove type hint from here, use substitute_params
-    pub fn as_value(
-        &self,
-        context: &InterpreterContext,
-        span: &Span,
-        type_hint: &TypeHint,
-        error_level: ErrorLevel,
-    ) -> Result<Option<ValueBox>> {
-        match &self.info.fields {
-            FieldsDefinitionKind::Named { .. } => Ok(None),
-            FieldsDefinitionKind::Unnamed(_) => {
-                let func = self
-                    .as_function()
-                    .context(error_level, "expected function")?;
-                Ok(Some(ValueBox::new(FnValue(func))))
-            }
-            FieldsDefinitionKind::Unit => {
-                // TODO: move this logic somewhere else?
-                let mut generics = None;
-                if !self.enum_.type_params().params().is_empty() {
-                    match type_hint {
-                        TypeHint::Exact(expected_type) | TypeHint::Likely(expected_type) => {
-                            if let Type::Enum(expected_type) = expected_type {
-                                if expected_type.enum_scope_path() == self.enum_scope_path()
-                                    && expected_type.generics().len()
-                                        == self.enum_.type_params().params().len()
-                                {
-                                    generics = Some(expected_type.generics().to_vec());
-                                }
-                            }
-                        }
-                        TypeHint::Infer => {}
-                    }
-                }
-                let generics =
-                    generics.unwrap_or_else(|| self.enum_.type_params().values().to_vec());
-
-                let mapping = self.enum_.type_params().create_mapping(&generics)?;
-                let new_definition =
-                    self.substitute_params(context, span, &mapping, error_level)?;
-
-                let value = EnumValue::new_validated(new_definition, FieldsValueKind::Unit);
-                Ok(Some(ValueBox::new(value)))
-            }
-        }
     }
 
     pub fn substitute_params(

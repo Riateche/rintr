@@ -4,8 +4,7 @@ use {
         context::InterpreterContext,
         error::{ErrorLevel, Result, ResultCollector},
         execution::ExecutionContext,
-        executor::{ExpressionOutput, cast_value},
-        pass_control_flow,
+        execution::{ExpressionOutput, cast_value},
         type_::Type,
     },
     indexmap::IndexMap,
@@ -53,7 +52,7 @@ impl CastExpression {
     }
 
     pub fn execute(&self, context: &mut ExecutionContext<'_, '_>) -> Result<ExpressionOutput> {
-        let source = pass_control_flow!(self.inner.execute(context)?);
+        let source = crate::pass_control_flow!(self.inner.execute(context)?);
         let value = cast_value(
             &source,
             &self.destination_type,

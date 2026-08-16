@@ -4,7 +4,7 @@ use {
         context::InterpreterContext,
         error::{ErrorLevel, Result, ResultCollector},
         execution::ExecutionContext,
-        executor::{ExpressionOutput, LoopOutcome, handle_loop_iteration},
+        execution::{ExpressionOutput, LoopOutcome, handle_loop_iteration},
         scope_path::ScopePathComponent,
         type_::Type,
     },
