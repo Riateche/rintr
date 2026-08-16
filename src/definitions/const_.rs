@@ -93,7 +93,7 @@ struct ConstDefinitionInner {
     impl_or_trait_params: Option<TypeParameters>,
     #[serde(with = "serde_rc")]
     #[derivative(Debug = "ignore")]
-    expr: Arc<syn::Expr>,
+    expr: Option<Arc<syn::Expr>>,
 }
 
 /// `const` item with resolved types.
@@ -135,7 +135,7 @@ impl ConstDefinition {
                 PathContext::Declaration,
                 error_level,
             )?,
-            expr: Arc::new((*item.expr).clone()),
+            expr: Some(Arc::new((*item.expr).clone())),
         };
 
         Ok(Self(Arc::new(data)))
@@ -162,7 +162,7 @@ impl ConstDefinition {
                 PathContext::Declaration,
                 error_level,
             )?,
-            expr: Arc::new(item.expr.clone()),
+            expr: Some(Arc::new(item.expr.clone())),
         };
 
         Ok(Self(Arc::new(data)))
@@ -190,12 +190,10 @@ impl ConstDefinition {
                 PathContext::Declaration,
                 error_level,
             )?,
-            expr: Arc::new(
-                item.default
-                    .clone()
-                    .context(error_level, "missing default expr for trait const")?
-                    .1,
-            ),
+            expr: item
+                .default
+                .as_ref()
+                .map(|(_eq, expr)| Arc::new(expr.clone())),
         };
 
         Ok(Self(Arc::new(data)))
@@ -263,10 +261,15 @@ impl ConstDefinition {
             }
         }
 
+        let expr = self
+            .0
+            .expr
+            .as_ref()
+            .context(error_level, "cannot evaluate const without default value")?;
         let value = execute_expression(
             context.reborrow(),
             &self.0.parent_scope_path,
-            &self.0.expr,
+            expr,
             &TypeHint::Exact(self.0.type_.clone()),
         );
         context.binding_frames.pop_frame()?;

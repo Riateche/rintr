@@ -6,7 +6,7 @@ use {
             ConstDefinition, ImplItemDefinition, MethodDefinition, TraitImplItemKind,
             TypeParameter, TypeParameters,
             bounds::{Bounds, Requirement},
-            trait_impl::AssociatedTypeDefinition,
+            trait_impl::{AssociatedTypeDefinition, AssociatedTypeParseInput},
         },
         error::{Context, ErrorLevel, Result},
         namespace::NamespaceKind,
@@ -470,14 +470,16 @@ impl TraitDefinition {
                 let type_scope_path =
                     trait_scope_path.join(ScopePathComponent::Type(item.ident.clone()));
                 let item = ImplItemDefinition::Type(AssociatedTypeDefinition::parse(
-                    context,
-                    &self_type,
-                    trait_instance.clone(),
-                    &type_scope_path,
-                    &item.ident,
-                    &item.generics,
-                    item.default.as_ref().map(|(_eq, t)| t),
-                    error_level,
+                    AssociatedTypeParseInput {
+                        context,
+                        self_type: &self_type,
+                        trait_: &trait_instance,
+                        type_scope_path: &type_scope_path,
+                        ident: &item.ident,
+                        syn_generics: &item.generics,
+                        syn_type: item.default.as_ref().map(|(_eq, t)| t),
+                        error_level,
+                    },
                 )?);
                 lock = slot.lock();
                 Arc::make_mut(

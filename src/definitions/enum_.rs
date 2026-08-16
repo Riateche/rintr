@@ -187,7 +187,7 @@ impl EnumDefinition {
         )?;
         context
             .scopes
-            .get(&enum_scope_path)?
+            .get(enum_scope_path)?
             .set_bounds(bounds.clone());
         let type_params = TypeParameters::new(item.type_params().to_vec(), bounds);
         let mut variants = IndexMap::default();

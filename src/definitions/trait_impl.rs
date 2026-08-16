@@ -20,7 +20,6 @@ use {
     indexmap::IndexMap,
     parking_lot::{MappedMutexGuard, Mutex, MutexGuard},
     proc_macro2::Span,
-    scopeguard::defer,
     serde::{Deserialize, Serialize},
     std::{
         cell::RefCell,
@@ -432,17 +431,31 @@ impl Hash for AssociatedTypeDefinition {
         Arc::as_ptr(&self.0).hash(state);
     }
 }
+
+pub struct AssociatedTypeParseInput<'a> {
+    pub context: &'a InterpreterContext,
+    pub self_type: &'a Type,
+    pub trait_: &'a TraitInstance,
+    pub type_scope_path: &'a ScopePath,
+    pub ident: &'a Ident,
+    pub syn_generics: &'a syn::Generics,
+    pub syn_type: Option<&'a syn::Type>,
+    pub error_level: ErrorLevel,
+}
+
 impl AssociatedTypeDefinition {
-    pub fn parse(
-        context: &InterpreterContext,
-        self_type: &Type,
-        trait_: TraitInstance,
-        type_scope_path: &ScopePath,
-        ident: &Ident,
-        syn_generics: &syn::Generics,
-        syn_type: Option<&syn::Type>,
-        error_level: ErrorLevel,
-    ) -> Result<Self> {
+    pub fn parse(input: AssociatedTypeParseInput<'_>) -> Result<Self> {
+        let AssociatedTypeParseInput {
+            context,
+            self_type,
+            trait_,
+            type_scope_path,
+            ident,
+            syn_generics,
+            syn_type,
+            error_level,
+        } = input;
+
         let type_ = if let Some(syn_type) = syn_type {
             Some(syn_type_to_type(
                 context,
@@ -466,7 +479,7 @@ impl AssociatedTypeDefinition {
             type_params,
             type_,
             self_type: self_type.clone(),
-            trait_,
+            trait_: trait_.clone(),
         })))
     }
 
@@ -627,16 +640,16 @@ impl ResolvedTraitImpl {
                 let type_scope_path =
                     impl_scope_path.join(ScopePathComponent::Type(item.ident.clone()));
                 // TODO: check conformance to trait
-                let item = match AssociatedTypeDefinition::parse(
+                let item = match AssociatedTypeDefinition::parse(AssociatedTypeParseInput {
                     context,
                     self_type,
-                    trait_instance.clone(),
-                    &type_scope_path,
-                    &item.ident,
-                    &item.generics,
-                    Some(&item.ty),
+                    trait_: trait_instance,
+                    type_scope_path: &type_scope_path,
+                    ident: &item.ident,
+                    syn_generics: &item.generics,
+                    syn_type: Some(&item.ty),
                     error_level,
-                ) {
+                }) {
                     Ok(item) => ImplItemDefinition::Type(item).into(),
                     Err(error) => {
                         tracing::trace!(?error, "failed to parse impl associated type");

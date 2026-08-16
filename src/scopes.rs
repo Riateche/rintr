@@ -22,10 +22,9 @@ use {
     },
     derive_more::From,
     indexmap::IndexMap,
-    itertools::Itertools,
     proc_macro2::Span,
     std::{
-        collections::{BTreeMap, HashMap, HashSet},
+        collections::{BTreeMap, HashSet},
         fmt::Display,
     },
     syn::{Ident, spanned::Spanned},
@@ -552,8 +551,6 @@ impl Scopes {
             namespace: _,
             error_level,
         } = query;
-        println!("ok1 start associated item lookup for {ident} in {self_type}");
-
         let receiver_owner_package = self_type.owner_package();
         let mut possible_packages = vec![receiver_owner_package];
         if receiver_owner_package == &*LANGUAGE_PRELUDE_PACKAGE_ID {
@@ -580,7 +577,6 @@ impl Scopes {
                 ) {
                     Ok(item) => {
                         candidates.push(item);
-                        println!("ok2 added candidate - inherent impl");
                     }
                     Err(err) => {
                         if error_level == ErrorLevel::Detailed {
@@ -601,7 +597,7 @@ impl Scopes {
                 }
             }
         }
-        println!("ok18 after inherent {}", candidates.len());
+        #[allow(clippy::mutable_key_type)]
         let mut found_trait_impls = HashSet::new();
 
         // If there is an available inherent impl item, trait impls are never resolved
@@ -618,10 +614,8 @@ impl Scopes {
             } else {
                 self.bounds(from_scope_path)?
             };
-            println!("ok3 bounds: {bounds:?}");
 
             let items = bounds.trait_impls(self_type).into_iter().flat_map(|impl_| {
-                println!("ok4 found impl: {impl_}");
                 impl_
                     .trait_
                     .items()
@@ -629,9 +623,6 @@ impl Scopes {
                     .find(|item| &item.ident == ident)
                     .map(|item| (impl_.clone(), item.clone()))
             });
-
-            let items = items.collect_vec();
-            println!("ok5 items: {items:#?}");
 
             for (trait_, item) in items {
                 if !found_trait_impls.insert(trait_.clone()) {
@@ -643,7 +634,6 @@ impl Scopes {
                 ) {
                     Ok(found_item) => {
                         candidates.push(found_item);
-                        println!("ok2 added candidate - bounds");
                     }
                     Err(err) => {
                         if error_level == ErrorLevel::Detailed {
@@ -666,13 +656,8 @@ impl Scopes {
             }
         }
 
-        println!("ok18 after bounds {}", candidates.len());
         if candidates.is_empty() {
             for package in self.0.values() {
-                println!(
-                    "ok19 searching in trait_impls for {self_type_as_searchable:?} in {:?}",
-                    package.id()
-                );
                 let items = package
                     .trait_impls()
                     .get(&self_type_as_searchable)
@@ -711,11 +696,6 @@ impl Scopes {
                                 continue;
                             }
                             candidates.push(found_item);
-                            println!(
-                                "ok2 added candidate - trait impl {} for {}",
-                                item.trait_impl().trait_instance(),
-                                item.trait_impl().self_type(),
-                            );
                         }
                         Err(err) => {
                             if error_level == ErrorLevel::Detailed {
@@ -751,8 +731,6 @@ impl Scopes {
                 .with_details(&error_details)
             );
         } else if candidates.len() > 1 {
-            println!("ok6 multiple candidates {candidates:#?}");
-            println!("ok7 found impls: {}", found_trait_impls.iter().format(", "));
             let mut error =
                 unsupported(ident, "multiple impl items with the same name", error_level);
             for candidate in candidates {
@@ -773,11 +751,6 @@ impl Scopes {
         call_site: &Span,
         error_level: ErrorLevel,
     ) -> Result<ResolvedTraitImpl> {
-        println!(
-            "ok22 check_trait_impl {} for {}",
-            trait_.description_for_error(),
-            trait_
-        );
         let trait_impl = trait_impl.resolved(ctx, error_level)?;
         if trait_impl.type_() == type_ && trait_.matches(trait_impl.trait_instance()) {
             return Ok(trait_impl);
@@ -862,11 +835,6 @@ impl Scopes {
         call_site: &Span,
         error_level: ErrorLevel,
     ) -> Result<Vec<ResolvedTraitImpl>> {
-        println!(
-            "ok20 searching trait impls of {} for {}",
-            trait_.description_for_error(),
-            type_
-        );
         let mut package_ids = vec![type_.owner_package()];
         let trait_package_id = trait_.trait_path().parent_scope_path.package_id();
         if type_.owner_package() != trait_package_id {
@@ -875,7 +843,6 @@ impl Scopes {
         let mut candidates = Vec::new();
         let mut error_details = Vec::new();
         for package_id in package_ids {
-            println!("ok21 searching in package {:?}", package_id);
             let package = self.0.get(package_id).with_context(error_level, || {
                 format!("unknown package id: {package_id:?}")
             })?;
@@ -887,7 +854,6 @@ impl Scopes {
                 .flatten()
                 .filter(|impl_| impl_.trait_instance().trait_.trait_path() == trait_.trait_path())
             {
-                println!("ok21 found impl in package {:?}", package_id);
                 match self.check_trait_impl(ctx, type_, trait_, impl_, call_site, error_level) {
                     Ok(item) => {
                         candidates.push(item);

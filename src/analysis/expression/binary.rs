@@ -4,7 +4,6 @@ use {
             expression::{CallExpression, Expression},
             function::FunctionAnalysisContext,
         },
-        bail,
         context::InterpreterContext,
         definitions::TraitInstance,
         error::{Context, Error, ErrorId, ErrorLevel, Result, ResultCollector},
