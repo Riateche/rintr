@@ -475,7 +475,7 @@ fn generic_method_unsatisfied_impl_bound() {
         }
         "#,
         @"
-    Error: the method `x` exists for struct `crate::A<_>`, but its trait bounds were not satisfied
+    Error: the method `x` exists for struct `crate::A<_unknown1_>`, but its trait bounds were not satisfied
         ╭─[ main.rs:13:10 ]
         │
      13 │     A(S).x();
@@ -561,7 +561,7 @@ fn generic_trait_impl_unsatisfied_impl_bound() {
         }
         "#,
         @"
-    Error: the method `f2` exists for struct `crate::A<_>`, but its trait bounds were not satisfied
+    Error: the method `f2` exists for struct `crate::A<_unknown1_>`, but its trait bounds were not satisfied
         ╭─[ main.rs:21:10 ]
         │
      21 │     A(S).f2();
@@ -638,7 +638,7 @@ fn generic_method_unsatisfied_trait_bound_referencing_impl_param() {
         }
         "#,
         @"
-    Error: the method `x` exists for struct `crate::A<_>`, but its trait bounds were not satisfied
+    Error: the method `x` exists for struct `crate::A<_unknown1_>`, but its trait bounds were not satisfied
         ╭─[ main.rs:16:10 ]
         │
      16 │     A(S).x(S);
@@ -978,12 +978,12 @@ fn struct_default_generic_param_cannot_infer_none() {
         }
         "#,
         @r#"
-    Error: cannot fully infer type `core::option::Option<_>`
+    Error: cannot fully infer type `core::option::Option<_unknown1_>`
        ╭─[ main.rs:4:22 ]
        │
      4 │     println!("{}", S(None));
        │                    ┬ ──┬─
-       │                    ╰─────── cannot fully infer type `fn(core::option::Option<_>) -> crate::S<_>`
+       │                    ╰─────── cannot fully infer type `fn(core::option::Option<_unknown1_>) -> crate::S<_unknown1_>`
        │                        │
        │                        ╰─── unknown type
     ───╯
@@ -1008,7 +1008,7 @@ fn struct_default_generic_param_cannot_infer_new() {
         }
         "#,
         @r#"
-    Error: cannot fully infer type `fn() -> crate::S<_>`
+    Error: cannot fully infer type `fn() -> crate::S<_unknown1_>`
         ╭─[ main.rs:10:20 ]
         │
      10 │     println!("{}", S::new());

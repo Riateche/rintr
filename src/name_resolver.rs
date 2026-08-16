@@ -868,7 +868,7 @@ fn struct_to_type(
                 error_level,
             )?
         } else {
-            Type::GenericParameter(param.clone())
+            Type::Infer
         };
         arguments.push(arg);
     }
