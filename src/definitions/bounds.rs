@@ -215,6 +215,12 @@ impl Bounds {
                             mapping,
                             error_level,
                         )?;
+                        if new_trait_instance.trait_.trait_path()
+                            == &WELL_KNOWN_TRAITS.pointee_sized
+                        {
+                            continue;
+                        }
+
                         // TODO: replace with proper tuple support
                         if new_trait_instance.trait_.trait_path() == &WELL_KNOWN_TRAITS.copy
                             && new_type == Type::UNIT

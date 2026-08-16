@@ -62,6 +62,8 @@ pub struct WellKnownTraits {
     pub copy: TraitPath,
 
     pub tuple: TraitPath,
+
+    pub pointee_sized: TraitPath,
 }
 
 impl WellKnownTraits {
@@ -109,6 +111,8 @@ impl WellKnownTraits {
             copy: trait_("core::marker::Copy"),
 
             tuple: trait_("core::marker::Tuple"),
+
+            pointee_sized: trait_("core::marker::PointeeSized"),
         }
     }
 }

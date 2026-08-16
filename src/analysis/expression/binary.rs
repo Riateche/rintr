@@ -211,40 +211,49 @@ impl BinaryExpression {
             trait_: context.interpreter.scopes.trait_item(trait_path)?.clone(),
             arguments: vec![self.right.type_.clone()],
         };
-        let trait_impl = context
+
+        let method_ident = Ident::new(method_name, self.syn_repr.op.span().clone().into_owned());
+
+        let method = if context
             .interpreter
             .scopes
-            .all_trait_impls(&self.left.type_)
-            .find(|impl_| impl_.trait_instance() == &trait_instance);
-        let Some(trait_impl) = trait_impl else {
-            bail!(Error::new(
-                ErrorId::MissingOperatorTraitImplementation,
-                &self.syn_repr.op,
-                format!(
-                    "trait `{}` is not implemented for {}",
-                    trait_instance,
-                    self.left.type_.description_for_error()
-                ),
-                "unsupported operator",
-                context.error_level,
-            ));
-        };
-        // Missing method here is an internal error because we validate the impl
-        // before adding it to `package.trait_impls`.
-
-        let method = trait_impl
-            .resolved(context.interpreter, context.error_level)?
-            .method(&Ident::new(
-                method_name,
-                self.syn_repr.op.span().clone().into_owned(),
-            ))
-            .with_context(context.error_level, || {
-                format!(
-                    "missing method {:?} in well known trait {:?}",
-                    method_name, trait_path.ident
+            .bounds(&context.scope_path)?
+            .trait_impls(&self.left.type_)
+            .contains(&trait_instance)
+        {
+            trait_instance
+                .definition(
+                    context.interpreter,
+                    &self.syn_repr.op.span(),
+                    context.error_level,
+                )?
+                .item(&method_ident)?
+                .as_method()
+                .context(context.error_level, "trait item is not a method")?
+                .clone()
+        } else {
+            context
+                .interpreter
+                .scopes
+                .trait_impl(
+                    context.interpreter,
+                    &self.left.type_,
+                    TraitRequest::Instance(&trait_instance),
+                    &self.syn_repr.op.span(),
+                    context.error_level,
                 )
-            })?
-            .clone();
+                .map_err(|err| err.with_secondary_message(Some("unsupported operator".into())))?
+                // Missing method here is an internal error because we validate the impl
+                // before adding it to `package.trait_impls`.
+                .method(&method_ident)
+                .with_context(context.error_level, || {
+                    format!(
+                        "missing method {:?} in well known trait {:?}",
+                        method_name, trait_path.ident
+                    )
+                })?
+                .clone()
+        };
 
         tracing::trace!(
             "dispatching binary operator to `impl {} for {}`",

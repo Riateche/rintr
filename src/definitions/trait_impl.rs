@@ -299,40 +299,28 @@ impl TraitImpl {
         context: &InterpreterContext,
         error_level: ErrorLevel,
     ) -> Result<ResolvedTraitImpl> {
-        let lock = self.resolved_mut(context, error_level)?;
-        Ok(lock.clone())
-    }
-
-    pub fn resolved_mut(
-        &self,
-        context: &InterpreterContext,
-        error_level: ErrorLevel,
-    ) -> Result<MappedMutexGuard<'_, ResolvedTraitImpl>> {
         tracing::trace!(
             "parse impl {} for {}",
             &self.0.trait_instance,
             &self.0.self_type
         );
-        if !CURRENTLY_RESOLVING_TRAIT_IMPLS
-            .with(|current| current.borrow_mut().insert(self.clone()))
-        {
-            bail!(
-                error_level,
-                format!(
-                    "already resolving `impl {} for {}`",
-                    &self.0.trait_instance, &self.0.self_type
-                )
-            );
-        }
-        defer! {
-            CURRENTLY_RESOLVING_TRAIT_IMPLS
-                .with(|current| current.borrow_mut().remove(self));
-        }
-        let mut lock = self.0.resolved.lock();
-        if lock.is_some() {
-            return Ok(MutexGuard::map(lock, as_mut_unwrap));
-        }
-        let resolved = ResolvedTraitImpl::parse(
+        // if !CURRENTLY_RESOLVING_TRAIT_IMPLS
+        //     .with(|current| current.borrow_mut().insert(self.clone()))
+        // {
+        //     bail!(
+        //         error_level,
+        //         format!(
+        //             "already resolving `impl {} for {}`",
+        //             &self.0.trait_instance, &self.0.self_type
+        //         )
+        //     );
+        // }
+        // defer! {
+        //     CURRENTLY_RESOLVING_TRAIT_IMPLS
+        //         .with(|current| current.borrow_mut().remove(self));
+        // }
+        ResolvedTraitImpl::parse(
+            &self.0.resolved,
             context,
             self.0
                 .impl_scope_path
@@ -346,10 +334,16 @@ impl TraitImpl {
                 .context(error_level, "cannot resolve built-in trait impl")?
                 .clone(),
             error_level,
-        )?;
+        )
+    }
 
-        *lock = Some(resolved.clone());
-        Ok(MutexGuard::map(lock, as_mut_unwrap))
+    pub fn resolved_mut(
+        &self,
+        context: &InterpreterContext,
+        error_level: ErrorLevel,
+    ) -> Result<MappedMutexGuard<'_, ResolvedTraitImpl>> {
+        let _ = self.resolved(context, error_level)?;
+        Ok(MutexGuard::map(self.0.resolved.lock(), as_mut_unwrap))
     }
 
     pub fn self_type(&self) -> &Type {
@@ -541,6 +535,7 @@ struct ResolvedTraitImplInner {
     #[serde(with = "serde_rc")]
     #[derivative(Debug = "ignore")]
     syn_item: Arc<syn::ItemImpl>,
+    is_complete: bool,
 }
 
 /// A trait implementation with resolved types.
@@ -561,6 +556,7 @@ impl Hash for ResolvedTraitImpl {
 
 impl ResolvedTraitImpl {
     pub fn parse(
+        slot: &Arc<Mutex<Option<ResolvedTraitImpl>>>,
         context: &InterpreterContext,
         impl_scope_path: &ScopePath,
         trait_instance: &TraitInstance,
@@ -568,6 +564,11 @@ impl ResolvedTraitImpl {
         syn_item: Arc<syn::ItemImpl>,
         error_level: ErrorLevel,
     ) -> Result<Self> {
+        let mut lock = slot.lock();
+        if let Some(value) = &*lock {
+            return Ok(value.clone());
+        }
+
         let type_params = context.scopes.get(impl_scope_path)?.type_params.clone();
         let bounds = Bounds::parse(context, impl_scope_path, &syn_item.generics, error_level)?;
         context
@@ -589,17 +590,123 @@ impl ResolvedTraitImpl {
 
         let trait_definition = resolved_trait.definition(context, error_level)?;
 
-        let mut inner = ResolvedTraitImplInner {
+        *lock = Some(Self(Arc::new(ResolvedTraitImplInner {
             type_: self_type.clone(),
             trait_instance: trait_instance.clone(),
-            trait_: trait_definition,
+            trait_: trait_definition.clone(),
             generics: type_params.clone(),
             items: Vec::new(),
             syn_item: syn_item.clone(),
-        };
+            is_complete: false,
+        })));
+
+        drop(lock);
 
         let mut remaining_trait_items = trait_instance.trait_.items().to_vec();
 
+        // First pass: types only.
+        for item in &syn_item.items {
+            if let syn::ImplItem::Type(item) = item {
+                if let Some(pos) = remaining_trait_items
+                    .iter()
+                    .position(|i| i.ident == item.ident)
+                {
+                    remaining_trait_items.remove(pos);
+                } else {
+                    // TODO: propagate trait impl parse errors to ui
+                    bail!(
+                        error_level,
+                        format!(
+                            "associated type `{}` is not a member of trait `{}`",
+                            item.ident,
+                            trait_instance.trait_.ident()
+                        )
+                    );
+                }
+
+                let type_scope_path =
+                    impl_scope_path.join(ScopePathComponent::Type(item.ident.clone()));
+                // TODO: check conformance to trait
+                let item = match AssociatedTypeDefinition::parse(
+                    context,
+                    self_type,
+                    trait_instance.clone(),
+                    &type_scope_path,
+                    &item.ident,
+                    &item.generics,
+                    Some(&item.ty),
+                    error_level,
+                ) {
+                    Ok(item) => ImplItemDefinition::Type(item).into(),
+                    Err(error) => {
+                        tracing::trace!(?error, "failed to parse impl associated type");
+                        ImplItemDefinitionOrError::Error(item.ident.clone(), error)
+                    }
+                };
+                lock = slot.lock();
+                Arc::make_mut(
+                    &mut lock
+                        .as_mut()
+                        .context(error_level, "missing trait impl in slot")?
+                        .0,
+                )
+                .items
+                .push(item);
+                drop(lock);
+            }
+        }
+
+        let mut missing_items = Vec::new();
+        let mut mapping = IndexMap::new();
+        ensure!(
+            trait_instance.trait_.all_generics().len() == 1 + trait_instance.arguments.len(),
+            error_level,
+            "trait generics count mismatch"
+        );
+        for (from, to) in trait_instance
+            .trait_
+            .all_generics()
+            .iter()
+            .zip(once(self_type).chain(&trait_instance.arguments))
+        {
+            mapping.insert(Type::GenericParameter(from.clone()), to.clone());
+        }
+
+        for item in &remaining_trait_items {
+            if item.kind.is_type() {
+                if item.has_default {
+                    let item = trait_definition
+                        .items()
+                        .iter()
+                        .find(|i| *i.ident() == item.ident && item.has_default)
+                        .context(error_level, "missing default item in trait definition")?;
+                    let item = match item.substitute_params(
+                        context,
+                        &syn_item.impl_token.span,
+                        &mapping,
+                        error_level,
+                    ) {
+                        Ok(item) => item.into(),
+                        Err(err) => ImplItemDefinitionOrError::Error(item.ident().clone(), err),
+                    };
+
+                    lock = slot.lock();
+                    Arc::make_mut(
+                        &mut lock
+                            .as_mut()
+                            .context(error_level, "missing trait impl in slot")?
+                            .0,
+                    )
+                    .items
+                    .push(item);
+                    drop(lock);
+                } else {
+                    missing_items.push(item.clone());
+                }
+            }
+        }
+
+        // Second pass: methods and consts.
         for item in &syn_item.items {
             match item {
                 syn::ImplItem::Fn(item) => {
@@ -621,7 +728,7 @@ impl ResolvedTraitImpl {
                     }
 
                     // TODO: check conformance to trait
-                    match MethodDefinition::parse(
+                    let item = match MethodDefinition::parse(
                         context,
                         impl_scope_path,
                         type_params.clone(),
@@ -629,15 +736,22 @@ impl ResolvedTraitImpl {
                         Arc::new(item.clone()),
                         error_level,
                     ) {
-                        Ok(method) => inner.items.push(ImplItemDefinition::Method(method).into()),
+                        Ok(method) => ImplItemDefinition::Method(method).into(),
                         Err(error) => {
                             tracing::trace!(?error, "failed to parse trait impl method");
-                            inner.items.push(ImplItemDefinitionOrError::Error(
-                                item.sig.ident.clone(),
-                                error,
-                            ));
+                            ImplItemDefinitionOrError::Error(item.sig.ident.clone(), error)
                         }
-                    }
+                    };
+                    lock = slot.lock();
+                    Arc::make_mut(
+                        &mut lock
+                            .as_mut()
+                            .context(error_level, "missing trait impl in slot")?
+                            .0,
+                    )
+                    .items
+                    .push(item);
+                    drop(lock);
                 }
                 syn::ImplItem::Const(item) => {
                     if let Some(pos) = remaining_trait_items
@@ -658,7 +772,7 @@ impl ResolvedTraitImpl {
                     }
 
                     // TODO: check conformance to trait
-                    match ConstDefinition::parse_impl(
+                    let item = match ConstDefinition::parse_impl(
                         context,
                         impl_scope_path,
                         self_type,
@@ -666,97 +780,59 @@ impl ResolvedTraitImpl {
                         item,
                         error_level,
                     ) {
-                        Ok(const_) => inner.items.push(ImplItemDefinition::Const(const_).into()),
+                        Ok(const_) => ImplItemDefinition::Const(const_).into(),
                         Err(error) => {
                             tracing::trace!(?error, "failed to parse impl const");
-                            inner
-                                .items
-                                .push(ImplItemDefinitionOrError::Error(item.ident.clone(), error));
+                            ImplItemDefinitionOrError::Error(item.ident.clone(), error)
                         }
-                    }
+                    };
+                    lock = slot.lock();
+                    Arc::make_mut(
+                        &mut lock
+                            .as_mut()
+                            .context(error_level, "missing trait impl in slot")?
+                            .0,
+                    )
+                    .items
+                    .push(item);
+                    drop(lock);
                 }
-                syn::ImplItem::Type(item) => {
-                    if let Some(pos) = remaining_trait_items
-                        .iter()
-                        .position(|i| i.ident == item.ident)
-                    {
-                        remaining_trait_items.remove(pos);
-                    } else {
-                        // TODO: propagate trait impl parse errors to ui
-                        bail!(
-                            error_level,
-                            format!(
-                                "associated type `{}` is not a member of trait `{}`",
-                                item.ident,
-                                trait_instance.trait_.ident()
-                            )
-                        );
-                    }
-
-                    let type_scope_path =
-                        impl_scope_path.join(ScopePathComponent::Type(item.ident.clone()));
-                    // TODO: check conformance to trait
-                    match AssociatedTypeDefinition::parse(
-                        context,
-                        self_type,
-                        trait_instance.clone(),
-                        &type_scope_path,
-                        &item.ident,
-                        &item.generics,
-                        Some(&item.ty),
-                        error_level,
-                    ) {
-                        Ok(item) => inner.items.push(ImplItemDefinition::Type(item).into()),
-                        Err(error) => {
-                            tracing::trace!(?error, "failed to parse impl associated type");
-                            inner
-                                .items
-                                .push(ImplItemDefinitionOrError::Error(item.ident.clone(), error));
-                        }
-                    }
-                }
-                // Other items are not supported for traits yet
+                syn::ImplItem::Type(_) => {}
+                // Other items are not supported for trait impls yet
                 _ => {}
             }
         }
 
-        let mut missing_items = Vec::new();
-        let mut mapping = IndexMap::new();
-        ensure!(
-            trait_instance.trait_.all_generics().len() == 1 + trait_instance.arguments.len(),
-            error_level,
-            "trait generics count mismatch"
-        );
-        for (from, to) in trait_instance
-            .trait_
-            .all_generics()
-            .iter()
-            .zip(once(self_type).chain(&trait_instance.arguments))
-        {
-            mapping.insert(Type::GenericParameter(from.clone()), to.clone());
-        }
-
         for item in remaining_trait_items {
-            if item.has_default {
-                let item = inner
-                    .trait_
-                    .items()
-                    .iter()
-                    .find(|i| *i.ident() == item.ident && item.has_default)
-                    .context(error_level, "missing default item in trait definition")?;
-                match item.substitute_params(
-                    context,
-                    &syn_item.impl_token.span,
-                    &mapping,
-                    error_level,
-                ) {
-                    Ok(item) => inner.items.push(item.into()),
-                    Err(err) => inner
-                        .items
-                        .push(ImplItemDefinitionOrError::Error(item.ident().clone(), err)),
-                };
-            } else {
-                missing_items.push(item);
+            if !item.kind.is_type() {
+                if item.has_default {
+                    let item = trait_definition
+                        .items()
+                        .iter()
+                        .find(|i| *i.ident() == item.ident && item.has_default)
+                        .context(error_level, "missing default item in trait definition")?;
+                    let item = match item.substitute_params(
+                        context,
+                        &syn_item.impl_token.span,
+                        &mapping,
+                        error_level,
+                    ) {
+                        Ok(item) => item.into(),
+                        Err(err) => ImplItemDefinitionOrError::Error(item.ident().clone(), err),
+                    };
+                    lock = slot.lock();
+                    Arc::make_mut(
+                        &mut lock
+                            .as_mut()
+                            .context(error_level, "missing trait impl in slot")?
+                            .0,
+                    )
+                    .items
+                    .push(item);
+                    drop(lock);
+                } else {
+                    missing_items.push(item);
+                }
             }
         }
 
@@ -770,7 +846,14 @@ impl ResolvedTraitImpl {
                 )
             );
         }
-        Ok(Self(Arc::new(inner)))
+
+        lock = slot.lock();
+        let impl_ = lock
+            .as_mut()
+            .context(error_level, "missing trait impl in slot")?;
+        let inner = Arc::make_mut(&mut impl_.0);
+        inner.is_complete = true;
+        Ok(impl_.clone())
     }
 
     pub fn type_(&self) -> &Type {
@@ -849,6 +932,7 @@ impl ResolvedTraitImpl {
             generics,
             items,
             syn_item: self.0.syn_item.clone(),
+            is_complete: self.0.is_complete,
         };
         Ok(Self(Arc::new(inner)))
     }

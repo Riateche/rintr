@@ -431,6 +431,8 @@ fn missing_add_impl_other_type() {
      14 │     S(1) + ();
         │          ┬
         │          ╰── unsupported operator
+        │
+        │ Note: `crate::S` implements trait `core::ops::arith::Add<crate::S>`, not `core::ops::arith::Add<()>`
     ────╯
     "
     );
