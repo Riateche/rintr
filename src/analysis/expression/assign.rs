@@ -16,9 +16,9 @@ use {
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct AssignExpression {
-    pub left: Box<Expression>,
-    pub right: Box<Expression>,
-    pub syn_repr: syn::ExprAssign,
+    left: Box<Expression>,
+    right: Box<Expression>,
+    syn_repr: syn::ExprAssign,
 }
 
 impl AssignExpression {

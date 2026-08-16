@@ -160,10 +160,3 @@ impl MethodCallExpression {
         })
     }
 }
-
-pub enum SynMethodCall {
-    MethodCall(syn::ExprMethodCall),
-    Binary(syn::ExprBinary),
-    Unary(syn::ExprUnary),
-    Index(syn::ExprIndex),
-}

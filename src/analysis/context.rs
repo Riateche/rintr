@@ -51,7 +51,7 @@ pub struct AnalysisContext<'a> {
 }
 
 impl<'a> AnalysisContext<'a> {
-    pub fn reborrow(&mut self) -> AnalysisContext<'_> {
+    fn reborrow(&mut self) -> AnalysisContext<'_> {
         AnalysisContext {
             interpreter: self.interpreter,
             syn_repr: self.syn_repr,

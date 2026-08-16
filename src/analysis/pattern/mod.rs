@@ -13,14 +13,16 @@ mod struct_or_variant;
 mod tuple;
 mod tuple_struct;
 
-// Re-exported to keep every pattern type reachable as `analysis::pattern::*`,
-// even the ones nothing outside its own submodule names yet.
-#[allow(unused_imports)]
-pub use self::{
-    const_::{ConstPattern, SynPatIdentOrPath},
+// `NewBindingPattern` is the one kind the resolver builds directly, for the `self`
+// argument of a method.
+pub use self::new_binding::NewBindingPattern;
+
+// Every pattern kind is named here to build `PatternKind`; the kinds themselves stay
+// inside this module.
+use self::{
+    const_::ConstPattern,
     ident::parse_ident_pattern,
     literal::LiteralPattern,
-    new_binding::NewBindingPattern,
     or::OrPattern,
     parenthesized::ParenthesizedPattern,
     path::parse_path_pattern,
@@ -28,17 +30,14 @@ pub use self::{
     reference::ReferencePattern,
     slice::SlicePattern,
     struct_::parse_struct_pattern,
-    struct_or_variant::{
-        PatternField, PatternFields, StructOrVariantPattern, SynPatOrPatField,
-        SynPatStructOrVariant, SynPatTupleOrNamedStruct,
-    },
+    struct_or_variant::{PatternFields, StructOrVariantPattern},
     tuple::TuplePattern,
     tuple_struct::parse_tuple_struct_pattern,
 };
 
 use {
     crate::{
-        analysis::context::AnalysisContext,
+        analysis::{LocalBindingIdent, context::AnalysisContext},
         bail,
         context::InterpreterContext,
         error::{Error, ErrorId, ErrorLevel, Result, unsupported},
@@ -54,7 +53,7 @@ use {
 };
 
 #[derive(Debug, Clone, From, Serialize, Deserialize)]
-pub enum PatternKind {
+enum PatternKind {
     Const(ConstPattern),
     StructOrVariant(StructOrVariantPattern),
     NewBinding(NewBindingPattern),
@@ -72,12 +71,22 @@ pub enum PatternKind {
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct Pattern {
-    pub kind: PatternKind,
+    kind: PatternKind,
     pub type_: Type,
     pub syn_repr: syn::Pat,
 }
 
 impl Pattern {
+    /// A pattern introducing one binding of a known type, for an argument the source
+    /// doesn't spell out as a pattern (the `self` receiver).
+    pub fn new_binding(ident: LocalBindingIdent, type_: Type, syn_repr: syn::PatIdent) -> Self {
+        Self {
+            kind: NewBindingPattern::new(ident, None, syn_repr.clone()).into(),
+            type_,
+            syn_repr: syn::Pat::Ident(syn_repr),
+        }
+    }
+
     pub fn new(syn_repr: syn::Pat, context: &mut AnalysisContext<'_>) -> Result<Self> {
         Ok(Self {
             kind: match &syn_repr {
@@ -183,8 +192,8 @@ impl Pattern {
     pub fn for_each_binding(&self, f: &mut impl FnMut(&crate::analysis::LocalBindingIdent)) {
         match &self.kind {
             PatternKind::NewBinding(pattern) => {
-                f(&pattern.ident);
-                if let Some(subpattern) = &pattern.subpattern {
+                f(pattern.ident());
+                if let Some(subpattern) = pattern.subpattern() {
                     subpattern.for_each_binding(f);
                 }
             }

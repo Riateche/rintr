@@ -247,13 +247,13 @@ impl FunctionDefinition {
                         bail!(ErrorLevel::Detailed, "invalid function kind")
                     }
                 };
-                let input = FunctionAnalysisInput {
-                    syn_repr: Arc::new(syn_repr),
-                    generics: generics.clone(),
-                    impl_or_trait_generics: implementation.impl_or_trait_generics().cloned(),
-                    fn_type: fn_type.clone(),
-                    fn_scope_path: fn_scope_path.clone(),
-                };
+                let input = FunctionAnalysisInput::new(
+                    Arc::new(syn_repr),
+                    generics.clone(),
+                    implementation.impl_or_trait_generics().cloned(),
+                    fn_type.clone(),
+                    fn_scope_path.clone(),
+                );
                 FunctionImplementation2::Regular(input, Arc::new(Mutex::new(None)))
             }
             FunctionImplementation::VariantConstructor(_)

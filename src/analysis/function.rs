@@ -9,6 +9,7 @@ use {
         context::InterpreterContext,
         definitions::TypeParameters,
         error::{ErrorLevel, Result},
+        execution::{ExecutionContext, ExpressionOutput},
         type_::{FnType, Type},
     },
     derive_more::From,
@@ -19,22 +20,51 @@ use {
     syn::spanned::Spanned,
 };
 
+/// Everything the analysis of one function needs to know about it.
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct FunctionAnalysisInput {
     #[serde(with = "serde_rc")]
-    pub syn_repr: Arc<SynFn>,
-    pub generics: TypeParameters,
-    pub impl_or_trait_generics: Option<TypeParameters>,
-    pub fn_type: FnType,
-    pub fn_scope_path: ScopePath,
+    syn_repr: Arc<SynFn>,
+    generics: TypeParameters,
+    impl_or_trait_generics: Option<TypeParameters>,
+    fn_type: FnType,
+    fn_scope_path: ScopePath,
 }
 
+impl FunctionAnalysisInput {
+    pub fn new(
+        syn_repr: Arc<SynFn>,
+        generics: TypeParameters,
+        impl_or_trait_generics: Option<TypeParameters>,
+        fn_type: FnType,
+        fn_scope_path: ScopePath,
+    ) -> Self {
+        Self {
+            syn_repr,
+            generics,
+            impl_or_trait_generics,
+            fn_type,
+            fn_scope_path,
+        }
+    }
+
+    /// Whether the function has a body to analyze. A trait method declaration doesn't.
+    pub fn has_body(&self) -> bool {
+        self.syn_repr.block().is_some()
+    }
+
+    pub fn ident(&self) -> &Ident {
+        self.syn_repr.ident()
+    }
+}
+
+/// A function body with every path resolved and every expression typed.
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct FunctionBody {
-    pub locals: IndexMap<LocalBindingIdent, Type>,
-    pub block: Block,
+    locals: IndexMap<LocalBindingIdent, Type>,
+    block: Block,
     #[serde(with = "serde_rc")]
-    pub syn_repr: Arc<SynFn>,
+    syn_repr: Arc<SynFn>,
 }
 
 #[derive(Debug, Clone, From, Serialize, Deserialize)]
@@ -75,6 +105,23 @@ impl SynFn {
 }
 
 impl FunctionBody {
+    pub(super) fn new(
+        locals: IndexMap<LocalBindingIdent, Type>,
+        block: Block,
+        syn_repr: Arc<SynFn>,
+    ) -> Self {
+        Self {
+            locals,
+            block,
+            syn_repr,
+        }
+    }
+
+    /// Run the body, binding the arguments the frame was set up with.
+    pub fn execute(&self, context: &mut ExecutionContext<'_, '_>) -> Result<ExpressionOutput> {
+        self.block.execute(context)
+    }
+
     pub fn parse(context: &InterpreterContext, input: &FunctionAnalysisInput) -> Result<Self> {
         let output = resolve_function_or_const(
             context,

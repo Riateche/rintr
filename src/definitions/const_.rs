@@ -151,12 +151,12 @@ impl ConstDefinition {
             type_: type_.clone(),
             expr: Some(Arc::new((*item.expr).clone())),
             body: Some(ConstBodySlot {
-                input: ConstAnalysisInput {
-                    syn_repr: Arc::new(item.clone().into()),
-                    impl_or_trait_generics: None,
+                input: ConstAnalysisInput::new(
+                    Arc::new(item.clone().into()),
+                    None,
                     type_,
-                    parent_scope_path: parent_scope_path.clone(),
-                },
+                    parent_scope_path.clone(),
+                ),
                 body: Arc::new(Mutex::new(None)),
             }),
         };
@@ -189,12 +189,12 @@ impl ConstDefinition {
             type_: type_.clone(),
             expr: Some(Arc::new(item.expr.clone())),
             body: Some(ConstBodySlot {
-                input: ConstAnalysisInput {
-                    syn_repr: Arc::new(item.clone().into()),
-                    impl_or_trait_generics: Some(impl_params),
+                input: ConstAnalysisInput::new(
+                    Arc::new(item.clone().into()),
+                    Some(impl_params),
                     type_,
-                    parent_scope_path: parent_scope_path.clone(),
-                },
+                    parent_scope_path.clone(),
+                ),
                 body: Arc::new(Mutex::new(None)),
             }),
         };
@@ -232,12 +232,12 @@ impl ConstDefinition {
                 .map(|(_eq, expr)| Arc::new(expr.clone())),
             body: if item.default.is_some() {
                 Some(ConstBodySlot {
-                    input: ConstAnalysisInput {
-                        syn_repr: Arc::new(item.clone().into()),
-                        impl_or_trait_generics: Some(trait_params),
+                    input: ConstAnalysisInput::new(
+                        Arc::new(item.clone().into()),
+                        Some(trait_params),
                         type_,
-                        parent_scope_path: parent_scope_path.clone(),
-                    },
+                        parent_scope_path.clone(),
+                    ),
                     body: Arc::new(Mutex::new(None)),
                 })
             } else {

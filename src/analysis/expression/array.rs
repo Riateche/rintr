@@ -16,8 +16,8 @@ use {
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct ArrayExpression {
-    pub elements: Vec<Expression>,
-    pub syn_repr: syn::ExprArray,
+    elements: Vec<Expression>,
+    syn_repr: syn::ExprArray,
 }
 
 impl ArrayExpression {

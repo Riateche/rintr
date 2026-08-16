@@ -107,15 +107,16 @@ pub fn parse_ident_pattern(
         let binding_ident = LocalBindingIdent::new(syn_repr.ident.clone());
         context.locals.insert(binding_ident.clone(), type_.clone());
         frame.add_binding(Binding::new(binding_ident.clone()));
-        Ok(PatternKind::NewBinding(NewBindingPattern {
-            ident: binding_ident,
-            subpattern: syn_repr
-                .subpat
-                .as_ref()
-                .map(|(_at, pattern)| Pattern::new((**pattern).clone(), context))
-                .transpose()?
-                .map(Box::new),
+        let subpattern = syn_repr
+            .subpat
+            .as_ref()
+            .map(|(_at, pattern)| Pattern::new((**pattern).clone(), context))
+            .transpose()?
+            .map(Box::new);
+        Ok(PatternKind::NewBinding(NewBindingPattern::new(
+            binding_ident,
+            subpattern,
             syn_repr,
-        }))
+        )))
     }
 }

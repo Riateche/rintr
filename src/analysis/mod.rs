@@ -1,4 +1,4 @@
-#![allow(dead_code, clippy::large_enum_variant)]
+#![allow(clippy::large_enum_variant)]
 
 //! Goals of analysis:
 //!
@@ -52,13 +52,13 @@ use {
 };
 
 #[derive(Debug, Clone, From, Serialize, Deserialize)]
-pub enum StructOrVariantDefinition {
+enum StructOrVariantDefinition {
     Struct(StructDefinition),
     Variant(EnumVariantDefinition),
 }
 
 impl StructOrVariantDefinition {
-    pub fn as_type(&self) -> Type {
+    fn as_type(&self) -> Type {
         match &self {
             StructOrVariantDefinition::Struct(definition) => {
                 Type::Struct(definition.as_type().clone())
@@ -69,28 +69,28 @@ impl StructOrVariantDefinition {
         }
     }
 
-    pub fn description_for_error(&self) -> String {
+    fn description_for_error(&self) -> String {
         match self {
             StructOrVariantDefinition::Struct(item) => format!("struct `{}`", item.type_scope()),
             StructOrVariantDefinition::Variant(item) => item.description_for_error(),
         }
     }
 
-    pub fn fields(&self) -> &FieldsDefinitionKind {
+    fn fields(&self) -> &FieldsDefinitionKind {
         match self {
             StructOrVariantDefinition::Struct(definition) => definition.fields(),
             StructOrVariantDefinition::Variant(definition) => definition.fields(),
         }
     }
 
-    pub fn type_params(&self) -> &TypeParameters {
+    fn type_params(&self) -> &TypeParameters {
         match self {
             StructOrVariantDefinition::Struct(definition) => definition.type_params(),
             StructOrVariantDefinition::Variant(definition) => definition.enum_().type_params(),
         }
     }
 
-    pub fn substitute_params(
+    fn substitute_params(
         &self,
         context: &InterpreterContext,
         span: &Span,
@@ -109,13 +109,13 @@ impl StructOrVariantDefinition {
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
-pub struct Literal {
-    pub type_: Type,
-    pub syn_repr: syn::Lit,
+struct Literal {
+    type_: Type,
+    syn_repr: syn::Lit,
 }
 
 impl Literal {
-    pub fn new(syn_repr: syn::Lit, context: &mut AnalysisContext<'_>) -> Result<Self> {
+    fn new(syn_repr: syn::Lit, context: &mut AnalysisContext<'_>) -> Result<Self> {
         let type_ = match &syn_repr {
             syn::Lit::Str(_) => Type::Str,
             syn::Lit::ByteStr(_) | syn::Lit::CStr(_) => {
@@ -167,7 +167,7 @@ impl Literal {
         Ok(Self { type_, syn_repr })
     }
 
-    pub fn substitute_params(
+    fn substitute_params(
         &self,
         context: &InterpreterContext,
         span: &Span,
@@ -186,7 +186,7 @@ impl Literal {
     ///
     /// The type was settled during analysis, so unlike the old executor this never has
     /// to guess what an unsuffixed literal means.
-    pub fn value(&self, error_level: ErrorLevel) -> Result<ValueBox> {
+    fn value(&self, error_level: ErrorLevel) -> Result<ValueBox> {
         fn parse<T>(literal: &impl LitBase10, error_level: ErrorLevel) -> Result<ValueBox>
         where
             T: FromStr + Value,
@@ -286,29 +286,29 @@ impl LitBase10 for syn::LitFloat {
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
-pub enum LocalInitValue {
+enum LocalInitValue {
     Expression(Expression),
     Argument(usize),
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
-pub struct Local {
-    pub pattern: Pattern,
-    pub type_ascription: Option<Type>,
-    pub init_value: Option<LocalInitValue>,
-    pub diverge: Option<Expression>,
-    pub syn_repr: SynLocalOrArg,
+struct Local {
+    pattern: Pattern,
+    type_ascription: Option<Type>,
+    init_value: Option<LocalInitValue>,
+    diverge: Option<Expression>,
+    syn_repr: SynLocalOrArg,
 }
 
 #[derive(Debug, Clone, From, Serialize, Deserialize)]
-pub enum SynLocalOrArg {
+enum SynLocalOrArg {
     Local(syn::Local),
     Arg(syn::PatType),
     Receiver(syn::Receiver),
 }
 
 impl SynLocalOrArg {
-    pub fn span(&self) -> Cow<'_, Span> {
+    fn span(&self) -> Cow<'_, Span> {
         match self {
             SynLocalOrArg::Local(local) => local.span(),
             SynLocalOrArg::Arg(pat_type) => pat_type.span(),
@@ -318,7 +318,7 @@ impl SynLocalOrArg {
 }
 
 impl Local {
-    pub fn new(syn_repr: syn::Local, context: &mut AnalysisContext<'_>) -> Result<Self> {
+    fn new(syn_repr: syn::Local, context: &mut AnalysisContext<'_>) -> Result<Self> {
         let (pattern, type_ascription) = if let syn::Pat::Type(pat_type) = &syn_repr.pat {
             let type_ = context.parse_type(&pat_type.ty)?;
             ((*pat_type.pat).clone(), Some(type_))
@@ -344,7 +344,7 @@ impl Local {
         })
     }
 
-    pub fn resolve(&mut self, context: &mut AnalysisContext<'_>) -> Result<()> {
+    fn resolve(&mut self, context: &mut AnalysisContext<'_>) -> Result<()> {
         if let Some(type_ascription) = &mut self.type_ascription {
             *type_ascription = type_ascription.substitute_params(
                 context.interpreter,
@@ -385,7 +385,7 @@ impl Local {
     ///
     /// The returned output is a unit value unless evaluating the initializer diverted
     /// control flow.
-    pub fn execute(&self, context: &mut ExecutionContext<'_, '_>) -> Result<ExpressionOutput> {
+    fn execute(&self, context: &mut ExecutionContext<'_, '_>) -> Result<ExpressionOutput> {
         let value = match &self.init_value {
             Some(LocalInitValue::Expression(expression)) => {
                 crate::pass_control_flow!(expression.execute(context)?)
@@ -427,7 +427,7 @@ impl Local {
         ));
     }
 
-    pub fn substitute_params(
+    fn substitute_params(
         &self,
         context: &InterpreterContext,
         span: &Span,
@@ -493,7 +493,7 @@ impl PartialEq<Ident> for LocalBindingIdent {
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
-pub enum Statement {
+enum Statement {
     Local(Box<Local>),
     Expr(Box<Expression>, Option<Token![;]>),
 }
@@ -526,7 +526,8 @@ impl Statement {
     ///
     /// [`Expr`]: Statement::Expr
     #[must_use]
-    pub fn is_expr(&self) -> bool {
+    #[allow(dead_code)]
+    fn is_expr(&self) -> bool {
         matches!(self, Self::Expr(..))
     }
 
@@ -534,18 +535,19 @@ impl Statement {
     ///
     /// [`Local`]: Statement::Local
     #[must_use]
-    pub fn is_local(&self) -> bool {
+    #[allow(dead_code)]
+    fn is_local(&self) -> bool {
         matches!(self, Self::Local(..))
     }
 
-    pub fn as_expr(&self) -> Option<(&Expression, Option<&Token![;]>)> {
+    fn as_expr(&self) -> Option<(&Expression, Option<&Token![;]>)> {
         match self {
             Statement::Local(_) => None,
             Statement::Expr(expression, semi) => Some((expression, semi.as_ref())),
         }
     }
 
-    pub fn substitute_params(
+    fn substitute_params(
         &self,
         context: &InterpreterContext,
         span: &Span,
@@ -568,13 +570,13 @@ impl Statement {
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
-pub struct Block {
-    pub statements: Vec<Statement>,
-    pub syn_repr: syn::Block,
+struct Block {
+    statements: Vec<Statement>,
+    syn_repr: syn::Block,
 }
 
 impl Block {
-    pub fn new(syn_repr: syn::Block, context: &mut AnalysisContext<'_>) -> Result<Self> {
+    fn new(syn_repr: syn::Block, context: &mut AnalysisContext<'_>) -> Result<Self> {
         let mut statements = Vec::new();
         for statement in &syn_repr.stmts {
             if let Some(statement) = Statement::new(statement.clone(), context)? {
@@ -587,7 +589,7 @@ impl Block {
         })
     }
 
-    pub fn resolve(
+    fn resolve(
         &mut self,
         context: &mut AnalysisContext<'_>,
         require_return_type: Option<(&Type, &Span)>,
@@ -610,7 +612,7 @@ impl Block {
         Ok(())
     }
 
-    pub fn last_expr_type(&self) -> (Type, Span) {
+    fn last_expr_type(&self) -> (Type, Span) {
         // A statement that diverges makes the rest of the block unreachable, so the
         // block produces no value of its own — `fn f() -> u32 { return 1; }` is not a
         // block of type `()`.
@@ -631,12 +633,12 @@ impl Block {
             .unwrap_or_else(|| (Type::UNIT, self.syn_repr.brace_token.span.close()))
     }
 
-    pub fn returned_types(&self) -> impl Iterator<Item = (Type, Span)> {
+    fn returned_types(&self) -> impl Iterator<Item = (Type, Span)> {
         // TODO: add output type of any matching break/return expression inside the block.
         once(self.last_expr_type())
     }
 
-    pub fn execute(&self, context: &mut ExecutionContext<'_, '_>) -> Result<ExpressionOutput> {
+    fn execute(&self, context: &mut ExecutionContext<'_, '_>) -> Result<ExpressionOutput> {
         let result = self.execute_statements(context);
         // Locals go out of scope with the block. Dropping the frame's handles is what
         // releases the borrows they hold, so a `&mut` taken inside a block does not
@@ -681,7 +683,7 @@ impl Block {
         Ok(ExpressionOutput::Value(result))
     }
 
-    pub fn substitute_params(
+    fn substitute_params(
         &self,
         context: &InterpreterContext,
         span: &Span,
@@ -704,7 +706,7 @@ impl Block {
 }
 
 #[derive(Debug, Clone, From, Serialize, Deserialize)]
-pub enum BlockOrExpression {
+enum BlockOrExpression {
     Block(Block),
     Expression(Expression),
 }
@@ -726,7 +728,7 @@ fn missing_fields_error_text<T: Display>(missing: &[T]) -> String {
     }
 }
 
-pub fn member_text(member: &syn::Member) -> String {
+fn member_text(member: &syn::Member) -> String {
     match member {
         syn::Member::Named(ident) => ident.to_string(),
         syn::Member::Unnamed(index) => index.index.to_string(),
