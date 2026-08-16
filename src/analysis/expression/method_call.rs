@@ -4,9 +4,8 @@ use {
             context::AnalysisContext,
             expression::{CallExpression, Expression},
         },
-        bail,
         context::InterpreterContext,
-        error::{Context, ErrorLevel, Result, ResultCollector, unsupported},
+        error::{Context, ErrorLevel, Result, ResultCollector},
         execution::ExecutionContext,
         execution::ExpressionOutput,
         scopes::find_matching_method,
@@ -91,6 +90,19 @@ impl MethodCallExpression {
             context.error_level,
         )?;
 
+        let mapping = context.insert_unknowns_mapping(
+            method.as_function().impl_or_trait_generics().context(
+                ErrorLevel::Detailed,
+                "missing impl or trait generics for method",
+            )?,
+        );
+        let method = method.substitute_params(
+            context.interpreter,
+            self.syn_repr.method.span(),
+            &mapping,
+            context.error_level,
+        )?;
+
         let method_receiver_type = method
             .receiver_type()
             .context(context.error_level, "missing receiver type")?;
@@ -102,14 +114,23 @@ impl MethodCallExpression {
                     method_receiver_type.is_ref_mut(),
                 )
             }
-            _ => bail!(unsupported(
-                &self.receiver.syn_repr,
-                format!(
-                    "receiver type: declared `{}`, actual `{}`",
-                    method_receiver_type, &self.receiver.type_
-                ),
-                context.error_level
-            )),
+            _ => {
+                context.equalize_types(
+                    method_receiver_type,
+                    method.ident().span(),
+                    &self.receiver.type_,
+                    Some(&self.receiver.syn_repr.span()),
+                )?;
+                (*self.receiver).clone()
+                //     bail!(unsupported(
+                //     &self.receiver.syn_repr,
+                //     format!(
+                //         "receiver type: declared `{}`, actual `{}`",
+                //         method_receiver_type, &self.receiver.type_
+                //     ),
+                //     context.error_level
+                // )),
+            }
         };
 
         CallExpression::from_method(

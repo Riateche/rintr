@@ -507,6 +507,13 @@ impl FunctionDefinition {
         *lock = Some(value);
         output
     }
+
+    pub fn has_receiver_argument(&self) -> bool {
+        self.0
+            .implementation
+            .signature()
+            .is_some_and(|sig| matches!(sig.inputs.first(), Some(syn::FnArg::Receiver(_))))
+    }
 }
 
 #[derive(Derivative, Clone, Serialize, Deserialize)]
@@ -647,5 +654,13 @@ impl FunctionImplementation {
             | FunctionImplementation::StructConstructor { .. }
             | FunctionImplementation::NoBody(_) => None,
         }
+    }
+
+    /// Returns `true` if the function implementation is [`TraitDefault`].
+    ///
+    /// [`TraitDefault`]: FunctionImplementation::TraitDefault
+    #[must_use]
+    pub fn is_trait_default(&self) -> bool {
+        matches!(self, Self::TraitDefault { .. })
     }
 }

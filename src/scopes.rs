@@ -1,6 +1,8 @@
 use {
     crate::{
-        CORE_PACKAGE_ID, bail,
+        CORE_PACKAGE_ID,
+        analysis::{insert_unknowns_mapping, type_substitutions},
+        bail,
         binding::BindingFrames,
         context::InterpreterContext,
         definitions::{
@@ -387,6 +389,7 @@ impl Scopes {
                 bail!(ErrorLevel::Detailed, "this is not a method");
             }
         }
+
         let item_self_or_receiver_type = if only_methods_with_receiver {
             resolved_item
                 .as_method()
@@ -415,24 +418,75 @@ impl Scopes {
         if type_matches {
             return Ok(resolved_item);
         }
-        if item.impl_generics().is_empty() {
-            if resolved_item.is_method() {
-                bail!(
-                    ErrorLevel::Detailed,
-                    format!(
-                        "this method can be called on a value of type `{}`, not `{}`",
-                        item_self_or_receiver_type, self_type
-                    )
-                );
-            } else {
-                bail!(
-                    ErrorLevel::Detailed,
-                    format!(
-                        "this item is only available on type `{}`, not `{}`",
-                        item_self_or_receiver_type, self_type
-                    )
-                );
+
+        println!(
+            "ok0 check_associated_item: type differs: {:?} vs {:?}",
+            item_self_or_receiver_type, self_type
+        );
+        // not supported for type yet
+        if !resolved_item.is_type() {
+            let method_mapping =
+                insert_unknowns_mapping(resolved_item.impl_or_trait_params()?, &[], &mut 0);
+            println!("ok1 method_mapping {method_mapping:?}");
+            let method_unknown_type = item_self_or_receiver_type.substitute_params(
+                ctx,
+                resolved_item.ident().span(),
+                &method_mapping,
+                error_level,
+            )?;
+            let mut self_mapping = IndexMap::new();
+            match self_type {
+                Type::Struct(self_type) => {
+                    self_mapping = insert_unknowns_mapping(
+                        self_type
+                            .struct_definition(ctx, ident.span(), error_level)?
+                            .type_params(),
+                        &[],
+                        &mut 0,
+                    );
+                }
+                _ => {}
             }
+            println!("ok1 self_mapping {self_mapping:?}");
+            let self_unknown_type = self_type.substitute_params(
+                ctx,
+                resolved_item.ident().span(),
+                &self_mapping,
+                error_level,
+            )?;
+            for method_unknown_type in [
+                method_unknown_type.clone(),
+                Type::new_ref(method_unknown_type),
+            ] {
+                if type_substitutions(&method_unknown_type, &self_unknown_type).is_some()
+                    || type_substitutions(self_type, &method_unknown_type).is_some()
+                {
+                    return Ok(resolved_item);
+                }
+            }
+        }
+
+        if resolved_item.is_method() && only_methods_with_receiver {
+            bail!(
+                ErrorLevel::Detailed,
+                format!(
+                    "this method can be called on a value of type `{}`, not `{}`",
+                    item_self_or_receiver_type, self_type
+                )
+            );
+        } else {
+            bail!(
+                ErrorLevel::Detailed,
+                format!(
+                    "this item is only available on type `{}`, not `{}`",
+                    item_self_or_receiver_type, self_type
+                )
+            );
+        }
+
+        /*
+        if item.impl_generics().is_empty() {
+
         }
 
         let mapping = infer_generic_params(
@@ -532,14 +586,14 @@ impl Scopes {
                 );
             }
         }
-
-        Ok(item)
+        Ok(item)*/
     }
 
     pub fn associated_item(
         &self,
         mut query: AssociatedItemQuery<'_>,
     ) -> Result<ImplItemDefinition> {
+        println!("--- associated_item start search");
         let AssociatedItemQuery {
             ctx,
             self_type,
@@ -1119,14 +1173,18 @@ pub fn find_matching_method(
                         bail!(error_level, "same find operation should return None again");
                     };
 
-                    bail!(error.with_first_message(
-                        format!(
-                            "no method `{}` found for {} in the current scope",
-                            method_name,
-                            receiver_type.description_for_error()
-                        ),
-                        Some("unresolved name".into())
-                    ));
+                    if error.id() == ErrorId::AssociatedItemNotFound {
+                        bail!(error.with_first_message(
+                            format!(
+                                "no method `{}` found for {} in the current scope",
+                                method_name,
+                                receiver_type.description_for_error()
+                            ),
+                            Some("unresolved name".into())
+                        ));
+                    } else {
+                        bail!(error);
+                    }
                 }
             }
         }

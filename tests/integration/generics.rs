@@ -107,12 +107,12 @@ fn generic_fn_cannot_infer_type() {
         }
         "#,
         @"
-    Error: type annotation needed
+    Error: cannot infer type parameter `T` of this associated function
        ╭─[ main.rs:4:5 ]
        │
      4 │     x();
-       │     ─┬─
-       │      ╰─── cannot infer type of the type parameter `T`
+       │     ┬
+       │     ╰── unknown type
        │
        ├─[ main.rs:4:5 ]
        │
@@ -859,4 +859,193 @@ fn turbofish_on_self_type_not_allowed() {
        │                        ╰──── not allowed on self constructor
     ───╯
     ");
+}
+
+#[test]
+fn struct_default_generic_param() {
+    assert_output(
+        r#"
+        struct S<T = u32>(T);
+
+        impl<T> S<T> {
+            fn new(value: T) -> S<T> {
+                S(value)
+            }
+
+            fn new_default(value: T) -> S {
+                S(42)
+            }
+        }
+
+        fn main() {
+            println!("{}", S(1));
+            println!("{}", S(1.5));
+
+            println!("{}", S::new(1));
+            println!("{}", S::new(1.5));
+
+            let x: S = S::new(1);
+            // TODO: support syn::Type::Infer
+            //let x: S<_> = S::new(1.5);
+            let x: S<f32> = S::new(1.5);
+
+            println!("{}", S::new_default(1));
+            println!("{}", S::new_default(1.5));
+        }
+
+        "#,
+        r#"
+        S(1)
+        S(1.5)
+        S(1)
+        S(1.5)
+        S(42)
+        S(42)
+        "#,
+    );
+}
+
+#[test]
+fn struct_default_generic_param_mismatch() {
+    assert_error!(
+        r#"
+        struct S<T = u32>(T);
+
+        impl<T> S<T> {
+            fn new(value: T) -> S<T> {
+                S(value)
+            }
+        }
+
+        fn main() {
+            let x: S = S::new(1.5);
+        }
+        "#,
+        @"
+    Error: type mismatch: expected `crate::S<f64>`, provided `crate::S<u32>`
+        ╭─[ main.rs:10:16 ]
+        │
+     10 │     let x: S = S::new(1.5);
+        │                ─────┬─────
+        │                     ╰─────── type mismatch
+    ────╯
+    "
+    );
+}
+
+#[test]
+fn struct_default_generic_param_no_arg() {
+    assert_output(
+        r#"
+        struct S<T = u32>(Option<T>);
+
+        impl<T> S<T> {
+            fn new() -> S<T> {
+                S(None)
+            }
+        }
+        impl S {
+            fn new2() -> S {
+                S(None)
+            }
+        }
+
+        fn main() {
+            println!("{}", S(Some(1)));
+            println!("{}", S(Some(1.5)));
+
+            println!("{}", S::new2());
+            let x: S = S::new();
+            let x: S<f32> = S::new();
+        }
+        "#,
+        r#"
+        S(Some(1))
+        S(Some(1.5))
+        S(None)
+        "#,
+    );
+}
+
+#[test]
+fn struct_default_generic_param_cannot_infer_none() {
+    assert_error!(
+        r#"
+        struct S<T = u32>(Option<T>);
+
+        fn main() {
+            println!("{}", S(None));
+        }
+        "#,
+        @r#"
+    Error: cannot fully infer type `core::option::Option<_>`
+       ╭─[ main.rs:4:22 ]
+       │
+     4 │     println!("{}", S(None));
+       │                    ┬ ──┬─
+       │                    ╰─────── cannot fully infer type `fn(core::option::Option<_>) -> crate::S<_>`
+       │                        │
+       │                        ╰─── unknown type
+    ───╯
+    "#
+    );
+}
+
+#[test]
+fn struct_default_generic_param_cannot_infer_new() {
+    assert_error!(
+        r#"
+        struct S<T = u32>(Option<T>);
+
+        impl<T> S<T> {
+            fn new() -> S<T> {
+                S(None)
+            }
+        }
+
+        fn main() {
+            println!("{}", S::new());
+        }
+        "#,
+        @r#"
+    Error: cannot fully infer type `fn() -> crate::S<_>`
+        ╭─[ main.rs:10:20 ]
+        │
+     10 │     println!("{}", S::new());
+        │                    ───┬──
+        │                       ╰──── unknown type
+    ────╯
+    "#
+    );
+}
+
+#[test]
+fn struct_default_in_struct_field() {
+    assert_output(
+        r#"
+        struct S<T = u32>(Option<T>);
+
+        impl<T> S<T> {
+            fn new() -> S<T> {
+                S(None)
+            }
+        }
+
+        struct S2 { f: S, }
+
+        impl S2 {
+            fn new() -> S2 {
+                S2 { f: S::new() }
+            }
+        }
+
+
+        fn main() {
+            println!("{}", S2::new());
+        }
+        "#,
+        r#"
+        S2 { f: S(None) }
+        "#,
+    );
 }

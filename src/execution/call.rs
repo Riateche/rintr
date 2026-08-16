@@ -22,7 +22,7 @@ pub fn call_function(
     arguments: Vec<(Cow<'_, Span>, ValueBox)>,
     span: &Span,
 ) -> Result<ValueBox> {
-    tracing::trace!(
+    println!(
         "call fn {} ({})",
         function.ident(),
         function.fn_scope_path()

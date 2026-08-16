@@ -276,7 +276,7 @@ pub fn resolve_path_as_struct_variant_or_union(
     match &resolved {
         ResolvedPath::TypeNamespaceItem(resolved) => match resolved {
             TypeNamespaceItemKind::Struct(item) => Ok(StructVariantOrUnion::Struct(
-                struct_to_type(context, item, true, error_level)?,
+                struct_to_type(context, item, false, error_level)?,
             )),
             TypeNamespaceItemKind::EnumVariant(item) => {
                 let enum_item = context.scopes.enum_item(&item.path().enum_scope)?;
@@ -899,7 +899,7 @@ fn scope_to_type(
         TypeNamespaceItemKind::Struct(item) => Ok(Some(Type::Struct(struct_to_type(
             ctx,
             item,
-            true,
+            false,
             error_level,
         )?))),
         TypeNamespaceItemKind::PrimitiveType(type_) => Ok(Some(type_.clone())),
@@ -2188,16 +2188,7 @@ fn parse_generic_args(ctx: &SegmentContext, item_generics: &[TypeParameter]) -> 
                     error_level,
                 )?
             }
-            EitherOrBoth::Right(param) => syn_type_to_type_with_binding_frames(
-                ctx.interpreter,
-                param.declaration_scope_path(),
-                param
-                    .default()
-                    .context(ctx.error_level, "expected param with default value")?,
-                ctx.binding_frames,
-                PathContext::Declaration,
-                error_level,
-            )?,
+            EitherOrBoth::Right(param) => Type::GenericParameter(param.clone()),
         };
 
         new_types.push(param_value);

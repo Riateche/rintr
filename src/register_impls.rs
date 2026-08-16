@@ -1,6 +1,6 @@
 use {
     crate::{
-        ScopePath, bail,
+        DEFAULT_PACKAGE_ID, ScopePath, bail,
         context::InterpreterContext,
         definitions::{InherentImpl, TraitImpl},
         error::{ErrorLevel, Result, unsupported},
@@ -43,6 +43,9 @@ pub fn register_impls<'a>(
                         continue;
                     }
                 };
+                if scope_path.package_id() == &*DEFAULT_PACKAGE_ID {
+                    println!("register impl for {self_type:?}");
+                }
                 context.scopes.get_mut(&impl_scope_path)?.self_type = Some(self_type.clone());
 
                 if let Some((negative, _trait_path, _for)) = &item_impl.trait_ {

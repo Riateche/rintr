@@ -1,6 +1,7 @@
 use {
     crate::{
         analysis::context::AnalysisContext,
+        bail,
         context::InterpreterContext,
         definitions::FunctionDefinition,
         error::{Error, ErrorId, ErrorLevel, Result},
@@ -102,7 +103,78 @@ impl FunctionPointerExpression {
             &self.syn_repr.span(),
             self_type,
             None,
-        )
+        )?;
+
+        if context.ensure_full_resolution {
+            for (param, type_) in self.definition.generics().pairs() {
+                if type_.has_unknowns(context.known_params) {
+                    let fn_text = if self.definition.has_receiver_argument() {
+                        "method"
+                    } else {
+                        "associated function"
+                    };
+                    let message = if type_.is_unknown() || type_.is_generic_parameter() {
+                        format!(
+                            "cannot infer type parameter `{}` of this {}",
+                            param.ident(),
+                            fn_text,
+                        )
+                    } else {
+                        format!(
+                            "cannot fully infer type `{}` of the type parameter `{}`\
+                            of this {}",
+                            type_,
+                            param.ident(),
+                            fn_text,
+                        )
+                    };
+                    bail!(
+                        Error::new(
+                            ErrorId::CannotInferType,
+                            &self.syn_repr.span(),
+                            message,
+                            "unknown type",
+                            context.error_level
+                        )
+                        .with_detail(param.ident(), "type parameter defined here")
+                    );
+                }
+            }
+
+            if let Some(generics) = self.definition.impl_or_trait_generics() {
+                for type_ in generics.values() {
+                    let impl_generics_text = if self.definition.implementation().is_trait_default()
+                    {
+                        "trait generics"
+                    } else {
+                        "impl generics"
+                    };
+                    let fn_text = if self.definition.has_receiver_argument() {
+                        "method"
+                    } else {
+                        "associated function"
+                    };
+                    if type_.has_unknowns(context.known_params) {
+                        let message = if type_.is_unknown() || type_.is_generic_parameter() {
+                            format!("cannot infer {impl_generics_text} of this {fn_text}")
+                        } else {
+                            format!(
+                                "cannot fully infer type `{type_}` in {impl_generics_text} of this {fn_text}"
+                            )
+                        };
+                        bail!(Error::new(
+                            ErrorId::CannotInferType,
+                            &self.syn_repr.span(),
+                            message,
+                            "unknown type",
+                            context.error_level
+                        ));
+                    }
+                }
+            }
+        }
+
+        Ok(())
     }
 
     pub fn execute(&self) -> Result<ExpressionOutput> {
