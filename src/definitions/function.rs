@@ -9,11 +9,13 @@ use {
         definitions::{
             EnumVariantDefinition, FieldsDefinitionKind, StructDefinition, TypeParameter,
             as_mut_unwrap, bounds::Bounds, generic_param::TypeParameters,
+            trait_::instantiated_trait,
         },
         error::{Context, ErrorLevel, Result},
         executor::{syn_return_type_to_type, syn_type_to_type},
         name_resolver::PathContext,
         parser::ItemFnNoBody,
+        scopes::TraitRequest,
         type_::Type,
         value::FnValue,
     },
@@ -432,7 +434,45 @@ impl FunctionDefinition {
             builtin: self.0.builtin.clone(),
         };
 
-        Ok(Self(Arc::new(inner)))
+        Self(Arc::new(inner)).resolve_trait_item(context, span, error_level)
+    }
+
+    /// Replace a trait item with the one its implementation provides, once `Self` is
+    /// known.
+    ///
+    /// A trait item is a placeholder: the code that runs lives in the `impl` for the
+    /// concrete type. Doing this here means execution only ever sees items that have an
+    /// implementation behind them.
+    fn resolve_trait_item(
+        self,
+        context: &InterpreterContext,
+        span: &Span,
+        error_level: ErrorLevel,
+    ) -> Result<Self> {
+        let Some(trait_generics) = self.0.implementation.trait_generics() else {
+            return Ok(self);
+        };
+        let Some((self_type, trait_instance)) = instantiated_trait(context, trait_generics)? else {
+            return Ok(self);
+        };
+
+        let trait_impl = context.scopes.trait_impl(
+            context,
+            &self_type,
+            TraitRequest::Instance(&trait_instance),
+            span,
+            error_level,
+        )?;
+        match trait_impl.item(&self.0.ident) {
+            // The implementation overrides this item.
+            Ok(item) => Ok(item
+                .as_method()
+                .context(ErrorLevel::Detailed, "trait item is not a method")?
+                .as_function()
+                .clone()),
+            // It doesn't, so the trait's own default is what runs.
+            Err(_) => Ok(self),
+        }
     }
 
     pub fn analyzed_body(
@@ -618,6 +658,21 @@ impl FunctionImplementation {
             FunctionImplementation::StructConstructor(struct_) => {
                 Cow::Borrowed(struct_.ident().span())
             }
+        }
+    }
+
+    /// Generic parameters of the trait this item belongs to, if it is a trait item.
+    ///
+    /// An item of an `impl` block is not a trait item even when the block implements a
+    /// trait: it already is the implementation.
+    pub fn trait_generics(&self) -> Option<&TypeParameters> {
+        match self {
+            FunctionImplementation::TraitDefault { trait_generics, .. } => Some(trait_generics),
+            FunctionImplementation::Associated { .. }
+            | FunctionImplementation::Regular(_)
+            | FunctionImplementation::VariantConstructor { .. }
+            | FunctionImplementation::StructConstructor { .. }
+            | FunctionImplementation::NoBody(_) => None,
         }
     }
 
