@@ -146,6 +146,14 @@ impl ImplItemDefinition {
         }
     }
 
+    pub fn as_const(&self) -> Option<&ConstDefinition> {
+        if let Self::Const(definition) = self {
+            Some(definition)
+        } else {
+            None
+        }
+    }
+
     pub fn as_method(&self) -> Option<&MethodDefinition> {
         if let Self::Method(v) = self {
             Some(v)

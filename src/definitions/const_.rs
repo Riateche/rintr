@@ -6,11 +6,12 @@ use {
         analysis::{ConstAnalysisInput, ConstBody},
         bail,
         context::InterpreterContext,
-        definitions::TypeParameters,
-        error::{ErrorLevel, Result},
+        definitions::{TypeParameters, trait_::instantiated_trait},
+        error::{Context, ErrorLevel, Result},
         execution::{CallFrame, ExecutionContext, evaluate_const},
         executor::syn_type_to_type,
         name_resolver::PathContext,
+        scopes::TraitRequest,
         type_::Type,
         value::ValueBox,
     },
@@ -100,6 +101,9 @@ struct ConstDefinitionInner {
     type_: Type,
     self_type: Option<Type>,
     impl_or_trait_params: Option<TypeParameters>,
+    /// Whether this const is declared in a `trait` rather than an `impl`. A trait const
+    /// is a placeholder until `Self` is known.
+    is_trait_item: bool,
     #[serde(with = "serde_rc")]
     #[derivative(Debug = "ignore")]
     expr: Option<Arc<syn::Expr>>,
@@ -145,6 +149,7 @@ impl ConstDefinition {
             ident: item.ident.clone(),
             self_type: None,
             impl_or_trait_params: None,
+            is_trait_item: false,
             type_: type_.clone(),
             expr: Some(Arc::new((*item.expr).clone())),
             body: Some(ConstBodySlot {
@@ -182,6 +187,7 @@ impl ConstDefinition {
             ident: item.ident.clone(),
             self_type: Some(self_type.clone()),
             impl_or_trait_params: Some(impl_params.clone()),
+            is_trait_item: false,
             type_: type_.clone(),
             expr: Some(Arc::new(item.expr.clone())),
             body: Some(ConstBodySlot {
@@ -220,6 +226,7 @@ impl ConstDefinition {
             ident: item.ident.clone(),
             self_type: Some(self_type.clone()),
             impl_or_trait_params: Some(trait_params.clone()),
+            is_trait_item: true,
             type_: type_.clone(),
             expr: item
                 .default
@@ -266,7 +273,7 @@ impl ConstDefinition {
         mapping: &IndexMap<Type, Type>,
         error_level: ErrorLevel,
     ) -> Result<ConstDefinition> {
-        Ok(Self(Arc::new(ConstDefinitionInner {
+        Self(Arc::new(ConstDefinitionInner {
             impl_or_trait_params: if let Some(g) = &self.0.impl_or_trait_params {
                 Some(g.substitute_params(context, span, mapping, error_level)?)
             } else {
@@ -284,9 +291,44 @@ impl ConstDefinition {
                 .as_ref()
                 .map(|t| t.substitute_params(context, span, mapping, error_level))
                 .transpose()?,
+            is_trait_item: self.0.is_trait_item,
             expr: self.0.expr.clone(),
             body: self.0.body.clone(),
-        })))
+        }))
+        .resolve_trait_item(context, span, error_level)
+    }
+
+    /// Replace a trait const with the one its implementation provides, once `Self` is
+    /// known. An implementation that doesn't override it keeps the trait's default.
+    fn resolve_trait_item(
+        self,
+        context: &InterpreterContext,
+        span: &Span,
+        error_level: ErrorLevel,
+    ) -> Result<Self> {
+        if !self.0.is_trait_item {
+            return Ok(self);
+        }
+        let Some(trait_generics) = &self.0.impl_or_trait_params else {
+            return Ok(self);
+        };
+        let Some((self_type, trait_instance)) = instantiated_trait(context, trait_generics)? else {
+            return Ok(self);
+        };
+        let trait_impl = context.scopes.trait_impl(
+            context,
+            &self_type,
+            TraitRequest::Instance(&trait_instance),
+            span,
+            error_level,
+        )?;
+        match trait_impl.item(&self.0.ident) {
+            Ok(item) => Ok(item
+                .as_const()
+                .context(ErrorLevel::Detailed, "trait item is not a const")?
+                .clone()),
+            Err(_) => Ok(self),
+        }
     }
 
     pub fn evaluate(

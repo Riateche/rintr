@@ -962,6 +962,36 @@ fn trait_const_default_with_self_type() {
 }
 
 #[test]
+fn trait_const_read_through_default_method() {
+    // The const is named as `Self::N` from a default method, so which one it is only
+    // becomes clear once `Self` is known.
+    assert_output(
+        r#"
+        trait Tr {
+            const N: u32 = 1_u32;
+            fn get(&self) -> u32 {
+                Self::N
+            }
+        }
+        struct A;
+        struct B;
+        impl Tr for A {}
+        impl Tr for B {
+            const N: u32 = 2_u32;
+        }
+        fn main() {
+            println!("{}", A.get());
+            println!("{}", B.get());
+        }
+        "#,
+        "
+        1
+        2
+        ",
+    );
+}
+
+#[test]
 fn trait_default_param_chain() {
     assert_output(
         r#"

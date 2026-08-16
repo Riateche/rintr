@@ -1,6 +1,7 @@
 use {
     super::Bound,
     crate::{
+        bail,
         context::InterpreterContext,
         definitions::{
             ConstDefinition, ImplItemDefinition, MethodDefinition, TraitImplItemKind,
@@ -374,6 +375,46 @@ impl Display for TraitPath {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         write!(f, "{}::{}", self.parent_scope_path, self.ident)
     }
+}
+
+/// The trait instance a trait item belongs to, together with its `Self` type, taken
+/// from the trait's generic parameters as they currently stand.
+///
+/// Returns `None` while `Self` is still generic: until it is known, there is no single
+/// implementation the item could refer to.
+pub fn instantiated_trait(
+    context: &InterpreterContext,
+    trait_generics: &TypeParameters,
+) -> Result<Option<(Type, TraitInstance)>> {
+    // `Self` is the first of a trait's generic parameters, and it is declared by the
+    // trait, so its declaration scope is the trait's own scope.
+    let Some((self_type, arguments)) = trait_generics.values().split_first() else {
+        return Ok(None);
+    };
+    if self_type.has_type_params() {
+        return Ok(None);
+    }
+    let (parent_scope_path, trait_component) = trait_generics
+        .params()
+        .first()
+        .context(ErrorLevel::Detailed, "trait without a `Self` parameter")?
+        .declaration_scope_path()
+        .split_last()
+        .context(ErrorLevel::Detailed, "trait scope without a parent")?;
+    let ScopePathComponent::Trait(ident) = trait_component else {
+        bail!(ErrorLevel::Detailed, "unexpected kind of trait scope");
+    };
+    let trait_instance = TraitInstance {
+        trait_: context
+            .scopes
+            .trait_item(&TraitPath {
+                parent_scope_path,
+                ident,
+            })?
+            .clone(),
+        arguments: arguments.to_vec(),
+    };
+    Ok(Some((self_type.clone(), trait_instance)))
 }
 
 impl From<TraitPath> for ScopePath {
