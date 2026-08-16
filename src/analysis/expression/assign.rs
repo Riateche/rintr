@@ -3,7 +3,11 @@ use {
         analysis::{context::AnalysisContext, expression::Expression},
         context::InterpreterContext,
         error::{ErrorLevel, Result, ResultCollector},
+        execution::ExecutionContext,
+        executor::ExpressionOutput,
+        pass_control_flow,
         type_::Type,
+        value::DeferredDeref,
     },
     indexmap::IndexMap,
     proc_macro2::Span,
@@ -40,6 +44,24 @@ impl AssignExpression {
         ));
         // TODO: verify that left is a valid place expression.
         results.into()
+    }
+
+    pub fn execute(&self, context: &mut ExecutionContext<'_, '_>) -> Result<ExpressionOutput> {
+        // The right side is evaluated first.
+        let right =
+            pass_control_flow!(self.right.execute(context)?).into_inner(&self.syn_repr.right)?;
+        let left = pass_control_flow!(self.left.execute(context)?);
+        let mut left = left.try_write(&self.syn_repr.left)?;
+        if let Some(deferred) = left.downcast_mut::<DeferredDeref>() {
+            deferred.with_deref_mut(&self.syn_repr.left, true, |left| {
+                *left = right;
+                Ok(())
+            })?;
+        } else {
+            // TODO: validate place expression.
+            *left = right;
+        }
+        Ok(ExpressionOutput::unit())
     }
 
     pub fn substitute_params(

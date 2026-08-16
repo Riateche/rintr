@@ -7,7 +7,7 @@ use {
         definitions::TraitPath,
         ensure,
         error::{Context, Error, ErrorId, ErrorLevel, Result},
-        executor::{ExecutionContext, call_function},
+        execution::{ExecutionContext, call_function},
         name_resolver::{PathContext, resolve_path_as_module},
         operators::WELL_KNOWN_TRAITS,
         package::Package,
@@ -964,7 +964,7 @@ fn const_eval_select(input: BuiltinFunctionInput<'_, '_>) -> Result<ValueBox> {
     );
 
     call_function(
-        input.context,
+        &mut { input.context },
         &called_at_rt.0,
         // TODO: find a way to pass by value
         args_value

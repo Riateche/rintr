@@ -3,7 +3,8 @@ use {
         analysis::{context::AnalysisContext, pattern::Pattern},
         context::InterpreterContext,
         ensure,
-        error::{ErrorLevel, Result},
+        error::{Context, ErrorLevel, Result},
+        execution::ExecutionContext,
         type_::{TupleType, Type},
     },
     indexmap::IndexMap,
@@ -60,6 +61,36 @@ impl TuplePattern {
             )?;
         }
         Ok(())
+    }
+
+    pub fn match_value(
+        &self,
+        value: &crate::value::ValueBox,
+        context: &mut ExecutionContext<'_, '_>,
+    ) -> Result<bool> {
+        let span = self.syn_repr.span();
+        let fields = {
+            let value = value.try_read(&span)?;
+            let tuple = value
+                .downcast_ref::<crate::value::TupleValue>()
+                .context(context.error_level, "expected a tuple value")?;
+            tuple
+                .fields()
+                .iter()
+                .map(|field| field.clone_handle())
+                .collect::<Vec<_>>()
+        };
+        crate::ensure!(
+            fields.len() == self.fields.len(),
+            context.error_level,
+            "tuple pattern field count mismatch"
+        );
+        for (pattern, field) in self.fields.iter().zip(&fields) {
+            if !pattern.match_value(field, context)? {
+                return Ok(false);
+            }
+        }
+        Ok(true)
     }
 
     pub fn substitute_params(

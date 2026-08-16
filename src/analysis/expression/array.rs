@@ -1,8 +1,11 @@
 use {
     crate::{
         analysis::{context::AnalysisContext, expression::Expression},
+        bail,
         context::InterpreterContext,
-        error::{ErrorLevel, Result, ResultCollector},
+        error::{ErrorLevel, Result, ResultCollector, unsupported},
+        execution::ExecutionContext,
+        executor::ExpressionOutput,
         type_::Type,
     },
     indexmap::IndexMap,
@@ -41,6 +44,14 @@ impl ArrayExpression {
             ));
         }
         results.into()
+    }
+
+    pub fn execute(&self, context: &mut ExecutionContext<'_, '_>) -> Result<ExpressionOutput> {
+        bail!(unsupported(
+            &self.syn_repr,
+            "array expression",
+            context.error_level
+        ));
     }
 
     pub fn substitute_params(

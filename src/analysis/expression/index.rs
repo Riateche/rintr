@@ -2,7 +2,9 @@ use {
     crate::{
         analysis::{context::AnalysisContext, expression::Expression},
         context::InterpreterContext,
-        error::{Context, ErrorLevel, Result, ResultCollector},
+        error::{Context, ErrorLevel, Result, ResultCollector, unsupported},
+        execution::ExecutionContext,
+        executor::ExpressionOutput,
         operators::WELL_KNOWN_TRAITS,
         scopes::TraitRequest,
         type_::Type,
@@ -87,6 +89,15 @@ impl IndexExpression {
             }
         }
         results.into()
+    }
+
+    pub fn execute(&self, context: &mut ExecutionContext<'_, '_>) -> Result<ExpressionOutput> {
+        // `Index` is never promoted to a call, so there is nothing to execute.
+        crate::bail!(unsupported(
+            &self.syn_repr,
+            "index expression",
+            context.error_level
+        ));
     }
 
     pub fn substitute_params(

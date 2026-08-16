@@ -4,6 +4,7 @@ use {
         context::InterpreterContext,
         definitions::FunctionDefinition,
         error::{Error, ErrorId, ErrorLevel, Result},
+        executor::ExpressionOutput,
         type_::Type,
     },
     derive_more::From,
@@ -102,6 +103,10 @@ impl FunctionPointerExpression {
             self_type,
             None,
         )
+    }
+
+    pub fn execute(&self) -> Result<ExpressionOutput> {
+        Ok(ExpressionOutput::Value(self.definition.as_value()))
     }
 
     pub fn substitute_params(

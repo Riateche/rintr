@@ -23,7 +23,7 @@ use {
     itertools::Itertools,
     serde::{Deserialize, Serialize},
     std::{mem, sync::Arc},
-    syn::Ident,
+    syn::{Ident, spanned::Spanned},
 };
 
 #[derive(Debug, Clone, From, Serialize, Deserialize)]
@@ -304,7 +304,7 @@ fn resolve_locals_and_block(
     for (ident, local) in &mut *context.locals {
         if let Some(new_local) = results.add_value(local.substitute_params(
             context.interpreter,
-            ident.0.span(),
+            &ident.0.span(),
             context.current_type_substitutions,
             ErrorLevel::Detailed,
         )) {
@@ -327,7 +327,18 @@ fn resolve_locals_and_block(
                     .return_type_span(),
             )),
         ),
-        BlockOrExpression::Expression(expression) => expression.resolve(context),
+        BlockOrExpression::Expression(expression) => {
+            let result = expression.resolve(context);
+            // A const's declared type is the type its body has to produce. Without this
+            // nothing would ever compare the two.
+            let declared_type = context.type_.clone();
+            let (body_type, body_span) = (
+                expression.type_.clone(),
+                expression.syn_repr.span().into_owned(),
+            );
+            results.add(result);
+            context.equalize_types(&body_type, &body_span, &declared_type, None)
+        }
     };
     results.add(r);
     results.into()

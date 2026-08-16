@@ -7,6 +7,7 @@ use {
         builtins::{BuiltinFunctionArgument, BuiltinFunctionInput},
         definitions::{FunctionDefinition, FunctionImplementation},
         error::{Context, Error, ErrorId, Result, unsupported},
+        execution::{CallFrame, ExecutionContext as NewExecutionContext},
         executor::{
             ExecutionContext,
             block::execute_block_inner,
@@ -98,6 +99,10 @@ pub fn call_function(
     }
 
     if let Some(builtin) = function.builtin() {
+        // Builtins run on the new engine's context. They only need the interpreter and
+        // the error level, so a throwaway frame is enough; the old engine keeps its
+        // locals in binding frames anyway.
+        let mut frame = CallFrame::new();
         let input = BuiltinFunctionInput {
             generic_arguments: function.generics().values(),
             arguments: arguments
@@ -105,7 +110,11 @@ pub fn call_function(
                 .map(|(span, value)| BuiltinFunctionArgument { span, value })
                 .collect(),
             call_span: span,
-            context: context.reborrow(),
+            context: NewExecutionContext {
+                interpreter: context.interpreter,
+                frame: &mut frame,
+                error_level: context.error_level,
+            },
         };
         return builtin(input);
     }

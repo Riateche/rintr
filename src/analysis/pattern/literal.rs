@@ -3,6 +3,7 @@ use {
         analysis::{Literal, context::AnalysisContext},
         context::InterpreterContext,
         error::{ErrorLevel, Result},
+        execution::ExecutionContext,
         type_::Type,
     },
     indexmap::IndexMap,
@@ -34,6 +35,15 @@ impl LiteralPattern {
         )?;
         // TODO: validate type after substitution
         context.equalize_types(&self.literal.type_, &self.syn_repr.span(), self_type, None)
+    }
+
+    pub fn match_value(
+        &self,
+        value: &crate::value::ValueBox,
+        context: &mut ExecutionContext<'_, '_>,
+    ) -> Result<bool> {
+        let expected = self.literal.value(context.error_level)?;
+        crate::analysis::pattern::values_are_equal(value, &expected, &self.syn_repr, context)
     }
 
     pub fn substitute_params(

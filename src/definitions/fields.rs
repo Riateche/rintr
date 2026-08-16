@@ -42,11 +42,13 @@ impl FieldsDefinitionKind {
                 let fields = fields
                     .named
                     .iter()
-                    .map(|f| {
+                    .enumerate()
+                    .map(|(index, f)| {
                         FieldDefinition::parse(
                             context,
                             enum_scope_path,
                             f,
+                            index,
                             binding_frames,
                             error_level,
                         )
@@ -60,11 +62,13 @@ impl FieldsDefinitionKind {
                 fields
                     .unnamed
                     .iter()
-                    .map(|f| {
+                    .enumerate()
+                    .map(|(index, f)| {
                         FieldDefinition::parse(
                             context,
                             enum_scope_path,
                             f,
+                            index,
                             binding_frames,
                             error_level,
                         )
@@ -216,6 +220,8 @@ impl FieldsDefinitionKind {
 pub struct FieldDefinition {
     ident: Option<Ident>,
     type_: Type,
+    /// Position of this field within its struct or variant, in declaration order.
+    index: usize,
     span: Span,
 }
 
@@ -224,12 +230,14 @@ impl FieldDefinition {
         context: &InterpreterContext,
         scope_path: &ScopePath,
         item: &syn::Field,
+        index: usize,
         binding_frames: &BindingFrames,
         error_level: ErrorLevel,
     ) -> Result<Self> {
         Ok(Self {
             span: item.span().into_owned(),
             ident: item.ident.clone(),
+            index,
             type_: syn_type_to_type_with_binding_frames(
                 context,
                 scope_path,
@@ -249,6 +257,10 @@ impl FieldDefinition {
         self.ident.as_ref()
     }
 
+    pub fn index(&self) -> usize {
+        self.index
+    }
+
     pub fn span(&self) -> &Span {
         &self.span
     }
@@ -265,6 +277,7 @@ impl FieldDefinition {
             type_: self
                 .type_
                 .substitute_params(context, span, mapping, error_level)?,
+            index: self.index,
             span: self.span.clone(),
         })
     }

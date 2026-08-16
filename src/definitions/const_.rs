@@ -5,13 +5,13 @@ use {
         ScopePath,
         analysis::{ConstAnalysisInput, ConstBody},
         bail,
-        binding::BindingFrameKind,
         context::InterpreterContext,
         definitions::TypeParameters,
-        error::{Context, ErrorLevel, Result},
-        executor::{ExecutionContext, ExpressionOutput, execute_expression, syn_type_to_type},
+        error::{ErrorLevel, Result},
+        execution::{CallFrame, ExecutionContext, evaluate_const},
+        executor::syn_type_to_type,
         name_resolver::PathContext,
-        type_::{Type, TypeHint},
+        type_::Type,
         value::ValueBox,
     },
     derivative::Derivative,
@@ -291,47 +291,17 @@ impl ConstDefinition {
 
     pub fn evaluate(
         &self,
-        mut context: ExecutionContext<'_, '_>,
+        context: &InterpreterContext,
         span: &Span,
         error_level: ErrorLevel,
     ) -> Result<ValueBox> {
-        let frame = context
-            .binding_frames
-            .push_frame(BindingFrameKind::Const, self.0.parent_scope_path.clone());
-
-        if let Some(generics) = &self.0.impl_or_trait_params {
-            generics.ensure_all_set(span, error_level)?;
-            for (key, value) in generics.params().iter().zip(generics.values()) {
-                frame.add_generic(key.clone(), value.clone());
-            }
-        }
-
-        let expr = self
-            .0
-            .expr
-            .as_ref()
-            .context(error_level, "cannot evaluate const without default value")?;
-
-        let _ = self.analyzed_body(context.interpreter, error_level)?;
-        let value = execute_expression(
-            context.reborrow(),
-            &self.0.parent_scope_path,
-            expr,
-            &TypeHint::Exact(self.0.type_.clone()),
-        );
-        context.binding_frames.pop_frame()?;
-        match value? {
-            ExpressionOutput::Value(value) => Ok(value),
-            ExpressionOutput::Break(request) => {
-                Err(request.break_outside_loop_error(context.error_level))
-            }
-            ExpressionOutput::Continue(request) => {
-                Err(request.continue_outside_loop_error(context.error_level))
-            }
-            ExpressionOutput::Return(request) => {
-                Err(request.return_outside_fn_error(context.error_level))
-            }
-        }
+        let mut frame = CallFrame::new();
+        let mut context = ExecutionContext {
+            interpreter: context,
+            frame: &mut frame,
+            error_level,
+        };
+        evaluate_const(&mut context, self, span)
     }
 
     pub fn analyzed_body(

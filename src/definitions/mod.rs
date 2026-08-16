@@ -36,7 +36,7 @@ pub use {
         EnumDefinition, EnumItem, EnumVariantDefinition, EnumVariantItem, EnumVariantValueItem,
     },
     fields::{FieldDefinition, FieldsDefinitionKind},
-    function::{FunctionDefinition, FunctionImplementation, FunctionItem},
+    function::{FunctionDefinition, FunctionImplementation, FunctionImplementation2, FunctionItem},
     generic_param::{TypeParameter, TypeParameters},
     impl_::{InherentImpl, ResolvedInherentImpl},
     method::MethodDefinition,

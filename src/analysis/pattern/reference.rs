@@ -3,6 +3,7 @@ use {
         analysis::{context::AnalysisContext, pattern::Pattern},
         context::InterpreterContext,
         error::{ErrorLevel, Result},
+        execution::ExecutionContext,
         type_::Type,
     },
     indexmap::IndexMap,
@@ -35,6 +36,21 @@ impl ReferencePattern {
             Type::Ref { target }
         };
         context.equalize_types(&expected_type, &self.syn_repr.span(), self_type, None)
+    }
+
+    pub fn match_value(
+        &self,
+        _value: &crate::value::ValueBox,
+        context: &mut ExecutionContext<'_, '_>,
+    ) -> Result<bool> {
+        // A `RefValue` holds a read permit rather than the referent's `ValueBox`, so
+        // there is nothing to hand to the inner pattern. The old executor did not
+        // support these either.
+        crate::bail!(crate::error::unsupported(
+            &self.syn_repr,
+            "reference pattern",
+            context.error_level
+        ));
     }
 
     pub fn substitute_params(

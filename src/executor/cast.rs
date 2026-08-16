@@ -8,7 +8,7 @@ use {
         },
         name_resolver::PathContext,
         pass_control_flow,
-        type_::{IntegerType, TypeHint},
+        type_::{IntegerType, Type, TypeHint},
         value::ValueBox,
     },
     proc_macro2::Span,
@@ -39,26 +39,34 @@ pub fn execute_cast_expression(
         &TypeHint::Infer
     )?);
 
-    if let Some(source_value) = CastSourceValue::load(&source, &expr.expr.span())? {
+    cast_value(&source, &destination_type, expr, context.error_level).map(ExpressionOutput::Value)
+}
+
+/// Cast `source` to `destination_type`.
+pub fn cast_value(
+    source: &ValueBox,
+    destination_type: &Type,
+    span: &impl Spanned,
+    error_level: ErrorLevel,
+) -> Result<ValueBox> {
+    if let Some(source_value) = CastSourceValue::load(source, &span.span())? {
         if let Some(destination_int_type) =
             destination_type.as_numeric().and_then(|t| t.as_integer())
         {
-            return Ok(ExpressionOutput::Value(
-                source_value.cast_to(*destination_int_type),
-            ));
+            return Ok(source_value.cast_to(*destination_int_type));
         }
     }
 
     bail!(Error::new(
         ErrorId::InvalidCast,
-        expr,
+        span,
         format!(
             "unable to cast from {} to {}",
             source.type_().description_for_error(),
             destination_type.description_for_error()
         ),
         "an `as` expression can only be used to convert between primitive types or to coerce to a specific trait object",
-        context.error_level
+        error_level
     ));
 }
 

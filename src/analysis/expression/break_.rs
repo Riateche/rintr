@@ -3,6 +3,9 @@ use {
         analysis::{context::AnalysisContext, expression::Expression},
         context::InterpreterContext,
         error::{ErrorLevel, Result, ResultCollector},
+        execution::ExecutionContext,
+        executor::{BreakRequest, ExpressionOutput},
+        pass_control_flow,
         type_::Type,
     },
     indexmap::IndexMap,
@@ -37,6 +40,18 @@ impl BreakExpression {
         }
         results.add(context.equalize_types(self_type, &self.syn_repr.span(), &Type::Never, None));
         results.into()
+    }
+
+    pub fn execute(&self, context: &mut ExecutionContext<'_, '_>) -> Result<ExpressionOutput> {
+        let value = match &self.value {
+            Some(value) => Some(pass_control_flow!(value.execute(context)?)),
+            None => None,
+        };
+        Ok(ExpressionOutput::Break(BreakRequest {
+            span: self.syn_repr.span().into_owned(),
+            label: self.syn_repr.label.clone().map(Into::into),
+            value,
+        }))
     }
 
     pub fn substitute_params(
