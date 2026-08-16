@@ -58,6 +58,9 @@ pub enum Type {
         target: Box<Type>,
     },
     GenericParameter(TypeParameter),
+    // No type information provided.
+    Infer,
+    // Temporart type ID assigned during type inference.
     Unknown(UnknownType),
     #[expect(clippy::enum_variant_names)]
     AssociatedType(Box<UnresolvedAssociatedType>),
@@ -162,6 +165,7 @@ impl Type {
             },
             Type::Str => lang_type_scope("str"),
             Type::GenericParameter(_)
+            | Type::Infer
             | Type::Unknown(_)
             | Type::AssociatedType(_)
             | Type::Never
@@ -183,7 +187,8 @@ impl Type {
             | Type::Never
             | Type::Slice { .. }
             | Type::Fn(_)
-            | Type::Unknown(_) => &LANGUAGE_PRELUDE_PACKAGE_ID,
+            | Type::Unknown(_)
+            | Type::Infer => &LANGUAGE_PRELUDE_PACKAGE_ID,
             Type::Enum(t) => t.enum_scope_path().package_id(),
             Type::Struct(t) => t.struct_scope_path().package_id(),
             Type::Ref { target } | Type::RefMut { target } | Type::DeferredDeref { target } => {
@@ -208,7 +213,10 @@ impl Type {
             Type::Ref { target } => target.has_type_params(),
             Type::RefMut { target } => target.has_type_params(),
             Type::DeferredDeref { target } => target.has_type_params(),
-            Type::GenericParameter(_) | Type::AssociatedType(_) | Type::Unknown(_) => true,
+            Type::GenericParameter(_)
+            | Type::AssociatedType(_)
+            | Type::Unknown(_)
+            | Type::Infer => true,
         }
     }
 
@@ -227,7 +235,8 @@ impl Type {
             | Type::Str
             | Type::Never
             | Type::Unknown(_)
-            | Type::GenericParameter(_) => self.clone(),
+            | Type::GenericParameter(_)
+            | Type::Infer => self.clone(),
             Type::Slice { item } => Type::Slice {
                 item: Box::new(item.substitute_params(context, span, mapping, error_level)?),
             },
@@ -291,9 +300,10 @@ impl Type {
             Type::DeferredDeref { target } => Type::DeferredDeref {
                 target: Box::new(target.to_searchable()),
             },
-            Type::GenericParameter(_) | Type::AssociatedType(_) | Type::Unknown(_) => {
-                SEARCHABLE_PLACEHOLDER.clone()
-            }
+            Type::GenericParameter(_)
+            | Type::AssociatedType(_)
+            | Type::Unknown(_)
+            | Type::Infer => SEARCHABLE_PLACEHOLDER.clone(),
         }
     }
 
@@ -348,7 +358,7 @@ impl Type {
             Type::DeferredDeref { target } => format!("type `*{}`", target),
             Type::GenericParameter(param) => format!("type parameter `{}`", param.ident()),
             Type::AssociatedType(param) => format!("associated type `{}`", param),
-            Type::Unknown(_) => "unknown type".into(),
+            Type::Unknown(_) | Type::Infer => "unknown type".into(),
         }
     }
 
@@ -391,7 +401,10 @@ impl Type {
             Type::DeferredDeref { .. } => {
                 bail!(ErrorLevel::Detailed, "unsupported DeferredDeref byte repr")
             }
-            Type::GenericParameter(_) | Type::AssociatedType(_) | Type::Unknown(_) => Ok(None),
+            Type::GenericParameter(_)
+            | Type::AssociatedType(_)
+            | Type::Unknown(_)
+            | Type::Infer => Ok(None),
         }
     }
 
@@ -443,7 +456,7 @@ impl Type {
                     "cannot convert bytes to associated type"
                 )
             }
-            Type::Unknown(_param) => {
+            Type::Unknown(_) | Type::Infer => {
                 bail!(ErrorLevel::Detailed, "cannot convert bytes to unknown type")
             }
         }
@@ -490,7 +503,7 @@ impl Type {
                 target.has_unknowns(known_params)
             }
             Type::GenericParameter(param) => !known_params.iter().any(|t| t == param),
-            Type::Unknown(_) => true,
+            Type::Unknown(_) | Type::Infer => true,
             Type::AssociatedType(type_) => {
                 type_.self_type().has_unknowns(known_params)
                     || type_
@@ -583,7 +596,8 @@ impl fmt::Display for Type {
             Type::DeferredDeref { target } => write!(f, "*{target}"),
             Type::GenericParameter(param) => write!(f, "{}", param.ident()),
             Type::AssociatedType(type_) => write!(f, "{}", type_),
-            Type::Unknown(_) => write!(f, "_"),
+            Type::Unknown(type_) => write!(f, "_unknown{}_", type_.id()),
+            Type::Infer => write!(f, "_"),
         }
     }
 }

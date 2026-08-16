@@ -743,30 +743,33 @@ pub fn insert_unknowns_mapping(
 ) -> IndexMap<Type, Type> {
     let mut mapping = IndexMap::new();
     for (param, value) in params.params().iter().zip(params.values()) {
-        let Some(value_param) = value.as_generic_parameter() else {
-            // Param is already set to a known type,
-            // so we don't need to map it to an unknown.
-            continue;
-        };
-        let placeholder = if value_param == param {
+        let placeholder = if let Some(value_param) = value.as_generic_parameter() {
+            if value_param == param {
+                // The parameter was never instantiated.
+                param
+            } else if !known_params.contains(value_param) {
+                // The parameter was instantiated with a parameter declared elsewhere.
+                // That happens when a path resolves an item through a type that still
+                // carries its own parameters: `S::new` instantiates the `impl<T>`
+                // parameter with `S`'s `T`. Neither is in scope here, so from this use
+                // site it's just another type to infer.
+                value_param
+            } else {
+                // Param is already set to a known param.
+                continue;
+            }
+        } else if value == &Type::Infer {
             // The parameter was never instantiated.
             param
-        } else if !known_params.contains(value_param) {
-            // The parameter was instantiated with a parameter declared elsewhere.
-            // That happens when a path resolves an item through a type that still
-            // carries its own parameters: `S::new` instantiates the `impl<T>`
-            // parameter with `S`'s `T`. Neither is in scope here, so from this use
-            // site it's just another type to infer.
-            value_param
         } else {
-            // Param is already set to a known param.
+            // Param is already set to a known type,
+            // so we don't need to map it to an unknown.
             continue;
         };
         let key = Type::GenericParameter(placeholder.clone());
         if mapping.contains_key(&key) {
             continue;
         }
-
         let new_unknown_type = UnknownType::new(*next_unknown_type_id);
         *next_unknown_type_id += 1;
         mapping.insert(key, new_unknown_type.into());
