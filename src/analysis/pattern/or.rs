@@ -3,6 +3,7 @@ use {
         analysis::{context::AnalysisContext, pattern::Pattern},
         context::InterpreterContext,
         error::{ErrorLevel, Result},
+        execution::ExecutionContext,
         type_::Type,
     },
     indexmap::IndexMap,
@@ -41,6 +42,19 @@ impl OrPattern {
             )?;
         }
         Ok(())
+    }
+
+    pub fn match_value(
+        &self,
+        value: &crate::value::ValueBox,
+        context: &mut ExecutionContext<'_, '_>,
+    ) -> Result<bool> {
+        for case in &self.cases {
+            if case.match_value(value, context)? {
+                return Ok(true);
+            }
+        }
+        Ok(false)
     }
 
     pub fn substitute_params(

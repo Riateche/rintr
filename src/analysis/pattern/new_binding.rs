@@ -4,6 +4,7 @@ use {
         binding::Binding,
         context::InterpreterContext,
         error::{ErrorLevel, Result},
+        execution::ExecutionContext,
         type_::Type,
         value::ValueBox,
     },
@@ -27,6 +28,23 @@ impl NewBindingPattern {
         frame.add_binding(Binding::new(self.ident.clone(), ValueBox::unit()));
         let type_ = context.local_type(&self.ident)?;
         context.equalize_types(&type_, &self.syn_repr.span(), self_type, None)
+    }
+
+    pub fn match_value(
+        &self,
+        value: &ValueBox,
+        context: &mut ExecutionContext<'_, '_>,
+    ) -> Result<bool> {
+        if let Some(subpattern) = &self.subpattern {
+            if !subpattern.match_value(value, context)? {
+                return Ok(false);
+            }
+        }
+        // TODO: handle `ref`/`mut` and move semantics.
+        context
+            .frame
+            .set_local(self.ident.clone(), value.clone_handle());
+        Ok(true)
     }
 
     pub fn substitute_params(

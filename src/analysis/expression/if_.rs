@@ -3,6 +3,9 @@ use {
         analysis::{Block, context::AnalysisContext, expression::Expression},
         context::InterpreterContext,
         error::{ErrorLevel, Result, ResultCollector},
+        execution::ExecutionContext,
+        executor::{ExpressionOutput, bool_value},
+        pass_control_flow,
         scope_path::ScopePathComponent,
         type_::Type,
     },
@@ -78,8 +81,27 @@ impl IfExpression {
                 &Type::UNIT,
                 None,
             ));
+            // Without an else branch the expression itself is a unit value, whatever
+            // the branch does.
+            results.add(context.equalize_types(
+                self_type,
+                &self.syn_repr.span(),
+                &Type::UNIT,
+                None,
+            ));
         }
         results.into()
+    }
+
+    pub fn execute(&self, context: &mut ExecutionContext<'_, '_>) -> Result<ExpressionOutput> {
+        let condition = pass_control_flow!(self.condition.execute(context)?);
+        if bool_value(&condition, &self.syn_repr.cond, context.error_level)? {
+            self.then.execute(context)
+        } else if let Some(else_) = &self.else_ {
+            else_.execute(context)
+        } else {
+            Ok(ExpressionOutput::unit())
+        }
     }
 
     pub fn substitute_params(

@@ -115,3 +115,44 @@ impl ExpressionOutput {
         }
     }
 }
+
+/// What a loop should do after one iteration of its body.
+pub enum LoopOutcome {
+    /// Run the body again.
+    Continue,
+    /// Stop, with this as the loop's output.
+    Finished(ExpressionOutput),
+}
+
+/// Interpret the output of one loop-body iteration for a loop labelled `label`.
+///
+/// A `break`/`continue` naming a different loop is passed outwards for that loop to
+/// handle.
+pub fn handle_loop_iteration(output: ExpressionOutput, label: Option<&Label>) -> LoopOutcome {
+    let targets_this_loop = |request_label: &Option<Label>| match request_label {
+        Some(request_label) => label == Some(request_label),
+        None => true,
+    };
+    match output {
+        ExpressionOutput::Value(_) => LoopOutcome::Continue,
+        ExpressionOutput::Break(request) => {
+            if targets_this_loop(&request.label) {
+                LoopOutcome::Finished(ExpressionOutput::Value(
+                    request.value.unwrap_or_else(ValueBox::unit),
+                ))
+            } else {
+                LoopOutcome::Finished(ExpressionOutput::Break(request))
+            }
+        }
+        ExpressionOutput::Continue(request) => {
+            if targets_this_loop(&request.label) {
+                LoopOutcome::Continue
+            } else {
+                LoopOutcome::Finished(ExpressionOutput::Continue(request))
+            }
+        }
+        ExpressionOutput::Return(request) => {
+            LoopOutcome::Finished(ExpressionOutput::Return(request))
+        }
+    }
+}

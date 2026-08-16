@@ -10,7 +10,11 @@ use {
         context::InterpreterContext,
         definitions::MethodDefinition,
         error::{Error, ErrorId, ErrorLevel, Result, ResultCollector},
+        execution::{ExecutionContext, call_function},
+        executor::ExpressionOutput,
+        pass_control_flow,
         type_::Type,
+        value::FnValue,
     },
     derive_more::From,
     indexmap::IndexMap,
@@ -210,6 +214,39 @@ impl CallExpression {
             )));
         }
         results.into()
+    }
+
+    pub fn execute(&self, context: &mut ExecutionContext<'_, '_>) -> Result<ExpressionOutput> {
+        // A resolved function pointer names its definition directly; anything else has
+        // to produce one as a value first.
+        let definition = match &self.callable.kind {
+            ExpressionKind::FunctionPointer(callable) => callable.definition.clone(),
+            _ => {
+                let callable = pass_control_flow!(self.callable.execute(context)?);
+                callable
+                    .with(&self.callable.syn_repr, |value| {
+                        value.downcast_ref::<FnValue>().map(|value| value.0.clone())
+                    })?
+                    .ok_or_else(|| {
+                        Error::new(
+                            ErrorId::ExpectedFunction,
+                            &self.callable.syn_repr,
+                            format!("expected function, found {}", callable.type_()),
+                            "not a function",
+                            context.error_level,
+                        )
+                    })?
+            }
+        };
+
+        let mut arguments = Vec::with_capacity(self.arguments.len());
+        for argument in &self.arguments {
+            let value = pass_control_flow!(argument.execute(context)?);
+            arguments.push((argument.syn_repr.span(), value));
+        }
+
+        let value = call_function(context, &definition, arguments, &self.syn_repr.span())?;
+        Ok(ExpressionOutput::Value(value))
     }
 
     pub fn substitute_params(

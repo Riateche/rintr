@@ -4,12 +4,17 @@ use {
             context::AnalysisContext,
             expression::{CallExpression, Expression},
         },
+        bail,
         context::InterpreterContext,
         definitions::TraitInstance,
         error::{Context, Error, ErrorId, ErrorLevel, Result, ResultCollector},
+        execution::ExecutionContext,
         executor::binary_op_to_trait,
+        executor::{ExpressionOutput, bool_value},
+        pass_control_flow,
         scopes::TraitRequest,
         type_::Type,
+        value::ValueBox,
     },
     indexmap::IndexMap,
     itertools::Itertools,
@@ -263,6 +268,27 @@ impl BinaryExpression {
             self.syn_repr.clone(),
             context,
         )?))
+    }
+
+    pub fn execute(&self, context: &mut ExecutionContext<'_, '_>) -> Result<ExpressionOutput> {
+        // Every other operator was promoted to a trait method call during analysis.
+        // `&&` and `||` stay here because they short-circuit and cannot be overloaded.
+        let is_and = match self.syn_repr.op {
+            BinOp::And(_) => true,
+            BinOp::Or(_) => false,
+            _ => bail!(
+                context.error_level,
+                "binary operator was not resolved during analysis"
+            ),
+        };
+        let left = pass_control_flow!(self.left.execute(context)?);
+        let left = bool_value(&left, &self.syn_repr.left, context.error_level)?;
+        if left != is_and {
+            return Ok(ExpressionOutput::Value(ValueBox::new(left)));
+        }
+        let right = pass_control_flow!(self.right.execute(context)?);
+        let right = bool_value(&right, &self.syn_repr.right, context.error_level)?;
+        Ok(ExpressionOutput::Value(ValueBox::new(right)))
     }
 
     pub fn substitute_params(

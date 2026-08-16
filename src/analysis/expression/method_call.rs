@@ -7,6 +7,8 @@ use {
         bail,
         context::InterpreterContext,
         error::{Context, ErrorLevel, Result, ResultCollector, unsupported},
+        execution::ExecutionContext,
+        executor::ExpressionOutput,
         executor::find_matching_method,
         type_::Type,
     },
@@ -119,6 +121,15 @@ impl MethodCallExpression {
             context,
         )
         .map(Some)
+    }
+
+    pub fn execute(&self, context: &mut ExecutionContext<'_, '_>) -> Result<ExpressionOutput> {
+        // Analysis promotes every method call to a `CallExpression`; reaching this means
+        // the body was executed without being fully resolved.
+        crate::bail!(
+            context.error_level,
+            "method call was not resolved during analysis"
+        );
     }
 
     pub fn substitute_params(

@@ -319,6 +319,10 @@ impl FunctionDefinition {
         &self.0.implementation
     }
 
+    pub fn implementation2(&self) -> &FunctionImplementation2 {
+        &self.0.implementation2
+    }
+
     pub fn fn_type(&self) -> &FnType {
         &self.0.fn_type
     }

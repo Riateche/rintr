@@ -7,6 +7,7 @@ mod builtins;
 mod context;
 mod definitions;
 mod error;
+mod execution;
 mod executor;
 mod import;
 mod name_resolver;
@@ -41,10 +42,9 @@ pub use crate::{
 
 use {
     crate::{
-        binding::BindingFrames,
         builtins::override_builtins,
         error::unsupported,
-        executor::{ExecutionContext, call_function},
+        execution::{CallFrame, ExecutionContext, call_function},
         namespace::ValueNamespaceItemKind,
         package::Package,
         type_::Type,
@@ -217,19 +217,18 @@ impl Interpreter {
                 ErrorLevel::Detailed
             ));
         }
-        let mut binding_frames = BindingFrames::new();
+        let mut frame = CallFrame::new();
         let mut execution_context = ExecutionContext {
             interpreter: &self.context,
-            binding_frames: &mut binding_frames,
+            frame: &mut frame,
             error_level: ErrorLevel::Detailed,
         };
         call_function(
-            execution_context.reborrow(),
+            &mut execution_context,
             &main_function,
             Vec::new(),
             main_function.ident().span(),
         )?;
-        binding_frames.close()?;
         Ok(())
     }
 
@@ -280,14 +279,14 @@ impl Interpreter {
                 .flush()
                 .context(ErrorLevel::Detailed, "failed to flush stdout")?;
 
-            let mut binding_frames = BindingFrames::new();
+            let mut frame = CallFrame::new();
             let mut execution_context = ExecutionContext {
                 interpreter: &self.context,
-                binding_frames: &mut binding_frames,
+                frame: &mut frame,
                 error_level: ErrorLevel::Detailed,
             };
             match call_function(
-                execution_context.reborrow(),
+                &mut execution_context,
                 test_fn,
                 Vec::new(),
                 test_fn.ident().span(),
@@ -301,7 +300,6 @@ impl Interpreter {
                     failures.push((name, e));
                 }
             }
-            binding_frames.close()?;
         }
 
         let failed = failures.len();

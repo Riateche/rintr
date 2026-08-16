@@ -42,7 +42,9 @@ use {
         bail,
         context::InterpreterContext,
         error::{Error, ErrorId, ErrorLevel, Result, unsupported},
+        execution::ExecutionContext,
         type_::Type,
+        value::ValueBox,
     },
     derive_more::From,
     indexmap::IndexMap,
@@ -143,6 +145,79 @@ impl Pattern {
         }
     }
 
+    /// Try to match `value`, adding every binding the pattern introduces to the current
+    /// frame. Returns `false` if the value doesn't match, in which case some bindings
+    /// may already have been added; the caller only reads them after a match.
+    pub fn match_value(
+        &self,
+        value: &ValueBox,
+        context: &mut ExecutionContext<'_, '_>,
+    ) -> Result<bool> {
+        match &self.kind {
+            PatternKind::Const(pattern) => pattern.match_value(value, context),
+            PatternKind::StructOrVariant(pattern) => pattern.match_value(value, context),
+            PatternKind::NewBinding(pattern) => pattern.match_value(value, context),
+            PatternKind::Literal(pattern) => pattern.match_value(value, context),
+            PatternKind::Or(pattern) => pattern.match_value(value, context),
+            PatternKind::Parenthesized(pattern) => pattern.inner.match_value(value, context),
+            PatternKind::Range(pattern) => bail!(unsupported(
+                &pattern.syn_repr,
+                "range pattern",
+                context.error_level
+            )),
+            PatternKind::Reference(pattern) => pattern.match_value(value, context),
+            // `..` matches whatever the enclosing pattern didn't ask for; the enclosing
+            // pattern is what decides which fields that is.
+            PatternKind::Rest(_) => Ok(true),
+            PatternKind::Slice(pattern) => bail!(unsupported(
+                &pattern.syn_repr,
+                "slice pattern",
+                context.error_level
+            )),
+            PatternKind::Tuple(pattern) => pattern.match_value(value, context),
+            PatternKind::Wild(_) => Ok(true),
+        }
+    }
+
+    /// Call `f` for every binding this pattern introduces.
+    pub fn for_each_binding(&self, f: &mut impl FnMut(&crate::analysis::LocalBindingIdent)) {
+        match &self.kind {
+            PatternKind::NewBinding(pattern) => {
+                f(&pattern.ident);
+                if let Some(subpattern) = &pattern.subpattern {
+                    subpattern.for_each_binding(f);
+                }
+            }
+            PatternKind::StructOrVariant(pattern) => {
+                for field in pattern.fields.fields() {
+                    field.pattern.for_each_binding(f);
+                }
+            }
+            PatternKind::Or(pattern) => {
+                for case in &pattern.cases {
+                    case.for_each_binding(f);
+                }
+            }
+            PatternKind::Parenthesized(pattern) => pattern.inner.for_each_binding(f),
+            PatternKind::Reference(pattern) => pattern.inner.for_each_binding(f),
+            PatternKind::Slice(pattern) => {
+                for element in &pattern.elements {
+                    element.for_each_binding(f);
+                }
+            }
+            PatternKind::Tuple(pattern) => {
+                for field in &pattern.fields {
+                    field.for_each_binding(f);
+                }
+            }
+            PatternKind::Const(_)
+            | PatternKind::Literal(_)
+            | PatternKind::Range(_)
+            | PatternKind::Rest(_)
+            | PatternKind::Wild(_) => {}
+        }
+    }
+
     pub fn substitute_params(
         &self,
         context: &InterpreterContext,
@@ -160,6 +235,26 @@ impl Pattern {
             syn_repr: self.syn_repr.clone(),
         })
     }
+}
+
+/// Compare two values of the same type for equality, as constant and literal patterns
+/// need to. Values are compared by their byte representation, so this only works for
+/// types that have one.
+pub(crate) fn values_are_equal(
+    left: &ValueBox,
+    right: &ValueBox,
+    span: &impl Spanned,
+    context: &ExecutionContext<'_, '_>,
+) -> Result<bool> {
+    if left.type_() != right.type_() {
+        return Ok(false);
+    }
+    let span = span.span();
+    let left = left.try_read(&span)?.to_bytes(context.interpreter, &span)?;
+    let right = right
+        .try_read(&span)?
+        .to_bytes(context.interpreter, &span)?;
+    Ok(left == right)
 }
 
 impl PatternKind {

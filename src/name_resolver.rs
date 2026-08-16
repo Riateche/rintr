@@ -420,7 +420,7 @@ pub fn resolve_path_as_trait(
 }
 
 pub fn resolve_path_as_value(
-    mut context: ExecutionContext<'_, '_>,
+    context: ExecutionContext<'_, '_>,
     from_scope_path: &ScopePath,
     qself: Option<&syn::QSelf>,
     path: &syn::Path,
@@ -487,7 +487,7 @@ pub fn resolve_path_as_value(
                 ),
             ValueNamespaceItemKind::Const(item) => item
                 .definition(context.interpreter, context.error_level)?
-                .evaluate(context.reborrow(), &path.span(), error_level),
+                .evaluate(context.interpreter, &path.span(), error_level),
             ValueNamespaceItemKind::Static(_) => {
                 Err(unsupported(path, "static item", context.error_level))
             }
@@ -495,7 +495,7 @@ pub fn resolve_path_as_value(
         ResolvedPath::ImplItem(item) => match item {
             ImplItemDefinition::Method(definition) => Ok(definition.as_value()),
             ImplItemDefinition::Const(definition) => {
-                definition.evaluate(context.reborrow(), &path.span(), error_level)
+                definition.evaluate(context.interpreter, &path.span(), error_level)
             }
             ImplItemDefinition::Type(..) => {
                 bail!(context.error_level, "expected value, got associated type")

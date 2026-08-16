@@ -2,7 +2,10 @@ use {
     crate::{
         analysis::{context::AnalysisContext, expression::Expression, pattern::Pattern},
         context::InterpreterContext,
-        error::{ErrorLevel, Result, ResultCollector},
+        error::{Error, ErrorId, ErrorLevel, Result, ResultCollector},
+        execution::ExecutionContext,
+        executor::{ExpressionOutput, bool_value},
+        pass_control_flow,
         scope_path::ScopePathComponent,
         type_::Type,
     },
@@ -110,6 +113,29 @@ impl MatchExpression {
             ));
         }
         results.into()
+    }
+
+    pub fn execute(&self, context: &mut ExecutionContext<'_, '_>) -> Result<ExpressionOutput> {
+        let value = pass_control_flow!(self.base.execute(context)?);
+        for arm in &self.arms {
+            if !arm.pattern.match_value(&value, context)? {
+                continue;
+            }
+            if let Some(guard) = &arm.guard {
+                let guard_value = pass_control_flow!(guard.execute(context)?);
+                if !bool_value(&guard_value, &guard.syn_repr, context.error_level)? {
+                    continue;
+                }
+            }
+            return arm.body.execute(context);
+        }
+        Err(Error::new(
+            ErrorId::NonExhaustivePatterns,
+            &self.syn_repr,
+            "non-exhaustive patterns",
+            "value did not match any match arm",
+            context.error_level,
+        ))
     }
 
     pub fn substitute_params(

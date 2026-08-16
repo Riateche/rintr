@@ -71,11 +71,14 @@ use {
         bail,
         context::InterpreterContext,
         error::{ErrorLevel, Result, ResultCollector, unsupported},
+        execution::ExecutionContext,
+        executor::{ContinueRequest, ExpressionOutput},
         type_::Type,
     },
     derive_more::From,
     indexmap::IndexMap,
     proc_macro2::Span,
+    quote::ToTokens,
     serde::{Deserialize, Serialize},
     syn::spanned::Spanned,
 };
@@ -154,9 +157,7 @@ impl Expression {
                 syn::Expr::Let(_expr) => bail!(context.error_level, "unexpected let expression"),
                 syn::Expr::Lit(expr) => LiteralExpression::new(expr.clone(), context)?.into(),
                 syn::Expr::Loop(expr) => LoopExpression::new(expr.clone(), context)?.into(),
-                syn::Expr::Macro(expr) => {
-                    MacroExpression::new(expr.mac.clone(), context)?.into()
-                }
+                syn::Expr::Macro(expr) => MacroExpression::new(expr.mac.clone(), context)?.into(),
                 syn::Expr::Match(expr) => MatchExpression::new(expr.clone(), context)?.into(),
                 syn::Expr::MethodCall(expr) => {
                     MethodCallExpression::new(expr.clone(), context)?.into()
@@ -321,6 +322,66 @@ impl Expression {
         let _ = self.promote(context);
 
         results.into()
+    }
+
+    pub fn execute(&self, context: &mut ExecutionContext<'_, '_>) -> Result<ExpressionOutput> {
+        let output = match &self.kind {
+            ExpressionKind::Array(e) => e.execute(context),
+            ExpressionKind::Assign(e) => e.execute(context),
+            ExpressionKind::Block(e) => e.execute(context),
+            ExpressionKind::Break(e) => e.execute(context),
+            ExpressionKind::Call(e) => e.execute(context),
+            ExpressionKind::Cast(e) => e.execute(context),
+            ExpressionKind::Continue(e) => Ok(ExpressionOutput::Continue(ContinueRequest {
+                span: e.span().into_owned(),
+                label: e.label.clone().map(Into::into),
+            })),
+            ExpressionKind::FieldAccess(e) => e.execute(context),
+            ExpressionKind::ForLoop(e) => e.execute(context),
+            ExpressionKind::Group(e) => e.inner.execute(context),
+            ExpressionKind::Parenthesized(e) => e.inner.execute(context),
+            ExpressionKind::Loop(e) => e.execute(context),
+            ExpressionKind::If(e) => e.execute(context),
+            ExpressionKind::Literal(e) => e.execute(context),
+            ExpressionKind::Macro(e) => e.execute(context),
+            ExpressionKind::Match(e) => e.execute(context),
+            ExpressionKind::FunctionPointer(e) => e.execute(),
+            ExpressionKind::LocalBindingValue(e) => e.execute(context),
+            ExpressionKind::UnitStructOrVariantValue(e) => e.execute(context),
+            ExpressionKind::Const(e) => e.execute(context),
+            ExpressionKind::Range(e) => e.execute(context),
+            ExpressionKind::Reference(e) => e.execute(context),
+            ExpressionKind::Return(e) => e.execute(context),
+            ExpressionKind::StructOrVariant(e) => e.execute(context),
+            ExpressionKind::Tuple(e) => e.execute(context),
+            ExpressionKind::WhileLoop(e) => e.execute(context),
+            ExpressionKind::Binary(e) => e.execute(context),
+            ExpressionKind::Unary(e) => e.execute(context),
+            ExpressionKind::Index(e) => e.execute(context),
+            ExpressionKind::MethodCall(e) => e.execute(context),
+        }?;
+        debug_assert!(
+            self.produces_declared_type(&output),
+            "`{}` was analyzed as `{}` but produced a value of a different type",
+            self.syn_repr.to_token_stream(),
+            self.type_,
+        );
+        Ok(output)
+    }
+
+    /// Whether `output` agrees with the type analysis assigned to this expression.
+    ///
+    /// Only used to catch analysis bugs while the engine is being built out — nothing
+    /// checks types at runtime.
+    fn produces_declared_type(&self, output: &ExpressionOutput) -> bool {
+        let ExpressionOutput::Value(value) = output else {
+            // Diverging expressions never produce a value of their declared type.
+            return true;
+        };
+        // `!` coerces to anything, and a deferred deref stands in for its target.
+        self.type_.is_never()
+            || matches!(value.type_(), Type::DeferredDeref { .. })
+            || value.type_() == &self.type_
     }
 
     pub fn substitute_params(

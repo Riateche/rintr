@@ -45,7 +45,11 @@ mod while_;
 
 pub use {
     binary::binary_op_to_trait,
-    control_flow::ExpressionOutput,
+    cast::cast_value,
+    control_flow::{
+        BreakRequest, ContinueRequest, ExpressionOutput, LoopOutcome, ReturnRequest,
+        handle_loop_iteration,
+    },
     function_call::call_function,
     init_scopes::init_scopes_for_items,
     init_scopes::parse_visibility,
@@ -94,7 +98,7 @@ use {
     syn::{Expr, spanned::Spanned},
 };
 
-fn bool_value(value: &ValueBox, span: &impl Spanned, error_level: ErrorLevel) -> Result<bool> {
+pub fn bool_value(value: &ValueBox, span: &impl Spanned, error_level: ErrorLevel) -> Result<bool> {
     value
         .with(span, |value| value.downcast_ref::<bool>().copied())?
         .ok_or_else(|| {
@@ -218,7 +222,7 @@ pub fn execute_expression(
     result?.check_type(type_hint, expr, error_level)
 }
 
-fn missing_fields_error_text<T: Display>(missing: &[T]) -> String {
+pub fn missing_fields_error_text<T: Display>(missing: &[T]) -> String {
     if missing.len() > 3 {
         let first_three = format!("`{}`", missing[..3].iter().format(", "));
         format!(
