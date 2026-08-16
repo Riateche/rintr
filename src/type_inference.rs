@@ -6,38 +6,11 @@ use {
         definitions::TypeParameter,
         error::{Error, ErrorId, ErrorLevel, Result, unsupported},
         name_resolver::{PathContext, resolve_path_as_type},
-        type_::{Type, TypeHint},
-        value::ValueBox,
+        type_::Type,
     },
     indexmap::IndexMap,
     proc_macro2::Span,
-    syn::spanned::Spanned,
 };
-
-pub fn check_type(
-    value: ValueBox,
-    type_hint: &TypeHint,
-    expr: &impl Spanned,
-    error_level: ErrorLevel,
-) -> Result<ValueBox> {
-    if let TypeHint::Exact(expected_type) = type_hint {
-        let value_type = value.type_();
-        if value_type != expected_type {
-            bail!(Error::new(
-                ErrorId::TypeMismatch,
-                expr,
-                format!(
-                    "type mismatch: expected `{}`, provided `{}`",
-                    expected_type.clone(),
-                    value_type
-                ),
-                "type mismatch",
-                error_level,
-            ));
-        }
-    }
-    Ok(value)
-}
 
 pub fn syn_type_to_type(
     context: &InterpreterContext,

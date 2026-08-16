@@ -1,12 +1,12 @@
 use {
     crate::{
+        analysis::member_text,
         analysis::{StructOrVariantDefinition, context::AnalysisContext, pattern::Pattern},
         bail,
         context::InterpreterContext,
         definitions::{FieldDefinition, FieldsDefinitionKind},
         error::{Context, Error, ErrorId, ErrorLevel, Result},
         execution::ExecutionContext,
-        executor::member_text,
         type_::Type,
         value::{EnumValue, FieldsValueKind, StructValue, ValueBox},
     },

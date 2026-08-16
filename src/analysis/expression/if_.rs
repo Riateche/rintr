@@ -4,8 +4,7 @@ use {
         context::InterpreterContext,
         error::{ErrorLevel, Result, ResultCollector},
         execution::ExecutionContext,
-        executor::{ExpressionOutput, bool_value},
-        pass_control_flow,
+        execution::{ExpressionOutput, bool_value},
         scope_path::ScopePathComponent,
         type_::Type,
     },
@@ -94,7 +93,7 @@ impl IfExpression {
     }
 
     pub fn execute(&self, context: &mut ExecutionContext<'_, '_>) -> Result<ExpressionOutput> {
-        let condition = pass_control_flow!(self.condition.execute(context)?);
+        let condition = crate::pass_control_flow!(self.condition.execute(context)?);
         if bool_value(&condition, &self.syn_repr.cond, context.error_level)? {
             self.then.execute(context)
         } else if let Some(else_) = &self.else_ {

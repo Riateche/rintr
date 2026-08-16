@@ -1,14 +1,13 @@
 use {
     crate::{
+        analysis::member_text,
         analysis::{context::AnalysisContext, expression::Expression},
         bail,
         context::InterpreterContext,
         definitions::{FieldsDefinitionKind, StructDefinition},
         error::{Context, Error, ErrorId, ErrorLevel, Result, ResultCollector},
         execution::ExecutionContext,
-        executor::ExpressionOutput,
-        executor::member_text,
-        pass_control_flow,
+        execution::ExpressionOutput,
         type_::{TupleType, Type},
         value::{FieldsValueKind, RefMutValue, RefValue, StructValue, TupleValue, Value, ValueBox},
     },
@@ -154,7 +153,7 @@ impl FieldAccessExpression {
     }
 
     pub fn execute(&self, context: &mut ExecutionContext<'_, '_>) -> Result<ExpressionOutput> {
-        let base = pass_control_flow!(self.base.execute(context)?);
+        let base = crate::pass_control_flow!(self.base.execute(context)?);
         let mut base = base.try_write(&self.syn_repr.base)?;
 
         // Analysis recorded whether the base is behind references; field access looks

@@ -1,3 +1,24 @@
+//! Main stages of loading and running the code:
+//!
+//! 1. **Tokenization**: using `proc-macro2-send`.
+//! 2. **Syntax tree parsing**: using `syn-send`.
+//! 3. **Scope initialization**: we determine `ScopePath` and create a `Scope` for every
+//!    syntactic structure that has significance in name resolution: module, type, trait,
+//!    impl block, function, closure, block, etc. During that phase, we also
+//!    create namespace items for all encountered declarations (except imports).
+//! 4. **Import resolution**: we process `use` statements and insert new namespace items
+//!    created by them. (Note: for glob imports, we only resolve the base path, but we don't insert
+//!    namespace items.)
+//! 5. **Impl registration**: now that we can parse type and trait references in the code,
+//!    we enumerate items in `impl` blocks and place them in namespaces
+//!    or in the method registry or trait impl registry, depending on the item types.
+//! 6. **Analysis**: the body of every function and const that gets executed is turned
+//!    into a fully typed representation (see [`analysis`]): paths are resolved, method
+//!    and operator calls are bound to concrete functions, and every expression has a
+//!    known type.
+//! 7. **Execution**: the analyzed bodies are evaluated (see [`execution`]). Nothing is
+//!    resolved or inferred at this point.
+
 #![recursion_limit = "256"]
 
 mod analysis;
@@ -8,8 +29,8 @@ mod context;
 mod definitions;
 mod error;
 mod execution;
-mod executor;
 mod import;
+mod init_scopes;
 mod name_resolver;
 mod namespace;
 mod operators;
@@ -18,6 +39,7 @@ mod package_config;
 mod package_id;
 mod parser;
 mod perwlock;
+mod register_impls;
 mod scope;
 mod scope_path;
 mod scope_walker;
@@ -25,6 +47,7 @@ mod scopes;
 #[doc(hidden)]
 pub mod tracing;
 mod type_;
+mod type_inference;
 mod value;
 
 #[doc(hidden)]

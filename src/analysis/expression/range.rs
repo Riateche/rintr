@@ -5,7 +5,7 @@ use {
         context::InterpreterContext,
         error::{ErrorLevel, Result, unsupported},
         execution::ExecutionContext,
-        executor::ExpressionOutput,
+        execution::ExpressionOutput,
         type_::Type,
     },
     indexmap::IndexMap,

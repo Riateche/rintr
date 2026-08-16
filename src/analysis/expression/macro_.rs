@@ -12,8 +12,7 @@ use {
         ensure,
         error::{Context, Error, ErrorId, ErrorLevel, Result, ResultCollector, unsupported},
         execution::ExecutionContext,
-        executor::ExpressionOutput,
-        pass_control_flow,
+        execution::ExpressionOutput,
         type_::Type,
     },
     indexmap::IndexMap,
@@ -162,7 +161,7 @@ impl MacroExpression {
     pub fn execute(&self, context: &mut ExecutionContext<'_, '_>) -> Result<ExpressionOutput> {
         let mut values = Vec::with_capacity(self.arguments.len());
         for argument in &self.arguments {
-            values.push(pass_control_flow!(argument.execute(context)?));
+            values.push(crate::pass_control_flow!(argument.execute(context)?));
         }
         let displayed = values
             .iter()

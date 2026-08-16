@@ -11,15 +11,14 @@ use {
         },
         ensure,
         error::{Context, Error, ErrorDetail, ErrorId, ErrorLevel, Result, unsupported},
-        executor::{ExecutionContext, syn_type_to_type, syn_type_to_type_with_binding_frames},
         namespace::{
             MacroNamespaceItem, NamespaceKind, TypeNamespaceItemKind, ValueNamespaceItemKind,
         },
         scope::ScopeKind,
-        scope_path::{EnumVariantPath, ScopePath, ScopePathComponent},
+        scope_path::{ScopePath, ScopePathComponent},
         scopes::AssociatedItemQuery,
-        type_::{EnumType, StructType, Type, TypeHint, UnresolvedAssociatedType},
-        value::ValueBox,
+        type_::{EnumType, StructType, Type, UnresolvedAssociatedType},
+        type_inference::{syn_type_to_type, syn_type_to_type_with_binding_frames},
     },
     derive_more::From,
     itertools::{EitherOrBoth, Itertools},
@@ -36,54 +35,6 @@ pub enum PathContext {
     Expression,
     Import,
     VisibilitySpecifier,
-}
-
-pub fn resolve_path_as_enum_variant(
-    context: &InterpreterContext,
-    binding_frames: &BindingFrames,
-    from_scope_path: &ScopePath,
-    qself: Option<&syn::QSelf>,
-    path: &syn::Path,
-    path_context: PathContext,
-    error_level: ErrorLevel,
-) -> crate::Result<EnumVariantPath> {
-    let resolved = resolve_path(
-        context,
-        Some(binding_frames),
-        from_scope_path,
-        qself,
-        path,
-        NamespaceKind::Type,
-        path_context,
-        error_level,
-    )?;
-    match resolved {
-        ResolvedPath::TypeNamespaceItem(resolved) => match resolved {
-            TypeNamespaceItemKind::EnumVariant(item) => Ok(item.path().clone()),
-            _ => Err(expected_x_got_y_error(
-                ErrorId::ExpectedEnumVariant,
-                "enum variant",
-                &resolved.description_for_error(),
-                path,
-                error_level,
-            )),
-        },
-        // TODO: use generic args
-        ResolvedPath::EnumVariant(resolved) => Ok(resolved.item.path().clone()),
-        ResolvedPath::ValueNamespaceItem(_)
-        | ResolvedPath::MacroNamespaceItem(_)
-        | ResolvedPath::Type(_)
-        | ResolvedPath::Trait(_)
-        | ResolvedPath::EnumVariantValue(_)
-        | ResolvedPath::Function(_)
-        | ResolvedPath::ImplItem(_)
-        | ResolvedPath::SelfValue(_) => {
-            bail!(
-                error_level,
-                format!("requested resolve path as enum variant, got {resolved:?}")
-            );
-        }
-    }
 }
 
 fn self_type(context: &InterpreterContext, from_scope_path: &ScopePath) -> Result<Option<Type>> {
@@ -416,141 +367,6 @@ pub fn resolve_path_as_trait(
                 format!("requested resolve path as trait, got {resolved:?}")
             );
         }
-    }
-}
-
-pub fn resolve_path_as_value(
-    context: ExecutionContext<'_, '_>,
-    from_scope_path: &ScopePath,
-    qself: Option<&syn::QSelf>,
-    path: &syn::Path,
-    type_hint: &TypeHint,
-) -> Result<ValueBox> {
-    let error_level = context.error_level;
-    // First, check if it matches a local variable.
-    if qself.is_none() && path.segments.len() == 1 && path.segments[0].arguments.is_none() {
-        let segment = &path.segments[0];
-        let ident = &segment.ident;
-
-        // Start searching from the most recent frame.
-        let mut frames = context.binding_frames.iter().rev();
-        let binding = loop {
-            let Some(frame) = frames.next() else {
-                break None;
-            };
-            // Start searching from the most recent binding
-            // (it matters for shadowed bindings).
-            if let Some(binding) = frame.bindings().iter().rev().find(|b| b.ident() == ident) {
-                break Some(binding);
-            }
-            if !frame.kind().is_transparent() {
-                break None;
-            }
-        };
-        if let Some(binding) = binding {
-            // TODO: handle place expressions and move semantics
-            return Ok(binding.value().clone_handle());
-        }
-    }
-
-    let resolved = resolve_path(
-        context.interpreter,
-        Some(context.binding_frames),
-        from_scope_path,
-        qself,
-        path,
-        NamespaceKind::Value,
-        PathContext::Expression,
-        context.error_level,
-    )?;
-    match resolved {
-        ResolvedPath::ValueNamespaceItem(item) => match item {
-            ValueNamespaceItemKind::Function(item) => Ok(item
-                .definition(context.interpreter, context.error_level)?
-                .as_value()),
-            ValueNamespaceItemKind::Struct(item) => {
-                let value = item
-                    .definition(context.interpreter, context.error_level)?
-                    .as_value(context.interpreter, &path.span(), type_hint, error_level)?
-                    .context(
-                        context.error_level,
-                        "invalid value namespace item for struct",
-                    )?;
-                Ok(value)
-            }
-            ValueNamespaceItemKind::Variant(item) => item
-                .definition(context.interpreter, context.error_level)?
-                .as_value(context.interpreter, &path.span(), type_hint, error_level)?
-                .context(
-                    context.error_level,
-                    "invalid value namespace item for variant",
-                ),
-            ValueNamespaceItemKind::Const(item) => item
-                .definition(context.interpreter, context.error_level)?
-                .evaluate(context.interpreter, &path.span(), error_level),
-            ValueNamespaceItemKind::Static(_) => {
-                Err(unsupported(path, "static item", context.error_level))
-            }
-        },
-        ResolvedPath::ImplItem(item) => match item {
-            ImplItemDefinition::Method(definition) => Ok(definition.as_value()),
-            ImplItemDefinition::Const(definition) => {
-                definition.evaluate(context.interpreter, &path.span(), error_level)
-            }
-            ImplItemDefinition::Type(..) => {
-                bail!(context.error_level, "expected value, got associated type")
-            }
-        },
-        ResolvedPath::SelfValue(definition) => definition
-            .as_value(context.interpreter, &path.span(), type_hint, error_level)?
-            .ok_or_else(|| {
-                expected_x_got_y_error(
-                    ErrorId::ExpectedValue,
-                    "value",
-                    &type_hint
-                        .as_type()
-                        .map(|t| t.description_for_error())
-                        .unwrap_or_else(|| "a value".into()),
-                    path,
-                    context.error_level,
-                )
-            }),
-        ResolvedPath::Function(value) => Ok(value.as_value()),
-        ResolvedPath::Type(type_) => match type_ {
-            Type::Struct(type_) => type_
-                .struct_definition(context.interpreter, &path.span(), error_level)?
-                .as_value(context.interpreter, &path.span(), type_hint, error_level)?
-                .context(
-                    context.error_level,
-                    "requested resolve path as value, got non-value struct",
-                ),
-            _ => bail!(
-                context.error_level,
-                format!("requested resolve path as value, got {type_:?}")
-            ),
-        },
-        ResolvedPath::TypeNamespaceItem(_)
-        | ResolvedPath::MacroNamespaceItem(_)
-        | ResolvedPath::Trait(_)
-        | ResolvedPath::EnumVariant(_) => {
-            bail!(
-                context.error_level,
-                format!("requested resolve path as value, got {resolved:?}")
-            );
-        }
-        ResolvedPath::EnumVariantValue(variant) => variant
-            .item
-            .definition(context.interpreter, context.error_level)?
-            .as_value(
-                context.interpreter,
-                &path.span(),
-                &TypeHint::Exact(Type::Enum(variant.type_.clone())),
-                error_level,
-            )?
-            .context(
-                context.error_level,
-                "failed to create value from ResolvedEnumVariantValueItem",
-            ),
     }
 }
 

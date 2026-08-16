@@ -4,7 +4,7 @@ use {
         context::InterpreterContext,
         definitions::FunctionDefinition,
         error::{Error, ErrorId, ErrorLevel, Result},
-        executor::ExpressionOutput,
+        execution::ExpressionOutput,
         type_::Type,
     },
     derive_more::From,

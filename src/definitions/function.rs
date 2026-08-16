@@ -7,16 +7,15 @@ use {
         builtins::BuiltinFn,
         context::InterpreterContext,
         definitions::{
-            EnumVariantDefinition, FieldsDefinitionKind, StructDefinition, TypeParameter,
-            as_mut_unwrap, bounds::Bounds, generic_param::TypeParameters,
-            trait_::instantiated_trait,
+            EnumVariantDefinition, StructDefinition, TypeParameter, as_mut_unwrap, bounds::Bounds,
+            generic_param::TypeParameters, trait_::instantiated_trait,
         },
         error::{Context, ErrorLevel, Result},
-        executor::{syn_return_type_to_type, syn_type_to_type},
         name_resolver::PathContext,
         parser::ItemFnNoBody,
         scopes::TraitRequest,
         type_::Type,
+        type_inference::{syn_return_type_to_type, syn_type_to_type},
         value::FnValue,
     },
     derivative::Derivative,
@@ -586,43 +585,6 @@ impl FunctionImplementation {
             | FunctionImplementation::VariantConstructor { .. }
             | FunctionImplementation::StructConstructor { .. } => None,
         }
-    }
-
-    pub fn arg_span(&self, index: usize) -> Result<Cow<'_, Span>> {
-        let span = match self {
-            FunctionImplementation::Regular(_)
-            | FunctionImplementation::Associated { .. }
-            | FunctionImplementation::TraitDefault { .. }
-            | FunctionImplementation::NoBody(_) => self
-                .signature()
-                .context(ErrorLevel::Detailed, "unexpected lack of signature")?
-                .inputs
-                .get(index)
-                .context(ErrorLevel::Detailed, "invalid argument index")?
-                .span()
-                .clone(),
-            FunctionImplementation::VariantConstructor(variant) => {
-                let FieldsDefinitionKind::Unnamed(args) = variant.fields() else {
-                    bail!(ErrorLevel::Detailed, "expected unnamed args");
-                };
-                Cow::Borrowed(
-                    args.get(index)
-                        .context(ErrorLevel::Detailed, "invalid argument index")?
-                        .span(),
-                )
-            }
-            FunctionImplementation::StructConstructor(struct_) => {
-                let FieldsDefinitionKind::Unnamed(args) = struct_.fields() else {
-                    bail!(ErrorLevel::Detailed, "expected unnamed args");
-                };
-                Cow::Borrowed(
-                    args.get(index)
-                        .context(ErrorLevel::Detailed, "invalid argument index")?
-                        .span(),
-                )
-            }
-        };
-        Ok(span)
     }
 
     pub fn return_type_span(&self) -> Cow<'_, Span> {

@@ -30,13 +30,13 @@ use {
         },
         error::{Error, ErrorId, ErrorLevel, Result, unsupported},
         execution::ExecutionContext,
-        executor::ExpressionOutput,
-        pass_control_flow,
+        execution::ExpressionOutput,
         type_::{FloatType, IntegerType, NumericType, Type},
         value::{Value, ValueBox},
     },
     derive_more::From,
     indexmap::IndexMap,
+    itertools::Itertools,
     proc_macro2::Span,
     quote::ToTokens,
     serde::{Deserialize, Serialize},
@@ -388,7 +388,7 @@ impl Local {
     pub fn execute(&self, context: &mut ExecutionContext<'_, '_>) -> Result<ExpressionOutput> {
         let value = match &self.init_value {
             Some(LocalInitValue::Expression(expression)) => {
-                pass_control_flow!(expression.execute(context)?)
+                crate::pass_control_flow!(expression.execute(context)?)
             }
             // Arguments are bound by position; `call_function` put them in the frame.
             Some(LocalInitValue::Argument(position)) => {
@@ -414,7 +414,7 @@ impl Local {
                 context.error_level,
             ));
         };
-        let value = pass_control_flow!(diverge.execute(context)?);
+        let value = crate::pass_control_flow!(diverge.execute(context)?);
         bail!(Error::new(
             ErrorId::NonDivergingElse,
             &self.pattern.syn_repr,
@@ -660,11 +660,11 @@ impl Block {
         for (index, statement) in self.statements.iter().enumerate() {
             let value = match statement {
                 Statement::Local(local) => {
-                    pass_control_flow!(local.execute(context)?);
+                    crate::pass_control_flow!(local.execute(context)?);
                     ValueBox::unit()
                 }
                 Statement::Expr(expression, semi) => {
-                    let value = pass_control_flow!(expression.execute(context)?);
+                    let value = crate::pass_control_flow!(expression.execute(context)?);
                     if semi.is_none() {
                         value
                     } else {
@@ -707,4 +707,28 @@ impl Block {
 pub enum BlockOrExpression {
     Block(Block),
     Expression(Expression),
+}
+
+fn missing_fields_error_text<T: Display>(missing: &[T]) -> String {
+    if missing.len() > 3 {
+        let first_three = format!("`{}`", missing[..3].iter().format(", "));
+        format!(
+            "fields {} and {} other field{}",
+            first_three,
+            missing.len() - 3,
+            (missing.len() - 3) > 1
+        )
+    } else if missing.len() > 1 {
+        let except_last = format!("`{}`", missing[..missing.len() - 1].iter().format(", "));
+        format!("fields {} and {}", except_last, missing.last().unwrap())
+    } else {
+        format!("field `{}`", missing[0])
+    }
+}
+
+pub fn member_text(member: &syn::Member) -> String {
+    match member {
+        syn::Member::Named(ident) => ident.to_string(),
+        syn::Member::Unnamed(index) => index.index.to_string(),
+    }
 }

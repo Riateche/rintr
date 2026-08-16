@@ -6,29 +6,25 @@ use {
         error::{Context, ErrorLevel, Result},
         scope_path::ScopePath,
         type_::Type,
-        value::ValueBox,
     },
     indexmap::IndexMap,
 };
 
+/// A name introduced in a scope during analysis.
+///
+/// Only the name matters: values live in the execution frame, keyed by binding site.
 #[derive(Debug)]
 pub struct Binding {
     ident: LocalBindingIdent,
-    value: ValueBox,
-    // TODO: track initialized-ness
 }
 
 impl Binding {
-    pub fn new(ident: LocalBindingIdent, value: ValueBox) -> Self {
-        Self { ident, value }
+    pub fn new(ident: LocalBindingIdent) -> Self {
+        Self { ident }
     }
 
     pub fn ident(&self) -> &LocalBindingIdent {
         &self.ident
-    }
-
-    pub fn value(&self) -> &ValueBox {
-        &self.value
     }
 }
 
@@ -60,7 +56,6 @@ pub struct BindingFrame {
     bindings: Vec<Binding>,
     generics: IndexMap<TypeParameter, Type>,
     bounds: Bounds,
-    lifetime_extended_until_end_of_statement: Vec<ValueBox>,
 }
 
 impl BindingFrame {
@@ -70,7 +65,6 @@ impl BindingFrame {
             scope_path,
             bindings: Vec::new(),
             generics: IndexMap::new(),
-            lifetime_extended_until_end_of_statement: Vec::new(),
             bounds: Bounds::empty(),
         }
     }
@@ -88,27 +82,12 @@ impl BindingFrame {
         self.bindings.push(binding);
     }
 
-    pub fn add_bindings(
-        &mut self,
-        bindings: impl IntoIterator<Item = (LocalBindingIdent, ValueBox)>,
-    ) {
-        self.bindings.extend(
-            bindings
-                .into_iter()
-                .map(|(ident, value)| Binding::new(ident, value)),
-        );
-    }
-
     #[expect(dead_code)]
     pub fn set_generics(&mut self, generics: IndexMap<TypeParameter, Type>) {
         self.generics = generics;
     }
     pub fn add_generic(&mut self, param: TypeParameter, type_: Type) {
         self.generics.insert(param, type_);
-    }
-
-    pub fn add_generics(&mut self, iter: impl IntoIterator<Item = (TypeParameter, Type)>) {
-        self.generics.extend(iter);
     }
 
     pub fn add_bounds(&mut self, bounds: &Bounds) {
@@ -121,14 +100,6 @@ impl BindingFrame {
 
     pub fn kind(&self) -> BindingFrameKind {
         self.kind
-    }
-
-    pub fn extend_lifetime_until_end_of_statement(&mut self, value: ValueBox) {
-        self.lifetime_extended_until_end_of_statement.push(value);
-    }
-
-    pub fn on_end_of_statement(&mut self) {
-        self.lifetime_extended_until_end_of_statement.clear();
     }
 
     pub fn generics(&self) -> &IndexMap<TypeParameter, Type> {

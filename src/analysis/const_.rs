@@ -95,9 +95,7 @@ impl SynConst {
             SynConst::Regular(item) => Some(&item.expr),
             SynConst::Impl(item) => Some(&item.expr),
             SynConst::Trait(item) => item.default.as_ref().map(|(_eq, expr)| expr),
-            SynConst::Discriminant(item) => {
-                item.discriminant.as_ref().map(|(_eq, expr)| expr)
-            }
+            SynConst::Discriminant(item) => item.discriminant.as_ref().map(|(_eq, expr)| expr),
         }
     }
 }

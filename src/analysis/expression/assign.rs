@@ -4,8 +4,7 @@ use {
         context::InterpreterContext,
         error::{ErrorLevel, Result, ResultCollector},
         execution::ExecutionContext,
-        executor::ExpressionOutput,
-        pass_control_flow,
+        execution::ExpressionOutput,
         type_::Type,
         value::DeferredDeref,
     },
@@ -48,9 +47,9 @@ impl AssignExpression {
 
     pub fn execute(&self, context: &mut ExecutionContext<'_, '_>) -> Result<ExpressionOutput> {
         // The right side is evaluated first.
-        let right =
-            pass_control_flow!(self.right.execute(context)?).into_inner(&self.syn_repr.right)?;
-        let left = pass_control_flow!(self.left.execute(context)?);
+        let right = crate::pass_control_flow!(self.right.execute(context)?)
+            .into_inner(&self.syn_repr.right)?;
+        let left = crate::pass_control_flow!(self.left.execute(context)?);
         let mut left = left.try_write(&self.syn_repr.left)?;
         if let Some(deferred) = left.downcast_mut::<DeferredDeref>() {
             deferred.with_deref_mut(&self.syn_repr.left, true, |left| {

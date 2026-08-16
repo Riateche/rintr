@@ -4,8 +4,7 @@ use {
         context::InterpreterContext,
         error::{ErrorLevel, Result, ResultCollector},
         execution::ExecutionContext,
-        executor::ExpressionOutput,
-        pass_control_flow,
+        execution::ExpressionOutput,
         type_::Type,
         value::{RefMutValue, RefValue, ValueBox},
     },
@@ -74,7 +73,7 @@ impl ReferenceExpression {
     }
 
     pub fn execute(&self, context: &mut ExecutionContext<'_, '_>) -> Result<ExpressionOutput> {
-        let target = pass_control_flow!(self.base.execute(context)?);
+        let target = crate::pass_control_flow!(self.base.execute(context)?);
         // Borrow errors point at what is being borrowed.
         let span = self.base.syn_repr.span();
         let value = if self.syn_repr.is_mutable() {

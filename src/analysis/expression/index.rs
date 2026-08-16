@@ -4,7 +4,7 @@ use {
         context::InterpreterContext,
         error::{Context, ErrorLevel, Result, ResultCollector, unsupported},
         execution::ExecutionContext,
-        executor::ExpressionOutput,
+        execution::ExpressionOutput,
         operators::WELL_KNOWN_TRAITS,
         scopes::TraitRequest,
         type_::Type,

@@ -23,30 +23,6 @@ pub enum FieldsValueKind {
 }
 
 impl FieldsValueKind {
-    pub fn as_named(&self) -> Option<&HashMap<Ident, ValueBox>> {
-        if let Self::Named(v) = self {
-            Some(v)
-        } else {
-            None
-        }
-    }
-
-    pub fn as_unnamed(&self) -> Option<&Vec<ValueBox>> {
-        if let Self::Unnamed(v) = self {
-            Some(v)
-        } else {
-            None
-        }
-    }
-
-    pub fn count(&self) -> usize {
-        match self {
-            FieldsValueKind::Named(items) => items.len(),
-            FieldsValueKind::Unnamed(items) => items.len(),
-            FieldsValueKind::Unit => 0,
-        }
-    }
-
     pub fn to_bytes(
         &self,
         definition: &FieldsDefinitionKind,

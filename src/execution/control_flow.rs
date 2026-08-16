@@ -1,12 +1,10 @@
 use {
     crate::{
-        error::{Error, ErrorId, ErrorLevel, Result},
-        executor::type_inference::check_type,
-        type_::TypeHint,
+        error::{Error, ErrorId, ErrorLevel},
         value::ValueBox,
     },
     proc_macro2::Span,
-    syn::{Ident, spanned::Spanned},
+    syn::Ident,
 };
 
 #[derive(Debug, Clone, PartialEq)]
@@ -87,7 +85,7 @@ pub enum ExpressionOutput {
 macro_rules! pass_control_flow {
     ($value:expr) => {
         match $value {
-            $crate::executor::ExpressionOutput::Value(value) => value,
+            $crate::execution::ExpressionOutput::Value(value) => value,
             other => return Ok(other),
         }
     };
@@ -96,23 +94,6 @@ macro_rules! pass_control_flow {
 impl ExpressionOutput {
     pub fn unit() -> Self {
         Self::Value(ValueBox::unit())
-    }
-
-    pub fn check_type(
-        self,
-        type_hint: &TypeHint,
-        expr: &impl Spanned,
-        error_level: ErrorLevel,
-    ) -> Result<Self> {
-        match self {
-            ExpressionOutput::Value(value) => Ok(ExpressionOutput::Value(check_type(
-                value,
-                type_hint,
-                expr,
-                error_level,
-            )?)),
-            _ => Ok(self),
-        }
     }
 }
 

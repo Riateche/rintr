@@ -8,10 +8,9 @@ use {
             FieldsDefinitionKind, FunctionDefinition, TypeParameter, TypeParameters,
             bounds::Bounds, function::FunctionImplementation,
         },
-        error::{Context, ErrorLevel, Result},
+        error::{ErrorLevel, Result},
         scope_path::ScopePath,
-        type_::{FnType, StructType, Type, TypeHint},
-        value::{FieldsValueKind, FnValue, StructValue, ValueBox},
+        type_::{FnType, StructType, Type},
     },
     indexmap::IndexMap,
     parking_lot::Mutex,
@@ -209,49 +208,6 @@ impl StructDefinition {
             fn_type,
             self.0.struct_scope_path.clone(),
         ))
-    }
-
-    pub fn as_value(
-        &self,
-        context: &InterpreterContext,
-        span: &Span,
-        type_hint: &TypeHint,
-        error_level: ErrorLevel,
-    ) -> Result<Option<ValueBox>> {
-        match &self.0.fields {
-            FieldsDefinitionKind::Named { .. } => Ok(None),
-            FieldsDefinitionKind::Unnamed(_) => {
-                let func = self
-                    .as_function()
-                    .context(error_level, "expected function")?;
-                Ok(Some(ValueBox::new(FnValue(func))))
-            }
-            FieldsDefinitionKind::Unit => {
-                // TODO: move this logic somewhere else?
-                let mut generics = None;
-                if !self.0.type_params.params().is_empty() {
-                    match type_hint {
-                        TypeHint::Exact(expected_type) | TypeHint::Likely(expected_type) => {
-                            if let Type::Struct(expected_type) = expected_type {
-                                if expected_type.struct_scope_path() == &self.0.struct_scope_path
-                                    && expected_type.generics().len()
-                                        == self.0.type_params.params().len()
-                                {
-                                    generics = Some(expected_type.generics().to_vec());
-                                }
-                            }
-                        }
-                        TypeHint::Infer => {}
-                    }
-                }
-                let generics = generics.unwrap_or_else(|| self.0.type_params.values().to_vec());
-                let mapping = self.0.type_params.create_mapping(&generics)?;
-                let new_definition =
-                    self.substitute_params(context, span, &mapping, error_level)?;
-                let value = StructValue::new_validated(new_definition, FieldsValueKind::Unit);
-                Ok(Some(ValueBox::new(value)))
-            }
-        }
     }
 
     pub fn type_scope(&self) -> &ScopePath {

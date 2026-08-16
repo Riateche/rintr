@@ -1,14 +1,16 @@
 use {
     crate::{
-        analysis::{StructOrVariantDefinition, context::AnalysisContext, expression::Expression},
+        analysis::{
+            StructOrVariantDefinition, context::AnalysisContext, expression::Expression,
+            member_text, missing_fields_error_text,
+        },
         bail,
         context::InterpreterContext,
         definitions::{FieldDefinition, FieldsDefinitionKind},
         error::{Context, Error, ErrorId, ErrorLevel, Result, ResultCollector},
         execution::ExecutionContext,
-        executor::{ExpressionOutput, member_text, missing_fields_error_text},
+        execution::ExpressionOutput,
         name_resolver::{PathContext, resolve_path_as_struct_variant_or_union},
-        pass_control_flow,
         type_::Type,
         value::{EnumValue, FieldsValueKind, StructValue, ValueBox},
     },
@@ -296,7 +298,7 @@ impl StructOrVariantExpression {
                 .context(context.error_level, "unknown field in struct expression")?;
             let ident = definition.ident().cloned();
             let index = definition.index();
-            let value = pass_control_flow!(field.value.execute(context)?);
+            let value = crate::pass_control_flow!(field.value.execute(context)?);
             match ident {
                 Some(ident) => {
                     named.insert(ident, value);

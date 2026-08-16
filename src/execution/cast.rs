@@ -1,46 +1,13 @@
 use {
     crate::{
-        ScopePath, bail,
+        bail,
         error::{Context, Error, ErrorId, ErrorLevel, Result},
-        executor::{
-            ExecutionContext, ExpressionOutput, execute_expression,
-            syn_type_to_type_with_binding_frames,
-        },
-        name_resolver::PathContext,
-        pass_control_flow,
-        type_::{IntegerType, Type, TypeHint},
+        type_::{IntegerType, Type},
         value::ValueBox,
     },
     proc_macro2::Span,
     syn::spanned::Spanned,
 };
-
-pub fn execute_cast_expression(
-    mut context: ExecutionContext<'_, '_>,
-    scope_path: &ScopePath,
-    expr: &syn::ExprCast,
-    _type_hint: &TypeHint,
-) -> Result<ExpressionOutput> {
-    // TODO: if `expr.ty` is not fully specified, use both `expr.ty` and `type_hint`
-    // to derive destination type.
-    let destination_type = syn_type_to_type_with_binding_frames(
-        context.interpreter,
-        scope_path,
-        &expr.ty,
-        Some(&*context.binding_frames),
-        PathContext::Expression,
-        context.error_level,
-    )?;
-
-    let source = pass_control_flow!(execute_expression(
-        context.reborrow(),
-        scope_path,
-        &expr.expr,
-        &TypeHint::Infer
-    )?);
-
-    cast_value(&source, &destination_type, expr, context.error_level).map(ExpressionOutput::Value)
-}
 
 /// Cast `source` to `destination_type`.
 pub fn cast_value(

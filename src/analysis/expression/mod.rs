@@ -72,7 +72,7 @@ use {
         context::InterpreterContext,
         error::{ErrorLevel, Result, ResultCollector, unsupported},
         execution::ExecutionContext,
-        executor::{ContinueRequest, ExpressionOutput},
+        execution::{ContinueRequest, ExpressionOutput},
         type_::Type,
     },
     derive_more::From,

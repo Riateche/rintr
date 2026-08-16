@@ -8,12 +8,10 @@ use {
         context::InterpreterContext,
         definitions::{TypeParameters, trait_::instantiated_trait},
         error::{Context, ErrorLevel, Result},
-        execution::{CallFrame, ExecutionContext, evaluate_const},
-        executor::syn_type_to_type,
         name_resolver::PathContext,
         scopes::TraitRequest,
         type_::Type,
-        value::ValueBox,
+        type_inference::syn_type_to_type,
     },
     derivative::Derivative,
     indexmap::IndexMap,
@@ -329,21 +327,6 @@ impl ConstDefinition {
                 .clone()),
             Err(_) => Ok(self),
         }
-    }
-
-    pub fn evaluate(
-        &self,
-        context: &InterpreterContext,
-        span: &Span,
-        error_level: ErrorLevel,
-    ) -> Result<ValueBox> {
-        let mut frame = CallFrame::new();
-        let mut context = ExecutionContext {
-            interpreter: context,
-            frame: &mut frame,
-            error_level,
-        };
-        evaluate_const(&mut context, self, span)
     }
 
     pub fn analyzed_body(

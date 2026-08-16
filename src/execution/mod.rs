@@ -7,17 +7,28 @@
 //! name, searches for a method, or infers a type.
 
 mod call;
+mod cast;
+mod control_flow;
 
-pub use self::call::{call_function, evaluate_const, execute_const_body};
+pub use self::{
+    call::{call_function, evaluate_const, execute_const_body},
+    cast::cast_value,
+    control_flow::{
+        BreakRequest, ContinueRequest, ExpressionOutput, LoopOutcome, ReturnRequest,
+        handle_loop_iteration,
+    },
+};
 
 use {
     crate::{
         analysis::LocalBindingIdent,
         context::InterpreterContext,
-        error::{Context, ErrorLevel, Result},
+        error::{Context, Error, ErrorId, ErrorLevel, Result},
+        type_::Type,
         value::ValueBox,
     },
     indexmap::IndexMap,
+    syn::spanned::Spanned,
 };
 
 /// Locals of a single function or const invocation.
@@ -91,4 +102,22 @@ impl ExecutionContext<'_, '_> {
             error_level: self.error_level,
         }
     }
+}
+
+pub fn bool_value(value: &ValueBox, span: &impl Spanned, error_level: ErrorLevel) -> Result<bool> {
+    value
+        .with(span, |value| value.downcast_ref::<bool>().copied())?
+        .ok_or_else(|| {
+            Error::new(
+                ErrorId::TypeMismatch,
+                span,
+                format!(
+                    "type mismatch: expected `{}`, provided `{}`",
+                    Type::BOOL,
+                    value.type_()
+                ),
+                "type mismatch",
+                error_level,
+            )
+        })
 }

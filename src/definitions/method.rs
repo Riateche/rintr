@@ -8,7 +8,6 @@ use {
         error::{ErrorLevel, Result},
         scope_path::ScopePathComponent,
         type_::Type,
-        value::{FnValue, ValueBox},
     },
     derivative::Derivative,
     derive_more::From,
@@ -161,17 +160,5 @@ impl MethodDefinition {
         } else {
             None
         }
-    }
-
-    pub fn arguments_excluding_receiver(&self) -> &[Type] {
-        if self.0.has_receiver_argument {
-            &self.arguments()[1..]
-        } else {
-            self.arguments()
-        }
-    }
-
-    pub fn as_value(&self) -> ValueBox {
-        ValueBox::new(FnValue(self.as_function().clone()))
     }
 }

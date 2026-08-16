@@ -118,14 +118,6 @@ impl TypeNamespaceItemKind {
         }
     }
 
-    pub fn as_enum_variant(&self) -> Option<&EnumVariantItem> {
-        if let Self::EnumVariant(v) = self {
-            Some(v)
-        } else {
-            None
-        }
-    }
-
     pub fn as_enum(&self) -> Option<&EnumItem> {
         if let Self::Enum(v) = self {
             Some(v)
