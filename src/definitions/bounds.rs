@@ -31,6 +31,48 @@ pub enum Bound {
     // TODO: lifetime bound
 }
 
+pub fn parse_requirements(
+    context: &InterpreterContext,
+    scope_path: &ScopePath,
+    self_type: &Type,
+    bounds: &Punctuated<syn::TypeParamBound, Token![+]>,
+    error_level: ErrorLevel,
+) -> Result<Vec<Requirement>> {
+    let mut requirements = Vec::new();
+    for bound in bounds {
+        #[expect(clippy::single_match)]
+        match bound {
+            syn::TypeParamBound::Trait(bound) => {
+                ensure!(
+                    bound.modifier == syn::TraitBoundModifier::None,
+                    error_level,
+                    "unsupported maybe trait bound"
+                );
+                ensure!(
+                    bound.lifetimes.is_none(),
+                    error_level,
+                    "unsupported for<> trait bound"
+                );
+                let trait_ = resolve_path_as_trait(
+                    context,
+                    None,
+                    scope_path,
+                    &bound.path,
+                    self_type,
+                    PathContext::Declaration,
+                    error_level,
+                )?;
+                requirements.push(Requirement::Trait(trait_));
+            }
+            syn::TypeParamBound::Lifetime(_)
+            | syn::TypeParamBound::PreciseCapture(_)
+            | syn::TypeParamBound::Verbatim(_)
+            | _ => {}
+        }
+    }
+    Ok(requirements)
+}
+
 impl Bound {
     pub fn parse(
         context: &InterpreterContext,
@@ -47,42 +89,10 @@ impl Bound {
             PathContext::Declaration,
             error_level,
         )?;
-        let mut requirements = Vec::new();
-        for bound in bounds {
-            #[expect(clippy::single_match)]
-            match bound {
-                syn::TypeParamBound::Trait(bound) => {
-                    ensure!(
-                        bound.modifier == syn::TraitBoundModifier::None,
-                        error_level,
-                        "unsupported maybe trait bound"
-                    );
-                    ensure!(
-                        bound.lifetimes.is_none(),
-                        error_level,
-                        "unsupported for<> trait bound"
-                    );
-                    let trait_ = resolve_path_as_trait(
-                        context,
-                        None,
-                        scope_path,
-                        &bound.path,
-                        &type_,
-                        PathContext::Declaration,
-                        error_level,
-                    )?;
-                    requirements.push(Requirement::Trait(trait_));
-                }
-                syn::TypeParamBound::Lifetime(_)
-                | syn::TypeParamBound::PreciseCapture(_)
-                | syn::TypeParamBound::Verbatim(_)
-                | _ => {}
-            }
-        }
 
         Ok(Bound::Type {
+            requirements: parse_requirements(context, scope_path, &type_, bounds, error_level)?,
             type_,
-            requirements,
             span,
         })
     }
@@ -217,6 +227,7 @@ impl Bounds {
                         )?;
                         if new_trait_instance.trait_.trait_path()
                             == &WELL_KNOWN_TRAITS.pointee_sized
+                            || new_trait_instance.trait_.trait_path() == &WELL_KNOWN_TRAITS.sized
                         {
                             continue;
                         }

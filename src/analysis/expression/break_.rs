@@ -1,6 +1,6 @@
 use {
     crate::{
-        analysis::{expression::Expression, function::FunctionAnalysisContext},
+        analysis::{context::AnalysisContext, expression::Expression},
         context::InterpreterContext,
         error::{ErrorLevel, Result, ResultCollector},
         type_::Type,
@@ -18,10 +18,7 @@ pub struct BreakExpression {
 }
 
 impl BreakExpression {
-    pub fn new(
-        syn_repr: syn::ExprBreak,
-        context: &mut FunctionAnalysisContext<'_>,
-    ) -> Result<Self> {
+    pub fn new(syn_repr: syn::ExprBreak, context: &mut AnalysisContext<'_>) -> Result<Self> {
         Ok(Self {
             value: syn_repr
                 .expr
@@ -33,11 +30,7 @@ impl BreakExpression {
         })
     }
 
-    pub fn resolve(
-        &mut self,
-        context: &mut FunctionAnalysisContext<'_>,
-        self_type: &Type,
-    ) -> Result<()> {
+    pub fn resolve(&mut self, context: &mut AnalysisContext<'_>, self_type: &Type) -> Result<()> {
         let mut results = ResultCollector::new(context.error_level, &self.syn_repr.span());
         if let Some(value) = &mut self.value {
             results.add(value.resolve(context));

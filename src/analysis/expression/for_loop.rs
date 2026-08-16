@@ -1,8 +1,6 @@
 use {
     crate::{
-        analysis::{
-            Block, expression::Expression, function::FunctionAnalysisContext, pattern::Pattern,
-        },
+        analysis::{Block, context::AnalysisContext, expression::Expression, pattern::Pattern},
         context::InterpreterContext,
         error::{ErrorLevel, Result, ResultCollector},
         scope_path::ScopePathComponent,
@@ -23,10 +21,7 @@ pub struct ForLoopExpression {
 }
 
 impl ForLoopExpression {
-    pub fn new(
-        syn_repr: syn::ExprForLoop,
-        context: &mut FunctionAnalysisContext<'_>,
-    ) -> Result<Self> {
+    pub fn new(syn_repr: syn::ExprForLoop, context: &mut AnalysisContext<'_>) -> Result<Self> {
         let iterator = Box::new(Expression::new((*syn_repr.expr).clone(), context)?);
         let mut new_context = context.enter_scope(ScopePathComponent::for_loop(&syn_repr));
         let pattern = Pattern::new((*syn_repr.pat).clone(), &mut new_context)?;
@@ -39,11 +34,7 @@ impl ForLoopExpression {
         })
     }
 
-    pub fn resolve(
-        &mut self,
-        context: &mut FunctionAnalysisContext<'_>,
-        self_type: &Type,
-    ) -> Result<()> {
+    pub fn resolve(&mut self, context: &mut AnalysisContext<'_>, self_type: &Type) -> Result<()> {
         let mut results = ResultCollector::new(context.error_level, &self.syn_repr.span());
         results.add(self.iterator.resolve(context));
         let mut new_context = context.enter_scope(ScopePathComponent::block(&self.syn_repr.body));

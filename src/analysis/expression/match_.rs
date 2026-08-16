@@ -1,6 +1,6 @@
 use {
     crate::{
-        analysis::{expression::Expression, function::FunctionAnalysisContext, pattern::Pattern},
+        analysis::{context::AnalysisContext, expression::Expression, pattern::Pattern},
         context::InterpreterContext,
         error::{ErrorLevel, Result, ResultCollector},
         scope_path::ScopePathComponent,
@@ -21,7 +21,7 @@ pub struct MatchArm {
 }
 
 impl MatchArm {
-    pub fn new(syn_repr: syn::Arm, context: &mut FunctionAnalysisContext<'_>) -> Result<Self> {
+    pub fn new(syn_repr: syn::Arm, context: &mut AnalysisContext<'_>) -> Result<Self> {
         let mut new_context = context.enter_scope(ScopePathComponent::match_arm(&syn_repr));
 
         let pattern = Pattern::new(syn_repr.pat.clone(), &mut new_context)?;
@@ -40,7 +40,7 @@ impl MatchArm {
         })
     }
 
-    pub fn resolve(&mut self, context: &mut FunctionAnalysisContext<'_>) -> Result<()> {
+    pub fn resolve(&mut self, context: &mut AnalysisContext<'_>) -> Result<()> {
         let mut results = ResultCollector::new(context.error_level, &self.syn_repr.span());
         let mut new_context = context.enter_scope(ScopePathComponent::match_arm(&self.syn_repr));
         results.add(self.pattern.resolve(&mut new_context));
@@ -85,10 +85,7 @@ pub struct MatchExpression {
 }
 
 impl MatchExpression {
-    pub fn new(
-        syn_repr: syn::ExprMatch,
-        context: &mut FunctionAnalysisContext<'_>,
-    ) -> Result<Self> {
+    pub fn new(syn_repr: syn::ExprMatch, context: &mut AnalysisContext<'_>) -> Result<Self> {
         Ok(Self {
             base: Box::new(Expression::new((*syn_repr.expr).clone(), context)?),
             arms: syn_repr
@@ -100,11 +97,7 @@ impl MatchExpression {
         })
     }
 
-    pub fn resolve(
-        &mut self,
-        context: &mut FunctionAnalysisContext<'_>,
-        self_type: &Type,
-    ) -> Result<()> {
+    pub fn resolve(&mut self, context: &mut AnalysisContext<'_>, self_type: &Type) -> Result<()> {
         let mut results = ResultCollector::new(context.error_level, &self.syn_repr.span());
         results.add(self.base.resolve(context));
         for arm in &mut self.arms {

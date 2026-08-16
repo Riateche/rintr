@@ -1,6 +1,6 @@
 use {
     crate::{
-        analysis::{Literal, function::FunctionAnalysisContext},
+        analysis::{Literal, context::AnalysisContext},
         context::InterpreterContext,
         error::{ErrorLevel, Result},
         type_::Type,
@@ -18,18 +18,14 @@ pub struct LiteralPattern {
 }
 
 impl LiteralPattern {
-    pub fn new(syn_repr: syn::PatLit, context: &mut FunctionAnalysisContext<'_>) -> Result<Self> {
+    pub fn new(syn_repr: syn::PatLit, context: &mut AnalysisContext<'_>) -> Result<Self> {
         Ok(Self {
             literal: Literal::new(syn_repr.lit.clone(), context)?,
             syn_repr,
         })
     }
 
-    pub fn resolve(
-        &mut self,
-        context: &mut FunctionAnalysisContext<'_>,
-        self_type: &Type,
-    ) -> Result<()> {
+    pub fn resolve(&mut self, context: &mut AnalysisContext<'_>, self_type: &Type) -> Result<()> {
         self.literal.type_ = self.literal.type_.substitute_params(
             context.interpreter,
             &self.syn_repr.span(),

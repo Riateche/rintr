@@ -1,6 +1,6 @@
 use {
     crate::{
-        analysis::{expression::Expression, function::FunctionAnalysisContext},
+        analysis::{context::AnalysisContext, expression::Expression},
         context::InterpreterContext,
         definitions::{FieldsDefinitionKind, StructDefinition},
         error::{Error, ErrorId, ErrorLevel, Result, ResultCollector},
@@ -51,10 +51,7 @@ pub struct FieldAccessExpression {
 }
 
 impl FieldAccessExpression {
-    pub fn new(
-        syn_repr: syn::ExprField,
-        context: &mut FunctionAnalysisContext<'_>,
-    ) -> Result<Self> {
+    pub fn new(syn_repr: syn::ExprField, context: &mut AnalysisContext<'_>) -> Result<Self> {
         Ok(Self {
             base: Box::new(Expression::new((*syn_repr.base).clone(), context)?),
             kind: None,
@@ -62,11 +59,7 @@ impl FieldAccessExpression {
         })
     }
 
-    pub fn resolve(
-        &mut self,
-        context: &mut FunctionAnalysisContext<'_>,
-        self_type: &Type,
-    ) -> Result<()> {
+    pub fn resolve(&mut self, context: &mut AnalysisContext<'_>, self_type: &Type) -> Result<()> {
         let mut results = ResultCollector::new(context.error_level, &self.syn_repr.span());
         results.add(self.base.resolve(context));
         let field_type = match self.base.type_() {

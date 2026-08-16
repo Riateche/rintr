@@ -1,6 +1,6 @@
 use {
     crate::{
-        analysis::function::FunctionAnalysisContext,
+        analysis::context::AnalysisContext,
         context::InterpreterContext,
         definitions::FunctionDefinition,
         error::{Error, ErrorId, ErrorLevel, Result},
@@ -60,11 +60,7 @@ impl FunctionPointerExpression {
         }
     }
 
-    pub fn resolve(
-        &mut self,
-        context: &mut FunctionAnalysisContext<'_>,
-        self_type: &Type,
-    ) -> Result<()> {
+    pub fn resolve(&mut self, context: &mut AnalysisContext<'_>, self_type: &Type) -> Result<()> {
         self.definition = self
             .definition
             .substitute_params(

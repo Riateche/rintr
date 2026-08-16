@@ -4,7 +4,7 @@ use {
     crate::{
         analysis::{
             StructOrVariantDefinition,
-            function::FunctionAnalysisContext,
+            context::AnalysisContext,
             pattern::{PatternFields, PatternKind, StructOrVariantPattern},
         },
         error::Result,
@@ -17,7 +17,7 @@ use {
 
 pub fn parse_struct_pattern(
     syn_repr: syn::PatStruct,
-    context: &mut FunctionAnalysisContext<'_>,
+    context: &mut AnalysisContext<'_>,
 ) -> Result<PatternKind> {
     let resolved = resolve_path_as_struct_variant_or_union(
         context.interpreter,

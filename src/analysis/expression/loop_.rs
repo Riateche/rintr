@@ -1,6 +1,6 @@
 use {
     crate::{
-        analysis::{Block, function::FunctionAnalysisContext},
+        analysis::{Block, context::AnalysisContext},
         context::InterpreterContext,
         error::{ErrorLevel, Result, ResultCollector},
         scope_path::ScopePathComponent,
@@ -19,17 +19,13 @@ pub struct LoopExpression {
 }
 
 impl LoopExpression {
-    pub fn new(syn_repr: syn::ExprLoop, context: &mut FunctionAnalysisContext<'_>) -> Result<Self> {
+    pub fn new(syn_repr: syn::ExprLoop, context: &mut AnalysisContext<'_>) -> Result<Self> {
         let mut new_context = context.enter_scope(ScopePathComponent::block(&syn_repr.body));
         let body = Block::new(syn_repr.body.clone(), &mut new_context)?;
         Ok(Self { body, syn_repr })
     }
 
-    pub fn resolve(
-        &mut self,
-        context: &mut FunctionAnalysisContext<'_>,
-        _self_type: &Type,
-    ) -> Result<()> {
+    pub fn resolve(&mut self, context: &mut AnalysisContext<'_>, _self_type: &Type) -> Result<()> {
         let mut results = ResultCollector::new(context.error_level, &self.syn_repr.span());
         let mut new_context = context.enter_scope(ScopePathComponent::block(&self.syn_repr.body));
         results.add(self.body.resolve(&mut new_context, None));

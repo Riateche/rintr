@@ -5,7 +5,7 @@ use {
         definitions::{
             ConstDefinition, ImplItemDefinition, MethodDefinition, TraitImplItemKind,
             TypeParameter, TypeParameters,
-            bounds::{Bounds, Requirement},
+            bounds::{Bounds, Requirement, parse_requirements},
             trait_impl::{AssociatedTypeDefinition, AssociatedTypeParseInput},
         },
         error::{Context, ErrorLevel, Result},
@@ -446,11 +446,20 @@ impl TraitDefinition {
         let params = trait_item.all_generics();
         let mut bounds =
             Bounds::parse(context, &trait_scope_path, &syn_item.generics, error_level)?;
+        let mut self_requirements = parse_requirements(
+            context,
+            &trait_scope_path,
+            &Type::GenericParameter(params[0].clone()),
+            &syn_item.supertraits,
+            error_level,
+        )?;
+        self_requirements.push(Requirement::Trait(trait_instance.clone()));
         bounds.add(Bound::Type {
             type_: Type::GenericParameter(params[0].clone()),
-            requirements: vec![Requirement::Trait(trait_instance.clone())],
+            requirements: self_requirements,
             span: syn_item.ident.span().clone(),
         });
+
         context
             .scopes
             .get(&trait_scope_path)?

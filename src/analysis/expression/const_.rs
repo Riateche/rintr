@@ -1,6 +1,6 @@
 use {
     crate::{
-        analysis::function::FunctionAnalysisContext,
+        analysis::context::AnalysisContext,
         context::InterpreterContext,
         definitions::ConstDefinition,
         error::{ErrorLevel, Result},
@@ -26,11 +26,7 @@ impl ConstExpression {
         }
     }
 
-    pub fn resolve(
-        &mut self,
-        context: &mut FunctionAnalysisContext<'_>,
-        self_type: &Type,
-    ) -> Result<()> {
+    pub fn resolve(&mut self, context: &mut AnalysisContext<'_>, self_type: &Type) -> Result<()> {
         self.definition = self.definition.substitute_params(
             context.interpreter,
             &self.syn_repr.span(),

@@ -1,6 +1,6 @@
 use {
     crate::{
-        analysis::{function::FunctionAnalysisContext, pattern::Pattern},
+        analysis::{context::AnalysisContext, pattern::Pattern},
         context::InterpreterContext,
         error::{ErrorLevel, Result},
         type_::Type,
@@ -17,7 +17,7 @@ pub struct SlicePattern {
 }
 
 impl SlicePattern {
-    pub fn new(syn_repr: syn::PatSlice, context: &mut FunctionAnalysisContext<'_>) -> Result<Self> {
+    pub fn new(syn_repr: syn::PatSlice, context: &mut AnalysisContext<'_>) -> Result<Self> {
         Ok(Self {
             elements: syn_repr
                 .elems
@@ -29,11 +29,7 @@ impl SlicePattern {
         })
     }
 
-    pub fn resolve(
-        &mut self,
-        context: &mut FunctionAnalysisContext<'_>,
-        _self_type: &Type,
-    ) -> Result<()> {
+    pub fn resolve(&mut self, context: &mut AnalysisContext<'_>, _self_type: &Type) -> Result<()> {
         for element in &mut self.elements {
             element.resolve(context)?;
         }

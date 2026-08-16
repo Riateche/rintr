@@ -3,7 +3,7 @@
 use crate::{
     analysis::{
         StructOrVariantDefinition,
-        function::FunctionAnalysisContext,
+        context::AnalysisContext,
         pattern::{PatternFields, PatternKind, StructOrVariantPattern},
     },
     bail,
@@ -13,7 +13,7 @@ use crate::{
 
 pub fn parse_tuple_struct_pattern(
     syn_repr: syn::PatTupleStruct,
-    context: &mut FunctionAnalysisContext<'_>,
+    context: &mut AnalysisContext<'_>,
 ) -> Result<PatternKind> {
     let resolved = resolve_path_as_value_definition(
         context.interpreter,

@@ -1,11 +1,11 @@
 use {
     crate::{
         analysis::{
+            context::AnalysisContext,
             expression::{
                 ConstExpression, ExpressionKind, FunctionPointerExpression,
                 LocalBindingValueExpression, UnitStructOrVariantValueExpression,
             },
-            function::FunctionAnalysisContext,
         },
         bail,
         definitions::FieldsDefinitionKind,
@@ -17,7 +17,7 @@ use {
 
 pub fn parse_path_expression(
     syn_repr: syn::ExprPath,
-    context: &mut FunctionAnalysisContext<'_>,
+    context: &mut AnalysisContext<'_>,
 ) -> Result<ExpressionKind> {
     let resolved = resolve_path_as_value_definition(
         context.interpreter,

@@ -1,6 +1,6 @@
 use {
     crate::{
-        analysis::{Literal, function::FunctionAnalysisContext},
+        analysis::{Literal, context::AnalysisContext},
         context::InterpreterContext,
         error::{ErrorLevel, Result, ResultCollector},
         type_::{FloatType, IntegerType, NumericType, Type},
@@ -18,18 +18,14 @@ pub struct LiteralExpression {
 }
 
 impl LiteralExpression {
-    pub fn new(syn_repr: syn::ExprLit, context: &mut FunctionAnalysisContext<'_>) -> Result<Self> {
+    pub fn new(syn_repr: syn::ExprLit, context: &mut AnalysisContext<'_>) -> Result<Self> {
         Ok(Self {
             literal: Literal::new(syn_repr.lit.clone(), context)?,
             syn_repr,
         })
     }
 
-    pub fn resolve(
-        &mut self,
-        context: &mut FunctionAnalysisContext<'_>,
-        self_type: &Type,
-    ) -> Result<()> {
+    pub fn resolve(&mut self, context: &mut AnalysisContext<'_>, self_type: &Type) -> Result<()> {
         let mut results = ResultCollector::new(context.error_level, &self.syn_repr.span());
         if let Some(new_type) = results.add_value(self.literal.type_.substitute_params(
             context.interpreter,

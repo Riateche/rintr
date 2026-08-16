@@ -1,6 +1,6 @@
 use {
     crate::{
-        analysis::{Block, expression::Expression, function::FunctionAnalysisContext},
+        analysis::{Block, context::AnalysisContext, expression::Expression},
         context::InterpreterContext,
         error::{ErrorLevel, Result, ResultCollector},
         scope_path::ScopePathComponent,
@@ -21,7 +21,7 @@ pub struct IfExpression {
 }
 
 impl IfExpression {
-    pub fn new(syn_repr: syn::ExprIf, context: &mut FunctionAnalysisContext<'_>) -> Result<Self> {
+    pub fn new(syn_repr: syn::ExprIf, context: &mut AnalysisContext<'_>) -> Result<Self> {
         let mut new_context = context.enter_scope(ScopePathComponent::if_then(&syn_repr));
         let condition = Box::new(Expression::new((*syn_repr.cond).clone(), &mut new_context)?);
         let then = Block::new(syn_repr.then_branch.clone(), &mut new_context)?;
@@ -39,11 +39,7 @@ impl IfExpression {
         })
     }
 
-    pub fn resolve(
-        &mut self,
-        context: &mut FunctionAnalysisContext<'_>,
-        self_type: &Type,
-    ) -> Result<()> {
+    pub fn resolve(&mut self, context: &mut AnalysisContext<'_>, self_type: &Type) -> Result<()> {
         let mut results = ResultCollector::new(context.error_level, &self.syn_repr.span());
         let mut new_context = context.enter_scope(ScopePathComponent::if_then(&self.syn_repr));
         results.add(self.condition.resolve(&mut new_context));

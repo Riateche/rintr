@@ -63,6 +63,7 @@ pub struct WellKnownTraits {
 
     pub tuple: TraitPath,
 
+    pub sized: TraitPath,
     pub pointee_sized: TraitPath,
 }
 
@@ -112,6 +113,7 @@ impl WellKnownTraits {
 
             tuple: trait_("core::marker::Tuple"),
 
+            sized: trait_("core::marker::Sized"),
             pointee_sized: trait_("core::marker::PointeeSized"),
         }
     }

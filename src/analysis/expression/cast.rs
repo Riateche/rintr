@@ -1,6 +1,6 @@
 use {
     crate::{
-        analysis::{expression::Expression, function::FunctionAnalysisContext},
+        analysis::{context::AnalysisContext, expression::Expression},
         context::InterpreterContext,
         error::{ErrorLevel, Result, ResultCollector},
         type_::Type,
@@ -19,7 +19,7 @@ pub struct CastExpression {
 }
 
 impl CastExpression {
-    pub fn new(syn_repr: syn::ExprCast, context: &mut FunctionAnalysisContext<'_>) -> Result<Self> {
+    pub fn new(syn_repr: syn::ExprCast, context: &mut AnalysisContext<'_>) -> Result<Self> {
         Ok(Self {
             inner: Box::new(Expression::new((*syn_repr.expr).clone(), context)?),
             destination_type: context.parse_type(&syn_repr.ty)?,
@@ -27,11 +27,7 @@ impl CastExpression {
         })
     }
 
-    pub fn resolve(
-        &mut self,
-        context: &mut FunctionAnalysisContext<'_>,
-        self_type: &Type,
-    ) -> Result<()> {
+    pub fn resolve(&mut self, context: &mut AnalysisContext<'_>, self_type: &Type) -> Result<()> {
         let mut results = ResultCollector::new(context.error_level, &self.syn_repr.span());
         let destination_type = results.add_value(self.destination_type.substitute_params(
             context.interpreter,

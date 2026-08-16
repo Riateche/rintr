@@ -1,8 +1,6 @@
 use {
     crate::{
-        analysis::{
-            StructOrVariantDefinition, expression::Expression, function::FunctionAnalysisContext,
-        },
+        analysis::{StructOrVariantDefinition, context::AnalysisContext, expression::Expression},
         context::InterpreterContext,
         error::{ErrorLevel, Result, ResultCollector},
         name_resolver::{PathContext, resolve_path_as_struct_variant_or_union},
@@ -21,10 +19,7 @@ pub struct FieldValue {
 }
 
 impl FieldValue {
-    pub fn new(
-        syn_repr: syn::FieldValue,
-        context: &mut FunctionAnalysisContext<'_>,
-    ) -> Result<Self> {
+    pub fn new(syn_repr: syn::FieldValue, context: &mut AnalysisContext<'_>) -> Result<Self> {
         Ok(Self {
             value: Box::new(Expression::new(syn_repr.expr.clone(), context)?),
             syn_repr,
@@ -57,10 +52,7 @@ pub struct StructOrVariantExpression {
 }
 
 impl StructOrVariantExpression {
-    pub fn new(
-        syn_repr: syn::ExprStruct,
-        context: &mut FunctionAnalysisContext<'_>,
-    ) -> Result<Self> {
+    pub fn new(syn_repr: syn::ExprStruct, context: &mut AnalysisContext<'_>) -> Result<Self> {
         let resolved = resolve_path_as_struct_variant_or_union(
             context.interpreter,
             context.binding_frames,
@@ -116,11 +108,7 @@ impl StructOrVariantExpression {
         })
     }
 
-    pub fn resolve(
-        &mut self,
-        context: &mut FunctionAnalysisContext<'_>,
-        self_type: &Type,
-    ) -> Result<()> {
+    pub fn resolve(&mut self, context: &mut AnalysisContext<'_>, self_type: &Type) -> Result<()> {
         let mut results = ResultCollector::new(context.error_level, &self.syn_repr.span());
         let definition = results.add_value(self.definition.substitute_params(
             context.interpreter,

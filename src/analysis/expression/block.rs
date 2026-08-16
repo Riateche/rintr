@@ -1,6 +1,6 @@
 use {
     crate::{
-        analysis::{Block, function::FunctionAnalysisContext},
+        analysis::{Block, context::AnalysisContext},
         context::InterpreterContext,
         error::{ErrorLevel, Result, ResultCollector},
         scope_path::ScopePathComponent,
@@ -24,7 +24,7 @@ pub struct BlockExpression {
 impl BlockExpression {
     pub fn new(
         syn_repr: impl Into<SynExprBlock>,
-        context: &mut FunctionAnalysisContext<'_>,
+        context: &mut AnalysisContext<'_>,
     ) -> Result<Self> {
         let syn_repr = syn_repr.into();
         let mut new_context = context.enter_scope(ScopePathComponent::block(syn_repr.block()));
@@ -32,11 +32,7 @@ impl BlockExpression {
         Ok(Self { block, syn_repr })
     }
 
-    pub fn resolve(
-        &mut self,
-        context: &mut FunctionAnalysisContext<'_>,
-        self_type: &Type,
-    ) -> Result<()> {
+    pub fn resolve(&mut self, context: &mut AnalysisContext<'_>, self_type: &Type) -> Result<()> {
         let mut results = ResultCollector::new(context.error_level, &self.syn_repr.block().span());
         let mut new_context = context.enter_scope(ScopePathComponent::block(self.syn_repr.block()));
         results.add(self.block.resolve(&mut new_context, None));

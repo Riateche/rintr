@@ -1,8 +1,8 @@
 use {
     crate::{
         analysis::{
+            context::AnalysisContext,
             expression::{CallExpression, Expression},
-            function::FunctionAnalysisContext,
         },
         bail,
         context::InterpreterContext,
@@ -27,10 +27,7 @@ pub struct MethodCallExpression {
 }
 
 impl MethodCallExpression {
-    pub fn new(
-        syn_repr: syn::ExprMethodCall,
-        context: &mut FunctionAnalysisContext<'_>,
-    ) -> Result<Self> {
+    pub fn new(syn_repr: syn::ExprMethodCall, context: &mut AnalysisContext<'_>) -> Result<Self> {
         let mut generic_arguments = Vec::new();
         if let Some(turbofish) = &syn_repr.turbofish {
             for arg in &turbofish.args {
@@ -56,11 +53,7 @@ impl MethodCallExpression {
         })
     }
 
-    pub fn resolve(
-        &mut self,
-        context: &mut FunctionAnalysisContext<'_>,
-        _self_type: &Type,
-    ) -> Result<()> {
+    pub fn resolve(&mut self, context: &mut AnalysisContext<'_>, _self_type: &Type) -> Result<()> {
         let mut results = ResultCollector::new(context.error_level, &self.syn_repr.span());
         for type_ in &mut self.generic_arguments {
             let substituted = results.add_value(type_.substitute_params(
@@ -80,7 +73,7 @@ impl MethodCallExpression {
         results.into()
     }
 
-    pub fn promote(&self, context: &mut FunctionAnalysisContext<'_>) -> Result<CallExpression> {
+    pub fn promote(&self, context: &mut AnalysisContext<'_>) -> Result<CallExpression> {
         let method = find_matching_method(
             context.interpreter,
             &context.scope_path,

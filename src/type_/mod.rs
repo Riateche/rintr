@@ -527,6 +527,14 @@ impl Type {
     pub fn is_generic_parameter(&self) -> bool {
         matches!(self, Self::GenericParameter(..))
     }
+
+    pub fn as_fn(&self) -> Option<&FnType> {
+        if let Self::Fn(v) = self {
+            Some(v)
+        } else {
+            None
+        }
+    }
 }
 
 fn lang_type_scope(name: &str) -> ScopePath {

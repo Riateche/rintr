@@ -1,6 +1,6 @@
 use {
     crate::{
-        analysis::{LocalBindingIdent, function::FunctionAnalysisContext, pattern::Pattern},
+        analysis::{LocalBindingIdent, context::AnalysisContext, pattern::Pattern},
         binding::Binding,
         context::InterpreterContext,
         error::{ErrorLevel, Result},
@@ -22,11 +22,7 @@ pub struct NewBindingPattern {
 }
 
 impl NewBindingPattern {
-    pub fn resolve(
-        &mut self,
-        context: &mut FunctionAnalysisContext<'_>,
-        self_type: &Type,
-    ) -> Result<()> {
+    pub fn resolve(&mut self, context: &mut AnalysisContext<'_>, self_type: &Type) -> Result<()> {
         let frame = context.binding_frames.last_mut()?;
         frame.add_binding(Binding::new(self.ident.clone(), ValueBox::unit()));
         let type_ = context.local_type(&self.ident)?;
