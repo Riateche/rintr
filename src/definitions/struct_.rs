@@ -174,6 +174,13 @@ impl StructDefinition {
         )
     }
 
+    pub fn is_value(&self) -> bool {
+        matches!(
+            self.fields(),
+            FieldsDefinitionKind::Unit | FieldsDefinitionKind::Unnamed(_)
+        )
+    }
+
     pub fn as_function(&self) -> Option<FunctionDefinition> {
         let FieldsDefinitionKind::Unnamed(fields) = &self.0.fields else {
             return None;

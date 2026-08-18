@@ -16,7 +16,7 @@ use {
         value::EnumValue,
     },
     cadd::ops::Cadd,
-    derive_more::From,
+    derive_more::{Deref, From},
     indexmap::IndexMap,
     parking_lot::Mutex,
     proc_macro2::Span,
@@ -800,7 +800,7 @@ fn parse_discriminant_repr(
     Ok(value)
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Deref)]
 pub struct EnumVariantValueItem(EnumVariantItem);
 
 impl EnumVariantValueItem {

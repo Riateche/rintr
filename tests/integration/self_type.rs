@@ -229,7 +229,7 @@ fn self_type_enum_not_allowed_as_value() {
         }
         "#,
         @"
-    Error: expected value, found enum `crate::S`
+    Error: expected value, provided enum `crate::S`
        ╭─[ main.rs:4:9 ]
        │
      4 │         Self

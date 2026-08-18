@@ -256,7 +256,7 @@ fn disallows_module_as_type() {
         }
         "#,
         @"
-    Error: expected type, found module `crate::mod1`
+    Error: expected type, provided module `crate::mod1`
        ╭─[ main.rs:2:11 ]
        │
      2 │ fn f() -> mod1 {
@@ -278,7 +278,7 @@ fn disallows_crate_as_type() {
         }
         "#,
         @"
-    Error: expected type, found crate root module
+    Error: expected type, provided crate root module
        ╭─[ main.rs:1:11 ]
        │
      1 │ fn f() -> crate {
@@ -300,7 +300,7 @@ fn disallows_self_as_type() {
         }
         "#,
         @"
-    Error: expected type, found crate root module
+    Error: expected type, provided crate root module
        ╭─[ main.rs:1:11 ]
        │
      1 │ fn f() -> self {

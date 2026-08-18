@@ -3,9 +3,9 @@ use {
         bail,
         context::InterpreterContext,
         definitions::{
-            ConstDefinition, EnumItem, EnumVariantDefinition, EnumVariantItem,
-            EnumVariantValueItem, FunctionDefinition, ImplItemDefinition, StructDefinition,
-            StructItem, TraitInstance, TraitItem, TypeParameter,
+            ConstDefinition, EnumItem, EnumVariantDefinition, FunctionDefinition,
+            ImplItemDefinition, StructDefinition, StructItem, TraitInstance, TraitItem,
+            TypeParameter,
         },
         ensure,
         error::{Context, Error, ErrorDetail, ErrorId, ErrorLevel, Result, unsupported},
@@ -105,11 +105,12 @@ pub fn resolve_path_as_type(
             }
             args.error_level = error_level;
             match resolve_path_as_type_both_stages(args) {
+                // TODO: this can happen if error was due to trait or impl resolution failure
                 Ok(output) => bail!(
                     error_level,
                     "unexpected success on diagnostics run\n\
-                        previously errored with: {err}\n\
-                        new output: {output:?}"
+                    previously errored with: {err}\n\
+                    new output: {output:?}"
                 ),
                 Err(err) => Err(err),
             }
@@ -210,9 +211,7 @@ fn resolve_path_as_type_single_stage(
         | ResolvedPath::MacroNamespaceItem(_)
         | ResolvedPath::Trait(_)
         | ResolvedPath::EnumVariant(_)
-        | ResolvedPath::EnumVariantValue(_)
-        | ResolvedPath::Function(_)
-        | ResolvedPath::SelfValue(_) => {
+        | ResolvedPath::Function(_) => {
             bail!(
                 error_level,
                 "requested resolve path as type, got {resolved:?}"
@@ -253,10 +252,8 @@ pub fn resolve_path_as_module(
         | ResolvedPath::Trait(_)
         | ResolvedPath::Type(_)
         | ResolvedPath::EnumVariant(_)
-        | ResolvedPath::EnumVariantValue(_)
         | ResolvedPath::Function(_)
-        | ResolvedPath::ImplItem(_)
-        | ResolvedPath::SelfValue(_) => {
+        | ResolvedPath::ImplItem(_) => {
             bail!(
                 error_level,
                 "requested resolve path as module, got {resolved:?}"
@@ -267,7 +264,7 @@ pub fn resolve_path_as_module(
 
 pub enum StructVariantOrUnion {
     Struct(StructType),
-    EnumVariant(ResolvedEnumVariantItem),
+    EnumVariant(EnumVariantDefinition),
     // Unions are not supported yet.
 }
 
@@ -295,10 +292,11 @@ pub fn resolve_path_as_struct_variant_or_union(
             )),
             TypeNamespaceItemKind::EnumVariant(item) => {
                 let enum_item = context.scopes.enum_item(&item.path().enum_scope)?;
-                Ok(StructVariantOrUnion::EnumVariant(ResolvedEnumVariantItem {
-                    item: item.clone(),
-                    type_: enum_to_type(context, enum_item, true, error_level)?,
-                }))
+                Ok(StructVariantOrUnion::EnumVariant(
+                    enum_item
+                        .definition(context, error_level)?
+                        .variant(item.ident())?,
+                ))
             }
             _ => Err(expected_x_got_y_error(
                 ErrorId::ExpectedStructVariantOrUnion,
@@ -324,10 +322,8 @@ pub fn resolve_path_as_struct_variant_or_union(
         ResolvedPath::ValueNamespaceItem(_)
         | ResolvedPath::MacroNamespaceItem(_)
         | ResolvedPath::Trait(_)
-        | ResolvedPath::EnumVariantValue(_)
         | ResolvedPath::Function(_)
-        | ResolvedPath::ImplItem(_)
-        | ResolvedPath::SelfValue(_) => {
+        | ResolvedPath::ImplItem(_) => {
             bail!(
                 error_level,
                 "requested resolve path a struct, variant or union, got {resolved:?}"
@@ -371,10 +367,8 @@ pub fn resolve_path_as_trait(
         | ResolvedPath::MacroNamespaceItem(_)
         | ResolvedPath::Type(_)
         | ResolvedPath::EnumVariant(_)
-        | ResolvedPath::EnumVariantValue(_)
         | ResolvedPath::Function(_)
-        | ResolvedPath::ImplItem(_)
-        | ResolvedPath::SelfValue(_) => {
+        | ResolvedPath::ImplItem(_) => {
             bail!(
                 error_level,
                 "requested resolve path as trait, got {resolved:?}"
@@ -430,7 +424,6 @@ pub fn resolve_path_as_value_definition(
                 bail!(error_level, "expected value, got associated type")
             }
         },
-        ResolvedPath::SelfValue(definition) => Ok(definition.into()),
         ResolvedPath::Function(value) => Ok(value.into()),
         ResolvedPath::Type(type_) => match type_ {
             Type::Struct(type_) => Ok(type_
@@ -441,27 +434,14 @@ pub fn resolve_path_as_value_definition(
                 "requested resolve path as value, got {type_:?}"
             ),
         },
+        ResolvedPath::EnumVariant(variant) => Ok(variant.into()),
         ResolvedPath::TypeNamespaceItem(_)
         | ResolvedPath::MacroNamespaceItem(_)
-        | ResolvedPath::Trait(_)
-        | ResolvedPath::EnumVariant(_) => {
+        | ResolvedPath::Trait(_) => {
             bail!(
                 error_level,
                 "requested resolve path as value, got {resolved:?}"
             );
-        }
-        ResolvedPath::EnumVariantValue(variant) => {
-            // The resolved path carries the enum's generic arguments (e.g. the
-            // turbofish in `E::<u32>::U`). Without applying them the definition would
-            // still hold the enum's own parameters as placeholders.
-            let definition = variant.item.definition(context, error_level)?;
-            let mapping = definition
-                .enum_()
-                .type_params()
-                .create_mapping(variant.type_.generics())?;
-            Ok(definition
-                .substitute_params(context, &path.span(), &mapping, error_level)?
-                .into())
         }
     }
 }
@@ -476,40 +456,89 @@ fn expected_x_got_y_error(
     Error::new(
         error_id,
         path,
-        format!("expected {expected}, found {found}"),
+        format!("expected {expected}, provided {found}"),
         format!("not a {expected}"),
         error_level,
     )
 }
 
-// #[derive(Debug, Clone, Serialize, Deserialize, From, Deref, DerefMut)]
-// pub struct NeverEqual<T>(T);
-
-// impl<T> PartialEq for NeverEqual<T> {
-//     fn eq(&self, _other: &Self) -> bool {
-//         false
-//     }
-// }
-
+/// Output of `resolve_path`.
+///
+/// In general, one of `TypeNamespaceItem`, `ValueNamespaceItem`, or `MacroNamespaceItem`
+/// is returned if possible. These 3 variants are also the only ones allowed for `Import`
+/// and `VisibilitySpecifier` contexts.
+///
+/// Other variants are used when the referenced entity is not a namespace item at all (e.g. `Self`)
+/// or if the path contains type parameter values.
 #[derive(Debug, Clone, PartialEq)]
-#[allow(clippy::large_enum_variant)]
 #[allow(
     clippy::enum_variant_names,
     reason = "just Type as variant name would be confusing because it's not just types"
 )]
 pub enum ResolvedPath {
+    /// Path resolves to an item that participates in the type namespace
+    /// (e.g. extern crate, module, enum, enum variant, struct, union, primitive type, trait).
+    ///
+    /// This variant can only be returned if `namespace: NamespaceKind::Type` was specified
+    /// in the query.
     TypeNamespaceItem(TypeNamespaceItemKind),
-    Type(Type),
-    Trait(TraitInstance),
-    // TODO: generic enum variant paths
-    EnumVariant(ResolvedEnumVariantItem),
+    /// Path resolves to an item that participates in the value namespace
+    /// (e.g. function, unit or function-like struct, unit or function-like enum variant,
+    /// const or static item).
+    ///
+    /// This variant can only be returned if `namespace: NamespaceKind::Value` was specified
+    /// in the query.
     ValueNamespaceItem(ValueNamespaceItemKind),
-    ImplItem(ImplItemDefinition),
-    SelfValue(StructDefinition),
-    Function(FunctionDefinition),
-    // TODO: use EnumVariantDefinition instead
-    EnumVariantValue(ResolvedEnumVariantValueItem),
+    /// Path resolves to a macro.
+    ///
+    /// This variant can only be returned if `namespace: NamespaceKind::Macro` was specified
+    /// in the query.
     MacroNamespaceItem(MacroNamespaceItem),
+    /// Path resolves to a type.
+    ///
+    /// This variant can only be returned for queries in `Type` or `Value` namespace.
+    ///
+    /// This variant is returned instead of `TypeNamespaceItem` if the path refers to one of the following:
+    /// * A type parameter (which is not a type namespace item).
+    /// * A primitive type from language prelude (which has no canonical type namespace item).
+    /// * `Self` type (which can be any type at all,
+    ///   and some of them cannot be represented as type namespace items).
+    /// * Enum, enum variant, or struct with type parameter values specified (type namespace items do not carry
+    ///   type parameter values).
+    ///
+    /// This variant is returned instead of `ValueNamespaceItem` if the path refers to `Self` type
+    /// and that type is a unit or function-like struct.
+    Type(Type),
+    /// Path resolves to a trait.
+    ///
+    /// This variant can only be returned if `namespace: NamespaceKind::Type` was specified
+    /// in the query.
+    ///
+    /// This variant is returned instead of `TypeNamespaceItem` if type parameter values
+    /// are specified in the path.
+    Trait(TraitInstance),
+    /// Path resolves to a trait.
+    ///
+    /// This variant can only be returned for queries in `Type` or `Value` namespace.
+    ///
+    /// This variant is returned instead of `TypeNamespaceItem` or `ValueNamespaceItem`
+    /// if type parameter values are specified in the path (either on the enum or on the variant).
+    EnumVariant(EnumVariantDefinition),
+    /// Path resolves to an item provided by an inherent `impl` or a trait impl.
+    ///
+    /// This variant can only be returned for queries in `Type` or `Value` namespace.
+    /// The kind of returned item will always correspond to the requested namespace.
+    ///
+    /// It can only be returned if `path_context: PathContext::Regular` is specified.
+    ImplItem(ImplItemDefinition),
+    /// Path resolves to a function.
+    ///
+    /// This variant can only be returned if `namespace: NamespaceKind::Value` was specified
+    /// in the query.
+    ///
+    /// This variant is returned instead of `ValueNamespaceItem` if type parameter values
+    /// are specified in the path.
+    Function(FunctionDefinition),
 }
 
 /// Same as `ResolvedPath`, but excluding `SelfValue` variant.
@@ -564,48 +593,6 @@ fn trait_to_instance(
     Ok(TraitInstance { arguments, trait_ })
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-pub struct ResolvedEnumVariantItem {
-    pub item: EnumVariantItem,
-    pub type_: EnumType,
-}
-
-impl ResolvedEnumVariantItem {
-    pub fn description_for_error(&self) -> String {
-        format!(
-            "enum variant `{}{}::{}`",
-            self.type_.enum_scope_path(),
-            if self.type_.generics().is_empty() {
-                String::new()
-            } else {
-                self.type_.generics().iter().join(", ")
-            },
-            self.item.ident()
-        )
-    }
-}
-
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-pub struct ResolvedEnumVariantValueItem {
-    pub item: EnumVariantValueItem,
-    pub type_: EnumType,
-}
-
-impl ResolvedEnumVariantValueItem {
-    pub fn description_for_error(&self) -> String {
-        format!(
-            "enum variant `{}{}::{}`",
-            self.type_.enum_scope_path(),
-            if self.type_.generics().is_empty() {
-                String::new()
-            } else {
-                self.type_.generics().iter().join(", ")
-            },
-            self.item.path().variant
-        )
-    }
-}
-
 impl ResolvedPath {
     pub fn description_for_error(&self) -> String {
         match self {
@@ -615,9 +602,7 @@ impl ResolvedPath {
             ResolvedPath::Type(type_) => type_.description_for_error(),
             ResolvedPath::Trait(trait_) => trait_.description_for_error(),
             ResolvedPath::EnumVariant(variant) => variant.description_for_error(),
-            ResolvedPath::EnumVariantValue(variant) => variant.description_for_error(),
             ResolvedPath::ImplItem(item) => item.description_for_error(),
-            ResolvedPath::SelfValue(_) => "value".into(),
             ResolvedPath::Function(item) => format!("function `{}`", item.ident()),
         }
     }
@@ -946,11 +931,16 @@ fn lookup_segment_in_scope(
                                     TypeNamespaceItemKind::EnumVariant(item),
                                 ) = (pos, &item.kind)
                                 {
+                                    // Type parameters were probably set on `type_`, so
+                                    // we return `EnumVariantDefinition` to preserve them.
                                     return Ok(ResolvedPath::EnumVariant(
-                                        ResolvedEnumVariantItem {
-                                            item: item.clone(),
-                                            type_: type_.clone(),
-                                        },
+                                        type_
+                                            .enum_definition(
+                                                ctx.interpreter,
+                                                &ctx.path.span(),
+                                                ctx.error_level,
+                                            )?
+                                            .variant(item.ident())?,
                                     ));
                                 }
                                 return Ok(ResolvedPath::TypeNamespaceItem(item.kind.clone()));
@@ -987,11 +977,16 @@ fn lookup_segment_in_scope(
                                     ValueNamespaceItemKind::Variant(item),
                                 ) = (pos, &item.kind)
                                 {
-                                    return Ok(ResolvedPath::EnumVariantValue(
-                                        ResolvedEnumVariantValueItem {
-                                            item: item.clone(),
-                                            type_: type_.clone(),
-                                        },
+                                    // Type parameters were probably set on `type_`, so
+                                    // we return `EnumVariantDefinition` to preserve them.
+                                    return Ok(ResolvedPath::EnumVariant(
+                                        type_
+                                            .enum_definition(
+                                                ctx.interpreter,
+                                                &ctx.path.span(),
+                                                ctx.error_level,
+                                            )?
+                                            .variant(item.ident())?,
                                     ));
                                 }
                                 return Ok(ResolvedPath::ValueNamespaceItem(item.kind.clone()));
@@ -1043,7 +1038,10 @@ fn lookup_segment_in_scope(
                     ResolutionPos::Type(type_) => Some(type_.clone()),
                     ResolutionPos::Trait(_) => None,
                 };
-                if let Some(type_) = current_type {
+                // Imports and visibility specifiers cannot refer to impl items.
+                if let Some(type_) = current_type
+                    && ctx.path_context == PathContext::Regular
+                {
                     let query = AssociatedItemQuery {
                         ctx: ctx.interpreter,
                         self_type: &type_,
@@ -1079,6 +1077,11 @@ fn lookup_segment_in_scope(
                         .any(|item| item.ident == ctx.segment.ident)
                 {
                     if let Some(qself_type) = ctx.qself_type {
+                        ensure!(
+                            ctx.path_context == PathContext::Regular,
+                            ctx.error_level,
+                            "qself is not allowed in imports or visibility specifiers"
+                        );
                         tracing::trace!(
                             "segment lookup in trait {} for type {:?}",
                             trait_instance.trait_.ident(),
@@ -1476,7 +1479,16 @@ fn resolve_self_type_segment(ctx: SegmentContext<'_>) -> Result<ResolvedPath> {
                     &ctx.path.span(),
                     ctx.error_level,
                 )?;
-                Ok(ResolvedPath::SelfValue(definition))
+                if !definition.is_value() {
+                    bail!(expected_x_got_y_error(
+                        ErrorId::ExpectedValue,
+                        "value",
+                        &struct_.description_for_error(),
+                        ctx.path,
+                        ctx.error_level
+                    ));
+                }
+                Ok(ResolvedPath::Type(Type::Struct(struct_.clone())))
             }
             _ => {
                 bail!(expected_x_got_y_error(
@@ -1802,6 +1814,15 @@ fn resolve_path_single_stage(
         };
 
         if !ctx.segment.arguments.is_empty() {
+            if ctx.segment.ident == "Self" {
+                bail!(Error::new(
+                    ErrorId::InvalidNumberOfGenericArguments,
+                    &ctx.segment.arguments,
+                    "type arguments are not allowed on `Self` constructor",
+                    "not allowed on `Self` constructor",
+                    error_level,
+                ));
+            }
             resolved = match &resolved {
                 ResolvedPath::TypeNamespaceItem(item) => match item {
                     TypeNamespaceItemKind::Enum(item) => {
@@ -1813,10 +1834,16 @@ fn resolve_path_single_stage(
                     }
                     TypeNamespaceItemKind::EnumVariant(item) => {
                         let arguments = parse_generic_args(&ctx, item.enum_generics())?;
-                        ResolvedPath::EnumVariant(ResolvedEnumVariantItem {
-                            item: item.clone(),
-                            type_: EnumType::new(item.path().enum_scope.clone(), arguments),
-                        })
+                        let type_ = EnumType::new(item.path().enum_scope.clone(), arguments);
+                        ResolvedPath::EnumVariant(
+                            type_
+                                .enum_definition(
+                                    ctx.interpreter,
+                                    &ctx.path.span(),
+                                    ctx.error_level,
+                                )?
+                                .variant(item.ident())?,
+                        )
                     }
                     TypeNamespaceItemKind::Struct(item) => {
                         let new_args = parse_generic_args(&ctx, item.generics())?;
@@ -1879,10 +1906,16 @@ fn resolve_path_single_stage(
                             StructType::new(item.struct_scope_path().clone(), arguments),
                         )),
                         ValueNamespaceItemKind::Variant(item) => {
-                            ResolvedPath::EnumVariantValue(ResolvedEnumVariantValueItem {
-                                item: item.clone(),
-                                type_: EnumType::new(item.path().enum_scope.clone(), arguments),
-                            })
+                            let type_ = EnumType::new(item.path().enum_scope.clone(), arguments);
+                            ResolvedPath::EnumVariant(
+                                type_
+                                    .enum_definition(
+                                        ctx.interpreter,
+                                        &ctx.path.span(),
+                                        ctx.error_level,
+                                    )?
+                                    .variant(item.ident())?,
+                            )
                         }
                         ValueNamespaceItemKind::Const(_) | ValueNamespaceItemKind::Static(_) => {
                             // `parse_generic_args` can only succeed if no type params were supplied,
@@ -1927,22 +1960,10 @@ fn resolve_path_single_stage(
                         }
                     }
                 }
-                ResolvedPath::SelfValue(_) => {
-                    bail!(Error::new(
-                        ErrorId::InvalidNumberOfGenericArguments,
-                        &ctx.segment.arguments,
-                        "type arguments are not allowed on self constructor",
-                        "not allowed on self constructor",
-                        error_level,
-                    ));
-                }
                 ResolvedPath::MacroNamespaceItem(_) => {
                     bail!(unsupported(segment, "macro generic arguments", error_level));
                 }
-                ResolvedPath::Type(_)
-                | ResolvedPath::Trait(_)
-                | ResolvedPath::EnumVariant(_)
-                | ResolvedPath::EnumVariantValue(_) => {
+                ResolvedPath::Type(_) | ResolvedPath::Trait(_) | ResolvedPath::EnumVariant(_) => {
                     bail!(
                         ErrorLevel::Detailed,
                         "unexpected generic arguments on {resolved:?}"
@@ -2020,25 +2041,10 @@ fn resolve_path_single_stage(
                         error_level,
                     ));
                 }
-                ResolvedPath::EnumVariantValue(variant) => {
-                    let next_segment = &path.segments[segment_index + 1];
-                    bail!(Error::new(
-                        ErrorId::DescendIntoEnumVariant,
-                        &next_segment.ident,
-                        format!(
-                            "cannot find `{}` in {}",
-                            next_segment.ident,
-                            variant.description_for_error(),
-                        ),
-                        "cannot descend into enum variant",
-                        error_level,
-                    ));
-                }
                 ResolvedPath::ValueNamespaceItem(_)
                 | ResolvedPath::MacroNamespaceItem(_)
                 | ResolvedPath::Function(_)
-                | ResolvedPath::ImplItem(_)
-                | ResolvedPath::SelfValue(_) => bail!(
+                | ResolvedPath::ImplItem(_) => bail!(
                     ErrorLevel::Detailed,
                     "expected ResolvedPath::TypeNamespaceItem for all segments except the last one"
                 ),

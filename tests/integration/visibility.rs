@@ -126,7 +126,7 @@ fn invalid_visibility_pub_in_struct() {
         }
         "#,
         @"
-    Error: expected module, found struct `crate::A`
+    Error: expected module, provided struct `crate::A`
        ╭─[ main.rs:2:8 ]
        │
      2 │ pub(in A) fn x() {}

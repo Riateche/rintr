@@ -97,15 +97,7 @@ impl StructOrVariantExpression {
                     context.error_level,
                 )?
                 .into(),
-            crate::path_resolver::StructVariantOrUnion::EnumVariant(item) => item
-                .type_
-                .enum_definition(
-                    context.interpreter,
-                    &syn_repr.path.span(),
-                    context.error_level,
-                )?
-                .variant(item.item.ident())?
-                .into(),
+            crate::path_resolver::StructVariantOrUnion::EnumVariant(item) => item.into(),
         };
 
         let mapping = context.insert_unknowns_mapping(definition.type_params());

@@ -601,9 +601,6 @@ fn resolve_import(
                 ResolvedPath::ValueNamespaceItem(item) => {
                     ResolvedImportPath::ValueNamespaceItem(item)
                 }
-                ResolvedPath::SelfValue(_) => {
-                    bail!(ErrorLevel::Detailed, "`Self` cannot be used in imports");
-                }
                 ResolvedPath::ImplItem(_) => {
                     bail!(ErrorLevel::Detailed, "impl items cannot be used in imports")
                 }
@@ -642,12 +639,6 @@ fn resolve_import(
                     bail!(
                         ErrorLevel::Detailed,
                         "unexpected resolution of enum variant in import"
-                    )
-                }
-                ResolvedPath::EnumVariantValue(_) => {
-                    bail!(
-                        ErrorLevel::Detailed,
-                        "unexpected resolution of enum variant value in import"
                     )
                 }
                 ResolvedPath::Function(_) => {
