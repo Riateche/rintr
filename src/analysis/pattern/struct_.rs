@@ -8,7 +8,7 @@ use {
             pattern::{PatternFields, PatternKind, StructOrVariantPattern},
         },
         error::Result,
-        name_resolver::{
+        path_resolver::{
             PathContext, StructVariantOrUnion, resolve_path_as_struct_variant_or_union,
         },
     },

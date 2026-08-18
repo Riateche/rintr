@@ -7,7 +7,7 @@ use crate::{
     },
     bail,
     error::{Error, ErrorId, Result},
-    name_resolver::{ValueDefinition, resolve_path_as_value_definition},
+    path_resolver::{ValueDefinition, resolve_path_as_value_definition},
 };
 
 pub fn parse_path_pattern(

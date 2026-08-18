@@ -7,7 +7,7 @@ use {
         context::InterpreterContext,
         definitions::{TypeParameter, TypeParameters},
         error::ErrorDetail,
-        name_resolver::PathContext,
+        path_resolver::PathContext,
         scope_path::ScopePathComponent,
         type_::{Type, UnknownType},
         type_inference::syn_type_to_type_with_binding_frames,

@@ -10,7 +10,7 @@ use {
         error::{Context, Error, ErrorId, ErrorLevel, Result, ResultCollector},
         execution::ExecutionContext,
         execution::ExpressionOutput,
-        name_resolver::{PathContext, resolve_path_as_struct_variant_or_union},
+        path_resolver::{PathContext, resolve_path_as_struct_variant_or_union},
         type_::Type,
         value::{EnumValue, FieldsValueKind, StructValue, ValueBox},
     },
@@ -91,14 +91,14 @@ impl StructOrVariantExpression {
 
         // TODO: make this conversion in name resolver
         let definition: StructOrVariantDefinition = match resolved {
-            crate::name_resolver::StructVariantOrUnion::Struct(type_) => type_
+            crate::path_resolver::StructVariantOrUnion::Struct(type_) => type_
                 .struct_definition(
                     context.interpreter,
                     &syn_repr.path.span(),
                     context.error_level,
                 )?
                 .into(),
-            crate::name_resolver::StructVariantOrUnion::EnumVariant(item) => item
+            crate::path_resolver::StructVariantOrUnion::EnumVariant(item) => item
                 .type_
                 .enum_definition(
                     context.interpreter,

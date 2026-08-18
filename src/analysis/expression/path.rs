@@ -10,7 +10,7 @@ use {
         bail,
         definitions::FieldsDefinitionKind,
         error::{Context, Error, ErrorId, Result},
-        name_resolver::{ValueDefinition, resolve_path_as_value_definition},
+        path_resolver::{ValueDefinition, resolve_path_as_value_definition},
     },
     syn::spanned::Spanned,
 };

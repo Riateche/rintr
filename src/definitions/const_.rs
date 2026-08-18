@@ -8,7 +8,7 @@ use {
         context::InterpreterContext,
         definitions::{TypeParameters, trait_::instantiated_trait},
         error::{Context, ErrorLevel, Result},
-        name_resolver::PathContext,
+        path_resolver::PathContext,
         scopes::TraitRequest,
         type_::Type,
         type_inference::syn_type_to_type,

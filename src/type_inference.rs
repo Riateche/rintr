@@ -5,7 +5,7 @@ use {
         context::InterpreterContext,
         definitions::TypeParameter,
         error::{Error, ErrorId, ErrorLevel, Result, unsupported},
-        name_resolver::{PathContext, resolve_path_as_type},
+        path_resolver::{PathContext, resolve_path_as_type},
         type_::Type,
     },
     indexmap::IndexMap,

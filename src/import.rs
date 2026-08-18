@@ -4,12 +4,12 @@ use {
         context::InterpreterContext,
         ensure,
         error::{Context, Error, ErrorId, ErrorLevel, Result},
-        name_resolver::{PathContext, ResolvedImportPath, ResolvedPath, resolve_path},
         namespace::{
             MacroNamespaceItem, NamespaceKind, TypeNamespaceItem, TypeNamespaceItemKind,
             ValueNamespaceItem, Visibility,
         },
         package_id::PackageId,
+        path_resolver::{PathContext, ResolvedImportPath, ResolvedPath, resolve_path},
         scope_path::ScopePath,
         type_::Type,
     },

@@ -6,7 +6,7 @@ use {
         context::InterpreterContext,
         ensure,
         error::{Context, ErrorLevel, Result},
-        name_resolver::PathContext,
+        path_resolver::PathContext,
         scope_path::ScopePath,
         type_::Type,
         type_inference::syn_type_to_type_with_binding_frames,

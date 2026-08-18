@@ -4,7 +4,7 @@ use {
         context::InterpreterContext,
         definitions::{InherentImpl, TraitImpl},
         error::{ErrorLevel, Result, unsupported},
-        name_resolver::PathContext,
+        path_resolver::PathContext,
         scope_path::ScopePathComponent,
         type_inference::syn_type_to_type,
     },
