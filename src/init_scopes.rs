@@ -9,12 +9,12 @@ use {
         ensure,
         error::{Error, ErrorId, ErrorLevel, Result},
         import::{Import, ImportTargetPath, ResolveState, flatten_imports},
-        name_resolver::{PathContext, resolve_path_as_module},
         namespace::{
             MacroNamespaceItem, NamespaceKind, TypeNamespaceItem, TypeNamespaceItemKind,
             ValueNamespaceItem, ValueNamespaceItemKind, Visibility,
         },
         parser::{ItemFnNoBody, NightlyMacroItem},
+        path_resolver::{PathContext, resolve_path_as_module},
         scope::Scope,
         scope_path::{EnumVariantPath, ScopePath, ScopePathComponent},
         type_::Type,
