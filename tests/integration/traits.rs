@@ -512,7 +512,7 @@ fn qself_not_trait() {
         }
         "#,
         @"
-    Error: expected trait, found struct `crate::B`
+    Error: expected trait, provided struct `crate::B`
        ╭─[ main.rs:4:11 ]
        │
      4 │     <A as B>::a();
@@ -534,7 +534,7 @@ fn qself_not_type() {
         }
         "#,
         @"
-    Error: expected type, found trait `crate::B`
+    Error: expected type, provided trait `crate::B`
        ╭─[ main.rs:4:6 ]
        │
      4 │     <B as A>::a();

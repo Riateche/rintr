@@ -35,10 +35,7 @@ pub fn parse_struct_pattern(
                 context.error_level,
             )?
             .into(),
-        StructVariantOrUnion::EnumVariant(variant) => variant
-            .item
-            .definition(context.interpreter, context.error_level)?
-            .into(),
+        StructVariantOrUnion::EnumVariant(variant) => variant.into(),
     };
 
     Ok(PatternKind::StructOrVariant(StructOrVariantPattern {

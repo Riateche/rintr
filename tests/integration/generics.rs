@@ -851,12 +851,12 @@ fn turbofish_on_self_type_not_allowed() {
         }
         "#,
         @"
-    Error: type arguments are not allowed on self constructor
+    Error: type arguments are not allowed on `Self` constructor
        ╭─[ main.rs:4:21 ]
        │
      4 │         let x = Self::<()>(());
        │                     ───┬──
-       │                        ╰──── not allowed on self constructor
+       │                        ╰──── not allowed on `Self` constructor
     ───╯
     ");
 }
