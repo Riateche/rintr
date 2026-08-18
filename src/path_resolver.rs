@@ -27,15 +27,28 @@ use {
     syn::spanned::Spanned,
 };
 
+/// Place where the path is being used.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub enum PathContext {
+    /// Item declarations, expressions, etc.
     Regular,
+    /// Import statements.
     Import,
+    /// `pub(in ...)` specifier.
     VisibilitySpecifier,
 }
 
-fn self_type(context: &InterpreterContext, from_scope_path: &ScopePath) -> Result<Option<Type>> {
-    let mut walker = context.scopes.walker(from_scope_path.clone());
+/// Fetches the type of `Self` in the specified scope.
+///
+/// Inside enum and struct declarations, `Self` is equal to the type of the enum/struct.
+/// Inside trait declarations, `Self` is the trait's implicit type parameter.
+/// Inside `impl` blocks, `Self` is the type that owns the implementation.
+/// In other places, `Self` is not available.
+fn self_type(
+    context: &InterpreterContext,
+    original_scope_path: &ScopePath,
+) -> Result<Option<Type>> {
+    let mut walker = context.scopes.walker(original_scope_path.clone());
     loop {
         let scope = walker.current()?;
         if let Some(self_type) = &scope.self_type {
@@ -63,6 +76,9 @@ fn self_type(context: &InterpreterContext, from_scope_path: &ScopePath) -> Resul
     }
 }
 
+/// Convert `syn::Path` (optionally with `syn::QSelf`) to `Type`.
+///
+/// Path is resolved relative to `original_scope_path`.
 pub fn resolve_path_as_type(
     context: &InterpreterContext,
     original_scope_path: &ScopePath,
@@ -71,7 +87,7 @@ pub fn resolve_path_as_type(
     path_context: PathContext,
     error_level: ErrorLevel,
 ) -> Result<Type> {
-    let mut args = ResolvePathInnerArgs {
+    let mut args = ResolvePathSingleStageArgs {
         context,
         original_scope_path,
         qself,
@@ -80,15 +96,15 @@ pub fn resolve_path_as_type(
         namespace: NamespaceKind::Type,
         error_level: ErrorLevel::Minimal,
     };
-    match resolve_path_as_type_inner2(args.reborrow()) {
+    match resolve_path_as_type_both_stages(args.reborrow()) {
         Ok(value) => Ok(value),
         Err(err) => {
+            // Fetch detailed error if requested.
             if error_level == ErrorLevel::Minimal {
-                // Nobody will look at this error, so skip the whole diagnostics pass.
                 return Err(err);
             }
             args.error_level = error_level;
-            match resolve_path_as_type_inner2(args) {
+            match resolve_path_as_type_both_stages(args) {
                 Ok(output) => bail!(
                     error_level,
                     format!(
@@ -103,18 +119,29 @@ pub fn resolve_path_as_type(
     }
 }
 
-fn resolve_path_as_type_inner2(mut args: ResolvePathInnerArgs<'_>) -> Result<Type> {
-    let result = resolve_path_as_type_inner(args.reborrow(), ResolveStage::Normal);
+/// Try to resolve path as type in normal mode. If that fails, retry in lang prelude fallback mode.
+fn resolve_path_as_type_both_stages(mut args: ResolvePathSingleStageArgs<'_>) -> Result<Type> {
+    let result = resolve_path_as_type_single_stage(args.reborrow(), ResolveStage::Normal);
 
     if result.is_err() && use_lang_prelude_fallback(args.path, NamespaceKind::Type) {
-        return resolve_path_as_type_inner(args, ResolveStage::LangPreludeFallback);
+        return resolve_path_as_type_single_stage(args, ResolveStage::LangPreludeFallback);
     }
 
     result
 }
 
+/// Determines if the path could be resolved from lang prelude. Returns false
+/// if we definitely can't resolve it from lang prelude (path cannot refer to a supported
+/// item from the lang prelude). Returns true if resolution from lang prelude may be
+/// possible.
+///
+/// This check allows us to skip lang prelude fallback stage if it's not necessary.
+/// It also may lead to better error reporting because if it returns false, the
+/// error from the normal stage is returned to the caller.
 fn use_lang_prelude_fallback(path: &syn::Path, namespace: NamespaceKind) -> bool {
+    // path starting with `::` cannot refer to lang prelude (e.g. `::u32` doesn't work).
     path.leading_colon.is_none()
+        // Allow known built-in types (e.g. `u32`) and paths reaching into them (e.g. `u32::MAX`).
         && (namespace == NamespaceKind::Type || path.segments.len() > 1)
         && path
             .segments
@@ -122,12 +149,13 @@ fn use_lang_prelude_fallback(path: &syn::Path, namespace: NamespaceKind) -> bool
             .is_some_and(|segment| parse_builtin_type(&segment.ident.to_string()).is_some())
 }
 
-fn resolve_path_as_type_inner(
-    mut args: ResolvePathInnerArgs<'_>,
+/// Execute a single stage of path resolution as type.
+fn resolve_path_as_type_single_stage(
+    mut args: ResolvePathSingleStageArgs<'_>,
     stage: ResolveStage,
 ) -> Result<Type> {
     let error_level = args.error_level;
-    let resolved = resolve_path_inner(args.reborrow(), stage)?;
+    let resolved = resolve_path_single_stage(args.reborrow(), stage)?;
     match resolved {
         ResolvedPath::TypeNamespaceItem(resolved) => match resolved {
             TypeNamespaceItemKind::Enum(item) => Ok(Type::Enum(enum_to_type(
@@ -200,14 +228,14 @@ fn resolve_path_as_type_inner(
 
 pub fn resolve_path_as_module(
     context: &InterpreterContext,
-    from_scope_path: &ScopePath,
+    original_scope_path: &ScopePath,
     path: &syn::Path,
     path_context: PathContext,
     error_level: ErrorLevel,
 ) -> Result<ScopePath> {
     let resolved = resolve_path(
         context,
-        from_scope_path,
+        original_scope_path,
         None,
         path,
         NamespaceKind::Type,
@@ -250,7 +278,7 @@ pub enum StructVariantOrUnion {
 
 pub fn resolve_path_as_struct_variant_or_union(
     context: &InterpreterContext,
-    from_scope_path: &ScopePath,
+    original_scope_path: &ScopePath,
     qself: Option<&syn::QSelf>,
     path: &syn::Path,
     path_context: PathContext,
@@ -258,7 +286,7 @@ pub fn resolve_path_as_struct_variant_or_union(
 ) -> Result<StructVariantOrUnion> {
     let resolved = resolve_path(
         context,
-        from_scope_path,
+        original_scope_path,
         qself,
         path,
         NamespaceKind::Type,
@@ -315,7 +343,7 @@ pub fn resolve_path_as_struct_variant_or_union(
 
 pub fn resolve_path_as_trait(
     context: &InterpreterContext,
-    from_scope_path: &ScopePath,
+    original_scope_path: &ScopePath,
     path: &syn::Path,
     self_type: &Type,
     path_context: PathContext,
@@ -323,7 +351,7 @@ pub fn resolve_path_as_trait(
 ) -> Result<TraitInstance> {
     let resolved = resolve_path(
         context,
-        from_scope_path,
+        original_scope_path,
         None,
         path,
         NamespaceKind::Type,
@@ -716,7 +744,8 @@ struct SegmentContext<'a> {
     segment: &'a syn::PathSegment,
     is_first_segment: bool,
     is_last_segment: bool,
-    /// Scope that contains the original path (for visibility resolution).
+    /// Scope that contains the original path (for visibility resolution
+    /// and determining imported traits).
     original_scope_path: &'a ScopePath,
 
     stage: ResolveStage,
@@ -1479,7 +1508,7 @@ pub fn resolve_path(
     path_context: PathContext,
     error_level: ErrorLevel,
 ) -> Result<ResolvedPath> {
-    match resolve_path_inner2(ResolvePathInnerArgs {
+    match resolve_path_inner2(ResolvePathSingleStageArgs {
         context,
         original_scope_path,
         qself,
@@ -1494,7 +1523,7 @@ pub fn resolve_path(
                 // Nobody will look at this error, so skip the whole diagnostics pass.
                 return Err(err);
             }
-            match resolve_path_inner2(ResolvePathInnerArgs {
+            match resolve_path_inner2(ResolvePathSingleStageArgs {
                 context,
                 original_scope_path,
                 qself,
@@ -1517,19 +1546,41 @@ pub fn resolve_path(
     }
 }
 
-fn resolve_path_inner2(mut args: ResolvePathInnerArgs<'_>) -> Result<ResolvedPath> {
-    let result = resolve_path_inner(args.reborrow(), ResolveStage::Normal);
+fn resolve_path_inner2(mut args: ResolvePathSingleStageArgs<'_>) -> Result<ResolvedPath> {
+    let result = resolve_path_single_stage(args.reborrow(), ResolveStage::Normal);
 
     if result.is_err()
         && args.qself.is_none()
         && use_lang_prelude_fallback(args.path, args.namespace)
     {
-        return resolve_path_inner(args, ResolveStage::LangPreludeFallback);
+        return resolve_path_single_stage(args, ResolveStage::LangPreludeFallback);
     }
 
     result
 }
 
+/// Stage of path resolution. Every path resolution has two stages.
+///
+/// First, the normal stage runs, using the common resolution rules.
+/// If it fails, lang prelude fallback stage runs. It tries to resolve
+/// the path to an item in the [language prelude][1], ignoring other items that
+/// may be shadowing it. For example, this works:
+/// ```
+/// mod f64 {
+///     pub const X: u32 = 1;
+/// }
+///
+/// fn main() {
+///     println!("{}", f64::X); // 1
+///     println!("{}", f64::MIN); // -17976931348623157000...000
+///     let _y: f64 = 1.0;
+/// }
+/// ```
+/// Even though `f64` module is clearly in scope and is shadowing `f64` primitive type in
+/// the type namespace, the second path still resolves to associated constant `MIN`
+/// of the primitive type, and `f64` resolves to the primitive type itself.
+///
+/// [1]: https://doc.rust-lang.org/reference/names/preludes.html#language-prelude
 #[derive(Debug, Clone, Copy, PartialEq)]
 enum ResolveStage {
     Normal,
@@ -1537,7 +1588,7 @@ enum ResolveStage {
 }
 
 #[derive(Debug)]
-struct ResolvePathInnerArgs<'a> {
+struct ResolvePathSingleStageArgs<'a> {
     context: &'a InterpreterContext,
     original_scope_path: &'a ScopePath,
     qself: Option<&'a syn::QSelf>,
@@ -1547,9 +1598,9 @@ struct ResolvePathInnerArgs<'a> {
     error_level: ErrorLevel,
 }
 
-impl<'a> ResolvePathInnerArgs<'a> {
-    fn reborrow(&mut self) -> ResolvePathInnerArgs<'_> {
-        ResolvePathInnerArgs {
+impl<'a> ResolvePathSingleStageArgs<'a> {
+    fn reborrow(&mut self) -> ResolvePathSingleStageArgs<'_> {
+        ResolvePathSingleStageArgs {
             context: self.context,
             original_scope_path: self.original_scope_path,
             qself: self.qself,
@@ -1578,8 +1629,11 @@ impl ResolutionPos {
     }
 }
 
-fn resolve_path_inner(args: ResolvePathInnerArgs, stage: ResolveStage) -> Result<ResolvedPath> {
-    let ResolvePathInnerArgs {
+fn resolve_path_single_stage(
+    args: ResolvePathSingleStageArgs,
+    stage: ResolveStage,
+) -> Result<ResolvedPath> {
+    let ResolvePathSingleStageArgs {
         context,
         original_scope_path,
         qself,
