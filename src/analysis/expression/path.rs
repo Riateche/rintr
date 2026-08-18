@@ -12,7 +12,6 @@ use {
         error::{Context, Error, ErrorId, Result},
         name_resolver::{ValueDefinition, resolve_path_as_value_definition},
     },
-    quote::ToTokens,
     syn::spanned::Spanned,
 };
 

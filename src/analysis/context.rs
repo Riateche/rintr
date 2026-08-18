@@ -246,10 +246,10 @@ pub fn type_substitutions(type1: &Type, type2: &Type) -> Option<Vec<(Type, Type)
             std::cmp::Ordering::Equal => Vec::new(),
         });
     }
-    if type2.is_unknown() {
+    if type2.is_unknown() | type2.is_infer() {
         return Some(vec![(type2.clone(), type1.clone())]);
     }
-    if !type1.is_never() && !type1.is_unknown() && type2.is_never() {
+    if !type1.is_never() && !type1.is_unknown() && !type1.is_infer() && type2.is_never() {
         // Never can coerce to any other type.
         return Some(vec![]);
     }

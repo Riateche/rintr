@@ -388,6 +388,7 @@ impl ResolvedInherentImpl {
     ///
     /// Returns an error if the substitution definitely violates a bound
     /// on the `impl`'s type parameters.
+    #[expect(dead_code)]
     pub fn substitute_params(
         &self,
         context: &InterpreterContext,

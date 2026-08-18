@@ -28,6 +28,7 @@ use {
     std::{
         collections::{BTreeMap, HashSet},
         fmt::Display,
+        iter::once,
     },
     syn::{Ident, spanned::Spanned},
 };
@@ -64,6 +65,7 @@ impl AssociatedItem {
         }
     }
 
+    #[expect(dead_code)]
     fn impl_generics(&self) -> &[TypeParameter] {
         match self {
             AssociatedItem::Impl(item) => item.impl_generics(),
@@ -419,15 +421,22 @@ impl Scopes {
             return Ok(resolved_item);
         }
 
-        println!(
-            "ok0 check_associated_item: type differs: {:?} vs {:?}",
-            item_self_or_receiver_type, self_type
-        );
+        if let (Type::GenericParameter(_), Type::GenericParameter(_)) =
+            (self_type, &item_self_or_receiver_type)
+        {
+            let m = resolved_item.substitute_params(
+                ctx,
+                resolved_item.ident().span(),
+                &once((item_self_or_receiver_type.clone(), self_type.clone())).collect(),
+                error_level,
+            )?;
+            return Ok(m);
+        }
+
         // not supported for type yet
         if !resolved_item.is_type() {
             let method_mapping =
                 insert_unknowns_mapping(resolved_item.impl_or_trait_params()?, &[], &mut 0);
-            println!("ok1 method_mapping {method_mapping:?}");
             let method_unknown_type = item_self_or_receiver_type.substitute_params(
                 ctx,
                 resolved_item.ident().span(),
@@ -445,9 +454,17 @@ impl Scopes {
                         &mut 0,
                     );
                 }
+                Type::Enum(self_type) => {
+                    self_mapping = insert_unknowns_mapping(
+                        self_type
+                            .enum_definition(ctx, ident.span(), error_level)?
+                            .type_params(),
+                        &[],
+                        &mut 0,
+                    );
+                }
                 _ => {}
             }
-            println!("ok1 self_mapping {self_mapping:?}");
             let self_unknown_type = self_type.substitute_params(
                 ctx,
                 resolved_item.ident().span(),
@@ -458,10 +475,17 @@ impl Scopes {
                 method_unknown_type.clone(),
                 Type::new_ref(method_unknown_type),
             ] {
-                if type_substitutions(&method_unknown_type, &self_unknown_type).is_some()
-                    || type_substitutions(self_type, &method_unknown_type).is_some()
-                {
+                if type_substitutions(&method_unknown_type, &self_unknown_type).is_some() {
                     return Ok(resolved_item);
+                }
+                if let Some(mapping) = type_substitutions(&self_unknown_type, &method_unknown_type)
+                {
+                    return resolved_item.substitute_params(
+                        ctx,
+                        resolved_item.ident().span(),
+                        &mapping.into_iter().collect(),
+                        error_level,
+                    );
                 }
             }
         }
@@ -593,7 +617,6 @@ impl Scopes {
         &self,
         mut query: AssociatedItemQuery<'_>,
     ) -> Result<ImplItemDefinition> {
-        println!("--- associated_item start search");
         let AssociatedItemQuery {
             ctx,
             self_type,

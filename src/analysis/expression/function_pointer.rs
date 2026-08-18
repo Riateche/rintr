@@ -85,7 +85,7 @@ impl FunctionPointerExpression {
                         &syn_method.method,
                         format!(
                             "the method `{}` exists for {}, \
-                                    but its trait bounds were not satisfied",
+                            but its trait bounds were not satisfied",
                             &syn_method.method,
                             first_arg.description_for_error(),
                         ),
@@ -142,12 +142,12 @@ impl FunctionPointerExpression {
             }
 
             if let Some(generics) = self.definition.impl_or_trait_generics() {
-                for type_ in generics.values() {
-                    let impl_generics_text = if self.definition.implementation().is_trait_default()
+                for (param, type_) in generics.pairs() {
+                    let impl_or_trait_text = if self.definition.implementation().is_trait_default()
                     {
-                        "trait generics"
+                        "trait"
                     } else {
-                        "impl generics"
+                        "impl block"
                     };
                     let fn_text = if self.definition.has_receiver_argument() {
                         "method"
@@ -156,19 +156,32 @@ impl FunctionPointerExpression {
                     };
                     if type_.has_unknowns(context.known_params) {
                         let message = if type_.is_unknown() || type_.is_generic_parameter() {
-                            format!("cannot infer {impl_generics_text} of this {fn_text}")
+                            format!(
+                                "cannot infer type parameter `{}` of the {} containing this {}",
+                                param.ident(),
+                                impl_or_trait_text,
+                                fn_text,
+                            )
                         } else {
                             format!(
-                                "cannot fully infer type `{type_}` in {impl_generics_text} of this {fn_text}"
+                                "cannot infer infer type `{}` of the type parameter `{}` \
+                                of the {} containing this {}",
+                                type_,
+                                param.ident(),
+                                impl_or_trait_text,
+                                fn_text,
                             )
                         };
-                        bail!(Error::new(
-                            ErrorId::CannotInferType,
-                            &self.syn_repr.span(),
-                            message,
-                            "unknown type",
-                            context.error_level
-                        ));
+                        bail!(
+                            Error::new(
+                                ErrorId::CannotInferType,
+                                &self.syn_repr.span(),
+                                message,
+                                "unknown type",
+                                context.error_level
+                            )
+                            .with_detail(param.ident(), "type parameter defined here")
+                        );
                     }
                 }
             }
