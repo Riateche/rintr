@@ -30,7 +30,7 @@ pub fn register_impls<'a>(
                     context,
                     &impl_scope_path,
                     &item_impl.self_ty,
-                    PathContext::Declaration,
+                    PathContext::Regular,
                     ErrorLevel::Minimal,
                 ) {
                     Ok(t) => t,

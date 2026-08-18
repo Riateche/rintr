@@ -67,13 +67,9 @@ pub fn syn_return_type_to_type(
 ) -> Result<Type> {
     match output {
         syn::ReturnType::Default => Ok(Type::UNIT),
-        syn::ReturnType::Type(_, ty) => syn_type_to_type(
-            context,
-            scope_path,
-            ty,
-            PathContext::Declaration,
-            error_level,
-        ),
+        syn::ReturnType::Type(_, ty) => {
+            syn_type_to_type(context, scope_path, ty, PathContext::Regular, error_level)
+        }
     }
 }
 

@@ -24,7 +24,7 @@ pub fn parse_struct_pattern(
         &context.scope_path,
         syn_repr.qself.as_ref(),
         &syn_repr.path,
-        PathContext::Expression,
+        PathContext::Regular,
         context.error_level,
     )?;
     let definition: StructOrVariantDefinition = match resolved {

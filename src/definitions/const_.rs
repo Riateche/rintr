@@ -139,7 +139,7 @@ impl ConstDefinition {
             context,
             parent_scope_path,
             &item.ty,
-            PathContext::Declaration,
+            PathContext::Regular,
             error_level,
         )?;
         let data = ConstDefinitionInner {
@@ -177,7 +177,7 @@ impl ConstDefinition {
             context,
             parent_scope_path,
             &item.ty,
-            PathContext::Declaration,
+            PathContext::Regular,
             error_level,
         )?;
         let data = ConstDefinitionInner {
@@ -216,7 +216,7 @@ impl ConstDefinition {
             context,
             parent_scope_path,
             &item.ty,
-            PathContext::Declaration,
+            PathContext::Regular,
             error_level,
         )?;
         let data = ConstDefinitionInner {

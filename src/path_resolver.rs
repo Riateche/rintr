@@ -29,9 +29,7 @@ use {
 
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub enum PathContext {
-    Declaration,
-    // Gains context to binding frames
-    Expression,
+    Regular,
     Import,
     VisibilitySpecifier,
 }
@@ -383,7 +381,7 @@ pub fn resolve_path_as_value_definition(
         qself,
         path,
         NamespaceKind::Value,
-        PathContext::Expression,
+        PathContext::Regular,
         error_level,
     )?;
     match resolved {
@@ -529,7 +527,7 @@ fn trait_to_instance(
                 context,
                 &trait_.trait_path().clone().into(),
                 default,
-                PathContext::Declaration,
+                PathContext::Regular,
                 error_level,
             )?
             .substitute_params(context, &default.span(), &mapping, error_level)?
@@ -793,7 +791,7 @@ fn enum_to_type(
                 ctx,
                 item.enum_scope_path(),
                 default,
-                PathContext::Declaration,
+                PathContext::Regular,
                 error_level,
             )?
         } else {
@@ -817,7 +815,7 @@ fn struct_to_type(
                 ctx,
                 item.struct_scope_path(),
                 default,
-                PathContext::Declaration,
+                PathContext::Regular,
                 error_level,
             )?
         } else {
@@ -1013,10 +1011,7 @@ fn lookup_segment_in_scope(
                 }
             }
 
-            if !ctx.is_first_segment
-                && (ctx.path_context == PathContext::Expression
-                    || ctx.path_context == PathContext::Declaration)
-            {
+            if !ctx.is_first_segment && ctx.path_context == PathContext::Regular {
                 let current_type = match pos {
                     ResolutionPos::Scope(scope_path) => {
                         scope_to_type(ctx.interpreter, scope_path, error_level)?
@@ -1703,7 +1698,7 @@ fn resolve_path_inner(args: ResolvePathInnerArgs, stage: ResolveStage) -> Result
                 // `super` is not allowed after `Self`.
                 super_allowed = false;
                 match path_context {
-                    PathContext::Declaration | PathContext::Expression => {}
+                    PathContext::Regular => {}
                     PathContext::Import => bail!(Error::new(
                         ErrorId::UnresolvedImport,
                         ctx.segment,

@@ -154,7 +154,7 @@ impl TraitImpl {
             context,
             impl_scope_path,
             &item.self_ty,
-            PathContext::Declaration,
+            PathContext::Regular,
             error_level,
         )?;
         let (negative, trait_path, _for) = item
@@ -169,7 +169,7 @@ impl TraitImpl {
             impl_scope_path,
             trait_path,
             &self_type,
-            PathContext::Declaration,
+            PathContext::Regular,
             error_level,
         )?;
 
@@ -460,7 +460,7 @@ impl AssociatedTypeDefinition {
                 context,
                 type_scope_path,
                 syn_type,
-                PathContext::Declaration,
+                PathContext::Regular,
                 error_level,
             )?)
         } else {

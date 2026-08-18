@@ -611,7 +611,7 @@ fn override_fn(
         context,
         &package_id.root_scope_path(),
         &syn_path,
-        PathContext::Declaration,
+        PathContext::Regular,
         ErrorLevel::Detailed,
     )?;
     let fn_item = context
