@@ -546,6 +546,14 @@ impl Type {
             None
         }
     }
+
+    /// Returns `true` if the type is [`Infer`].
+    ///
+    /// [`Infer`]: Type::Infer
+    #[must_use]
+    pub fn is_infer(&self) -> bool {
+        matches!(self, Self::Infer)
+    }
 }
 
 fn lang_type_scope(name: &str) -> ScopePath {
