@@ -1,15 +1,14 @@
 use {
     crate::{
         analysis::{
-            StructOrVariantDefinition, context::AnalysisContext, expression::Expression,
-            member_text, missing_fields_error_text,
+            context::AnalysisContext, expression::Expression, member_text,
+            missing_fields_error_text,
         },
         bail,
         context::InterpreterContext,
-        definitions::{FieldDefinition, FieldsDefinitionKind},
+        definitions::{FieldDefinition, FieldsDefinitionKind, StructOrVariantDefinition},
         error::{Context, Error, ErrorId, ErrorLevel, Result, ResultCollector},
-        execution::ExecutionContext,
-        execution::ExpressionOutput,
+        execution::{ExecutionContext, ExpressionOutput},
         path_resolver::{PathContext, resolve_path_as_struct_variant_or_union},
         type_::Type,
         value::{EnumValue, FieldsValueKind, StructValue, ValueBox},
@@ -79,7 +78,7 @@ pub struct StructOrVariantExpression {
 
 impl StructOrVariantExpression {
     pub fn new(syn_repr: syn::ExprStruct, context: &mut AnalysisContext<'_>) -> Result<Self> {
-        let resolved = resolve_path_as_struct_variant_or_union(
+        let definition = resolve_path_as_struct_variant_or_union(
             context.interpreter,
             &context.scope_path,
             syn_repr.qself.as_ref(),
@@ -87,18 +86,6 @@ impl StructOrVariantExpression {
             PathContext::Regular,
             context.error_level,
         )?;
-
-        // TODO: make this conversion in name resolver
-        let definition: StructOrVariantDefinition = match resolved {
-            crate::path_resolver::StructVariantOrUnion::Struct(type_) => type_
-                .struct_definition(
-                    context.interpreter,
-                    &syn_repr.path.span(),
-                    context.error_level,
-                )?
-                .into(),
-            crate::path_resolver::StructVariantOrUnion::EnumVariant(item) => item.into(),
-        };
 
         let mapping = context.insert_unknowns_mapping(definition.type_params());
         let definition = definition.substitute_params(

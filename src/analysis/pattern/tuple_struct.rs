@@ -2,11 +2,11 @@
 
 use crate::{
     analysis::{
-        StructOrVariantDefinition,
         context::AnalysisContext,
         pattern::{PatternFields, PatternKind, StructOrVariantPattern},
     },
     bail,
+    definitions::StructOrVariantDefinition,
     error::{Error, ErrorId, Result},
     path_resolver::{ValueDefinition, resolve_path_as_value_definition},
 };

@@ -1,25 +1,19 @@
 //! Parsing of `syn::Pat::Struct`, i.e. `Foo { .. }`.
 
-use {
-    crate::{
-        analysis::{
-            StructOrVariantDefinition,
-            context::AnalysisContext,
-            pattern::{PatternFields, PatternKind, StructOrVariantPattern},
-        },
-        error::Result,
-        path_resolver::{
-            PathContext, StructVariantOrUnion, resolve_path_as_struct_variant_or_union,
-        },
+use crate::{
+    analysis::{
+        context::AnalysisContext,
+        pattern::{PatternFields, PatternKind, StructOrVariantPattern},
     },
-    syn::spanned::Spanned,
+    error::Result,
+    path_resolver::{PathContext, resolve_path_as_struct_variant_or_union},
 };
 
 pub fn parse_struct_pattern(
     syn_repr: syn::PatStruct,
     context: &mut AnalysisContext<'_>,
 ) -> Result<PatternKind> {
-    let resolved = resolve_path_as_struct_variant_or_union(
+    let definition = resolve_path_as_struct_variant_or_union(
         context.interpreter,
         &context.scope_path,
         syn_repr.qself.as_ref(),
@@ -27,16 +21,6 @@ pub fn parse_struct_pattern(
         PathContext::Regular,
         context.error_level,
     )?;
-    let definition: StructOrVariantDefinition = match resolved {
-        StructVariantOrUnion::Struct(struct_type) => struct_type
-            .struct_definition(
-                context.interpreter,
-                &syn_repr.path.span(),
-                context.error_level,
-            )?
-            .into(),
-        StructVariantOrUnion::EnumVariant(variant) => variant.into(),
-    };
 
     Ok(PatternKind::StructOrVariant(StructOrVariantPattern {
         fields: PatternFields::from_struct_pattern(syn_repr.clone(), &definition, context)?,
