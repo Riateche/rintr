@@ -19,21 +19,46 @@ pub fn parse_path_expression(
     syn_repr: syn::ExprPath,
     context: &mut AnalysisContext<'_>,
 ) -> Result<ExpressionKind> {
+    // First, check if it matches a local variable.
+    if syn_repr.qself.is_none()
+        && syn_repr.path.segments.len() == 1
+        && syn_repr.path.segments[0].arguments.is_none()
+    {
+        let segment = &syn_repr.path.segments[0];
+        let ident = &segment.ident;
+
+        // Start searching from the most recent frame.
+        let mut frames = context.binding_frames.iter().rev();
+        let binding = loop {
+            let Some(frame) = frames.next() else {
+                break None;
+            };
+            // Start searching from the most recent binding
+            // (it matters for shadowed bindings).
+            if let Some(binding) = frame.bindings().iter().rev().find(|b| b.ident() == ident) {
+                break Some(binding);
+            }
+            if !frame.kind().is_transparent() {
+                break None;
+            }
+        };
+        if let Some(binding) = binding {
+            return Ok(LocalBindingValueExpression {
+                binding_ident: binding.ident().clone(),
+                syn_repr,
+            }
+            .into());
+        }
+    }
+
     let resolved = resolve_path_as_value_definition(
         context.interpreter,
-        context.binding_frames,
         &context.scope_path,
         syn_repr.qself.as_ref(),
         &syn_repr.path,
-        true,
         context.error_level,
     )?;
     let kind: ExpressionKind = match resolved {
-        ValueDefinition::Local(ident) => LocalBindingValueExpression {
-            binding_ident: ident,
-            syn_repr,
-        }
-        .into(),
         ValueDefinition::Function(definition) => {
             let mut mapping = context.insert_unknowns_mapping(definition.generics());
             if let Some(generics) = definition.impl_or_trait_generics() {

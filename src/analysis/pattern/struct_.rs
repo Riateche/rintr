@@ -21,7 +21,6 @@ pub fn parse_struct_pattern(
 ) -> Result<PatternKind> {
     let resolved = resolve_path_as_struct_variant_or_union(
         context.interpreter,
-        context.binding_frames,
         &context.scope_path,
         syn_repr.qself.as_ref(),
         &syn_repr.path,

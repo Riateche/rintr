@@ -1,7 +1,6 @@
 use {
     crate::{
         ScopePath, bail,
-        binding::BindingFrames,
         context::InterpreterContext,
         definitions::TypeParameter,
         error::{Error, ErrorId, ErrorLevel, Result, unsupported},
@@ -19,54 +18,28 @@ pub fn syn_type_to_type(
     path_context: PathContext,
     error_level: ErrorLevel,
 ) -> Result<Type> {
-    syn_type_to_type_with_binding_frames(
-        context,
-        scope_path,
-        type_,
-        None,
-        path_context,
-        error_level,
-    )
-}
-
-pub fn syn_type_to_type_with_binding_frames(
-    context: &InterpreterContext,
-    scope_path: &ScopePath,
-    type_: &syn::Type,
-    binding_frames: Option<&BindingFrames>,
-    path_context: PathContext,
-    error_level: ErrorLevel,
-) -> Result<Type> {
     match type_ {
         syn::Type::Path(path) => resolve_path_as_type(
             context,
             scope_path,
             path.qself.as_ref(),
             &path.path,
-            binding_frames,
             path_context,
             error_level,
         ),
         syn::Type::Slice(slice) => {
-            let item = syn_type_to_type_with_binding_frames(
-                context,
-                scope_path,
-                &slice.elem,
-                binding_frames,
-                path_context,
-                error_level,
-            )?;
+            let item =
+                syn_type_to_type(context, scope_path, &slice.elem, path_context, error_level)?;
             Ok(Type::Slice {
                 item: Box::new(item),
             })
         }
         syn::Type::Tuple(tuple) if tuple.elems.is_empty() => Ok(Type::UNIT),
         syn::Type::Reference(reference) => {
-            let target = syn_type_to_type_with_binding_frames(
+            let target = syn_type_to_type(
                 context,
                 scope_path,
                 &reference.elem,
-                binding_frames,
                 path_context,
                 error_level,
             )?;

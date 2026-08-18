@@ -3,7 +3,6 @@ use {
     crate::{
         analysis::{ConstAnalysisInput, ConstBody, SynConst},
         bail,
-        binding::{BindingFrameKind, BindingFrames},
         context::InterpreterContext,
         definitions::{
             FieldsDefinitionKind, FunctionDefinition, TypeParameter, TypeParameters,
@@ -198,7 +197,6 @@ impl EnumDefinition {
                 context,
                 enum_scope_path,
                 variant_item,
-                type_params.clone(),
                 discriminant_type,
                 previous_discriminant_value,
                 error_level,
@@ -614,26 +612,12 @@ impl EnumVariantDefinitionInfo {
         context: &InterpreterContext,
         enum_scope_path: &ScopePath,
         item: &syn::Variant,
-        enum_params: TypeParameters,
         discriminant_type: IntegerType,
         previous_discriminant_value: Option<EnumVariantDiscriminantValue>,
         error_level: ErrorLevel,
     ) -> Result<Self> {
-        let mut binding_frames = BindingFrames::new();
-        let frame =
-            binding_frames.push_frame(BindingFrameKind::Declaration, enum_scope_path.clone());
-        frame.add_bounds(enum_params.bounds());
-
-        let fields = FieldsDefinitionKind::parse(
-            context,
-            enum_scope_path,
-            &item.fields,
-            &binding_frames,
-            error_level,
-        )?;
-
-        binding_frames.pop_frame()?;
-        binding_frames.close()?;
+        let fields =
+            FieldsDefinitionKind::parse(context, enum_scope_path, &item.fields, error_level)?;
 
         Ok(EnumVariantDefinitionInfo {
             ident: item.ident.clone(),

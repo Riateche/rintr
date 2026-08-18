@@ -281,6 +281,11 @@ impl TraitItem {
         })
     }
 
+    #[expect(dead_code)]
+    pub fn self_param(&self) -> &TypeParameter {
+        &self.0.generics[0]
+    }
+
     /// Trait's generic arguments including implicit `Self` parameter.
     pub fn all_generics(&self) -> &[TypeParameter] {
         &self.0.generics

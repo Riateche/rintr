@@ -17,12 +17,12 @@ use {
         type_::{IntegerType, Type},
         value::{FnValue, RefValue, TupleValue, TypeToConstRintrType, Value, ValueBox},
     },
+    indexmap::IndexMap,
     itertools::Itertools,
     proc_macro2::Span,
     std::{
         any::TypeId,
         borrow::Cow,
-        collections::HashMap,
         ops::{BitAnd, BitOr, BitXor, Div, Not},
         sync::Arc,
     },
@@ -748,9 +748,8 @@ pub fn override_builtins(context: &mut InterpreterContext, overflow_checks: bool
     .chain(integer_builtins!(u128))
     .chain(integer_builtins!(usize));
 
-    #[expect(clippy::mutable_key_type)]
     let mut overrides_map =
-        HashMap::<Type, HashMap<(TraitPath, Vec<Type>), TraitImplOverride>>::new();
+        IndexMap::<Type, IndexMap<(TraitPath, Vec<Type>), TraitImplOverride>>::new();
     for override_ in overrides {
         let old = overrides_map
             .entry(override_.self_type.clone())
@@ -781,7 +780,7 @@ pub fn override_builtins(context: &mut InterpreterContext, overflow_checks: bool
             .scopes
             .trait_impls_for_type(&CORE_PACKAGE_ID, &self_type)?;
         for impl_ in impls {
-            if let Some(override_) = overrides.remove(&(
+            if let Some(override_) = overrides.swap_remove(&(
                 impl_.trait_path().clone(),
                 impl_.trait_instance().arguments.clone(),
             )) {

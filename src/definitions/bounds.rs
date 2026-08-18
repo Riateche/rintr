@@ -55,7 +55,6 @@ pub fn parse_requirements(
                 );
                 let trait_ = resolve_path_as_trait(
                     context,
-                    None,
                     scope_path,
                     &bound.path,
                     self_type,

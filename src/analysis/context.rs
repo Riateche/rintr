@@ -10,7 +10,7 @@ use {
         path_resolver::PathContext,
         scope_path::ScopePathComponent,
         type_::{Type, UnknownType},
-        type_inference::syn_type_to_type_with_binding_frames,
+        type_inference::syn_type_to_type,
     },
     indexmap::IndexMap,
     itertools::{EitherOrBoth, Itertools},
@@ -79,11 +79,10 @@ impl<'a> AnalysisContext<'a> {
     }
 
     pub fn parse_type(&self, type_: &syn::Type) -> Result<Type> {
-        syn_type_to_type_with_binding_frames(
+        syn_type_to_type(
             self.interpreter,
             &self.scope_path,
             type_,
-            Some(self.binding_frames),
             PathContext::Expression,
             self.error_level,
         )

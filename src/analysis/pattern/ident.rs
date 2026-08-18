@@ -32,21 +32,13 @@ pub fn parse_ident_pattern(
     };
     let resolved = resolve_path_as_value_definition(
         context.interpreter,
-        context.binding_frames,
         &context.scope_path,
         None,
         &fake_path,
-        false,
         context.error_level,
     );
     let kind: Option<PatternKind> = match resolved {
         Err(_) => None,
-        Ok(ValueDefinition::Local(_)) => {
-            bail!(
-                context.error_level,
-                "requested ignoring locals, got local anyway"
-            );
-        }
         // Functions cannot be used in patterns, but they can shadow another
         // struct/variant/const that would be used otherwise, so we can't ignore them
         // during path resolution.

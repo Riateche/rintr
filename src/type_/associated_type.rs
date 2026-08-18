@@ -13,6 +13,7 @@ use {
     syn::Ident,
 };
 
+// TODO: remove
 #[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize)]
 pub struct UnresolvedAssociatedType {
     self_type: Type,
