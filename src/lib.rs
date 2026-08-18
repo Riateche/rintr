@@ -13,10 +13,10 @@
 //!    we enumerate items in `impl` blocks and place them in namespaces
 //!    or in the method registry or trait impl registry, depending on the item types.
 //! 6. **Analysis**: the body of every function and const that gets executed is turned
-//!    into a fully typed representation (see [`analysis`]): paths are resolved, method
+//!    into a fully typed representation: paths are resolved, method
 //!    and operator calls are bound to concrete functions, and every expression has a
 //!    known type.
-//! 7. **Execution**: the analyzed bodies are evaluated (see [`execution`]). Nothing is
+//! 7. **Execution**: the analyzed bodies are evaluated. Nothing is
 //!    resolved or inferred at this point.
 
 #![recursion_limit = "256"]
