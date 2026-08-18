@@ -538,8 +538,11 @@ impl Display for Error {
                     // they all have the same value.
                     sources.insert(id.clone(), content);
 
-                    report =
-                        report.with_label(Label::new((id, range)).with_message(detail_message));
+                    report = report.with_label(
+                        Label::new((id, range))
+                            .with_message(detail_message)
+                            .with_order(i.try_into().unwrap_or(0)),
+                    );
                 } else if i != 0 {
                     // `details[0]` is already the report message.
                     report = report.with_note(detail.message());

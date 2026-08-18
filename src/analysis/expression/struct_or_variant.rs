@@ -165,7 +165,6 @@ impl StructOrVariantExpression {
                     // Already reported by `check_fields`.
                     continue;
                 };
-                println!("ok2 equalize struct expression field types");
                 results.add(context.equalize_types(
                     &field.value.type_,
                     &field.value.syn_repr.span(),

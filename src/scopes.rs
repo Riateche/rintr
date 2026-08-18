@@ -478,7 +478,7 @@ impl Scopes {
                 if type_substitutions(&item_self_or_receiver_type, &self_unknown_type).is_some() {
                     return Ok(resolved_item);
                 }
-                if let Some(mapping) = type_substitutions(&self_type, &method_unknown_type) {
+                if let Some(mapping) = type_substitutions(self_type, &method_unknown_type) {
                     return resolved_item.substitute_params(
                         ctx,
                         resolved_item.ident().span(),
@@ -655,20 +655,13 @@ impl Scopes {
                         candidates.push(item);
                     }
                     Err(err) => {
-                        if error_level == ErrorLevel::Detailed {
-                            error_details.push(ErrorDetail::new(
-                                ErrorId::UnresolvedName,
-                                item.ident(),
-                                format!(
-                                    "{} is unavailable: {}",
-                                    item.description_for_error(),
-                                    err.message(),
-                                ),
-                                None,
-                                error_level,
-                            ));
-                            error_details.extend_from_slice(&err.details()[1..]);
-                        }
+                        push_error_detail(
+                            &mut error_details,
+                            &err,
+                            error_level,
+                            &format!("{} is unavailable", item.description_for_error()),
+                            item.ident(),
+                        );
                     }
                 }
             }
@@ -712,21 +705,17 @@ impl Scopes {
                         candidates.push(found_item);
                     }
                     Err(err) => {
-                        if error_level == ErrorLevel::Detailed {
-                            error_details.push(ErrorDetail::new(
-                                ErrorId::UnresolvedName,
-                                &item.ident,
-                                format!(
-                                    "{} from {} is unavailable: {}",
-                                    item.description_for_error(),
-                                    trait_.description_for_error(),
-                                    err.message(),
-                                ),
-                                None,
-                                error_level,
-                            ));
-                            error_details.extend_from_slice(&err.details()[1..]);
-                        }
+                        push_error_detail(
+                            &mut error_details,
+                            &err,
+                            error_level,
+                            &format!(
+                                "{} from {} is unavailable",
+                                item.description_for_error(),
+                                trait_.description_for_error(),
+                            ),
+                            &item.ident,
+                        );
                     }
                 }
             }
@@ -774,21 +763,17 @@ impl Scopes {
                             candidates.push(found_item);
                         }
                         Err(err) => {
-                            if error_level == ErrorLevel::Detailed {
-                                error_details.push(ErrorDetail::new(
-                                    ErrorId::UnresolvedName,
-                                    item.ident(),
-                                    format!(
-                                        "{} from {} is unavailable: {}",
-                                        item.description_for_error(),
-                                        item.trait_impl().trait_instance().description_for_error(),
-                                        err.message(),
-                                    ),
-                                    None,
-                                    error_level,
-                                ));
-                                error_details.extend_from_slice(&err.details()[1..]);
-                            }
+                            push_error_detail(
+                                &mut error_details,
+                                &err,
+                                error_level,
+                                &format!(
+                                    "{} from {} is unavailable",
+                                    item.description_for_error(),
+                                    item.trait_impl().trait_instance().description_for_error(),
+                                ),
+                                item.ident(),
+                            );
                         }
                     }
                 }
@@ -1091,6 +1076,36 @@ impl Scopes {
             }
         }
         Ok(bounds)
+    }
+}
+
+fn push_error_detail(
+    error_details: &mut Vec<ErrorDetail>,
+    err: &Error,
+    error_level: ErrorLevel,
+    prefix: &str,
+    spanned: &impl Spanned,
+) {
+    if error_level == ErrorLevel::Detailed {
+        if err.id() == ErrorId::Internal {
+            error_details.push(ErrorDetail::new(
+                ErrorId::UnresolvedName,
+                spanned,
+                format!("{}: {}", prefix, err.message()),
+                None,
+                error_level,
+            ));
+            error_details.extend_from_slice(&err.details()[1..]);
+        } else {
+            error_details.push(ErrorDetail::new(
+                ErrorId::UnresolvedName,
+                spanned,
+                format!("{prefix}:"),
+                None,
+                error_level,
+            ));
+            error_details.extend_from_slice(err.details());
+        }
     }
 }
 

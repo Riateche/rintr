@@ -68,7 +68,6 @@ pub fn resolve_function_or_const(
     context: &InterpreterContext,
     input: &AnalysisInput,
 ) -> Result<FunctionOrConstBody> {
-    println!("\n\nanalysing `{}`", input.scope_path);
     let mut had_progress = false;
     let mut next_unknown_type_id = 1;
     let mut binding_frames = BindingFrames::new();
@@ -248,7 +247,6 @@ pub fn resolve_function_or_const(
             // updated on success, so the state is exactly what it was for the failed
             // run and this must fail the same way.
             context.error_level = ErrorLevel::Detailed;
-            println!("\n\nfinal resolution");
             resolve_locals_and_block(&mut block_or_expr, &mut context)?;
             break;
         } else {

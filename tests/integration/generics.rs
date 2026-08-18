@@ -480,9 +480,9 @@ fn generic_method_unsatisfied_impl_bound() {
         │
      13 │     A(S).x();
         │     ────┬┬──
+        │         │╰──── method cannot be called due to unsatisfied trait bounds
+        │         │
         │         ╰───── the trait bound `crate::S: crate::Tr` is not satisfied
-        │          │
-        │          ╰──── method cannot be called due to unsatisfied trait bounds
         │
         ├─[ main.rs:13:10 ]
         │
@@ -566,9 +566,9 @@ fn generic_trait_impl_unsatisfied_impl_bound() {
         │
      21 │     A(S).f2();
         │     ────┬─┬──
+        │         │ ╰──── method cannot be called due to unsatisfied trait bounds
+        │         │
         │         ╰────── the trait bound `crate::S: crate::Tr` is not satisfied
-        │           │
-        │           ╰──── method cannot be called due to unsatisfied trait bounds
         │
         ├─[ main.rs:21:10 ]
         │
@@ -643,9 +643,9 @@ fn generic_method_unsatisfied_trait_bound_referencing_impl_param() {
         │
      16 │     A(S).x(S);
         │     ────┬┬───
+        │         │╰───── method cannot be called due to unsatisfied trait bounds
+        │         │
         │         ╰────── the trait bound `crate::S: crate::Tr` is not satisfied
-        │          │
-        │          ╰───── method cannot be called due to unsatisfied trait bounds
         │
         ├─[ main.rs:16:10 ]
         │
@@ -983,9 +983,9 @@ fn struct_default_generic_param_cannot_infer_none() {
        │
      4 │     println!("{}", S(None));
        │                    ┬ ──┬─
+       │                    │   ╰─── unknown type
+       │                    │
        │                    ╰─────── cannot fully infer type `fn(core::option::Option<_unknown1_>) -> crate::S<_unknown1_>`
-       │                        │
-       │                        ╰─── unknown type
     ───╯
     "#
     );
