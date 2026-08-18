@@ -2,14 +2,13 @@
 
 use {
     crate::{
-        binding::BindingFrames,
         context::InterpreterContext,
         ensure,
         error::{Context, ErrorLevel, Result},
         path_resolver::PathContext,
         scope_path::ScopePath,
         type_::Type,
-        type_inference::syn_type_to_type_with_binding_frames,
+        type_inference::syn_type_to_type,
         value::{FieldsValueKind, ValueBox},
     },
     indexmap::IndexMap,
@@ -33,7 +32,6 @@ impl FieldsDefinitionKind {
         context: &InterpreterContext,
         enum_scope_path: &ScopePath,
         item: &syn::Fields,
-        binding_frames: &BindingFrames,
         error_level: ErrorLevel,
     ) -> Result<Self> {
         match item {
@@ -44,15 +42,8 @@ impl FieldsDefinitionKind {
                     .iter()
                     .enumerate()
                     .map(|(index, f)| {
-                        FieldDefinition::parse(
-                            context,
-                            enum_scope_path,
-                            f,
-                            index,
-                            binding_frames,
-                            error_level,
-                        )
-                        .map(|f| (f.ident().expect("missing name for named field").clone(), f))
+                        FieldDefinition::parse(context, enum_scope_path, f, index, error_level)
+                            .map(|f| (f.ident().expect("missing name for named field").clone(), f))
                     })
                     .collect::<Result<IndexMap<_, _>>>()?;
 
@@ -64,14 +55,7 @@ impl FieldsDefinitionKind {
                     .iter()
                     .enumerate()
                     .map(|(index, f)| {
-                        FieldDefinition::parse(
-                            context,
-                            enum_scope_path,
-                            f,
-                            index,
-                            binding_frames,
-                            error_level,
-                        )
+                        FieldDefinition::parse(context, enum_scope_path, f, index, error_level)
                     })
                     .collect::<Result<Vec<_>>>()?,
             )),
@@ -231,18 +215,16 @@ impl FieldDefinition {
         scope_path: &ScopePath,
         item: &syn::Field,
         index: usize,
-        binding_frames: &BindingFrames,
         error_level: ErrorLevel,
     ) -> Result<Self> {
         Ok(Self {
             span: item.span().into_owned(),
             ident: item.ident.clone(),
             index,
-            type_: syn_type_to_type_with_binding_frames(
+            type_: syn_type_to_type(
                 context,
                 scope_path,
                 &item.ty,
-                Some(binding_frames),
                 PathContext::Declaration,
                 error_level,
             )?,

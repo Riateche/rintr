@@ -81,7 +81,6 @@ impl StructOrVariantExpression {
     pub fn new(syn_repr: syn::ExprStruct, context: &mut AnalysisContext<'_>) -> Result<Self> {
         let resolved = resolve_path_as_struct_variant_or_union(
             context.interpreter,
-            context.binding_frames,
             &context.scope_path,
             syn_repr.qself.as_ref(),
             &syn_repr.path,

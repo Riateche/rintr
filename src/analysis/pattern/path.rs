@@ -16,20 +16,12 @@ pub fn parse_path_pattern(
 ) -> Result<PatternKind> {
     let resolved = resolve_path_as_value_definition(
         context.interpreter,
-        context.binding_frames,
         &context.scope_path,
         syn_repr.qself.as_ref(),
         &syn_repr.path,
-        false,
         context.error_level,
     )?;
     match resolved {
-        ValueDefinition::Local(_) => {
-            bail!(
-                context.error_level,
-                "requested ignoring locals, got local anyway"
-            );
-        }
         // Functions cannot be used in patterns, but they can shadow another
         // struct/variant/const that would be used otherwise, so we can't ignore them
         // during path resolution.

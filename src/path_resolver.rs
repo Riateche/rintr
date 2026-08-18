@@ -1,8 +1,6 @@
 use {
     crate::{
-        analysis::LocalBindingIdent,
         bail,
-        binding::{BindingFrameKind, BindingFrames},
         context::InterpreterContext,
         definitions::{
             ConstDefinition, EnumItem, EnumVariantDefinition, EnumVariantItem,
@@ -18,9 +16,10 @@ use {
         scope_path::{ScopePath, ScopePathComponent},
         scopes::AssociatedItemQuery,
         type_::{EnumType, StructType, Type, UnresolvedAssociatedType},
-        type_inference::{syn_type_to_type, syn_type_to_type_with_binding_frames},
+        type_inference::syn_type_to_type,
     },
     derive_more::From,
+    indexmap::IndexMap,
     itertools::{EitherOrBoth, Itertools},
     proc_macro2::Span,
     serde::{Deserialize, Serialize},
@@ -71,7 +70,6 @@ pub fn resolve_path_as_type(
     original_scope_path: &ScopePath,
     qself: Option<&syn::QSelf>,
     path: &syn::Path,
-    binding_frames: Option<&BindingFrames>,
     path_context: PathContext,
     error_level: ErrorLevel,
 ) -> Result<Type> {
@@ -80,7 +78,6 @@ pub fn resolve_path_as_type(
         original_scope_path,
         qself,
         path,
-        binding_frames,
         path_context,
         namespace: NamespaceKind::Type,
         error_level: ErrorLevel::Minimal,
@@ -212,7 +209,6 @@ pub fn resolve_path_as_module(
 ) -> Result<ScopePath> {
     let resolved = resolve_path(
         context,
-        None,
         from_scope_path,
         None,
         path,
@@ -256,7 +252,6 @@ pub enum StructVariantOrUnion {
 
 pub fn resolve_path_as_struct_variant_or_union(
     context: &InterpreterContext,
-    binding_frames: &BindingFrames,
     from_scope_path: &ScopePath,
     qself: Option<&syn::QSelf>,
     path: &syn::Path,
@@ -265,7 +260,6 @@ pub fn resolve_path_as_struct_variant_or_union(
 ) -> Result<StructVariantOrUnion> {
     let resolved = resolve_path(
         context,
-        Some(binding_frames),
         from_scope_path,
         qself,
         path,
@@ -323,7 +317,6 @@ pub fn resolve_path_as_struct_variant_or_union(
 
 pub fn resolve_path_as_trait(
     context: &InterpreterContext,
-    binding_frames: Option<&BindingFrames>,
     from_scope_path: &ScopePath,
     path: &syn::Path,
     self_type: &Type,
@@ -332,7 +325,6 @@ pub fn resolve_path_as_trait(
 ) -> Result<TraitInstance> {
     let resolved = resolve_path(
         context,
-        binding_frames,
         from_scope_path,
         None,
         path,
@@ -372,7 +364,6 @@ pub fn resolve_path_as_trait(
 
 #[derive(From)]
 pub enum ValueDefinition {
-    Local(LocalBindingIdent),
     Function(FunctionDefinition),
     Struct(StructDefinition),
     Variant(EnumVariantDefinition),
@@ -381,45 +372,13 @@ pub enum ValueDefinition {
 
 pub fn resolve_path_as_value_definition(
     context: &InterpreterContext,
-    binding_frames: &BindingFrames,
     from_scope_path: &ScopePath,
     qself: Option<&syn::QSelf>,
     path: &syn::Path,
-    allow_locals: bool,
     error_level: ErrorLevel,
 ) -> Result<ValueDefinition> {
-    // First, check if it matches a local variable.
-    if qself.is_none()
-        && path.segments.len() == 1
-        && path.segments[0].arguments.is_none()
-        && allow_locals
-    {
-        let segment = &path.segments[0];
-        let ident = &segment.ident;
-
-        // Start searching from the most recent frame.
-        let mut frames = binding_frames.iter().rev();
-        let binding = loop {
-            let Some(frame) = frames.next() else {
-                break None;
-            };
-            // Start searching from the most recent binding
-            // (it matters for shadowed bindings).
-            if let Some(binding) = frame.bindings().iter().rev().find(|b| b.ident() == ident) {
-                break Some(binding);
-            }
-            if !frame.kind().is_transparent() {
-                break None;
-            }
-        };
-        if let Some(binding) = binding {
-            return Ok(binding.ident().clone().into());
-        }
-    }
-
     let resolved = resolve_path(
         context,
-        Some(binding_frames),
         from_scope_path,
         qself,
         path,
@@ -558,30 +517,28 @@ fn trait_to_instance(
         .first()
         .context(error_level, "missing Self generic param for trait")?;
 
-    let mut binding_frames = BindingFrames::new();
-    let binding_frame = binding_frames.push_frame(
-        BindingFrameKind::TraitDefault,
-        trait_.trait_path().clone().into(),
+    let mut mapping = IndexMap::new();
+    mapping.insert(
+        Type::GenericParameter(self_param.clone()),
+        self_type.clone(),
     );
-    binding_frame.add_generic(self_param.clone(), self_type.clone());
 
     for param in trait_.explicit_generics() {
         let arg = if evaluate_default && let Some(default) = param.default() {
-            syn_type_to_type_with_binding_frames(
+            syn_type_to_type(
                 context,
                 &trait_.trait_path().clone().into(),
                 default,
-                Some(&binding_frames),
                 PathContext::Declaration,
                 error_level,
             )?
+            .substitute_params(context, &default.span(), &mapping, error_level)?
         } else {
             Type::GenericParameter(param.clone())
         };
         arguments.push(arg.clone());
-        binding_frames.last_mut()?.add_generic(param.clone(), arg);
+        mapping.insert(Type::GenericParameter(param.clone()), arg);
     }
-    binding_frames.pop_frame()?;
 
     Ok(TraitInstance { arguments, trait_ })
 }
@@ -755,8 +712,6 @@ struct SegmentContext<'a> {
     path_context: PathContext,
     /// The whole path being resolved (used for error reporting).
     path: &'a syn::Path,
-    /// What kind of item the caller is looking up.
-    final_namespace: NamespaceKind,
     /// What kind of item is expected for the current segment.
     segment_namespace: NamespaceKind,
     /// The current segment.
@@ -770,8 +725,6 @@ struct SegmentContext<'a> {
 
     qself_type: Option<&'a Type>,
     qself: Option<&'a syn::QSelf>,
-
-    binding_frames: Option<&'a BindingFrames>,
 
     error_level: ErrorLevel,
 }
@@ -1079,7 +1032,7 @@ fn lookup_segment_in_scope(
                         only_methods_with_receiver: false,
                         only_in_scope: true,
                         from_scope_path: ctx.original_scope_path,
-                        binding_frames: ctx.binding_frames,
+                        binding_frames: None,
                         error_level,
                         namespace: Some(ctx.segment_namespace),
                     };
@@ -1090,34 +1043,6 @@ fn lookup_segment_in_scope(
                                 error_details.extend_from_slice(
                                     err.details_filtering_first(ErrorId::AssociatedItemNotFound),
                                 );
-                            }
-                        }
-                    }
-                    if let Some(bindings) = ctx.binding_frames
-                        && ctx.segment_namespace == NamespaceKind::Type
-                    {
-                        for trait_ in bindings
-                            .iter()
-                            .rev()
-                            .find(|frame| !frame.kind().is_transparent())
-                            .context(error_level, "missing non-transparent frame")?
-                            .bounds()
-                            .trait_impls(&type_)
-                        {
-                            if let Some(item) = trait_
-                                .trait_
-                                .items()
-                                .iter()
-                                .find(|i| i.ident == ctx.segment.ident && i.kind.is_type())
-                            {
-                                let type_ = UnresolvedAssociatedType::new(
-                                    type_,
-                                    trait_.clone(),
-                                    item.ident.clone(),
-                                );
-                                return Ok(ResolvedPath::Type(Type::AssociatedType(Box::new(
-                                    type_,
-                                ))));
                             }
                         }
                     }
@@ -1408,35 +1333,6 @@ fn resolve_regular_segment(
     }
 }
 
-fn lookup_type_parameter_in_binding_frame<'a>(ctx: SegmentContext<'a>) -> Option<&'a Type> {
-    let binding_frames_allowed = ctx.binding_frames.is_some()
-        || ctx.final_namespace == NamespaceKind::Value
-        || ctx.path_context == PathContext::Expression;
-    if !ctx.is_first_segment
-        || ctx.segment_namespace != NamespaceKind::Type
-        || !binding_frames_allowed
-    {
-        return None;
-    }
-    let ident = &ctx.segment.ident;
-
-    let binding_frames = ctx.binding_frames?;
-
-    // Start searching from the most recent frame.
-    let mut frames = binding_frames.iter().rev();
-    loop {
-        let frame = frames.next()?;
-        // Start searching from the most recent binding
-        // (it matters for shadowed bindings).
-        if let Some((_, type_)) = frame.generics().iter().find(|(k, _)| k.ident() == ident) {
-            return Some(type_);
-        }
-        if !frame.kind().is_transparent() {
-            return None;
-        }
-    }
-}
-
 fn resolve_regular_segment_stage(
     context: &InterpreterContext,
     pos: &ResolutionPos,
@@ -1449,9 +1345,6 @@ fn resolve_regular_segment_stage(
         && ctx.stage == ResolveStage::Normal
         && let ResolutionPos::Scope(scope_path) = pos
     {
-        if let Some(type_) = lookup_type_parameter_in_binding_frame(ctx) {
-            return Ok(ResolvedPath::Type(type_.clone()));
-        }
         let mut walker = context.scopes.walker(scope_path.clone());
         loop {
             let mut visited_scopes = HashSet::new();
@@ -1545,19 +1438,15 @@ fn resolve_super_segment(
 }
 
 fn resolve_self_type_segment(ctx: SegmentContext<'_>) -> Result<ResolvedPath> {
-    let self_type = if let Some(type_) = lookup_type_parameter_in_binding_frame(ctx) {
-        type_.clone()
-    } else {
-        self_type(ctx.interpreter, ctx.original_scope_path)?.ok_or_else(|| {
-            Error::new(
-                ErrorId::UnresolvedName,
-                &ctx.segment,
-                "cannot find type `Self` in this scope",
-                "`Self` is only available in impls, traits, and type definitions",
-                ctx.error_level,
-            )
-        })?
-    };
+    let self_type = self_type(ctx.interpreter, ctx.original_scope_path)?.ok_or_else(|| {
+        Error::new(
+            ErrorId::UnresolvedName,
+            &ctx.segment,
+            "cannot find type `Self` in this scope",
+            "`Self` is only available in impls, traits, and type definitions",
+            ctx.error_level,
+        )
+    })?;
 
     match ctx.segment_namespace {
         NamespaceKind::Type => Ok(ResolvedPath::Type(self_type)),
@@ -1588,7 +1477,6 @@ fn resolve_self_type_segment(ctx: SegmentContext<'_>) -> Result<ResolvedPath> {
 #[allow(clippy::too_many_arguments)]
 pub fn resolve_path(
     context: &InterpreterContext,
-    binding_frames: Option<&BindingFrames>,
     original_scope_path: &ScopePath,
     qself: Option<&syn::QSelf>,
     path: &syn::Path,
@@ -1603,7 +1491,6 @@ pub fn resolve_path(
         path,
         namespace,
         path_context,
-        binding_frames,
         error_level: ErrorLevel::Minimal,
     }) {
         Ok(value) => Ok(value),
@@ -1619,7 +1506,6 @@ pub fn resolve_path(
                 path,
                 namespace,
                 path_context,
-                binding_frames,
                 error_level,
             }) {
                 Ok(output) => bail!(
@@ -1663,7 +1549,6 @@ struct ResolvePathInnerArgs<'a> {
     path: &'a syn::Path,
     namespace: NamespaceKind,
     path_context: PathContext,
-    binding_frames: Option<&'a BindingFrames>,
     error_level: ErrorLevel,
 }
 
@@ -1676,7 +1561,6 @@ impl<'a> ResolvePathInnerArgs<'a> {
             path: self.path,
             namespace: self.namespace,
             path_context: self.path_context,
-            binding_frames: self.binding_frames,
             error_level: self.error_level,
         }
     }
@@ -1707,7 +1591,6 @@ fn resolve_path_inner(args: ResolvePathInnerArgs, stage: ResolveStage) -> Result
         path,
         namespace,
         path_context,
-        binding_frames,
         error_level,
     } = args;
     let mut pos = ResolutionPos::Scope(original_scope_path.clone());
@@ -1724,11 +1607,10 @@ fn resolve_path_inner(args: ResolvePathInnerArgs, stage: ResolveStage) -> Result
     }
 
     let qself_type = if let Some(qself) = qself {
-        let qself_type = syn_type_to_type_with_binding_frames(
+        let qself_type = syn_type_to_type(
             context,
             original_scope_path,
             &qself.ty,
-            binding_frames,
             args.path_context,
             error_level,
         )?;
@@ -1744,7 +1626,6 @@ fn resolve_path_inner(args: ResolvePathInnerArgs, stage: ResolveStage) -> Result
             };
             let trait_ = resolve_path_as_trait(
                 context,
-                binding_frames,
                 original_scope_path,
                 &trait_path,
                 &qself_type,
@@ -1768,7 +1649,6 @@ fn resolve_path_inner(args: ResolvePathInnerArgs, stage: ResolveStage) -> Result
             path_context,
             path,
             original_scope_path,
-            final_namespace: namespace,
             // Always use type namespace for all segments except the last one.
             segment_namespace: if !is_last_segment || namespace == NamespaceKind::Type {
                 NamespaceKind::Type
@@ -1781,7 +1661,6 @@ fn resolve_path_inner(args: ResolvePathInnerArgs, stage: ResolveStage) -> Result
             stage,
             qself,
             qself_type: qself_type.as_ref(),
-            binding_frames,
         };
 
         let mut resolved = match segment.ident.to_string().as_str() {
@@ -2178,23 +2057,19 @@ fn parse_generic_args(ctx: &SegmentContext, item_generics: &[TypeParameter]) -> 
     let mut new_types = Vec::new();
     for zipped in type_arguments.iter().zip_longest(item_generics) {
         let param_value = match zipped {
-            EitherOrBoth::Both(arg, _) | EitherOrBoth::Left(arg) => {
-                syn_type_to_type_with_binding_frames(
-                    ctx.interpreter,
-                    ctx.original_scope_path,
-                    arg,
-                    ctx.binding_frames,
-                    ctx.path_context,
-                    error_level,
-                )?
-            }
-            EitherOrBoth::Right(param) => syn_type_to_type_with_binding_frames(
+            EitherOrBoth::Both(arg, _) | EitherOrBoth::Left(arg) => syn_type_to_type(
+                ctx.interpreter,
+                ctx.original_scope_path,
+                arg,
+                ctx.path_context,
+                error_level,
+            )?,
+            EitherOrBoth::Right(param) => syn_type_to_type(
                 ctx.interpreter,
                 param.declaration_scope_path(),
                 param
                     .default()
                     .context(ErrorLevel::Detailed, "missing expected default")?,
-                ctx.binding_frames,
                 ctx.path_context,
                 error_level,
             )?,

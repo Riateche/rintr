@@ -38,14 +38,14 @@ pub fn register_impls<'a>(
                         tracing::trace!(
                             "skipping impl for unsupported type: {:?} (error: {})",
                             &item_impl.self_ty.to_token_stream(),
-                            err
+                            err.message()
                         );
                         continue;
                     }
                 };
                 context.scopes.get_mut(&impl_scope_path)?.self_type = Some(self_type.clone());
 
-                if let Some((negative, _trait_path, _for)) = &item_impl.trait_ {
+                if let Some((negative, trait_path, _for)) = &item_impl.trait_ {
                     if negative.is_some() {
                         continue; // unsupported for now
                     }
@@ -57,15 +57,21 @@ pub fn register_impls<'a>(
                         ErrorLevel::Minimal,
                     ) {
                         Ok(trait_impl) => {
+                            tracing::trace!(
+                                "registering impl {} for {}",
+                                trait_impl.trait_instance(),
+                                trait_impl.self_type()
+                            );
                             context
                                 .scopes
                                 .add_trait_impl(impl_scope_path.package_id(), trait_impl)?;
                         }
                         Err(err) => {
                             tracing::trace!(
-                                "skipping impl for unsupported type: {:?} (error: {})",
-                                &item_impl.self_ty.to_token_stream(),
-                                err
+                                "skipping trait impl {} for {} (error: {})",
+                                trait_path.to_token_stream(),
+                                item_impl.self_ty.to_token_stream(),
+                                err.message()
                             );
                             continue;
                         }
@@ -87,7 +93,7 @@ pub fn register_impls<'a>(
                             tracing::trace!(
                                 "skipping impl for unsupported type: {:?} (error: {})",
                                 &item_impl.self_ty.to_token_stream(),
-                                err
+                                err.message()
                             );
                             continue;
                         }

@@ -2,7 +2,6 @@
 
 use {
     crate::{
-        binding::{BindingFrameKind, BindingFrames},
         context::InterpreterContext,
         definitions::{
             FieldsDefinitionKind, FunctionDefinition, TypeParameter, TypeParameters,
@@ -146,21 +145,8 @@ impl StructDefinition {
             .scopes
             .get(struct_scope_path)?
             .set_bounds(bounds.clone());
-        let mut binding_frames = BindingFrames::new();
-        let frame =
-            binding_frames.push_frame(BindingFrameKind::Declaration, struct_scope_path.clone());
-        frame.add_bounds(&bounds);
-
-        let fields = FieldsDefinitionKind::parse(
-            context,
-            struct_scope_path,
-            &item.fields,
-            &binding_frames,
-            error_level,
-        )?;
-
-        binding_frames.pop_frame()?;
-        binding_frames.close()?;
+        let fields =
+            FieldsDefinitionKind::parse(context, struct_scope_path, &item.fields, error_level)?;
         Ok(Self(Arc::new(StructDefinitionInner {
             struct_scope_path: struct_scope_path.clone(),
             ident: item.ident.clone(),

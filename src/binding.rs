@@ -1,13 +1,9 @@
-use {
-    crate::{
-        analysis::LocalBindingIdent,
-        bail,
-        definitions::{Bounds, TypeParameter},
-        error::{Context, ErrorLevel, Result},
-        scope_path::ScopePath,
-        type_::Type,
-    },
-    indexmap::IndexMap,
+use crate::{
+    analysis::LocalBindingIdent,
+    bail,
+    definitions::Bounds,
+    error::{Context, ErrorLevel, Result},
+    scope_path::ScopePath,
 };
 
 /// A name introduced in a scope during analysis.
@@ -33,17 +29,12 @@ pub enum BindingFrameKind {
     Function,
     Block,
     Const,
-    TraitDefault,
-    Declaration,
 }
 
 impl BindingFrameKind {
     pub fn is_transparent(&self) -> bool {
         match self {
-            BindingFrameKind::Function
-            | BindingFrameKind::Const
-            | BindingFrameKind::TraitDefault
-            | BindingFrameKind::Declaration => false,
+            BindingFrameKind::Function | BindingFrameKind::Const => false,
             BindingFrameKind::Block => true,
         }
     }
@@ -54,7 +45,6 @@ pub struct BindingFrame {
     kind: BindingFrameKind,
     scope_path: ScopePath,
     bindings: Vec<Binding>,
-    generics: IndexMap<TypeParameter, Type>,
     bounds: Bounds,
 }
 
@@ -64,7 +54,6 @@ impl BindingFrame {
             kind,
             scope_path,
             bindings: Vec::new(),
-            generics: IndexMap::new(),
             bounds: Bounds::empty(),
         }
     }
@@ -82,14 +71,6 @@ impl BindingFrame {
         self.bindings.push(binding);
     }
 
-    #[expect(dead_code)]
-    pub fn set_generics(&mut self, generics: IndexMap<TypeParameter, Type>) {
-        self.generics = generics;
-    }
-    pub fn add_generic(&mut self, param: TypeParameter, type_: Type) {
-        self.generics.insert(param, type_);
-    }
-
     pub fn add_bounds(&mut self, bounds: &Bounds) {
         self.bounds.append(bounds);
     }
@@ -100,10 +81,6 @@ impl BindingFrame {
 
     pub fn kind(&self) -> BindingFrameKind {
         self.kind
-    }
-
-    pub fn generics(&self) -> &IndexMap<TypeParameter, Type> {
-        &self.generics
     }
 }
 
