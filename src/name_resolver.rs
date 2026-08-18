@@ -7,7 +7,7 @@ use {
         definitions::{
             ConstDefinition, EnumItem, EnumVariantDefinition, EnumVariantItem,
             EnumVariantValueItem, FunctionDefinition, ImplItemDefinition, StructDefinition,
-            StructItem, TraitInstance, TraitItem, TypeParameter,
+            StructItem, TraitInstance, TraitItem, TypeParameter, TypeParameters,
         },
         ensure,
         error::{Context, Error, ErrorDetail, ErrorId, ErrorLevel, Result, unsupported},
@@ -2188,7 +2188,16 @@ fn parse_generic_args(ctx: &SegmentContext, item_generics: &[TypeParameter]) -> 
                     error_level,
                 )?
             }
-            EitherOrBoth::Right(param) => Type::GenericParameter(param.clone()),
+            EitherOrBoth::Right(param) => syn_type_to_type_with_binding_frames(
+                ctx.interpreter,
+                param.declaration_scope_path(),
+                param
+                    .default()
+                    .context(ErrorLevel::Detailed, "missing expected default")?,
+                ctx.binding_frames,
+                ctx.path_context,
+                error_level,
+            )?,
         };
 
         new_types.push(param_value);

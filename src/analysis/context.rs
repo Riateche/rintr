@@ -103,6 +103,7 @@ impl<'a> AnalysisContext<'a> {
         type2: &Type,
         span2: Option<&Span>,
     ) -> Result<()> {
+        println!("ok11 equalize_types {type1}, {type2}");
         if self.ensure_full_resolution {
             let types_spans = [(type1, span1), (type2, span2.unwrap_or(span1))];
             for (type_, span) in types_spans {

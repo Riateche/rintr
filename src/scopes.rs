@@ -475,11 +475,10 @@ impl Scopes {
                 method_unknown_type.clone(),
                 Type::new_ref(method_unknown_type),
             ] {
-                if type_substitutions(&method_unknown_type, &self_unknown_type).is_some() {
+                if type_substitutions(&item_self_or_receiver_type, &self_unknown_type).is_some() {
                     return Ok(resolved_item);
                 }
-                if let Some(mapping) = type_substitutions(&self_unknown_type, &method_unknown_type)
-                {
+                if let Some(mapping) = type_substitutions(&self_type, &method_unknown_type) {
                     return resolved_item.substitute_params(
                         ctx,
                         resolved_item.ident().span(),
@@ -502,7 +501,7 @@ impl Scopes {
             bail!(
                 ErrorLevel::Detailed,
                 format!(
-                    "this item is only available on type `{}`, not `{}`",
+                    "this item is only available on type `{:?}`, not `{:?}`",
                     item_self_or_receiver_type, self_type
                 )
             );
