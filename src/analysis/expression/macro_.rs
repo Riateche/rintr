@@ -195,9 +195,7 @@ impl MacroExpression {
                 ensure!(
                     left == right,
                     context.error_level,
-                    format!(
-                        "assertion failed: `(left == right)`\n  left: `{left}`\n right: `{right}`"
-                    )
+                    "assertion failed: `(left == right)`\n  left: `{left}`\n right: `{right}`"
                 );
             }
         }

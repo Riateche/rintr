@@ -5,8 +5,8 @@
 //! * Resolve all paths, including functions, struct/variant constructors, impl items, etc.
 //! * Resolve method calls.
 //! * Resolve all type parameters.
-//! * [later] Resolve value semantics.
-//! * [later] Resolve drops.
+//! * (later) Resolve value semantics.
+//! * (later) Resolve drops.
 
 mod const_;
 mod context;

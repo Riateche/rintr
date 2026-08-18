@@ -187,11 +187,9 @@ impl TraitImpl {
                         // TODO: propagate trait impl parse errors to ui
                         bail!(
                             error_level,
-                            format!(
-                                "const `{}` is not a member of trait `{}`",
-                                item.ident,
-                                trait_instance.trait_.ident()
-                            )
+                            "const `{}` is not a member of trait `{}`",
+                            item.ident,
+                            trait_instance.trait_.ident()
                         );
                     }
                     items.push(TraitImplItemInfo {
@@ -210,11 +208,9 @@ impl TraitImpl {
                         // TODO: propagate trait impl parse errors to ui
                         bail!(
                             error_level,
-                            format!(
-                                "method `{}` is not a member of trait `{}`",
-                                item.sig.ident,
-                                trait_instance.trait_.ident()
-                            )
+                            "method `{}` is not a member of trait `{}`",
+                            item.sig.ident,
+                            trait_instance.trait_.ident()
                         );
                     }
                     items.push(TraitImplItemInfo {
@@ -238,11 +234,9 @@ impl TraitImpl {
                         // TODO: propagate trait impl parse errors to ui
                         bail!(
                             error_level,
-                            format!(
-                                "const `{}` is not a member of trait `{}`",
-                                item.ident,
-                                trait_instance.trait_.ident()
-                            )
+                            "const `{}` is not a member of trait `{}`",
+                            item.ident,
+                            trait_instance.trait_.ident()
                         );
                     }
                     items.push(TraitImplItemInfo {
@@ -274,10 +268,8 @@ impl TraitImpl {
             // TODO: propagate trait impl parse errors to ui
             bail!(
                 error_level,
-                format!(
-                    "not all trait items implemented, missing: {:?}",
-                    missing_items
-                )
+                "not all trait items implemented, missing: {:?}",
+                missing_items
             );
         }
 
@@ -628,11 +620,9 @@ impl ResolvedTraitImpl {
                     // TODO: propagate trait impl parse errors to ui
                     bail!(
                         error_level,
-                        format!(
-                            "associated type `{}` is not a member of trait `{}`",
-                            item.ident,
-                            trait_instance.trait_.ident()
-                        )
+                        "associated type `{}` is not a member of trait `{}`",
+                        item.ident,
+                        trait_instance.trait_.ident()
                     );
                 }
 
@@ -731,11 +721,9 @@ impl ResolvedTraitImpl {
                         // TODO: propagate trait impl parse errors to ui
                         bail!(
                             error_level,
-                            format!(
-                                "method `{}` is not a member of trait `{}`",
-                                item.sig.ident,
-                                trait_instance.trait_.ident()
-                            )
+                            "method `{}` is not a member of trait `{}`",
+                            item.sig.ident,
+                            trait_instance.trait_.ident()
                         );
                     }
 
@@ -775,11 +763,9 @@ impl ResolvedTraitImpl {
                         // TODO: propagate trait impl parse errors to ui
                         bail!(
                             error_level,
-                            format!(
-                                "const `{}` is not a member of trait `{}`",
-                                item.ident,
-                                trait_instance.trait_.ident()
-                            )
+                            "const `{}` is not a member of trait `{}`",
+                            item.ident,
+                            trait_instance.trait_.ident()
                         );
                     }
 
@@ -852,10 +838,8 @@ impl ResolvedTraitImpl {
             // TODO: propagate trait impl parse errors to ui
             bail!(
                 error_level,
-                format!(
-                    "not all trait items implemented, missing: {:?}",
-                    missing_items
-                )
+                "not all trait items implemented, missing: {:?}",
+                missing_items
             );
         }
 

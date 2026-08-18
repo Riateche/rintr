@@ -143,7 +143,8 @@ impl Scopes {
         let indexmap::map::Entry::Vacant(entry) = entry else {
             bail!(
                 ErrorLevel::Detailed,
-                format!("package {:?} already exists", package.id())
+                "package {:?} already exists",
+                package.id()
             );
         };
         entry.insert(package);
@@ -166,16 +167,15 @@ impl Scopes {
         if !self.has_package(package_id) {
             bail!(
                 ErrorLevel::Detailed,
-                format!("package not found: {}", package_id.display())
+                "package not found: {}",
+                package_id.display()
             );
         }
         if self.0.values().any(|p| p.depends_on(package_id)) {
             bail!(
                 ErrorLevel::Detailed,
-                format!(
-                    "cannot remove package {} because other packages depend on it",
-                    package_id.display()
-                )
+                "cannot remove package {} because other packages depend on it",
+                package_id.display()
             );
         }
         self.0.swap_remove(package_id);
@@ -492,18 +492,16 @@ impl Scopes {
         if resolved_item.is_method() && only_methods_with_receiver {
             bail!(
                 ErrorLevel::Detailed,
-                format!(
-                    "this method can be called on a value of type `{}`, not `{}`",
-                    item_self_or_receiver_type, self_type
-                )
+                "this method can be called on a value of type `{}`, not `{}`",
+                item_self_or_receiver_type,
+                self_type
             );
         } else {
             bail!(
                 ErrorLevel::Detailed,
-                format!(
-                    "this item is only available on type `{:?}`, not `{:?}`",
-                    item_self_or_receiver_type, self_type
-                )
+                "this item is only available on type `{:?}`, not `{:?}`",
+                item_self_or_receiver_type,
+                self_type
             );
         }
 
@@ -593,20 +591,12 @@ impl Scopes {
         if !type_matches {
             if item.is_method() {
                 bail!(
-                    ErrorLevel::Detailed,
-                    format!(
-                        "this method can be called on a value of type `{}`, not `{}`",
-                        item_self_or_receiver_type, self_type
-                    )
-                );
+                    ErrorLevel::Detailed, "this method can be called on a value of type `{}`, not `{}`",
+                        item_self_or_receiver_type, self_type);
             } else {
                 bail!(
-                    ErrorLevel::Detailed,
-                    format!(
-                        "this item is only available on type `{}`, not `{}`",
-                        item_self_or_receiver_type, self_type
-                    )
-                );
+                    ErrorLevel::Detailed, "this item is only available on type `{}`, not `{}`",
+                        item_self_or_receiver_type, self_type);
             }
         }
         Ok(item)*/
@@ -821,21 +811,17 @@ impl Scopes {
             if trait_impl.type_() != type_ {
                 bail!(
                     error_level,
-                    format!(
-                        "this `impl` is for `{}`, not `{}`",
-                        trait_impl.type_(),
-                        type_
-                    )
+                    "this `impl` is for `{}`, not `{}`",
+                    trait_impl.type_(),
+                    type_
                 );
             } else {
                 bail!(
                     error_level,
-                    format!(
-                        "`{}` implements trait `{}`, not `{}`",
-                        trait_impl.type_(),
-                        trait_impl.trait_instance(),
-                        trait_
-                    )
+                    "`{}` implements trait `{}`, not `{}`",
+                    trait_impl.type_(),
+                    trait_impl.trait_instance(),
+                    trait_
                 );
             }
         }
@@ -870,20 +856,16 @@ impl Scopes {
         } else if trait_impl.type_() != type_ {
             bail!(
                 error_level,
-                format!(
-                    "this `impl` is not applicable: type mismatch after substitution: looking for `{}`, got `{}`",
-                    type_,
-                    trait_impl.type_()
-                )
+                "this `impl` is not applicable: type mismatch after substitution: looking for `{}`, got `{}`",
+                type_,
+                trait_impl.type_()
             );
         } else {
             bail!(
                 error_level,
-                format!(
-                    "this `impl` is not applicable: trait mismatch after substitution: looking for `{}`, got `{}`",
-                    trait_,
-                    trait_impl.trait_instance()
-                )
+                "this `impl` is not applicable: trait mismatch after substitution: looking for `{}`, got `{}`",
+                trait_,
+                trait_impl.trait_instance()
             );
         }
     }

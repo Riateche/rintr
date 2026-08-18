@@ -127,11 +127,9 @@ impl Package {
         let btree_map::Entry::Vacant(entry) = entry else {
             bail!(
                 ErrorLevel::Detailed,
-                format!(
-                    "package {:?} already has a dependency named {:?}",
-                    self.config.package_id.display(),
-                    name
-                )
+                "package {:?} already has a dependency named {:?}",
+                self.config.package_id.display(),
+                name
             );
         };
         entry.insert(dependency.clone());

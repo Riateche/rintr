@@ -66,7 +66,8 @@ impl NumericType {
                     0 => false,
                     _ => bail!(
                         ErrorLevel::Detailed,
-                        format!("invalid byte value for bool: {}", bytes[0])
+                        "invalid byte value for bool: {}",
+                        bytes[0]
                     ),
                 };
                 Ok(Box::new(value))
