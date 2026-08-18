@@ -146,7 +146,7 @@ impl InherentImpl {
             context,
             impl_scope_path,
             &item.self_ty,
-            PathContext::Declaration,
+            PathContext::Regular,
             error_level,
         )?;
 

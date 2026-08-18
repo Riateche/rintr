@@ -225,7 +225,7 @@ impl FieldDefinition {
                 context,
                 scope_path,
                 &item.ty,
-                PathContext::Declaration,
+                PathContext::Regular,
                 error_level,
             )?,
         })

@@ -58,7 +58,7 @@ pub fn parse_requirements(
                     scope_path,
                     &bound.path,
                     self_type,
-                    PathContext::Declaration,
+                    PathContext::Regular,
                     error_level,
                 )?;
                 requirements.push(Requirement::Trait(trait_));
@@ -85,7 +85,7 @@ impl Bound {
             context,
             scope_path,
             type_,
-            PathContext::Declaration,
+            PathContext::Regular,
             error_level,
         )?;
 

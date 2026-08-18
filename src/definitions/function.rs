@@ -189,14 +189,14 @@ impl FunctionDefinition {
                     context,
                     fn_scope_path,
                     &pat_type.ty,
-                    PathContext::Declaration,
+                    PathContext::Regular,
                     error_level,
                 ),
                 syn::FnArg::Receiver(receiver) => syn_type_to_type(
                     context,
                     fn_scope_path,
                     &receiver.ty,
-                    PathContext::Declaration,
+                    PathContext::Regular,
                     error_level,
                 ),
             })

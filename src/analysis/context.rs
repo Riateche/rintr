@@ -83,7 +83,7 @@ impl<'a> AnalysisContext<'a> {
             self.interpreter,
             &self.scope_path,
             type_,
-            PathContext::Expression,
+            PathContext::Regular,
             self.error_level,
         )
     }
