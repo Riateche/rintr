@@ -3,7 +3,7 @@
 
 use crate::{
     analysis::{
-        LocalBindingIdent, StructOrVariantDefinition,
+        LocalBindingIdent,
         context::AnalysisContext,
         pattern::{
             ConstPattern, NewBindingPattern, Pattern, PatternFields, PatternKind,
@@ -12,6 +12,7 @@ use crate::{
     },
     bail,
     binding::Binding,
+    definitions::StructOrVariantDefinition,
     error::{Error, ErrorId, Result},
     path_resolver::{ValueDefinition, resolve_path_as_value_definition},
     type_::Type,

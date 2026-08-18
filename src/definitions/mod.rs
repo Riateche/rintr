@@ -268,3 +268,63 @@ impl ImplItemDefinition {
 fn as_mut_unwrap<T>(value: &mut Option<T>) -> &mut T {
     value.as_mut().unwrap()
 }
+
+#[derive(Debug, Clone, From, Serialize, Deserialize)]
+pub enum StructOrVariantDefinition {
+    Struct(StructDefinition),
+    Variant(EnumVariantDefinition),
+}
+
+impl StructOrVariantDefinition {
+    pub fn as_type(&self) -> Type {
+        match &self {
+            StructOrVariantDefinition::Struct(definition) => {
+                Type::Struct(definition.as_type().clone())
+            }
+            StructOrVariantDefinition::Variant(definition) => {
+                Type::Enum(definition.enum_().as_type().clone())
+            }
+        }
+    }
+
+    pub fn description_for_error(&self) -> String {
+        match self {
+            StructOrVariantDefinition::Struct(item) => format!("struct `{}`", item.type_scope()),
+            StructOrVariantDefinition::Variant(item) => item.description_for_error(),
+        }
+    }
+
+    pub fn fields(&self) -> &FieldsDefinitionKind {
+        match self {
+            StructOrVariantDefinition::Struct(definition) => definition.fields(),
+            StructOrVariantDefinition::Variant(definition) => definition.fields(),
+        }
+    }
+
+    pub fn type_params(&self) -> &TypeParameters {
+        match self {
+            StructOrVariantDefinition::Struct(definition) => definition.type_params(),
+            StructOrVariantDefinition::Variant(definition) => definition.enum_().type_params(),
+        }
+    }
+
+    pub fn substitute_params(
+        &self,
+        context: &InterpreterContext,
+        span: &Span,
+        mapping: &IndexMap<Type, Type>,
+        error_level: ErrorLevel,
+    ) -> Result<Self> {
+        match self {
+            StructOrVariantDefinition::Struct(definition) => definition
+                .substitute_params(context, span, mapping, error_level)
+                .map(Self::from),
+            StructOrVariantDefinition::Variant(definition) => definition
+                .substitute_params(context, span, mapping, error_level)
+                .map(Self::from),
+        }
+    }
+}
+
+// Unions are not supported yet.
+pub type StructVariantOrUnionDefinition = StructOrVariantDefinition;

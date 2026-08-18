@@ -1,10 +1,9 @@
 use {
     crate::{
-        analysis::member_text,
-        analysis::{StructOrVariantDefinition, context::AnalysisContext, pattern::Pattern},
+        analysis::{context::AnalysisContext, member_text, pattern::Pattern},
         bail,
         context::InterpreterContext,
-        definitions::{FieldDefinition, FieldsDefinitionKind},
+        definitions::{FieldDefinition, FieldsDefinitionKind, StructOrVariantDefinition},
         error::{Context, Error, ErrorId, ErrorLevel, Result},
         execution::ExecutionContext,
         type_::Type,

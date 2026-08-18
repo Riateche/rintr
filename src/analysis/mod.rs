@@ -26,10 +26,7 @@ use {
         analysis::{context::AnalysisContext, expression::Expression, pattern::Pattern},
         bail,
         context::InterpreterContext,
-        definitions::{
-            EnumVariantDefinition, FieldsDefinitionKind, StructDefinition, TypeParameter,
-            TypeParameters,
-        },
+        definitions::{TypeParameter, TypeParameters},
         error::{Error, ErrorId, ErrorLevel, Result, unsupported},
         execution::{ExecutionContext, ExpressionOutput},
         type_::{FloatType, IntegerType, NumericType, Type, UnknownType},
@@ -51,63 +48,6 @@ use {
     },
     syn::{Ident, Token, spanned::Spanned},
 };
-
-#[derive(Debug, Clone, From, Serialize, Deserialize)]
-enum StructOrVariantDefinition {
-    Struct(StructDefinition),
-    Variant(EnumVariantDefinition),
-}
-
-impl StructOrVariantDefinition {
-    fn as_type(&self) -> Type {
-        match &self {
-            StructOrVariantDefinition::Struct(definition) => {
-                Type::Struct(definition.as_type().clone())
-            }
-            StructOrVariantDefinition::Variant(definition) => {
-                Type::Enum(definition.enum_().as_type().clone())
-            }
-        }
-    }
-
-    fn description_for_error(&self) -> String {
-        match self {
-            StructOrVariantDefinition::Struct(item) => format!("struct `{}`", item.type_scope()),
-            StructOrVariantDefinition::Variant(item) => item.description_for_error(),
-        }
-    }
-
-    fn fields(&self) -> &FieldsDefinitionKind {
-        match self {
-            StructOrVariantDefinition::Struct(definition) => definition.fields(),
-            StructOrVariantDefinition::Variant(definition) => definition.fields(),
-        }
-    }
-
-    fn type_params(&self) -> &TypeParameters {
-        match self {
-            StructOrVariantDefinition::Struct(definition) => definition.type_params(),
-            StructOrVariantDefinition::Variant(definition) => definition.enum_().type_params(),
-        }
-    }
-
-    fn substitute_params(
-        &self,
-        context: &InterpreterContext,
-        span: &Span,
-        mapping: &IndexMap<Type, Type>,
-        error_level: ErrorLevel,
-    ) -> Result<Self> {
-        match self {
-            StructOrVariantDefinition::Struct(definition) => definition
-                .substitute_params(context, span, mapping, error_level)
-                .map(Self::from),
-            StructOrVariantDefinition::Variant(definition) => definition
-                .substitute_params(context, span, mapping, error_level)
-                .map(Self::from),
-        }
-    }
-}
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 struct Literal {

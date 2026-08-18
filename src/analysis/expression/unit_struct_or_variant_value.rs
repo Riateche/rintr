@@ -1,11 +1,10 @@
 use {
     crate::{
-        analysis::StructOrVariantDefinition as Definition,
-        analysis::{StructOrVariantDefinition, context::AnalysisContext},
+        analysis::context::AnalysisContext,
         context::InterpreterContext,
+        definitions::StructOrVariantDefinition,
         error::{ErrorLevel, Result},
-        execution::ExecutionContext,
-        execution::ExpressionOutput,
+        execution::{ExecutionContext, ExpressionOutput},
         type_::Type,
         value::{EnumValue, FieldsValueKind, StructValue, ValueBox},
     },
@@ -40,14 +39,12 @@ impl UnitStructOrVariantValueExpression {
 
     pub fn execute(&self, _context: &mut ExecutionContext<'_, '_>) -> Result<ExpressionOutput> {
         let value = match &self.definition {
-            Definition::Struct(definition) => ValueBox::new(StructValue::new_validated(
-                definition.clone(),
-                FieldsValueKind::Unit,
-            )),
-            Definition::Variant(definition) => ValueBox::new(EnumValue::new_validated(
-                definition.clone(),
-                FieldsValueKind::Unit,
-            )),
+            StructOrVariantDefinition::Struct(definition) => ValueBox::new(
+                StructValue::new_validated(definition.clone(), FieldsValueKind::Unit),
+            ),
+            StructOrVariantDefinition::Variant(definition) => ValueBox::new(
+                EnumValue::new_validated(definition.clone(), FieldsValueKind::Unit),
+            ),
         };
         Ok(ExpressionOutput::Value(value))
     }

@@ -4,8 +4,8 @@ use {
         context::InterpreterContext,
         definitions::{
             ConstDefinition, EnumItem, EnumVariantDefinition, FunctionDefinition,
-            ImplItemDefinition, StructDefinition, StructItem, TraitInstance, TraitItem,
-            TypeParameter,
+            ImplItemDefinition, StructDefinition, StructItem, StructVariantOrUnionDefinition,
+            TraitInstance, TraitItem, TypeParameter,
         },
         ensure,
         error::{Context, Error, ErrorDetail, ErrorId, ErrorLevel, Result, unsupported},
@@ -118,7 +118,7 @@ pub fn resolve_path_as_type(
     }
 }
 
-/// Try to resolve path as type in normal mode. If that fails, retry in lang prelude fallback mode.
+/// Try to resolve path as type in normal mode; if that fails, retry in lang prelude fallback mode.
 fn resolve_path_as_type_both_stages(mut args: ResolvePathSingleStageArgs<'_>) -> Result<Type> {
     let result = resolve_path_as_type_single_stage(args.reborrow(), ResolveStage::Normal);
 
@@ -157,6 +157,10 @@ fn resolve_path_as_type_single_stage(
     let resolved = resolve_path_single_stage(args.reborrow(), stage)?;
     match resolved {
         ResolvedPath::TypeNamespaceItem(resolved) => match resolved {
+            // In type context, when no type parameters are specified in the path,
+            // optional type parameters are considered set to default. For example,
+            // if there is a `struct S<T = u32>`, type `S` in type context
+            // must be interpreted as `S<u32>`.
             TypeNamespaceItemKind::Enum(item) => Ok(Type::Enum(enum_to_type(
                 args.context,
                 &item,
@@ -220,6 +224,9 @@ fn resolve_path_as_type_single_stage(
     }
 }
 
+/// Convert `syn::Path` to a module scope path.
+///
+/// Path is resolved relative to `original_scope_path`.
 pub fn resolve_path_as_module(
     context: &InterpreterContext,
     original_scope_path: &ScopePath,
@@ -262,12 +269,6 @@ pub fn resolve_path_as_module(
     }
 }
 
-pub enum StructVariantOrUnion {
-    Struct(StructType),
-    EnumVariant(EnumVariantDefinition),
-    // Unions are not supported yet.
-}
-
 pub fn resolve_path_as_struct_variant_or_union(
     context: &InterpreterContext,
     original_scope_path: &ScopePath,
@@ -275,7 +276,7 @@ pub fn resolve_path_as_struct_variant_or_union(
     path: &syn::Path,
     path_context: PathContext,
     error_level: ErrorLevel,
-) -> Result<StructVariantOrUnion> {
+) -> Result<StructVariantOrUnionDefinition> {
     let resolved = resolve_path(
         context,
         original_scope_path,
@@ -287,12 +288,16 @@ pub fn resolve_path_as_struct_variant_or_union(
     )?;
     match &resolved {
         ResolvedPath::TypeNamespaceItem(resolved) => match resolved {
-            TypeNamespaceItemKind::Struct(item) => Ok(StructVariantOrUnion::Struct(
-                struct_to_type(context, item, false, error_level)?,
+            TypeNamespaceItemKind::Struct(item) => Ok(StructVariantOrUnionDefinition::Struct(
+                struct_to_type(context, item, false, error_level)?.struct_definition(
+                    context,
+                    &path.span(),
+                    error_level,
+                )?,
             )),
             TypeNamespaceItemKind::EnumVariant(item) => {
                 let enum_item = context.scopes.enum_item(&item.path().enum_scope)?;
-                Ok(StructVariantOrUnion::EnumVariant(
+                Ok(StructVariantOrUnionDefinition::Variant(
                     enum_item
                         .definition(context, error_level)?
                         .variant(item.ident())?,
@@ -307,7 +312,9 @@ pub fn resolve_path_as_struct_variant_or_union(
             )),
         },
         ResolvedPath::Type(type_) => match type_ {
-            Type::Struct(struct_type) => Ok(StructVariantOrUnion::Struct(struct_type.clone())),
+            Type::Struct(struct_type) => Ok(StructVariantOrUnionDefinition::Struct(
+                struct_type.struct_definition(context, &path.span(), error_level)?,
+            )),
             _ => Err(expected_x_got_y_error(
                 ErrorId::ExpectedStructVariantOrUnion,
                 "struct, variant or union",
@@ -317,7 +324,7 @@ pub fn resolve_path_as_struct_variant_or_union(
             )),
         },
         ResolvedPath::EnumVariant(variant) => {
-            Ok(StructVariantOrUnion::EnumVariant(variant.clone()))
+            Ok(StructVariantOrUnionDefinition::Variant(variant.clone()))
         }
         ResolvedPath::ValueNamespaceItem(_)
         | ResolvedPath::MacroNamespaceItem(_)
@@ -787,6 +794,11 @@ enum LookupType {
     Preludes,
 }
 
+/// Construct a type from an enum type namespace item.
+///
+/// If `evaluate_default` is true, optional type parameters
+/// will be set to their default value. Other parameters are set
+/// to `Infer` (unknown type).
 fn enum_to_type(
     ctx: &InterpreterContext,
     item: &EnumItem,
@@ -804,13 +816,18 @@ fn enum_to_type(
                 error_level,
             )?
         } else {
-            Type::GenericParameter(param.clone())
+            Type::Infer
         };
         arguments.push(arg);
     }
     Ok(EnumType::new(item.enum_scope_path().clone(), arguments))
 }
 
+/// Construct a type from a struct type namespace item.
+///
+/// If `evaluate_default` is true, optional type parameters
+/// will be set to their default value. Other parameters are set
+/// to `Infer` (unknown type).
 fn struct_to_type(
     ctx: &InterpreterContext,
     item: &StructItem,
@@ -853,7 +870,7 @@ fn scope_to_type(
         TypeNamespaceItemKind::Enum(item) => Ok(Some(Type::Enum(enum_to_type(
             ctx,
             item,
-            true,
+            false,
             error_level,
         )?))),
         TypeNamespaceItemKind::Struct(item) => Ok(Some(Type::Struct(struct_to_type(
