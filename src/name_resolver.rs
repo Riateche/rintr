@@ -7,7 +7,7 @@ use {
         definitions::{
             ConstDefinition, EnumItem, EnumVariantDefinition, EnumVariantItem,
             EnumVariantValueItem, FunctionDefinition, ImplItemDefinition, StructDefinition,
-            StructItem, TraitInstance, TraitItem, TypeParameter, TypeParameters,
+            StructItem, TraitInstance, TraitItem, TypeParameter,
         },
         ensure,
         error::{Context, Error, ErrorDetail, ErrorId, ErrorLevel, Result, unsupported},

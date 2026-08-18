@@ -161,9 +161,6 @@ impl StructDefinition {
 
         binding_frames.pop_frame()?;
         binding_frames.close()?;
-        if item.ident == "String" {
-            println!("ok3 String fields: {fields:#?}");
-        }
         Ok(Self(Arc::new(StructDefinitionInner {
             struct_scope_path: struct_scope_path.clone(),
             ident: item.ident.clone(),

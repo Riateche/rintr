@@ -22,12 +22,6 @@ pub fn call_function(
     arguments: Vec<(Cow<'_, Span>, ValueBox)>,
     span: &Span,
 ) -> Result<ValueBox> {
-    println!(
-        "call fn {} ({})",
-        function.ident(),
-        function.fn_scope_path()
-    );
-
     if let Some(generics) = function.impl_or_trait_generics() {
         generics.ensure_all_set(span, context.error_level)?;
     }

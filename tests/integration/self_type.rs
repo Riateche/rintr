@@ -182,8 +182,10 @@ fn self_type_not_allowed_in_visibility() {
        ├─[ main.rs:7:8 ]
        │
      3 │     pub(in Self) fn a() {
-       │                     ┬
-       │                     ╰── method `a` is unavailable: `Self` cannot be used in a visibility specifier
+       │            ──┬─     ┬
+       │              │      ╰── method `a` is unavailable:
+       │              │
+       │              ╰───────── `Self` cannot be used in a visibility specifier
     ───╯
     "
     );

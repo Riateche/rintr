@@ -1078,9 +1078,9 @@ fn trait_blanket_impl_unsatisfied_bound() {
         │
      16 │     println!("{}", S(3).f2());
         │                    ────┬─┬──
+        │                        │ ╰──── method cannot be called due to unsatisfied trait bounds
+        │                        │
         │                        ╰────── the trait bound `crate::S: crate::Tr1` is not satisfied
-        │                          │
-        │                          ╰──── method cannot be called due to unsatisfied trait bounds
         │
         ├─[ main.rs:16:25 ]
         │
