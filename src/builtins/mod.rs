@@ -50,20 +50,16 @@ impl<'a, 'b> BuiltinFunctionInput<'a, 'b> {
         ensure!(
             self.generic_arguments.len() == generics,
             ErrorLevel::Detailed,
-            format!(
-                "invalid number of generic arguments: expected {}, provided {}",
-                generics,
-                self.generic_arguments.len()
-            )
+            "invalid number of generic arguments: expected {}, provided {}",
+            generics,
+            self.generic_arguments.len()
         );
         ensure!(
             self.arguments.len() == args,
             ErrorLevel::Detailed,
-            format!(
-                "invalid number of generic arguments: expected {}, provided {}",
-                args,
-                self.arguments.len()
-            )
+            "invalid number of generic arguments: expected {}, provided {}",
+            args,
+            self.arguments.len()
         );
         Ok(())
     }
@@ -764,12 +760,10 @@ pub fn override_builtins(context: &mut InterpreterContext, overflow_checks: bool
         if let Some(old) = old {
             bail!(
                 ErrorLevel::Detailed,
-                format!(
-                    "duplicate override: `impl {}<{}> for {}`",
-                    old.trait_path.ident,
-                    old.trait_arguments.iter().format(", "),
-                    old.self_type
-                )
+                "duplicate override: `impl {}<{}> for {}`",
+                old.trait_path.ident,
+                old.trait_arguments.iter().format(", "),
+                old.self_type
             );
         }
     }
@@ -805,9 +799,7 @@ pub fn override_builtins(context: &mut InterpreterContext, overflow_checks: bool
                 .join(", ");
             bail!(
                 ErrorLevel::Detailed,
-                format!(
-                    "trait impls not found for `{self_type}`: {missing}\nexisting impls: {existing}"
-                )
+                "trait impls not found for `{self_type}`: {missing}\nexisting impls: {existing}"
             );
         }
     }
@@ -992,9 +984,7 @@ fn transmute(input: BuiltinFunctionInput<'_, '_>) -> Result<ValueBox> {
     if src_size != dst_size {
         bail!(
             ErrorLevel::Detailed,
-            format!(
-                "invalid transmute from `{src_type}` ({src_size} bytes) to `{dst_type}` ({dst_size} bytes)"
-            )
+            "invalid transmute from `{src_type}` ({src_size} bytes) to `{dst_type}` ({dst_size} bytes)"
         );
     }
     let arg = &input.arguments[0];

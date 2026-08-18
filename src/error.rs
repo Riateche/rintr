@@ -24,6 +24,20 @@ macro_rules! ensure {
             return $crate::Result::Err($error.into());
         }
     };
+    // A string literal is treated as a format string, so `ensure!(c, level, "{x} is
+    // wrong")` interpolates like `format!` does.
+    ($condition:expr, $level:expr, $format:literal $(, $($arg:tt)*)?) => {
+        if !$condition {
+            return $crate::Result::Err(
+                $crate::Error::new_spanless(
+                    $crate::ErrorId::Internal,
+                    ::std::format_args!($format $(, $($arg)*)?),
+                    $level,
+                )
+                .into(),
+            );
+        }
+    };
     ($condition:expr, $level:expr, $message:expr $(,)?) => {
         if !$condition {
             return $crate::Result::Err(
@@ -37,6 +51,18 @@ macro_rules! ensure {
 macro_rules! bail {
     ($error:expr $(,)?) => {
         return $crate::Result::Err($error.into())
+    };
+    // A string literal is treated as a format string, so `bail!(level, "{x} is wrong")`
+    // interpolates like `format!` does.
+    ($level:expr, $format:literal $(, $($arg:tt)*)?) => {
+        return $crate::Result::Err(
+            $crate::Error::new_spanless(
+                $crate::ErrorId::Internal,
+                ::std::format_args!($format $(, $($arg)*)?),
+                $level,
+            )
+            .into(),
+        )
     };
     ($level:expr, $message:expr $(,)?) => {
         return $crate::Result::Err(
@@ -755,5 +781,72 @@ mod tests {
             err.span().map(|s| s.byte_range()),
             original_span.map(|s| s.byte_range())
         );
+    }
+
+    fn message(result: Result<()>) -> String {
+        result.unwrap_err().message().to_owned()
+    }
+
+    fn bail_plain_literal() -> Result<()> {
+        bail!(ErrorLevel::Detailed, "plain");
+    }
+
+    fn bail_positional(x: u32) -> Result<()> {
+        bail!(ErrorLevel::Detailed, "got {}", x);
+    }
+
+    fn bail_inline_capture(x: u32) -> Result<()> {
+        bail!(ErrorLevel::Detailed, "got {x}");
+    }
+
+    fn bail_named(x: u32) -> Result<()> {
+        bail!(ErrorLevel::Detailed, "got {value:?}", value = x);
+    }
+
+    fn bail_trailing_comma(x: u32) -> Result<()> {
+        bail!(ErrorLevel::Detailed, "got {}", x,);
+    }
+
+    fn bail_expr_message(message: String) -> Result<()> {
+        bail!(ErrorLevel::Detailed, message);
+    }
+
+    fn bail_error_value() -> Result<()> {
+        bail!(Error::new_spanless(
+            ErrorId::Internal,
+            "from error value",
+            ErrorLevel::Detailed
+        ));
+    }
+
+    fn ensure_positional(x: u32) -> Result<()> {
+        ensure!(x > 10, ErrorLevel::Detailed, "{} is too small", x);
+        Ok(())
+    }
+
+    fn ensure_inline_capture(x: u32) -> Result<()> {
+        ensure!(x > 10, ErrorLevel::Detailed, "{x} is too small");
+        Ok(())
+    }
+
+    fn ensure_expr_message(x: u32, message: String) -> Result<()> {
+        ensure!(x > 10, ErrorLevel::Detailed, message);
+        Ok(())
+    }
+
+    #[test]
+    fn format_arguments() {
+        assert_eq!(message(bail_plain_literal()), "plain");
+        assert_eq!(message(bail_positional(7)), "got 7");
+        assert_eq!(message(bail_inline_capture(7)), "got 7");
+        assert_eq!(message(bail_named(7)), "got 7");
+        assert_eq!(message(bail_trailing_comma(7)), "got 7");
+        assert_eq!(message(bail_expr_message("built".into())), "built");
+        assert_eq!(message(bail_error_value()), "from error value");
+
+        assert_eq!(message(ensure_positional(7)), "7 is too small");
+        assert_eq!(message(ensure_inline_capture(7)), "7 is too small");
+        assert_eq!(message(ensure_expr_message(7, "built".into())), "built");
+        assert!(ensure_positional(11).is_ok());
     }
 }

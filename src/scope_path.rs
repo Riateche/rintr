@@ -256,10 +256,7 @@ impl ScopePath {
             "core" => CORE_PACKAGE_ID.clone(),
             "alloc" => ALLOC_PACKAGE_ID.clone(),
             "std" => STD_PACKAGE_ID.clone(),
-            _ => bail!(
-                ErrorLevel::Detailed,
-                format!("unknown standard crate: {crate_:?}")
-            ),
+            _ => bail!(ErrorLevel::Detailed, "unknown standard crate: {crate_:?}"),
         };
         let mut scope_path = ScopePath::new_package_root(package_id);
         for segment in path_segments {

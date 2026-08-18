@@ -107,11 +107,9 @@ pub fn resolve_path_as_type(
             match resolve_path_as_type_both_stages(args) {
                 Ok(output) => bail!(
                     error_level,
-                    format!(
-                        "unexpected success on diagnostics run\n\
+                    "unexpected success on diagnostics run\n\
                         previously errored with: {err}\n\
                         new output: {output:?}"
-                    )
                 ),
                 Err(err) => Err(err),
             }
@@ -191,10 +189,7 @@ fn resolve_path_as_type_single_stage(
         },
         ResolvedPath::ImplItem(item) => match item {
             item @ (ImplItemDefinition::Method(_) | ImplItemDefinition::Const(_)) => {
-                bail!(
-                    error_level,
-                    format!("requested resolve path as type, got {item:?}")
-                )
+                bail!(error_level, "requested resolve path as type, got {item:?}")
             }
             ImplItemDefinition::Type(item) => {
                 if let Some(type_) = item.type_() {
@@ -220,7 +215,7 @@ fn resolve_path_as_type_single_stage(
         | ResolvedPath::SelfValue(_) => {
             bail!(
                 error_level,
-                format!("requested resolve path as type, got {resolved:?}")
+                "requested resolve path as type, got {resolved:?}"
             );
         }
     }
@@ -264,7 +259,7 @@ pub fn resolve_path_as_module(
         | ResolvedPath::SelfValue(_) => {
             bail!(
                 error_level,
-                format!("requested resolve path as module, got {resolved:?}")
+                "requested resolve path as module, got {resolved:?}"
             );
         }
     }
@@ -335,7 +330,7 @@ pub fn resolve_path_as_struct_variant_or_union(
         | ResolvedPath::SelfValue(_) => {
             bail!(
                 error_level,
-                format!("requested resolve path a struct, variant or union, got {resolved:?}")
+                "requested resolve path a struct, variant or union, got {resolved:?}"
             );
         }
     }
@@ -382,7 +377,7 @@ pub fn resolve_path_as_trait(
         | ResolvedPath::SelfValue(_) => {
             bail!(
                 error_level,
-                format!("requested resolve path as trait, got {resolved:?}")
+                "requested resolve path as trait, got {resolved:?}"
             );
         }
     }
@@ -443,7 +438,7 @@ pub fn resolve_path_as_value_definition(
                 .into()),
             _ => bail!(
                 error_level,
-                format!("requested resolve path as value, got {type_:?}")
+                "requested resolve path as value, got {type_:?}"
             ),
         },
         ResolvedPath::TypeNamespaceItem(_)
@@ -452,7 +447,7 @@ pub fn resolve_path_as_value_definition(
         | ResolvedPath::EnumVariant(_) => {
             bail!(
                 error_level,
-                format!("requested resolve path as value, got {resolved:?}")
+                "requested resolve path as value, got {resolved:?}"
             );
         }
         ResolvedPath::EnumVariantValue(variant) => {
@@ -1441,7 +1436,7 @@ fn resolve_super_segment(
         ensure!(
             pos.is_module() || pos.is_package_root(),
             ctx.error_level,
-            format!("unexpected pos while handling super: {pos:?}")
+            "unexpected pos while handling super: {pos:?}"
         );
         pos
     };
@@ -1534,11 +1529,9 @@ pub fn resolve_path(
             }) {
                 Ok(output) => bail!(
                     error_level,
-                    format!(
-                        "unexpected success on diagnostics run\n\
+                    "unexpected success on diagnostics run\n\
                         previously errored with: {err}\n\
                         new output: {output:?}"
-                    )
                 ),
                 Err(err) => Err(err),
             }
@@ -1952,14 +1945,12 @@ fn resolve_path_single_stage(
                 | ResolvedPath::EnumVariantValue(_) => {
                     bail!(
                         ErrorLevel::Detailed,
-                        format!("unexpected generic arguments on {resolved:?}")
+                        "unexpected generic arguments on {resolved:?}"
                     )
                 }
                 ResolvedPath::Function(_) => bail!(
                     ErrorLevel::Detailed,
-                    format!(
-                        "unexpected generic arguments on {resolved:?} (already applied arguments)"
-                    )
+                    "unexpected generic arguments on {resolved:?} (already applied arguments)"
                 ),
             };
         }

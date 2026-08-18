@@ -129,7 +129,8 @@ impl BindingFrames {
         if !self.0.is_empty() {
             bail!(
                 ErrorLevel::Detailed,
-                format!("found leftover binding frames: {:?}", self.0)
+                "found leftover binding frames: {:?}",
+                self.0
             );
         }
         Ok(())

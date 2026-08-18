@@ -442,10 +442,9 @@ pub fn resolve_imports(context: &mut InterpreterContext, package_id: &PackageId)
                             ensure!(
                                 resolved_import.namespace == NamespaceKind::Type,
                                 ErrorLevel::Detailed,
-                                format!(
-                                    "namespace kind mismatch: {:?}, {:?}",
-                                    resolved_import, import
-                                )
+                                "namespace kind mismatch: {:?}, {:?}",
+                                resolved_import,
+                                import
                             );
                             tracing::trace!(
                                 "resolved Type import {}\n  -> {:?}\n",
@@ -510,10 +509,9 @@ pub fn resolve_imports(context: &mut InterpreterContext, package_id: &PackageId)
                         ensure!(
                             resolved_import.namespace == NamespaceKind::Type,
                             ErrorLevel::Detailed,
-                            format!(
-                                "namespace kind mismatch: {:?}, {:?}",
-                                resolved_import, import
-                            )
+                            "namespace kind mismatch: {:?}, {:?}",
+                            resolved_import,
+                            import
                         );
                         tracing::trace!(
                             "resolved Type import {}\n  -> {:?}\n",
@@ -632,7 +630,7 @@ fn resolve_import(
                     | Type::Infer => {
                         bail!(
                             ErrorLevel::Detailed,
-                            format!("unexpected resolution of type in import: {type_:?}")
+                            "unexpected resolution of type in import: {type_:?}"
                         )
                     }
                 },

@@ -294,7 +294,7 @@ impl<ItemType> Namespace<ItemType> {
         ensure!(
             old.is_some(),
             ErrorLevel::Detailed,
-            format!("namespace item not found: {ident}")
+            "namespace item not found: {ident}"
         );
         Ok(())
     }

@@ -131,7 +131,8 @@ impl InterpreterContext {
         if self.scopes.has_package(&config.package_id) {
             bail!(
                 ErrorLevel::Detailed,
-                format!("package {} already exists", config.package_id.display())
+                "package {} already exists",
+                config.package_id.display()
             );
         }
 

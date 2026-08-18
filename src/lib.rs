@@ -348,7 +348,7 @@ impl Interpreter {
         ))?;
 
         if failed > 0 {
-            bail!(ErrorLevel::Detailed, format!("{failed} test(s) failed"));
+            bail!(ErrorLevel::Detailed, "{failed} test(s) failed");
         }
 
         Ok(())
