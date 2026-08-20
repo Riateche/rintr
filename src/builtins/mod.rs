@@ -776,7 +776,7 @@ pub fn override_builtins(context: &mut InterpreterContext, overflow_checks: bool
         for impl_ in impls {
             if let Some(override_) = overrides.swap_remove(&(
                 impl_.trait_path().clone(),
-                impl_.trait_instance().arguments.clone(),
+                impl_.trait_instance().arguments().to_vec(),
             )) {
                 let mut resolved = impl_.resolved_mut(context, ErrorLevel::Detailed)?;
                 for (name, f) in override_.methods {

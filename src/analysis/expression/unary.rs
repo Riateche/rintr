@@ -83,10 +83,10 @@ impl UnaryExpression {
 
         let (trait_path, method_name) = unary_op_to_trait(&self.syn_repr.op, context.error_level)?;
 
-        let trait_instance = TraitInstance {
-            trait_: context.interpreter.scopes.trait_item(trait_path)?.clone(),
-            arguments: Vec::new(),
-        };
+        let trait_instance = TraitInstance::new(
+            context.interpreter.scopes.trait_item(trait_path)?.clone(),
+            Vec::new(),
+        );
         let trait_impl = context
             .interpreter
             .scopes

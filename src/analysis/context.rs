@@ -292,7 +292,7 @@ pub fn type_substitutions(type1: &Type, type2: &Type) -> Option<Vec<(Type, Type)
         }
         (Type::AssociatedType(type1), Type::AssociatedType(type2)) => {
             if type1.ident() == type2.ident()
-                && type1.trait_().trait_ == type1.trait_().trait_
+                && type1.trait_().trait_() == type1.trait_().trait_()
                 && let Some(substitutions) = type_substitutions_multi(
                     once(type1.self_type()).chain(type1.trait_().arguments()),
                     once(type2.self_type()).chain(type2.trait_().arguments()),
