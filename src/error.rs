@@ -701,6 +701,28 @@ impl From<ResultCollector> for Result<()> {
     }
 }
 
+pub trait VecErrorDetailExt {
+    fn add_details_filtering_first(
+        &mut self,
+        error_level: ErrorLevel,
+        err: &Error,
+        skip_first_if_id: ErrorId,
+    );
+}
+
+impl VecErrorDetailExt for Vec<ErrorDetail> {
+    fn add_details_filtering_first(
+        &mut self,
+        error_level: ErrorLevel,
+        err: &Error,
+        skip_first_if_id: ErrorId,
+    ) {
+        if error_level == ErrorLevel::Detailed {
+            self.extend_from_slice(err.details_filtering_first(skip_first_if_id));
+        }
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
