@@ -9,9 +9,8 @@ use {
             ValueNamespaceItem, Visibility,
         },
         package_id::PackageId,
-        path_resolver::{PathContext, ResolvedImportPath, ResolvedPath, resolve_path},
+        path_resolver::{ResolvedImportPath, resolve_path_as_import},
         scope_path::ScopePath,
-        type_::Type,
     },
     indexmap::IndexMap,
     itertools::Itertools,
@@ -551,13 +550,11 @@ fn resolve_import(
     namespace: NamespaceKind,
     return_resolve_errors: bool,
 ) -> Result<ResolveState> {
-    match resolve_path(
+    match resolve_path_as_import(
         context,
         import_scope_path,
-        None,
         &target.to_syn_path(),
         namespace,
-        PathContext::Import,
         // Import resolution iterates to a fixpoint. Every attempt but the last discards its
         // error (see the `Err` arm below), so only the final reporting pass needs details.
         if return_resolve_errors {
@@ -569,10 +566,10 @@ fn resolve_import(
         Ok(output) => {
             if target.is_glob() {
                 let is_same = match &output {
-                    ResolvedPath::TypeNamespaceItem(TypeNamespaceItemKind::Module(scope_path)) => {
-                        import_scope_path == scope_path
-                    }
-                    ResolvedPath::TypeNamespaceItem(TypeNamespaceItemKind::ExternCrate(
+                    ResolvedImportPath::TypeNamespaceItem(TypeNamespaceItemKind::Module(
+                        scope_path,
+                    )) => import_scope_path == scope_path,
+                    ResolvedImportPath::TypeNamespaceItem(TypeNamespaceItemKind::ExternCrate(
                         package_id,
                     )) => import_scope_path == &ScopePath::new_package_root(package_id.clone()),
                     _ => false,
@@ -594,61 +591,7 @@ fn resolve_import(
             tracing::trace!(
                 "resolved import\nscope: {import_scope_path}\ntarget: {target}\nnamespace: {namespace:?}\noutput: {output:?}\n"
             );
-            let converted = match output {
-                ResolvedPath::TypeNamespaceItem(item) => {
-                    ResolvedImportPath::TypeNamespaceItem(item)
-                }
-                ResolvedPath::ValueNamespaceItem(item) => {
-                    ResolvedImportPath::ValueNamespaceItem(item)
-                }
-                ResolvedPath::ImplItem(_) => {
-                    bail!(ErrorLevel::Detailed, "impl items cannot be used in imports")
-                }
-                ResolvedPath::MacroNamespaceItem(item) => {
-                    ResolvedImportPath::MacroNamespaceItem(item)
-                }
-                ResolvedPath::Type(type_) => match type_ {
-                    Type::Numeric(_) | Type::Str | Type::Never => {
-                        ResolvedImportPath::TypeNamespaceItem(TypeNamespaceItemKind::PrimitiveType(
-                            type_,
-                        ))
-                    }
-                    Type::Slice { .. }
-                    | Type::Tuple(_)
-                    | Type::Enum(..)
-                    | Type::Struct(..)
-                    | Type::Fn(..)
-                    | Type::Ref { .. }
-                    | Type::RefMut { .. }
-                    | Type::DeferredDeref { .. }
-                    | Type::GenericParameter(..)
-                    | Type::AssociatedType(_)
-                    | Type::Unknown(_)
-                    | Type::Infer => {
-                        bail!(
-                            ErrorLevel::Detailed,
-                            "unexpected resolution of type in import: {type_:?}"
-                        )
-                    }
-                },
-                ResolvedPath::Trait(_) => bail!(
-                    ErrorLevel::Detailed,
-                    "unexpected resolution of trait in import"
-                ),
-                ResolvedPath::EnumVariant(_) => {
-                    bail!(
-                        ErrorLevel::Detailed,
-                        "unexpected resolution of enum variant in import"
-                    )
-                }
-                ResolvedPath::Function(_) => {
-                    bail!(
-                        ErrorLevel::Detailed,
-                        "unexpected resolution of function in import"
-                    )
-                }
-            };
-            Ok(ResolveState::Resolved(converted))
+            Ok(ResolveState::Resolved(output))
         }
         Err(e) => {
             if return_resolve_errors {

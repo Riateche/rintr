@@ -668,6 +668,13 @@ impl EnumVariantDefinition {
         &self.info.fields
     }
 
+    pub fn path(&self) -> EnumVariantPath {
+        EnumVariantPath {
+            enum_scope: self.enum_scope_path().clone(),
+            variant: self.ident().clone(),
+        }
+    }
+
     pub fn ident(&self) -> &Ident {
         &self.info.ident
     }
