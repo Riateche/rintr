@@ -8,11 +8,16 @@ use {
             TraitInstance, TraitItem, TypeParameter,
         },
         ensure,
-        error::{Context, Error, ErrorDetail, ErrorId, ErrorLevel, Result, unsupported},
+        error::{
+            Context, Error, ErrorDetail, ErrorId, ErrorLevel, Result, VecErrorDetailExt,
+            unsupported,
+        },
+        import::ResolvedGlobImport,
         namespace::{
             MacroNamespaceItem, NamespaceKind, TypeNamespaceItemKind, ValueNamespaceItemKind,
+            Visibility,
         },
-        scope::ScopeKind,
+        scope::{Scope, ScopeKind},
         scope_path::{ScopePath, ScopePathComponent},
         scopes::AssociatedItemQuery,
         type_::{EnumType, StructType, Type, UnresolvedAssociatedType},
@@ -560,6 +565,21 @@ pub enum ResolvedPath {
     Function(FunctionDefinition),
 }
 
+impl ResolvedPath {
+    pub fn description_for_error(&self) -> String {
+        match self {
+            ResolvedPath::TypeNamespaceItem(item) => item.description_for_error(),
+            ResolvedPath::ValueNamespaceItem(item) => item.description_for_error(),
+            ResolvedPath::MacroNamespaceItem(item) => item.description_for_error(),
+            ResolvedPath::Type(type_) => type_.description_for_error(),
+            ResolvedPath::Trait(trait_) => trait_.description_for_error(),
+            ResolvedPath::EnumVariant(variant) => variant.description_for_error(),
+            ResolvedPath::ImplItem(item) => item.description_for_error(),
+            ResolvedPath::Function(item) => format!("function `{}`", item.ident()),
+        }
+    }
+}
+
 /// Same as `ResolvedPath`, but excluding variants that cannot appear during import resolution.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[allow(
@@ -630,21 +650,6 @@ fn trait_to_instance(
     }
 
     Ok(TraitInstance::new(trait_, arguments))
-}
-
-impl ResolvedPath {
-    pub fn description_for_error(&self) -> String {
-        match self {
-            ResolvedPath::TypeNamespaceItem(item) => item.description_for_error(),
-            ResolvedPath::ValueNamespaceItem(item) => item.description_for_error(),
-            ResolvedPath::MacroNamespaceItem(item) => item.description_for_error(),
-            ResolvedPath::Type(type_) => type_.description_for_error(),
-            ResolvedPath::Trait(trait_) => trait_.description_for_error(),
-            ResolvedPath::EnumVariant(variant) => variant.description_for_error(),
-            ResolvedPath::ImplItem(item) => item.description_for_error(),
-            ResolvedPath::Function(item) => format!("function `{}`", item.ident()),
-        }
-    }
 }
 
 fn ensure_no_leading_colon(
@@ -951,107 +956,126 @@ fn scope_to_trait(ctx: &SegmentContext, scope_path: &ScopePath) -> Result<Option
     )?))
 }
 
-fn lookup_explicit_segment_in_scope(
+fn ensure_visible(
+    ctx: SegmentContext<'_>,
+    error_details: &mut Vec<ErrorDetail>,
+    visibility: &Visibility,
+    spanned: &impl Spanned,
+    item_description: impl FnOnce() -> String,
+) -> bool {
+    let is_visible = visibility.is_visible_in(ctx.original_scope_path);
+    if !is_visible && ctx.error_level == ErrorLevel::Detailed {
+        error_details.push(ErrorDetail::new(
+            ErrorId::UnresolvedName,
+            spanned,
+            format!(
+                "{} is unavailable due to visibility specifier",
+                item_description()
+            ),
+            None,
+            ctx.error_level,
+        ));
+    }
+    is_visible
+}
+
+/// Try to resolve the current segment against the namespaces of `scope` (and
+/// the builtin type prelude). Returns `Ok(Some(_))` on success, `Ok(None)` if
+/// the name isn't here (caller may walk to a parent scope), or an error if
+/// the name was found but didn't fit `ctx.lookup_query`.
+fn lookup_segment_in_scope(
+    ctx: SegmentContext<'_>,
+    pos: &ResolutionPos,
+    lookup_type: LookupType,
+    visited_scopes: &mut HashSet<ScopePath>,
+) -> Result<ResolvedPath> {
+    match lookup_type {
+        LookupType::Explicit => lookup_explicit_segment_in_scope(ctx, pos),
+        LookupType::GlobImports => {
+            lookup_segment_in_glob_imports_in_scope(ctx, pos, visited_scopes)
+        }
+        LookupType::Preludes => lookup_segment_in_preludes(ctx, pos, visited_scopes),
+    }
+}
+
+/// Search for a matching type parameter or namespace item in `pos`.
+fn lookup_explicit_segment_in_type_params_and_namespace(
     ctx: SegmentContext<'_>,
     pos: &ResolutionPos,
 ) -> Result<ResolvedPath> {
-    let error_level = ctx.error_level;
     let mut error_details = Vec::new();
 
     match ctx.segment_namespace {
         NamespaceKind::Type => {
-            let current_scope_path = match pos {
-                ResolutionPos::Scope(scope_path) => Some(scope_path),
-                // For enum variant resolution.
-                ResolutionPos::Type(Type::Enum(type_)) => Some(type_.enum_scope_path()),
-                _ => None,
-            };
-            if let Some(current_scope_path) = current_scope_path {
+            if let Some(current_scope_path) = pos.scope_path() {
                 let scope = ctx.interpreter.scopes.get(current_scope_path)?;
+                // Type parameters take precedence over items in scope.
                 if ctx.is_first_segment
                     && let Some(param) = scope.find_generic_param(&ctx.segment.ident)
                 {
                     return Ok(ResolvedPath::Type(Type::GenericParameter(param.clone())));
                 } else if let Some((item_ident, item)) =
                     scope.type_namespace.get_key_value(&ctx.segment.ident)
+                    && ensure_visible(
+                        ctx,
+                        &mut error_details,
+                        &item.visibility,
+                        item_ident,
+                        || item.kind.description_for_error(),
+                    )
                 {
-                    if item.visibility.is_visible_in(ctx.original_scope_path) {
-                        if let (
-                            ResolutionPos::Type(Type::Enum(type_)),
-                            TypeNamespaceItemKind::EnumVariant(item),
-                        ) = (pos, &item.kind)
-                        {
-                            // Type parameters were probably set on `type_`, so
-                            // we return `EnumVariantDefinition` to preserve them.
-                            return Ok(ResolvedPath::EnumVariant(
-                                type_
-                                    .enum_definition(
-                                        ctx.interpreter,
-                                        &ctx.path.span(),
-                                        ctx.error_level,
-                                    )?
-                                    .variant(item.ident())?,
-                            ));
-                        }
-                        return Ok(ResolvedPath::TypeNamespaceItem(item.kind.clone()));
-                    } else if error_level == ErrorLevel::Detailed {
-                        error_details.push(ErrorDetail::new(
-                            ErrorId::UnresolvedName,
-                            item_ident,
-                            format!(
-                                "{} is unavailable due to visibility specifier",
-                                item.kind.description_for_error()
-                            ),
-                            None,
-                            error_level,
+                    if let (
+                        ResolutionPos::Type(Type::Enum(type_)),
+                        TypeNamespaceItemKind::EnumVariant(item),
+                    ) = (pos, &item.kind)
+                    {
+                        // Type parameters were probably set on `type_`, so
+                        // we return `EnumVariantDefinition` to preserve them.
+                        return Ok(ResolvedPath::EnumVariant(
+                            type_
+                                .enum_definition(
+                                    ctx.interpreter,
+                                    &ctx.path.span(),
+                                    ctx.error_level,
+                                )?
+                                .variant(item.ident())?,
                         ));
                     }
+                    return Ok(ResolvedPath::TypeNamespaceItem(item.kind.clone()));
                 }
             }
         }
         NamespaceKind::Value => {
-            let current_scope_path = match pos {
-                ResolutionPos::Scope(scope_path) => Some(scope_path),
-                // For enum variant resolution.
-                ResolutionPos::Type(Type::Enum(type_)) => Some(type_.enum_scope_path()),
-                _ => None,
-            };
-            if let Some(current_scope_path) = current_scope_path {
+            if let Some(current_scope_path) = pos.scope_path() {
                 let scope = ctx.interpreter.scopes.get(current_scope_path)?;
                 if let Some((item_ident, item)) =
                     scope.value_namespace.get_key_value(&ctx.segment.ident)
+                    && ensure_visible(
+                        ctx,
+                        &mut error_details,
+                        &item.visibility,
+                        item_ident,
+                        || item.kind.description_for_error(),
+                    )
                 {
-                    if item.visibility.is_visible_in(ctx.original_scope_path) {
-                        if let (
-                            ResolutionPos::Type(Type::Enum(type_)),
-                            ValueNamespaceItemKind::Variant(item),
-                        ) = (pos, &item.kind)
-                        {
-                            // Type parameters were probably set on `type_`, so
-                            // we return `EnumVariantDefinition` to preserve them.
-                            return Ok(ResolvedPath::EnumVariant(
-                                type_
-                                    .enum_definition(
-                                        ctx.interpreter,
-                                        &ctx.path.span(),
-                                        ctx.error_level,
-                                    )?
-                                    .variant(item.ident())?,
-                            ));
-                        }
-                        return Ok(ResolvedPath::ValueNamespaceItem(item.kind.clone()));
-                    } else if error_level == ErrorLevel::Detailed {
-                        error_details.push(ErrorDetail::new(
-                            ErrorId::UnresolvedName,
-                            item_ident,
-                            format!(
-                                "{} is unavailable due to visibility specifier",
-                                item.kind.description_for_error()
-                            ),
-                            None,
-                            error_level,
+                    if let (
+                        ResolutionPos::Type(Type::Enum(type_)),
+                        ValueNamespaceItemKind::Variant(item),
+                    ) = (pos, &item.kind)
+                    {
+                        // Type parameters were probably set on `type_`, so
+                        // we return `EnumVariantDefinition` to preserve them.
+                        return Ok(ResolvedPath::EnumVariant(
+                            type_
+                                .enum_definition(
+                                    ctx.interpreter,
+                                    &ctx.path.span(),
+                                    ctx.error_level,
+                                )?
+                                .variant(item.ident())?,
                         ));
                     }
+                    return Ok(ResolvedPath::ValueNamespaceItem(item.kind.clone()));
                 }
             }
         }
@@ -1060,127 +1084,16 @@ fn lookup_explicit_segment_in_scope(
                 let scope = ctx.interpreter.scopes.get(pos)?;
                 if let Some((item_ident, item)) =
                     scope.macro_namespace.get_key_value(&ctx.segment.ident)
-                {
-                    if item.visibility.is_visible_in(ctx.original_scope_path) {
-                        return Ok(ResolvedPath::MacroNamespaceItem(item.clone()));
-                    } else if error_level == ErrorLevel::Detailed {
-                        error_details.push(ErrorDetail::new(
-                            ErrorId::UnresolvedName,
-                            item_ident,
-                            format!(
-                                "{} is unavailable due to visibility specifier",
-                                item.description_for_error()
-                            ),
-                            None,
-                            error_level,
-                        ));
-                    }
-                }
-            }
-        }
-    }
-
-    if !ctx.is_first_segment && ctx.path_context == PathContext::Regular {
-        let current_type = match pos {
-            ResolutionPos::Scope(scope_path) => {
-                scope_to_type(ctx.interpreter, scope_path, error_level)?
-            }
-            ResolutionPos::Type(type_) => Some(type_.clone()),
-            ResolutionPos::Trait(_) => None,
-        };
-        // Imports and visibility specifiers cannot refer to impl items.
-        if let Some(type_) = current_type
-            && ctx.path_context == PathContext::Regular
-        {
-            let query = AssociatedItemQuery {
-                ctx: ctx.interpreter,
-                self_type: &type_,
-                ident: &ctx.segment.ident,
-                only_methods_with_receiver: false,
-                only_in_scope: true,
-                from_scope_path: ctx.original_scope_path,
-                binding_frames: None,
-                error_level,
-                namespace: Some(ctx.segment_namespace),
-            };
-            match ctx.interpreter.scopes.associated_item(query) {
-                Ok(impl_item) => return Ok(ResolvedPath::ImplItem(impl_item)),
-                Err(err) => {
-                    if error_level == ErrorLevel::Detailed {
-                        error_details.extend_from_slice(
-                            err.details_filtering_first(ErrorId::AssociatedItemNotFound),
-                        );
-                    }
-                }
-            }
-        }
-        let current_trait = match pos {
-            ResolutionPos::Scope(scope_path) => scope_to_trait(&ctx, scope_path)?,
-            ResolutionPos::Type(_) => None,
-            ResolutionPos::Trait(trait_) => Some(trait_.clone()),
-        };
-        if let Some(trait_instance) = current_trait
-            && trait_instance
-                .trait_()
-                .items()
-                .iter()
-                .any(|item| item.ident == ctx.segment.ident)
-        {
-            if let Some(qself_type) = ctx.qself_type {
-                ensure!(
-                    ctx.path_context == PathContext::Regular,
-                    ctx.error_level,
-                    "qself is not allowed in imports or visibility specifiers"
-                );
-                tracing::trace!(
-                    "segment lookup in trait {} for type {:?}",
-                    trait_instance.trait_().ident(),
-                    qself_type
-                );
-                let impl_ = ctx
-                    .interpreter
-                    .scopes
-                    .trait_impl(
-                        ctx.interpreter,
-                        qself_type,
-                        (&trait_instance).into(),
-                        &ctx.segment.span(),
-                        error_level,
+                    && ensure_visible(
+                        ctx,
+                        &mut error_details,
+                        &item.visibility,
+                        item_ident,
+                        || item.description_for_error(),
                     )
-                    .map_err(|err| {
-                        Error::new(
-                            ErrorId::MissingTraitImpl,
-                            &ctx.qself_span(),
-                            format!(
-                                "{} is not implemented for {}",
-                                trait_instance.description_for_error(),
-                                qself_type.description_for_error(),
-                            ),
-                            "missing trait implementation",
-                            error_level,
-                        )
-                        .with_details(err.details_filtering_first(ErrorId::MissingTraitImpl))
-                    })?;
-                let item = impl_
-                    .item(&ctx.segment.ident)
-                    .context(ctx.error_level, "missing expected item")?;
-                if item.namespace() == ctx.segment_namespace {
-                    return Ok(ResolvedPath::ImplItem(item.clone()));
-                } else if error_level == ErrorLevel::Detailed {
-                    error_details.push(ErrorDetail::new(
-                        ErrorId::UnresolvedName,
-                        item.ident(),
-                        format!(
-                            "expected {}, provided {}",
-                            ctx.segment_namespace.text_for_error(),
-                            item.description_for_error()
-                        ),
-                        None,
-                        error_level,
-                    ));
+                {
+                    return Ok(ResolvedPath::MacroNamespaceItem(item.clone()));
                 }
-            } else {
-                bail!(unsupported(ctx.path, "path to trait item", error_level));
             }
         }
     }
@@ -1188,6 +1101,193 @@ fn lookup_explicit_segment_in_scope(
     bail!(unresolved_name_error(pos, ctx).with_details(&error_details));
 }
 
+// Looks for items on the current type.
+fn lookup_type_associated_item(
+    ctx: SegmentContext<'_>,
+    pos: &ResolutionPos,
+) -> Result<ResolvedPath> {
+    let error_level = ctx.error_level;
+    let mut error_details = Vec::new();
+
+    if !ctx.is_first_segment
+        && ctx.path_context == PathContext::Regular
+        && let Some(type_) = pos.type_(ctx)?
+    {
+        let query = AssociatedItemQuery {
+            ctx: ctx.interpreter,
+            self_type: &type_,
+            ident: &ctx.segment.ident,
+            only_methods_with_receiver: false,
+            only_in_scope: true,
+            from_scope_path: ctx.original_scope_path,
+            binding_frames: None,
+            error_level,
+            namespace: Some(ctx.segment_namespace),
+        };
+        match ctx.interpreter.scopes.associated_item(query) {
+            Ok(impl_item) => return Ok(ResolvedPath::ImplItem(impl_item)),
+            Err(err) => {
+                error_details.add_details_filtering_first(
+                    ctx.error_level,
+                    &err,
+                    ErrorId::AssociatedItemNotFound,
+                );
+            }
+        }
+    }
+
+    bail!(unresolved_name_error(pos, ctx).with_details(&error_details));
+}
+
+// Looks for items on the current type.
+fn lookup_trait_item(ctx: SegmentContext<'_>, pos: &ResolutionPos) -> Result<ResolvedPath> {
+    let error_level = ctx.error_level;
+    let mut error_details = Vec::new();
+
+    if !ctx.is_first_segment
+        && ctx.path_context == PathContext::Regular
+        && let Some(trait_instance) = pos.trait_(ctx)?
+        && trait_instance
+            .trait_()
+            .items()
+            .iter()
+            .any(|item| item.ident == ctx.segment.ident)
+    {
+        if let Some(qself_type) = ctx.qself_type {
+            // Fully qualified path with known self type, e.g. `<u32 as Add>::add`.
+            tracing::trace!(
+                "segment lookup in trait {} for type {}",
+                trait_instance.trait_().ident(),
+                qself_type
+            );
+            let impl_ = ctx
+                .interpreter
+                .scopes
+                .trait_impl(
+                    ctx.interpreter,
+                    qself_type,
+                    (&trait_instance).into(),
+                    &ctx.segment.span(),
+                    error_level,
+                )
+                .map_err(|err| {
+                    Error::new(
+                        ErrorId::MissingTraitImpl,
+                        &ctx.qself_span(),
+                        format!(
+                            "{} is not implemented for {}",
+                            trait_instance.description_for_error(),
+                            qself_type.description_for_error(),
+                        ),
+                        "missing trait implementation",
+                        error_level,
+                    )
+                    .with_details(err.details_filtering_first(ErrorId::MissingTraitImpl))
+                })?;
+            let item = impl_
+                .item(&ctx.segment.ident)
+                .context(ctx.error_level, "missing expected item")?;
+            if item.namespace() == ctx.segment_namespace {
+                return Ok(ResolvedPath::ImplItem(item.clone()));
+            } else if error_level == ErrorLevel::Detailed {
+                error_details.push(ErrorDetail::new(
+                    ErrorId::UnresolvedName,
+                    item.ident(),
+                    format!(
+                        "expected {}, provided {}",
+                        ctx.segment_namespace.text_for_error(),
+                        item.description_for_error()
+                    ),
+                    None,
+                    error_level,
+                ));
+            }
+        } else {
+            bail!(unsupported(ctx.path, "path to trait item", error_level));
+        }
+    }
+
+    bail!(unresolved_name_error(pos, ctx).with_details(&error_details));
+}
+
+/// Search for a matching item in `pos` that is either explicitly declared in
+/// the scope or explicitly imported into it.
+fn lookup_explicit_segment_in_scope(
+    ctx: SegmentContext<'_>,
+    pos: &ResolutionPos,
+) -> Result<ResolvedPath> {
+    let mut error_details = Vec::new();
+
+    match lookup_explicit_segment_in_type_params_and_namespace(ctx, pos) {
+        Ok(output) => return Ok(output),
+        Err(err) => {
+            error_details.add_details_filtering_first(
+                ctx.error_level,
+                &err,
+                ErrorId::UnresolvedNameInPath,
+            );
+        }
+    }
+
+    match lookup_type_associated_item(ctx, pos) {
+        Ok(output) => return Ok(output),
+        Err(err) => {
+            error_details.add_details_filtering_first(
+                ctx.error_level,
+                &err,
+                ErrorId::UnresolvedNameInPath,
+            );
+        }
+    }
+
+    match lookup_trait_item(ctx, pos) {
+        Ok(output) => return Ok(output),
+        Err(err) => {
+            error_details.add_details_filtering_first(
+                ctx.error_level,
+                &err,
+                ErrorId::UnresolvedNameInPath,
+            );
+        }
+    }
+
+    bail!(unresolved_name_error(pos, ctx).with_details(&error_details));
+}
+
+/// Collect import candidate or error information from a single lookup in a glob import.
+///
+/// Helper for `lookup_segment_in_glob_imports_in_scope`.
+fn lookup_segment_in_glob_import<'a>(
+    ctx: SegmentContext<'_>,
+    import: &'a ResolvedGlobImport,
+    base_scope: &Scope,
+    lookup_type: LookupType,
+    visited_scopes: &mut HashSet<ScopePath>,
+    candidates: &mut Vec<(&'a ResolvedGlobImport, ResolvedPath)>,
+    error_details: &mut Vec<ErrorDetail>,
+) -> bool {
+    match lookup_segment_in_scope(
+        ctx,
+        &ResolutionPos::Scope(base_scope.path.clone()),
+        lookup_type,
+        visited_scopes,
+    ) {
+        Ok(output) => {
+            candidates.push((import, output));
+            true
+        }
+        Err(err) => {
+            error_details.add_details_filtering_first(
+                ctx.error_level,
+                &err,
+                ErrorId::UnresolvedNameInPath,
+            );
+            false
+        }
+    }
+}
+
+/// Search for an item provided by glob imports.
 fn lookup_segment_in_glob_imports_in_scope(
     ctx: SegmentContext<'_>,
     pos: &ResolutionPos,
@@ -1196,52 +1296,43 @@ fn lookup_segment_in_glob_imports_in_scope(
     let error_level = ctx.error_level;
     let mut error_details = Vec::new();
 
-    let ResolutionPos::Scope(scope_pos) = pos else {
-        bail!(unresolved_name_error(pos, ctx).with_details(&error_details));
-    };
+    let scope_pos = pos
+        .scope()
+        .ok_or_else(|| unresolved_name_error(pos, ctx).with_details(&error_details))?;
+
     let scope = ctx.interpreter.scopes.get(scope_pos)?;
     let mut candidates = Vec::new();
     for import in &scope.glob_imports {
+        // Prevent infinite cycle caused by circular glob imports.
         if visited_scopes.insert(import.base_scope.clone()) {
             let base_scope = ctx.interpreter.scopes.get(&import.base_scope)?;
-            match lookup_segment_in_scope(
+            let found = lookup_segment_in_glob_import(
                 ctx,
-                &ResolutionPos::Scope(base_scope.path.clone()),
+                import,
+                base_scope,
                 LookupType::Explicit,
                 visited_scopes,
-            ) {
-                Ok(output) => {
-                    candidates.push((import, output));
-                    continue;
-                }
-                Err(err) => {
-                    if error_level == ErrorLevel::Detailed {
-                        error_details.extend_from_slice(
-                            err.details_filtering_first(ErrorId::UnresolvedNameInPath),
-                        );
-                    }
-                }
-            }
-            match lookup_segment_in_scope(
-                ctx,
-                &ResolutionPos::Scope(base_scope.path.clone()),
-                LookupType::GlobImports,
-                visited_scopes,
-            ) {
-                Ok(output) => {
-                    candidates.push((import, output));
-                }
-                Err(err) => {
-                    if error_level == ErrorLevel::Detailed {
-                        error_details.extend_from_slice(
-                            err.details_filtering_first(ErrorId::UnresolvedNameInPath),
-                        );
-                    }
-                }
+                &mut candidates,
+                &mut error_details,
+            );
+            // If there is no matching explicit item,
+            // search for items imported into `base_scope` by yet another glob import.
+            if !found {
+                lookup_segment_in_glob_import(
+                    ctx,
+                    import,
+                    base_scope,
+                    LookupType::GlobImports,
+                    visited_scopes,
+                    &mut candidates,
+                    &mut error_details,
+                );
             }
         }
     }
     if candidates.len() > 1 {
+        // It's permitted to resolve a single item even if it's available
+        // through multiple glob imports.
         if candidates.iter().map(|(_, resolved)| resolved).all_equal() {
             return Ok(candidates.pop().unwrap().1);
         } else {
@@ -1267,21 +1358,48 @@ fn lookup_segment_in_glob_imports_in_scope(
     }
 }
 
+fn lookup_segment_in_prelude_scope(
+    ctx: SegmentContext<'_>,
+    prelude_scope: &Scope,
+    lookup_type: LookupType,
+    visited_scopes: &mut HashSet<ScopePath>,
+    error_details: &mut Vec<ErrorDetail>,
+) -> Option<ResolvedPath> {
+    match lookup_segment_in_scope(
+        ctx,
+        &ResolutionPos::Scope(prelude_scope.path.clone()),
+        lookup_type,
+        visited_scopes,
+    ) {
+        Ok(output) => Some(output),
+        Err(err) => {
+            error_details.add_details_filtering_first(
+                ctx.error_level,
+                &err,
+                ErrorId::UnresolvedNameInPath,
+            );
+            None
+        }
+    }
+}
+
+/// Search for an item provided by preludes.
 fn lookup_segment_in_preludes(
     ctx: SegmentContext<'_>,
     pos: &ResolutionPos,
     visited_scopes: &mut HashSet<ScopePath>,
 ) -> Result<ResolvedPath> {
-    let error_level = ctx.error_level;
     let mut error_details = Vec::new();
 
-    let ResolutionPos::Scope(scope_pos) = pos else {
-        bail!(unresolved_name_error(pos, ctx).with_details(&error_details));
-    };
+    let scope_pos = pos
+        .scope()
+        .ok_or_else(|| unresolved_name_error(pos, ctx).with_details(&error_details))?;
+
     let scope = ctx.interpreter.scopes.get(scope_pos)?;
+    // In `LangPreludeFallback`, we skip both extern prelude and core/alloc/std preludes.
     if ctx.stage == ResolveStage::Normal {
         if ctx.segment_namespace == NamespaceKind::Type {
-            // Search in extern prelude.
+            // Search in extern prelude (for paths starting with crate name).
             let package_id = scope.path.package_id();
             if let Some(dep_package_id) = ctx
                 .interpreter
@@ -1300,42 +1418,28 @@ fn lookup_segment_in_preludes(
         // TODO: depends on edition and dependencies
         let core_prelude_path = ScopePath::parse_std_module_path("core::prelude::rust_2024")?;
 
-        if let Ok(prelude_scope) = ctx.interpreter.scopes.get(&core_prelude_path) {
-            if visited_scopes.insert(core_prelude_path.clone()) {
-                match lookup_segment_in_scope(
-                    ctx,
-                    &ResolutionPos::Scope(prelude_scope.path.clone()),
-                    LookupType::Explicit,
-                    visited_scopes,
-                ) {
-                    Ok(output) => {
-                        return Ok(output);
-                    }
-                    Err(err) => {
-                        if error_level == ErrorLevel::Detailed {
-                            error_details.extend_from_slice(
-                                err.details_filtering_first(ErrorId::UnresolvedNameInPath),
-                            );
-                        }
-                    }
-                }
-                match lookup_segment_in_scope(
-                    ctx,
-                    &ResolutionPos::Scope(prelude_scope.path.clone()),
-                    LookupType::GlobImports,
-                    visited_scopes,
-                ) {
-                    Ok(output) => {
-                        return Ok(output);
-                    }
-                    Err(err) => {
-                        if error_level == ErrorLevel::Detailed {
-                            error_details.extend_from_slice(
-                                err.details_filtering_first(ErrorId::UnresolvedNameInPath),
-                            );
-                        }
-                    }
-                }
+        if let Ok(prelude_scope) = ctx.interpreter.scopes.get(&core_prelude_path)
+            && visited_scopes.insert(core_prelude_path.clone())
+        {
+            // Unlike user provided glob imports, we don't care about conflicts here,
+            // so we can just return the first found item.
+            if let Some(output) = lookup_segment_in_prelude_scope(
+                ctx,
+                prelude_scope,
+                LookupType::Explicit,
+                visited_scopes,
+                &mut error_details,
+            ) {
+                return Ok(output);
+            }
+            if let Some(output) = lookup_segment_in_prelude_scope(
+                ctx,
+                prelude_scope,
+                LookupType::GlobImports,
+                visited_scopes,
+                &mut error_details,
+            ) {
+                return Ok(output);
             }
         }
     }
@@ -1351,22 +1455,50 @@ fn lookup_segment_in_preludes(
     bail!(unresolved_name_error(pos, ctx).with_details(&error_details));
 }
 
-/// Try to resolve the current segment against the namespaces of `scope` (and
-/// the builtin type prelude). Returns `Ok(Some(_))` on success, `Ok(None)` if
-/// the name isn't here (caller may walk to a parent scope), or an error if
-/// the name was found but didn't fit `ctx.lookup_query`.
-fn lookup_segment_in_scope(
-    ctx: SegmentContext<'_>,
+/// Resolve a regular identifier path segment by searching `pos` and any
+/// enclosing scopes (for the first segment) or just `pos` itself (otherwise)
+/// using specified lookup type.
+fn resolve_regular_segment_with_lookup_type(
+    context: &InterpreterContext,
     pos: &ResolutionPos,
+    ctx: SegmentContext<'_>,
     lookup_type: LookupType,
-    visited_scopes: &mut HashSet<ScopePath>,
 ) -> Result<ResolvedPath> {
-    match lookup_type {
-        LookupType::Explicit => lookup_explicit_segment_in_scope(ctx, pos),
-        LookupType::GlobImports => {
-            lookup_segment_in_glob_imports_in_scope(ctx, pos, visited_scopes)
+    if ctx.is_first_segment
+        && ctx.stage == ResolveStage::Normal
+        && let ResolutionPos::Scope(scope_path) = pos
+    {
+        let mut error_details = Vec::new();
+
+        // Iterate over scopes that can contain the item the first segment is referring to.
+        let mut walker = context.scopes.walker(scope_path.clone());
+        loop {
+            let mut visited_scopes = HashSet::new();
+            match lookup_segment_in_scope(
+                ctx,
+                &ResolutionPos::Scope(walker.current_path().clone()),
+                lookup_type,
+                &mut visited_scopes,
+            ) {
+                Ok(resolved) => return Ok(resolved),
+                Err(err) => {
+                    error_details.add_details_filtering_first(
+                        ctx.error_level,
+                        &err,
+                        ErrorId::UnresolvedNameInPath,
+                    );
+                }
+            }
+            // Items brought in scope outside of the current module are not
+            // visible inside the module — stop once we've walked up to one.
+            if walker.current_path().is_module() || !walker.go_to_parent() {
+                break;
+            }
         }
-        LookupType::Preludes => lookup_segment_in_preludes(ctx, pos, visited_scopes),
+        bail!(unresolved_name_error(pos, ctx).with_details(&error_details));
+    } else {
+        let mut visited_scopes = HashSet::new();
+        lookup_segment_in_scope(ctx, pos, lookup_type, &mut visited_scopes)
     }
 }
 
@@ -1380,48 +1512,52 @@ fn resolve_regular_segment(
     let mut error_details = Vec::new();
 
     if ctx.is_first_segment && ctx.stage == ResolveStage::LangPreludeFallback {
-        match resolve_regular_segment_stage(context, pos, ctx, LookupType::Preludes) {
+        // In `LangPreludeFallback`, we skip and `Explicit` and `GlobImports` lookups
+        // and only perform `Preludes` lookup.
+        match resolve_regular_segment_with_lookup_type(context, pos, ctx, LookupType::Preludes) {
             Ok(output) => return Ok(output),
             Err(err) => {
-                if ctx.error_level == ErrorLevel::Detailed {
-                    error_details.extend_from_slice(
-                        err.details_filtering_first(ErrorId::UnresolvedNameInPath),
-                    );
-                }
+                error_details.add_details_filtering_first(
+                    ctx.error_level,
+                    &err,
+                    ErrorId::UnresolvedNameInPath,
+                );
             }
         }
         bail!(unresolved_name_error(pos, ctx).with_details(&error_details));
     }
 
-    match resolve_regular_segment_stage(context, pos, ctx, LookupType::Explicit) {
+    match resolve_regular_segment_with_lookup_type(context, pos, ctx, LookupType::Explicit) {
         Ok(output) => return Ok(output),
         Err(err) => {
-            if ctx.error_level == ErrorLevel::Detailed {
-                error_details
-                    .extend_from_slice(err.details_filtering_first(ErrorId::UnresolvedNameInPath));
-            }
+            error_details.add_details_filtering_first(
+                ctx.error_level,
+                &err,
+                ErrorId::UnresolvedNameInPath,
+            );
         }
     }
 
-    match resolve_regular_segment_stage(context, pos, ctx, LookupType::GlobImports) {
+    match resolve_regular_segment_with_lookup_type(context, pos, ctx, LookupType::GlobImports) {
         Ok(output) => return Ok(output),
         Err(err) => {
-            if ctx.error_level == ErrorLevel::Detailed {
-                error_details
-                    .extend_from_slice(err.details_filtering_first(ErrorId::UnresolvedNameInPath));
-            }
+            error_details.add_details_filtering_first(
+                ctx.error_level,
+                &err,
+                ErrorId::UnresolvedNameInPath,
+            );
         }
     }
 
     if ctx.is_first_segment {
-        match resolve_regular_segment_stage(context, pos, ctx, LookupType::Preludes) {
+        match resolve_regular_segment_with_lookup_type(context, pos, ctx, LookupType::Preludes) {
             Ok(output) => return Ok(output),
             Err(err) => {
-                if ctx.error_level == ErrorLevel::Detailed {
-                    error_details.extend_from_slice(
-                        err.details_filtering_first(ErrorId::UnresolvedNameInPath),
-                    );
-                }
+                error_details.add_details_filtering_first(
+                    ctx.error_level,
+                    &err,
+                    ErrorId::UnresolvedNameInPath,
+                );
             }
         }
     }
@@ -1433,58 +1569,6 @@ fn resolve_regular_segment(
     } else {
         Err(unresolved_name_error(pos, ctx).with_details(&error_details))
     }
-}
-
-fn resolve_regular_segment_stage(
-    context: &InterpreterContext,
-    pos: &ResolutionPos,
-    ctx: SegmentContext<'_>,
-    lookup_type: LookupType,
-) -> Result<ResolvedPath> {
-    let mut error_details = Vec::new();
-
-    if ctx.is_first_segment
-        && ctx.stage == ResolveStage::Normal
-        && let ResolutionPos::Scope(scope_path) = pos
-    {
-        let mut walker = context.scopes.walker(scope_path.clone());
-        loop {
-            let mut visited_scopes = HashSet::new();
-            match lookup_segment_in_scope(
-                ctx,
-                &ResolutionPos::Scope(walker.current_path().clone()),
-                lookup_type,
-                &mut visited_scopes,
-            ) {
-                Ok(resolved) => return Ok(resolved),
-                Err(err) => {
-                    if ctx.error_level == ErrorLevel::Detailed {
-                        error_details.extend_from_slice(
-                            err.details_filtering_first(ErrorId::UnresolvedNameInPath),
-                        );
-                    }
-                }
-            }
-            // Items brought in scope outside of the current module are not
-            // visible inside the module — stop once we've walked up to one.
-            if walker.current_path().is_module() || !walker.go_to_parent() {
-                break;
-            }
-        }
-    } else {
-        let mut visited_scopes = HashSet::new();
-        match lookup_segment_in_scope(ctx, pos, lookup_type, &mut visited_scopes) {
-            Ok(resolved) => return Ok(resolved),
-            Err(err) => {
-                if ctx.error_level == ErrorLevel::Detailed {
-                    error_details.extend_from_slice(
-                        err.details_filtering_first(ErrorId::UnresolvedNameInPath),
-                    );
-                }
-            }
-        }
-    }
-    bail!(unresolved_name_error(pos, ctx).with_details(&error_details));
 }
 
 fn resolve_super_segment(
@@ -1697,6 +1781,17 @@ impl<'a> ResolvePathSingleStageArgs<'a> {
     }
 }
 
+/// Intermediate position during path resolution.
+///
+/// Each time a path segment is processed, the current position is modified,
+/// and the next segment is looked up in the next position. For example, for
+/// a path `crate::a::B`, `ResolutionPos` consequently changes to `crate`,
+/// `crate::a`, and finally `crate::a::B`.
+///
+/// `ResolutionPos` typically holds a `ScopePath`. However, it can become a `Type` or
+/// `TraitInstance` if `ScopePath` cannot sufficiently describe the position data.
+/// For example, in a path `S::<u32>::m`, after the first segment is processed,
+/// the resolution pos becomes the `S<u32>` type (or trait).
 #[derive(Debug, Clone)]
 enum ResolutionPos {
     Scope(ScopePath),
@@ -1710,6 +1805,41 @@ impl ResolutionPos {
             ResolutionPos::Scope(scope_path) => format!("`{}`", scope_path),
             ResolutionPos::Type(type_) => type_.description_for_error(),
             ResolutionPos::Trait(trait_instance) => trait_instance.description_for_error(),
+        }
+    }
+
+    pub fn scope_path(&self) -> Option<&ScopePath> {
+        match self {
+            ResolutionPos::Scope(scope_path) => Some(scope_path),
+            // For enum variant resolution.
+            ResolutionPos::Type(Type::Enum(type_)) => Some(type_.enum_scope_path()),
+            _ => None,
+        }
+    }
+
+    pub fn type_(&self, ctx: SegmentContext<'_>) -> Result<Option<Type>> {
+        match self {
+            ResolutionPos::Scope(scope_path) => {
+                scope_to_type(ctx.interpreter, scope_path, ctx.error_level)
+            }
+            ResolutionPos::Type(type_) => Ok(Some(type_.clone())),
+            ResolutionPos::Trait(_) => Ok(None),
+        }
+    }
+
+    pub fn trait_(&self, ctx: SegmentContext<'_>) -> Result<Option<TraitInstance>> {
+        match self {
+            ResolutionPos::Scope(scope_path) => scope_to_trait(&ctx, scope_path),
+            ResolutionPos::Trait(trait_) => Ok(Some(trait_.clone())),
+            ResolutionPos::Type(_) => Ok(None),
+        }
+    }
+
+    fn scope(&self) -> Option<&ScopePath> {
+        if let Self::Scope(v) = self {
+            Some(v)
+        } else {
+            None
         }
     }
 }
