@@ -69,7 +69,7 @@ impl AssociatedItem {
     fn impl_generics(&self) -> &[TypeParameter] {
         match self {
             AssociatedItem::Impl(item) => item.impl_generics(),
-            AssociatedItem::Trait(trait_, _item) => trait_.trait_.all_generics(),
+            AssociatedItem::Trait(trait_, _item) => trait_.trait_().all_generics(),
         }
     }
 }
@@ -676,7 +676,7 @@ impl Scopes {
 
             let items = bounds.trait_impls(self_type).into_iter().flat_map(|impl_| {
                 impl_
-                    .trait_
+                    .trait_()
                     .items()
                     .iter()
                     .find(|item| &item.ident == ident)
@@ -733,7 +733,7 @@ impl Scopes {
                                 && !item
                                     .trait_impl()
                                     .trait_instance()
-                                    .trait_
+                                    .trait_()
                                     .is_in_scope(ctx, from_scope_path)?
                             {
                                 if error_level == ErrorLevel::Detailed {
@@ -742,7 +742,7 @@ impl Scopes {
                                         item.ident(),
                                         format!(
                                             "unavailable because trait `{}` is not in scope",
-                                            item.trait_impl().trait_instance().trait_.ident()
+                                            item.trait_impl().trait_instance().trait_().ident()
                                         ),
                                         None,
                                         error_level,
@@ -832,9 +832,9 @@ impl Scopes {
         }];
         if let TraitRequest::Instance(trait_) = trait_ {
             for (expected, provided) in trait_
-                .arguments
+                .arguments()
                 .iter()
-                .zip(&trait_impl.trait_instance().arguments)
+                .zip(trait_impl.trait_instance().arguments())
             {
                 points.push(InferencePoint {
                     expected_type: expected.clone(),
@@ -895,7 +895,7 @@ impl Scopes {
                 .into_iter()
                 .chain(package.trait_impls().get(&*SEARCHABLE_PLACEHOLDER))
                 .flatten()
-                .filter(|impl_| impl_.trait_instance().trait_.trait_path() == trait_.trait_path())
+                .filter(|impl_| impl_.trait_instance().trait_().trait_path() == trait_.trait_path())
             {
                 match self.check_trait_impl(ctx, type_, trait_, impl_, call_site, error_level) {
                     Ok(item) => {
@@ -1128,7 +1128,7 @@ pub enum TraitRequest<'a> {
 impl<'a> TraitRequest<'a> {
     fn trait_path(self) -> &'a TraitPath {
         match self {
-            TraitRequest::Instance(trait_instance) => trait_instance.trait_.trait_path(),
+            TraitRequest::Instance(trait_instance) => trait_instance.trait_().trait_path(),
             TraitRequest::Path(trait_path) => trait_path,
         }
     }
@@ -1136,7 +1136,7 @@ impl<'a> TraitRequest<'a> {
     fn matches(self, instance: &TraitInstance) -> bool {
         match self {
             TraitRequest::Instance(trait_instance) => trait_instance == instance,
-            TraitRequest::Path(trait_path) => trait_path == instance.trait_.trait_path(),
+            TraitRequest::Path(trait_path) => trait_path == instance.trait_().trait_path(),
         }
     }
 

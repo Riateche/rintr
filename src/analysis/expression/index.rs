@@ -55,9 +55,13 @@ impl IndexExpression {
                     .as_numeric()
                     .is_some_and(|n| n.is_unknown_integer())
                 {
-                    impl_.trait_instance().arguments.first().is_some_and(|arg| {
-                        arg.as_numeric().is_some_and(|arg| arg.is_known_integer())
-                    })
+                    impl_
+                        .trait_instance()
+                        .arguments()
+                        .first()
+                        .is_some_and(|arg| {
+                            arg.as_numeric().is_some_and(|arg| arg.is_known_integer())
+                        })
                 } else {
                     true
                 }
@@ -67,7 +71,7 @@ impl IndexExpression {
             let arg_type = results.add_value(
                 impls[0]
                     .trait_instance()
-                    .arguments
+                    .arguments()
                     .first()
                     .context(context.error_level, "missing generic arg in index trait"),
             );

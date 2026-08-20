@@ -173,7 +173,7 @@ impl TraitImpl {
             error_level,
         )?;
 
-        let mut remaining_trait_items = trait_instance.trait_.items().to_vec();
+        let mut remaining_trait_items = trait_instance.trait_().items().to_vec();
         let mut items = Vec::new();
         for impl_item in &item.items {
             match impl_item {
@@ -189,7 +189,7 @@ impl TraitImpl {
                             error_level,
                             "const `{}` is not a member of trait `{}`",
                             item.ident,
-                            trait_instance.trait_.ident()
+                            trait_instance.trait_().ident()
                         );
                     }
                     items.push(TraitImplItemInfo {
@@ -210,7 +210,7 @@ impl TraitImpl {
                             error_level,
                             "method `{}` is not a member of trait `{}`",
                             item.sig.ident,
-                            trait_instance.trait_.ident()
+                            trait_instance.trait_().ident()
                         );
                     }
                     items.push(TraitImplItemInfo {
@@ -236,7 +236,7 @@ impl TraitImpl {
                             error_level,
                             "const `{}` is not a member of trait `{}`",
                             item.ident,
-                            trait_instance.trait_.ident()
+                            trait_instance.trait_().ident()
                         );
                     }
                     items.push(TraitImplItemInfo {
@@ -345,7 +345,7 @@ impl TraitImpl {
     }
 
     pub fn trait_path(&self) -> &TraitPath {
-        self.0.trait_instance.trait_.trait_path()
+        self.0.trait_instance.trait_().trait_path()
     }
 
     #[expect(dead_code)]
@@ -580,12 +580,16 @@ impl ResolvedTraitImpl {
             .get(impl_scope_path)?
             .set_bounds(bounds.clone());
         let type_params = TypeParameters::new(type_params, bounds);
-        let trait_parent_scope_path = trait_instance.trait_.trait_path().parent_scope_path.clone();
+        let trait_parent_scope_path = trait_instance
+            .trait_()
+            .trait_path()
+            .parent_scope_path
+            .clone();
         let resolved_trait = context
             .scopes
             .get(&trait_parent_scope_path)?
             .type_namespace
-            .get(trait_instance.trait_.ident())
+            .get(trait_instance.trait_().ident())
             .context(error_level, "missing trait item")?
             .kind
             .as_trait()
@@ -606,7 +610,7 @@ impl ResolvedTraitImpl {
 
         drop(lock);
 
-        let mut remaining_trait_items = trait_instance.trait_.items().to_vec();
+        let mut remaining_trait_items = trait_instance.trait_().items().to_vec();
 
         // First pass: types only.
         for item in &syn_item.items {
@@ -622,7 +626,7 @@ impl ResolvedTraitImpl {
                         error_level,
                         "associated type `{}` is not a member of trait `{}`",
                         item.ident,
-                        trait_instance.trait_.ident()
+                        trait_instance.trait_().ident()
                     );
                 }
 
@@ -661,15 +665,15 @@ impl ResolvedTraitImpl {
         let mut missing_items = Vec::new();
         let mut mapping = IndexMap::new();
         ensure!(
-            trait_instance.trait_.all_generics().len() == 1 + trait_instance.arguments.len(),
+            trait_instance.trait_().all_generics().len() == 1 + trait_instance.arguments().len(),
             error_level,
             "trait generics count mismatch"
         );
         for (from, to) in trait_instance
-            .trait_
+            .trait_()
             .all_generics()
             .iter()
-            .zip(once(self_type).chain(&trait_instance.arguments))
+            .zip(once(self_type).chain(trait_instance.arguments()))
         {
             mapping.insert(Type::GenericParameter(from.clone()), to.clone());
         }
@@ -723,7 +727,7 @@ impl ResolvedTraitImpl {
                             error_level,
                             "method `{}` is not a member of trait `{}`",
                             item.sig.ident,
-                            trait_instance.trait_.ident()
+                            trait_instance.trait_().ident()
                         );
                     }
 
@@ -765,7 +769,7 @@ impl ResolvedTraitImpl {
                             error_level,
                             "const `{}` is not a member of trait `{}`",
                             item.ident,
-                            trait_instance.trait_.ident()
+                            trait_instance.trait_().ident()
                         );
                     }
 

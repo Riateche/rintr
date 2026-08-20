@@ -144,10 +144,13 @@ struct TraitItemInner {
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct TraitItem(#[serde(with = "serde_rc")] Arc<TraitItemInner>);
 
+/// Trait item with its explicit type parameter values.
+///
+/// Implicit `Self` type parameter is omitted.
 #[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize)]
 pub struct TraitInstance {
-    pub trait_: TraitItem,
-    pub arguments: Vec<Type>,
+    trait_: TraitItem,
+    arguments: Vec<Type>,
 }
 
 impl Display for TraitInstance {
@@ -163,6 +166,14 @@ impl Display for TraitInstance {
 impl TraitInstance {
     pub fn new(trait_: TraitItem, arguments: Vec<Type>) -> Self {
         Self { trait_, arguments }
+    }
+
+    pub fn trait_(&self) -> &TraitItem {
+        &self.trait_
+    }
+
+    pub fn arguments(&self) -> &[Type] {
+        &self.arguments
     }
 
     pub fn description_for_error(&self) -> String {
@@ -203,10 +214,6 @@ impl TraitInstance {
         self.trait_
             .definition(context, error_level)?
             .substitute_params(context, span, &mapping, error_level)
-    }
-
-    pub fn arguments(&self) -> &[Type] {
-        &self.arguments
     }
 }
 

@@ -224,29 +224,30 @@ impl Bounds {
                             mapping,
                             error_level,
                         )?;
-                        if new_trait_instance.trait_.trait_path()
+                        if new_trait_instance.trait_().trait_path()
                             == &WELL_KNOWN_TRAITS.pointee_sized
-                            || new_trait_instance.trait_.trait_path() == &WELL_KNOWN_TRAITS.sized
+                            || new_trait_instance.trait_().trait_path() == &WELL_KNOWN_TRAITS.sized
                         {
                             continue;
                         }
 
                         // TODO: replace with proper tuple support
-                        if new_trait_instance.trait_.trait_path() == &WELL_KNOWN_TRAITS.copy
+                        if new_trait_instance.trait_().trait_path() == &WELL_KNOWN_TRAITS.copy
                             && new_type == Type::UNIT
                         {
                             continue;
                         }
 
-                        if new_trait_instance.trait_.trait_path() == &WELL_KNOWN_TRAITS.tuple
+                        if new_trait_instance.trait_().trait_path() == &WELL_KNOWN_TRAITS.tuple
                             && new_type.is_tuple()
                         {
                             continue;
                         }
-                        if new_trait_instance.trait_.trait_path() == &WELL_KNOWN_TRAITS.fn_once
+                        if new_trait_instance.trait_().trait_path() == &WELL_KNOWN_TRAITS.fn_once
                             && let Type::Fn(type_) = &new_type
-                            && new_trait_instance.arguments.len() == 1
-                            && let Some(trait_fn_args) = new_trait_instance.arguments[0].as_tuple()
+                            && new_trait_instance.arguments().len() == 1
+                            && let Some(trait_fn_args) =
+                                new_trait_instance.arguments()[0].as_tuple()
                             && type_.arguments().len() == trait_fn_args.fields().len()
                             && type_
                                 .arguments()
@@ -260,7 +261,7 @@ impl Bounds {
                         }
                         if new_type.has_type_params()
                             || new_trait_instance
-                                .arguments
+                                .arguments()
                                 .iter()
                                 .any(|p| p.has_type_params())
                         {

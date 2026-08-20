@@ -119,20 +119,25 @@ impl BinaryExpression {
                                 .as_numeric()
                                 .is_some_and(|n| n.is_unknown_integer())
                             {
-                                impl_.trait_instance().arguments.first().is_some_and(|arg| {
-                                    arg.as_numeric().is_some_and(|arg| arg.is_known_integer())
-                                })
+                                impl_
+                                    .trait_instance()
+                                    .arguments()
+                                    .first()
+                                    .is_some_and(|arg| {
+                                        arg.as_numeric().is_some_and(|arg| arg.is_known_integer())
+                                    })
                             } else {
                                 true
                             }
                         })
                         .collect_vec();
                     if impls.len() == 1 {
-                        let arg_type =
-                            results.add_value(impls[0].trait_instance().arguments.first().context(
+                        let arg_type = results.add_value(
+                            impls[0].trait_instance().arguments().first().context(
                                 context.error_level,
                                 "missing generic arg in binary operator trait",
-                            ));
+                            ),
+                        );
                         if let Some(arg_type) = arg_type {
                             // Ignore error: if type doesn't match, it should manifest as
                             // missing trait impl.
@@ -200,10 +205,10 @@ impl BinaryExpression {
         let (trait_path, method_name, take_ref) =
             binary_op_to_trait(&self.syn_repr.op, context.error_level)?;
 
-        let trait_instance = TraitInstance {
-            trait_: context.interpreter.scopes.trait_item(trait_path)?.clone(),
-            arguments: vec![self.right.type_.clone()],
-        };
+        let trait_instance = TraitInstance::new(
+            context.interpreter.scopes.trait_item(trait_path)?.clone(),
+            vec![self.right.type_.clone()],
+        );
 
         let method_ident = Ident::new(method_name, self.syn_repr.op.span().clone().into_owned());
 
