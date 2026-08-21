@@ -1,0 +1,125 @@
+use {
+    crate::{
+        bail,
+        error::{
+            Context, Error, ErrorDetail, ErrorId, ErrorLevel, Result, VecErrorDetailExt,
+            unsupported,
+        },
+        path_resolver::{
+            PathContext,
+            errors::unresolved_name_error,
+            types::{ResolutionPos, ResolvedPath, SegmentContext},
+        },
+        scopes::AssociatedItemQuery,
+    },
+    syn::spanned::Spanned,
+};
+
+// Looks for items on the current type.
+pub fn lookup_type_associated_item(
+    ctx: SegmentContext<'_>,
+    pos: &ResolutionPos,
+) -> Result<ResolvedPath> {
+    let error_level = ctx.error_level;
+    let mut error_details = Vec::new();
+
+    if !ctx.is_first_segment
+        && ctx.path_context == PathContext::Regular
+        && let Some(type_) = pos.type_(ctx)?
+    {
+        let query = AssociatedItemQuery {
+            ctx: ctx.interpreter,
+            self_type: &type_,
+            ident: &ctx.segment.ident,
+            only_methods_with_receiver: false,
+            only_in_scope: true,
+            from_scope_path: ctx.original_scope_path,
+            binding_frames: None,
+            error_level,
+            namespace: Some(ctx.segment_namespace),
+        };
+        match ctx.interpreter.scopes.associated_item(query) {
+            Ok(impl_item) => return Ok(ResolvedPath::ImplItem(impl_item)),
+            Err(err) => {
+                error_details.add_details_filtering_first(
+                    ctx.error_level,
+                    &err,
+                    ErrorId::AssociatedItemNotFound,
+                );
+            }
+        }
+    }
+
+    bail!(unresolved_name_error(pos, ctx).with_details(&error_details));
+}
+
+// Looks for items on the current type.
+pub fn lookup_trait_item(ctx: SegmentContext<'_>, pos: &ResolutionPos) -> Result<ResolvedPath> {
+    let error_level = ctx.error_level;
+    let mut error_details = Vec::new();
+
+    if !ctx.is_first_segment
+        && ctx.path_context == PathContext::Regular
+        && let Some(trait_instance) = pos.trait_(ctx)?
+        && trait_instance
+            .trait_()
+            .items()
+            .iter()
+            .any(|item| item.ident == ctx.segment.ident)
+    {
+        if let Some(qself_type) = ctx.qself_type {
+            // Fully qualified path with known self type, e.g. `<u32 as Add>::add`.
+            tracing::trace!(
+                "segment lookup in trait {} for type {}",
+                trait_instance.trait_().ident(),
+                qself_type
+            );
+            let impl_ = ctx
+                .interpreter
+                .scopes
+                .trait_impl(
+                    ctx.interpreter,
+                    qself_type,
+                    (&trait_instance).into(),
+                    &ctx.segment.span(),
+                    error_level,
+                )
+                .map_err(|err| {
+                    Error::new(
+                        ErrorId::MissingTraitImpl,
+                        &ctx.qself_span(),
+                        format!(
+                            "{} is not implemented for {}",
+                            trait_instance.description_for_error(),
+                            qself_type.description_for_error(),
+                        ),
+                        "missing trait implementation",
+                        error_level,
+                    )
+                    .with_details(err.details_filtering_first(ErrorId::MissingTraitImpl))
+                })?;
+            let item = impl_
+                .item(&ctx.segment.ident)
+                .context(ctx.error_level, "missing expected item")?;
+            if item.namespace() == ctx.segment_namespace {
+                return Ok(ResolvedPath::ImplItem(item.clone()));
+            } else if error_level == ErrorLevel::Detailed {
+                error_details.push(ErrorDetail::new(
+                    ErrorId::UnresolvedName,
+                    item.ident(),
+                    format!(
+                        "expected {}, provided {}",
+                        ctx.segment_namespace.text_for_error(),
+                        item.description_for_error()
+                    ),
+                    None,
+                    error_level,
+                ));
+            }
+        } else {
+            bail!(unsupported(ctx.path, "path to trait item", error_level));
+        }
+    }
+
+    bail!(unresolved_name_error(pos, ctx).with_details(&error_details));
+}
