@@ -28,7 +28,7 @@ fn main() -> Result<()> {
         )
         .init();
 
-    let mut interpreter = Interpreter::builder().set_cache_enabled(false).build();
+    let mut interpreter = Interpreter::builder().set_cache_enabled(false).build()?;
 
     let code = fs_err::read_to_string(&cli.file)
         .context(ErrorLevel::Detailed, "failed to read source file")?;

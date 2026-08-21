@@ -1,27 +1,44 @@
 use {
     crate::error::with_thread_local_config_for_test,
     itertools::Itertools,
-    parking_lot::{Mutex, MutexGuard},
+    panic_message::get_panic_message,
+    parking_lot::{MappedMutexGuard, Mutex, MutexGuard},
     proc_macro2::Span,
-    rintr::{ALLOC_PACKAGE_ID, CORE_PACKAGE_ID, DEFAULT_PACKAGE_ID, Interpreter, PackageConfig},
-    std::{path::Path, sync::OnceLock},
+    rintr::{
+        ALLOC_PACKAGE_ID, CORE_PACKAGE_ID, DEFAULT_PACKAGE_ID, Error, ErrorId, ErrorLevel,
+        Interpreter, PackageConfig, Result,
+    },
+    std::{panic::catch_unwind, path::Path, sync::OnceLock},
     syn::Ident,
 };
 
-static GLOBAL: OnceLock<Mutex<Interpreter>> = OnceLock::new();
+static GLOBAL: OnceLock<Mutex<Result<Interpreter>>> = OnceLock::new();
 
-pub fn init() -> MutexGuard<'static, Interpreter> {
+pub fn init() -> MappedMutexGuard<'static, Interpreter> {
     rintr::tracing::init_for_test();
-    let mut interpreter = GLOBAL
+    let interpreter = GLOBAL
         .get_or_init(|| {
             Mutex::new(
-                Interpreter::builder()
-                    .capture_stdout(true)
-                    .set_cache_enabled(false)
-                    .build(),
+                catch_unwind(|| {
+                    Interpreter::builder()
+                        .capture_stdout(true)
+                        .set_cache_enabled(false)
+                        .build()
+                })
+                .map_err(|panic| {
+                    Error::new_spanless(
+                        ErrorId::Internal,
+                        get_panic_message(&panic).unwrap_or("panic"),
+                        ErrorLevel::Detailed,
+                    )
+                })
+                .flatten(),
             )
         })
         .lock();
+
+    let mut interpreter =
+        MutexGuard::map(interpreter, |r| r.as_mut().expect("initialization failed"));
 
     if interpreter.has_package(&DEFAULT_PACKAGE_ID) {
         interpreter.remove_package(&DEFAULT_PACKAGE_ID).unwrap();

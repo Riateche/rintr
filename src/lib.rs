@@ -94,7 +94,7 @@ impl Interpreter {
     }
 
     pub fn new() -> Self {
-        Self::builder().build()
+        Self::builder().build().expect("initialization failed")
     }
 
     pub fn set_capture_stdout(&mut self, value: bool) {
