@@ -1,5 +1,5 @@
 use {
-    crate::{Interpreter, context::InterpreterContext},
+    crate::{Interpreter, Result, context::InterpreterContext},
     std::path::PathBuf,
 };
 
@@ -47,9 +47,9 @@ impl InterpreterBuilder {
         self.config.enable_cache = value;
         self
     }
-    pub fn build(self) -> Interpreter {
-        Interpreter {
-            context: InterpreterContext::new(self.config).expect("initialization failed"),
-        }
+    pub fn build(self) -> Result<Interpreter> {
+        Ok(Interpreter {
+            context: InterpreterContext::new(self.config)?,
+        })
     }
 }
