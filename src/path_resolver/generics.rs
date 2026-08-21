@@ -241,7 +241,14 @@ pub fn apply_generic_arguments(
         ResolvedPath::MacroNamespaceItem(_) => {
             bail!(unsupported(segment, "macro generic arguments", error_level));
         }
-        ResolvedPath::Type(_) | ResolvedPath::Trait(_) | ResolvedPath::EnumVariant(_) => {
+        ResolvedPath::Type(type_) => {
+            bail!(generics_not_allowed_err(
+                segment,
+                &type_.description_for_error(),
+                error_level
+            ));
+        }
+        ResolvedPath::Trait(_) | ResolvedPath::EnumVariant(_) => {
             bail!(
                 ErrorLevel::Detailed,
                 "unexpected generic arguments on {resolved:?}"

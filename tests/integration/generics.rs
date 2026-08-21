@@ -1049,3 +1049,145 @@ fn struct_default_in_struct_field() {
         "#,
     );
 }
+
+#[test]
+fn generic_not_allowed_on_primitive() {
+    assert_error!(
+        r#"
+        fn main() {
+            let x: u32<i32> = 0;
+        }
+        "#,
+        @"
+    Error: type arguments are not allowed on primitive type `u32`
+       ╭─[ main.rs:2:15 ]
+       │
+     2 │     let x: u32<i32> = 0;
+       │               ──┬──
+       │                 ╰──── not allowed
+    ───╯
+    "
+    );
+}
+
+#[test]
+fn generic_not_allowed_on_module() {
+    assert_error!(
+        r#"
+        mod m {
+            pub fn f() {}
+        }
+        fn main() {
+            m::<u32>::f();
+        }
+        "#,
+        @"
+    Error: type arguments are not allowed on module `crate::m`
+       ╭─[ main.rs:5:6 ]
+       │
+     5 │     m::<u32>::f();
+       │      ───┬───
+       │         ╰───── not allowed
+    ───╯
+    "
+    );
+}
+
+#[test]
+fn generic_not_allowed_on_crate() {
+    assert_error!(
+        r#"
+        fn f() {}
+        fn main() {
+            crate::<u32>::f();
+        }
+        "#,
+        @"
+    Error: expected identifier
+       ╭─[ main.rs:3:12 ]
+       │
+     3 │     crate::<u32>::f();
+       │            ┬
+       │            ╰── invalid syntax
+    ───╯
+    "
+    );
+}
+
+#[test]
+fn generic_not_allowed_on_self_module() {
+    assert_error!(
+        r#"
+        fn f() {}
+        fn main() {
+            self::<u32>::f();
+        }
+        "#,
+        @"
+    Error: expected identifier
+       ╭─[ main.rs:3:11 ]
+       │
+     3 │     self::<u32>::f();
+       │           ┬
+       │           ╰── invalid syntax
+    ───╯
+    "
+    );
+}
+
+#[test]
+fn generic_not_allowed_on_self_value() {
+    assert_error!(
+        r#"
+        struct S<T>(T);
+        impl<T> S<T> {
+            fn f(&self) {
+                self::<T>;
+            }
+        }
+        "#,
+        @"
+    Error: expected identifier
+       ╭─[ main.rs:4:15 ]
+       │
+     4 │         self::<T>;
+       │               ┬
+       │               ╰── invalid syntax
+    ───╯
+    "
+    );
+}
+
+#[test]
+fn generic_not_allowed_on_self_type() {
+    assert_error!(
+        r#"
+        struct S<T>(T);
+        impl<T> S<T> {
+            fn f() -> Self<u32> {
+                S(1)
+            }
+        }
+        fn main() {
+            S::f();
+        }
+        "#,
+        @"
+    Error: cannot find `f` in `crate::S`
+       ╭─[ main.rs:8:8 ]
+       │
+     8 │     S::f();
+       │        ┬
+       │        ╰── not found
+       │
+       ├─[ main.rs:8:8 ]
+       │
+     3 │     fn f() -> Self<u32> {
+       │        ┬          ──┬──
+       │        ╰───────────────── method `f` is unavailable:
+       │                     │
+       │                     ╰──── type arguments are not allowed on `Self` constructor
+    ───╯
+    "
+    );
+}
