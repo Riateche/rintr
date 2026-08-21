@@ -1,0 +1,439 @@
+use {
+    crate::{
+        bail,
+        context::InterpreterContext,
+        definitions::{
+            EnumItem, ImplItemDefinition, StructItem, TraitInstance, TraitItem, TypeParameter,
+        },
+        error::{Context, Error, ErrorId, ErrorLevel, Result, unsupported},
+        namespace::{TypeNamespaceItemKind, ValueNamespaceItemKind},
+        path_resolver::{
+            PathContext,
+            errors::generics_not_allowed_err,
+            types::{ResolvedPath, SegmentContext},
+        },
+        scope_path::{ScopePath, ScopePathComponent},
+        type_::{EnumType, StructType, Type},
+        type_inference::syn_type_to_type,
+    },
+    indexmap::IndexMap,
+    itertools::{EitherOrBoth, Itertools},
+    syn::spanned::Spanned,
+};
+
+pub fn parse_generic_args(
+    ctx: &SegmentContext,
+    item_generics: &[TypeParameter],
+) -> Result<Vec<Type>> {
+    let error_level = ctx.error_level;
+    let arguments = match &ctx.segment.arguments {
+        syn::PathArguments::None => bail!(ctx.error_level, "unexpected empty generics"),
+        syn::PathArguments::AngleBracketed(arguments) => arguments,
+        syn::PathArguments::Parenthesized(_) => {
+            bail!(ctx.error_level, "unexpected parenthesized generics")
+        }
+    };
+    let mut type_arguments = Vec::new();
+    for argument in &arguments.args {
+        match argument {
+            syn::GenericArgument::Type(type_) => type_arguments.push(type_),
+            // Ignore unsupported args for now.
+            syn::GenericArgument::Lifetime(_)
+            | syn::GenericArgument::Const(_)
+            | syn::GenericArgument::AssocType(_)
+            | syn::GenericArgument::AssocConst(_)
+            | syn::GenericArgument::Constraint(_) => {}
+            _ => {}
+        }
+    }
+    let min_generics = item_generics
+        .iter()
+        .filter(|t| t.default().is_none())
+        .count();
+    let max_generics = item_generics.len();
+    if type_arguments.len() < min_generics || type_arguments.len() > max_generics {
+        bail!(Error::new(
+            ErrorId::InvalidNumberOfGenericArguments,
+            arguments,
+            format!(
+                "expected {} type arguments, provided {}",
+                if min_generics == max_generics {
+                    format!("{min_generics}")
+                } else {
+                    format!("from {min_generics} to {max_generics}")
+                },
+                type_arguments.len()
+            ),
+            "invalid number of generic arguments",
+            error_level,
+        ));
+    }
+    let mut new_types = Vec::new();
+    for zipped in type_arguments.iter().zip_longest(item_generics) {
+        let param_value = match zipped {
+            EitherOrBoth::Both(arg, _) | EitherOrBoth::Left(arg) => syn_type_to_type(
+                ctx.interpreter,
+                ctx.original_scope_path,
+                arg,
+                ctx.path_context,
+                error_level,
+            )?,
+            EitherOrBoth::Right(param) => syn_type_to_type(
+                ctx.interpreter,
+                param.declaration_scope_path(),
+                param
+                    .default()
+                    .context(ErrorLevel::Detailed, "missing expected default")?,
+                ctx.path_context,
+                error_level,
+            )?,
+        };
+
+        new_types.push(param_value);
+    }
+    Ok(new_types)
+}
+
+/// Parse generic parameters of the current segment and output modified `ResolvedPath`.
+pub fn apply_generic_arguments(
+    ctx: &SegmentContext<'_>,
+    resolved: ResolvedPath,
+) -> Result<ResolvedPath> {
+    let segment = ctx.segment;
+    let error_level = ctx.error_level;
+
+    if ctx.segment.ident == "Self" {
+        bail!(Error::new(
+            ErrorId::InvalidNumberOfGenericArguments,
+            &ctx.segment.arguments,
+            "type arguments are not allowed on `Self` constructor",
+            "not allowed on `Self` constructor",
+            error_level,
+        ));
+    }
+
+    let output = match &resolved {
+        ResolvedPath::TypeNamespaceItem(item) => match item {
+            TypeNamespaceItemKind::Enum(item) => {
+                let new_args = parse_generic_args(ctx, item.type_params())?;
+                ResolvedPath::Type(Type::Enum(EnumType::new(
+                    item.enum_scope_path().clone(),
+                    new_args,
+                )))
+            }
+            TypeNamespaceItemKind::EnumVariant(item) => {
+                let arguments = parse_generic_args(ctx, item.enum_generics())?;
+                let type_ = EnumType::new(item.path().enum_scope.clone(), arguments);
+                ResolvedPath::EnumVariant(
+                    type_
+                        .enum_definition(ctx.interpreter, &ctx.path.span(), ctx.error_level)?
+                        .variant(item.ident())?,
+                )
+            }
+            TypeNamespaceItemKind::Struct(item) => {
+                let new_args = parse_generic_args(ctx, item.generics())?;
+                ResolvedPath::Type(Type::Struct(StructType::new(
+                    item.struct_scope_path().clone(),
+                    new_args,
+                )))
+            }
+            TypeNamespaceItemKind::Union(_) => {
+                bail!(unsupported(segment, "union generic arguments", error_level));
+            }
+            TypeNamespaceItemKind::ExternCrate(_)
+            | TypeNamespaceItemKind::Module(_)
+            | TypeNamespaceItemKind::PrimitiveType(_) => {
+                return Err(generics_not_allowed_err(
+                    ctx.segment,
+                    &resolved.description_for_error(),
+                    error_level,
+                ));
+            }
+            TypeNamespaceItemKind::Trait(item) => {
+                let arguments = parse_generic_args(ctx, item.explicit_generics())?;
+                ResolvedPath::Trait(TraitInstance::new(item.clone(), arguments))
+            }
+            TypeNamespaceItemKind::TraitAlias(_) => {
+                bail!(unsupported(
+                    segment,
+                    "trait alias generic arguments",
+                    error_level
+                ));
+            }
+            TypeNamespaceItemKind::TypeAlias(_scope_path) => {
+                bail!(unsupported(
+                    segment,
+                    "type alias generic arguments",
+                    error_level
+                ));
+            }
+        },
+        ResolvedPath::ValueNamespaceItem(item) => {
+            let params = item.type_params(ctx.interpreter)?;
+            let arguments = parse_generic_args(ctx, params.params())?;
+
+            match item {
+                ValueNamespaceItemKind::Function(item) => {
+                    let mapping = params.create_mapping(&arguments)?;
+                    ResolvedPath::Function(
+                        item.definition(ctx.interpreter, error_level)?
+                            .substitute_params(
+                                ctx.interpreter,
+                                &ctx.segment.arguments.span(),
+                                &mapping,
+                                error_level,
+                            )?,
+                    )
+                }
+                ValueNamespaceItemKind::Struct(item) => ResolvedPath::Type(Type::Struct(
+                    StructType::new(item.struct_scope_path().clone(), arguments),
+                )),
+                ValueNamespaceItemKind::Variant(item) => {
+                    let type_ = EnumType::new(item.path().enum_scope.clone(), arguments);
+                    ResolvedPath::EnumVariant(
+                        type_
+                            .enum_definition(ctx.interpreter, &ctx.path.span(), ctx.error_level)?
+                            .variant(item.ident())?,
+                    )
+                }
+                ValueNamespaceItemKind::Const(_) | ValueNamespaceItemKind::Static(_) => {
+                    // `parse_generic_args` can only succeed if no type params were supplied,
+                    // so there is nothing to change.
+                    resolved.clone()
+                }
+            }
+        }
+        ResolvedPath::ImplItem(item) => {
+            let params = item
+                .type_params()
+                .map(|params| params.params())
+                .unwrap_or_default();
+            let arguments = parse_generic_args(ctx, params)?;
+
+            match item {
+                ImplItemDefinition::Method(method) => {
+                    let mapping = method.as_function().generics().create_mapping(&arguments)?;
+                    let new_method = method.substitute_params(
+                        ctx.interpreter,
+                        &ctx.segment.arguments.span(),
+                        &mapping,
+                        error_level,
+                    )?;
+                    ResolvedPath::ImplItem(ImplItemDefinition::Method(new_method))
+                }
+                ImplItemDefinition::Const(_) => {
+                    // `parse_generic_args` can only succeed if no type params were supplied,
+                    // so there is nothing to change.
+                    resolved.clone()
+                }
+                ImplItemDefinition::Type(type_) => {
+                    let mapping = type_.type_params().create_mapping(&arguments)?;
+                    let new_type = type_.substitute_params(
+                        ctx.interpreter,
+                        &ctx.segment.arguments.span(),
+                        &mapping,
+                        error_level,
+                    )?;
+                    ResolvedPath::ImplItem(ImplItemDefinition::Type(new_type))
+                }
+            }
+        }
+        ResolvedPath::MacroNamespaceItem(_) => {
+            bail!(unsupported(segment, "macro generic arguments", error_level));
+        }
+        ResolvedPath::Type(_) | ResolvedPath::Trait(_) | ResolvedPath::EnumVariant(_) => {
+            bail!(
+                ErrorLevel::Detailed,
+                "unexpected generic arguments on {resolved:?}"
+            )
+        }
+        ResolvedPath::Function(_) => bail!(
+            ErrorLevel::Detailed,
+            "unexpected generic arguments on {resolved:?} (already applied arguments)"
+        ),
+    };
+    Ok(output)
+}
+
+/// Construct a type from an enum type namespace item.
+///
+/// If `evaluate_default` is true, optional type parameters
+/// will be set to their default value. Other parameters are set
+/// to `Infer` (unknown type).
+pub fn enum_to_type(
+    ctx: &InterpreterContext,
+    item: &EnumItem,
+    evaluate_default: bool,
+    error_level: ErrorLevel,
+) -> Result<EnumType> {
+    let mut arguments = Vec::new();
+    for param in item.type_params() {
+        let arg = if evaluate_default && let Some(default) = param.default() {
+            syn_type_to_type(
+                ctx,
+                item.enum_scope_path(),
+                default,
+                PathContext::Regular,
+                error_level,
+            )?
+        } else {
+            Type::Infer
+        };
+        arguments.push(arg);
+    }
+    Ok(EnumType::new(item.enum_scope_path().clone(), arguments))
+}
+
+/// Construct a type from a struct type namespace item.
+///
+/// If `evaluate_default` is true, optional type parameters
+/// will be set to their default value. Other parameters are set
+/// to `Infer` (unknown type).
+pub fn struct_to_type(
+    ctx: &InterpreterContext,
+    item: &StructItem,
+    evaluate_default: bool,
+    error_level: ErrorLevel,
+) -> Result<StructType> {
+    let mut arguments = Vec::new();
+    for param in item.generics() {
+        let arg = if evaluate_default && let Some(default) = param.default() {
+            syn_type_to_type(
+                ctx,
+                item.struct_scope_path(),
+                default,
+                PathContext::Regular,
+                error_level,
+            )?
+        } else {
+            Type::Infer
+        };
+        arguments.push(arg);
+    }
+    Ok(StructType::new(item.struct_scope_path().clone(), arguments))
+}
+
+// Convert current position of path resolver from `ScopePath` to `Type`
+// if possible.
+pub fn scope_to_type(
+    ctx: &InterpreterContext,
+    scope_path: &ScopePath,
+    error_level: ErrorLevel,
+) -> Result<Option<Type>> {
+    let Some((parent_path, ScopePathComponent::Type(ident))) = scope_path.split_last() else {
+        return Ok(None);
+    };
+    let item = ctx
+        .scopes
+        .get(&parent_path)?
+        .type_namespace
+        .get(&ident)
+        .context(error_level, "missing item")?;
+    match &item.kind {
+        TypeNamespaceItemKind::Enum(item) => Ok(Some(Type::Enum(enum_to_type(
+            ctx,
+            item,
+            false,
+            error_level,
+        )?))),
+        TypeNamespaceItemKind::Struct(item) => Ok(Some(Type::Struct(struct_to_type(
+            ctx,
+            item,
+            false,
+            error_level,
+        )?))),
+        TypeNamespaceItemKind::PrimitiveType(type_) => Ok(Some(type_.clone())),
+        _ => Ok(None),
+    }
+}
+
+// Convert current position of path resolver from `ScopePath` to `TraitInstance`
+// if possible.
+pub fn scope_to_trait(
+    ctx: &SegmentContext,
+    scope_path: &ScopePath,
+) -> Result<Option<TraitInstance>> {
+    let Some((parent_path, ScopePathComponent::Trait(ident))) = scope_path.split_last() else {
+        return Ok(None);
+    };
+    let Some(self_type) = ctx.qself_type else {
+        return Ok(None);
+    };
+    let item = ctx
+        .interpreter
+        .scopes
+        .get(&parent_path)?
+        .type_namespace
+        .get(&ident)
+        .context(ctx.error_level, "missing item")?
+        .kind
+        .as_trait()
+        .context(ctx.error_level, "item is not trait")?;
+    Ok(Some(trait_to_instance(
+        ctx.interpreter,
+        item.clone(),
+        self_type,
+        true,
+        ctx.error_level,
+    )?))
+}
+
+/// Construct a trait instance from a trait type namespace item.
+///
+/// `self_type` is the type implementing the trait, as known from
+/// qself part of the path or from surrounding context.
+///
+/// If `evaluate_default` is true, optional type parameters
+/// will be set to their default value. Other parameters are set
+/// to the trait's type parameters.
+pub fn trait_to_instance(
+    context: &InterpreterContext,
+    trait_: TraitItem,
+    self_type: &Type,
+    evaluate_default: bool,
+    error_level: ErrorLevel,
+) -> Result<TraitInstance> {
+    let mut arguments = Vec::new();
+    let self_param = trait_
+        .all_generics()
+        .first()
+        .context(error_level, "missing Self generic param for trait")?;
+
+    // The mapping is used to replace references to `Self` and other type parameters
+    // in the path with their actual values. For example, in `impl Add for i32`,
+    // after inserting the default parameter value, we get `Add<Self>`,
+    // and then it becomes `Add<i32>` due to this mapping being applied.
+    //
+    // After each type parameter becomes known, it's added to the mapping, so that
+    // the following type parameters that use it would also be replaced.
+    // For example:
+    // ```
+    // trait Tr<A = Self, B = (A, A)> {}
+    // impl Tr for i32 {}
+    // ```
+    // In the impl block, `Tr` will become `Tr<i32, (i32, i32)>`.
+    let mut mapping = IndexMap::new();
+    mapping.insert(
+        Type::GenericParameter(self_param.clone()),
+        self_type.clone(),
+    );
+
+    for param in trait_.explicit_generics() {
+        let arg = if evaluate_default && let Some(default) = param.default() {
+            syn_type_to_type(
+                context,
+                &trait_.trait_path().clone().into(),
+                default,
+                PathContext::Regular,
+                error_level,
+            )?
+            .substitute_params(context, &default.span(), &mapping, error_level)?
+        } else {
+            Type::GenericParameter(param.clone())
+        };
+        arguments.push(arg.clone());
+        mapping.insert(Type::GenericParameter(param.clone()), arg);
+    }
+
+    Ok(TraitInstance::new(trait_, arguments))
+}
