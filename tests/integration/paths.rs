@@ -512,3 +512,24 @@ fn disallows_path_into_enum_variant() {
     "
     );
 }
+
+#[test]
+fn lang_prelude_fallback() {
+    assert_output(
+        r#"
+        mod f64 {
+            pub const X: u32 = 1;
+        }
+
+        fn main() {
+            println!("{}", f64::X);
+            let y: f64 = 2.0;
+            println!("{}", y);
+        }
+        "#,
+        "
+        1
+        2
+        ",
+    );
+}

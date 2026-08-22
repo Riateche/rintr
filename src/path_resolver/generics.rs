@@ -356,6 +356,11 @@ pub fn scope_to_type(
 
 // Convert current position of path resolver from `ScopePath` to `TraitInstance`
 // if possible.
+//
+// Note: paths with qself are handled by parsing the trait first, so there is
+// no current `ScopePath` during their processing, and this function is not used for them.
+// It will be used for trait paths without qself (e.g. `Default::default()`), but we don't
+// support them yet.
 pub fn scope_to_trait(
     ctx: &SegmentContext,
     scope_path: &ScopePath,
