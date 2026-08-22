@@ -94,6 +94,10 @@ impl EnumItem {
         *lock = Some(definition.clone());
         Ok(definition)
     }
+
+    pub fn description_for_error(&self) -> String {
+        format!("enum `{}`", self.0.syn_item.ident)
+    }
 }
 
 fn parse_repr(attrs: &[syn::Attribute]) -> Result<Option<IntegerType>> {

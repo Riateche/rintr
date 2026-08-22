@@ -1,6 +1,7 @@
 use {
     crate::{
-        bail,
+        Context, bail,
+        definitions::TypeParameter,
         error::{Error, ErrorDetail, ErrorId, ErrorLevel, Result},
         namespace::Visibility,
         path_resolver::types::{ResolutionPos, SegmentContext},
@@ -169,4 +170,32 @@ pub fn ensure_visible(
         ));
     }
     is_visible
+}
+
+pub fn ensure_generics_set(
+    path: &syn::Path,
+    generics: &[TypeParameter],
+    description: impl FnOnce() -> String,
+    error_level: ErrorLevel,
+) -> Result<()> {
+    if generics.iter().any(|g| g.default().is_none()) {
+        let last = path
+            .segments
+            .last()
+            .context(ErrorLevel::Detailed, "empty path")?;
+        let min = generics.iter().filter(|g| g.default().is_none()).count();
+        let max = generics.len();
+        bail!(Error::new(
+            ErrorId::MissingGenerics,
+            last,
+            format!("missing generics for {}", description()),
+            if min == max {
+                format!("expected {min} generic arguments")
+            } else {
+                format!("expected from {min} to {max} generic arguments")
+            },
+            error_level,
+        ));
+    }
+    Ok(())
 }

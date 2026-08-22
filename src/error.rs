@@ -265,6 +265,7 @@ pub enum ErrorId {
     ExpectedTupleStructOrVariant,
     MethodTraitBoundNotSatisfied,
     MultipleErrors,
+    MissingGenerics,
     Unknown,
 }
 
