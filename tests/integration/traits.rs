@@ -618,6 +618,19 @@ fn qself_trait_not_implemented() {
 }
 
 #[test]
+fn qself_non_generic_trait() {
+    assert_output(
+        r#"
+        fn main() {
+            let v = <u32 as Clone>::clone(&1);
+            println!("{}", v);
+        }
+        "#,
+        "1",
+    );
+}
+
+#[test]
 fn qself_generic_trait() {
     assert_output(
         r#"
