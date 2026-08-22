@@ -120,3 +120,6 @@ debug = false
 debug-assertions = false
 overflow-checks = false
 codegen-units = 16
+
+[profile.release]
+incremental = true
