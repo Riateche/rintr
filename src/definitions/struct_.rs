@@ -71,7 +71,7 @@ impl StructItem {
         &self.0.struct_scope_path
     }
 
-    pub fn generics(&self) -> &[TypeParameter] {
+    pub fn type_params(&self) -> &[TypeParameter] {
         &self.0.generics
     }
 
@@ -93,6 +93,10 @@ impl StructItem {
         )?;
         *lock = Some(definition.clone());
         Ok(definition)
+    }
+
+    pub fn description_for_error(&self) -> String {
+        format!("struct `{}`", self.0.item.ident)
     }
 }
 

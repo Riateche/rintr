@@ -131,7 +131,7 @@ pub fn apply_generic_arguments(
                 )
             }
             TypeNamespaceItemKind::Struct(item) => {
-                let new_args = parse_generic_args(ctx, item.generics())?;
+                let new_args = parse_generic_args(ctx, item.type_params())?;
                 ResolvedPath::Type(Type::Struct(StructType::new(
                     item.struct_scope_path().clone(),
                     new_args,
@@ -303,7 +303,7 @@ pub fn struct_to_type(
     error_level: ErrorLevel,
 ) -> Result<StructType> {
     let mut arguments = Vec::new();
-    for param in item.generics() {
+    for param in item.type_params() {
         let arg = if evaluate_default && let Some(default) = param.default() {
             syn_type_to_type(
                 ctx,

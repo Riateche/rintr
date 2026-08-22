@@ -23,7 +23,9 @@ use {
         error::{Error, ErrorId, ErrorLevel, Result, VecErrorDetailExt, unsupported},
         namespace::{NamespaceKind, TypeNamespaceItemKind, ValueNamespaceItemKind},
         path_resolver::{
-            errors::{ensure_visible, expected_x_got_y_error, unresolved_name_error},
+            errors::{
+                ensure_generics_set, ensure_visible, expected_x_got_y_error, unresolved_name_error,
+            },
             generics::{apply_generic_arguments, enum_to_type, struct_to_type},
             glob_imports::lookup_segment_in_glob_imports_in_scope,
             impls::{lookup_trait_item, lookup_type_associated_item},
@@ -69,18 +71,34 @@ fn resolve_path_as_type_single_stage(
             // optional type parameters are considered set to default. For example,
             // if there is a `struct S<T = u32>`, type `S` in type context
             // must be interpreted as `S<u32>`.
-            TypeNamespaceItemKind::Enum(item) => Ok(Type::Enum(enum_to_type(
-                args.context,
-                &item,
-                true,
-                error_level,
-            )?)),
-            TypeNamespaceItemKind::Struct(item) => Ok(Type::Struct(struct_to_type(
-                args.context,
-                &item,
-                true,
-                error_level,
-            )?)),
+            TypeNamespaceItemKind::Enum(item) => {
+                ensure_generics_set(
+                    args.path,
+                    item.type_params(),
+                    || item.description_for_error(),
+                    args.error_level,
+                )?;
+                Ok(Type::Enum(enum_to_type(
+                    args.context,
+                    &item,
+                    true,
+                    error_level,
+                )?))
+            }
+            TypeNamespaceItemKind::Struct(item) => {
+                ensure_generics_set(
+                    args.path,
+                    item.type_params(),
+                    || item.description_for_error(),
+                    args.error_level,
+                )?;
+                Ok(Type::Struct(struct_to_type(
+                    args.context,
+                    &item,
+                    true,
+                    error_level,
+                )?))
+            }
             TypeNamespaceItemKind::Union(_scope_path) => {
                 Err(unsupported(args.path, "union", error_level))
             }

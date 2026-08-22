@@ -1191,3 +1191,117 @@ fn generic_not_allowed_on_self_type() {
     "
     );
 }
+
+#[test]
+fn struct_too_few_generics() {
+    assert_error!(
+        r#"
+        struct S<T1, T2>(T1, T2);
+        fn x() -> Option<S<u32>> {
+            None
+        }
+        fn main() {
+            x();
+        }
+        "#,
+        @"
+    Error: expected 2 type arguments, provided 1
+       ╭─[ main.rs:2:19 ]
+       │
+     2 │ fn x() -> Option<S<u32>> {
+       │                   ──┬──
+       │                     ╰──── invalid number of generic arguments
+    ───╯
+    "
+    );
+}
+
+#[test]
+fn struct_too_many_generics() {
+    assert_error!(
+        r#"
+        struct S<T>(T);
+        fn x() -> Option<S<u32, u32>> {
+            None
+        }
+        fn main() {
+            x();
+        }
+        "#,
+        @"
+    Error: expected 1 type arguments, provided 2
+       ╭─[ main.rs:2:19 ]
+       │
+     2 │ fn x() -> Option<S<u32, u32>> {
+       │                   ─────┬────
+       │                        ╰────── invalid number of generic arguments
+    ───╯
+    "
+    );
+}
+
+#[test]
+fn fn_too_few_generics() {
+    assert_error!(
+        r#"
+        fn f<T1, T2>() {}
+        fn main() {
+            f::<u32>();
+        }
+        "#,
+        @"
+    Error: expected 2 type arguments, provided 1
+       ╭─[ main.rs:3:6 ]
+       │
+     3 │     f::<u32>();
+       │      ───┬───
+       │         ╰───── invalid number of generic arguments
+    ───╯
+    "
+    );
+}
+
+#[test]
+fn fn_too_many_generics() {
+    assert_error!(
+        r#"
+        fn f<T>() {}
+        fn main() {
+            f::<u32, u32>();
+        }
+        "#,
+        @"
+    Error: expected 1 type arguments, provided 2
+       ╭─[ main.rs:3:6 ]
+       │
+     3 │     f::<u32, u32>();
+       │      ──────┬─────
+       │            ╰─────── invalid number of generic arguments
+    ───╯
+    "
+    );
+}
+
+#[test]
+fn struct_missing_generics() {
+    assert_error!(
+        r#"
+        struct S<T1>(T1);
+        fn x() -> Option<S> {
+            None
+        }
+        fn main() {
+            x();
+        }
+        "#,
+        @"
+    Error: missing generics for struct `S`
+       ╭─[ main.rs:2:18 ]
+       │
+     2 │ fn x() -> Option<S> {
+       │                  ┬
+       │                  ╰── expected 1 generic arguments
+    ───╯
+    "
+    );
+}
