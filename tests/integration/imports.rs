@@ -434,6 +434,27 @@ fn import_group_self() {
 }
 
 #[test]
+fn import_colon_crate() {
+    assert_error!(
+        r#"
+        use ::crate;
+
+        fn main() {
+        }
+        "#,
+        @"
+    Error: global paths cannot start with `crate`
+       ╭─[ main.rs:1:7 ]
+       │
+     1 │ use ::crate;
+       │       ──┬──
+       │         ╰──── invalid path
+    ───╯
+    "
+    );
+}
+
+#[test]
 fn import_colon_self() {
     assert_error!(
         r#"
