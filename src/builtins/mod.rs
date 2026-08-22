@@ -8,6 +8,7 @@ use {
         ensure,
         error::{Context, Error, ErrorId, ErrorLevel, Result},
         execution::{ExecutionContext, call_function},
+        namespace::{TypeNamespaceItem, TypeNamespaceItemKind, Visibility},
         operators::WELL_KNOWN_TRAITS,
         package::Package,
         package_config::PackageConfig,
@@ -840,10 +841,34 @@ pub fn register_language_prelude(context: &mut InterpreterContext) -> Result<()>
     context.scopes.add_package(package)?;
     let scope_path = ScopePath::new_package_root(LANGUAGE_PRELUDE_PACKAGE_ID.clone());
     let span = Span::call_site();
-    for name in [
-        "bool", "char", "i8", "i16", "i32", "i64", "i128", "u8", "u16", "u32", "u64", "u128",
-        "isize", "usize", "f32", "f64", "f128", "f16", "str",
+    for (name, type_) in [
+        ("bool", Type::BOOL),
+        ("char", Type::CHAR),
+        ("i8", Type::I8),
+        ("i16", Type::I16),
+        ("i32", Type::I32),
+        ("i64", Type::I64),
+        ("i128", Type::I128),
+        ("u8", Type::U8),
+        ("u16", Type::U16),
+        ("u32", Type::U32),
+        ("u64", Type::U64),
+        ("u128", Type::U128),
+        ("isize", Type::ISIZE),
+        ("usize", Type::USIZE),
+        ("f32", Type::F32),
+        ("f64", Type::F64),
+        ("f128", Type::F128),
+        ("f16", Type::F16),
+        ("str", Type::Str),
     ] {
+        context.scopes.get_mut(&scope_path)?.type_namespace.add(
+            &Ident::new(name, Span::call_site()),
+            TypeNamespaceItem {
+                kind: TypeNamespaceItemKind::PrimitiveType(type_),
+                visibility: Visibility::Public,
+            },
+        )?;
         context.scopes.add_scope(
             &scope_path,
             ScopePathComponent::Type(Ident::new(name, span.clone())),

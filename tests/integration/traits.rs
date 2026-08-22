@@ -1180,3 +1180,35 @@ fn associated_type_in_struct() {
         "S(1)",
     );
 }
+
+#[test]
+fn path_primitive_associated_type() {
+    assert_output(
+        r#"
+        fn main() {
+            let x = u32::clone(&1);
+            println!("{}", x);
+        }
+        "#,
+        "
+        1
+        ",
+    );
+}
+
+#[test]
+fn path_primitive_reexport_associated_type() {
+    assert_output(
+        r#"
+        use u32 as U;
+
+        fn main() {
+            let x = U::clone(&1);
+            println!("{}", x);
+        }
+        "#,
+        "
+        1
+        ",
+    );
+}
