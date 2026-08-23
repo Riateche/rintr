@@ -151,6 +151,10 @@ impl TypeParameters {
         &self.bounds
     }
 
+    pub fn append_bounds(&mut self, other: &Bounds) {
+        self.bounds.append(other);
+    }
+
     pub fn substitute_params(
         &self,
         context: &InterpreterContext,

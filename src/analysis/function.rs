@@ -12,6 +12,7 @@ use {
         execution::{ExecutionContext, ExpressionOutput},
         type_::{FnType, Type},
     },
+    derivative::Derivative,
     derive_more::From,
     indexmap::IndexMap,
     proc_macro2::{Ident, Span},
@@ -21,9 +22,11 @@ use {
 };
 
 /// Everything the analysis of one function needs to know about it.
-#[derive(Debug, Clone, Serialize, Deserialize)]
+#[derive(Derivative, Clone, Serialize, Deserialize)]
+#[derivative(Debug)]
 pub struct FunctionAnalysisInput {
     #[serde(with = "serde_rc")]
+    #[derivative(Debug = "ignore")]
     syn_repr: Arc<SynFn>,
     generics: TypeParameters,
     impl_or_trait_generics: Option<TypeParameters>,

@@ -64,6 +64,8 @@ fn trait_impl_not_in_scope() {
      10 │                 fn print(self, x: u32) {
         │                    ──┬──
         │                      ╰──── unavailable because trait `Print` is not in scope
+        │                      │
+        │                      ╰──── method `print` from trait `crate::mod1::Print` is unavailable: this method can be called on a value of type `crate::mod1::X`, not `&crate::mod1::X`
     ────╯
     "
     );
@@ -1086,24 +1088,33 @@ fn trait_blanket_impl_unsatisfied_bound() {
         }
         "#,
         @r#"
-    Error: the method `f2` exists for unknown type, but its trait bounds were not satisfied
+    Error: no method `f2` found for struct `crate::S` in the current scope
         ╭─[ main.rs:16:25 ]
         │
      16 │     println!("{}", S(3).f2());
-        │                    ────┬─┬──
-        │                        │ ╰──── method cannot be called due to unsatisfied trait bounds
-        │                        │
-        │                        ╰────── the trait bound `crate::S: crate::Tr1` is not satisfied
+        │                         ─┬
+        │                          ╰── unresolved name
+        │
+        ├─[ main.rs:16:25 ]
+        │
+      8 │     fn f2(self) -> u32 {
+        │        ─┬
+        │         ╰── method `f2` from trait `crate::Tr2` is unavailable:
+        │         │
+        │         ╰── the trait bound `crate::S: crate::Tr1` is not satisfied
         │
         ├─[ main.rs:16:25 ]
         │
       7 │ impl<T: Tr1> Tr2 for T {
         │      ───┬──
         │         ╰──── trait bound introduced here
-        │
-     16 │     println!("{}", S(3).f2());
-        │                    ────┬────
-        │                        ╰────── trait `crate::Tr1` is not implemented for struct `crate::S`
+      8 │     fn f2(self) -> u32 {
+        │        ─┬
+        │         ╰── trait `crate::Tr1` is not implemented for struct `crate::S`
+        │         │
+        │         ╰── the trait bound `&crate::S: crate::Tr1` is not satisfied
+        │         │
+        │         ╰── trait `crate::Tr1` is not implemented for type `&crate::S`
     ────╯
     "#
     );

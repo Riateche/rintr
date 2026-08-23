@@ -816,7 +816,7 @@ impl ResolvedTraitImpl {
                         .iter()
                         .find(|i| *i.ident() == item.ident && item.has_default)
                         .context(error_level, "missing default item in trait definition")?;
-                    let item = match item.substitute_params(
+                    let mut item = match item.substitute_params(
                         context,
                         &syn_item.impl_token.span,
                         &mapping,
@@ -826,6 +826,9 @@ impl ResolvedTraitImpl {
                         Ok(item) => item.into(),
                         Err(err) => ImplItemDefinitionOrError::Error(item.ident().clone(), err),
                     };
+                    if let ImplItemDefinitionOrError::Definition(item) = &mut item {
+                        item.append_bounds(type_params.bounds())?;
+                    }
                     lock = slot.lock();
                     Arc::make_mut(
                         &mut lock

@@ -262,6 +262,25 @@ impl ImplItemDefinition {
         }
     }
 
+    pub fn append_bounds(&mut self, bounds: &Bounds) -> Result<()> {
+        let type_params = match self {
+            ImplItemDefinition::Method(item) => item
+                .as_function_mut()
+                .impl_or_trait_generics_mut()
+                .context(ErrorLevel::Detailed, "missing impl generics for method")?,
+            ImplItemDefinition::Const(item) => item
+                .impl_or_trait_params_mut()
+                .context(ErrorLevel::Detailed, "missing impl generics for impl const")?,
+            // TODO: fetch (possibly instantiated) `TraitDefinition` for params.
+            ImplItemDefinition::Type(_item) => bail!(
+                ErrorLevel::Detailed,
+                "unsupported impl_or_trait_params for associated type"
+            ),
+        };
+        type_params.append_bounds(bounds);
+        Ok(())
+    }
+
     /// Returns `true` if the impl item definition is [`Type`].
     ///
     /// [`Type`]: ImplItemDefinition::Type

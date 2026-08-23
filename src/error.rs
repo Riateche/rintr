@@ -720,7 +720,15 @@ impl VecErrorDetailExt for Vec<ErrorDetail> {
         skip_first_if_id: ErrorId,
     ) {
         if error_level == ErrorLevel::Detailed {
-            self.extend_from_slice(err.details_filtering_first(skip_first_if_id));
+            for detail in err.details_filtering_first(skip_first_if_id) {
+                if !self.iter().any(|d| {
+                    d.span().map(|span| span.byte_range())
+                        == detail.span().map(|span| span.byte_range())
+                        && d.message == detail.message
+                }) {
+                    self.push(detail.clone());
+                }
+            }
         }
     }
 }
