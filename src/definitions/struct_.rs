@@ -4,8 +4,7 @@ use {
     crate::{
         context::InterpreterContext,
         definitions::{
-            FieldsDefinitionKind, FunctionDefinition, TypeParameter, TypeParameters,
-            bounds::Bounds, function::FunctionImplementation,
+            FieldsDefinitionKind, FunctionDefinition, TypeParameter, TypeParameters, bounds::Bounds,
         },
         error::{ErrorLevel, Result},
         scope_path::ScopePath,
@@ -201,7 +200,7 @@ impl StructDefinition {
             self.ident().clone(),
             params.clone(),
             false,
-            FunctionImplementation::StructConstructor(self.clone()),
+            self.clone().into(),
             fn_type,
             self.0.struct_scope_path.clone(),
         ))

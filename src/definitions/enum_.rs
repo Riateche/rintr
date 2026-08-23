@@ -5,8 +5,7 @@ use {
         bail,
         context::InterpreterContext,
         definitions::{
-            FieldsDefinitionKind, FunctionDefinition, TypeParameter, TypeParameters,
-            bounds::Bounds, function::FunctionImplementation,
+            FieldsDefinitionKind, FunctionDefinition, TypeParameter, TypeParameters, bounds::Bounds,
         },
         ensure,
         error::{Context, ErrorLevel, Result},
@@ -708,7 +707,7 @@ impl EnumVariantDefinition {
             self.ident().clone(),
             self.enum_.type_params().clone(),
             false,
-            FunctionImplementation::VariantConstructor(self.clone()),
+            self.clone().into(),
             fn_type,
             self.enum_scope_path().clone(),
         ))
