@@ -5,7 +5,7 @@ use {
         definitions::TypeParameter,
         error::{Error, ErrorId, ErrorLevel, Result, unsupported},
         path_resolver::{PathContext, resolve_path_as_type},
-        type_::Type,
+        type_::{PointerType, Type},
     },
     indexmap::IndexMap,
     proc_macro2::Span,
@@ -52,6 +52,11 @@ pub fn syn_type_to_type(
                     target: Box::new(target),
                 })
             }
+        }
+        syn::Type::Ptr(type_) => {
+            let target =
+                syn_type_to_type(context, scope_path, &type_.elem, path_context, error_level)?;
+            Ok(PointerType::new(target, type_.mutability.is_some()).into())
         }
         syn::Type::Never(_) => Ok(Type::Never),
         syn::Type::Infer(_) => Ok(Type::Infer),

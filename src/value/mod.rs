@@ -1,6 +1,7 @@
 mod deferred_deref;
 mod enum_value;
 mod fields_value;
+mod pointer_value;
 mod primitive_value;
 mod ref_value;
 mod struct_value;
@@ -11,6 +12,7 @@ pub use {
     deferred_deref::DeferredDeref,
     enum_value::EnumValue,
     fields_value::FieldsValueKind,
+    pointer_value::PointerValue,
     ref_value::{RefMutValue, RefValue},
     struct_value::StructValue,
     tuple_value::TupleValue,

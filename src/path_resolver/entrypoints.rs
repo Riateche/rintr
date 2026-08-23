@@ -403,6 +403,7 @@ pub fn resolve_path_as_import(
             | Type::Fn(..)
             | Type::Ref { .. }
             | Type::RefMut { .. }
+            | Type::Pointer(_)
             | Type::DeferredDeref { .. }
             | Type::GenericParameter(..)
             | Type::AssociatedType(_)
