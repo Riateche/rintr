@@ -1,0 +1,86 @@
+use crate::{assert_error, runner::assert_output};
+
+#[test]
+fn type_alias_basic() {
+    assert_output(
+        r#"
+        struct S(u32);
+        type T = S;
+
+        fn main() {
+            let a: S = S(1);
+            let b: T = S(2);
+            println!("{}", a);
+            println!("{}", b);
+        }
+        "#,
+        "
+        S(1)
+        S(2)
+        ",
+    );
+}
+
+#[test]
+fn type_alias_generic() {
+    assert_output(
+        r#"
+        struct S<T> { value: T }
+        type A = S<u32>;
+
+        fn main() {
+            let a = A { value: 1 };
+            println!("{}", a);
+        }
+        "#,
+        "
+        S { value: 1 }
+        ",
+    );
+}
+
+#[test]
+fn type_alias_not_in_value_namespace() {
+    assert_error!(
+        r#"
+        struct S(u32);
+        type T = S;
+
+        fn main() {
+            T(1);
+        }
+        "#,
+        @"
+    Error: cannot find `T` in current scope
+       ╭─[ main.rs:5:5 ]
+       │
+     5 │     T(1);
+       │     ┬
+       │     ╰── not found
+    ───╯
+    "
+    );
+}
+
+#[test]
+fn type_alias_not_in_value_namespace2() {
+    assert_error!(
+        r#"
+        struct S;
+        type T = S;
+
+        fn main() {
+            T;
+        }
+        "#,
+        @"
+    Error: cannot find `T` in current scope
+       ╭─[ main.rs:5:5 ]
+       │
+     5 │     T;
+       │     ┬
+       │     ╰── not found
+    ───╯
+    "
+    );
+}

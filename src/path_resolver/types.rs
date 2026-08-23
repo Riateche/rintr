@@ -11,7 +11,7 @@ use {
         },
         path_resolver::{
             errors::cannot_descend_into_enum_variant,
-            generics::{scope_to_trait, scope_to_type},
+            generics::{scope_to_trait, scope_to_type, type_alias_to_type},
         },
         scope_path::ScopePath,
         type_::Type,
@@ -202,8 +202,15 @@ impl ResolvedPath {
                 TypeNamespaceItemKind::TraitAlias(scope_path) => {
                     ResolutionPos::Scope(scope_path.clone())
                 }
-                TypeNamespaceItemKind::TypeAlias(scope_path) => {
-                    ResolutionPos::Scope(scope_path.clone())
+                TypeNamespaceItemKind::TypeAlias(item) => {
+                    let type_ = type_alias_to_type(
+                        ctx.interpreter,
+                        item,
+                        true,
+                        ctx.error_level,
+                        &ctx.segment.span(),
+                    )?;
+                    ResolutionPos::Type(type_)
                 }
                 TypeNamespaceItemKind::EnumVariant(variant) => {
                     bail!(cannot_descend_into_enum_variant(ctx, variant.path()));

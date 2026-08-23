@@ -4,7 +4,7 @@ use {
         context::InterpreterContext,
         definitions::{
             ConstItem, EnumItem, EnumVariantItem, EnumVariantValueItem, FunctionItem, StaticItem,
-            StructItem, StructValueItem, TraitItem, TypeParameters,
+            StructItem, StructValueItem, TraitItem, TypeAliasItem, TypeParameters,
         },
         ensure,
         error::{Error, ErrorId, ErrorLevel, Result},
@@ -33,7 +33,7 @@ pub enum TypeNamespaceItemKind {
     PrimitiveType(Type),
     Trait(TraitItem),
     TraitAlias(ScopePath),
-    TypeAlias(ScopePath),
+    TypeAlias(TypeAliasItem),
     EnumVariant(EnumVariantItem),
 }
 
@@ -96,9 +96,7 @@ impl TypeNamespaceItemKind {
             TypeNamespaceItemKind::ExternCrate(target) => {
                 format!("extern crate `{}`", target.display())
             }
-            TypeNamespaceItemKind::TypeAlias(scope_path) => {
-                format!("type alias {scope_path}")
-            }
+            TypeNamespaceItemKind::TypeAlias(item) => item.description_for_error(),
         }
     }
 

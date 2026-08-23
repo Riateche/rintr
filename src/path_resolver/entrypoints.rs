@@ -13,7 +13,7 @@ use {
         path_resolver::{
             PathContext,
             errors::expected_x_got_y_error,
-            generics::{struct_to_type, trait_to_instance},
+            generics::{struct_to_type, trait_to_instance, type_alias_to_type},
             resolve_path, resolve_path_as_type_both_stages,
             types::{ResolvePathArgs, ResolvedPath},
         },
@@ -148,6 +148,21 @@ pub fn resolve_path_as_struct_variant_or_union(
                         .definition(context, error_level)?
                         .variant(item.ident())?,
                 ))
+            }
+            TypeNamespaceItemKind::TypeAlias(item) => {
+                let type_ = type_alias_to_type(context, item, true, error_level, &path.span())?;
+                match type_ {
+                    Type::Struct(struct_type) => Ok(StructVariantOrUnionDefinition::Struct(
+                        struct_type.struct_definition(context, &path.span(), error_level)?,
+                    )),
+                    _ => Err(expected_x_got_y_error(
+                        ErrorId::ExpectedStructVariantOrUnion,
+                        "struct, variant or union",
+                        &resolved.description_for_error(),
+                        path,
+                        error_level,
+                    )),
+                }
             }
             _ => Err(expected_x_got_y_error(
                 ErrorId::ExpectedStructVariantOrUnion,
