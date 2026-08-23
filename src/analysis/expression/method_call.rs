@@ -100,6 +100,7 @@ impl MethodCallExpression {
             context.interpreter,
             self.syn_repr.method.span(),
             &mapping,
+            None,
             context.error_level,
         )?;
 

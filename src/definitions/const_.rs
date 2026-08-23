@@ -6,7 +6,7 @@ use {
         analysis::{ConstAnalysisInput, ConstBody},
         bail,
         context::InterpreterContext,
-        definitions::{TypeParameters, trait_::instantiated_trait},
+        definitions::{TraitInstance, TypeParameters, trait_::instantiated_trait},
         error::{Context, ErrorLevel, Result},
         path_resolver::PathContext,
         scopes::TraitRequest,
@@ -269,11 +269,12 @@ impl ConstDefinition {
         context: &InterpreterContext,
         span: &Span,
         mapping: &IndexMap<Type, Type>,
+        known_impl: Option<&(Type, TraitInstance)>,
         error_level: ErrorLevel,
     ) -> Result<ConstDefinition> {
         Self(Arc::new(ConstDefinitionInner {
             impl_or_trait_params: if let Some(g) = &self.0.impl_or_trait_params {
-                Some(g.substitute_params(context, span, mapping, error_level)?)
+                Some(g.substitute_params(context, span, mapping, known_impl, error_level)?)
             } else {
                 None
             },
@@ -293,7 +294,7 @@ impl ConstDefinition {
             expr: self.0.expr.clone(),
             body: self.0.body.clone(),
         }))
-        .resolve_trait_item(context, span, error_level)
+        .resolve_trait_item(context, span, known_impl, error_level)
     }
 
     /// Replace a trait const with the one its implementation provides, once `Self` is
@@ -302,9 +303,14 @@ impl ConstDefinition {
         self,
         context: &InterpreterContext,
         span: &Span,
+        known_impl: Option<&(Type, TraitInstance)>,
         error_level: ErrorLevel,
     ) -> Result<Self> {
         if !self.0.is_trait_item {
+            return Ok(self);
+        }
+        if known_impl.is_some() {
+            // We're already in a trait impl, so there is no need to substitute.
             return Ok(self);
         }
         let Some(trait_generics) = &self.0.impl_or_trait_params else {

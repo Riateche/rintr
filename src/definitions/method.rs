@@ -3,7 +3,8 @@ use {
         ScopePath,
         context::InterpreterContext,
         definitions::{
-            FunctionDefinition, TraitDefinition, TypeParameters, function::FunctionItemKind,
+            FunctionDefinition, TraitDefinition, TraitInstance, TypeParameters,
+            function::FunctionItemKind,
         },
         error::{ErrorLevel, Result},
         scope_path::ScopePathComponent,
@@ -108,13 +109,17 @@ impl MethodDefinition {
         context: &InterpreterContext,
         span: &Span,
         mapping: &IndexMap<Type, Type>,
+        known_impl: Option<&(Type, TraitInstance)>,
         error_level: ErrorLevel,
     ) -> Result<MethodDefinition> {
         let inner = MethodDefinitionInner {
-            function: self
-                .0
-                .function
-                .substitute_params(context, span, mapping, error_level)?,
+            function: self.0.function.substitute_params(
+                context,
+                span,
+                mapping,
+                known_impl,
+                error_level,
+            )?,
             self_type: self
                 .0
                 .self_type

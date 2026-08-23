@@ -68,6 +68,7 @@ pub fn parse_path_expression(
                 context.interpreter,
                 &syn_repr.span(),
                 &mapping,
+                None,
                 context.error_level,
             )?;
             FunctionPointerExpression::new(definition, syn_repr).into()
@@ -139,6 +140,7 @@ pub fn parse_path_expression(
                     context.interpreter,
                     &syn_repr.span(),
                     &mapping,
+                    None,
                     context.error_level,
                 )?;
             }

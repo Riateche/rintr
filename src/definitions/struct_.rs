@@ -223,6 +223,7 @@ impl StructDefinition {
                 context,
                 span,
                 mapping,
+                None,
                 error_level,
             )?,
             struct_scope_path: self.0.struct_scope_path.clone(),

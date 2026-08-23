@@ -45,6 +45,7 @@ impl ConstPattern {
             context.interpreter,
             &self.syn_repr.span(),
             context.current_type_substitutions,
+            None,
             context.error_level,
         )?;
         context.equalize_types(
@@ -77,6 +78,7 @@ impl ConstPattern {
                 context,
                 span,
                 mapping,
+                None,
                 error_level,
             )?,
             syn_repr: self.syn_repr.clone(),

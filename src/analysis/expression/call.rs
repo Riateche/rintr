@@ -124,6 +124,7 @@ impl CallExpression {
             context.interpreter,
             &operation_span,
             &mapping,
+            None,
             context.error_level,
         )?;
 

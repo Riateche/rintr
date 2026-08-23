@@ -4,7 +4,7 @@ use {
     crate::{
         ScopePath, bail,
         context::InterpreterContext,
-        definitions::bounds::Bounds,
+        definitions::{TraitInstance, bounds::Bounds},
         ensure,
         error::{Error, ErrorId, ErrorLevel, Result},
         type_::Type,
@@ -156,11 +156,12 @@ impl TypeParameters {
         context: &InterpreterContext,
         span: &Span,
         mapping: &IndexMap<Type, Type>,
+        known_impl: Option<&(Type, TraitInstance)>,
         error_level: ErrorLevel,
     ) -> Result<Self> {
-        let bounds = self
-            .bounds
-            .substitute_params(mapping, context, span, error_level)?;
+        let bounds =
+            self.bounds
+                .substitute_params(mapping, known_impl, context, span, error_level)?;
         let mut values = Vec::new();
         for (i, param) in self.params.iter().enumerate() {
             let value = if let Some(value) = mapping.get(&Type::GenericParameter(param.clone())) {
