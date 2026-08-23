@@ -17,8 +17,8 @@ use {
     indexmap::IndexMap,
     proc_macro2::Span,
     serde::{Deserialize, Serialize},
-    std::sync::Arc,
-    syn::Ident,
+    std::{borrow::Cow, sync::Arc},
+    syn::{Ident, spanned::Spanned},
 };
 
 /// A const body with every path resolved and every expression typed.
@@ -115,6 +115,15 @@ impl SynConst {
             SynConst::Impl(item) => Some(&item.expr),
             SynConst::Trait(item) => item.default.as_ref().map(|(_eq, expr)| expr),
             SynConst::Discriminant(item) => item.discriminant.as_ref().map(|(_eq, expr)| expr),
+        }
+    }
+
+    pub fn span(&self) -> Cow<'_, Span> {
+        match self {
+            SynConst::Regular(item) => item.span(),
+            SynConst::Impl(item) => item.span(),
+            SynConst::Trait(item) => item.span(),
+            SynConst::Discriminant(item) => item.span(),
         }
     }
 }

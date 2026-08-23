@@ -116,7 +116,7 @@ impl CallExpression {
             SynExprCall::Index(expr) => SynExprFunctionPointer::Index(expr.clone()),
         };
 
-        let mut mapping = context.insert_unknowns_mapping(method.as_function().generics());
+        let mut mapping = context.insert_unknowns_mapping(method.as_function().type_params());
         if let Some(generics) = method.as_function().impl_or_trait_generics() {
             mapping.extend(context.insert_unknowns_mapping(generics));
         }

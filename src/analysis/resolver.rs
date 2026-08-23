@@ -1,6 +1,6 @@
 use {
     crate::{
-        Context, ErrorLevel, Result, ScopePath,
+        Context, Error, ErrorId, ErrorLevel, Result, ScopePath,
         analysis::{
             Block, BlockOrExpression, FunctionBody, Local, LocalBindingIdent, LocalInitValue,
             Statement, SynFn,
@@ -20,8 +20,9 @@ use {
     derive_more::From,
     indexmap::IndexMap,
     itertools::Itertools,
+    proc_macro2::Span,
     serde::{Deserialize, Serialize},
-    std::{mem, sync::Arc},
+    std::{borrow::Cow, mem, sync::Arc},
     syn::{Ident, spanned::Spanned},
 };
 
@@ -46,6 +47,13 @@ impl SynFnOrConst {
             None
         }
     }
+
+    pub fn span(&self) -> Cow<'_, Span> {
+        match self {
+            SynFnOrConst::Fn(item) => item.span(),
+            SynFnOrConst::Const(item) => item.span(),
+        }
+    }
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -63,6 +71,8 @@ pub enum FunctionOrConstBody {
     Function(FunctionBody),
     Const(ConstBody),
 }
+
+const MAX_ITERATIONS: usize = 64;
 
 pub fn resolve_function_or_const(
     context: &InterpreterContext,
@@ -209,7 +219,7 @@ pub fn resolve_function_or_const(
         }
     };
 
-    loop {
+    for iteration in 1..=MAX_ITERATIONS {
         *context.had_progress = false;
 
         // Failures are expected while iterating towards a fixpoint, and all but the last
@@ -240,14 +250,31 @@ pub fn resolve_function_or_const(
 
         if *context.had_progress {
             context.strength = 0;
-        } else if context.strength == MAX_STRENGTH {
+        } else if context.strength == MAX_STRENGTH || iteration == MAX_ITERATIONS {
             context.ensure_full_resolution = true;
             // This error is the one that gets reported, so resolve once more to
             // collect the diagnostics we skipped above. Substitutions are only
             // updated on success, so the state is exactly what it was for the failed
             // run and this must fail the same way.
             context.error_level = ErrorLevel::Detailed;
-            resolve_locals_and_block(&mut block_or_expr, &mut context)?;
+            let result = resolve_locals_and_block(&mut block_or_expr, &mut context);
+            if iteration == MAX_ITERATIONS {
+                match result {
+                    Ok(_) => bail!(Error::new(
+                        ErrorId::BodyResolverMaxIterationsExceeded,
+                        &context.syn_repr.span(),
+                        format!("unable to resolve types after {MAX_ITERATIONS} iterations"),
+                        "succeeded only on the last iteration",
+                        ErrorLevel::Detailed
+                    )),
+                    Err(err) => bail!(err.with_detail(
+                        &context.syn_repr.span(),
+                        format!("unable to resolve types after {MAX_ITERATIONS} iterations"),
+                    )),
+                }
+            } else {
+                result?;
+            }
             break;
         } else {
             context.strength += 1;

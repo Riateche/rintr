@@ -107,7 +107,7 @@ impl FunctionPointerExpression {
         )?;
 
         if context.ensure_full_resolution {
-            for (param, type_) in self.definition.generics().pairs() {
+            for (param, type_) in self.definition.type_params().pairs() {
                 if type_.has_unknowns(context.known_params) {
                     let fn_text = if self.definition.has_receiver_argument() {
                         "method"

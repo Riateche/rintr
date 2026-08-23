@@ -26,7 +26,7 @@ pub fn call_function(
         generics.ensure_all_set(span, context.error_level)?;
     }
     function
-        .generics()
+        .type_params()
         .ensure_all_set(span, context.error_level)?;
 
     // Analysis checks call sites, so a mismatch here means the caller built the
@@ -64,7 +64,7 @@ pub fn call_function(
 
     if let Some(builtin) = function.builtin() {
         let input = BuiltinFunctionInput {
-            generic_arguments: function.generics().values(),
+            generic_arguments: function.type_params().values(),
             arguments: arguments
                 .into_iter()
                 .map(|(span, value)| BuiltinFunctionArgument { span, value })

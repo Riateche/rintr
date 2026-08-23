@@ -215,7 +215,10 @@ pub fn apply_generic_arguments(
 
             match item {
                 ImplItemDefinition::Method(method) => {
-                    let mapping = method.as_function().generics().create_mapping(&arguments)?;
+                    let mapping = method
+                        .as_function()
+                        .type_params()
+                        .create_mapping(&arguments)?;
                     let new_method = method.substitute_params(
                         ctx.interpreter,
                         &ctx.segment.arguments.span(),
