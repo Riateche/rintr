@@ -7,8 +7,9 @@ use {
         builtins::BuiltinFn,
         context::InterpreterContext,
         definitions::{
-            EnumVariantDefinition, StructDefinition, TraitInstance, TypeParameter, as_mut_unwrap,
-            bounds::Bounds, generic_param::TypeParameters, trait_::instantiated_trait,
+            EnumVariantDefinition, StructDefinition, StructOrVariantDefinition, TraitInstance,
+            TypeParameter, as_mut_unwrap, bounds::Bounds, generic_param::TypeParameters,
+            trait_::instantiated_trait,
         },
         error::{Context, ErrorLevel, Result},
         parser::ItemFnNoBody,
@@ -29,7 +30,7 @@ use {
         hash::{Hash, Hasher},
         sync::Arc,
     },
-    syn::{Ident, spanned::Spanned},
+    syn::Ident,
 };
 
 use crate::{scope_path::ScopePath, type_::FnType, value::ValueBox};
@@ -58,6 +59,11 @@ impl FunctionItemKind {
             FunctionItemKind::NoBody(item) => &item.sig,
             FunctionItemKind::TraitDefault { item, .. } => &item.sig,
         }
+    }
+
+    pub fn has_receiver_argument(&self) -> bool {
+        let sig = self.sig();
+        matches!(sig.inputs.first(), Some(syn::FnArg::Receiver(_)))
     }
 
     pub fn attrs(&self) -> &[syn::Attribute] {
@@ -143,10 +149,11 @@ impl FunctionItem {
 #[derivative(Debug)]
 struct FunctionDefinitionInner {
     ident: Ident,
+    impl_or_trait_params: Option<TypeParameters>,
     type_params: TypeParameters,
     is_test: bool,
     implementation: FunctionImplementation,
-    implementation2: FunctionImplementation2,
+    has_receiver_argument: bool,
     fn_type: FnType,
     /// Definition scope. Used as the scope for the block when executing the function.
     fn_scope_path: ScopePath,
@@ -210,62 +217,45 @@ impl FunctionDefinition {
             .get(fn_scope_path)?
             .set_bounds(bounds.clone());
 
-        let implementation = match item {
-            FunctionItemKind::Regular(item) => {
-                FunctionImplementation::Regular(Arc::new(item.clone()))
-            }
-            FunctionItemKind::TraitDefault { item, trait_params } => {
-                FunctionImplementation::TraitDefault {
-                    item: item.clone(),
-                    trait_generics: trait_params.clone(),
-                }
-            }
-            FunctionItemKind::Associated { item, impl_params } => {
-                FunctionImplementation::Associated {
-                    item: item.clone(),
-                    impl_generics: impl_params.clone(),
-                }
-            }
-            FunctionItemKind::NoBody(item) => {
-                FunctionImplementation::NoBody(Arc::new(item.clone()))
-            }
+        let impl_or_trait_params = match item {
+            FunctionItemKind::Regular(_) | FunctionItemKind::NoBody(_) => None,
+            FunctionItemKind::TraitDefault { trait_params, .. } => Some(trait_params.clone()),
+            FunctionItemKind::Associated { impl_params, .. } => Some(impl_params.clone()),
         };
 
         let generics = TypeParameters::new(generics, bounds);
         let fn_type = FnType::new(arguments, return_type);
-        let implementation2 = match &implementation {
-            FunctionImplementation::Regular(_)
-            | FunctionImplementation::Associated { .. }
-            | FunctionImplementation::TraitDefault { .. } => {
-                let syn_repr: SynFn = match &implementation {
-                    FunctionImplementation::Regular(item_fn) => (**item_fn).clone().into(),
-                    FunctionImplementation::Associated { item, .. } => (**item).clone().into(),
-                    FunctionImplementation::TraitDefault { item, .. } => (**item).clone().into(),
-                    FunctionImplementation::VariantConstructor(_)
-                    | FunctionImplementation::StructConstructor(_)
-                    | FunctionImplementation::NoBody(_) => {
-                        bail!(ErrorLevel::Detailed, "invalid function kind")
+        let implementation = match item {
+            FunctionItemKind::Regular(_)
+            | FunctionItemKind::Associated { .. }
+            | FunctionItemKind::TraitDefault { .. } => {
+                let syn_repr: SynFn = match item {
+                    FunctionItemKind::Regular(item_fn) => item_fn.clone().into(),
+                    FunctionItemKind::Associated { item, .. } => (**item).clone().into(),
+                    FunctionItemKind::TraitDefault { item, .. } => (**item).clone().into(),
+                    FunctionItemKind::NoBody(_) => {
+                        unreachable!()
                     }
                 };
                 let input = FunctionAnalysisInput::new(
                     Arc::new(syn_repr),
                     generics.clone(),
-                    implementation.impl_or_trait_generics().cloned(),
+                    impl_or_trait_params.clone(),
                     fn_type.clone(),
                     fn_scope_path.clone(),
                 );
-                FunctionImplementation2::Regular(input, Arc::new(Mutex::new(None)))
+                FunctionImplementation::Regular(input, Arc::new(Mutex::new(None)))
             }
-            FunctionImplementation::VariantConstructor(_)
-            | FunctionImplementation::StructConstructor(_) => unreachable!(),
-            FunctionImplementation::NoBody(item) => FunctionImplementation2::NoBody(item.clone()),
+            FunctionItemKind::NoBody(item) => FunctionImplementation::NoBody(item.clone().into()),
         };
+
         Ok(FunctionDefinition(Arc::new(FunctionDefinitionInner {
             ident: item.sig().ident.clone(),
+            impl_or_trait_params,
             type_params: generics,
             is_test: item.attrs().iter().any(|a| a.path().is_ident("test")),
             implementation,
-            implementation2,
+            has_receiver_argument: item.has_receiver_argument(),
             fn_type,
             fn_scope_path: fn_scope_path.clone(),
             builtin: None,
@@ -277,31 +267,24 @@ impl FunctionDefinition {
         ident: Ident,
         generics: TypeParameters,
         is_test: bool,
-        implementation: FunctionImplementation,
+        definition: StructOrVariantDefinition,
         fn_type: FnType,
         fn_scope_path: ScopePath,
     ) -> Self {
         Self(Arc::new(FunctionDefinitionInner {
-            implementation2: match &implementation {
-                FunctionImplementation::Regular(_)
-                | FunctionImplementation::Associated { .. }
-                | FunctionImplementation::TraitDefault { .. } => {
-                    panic!("invalid implementation kind");
+            implementation: match &definition {
+                StructOrVariantDefinition::Struct(definition) => {
+                    FunctionImplementation::StructConstructor(definition.clone())
                 }
-                FunctionImplementation::VariantConstructor(definition) => {
-                    FunctionImplementation2::VariantConstructor(definition.clone())
-                }
-                FunctionImplementation::StructConstructor(definition) => {
-                    FunctionImplementation2::StructConstructor(definition.clone())
-                }
-                FunctionImplementation::NoBody(item) => {
-                    FunctionImplementation2::NoBody(item.clone())
+                StructOrVariantDefinition::Variant(definition) => {
+                    FunctionImplementation::VariantConstructor(definition.clone())
                 }
             },
             ident,
+            impl_or_trait_params: None,
             type_params: generics,
             is_test,
-            implementation,
+            has_receiver_argument: false,
             fn_type,
             fn_scope_path,
             builtin: None,
@@ -318,10 +301,6 @@ impl FunctionDefinition {
 
     pub fn implementation(&self) -> &FunctionImplementation {
         &self.0.implementation
-    }
-
-    pub fn implementation2(&self) -> &FunctionImplementation2 {
-        &self.0.implementation2
     }
 
     pub fn fn_type(&self) -> &FnType {
@@ -341,13 +320,11 @@ impl FunctionDefinition {
     }
 
     pub fn impl_or_trait_generics(&self) -> Option<&TypeParameters> {
-        self.0.implementation.impl_or_trait_generics()
+        self.0.impl_or_trait_params.as_ref()
     }
 
     pub fn impl_or_trait_generics_mut(&mut self) -> Option<&mut TypeParameters> {
-        Arc::make_mut(&mut self.0)
-            .implementation
-            .impl_or_trait_generics_mut()
+        Arc::make_mut(&mut self.0).impl_or_trait_params.as_mut()
     }
 
     pub fn builtin(&self) -> Option<&BuiltinFn> {
@@ -376,64 +353,23 @@ impl FunctionDefinition {
 
         let inner = FunctionDefinitionInner {
             ident: self.0.ident.clone(),
+            impl_or_trait_params: self
+                .0
+                .impl_or_trait_params
+                .as_ref()
+                .map(|params| {
+                    params.substitute_params(context, span, mapping, known_impl, error_level)
+                })
+                .transpose()?,
             type_params: new_generics.clone(),
             is_test: self.is_test(),
-            implementation: match &self.0.implementation {
-                FunctionImplementation::Regular(item) => {
-                    FunctionImplementation::Regular(item.clone())
-                }
-                FunctionImplementation::TraitDefault {
-                    item,
-                    trait_generics,
-                } => FunctionImplementation::TraitDefault {
-                    item: item.clone(),
-                    trait_generics: trait_generics.substitute_params(
-                        context,
-                        span,
-                        mapping,
-                        known_impl,
-                        error_level,
-                    )?,
-                },
-                FunctionImplementation::Associated {
-                    item,
-                    impl_generics,
-                } => FunctionImplementation::Associated {
-                    item: item.clone(),
-                    impl_generics: impl_generics.substitute_params(
-                        context,
-                        span,
-                        mapping,
-                        known_impl,
-                        error_level,
-                    )?,
-                },
-                FunctionImplementation::VariantConstructor(variant) => {
-                    FunctionImplementation::VariantConstructor(variant.substitute_params(
-                        context,
-                        span,
-                        mapping,
-                        error_level,
-                    )?)
-                }
-                FunctionImplementation::StructConstructor(struct_) => {
-                    FunctionImplementation::StructConstructor(struct_.substitute_params(
-                        context,
-                        span,
-                        mapping,
-                        error_level,
-                    )?)
-                }
-                FunctionImplementation::NoBody(item) => {
-                    FunctionImplementation::NoBody(item.clone())
-                }
-            },
-            implementation2: self.0.implementation2.substitute_params(
+            implementation: self.0.implementation.substitute_params(
                 context,
                 span,
                 mapping,
                 error_level,
             )?,
+            has_receiver_argument: self.0.has_receiver_argument,
             fn_type: self
                 .0
                 .fn_type
@@ -457,7 +393,10 @@ impl FunctionDefinition {
         span: &Span,
         error_level: ErrorLevel,
     ) -> Result<Self> {
-        let Some(trait_generics) = self.0.implementation.trait_generics() else {
+        if !self.0.implementation.is_trait_default() {
+            return Ok(self);
+        }
+        let Some(trait_generics) = &self.0.impl_or_trait_params else {
             return Ok(self);
         };
         let Some((self_type, trait_instance)) = instantiated_trait(context, trait_generics)? else {
@@ -488,7 +427,7 @@ impl FunctionDefinition {
         context: &InterpreterContext,
         error_level: ErrorLevel,
     ) -> Result<FunctionBody> {
-        let FunctionImplementation2::Regular(input, body) = &self.0.implementation2 else {
+        let FunctionImplementation::Regular(input, body) = &self.0.implementation else {
             bail!(ErrorLevel::Detailed, "not a regular function");
         };
 
@@ -498,7 +437,7 @@ impl FunctionDefinition {
             .current_mapping()
             .map(|(t, v)| (Type::GenericParameter(t), v))
             .collect::<IndexMap<_, _>>();
-        if let Some(impl_generics) = self.0.implementation.impl_or_trait_generics() {
+        if let Some(impl_generics) = &self.0.impl_or_trait_params {
             mapping.extend(
                 impl_generics
                     .current_mapping()
@@ -518,37 +457,13 @@ impl FunctionDefinition {
     }
 
     pub fn has_receiver_argument(&self) -> bool {
-        self.0
-            .implementation
-            .signature()
-            .is_some_and(|sig| matches!(sig.inputs.first(), Some(syn::FnArg::Receiver(_))))
+        self.0.has_receiver_argument
     }
-}
-
-#[derive(Derivative, Clone, Serialize, Deserialize)]
-#[derivative(Debug)]
-pub enum FunctionImplementation {
-    Regular(#[serde(with = "serde_rc")] Arc<syn::ItemFn>),
-    Associated {
-        #[serde(with = "serde_rc")]
-        #[derivative(Debug = "ignore")]
-        item: Arc<syn::ImplItemFn>,
-        impl_generics: TypeParameters,
-    },
-    TraitDefault {
-        #[serde(with = "serde_rc")]
-        #[derivative(Debug = "ignore")]
-        item: Arc<syn::TraitItemFn>,
-        trait_generics: TypeParameters,
-    },
-    VariantConstructor(EnumVariantDefinition),
-    StructConstructor(StructDefinition),
-    NoBody(#[serde(with = "serde_rc")] Arc<ItemFnNoBody>),
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[allow(clippy::large_enum_variant)]
-pub enum FunctionImplementation2 {
+pub enum FunctionImplementation {
     Regular(
         FunctionAnalysisInput,
         #[serde(with = "serde_rc")] Arc<Mutex<Option<FunctionBody>>>,
@@ -558,7 +473,7 @@ pub enum FunctionImplementation2 {
     NoBody(#[serde(with = "serde_rc")] Arc<ItemFnNoBody>),
 }
 
-impl FunctionImplementation2 {
+impl FunctionImplementation {
     pub fn substitute_params(
         &self,
         context: &InterpreterContext,
@@ -577,110 +492,38 @@ impl FunctionImplementation2 {
             Self::NoBody(item) => Ok(Self::NoBody(item.clone())),
         }
     }
-}
 
-impl FunctionImplementation {
-    pub fn signature(&self) -> Option<&syn::Signature> {
-        match self {
-            FunctionImplementation::Regular(item) => Some(&item.sig),
-            FunctionImplementation::Associated { item, .. } => Some(&item.sig),
-            FunctionImplementation::TraitDefault { item, .. } => Some(&item.sig),
-            FunctionImplementation::NoBody(item) => Some(&item.sig),
-            FunctionImplementation::VariantConstructor { .. }
-            | FunctionImplementation::StructConstructor { .. } => None,
-        }
-    }
-
-    #[allow(dead_code)]
-    pub fn block(&self) -> Option<&syn::Block> {
-        match self {
-            FunctionImplementation::Regular(item) => Some(&item.block),
-            FunctionImplementation::Associated { item, .. } => Some(&item.block),
-            FunctionImplementation::TraitDefault { item, .. } => item.default.as_ref(),
-            FunctionImplementation::NoBody(_)
-            | FunctionImplementation::VariantConstructor { .. }
-            | FunctionImplementation::StructConstructor { .. } => None,
+    pub fn is_trait_default(&self) -> bool {
+        if let Self::Regular(input, _) = self {
+            input.is_trait_default()
+        } else {
+            false
         }
     }
 
     pub fn return_type_span(&self) -> Cow<'_, Span> {
         match self {
-            FunctionImplementation::Regular(_)
-            | FunctionImplementation::Associated { .. }
-            | FunctionImplementation::TraitDefault { .. }
-            | FunctionImplementation::NoBody(_) => {
-                let sig = self.signature().expect("unexpected lack of signature");
-                match &sig.output {
-                    syn::ReturnType::Default => Cow::Borrowed(sig.ident.span()),
-                    syn::ReturnType::Type(_, type_) => type_.span(),
-                }
+            FunctionImplementation::Regular(input, _) => input.return_type_span(),
+            FunctionImplementation::VariantConstructor(definition) => {
+                Cow::Borrowed(definition.ident().span())
             }
-            FunctionImplementation::VariantConstructor(variant) => {
-                Cow::Borrowed(variant.ident().span())
+            FunctionImplementation::StructConstructor(definition) => {
+                Cow::Borrowed(definition.ident().span())
             }
-            FunctionImplementation::StructConstructor(struct_) => {
-                Cow::Borrowed(struct_.ident().span())
-            }
+            FunctionImplementation::NoBody(item) => Cow::Borrowed(item.sig.ident.span()),
         }
     }
 
-    pub fn ident_span(&self) -> Cow<'_, Span> {
+    pub fn arguments_span(&self) -> Cow<'_, Span> {
         match self {
-            FunctionImplementation::Regular(item) => item.sig.inputs.span(),
-            FunctionImplementation::Associated { item, .. } => item.sig.inputs.span(),
-            FunctionImplementation::TraitDefault { item, .. } => item.sig.inputs.span(),
-            FunctionImplementation::NoBody(item) => item.sig.inputs.span(),
-            FunctionImplementation::VariantConstructor(variant) => {
-                Cow::Borrowed(variant.ident().span())
+            FunctionImplementation::Regular(input, _) => input.arguments_span(),
+            FunctionImplementation::VariantConstructor(definition) => {
+                Cow::Borrowed(definition.ident().span())
             }
-            FunctionImplementation::StructConstructor(struct_) => {
-                Cow::Borrowed(struct_.ident().span())
+            FunctionImplementation::StructConstructor(definition) => {
+                Cow::Borrowed(definition.ident().span())
             }
+            FunctionImplementation::NoBody(item) => Cow::Borrowed(item.sig.ident.span()),
         }
-    }
-
-    /// Generic parameters of the trait this item belongs to, if it is a trait item.
-    ///
-    /// An item of an `impl` block is not a trait item even when the block implements a
-    /// trait: it already is the implementation.
-    pub fn trait_generics(&self) -> Option<&TypeParameters> {
-        match self {
-            FunctionImplementation::TraitDefault { trait_generics, .. } => Some(trait_generics),
-            FunctionImplementation::Associated { .. }
-            | FunctionImplementation::Regular(_)
-            | FunctionImplementation::VariantConstructor { .. }
-            | FunctionImplementation::StructConstructor { .. }
-            | FunctionImplementation::NoBody(_) => None,
-        }
-    }
-
-    pub fn impl_or_trait_generics(&self) -> Option<&TypeParameters> {
-        match self {
-            FunctionImplementation::Associated { impl_generics, .. } => Some(impl_generics),
-            FunctionImplementation::TraitDefault { trait_generics, .. } => Some(trait_generics),
-            FunctionImplementation::Regular(_)
-            | FunctionImplementation::VariantConstructor { .. }
-            | FunctionImplementation::StructConstructor { .. }
-            | FunctionImplementation::NoBody(_) => None,
-        }
-    }
-
-    pub fn impl_or_trait_generics_mut(&mut self) -> Option<&mut TypeParameters> {
-        match self {
-            FunctionImplementation::Associated { impl_generics, .. } => Some(impl_generics),
-            FunctionImplementation::TraitDefault { trait_generics, .. } => Some(trait_generics),
-            FunctionImplementation::Regular(_)
-            | FunctionImplementation::VariantConstructor { .. }
-            | FunctionImplementation::StructConstructor { .. }
-            | FunctionImplementation::NoBody(_) => None,
-        }
-    }
-
-    /// Returns `true` if the function implementation is [`TraitDefault`].
-    ///
-    /// [`TraitDefault`]: FunctionImplementation::TraitDefault
-    #[must_use]
-    pub fn is_trait_default(&self) -> bool {
-        matches!(self, Self::TraitDefault { .. })
     }
 }

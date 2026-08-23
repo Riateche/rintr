@@ -6,7 +6,7 @@ use {
         bail,
         builtins::{BuiltinFunctionArgument, BuiltinFunctionInput},
         context::InterpreterContext,
-        definitions::{ConstDefinition, FunctionDefinition, FunctionImplementation2},
+        definitions::{ConstDefinition, FunctionDefinition, FunctionImplementation},
         error::{Error, ErrorId, ErrorLevel, Result},
         execution::ExpressionOutput,
         execution::{CallFrame, ExecutionContext},
@@ -75,8 +75,8 @@ pub fn call_function(
         return builtin(input);
     }
 
-    match function.implementation2() {
-        FunctionImplementation2::Regular(input, _) => {
+    match function.implementation() {
+        FunctionImplementation::Regular(input, _) => {
             if !input.has_body() {
                 // Substitution replaces a trait item with the implementation's item as
                 // soon as `Self` is known, so anything left without a body here was
@@ -117,7 +117,7 @@ pub fn call_function(
                 }
             }
         }
-        FunctionImplementation2::VariantConstructor(variant) => {
+        FunctionImplementation::VariantConstructor(variant) => {
             let fields = arguments.into_iter().map(|(_span, value)| value).collect();
             variant
                 .enum_()
@@ -128,7 +128,7 @@ pub fn call_function(
                 FieldsValueKind::Unnamed(fields),
             )))
         }
-        FunctionImplementation2::StructConstructor(struct_) => {
+        FunctionImplementation::StructConstructor(struct_) => {
             let fields = arguments.into_iter().map(|(_span, value)| value).collect();
             struct_
                 .type_params()
@@ -138,7 +138,7 @@ pub fn call_function(
                 FieldsValueKind::Unnamed(fields),
             )))
         }
-        FunctionImplementation2::NoBody(item) => {
+        FunctionImplementation::NoBody(item) => {
             bail!(Error::new(
                 ErrorId::Unsupported,
                 &item.sig,

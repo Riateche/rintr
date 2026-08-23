@@ -22,7 +22,7 @@ pub use {
         EnumDefinition, EnumItem, EnumVariantDefinition, EnumVariantItem, EnumVariantValueItem,
     },
     fields::{FieldDefinition, FieldsDefinitionKind},
-    function::{FunctionDefinition, FunctionImplementation, FunctionImplementation2, FunctionItem},
+    function::{FunctionDefinition, FunctionImplementation, FunctionItem},
     generic_param::{TypeParameter, TypeParameters},
     impl_::{InherentImpl, ResolvedInherentImpl},
     method::MethodDefinition,

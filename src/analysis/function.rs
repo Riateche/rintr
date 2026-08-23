@@ -59,6 +59,18 @@ impl FunctionAnalysisInput {
     pub fn ident(&self) -> &Ident {
         self.syn_repr.ident()
     }
+
+    pub fn is_trait_default(&self) -> bool {
+        self.syn_repr.is_trait_default()
+    }
+
+    pub fn return_type_span(&self) -> Cow<'_, Span> {
+        self.syn_repr.return_type_span()
+    }
+
+    pub fn arguments_span(&self) -> Cow<'_, Span> {
+        self.syn_repr.arguments_span()
+    }
 }
 
 /// A function body with every path resolved and every expression typed.
@@ -94,6 +106,10 @@ impl SynFn {
         }
     }
 
+    pub fn arguments_span(&self) -> Cow<'_, Span> {
+        self.signature().inputs.span()
+    }
+
     pub fn block(&self) -> Option<&syn::Block> {
         match self {
             SynFn::Regular(item) => Some(&item.block),
@@ -112,6 +128,32 @@ impl SynFn {
             SynFn::Associated(item) => item.span(),
             SynFn::TraitDefault(item) => item.span(),
         }
+    }
+
+    /// Returns `true` if the syn fn is [`TraitDefault`].
+    ///
+    /// [`TraitDefault`]: SynFn::TraitDefault
+    #[must_use]
+    pub fn is_trait_default(&self) -> bool {
+        matches!(self, Self::TraitDefault(..))
+    }
+
+    /// Returns `true` if the syn fn is [`Associated`].
+    ///
+    /// [`Associated`]: SynFn::Associated
+    #[must_use]
+    #[allow(dead_code)]
+    pub fn is_associated(&self) -> bool {
+        matches!(self, Self::Associated(..))
+    }
+
+    /// Returns `true` if the syn fn is [`Regular`].
+    ///
+    /// [`Regular`]: SynFn::Regular
+    #[must_use]
+    #[allow(dead_code)]
+    pub fn is_regular(&self) -> bool {
+        matches!(self, Self::Regular(..))
     }
 }
 

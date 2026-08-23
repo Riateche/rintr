@@ -225,7 +225,7 @@ impl Interpreter {
         if !main_function.fn_type().arguments().is_empty() {
             bail!(Error::new(
                 ErrorId::InvalidMain,
-                &main_function.implementation().ident_span(),
+                &main_function.implementation().arguments_span(),
                 "`main` function cannot have arguments",
                 "not allowed",
                 ErrorLevel::Detailed,
@@ -281,14 +281,14 @@ impl Interpreter {
             if !test_fn.fn_type().arguments().is_empty() {
                 bail!(Error::new(
                     ErrorId::InvalidMain,
-                    &test_fn.implementation().ident_span(),
+                    &test_fn.implementation().arguments_span(),
                     "test function cannot have arguments",
                     "not allowed",
                     ErrorLevel::Detailed,
                 ));
             }
             if test_fn.fn_type().return_type() != &Type::UNIT {
-                let span = test_fn.implementation().ident_span();
+                let span = test_fn.ident();
                 // TODO: allow and handle types that implement `std::process::Termination`.
                 bail!(unsupported(
                     &span,
