@@ -186,6 +186,7 @@ impl ImplItemDefinition {
         context: &InterpreterContext,
         span: &Span,
         mapping: &IndexMap<Type, Type>,
+        known_impl: Option<&(Type, TraitInstance)>,
         error_level: ErrorLevel,
     ) -> Result<Self> {
         match self {
@@ -193,18 +194,21 @@ impl ImplItemDefinition {
                 context,
                 span,
                 mapping,
+                known_impl,
                 error_level,
             )?)),
             Self::Const(definition) => Ok(Self::Const(definition.substitute_params(
                 context,
                 span,
                 mapping,
+                known_impl,
                 error_level,
             )?)),
             Self::Type(definition) => Ok(Self::Type(definition.substitute_params(
                 context,
                 span,
                 mapping,
+                known_impl,
                 error_level,
             )?)),
         }

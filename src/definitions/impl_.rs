@@ -403,14 +403,14 @@ impl ResolvedInherentImpl {
         let type_params =
             self.0
                 .type_params
-                .substitute_params(context, span, mapping, error_level)?;
+                .substitute_params(context, span, mapping, None, error_level)?;
 
         let mut items = Vec::new();
         for item in &self.0.items {
             let new_item: ImplItemDefinitionOrError = match item {
                 ImplItemDefinitionOrError::Definition(item) => match item {
                     ImplItemDefinition::Method(method) => {
-                        match method.substitute_params(context, span, mapping, error_level) {
+                        match method.substitute_params(context, span, mapping, None, error_level) {
                             Ok(new_method) => ImplItemDefinition::Method(new_method).into(),
                             Err(err) => {
                                 ImplItemDefinitionOrError::Error(method.ident().clone(), err)
@@ -418,7 +418,7 @@ impl ResolvedInherentImpl {
                         }
                     }
                     ImplItemDefinition::Const(const_) => {
-                        match const_.substitute_params(context, span, mapping, error_level) {
+                        match const_.substitute_params(context, span, mapping, None, error_level) {
                             Ok(new_const) => ImplItemDefinition::Const(new_const).into(),
                             Err(err) => {
                                 ImplItemDefinitionOrError::Error(const_.ident().clone(), err)
@@ -426,8 +426,13 @@ impl ResolvedInherentImpl {
                         }
                     }
                     ImplItemDefinition::Type(type_definition) => {
-                        match type_definition.substitute_params(context, span, mapping, error_level)
-                        {
+                        match type_definition.substitute_params(
+                            context,
+                            span,
+                            mapping,
+                            None,
+                            error_level,
+                        ) {
                             Ok(new_definition) => ImplItemDefinition::Type(new_definition).into(),
                             Err(err) => ImplItemDefinitionOrError::Error(
                                 type_definition.ident().clone(),

@@ -69,6 +69,7 @@ impl FunctionPointerExpression {
                 context.interpreter,
                 &self.syn_repr.span(),
                 context.current_type_substitutions,
+                None,
                 context.error_level,
             )
             .map_err(|err| {
@@ -202,9 +203,13 @@ impl FunctionPointerExpression {
         error_level: ErrorLevel,
     ) -> Result<Self> {
         Ok(Self {
-            definition: self
-                .definition
-                .substitute_params(context, span, mapping, error_level)?,
+            definition: self.definition.substitute_params(
+                context,
+                span,
+                mapping,
+                None,
+                error_level,
+            )?,
             syn_repr: self.syn_repr.clone(),
         })
     }

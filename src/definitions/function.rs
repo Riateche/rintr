@@ -7,8 +7,8 @@ use {
         builtins::BuiltinFn,
         context::InterpreterContext,
         definitions::{
-            EnumVariantDefinition, StructDefinition, TypeParameter, as_mut_unwrap, bounds::Bounds,
-            generic_param::TypeParameters, trait_::instantiated_trait,
+            EnumVariantDefinition, StructDefinition, TraitInstance, TypeParameter, as_mut_unwrap,
+            bounds::Bounds, generic_param::TypeParameters, trait_::instantiated_trait,
         },
         error::{Context, ErrorLevel, Result},
         parser::ItemFnNoBody,
@@ -357,6 +357,7 @@ impl FunctionDefinition {
         context: &InterpreterContext,
         span: &Span,
         mapping: &IndexMap<Type, Type>,
+        known_impl: Option<&(Type, TraitInstance)>,
         error_level: ErrorLevel,
     ) -> Result<FunctionDefinition> {
         if mapping.is_empty() {
@@ -365,7 +366,7 @@ impl FunctionDefinition {
         let new_generics =
             self.0
                 .generics
-                .substitute_params(context, span, mapping, error_level)?;
+                .substitute_params(context, span, mapping, None, error_level)?;
 
         let inner = FunctionDefinitionInner {
             ident: self.0.ident.clone(),
@@ -384,6 +385,7 @@ impl FunctionDefinition {
                         context,
                         span,
                         mapping,
+                        known_impl,
                         error_level,
                     )?,
                 },
@@ -396,6 +398,7 @@ impl FunctionDefinition {
                         context,
                         span,
                         mapping,
+                        known_impl,
                         error_level,
                     )?,
                 },

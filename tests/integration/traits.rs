@@ -1225,3 +1225,22 @@ fn path_primitive_reexport_associated_type() {
         ",
     );
 }
+
+#[test]
+fn blanket_impl_const() {
+    assert_output(
+        r#"
+        trait Tr: Sized {
+            const C: u32 = 1;
+        }
+        impl<T> Tr for T {}
+
+        fn main() {
+            println!("{}", <i32 as Tr>::C);
+        }
+        "#,
+        "
+        1
+        ",
+    );
+}

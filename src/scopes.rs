@@ -428,6 +428,7 @@ impl Scopes {
                 ctx,
                 resolved_item.ident().span(),
                 &once((item_self_or_receiver_type.clone(), self_type.clone())).collect(),
+                None,
                 error_level,
             )?;
             return Ok(m);
@@ -483,6 +484,7 @@ impl Scopes {
                         ctx,
                         resolved_item.ident().span(),
                         &mapping.into_iter().collect(),
+                        None,
                         error_level,
                     );
                 }

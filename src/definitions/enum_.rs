@@ -362,6 +362,7 @@ impl EnumDefinition {
                 context,
                 span,
                 mapping,
+                None,
                 error_level,
             )?,
             enum_scope_path: self.0.enum_scope_path.clone(),

@@ -499,6 +499,7 @@ impl AssociatedTypeDefinition {
         context: &InterpreterContext,
         span: &Span,
         mapping: &IndexMap<Type, Type>,
+        known_impl: Option<&(Type, TraitInstance)>,
         error_level: ErrorLevel,
     ) -> Result<Self> {
         let inner = AssociatedTypeDefinitionInner {
@@ -506,6 +507,7 @@ impl AssociatedTypeDefinition {
                 context,
                 span,
                 mapping,
+                known_impl,
                 error_level,
             )?,
             trait_: self
@@ -690,6 +692,7 @@ impl ResolvedTraitImpl {
                         context,
                         &syn_item.impl_token.span,
                         &mapping,
+                        None,
                         error_level,
                     ) {
                         Ok(item) => item.into(),
@@ -817,6 +820,7 @@ impl ResolvedTraitImpl {
                         context,
                         &syn_item.impl_token.span,
                         &mapping,
+                        None,
                         error_level,
                     ) {
                         Ok(item) => item.into(),
@@ -898,16 +902,37 @@ impl ResolvedTraitImpl {
             return Ok(self.clone());
         }
 
-        let generics = self
+        let generics =
+            self.0
+                .generics
+                .substitute_params(context, span, mapping, None, error_level)?;
+
+        let new_self_type = self
             .0
-            .generics
+            .type_
             .substitute_params(context, span, mapping, error_level)?;
+        let new_trait_instance =
+            self.0
+                .trait_instance
+                .substitute_params(context, span, mapping, error_level)?;
+
+        // The previous `substitute_params` calls already verified bound requirements
+        // of the current trait impl. By providing `known_impl` argument to the items' `substitute_params`,
+        // we tell `Bounds::substitute_params` within the items to skip the trait impl check.
+        // Otherwise, it would try to resolve the current impl recursively, resulting in stack overflow.
+        let known_impl = (new_self_type.clone(), new_trait_instance.clone());
 
         let mut items = Vec::new();
         for item in &self.0.items {
             let new_item: ImplItemDefinitionOrError = match item {
                 ImplItemDefinitionOrError::Definition(item) => {
-                    match item.substitute_params(context, span, mapping, error_level) {
+                    match item.substitute_params(
+                        context,
+                        span,
+                        mapping,
+                        Some(&known_impl),
+                        error_level,
+                    ) {
                         Ok(item) => item.into(),
                         Err(err) => ImplItemDefinitionOrError::Error(item.ident().clone(), err),
                     }
@@ -918,16 +943,8 @@ impl ResolvedTraitImpl {
         }
 
         let inner = ResolvedTraitImplInner {
-            type_: self
-                .0
-                .type_
-                .substitute_params(context, span, mapping, error_level)?,
-            trait_instance: self.0.trait_instance.substitute_params(
-                context,
-                span,
-                mapping,
-                error_level,
-            )?,
+            type_: new_self_type,
+            trait_instance: new_trait_instance,
             trait_: self.0.trait_.clone(),
             generics,
             items,

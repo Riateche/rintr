@@ -24,7 +24,7 @@ use {
     proc_macro2::Span,
     serde::{Deserialize, Serialize},
     std::{
-        fmt::Display,
+        fmt::{self, Display},
         hash::{Hash, Hasher},
         sync::Arc,
     },
@@ -147,14 +147,23 @@ pub struct TraitItem(#[serde(with = "serde_rc")] Arc<TraitItemInner>);
 /// Trait item with its explicit type parameter values.
 ///
 /// Implicit `Self` type parameter is omitted.
-#[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[derive(Clone, PartialEq, Eq, Hash, Serialize, Deserialize)]
 pub struct TraitInstance {
     trait_: TraitItem,
     arguments: Vec<Type>,
 }
 
+impl fmt::Debug for TraitInstance {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("TraitInstance")
+            .field("trait_", &self.trait_.trait_path())
+            .field("arguments", &self.arguments)
+            .finish()
+    }
+}
+
 impl Display for TraitInstance {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         write!(f, "{}", self.trait_.trait_path())?;
         if !self.arguments.is_empty() {
             write!(f, "<{}>", self.arguments.iter().format(", "))?;
@@ -384,7 +393,7 @@ pub struct TraitPath {
 }
 
 impl Display for TraitPath {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         write!(f, "{}::{}", self.parent_scope_path, self.ident)
     }
 }
@@ -640,7 +649,7 @@ impl TraitDefinition {
                 .0
                 .items
                 .iter()
-                .map(|item| item.substitute_params(context, span, mapping, error_level))
+                .map(|item| item.substitute_params(context, span, mapping, None, error_level))
                 .collect::<Result<_>>()?,
             syn_item: self.0.syn_item.clone(),
             is_complete: self.0.is_complete,

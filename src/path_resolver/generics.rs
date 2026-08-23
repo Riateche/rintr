@@ -183,6 +183,7 @@ pub fn apply_generic_arguments(
                                 ctx.interpreter,
                                 &ctx.segment.arguments.span(),
                                 &mapping,
+                                None,
                                 error_level,
                             )?,
                     )
@@ -219,6 +220,7 @@ pub fn apply_generic_arguments(
                         ctx.interpreter,
                         &ctx.segment.arguments.span(),
                         &mapping,
+                        None,
                         error_level,
                     )?;
                     ResolvedPath::ImplItem(ImplItemDefinition::Method(new_method))
@@ -234,6 +236,7 @@ pub fn apply_generic_arguments(
                         ctx.interpreter,
                         &ctx.segment.arguments.span(),
                         &mapping,
+                        None,
                         error_level,
                     )?;
                     ResolvedPath::ImplItem(ImplItemDefinition::Type(new_type))

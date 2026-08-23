@@ -200,6 +200,7 @@ impl Bounds {
     pub fn substitute_params(
         &self,
         mapping: &IndexMap<Type, Type>,
+        known_impl: Option<&(Type, TraitInstance)>,
         context: &InterpreterContext,
         call_site: &Span,
         error_level: ErrorLevel,
@@ -257,6 +258,9 @@ impl Bounds {
                         {
                             // TODO: check FnOnce/Fn/FnMut calling requirements,
                             // check return type
+                            continue;
+                        }
+                        if known_impl == Some(&(new_type.clone(), new_trait_instance.clone())) {
                             continue;
                         }
                         if new_type.has_type_params()
