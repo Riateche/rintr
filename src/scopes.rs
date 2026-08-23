@@ -411,13 +411,7 @@ impl Scopes {
             }
         };
 
-        let type_matches = if only_methods_with_receiver {
-            item_self_or_receiver_type.is_equal_or_ref_to(self_type)
-        } else {
-            &item_self_or_receiver_type == self_type
-        };
-
-        if type_matches {
+        if &item_self_or_receiver_type == self_type {
             return Ok(resolved_item);
         }
 
@@ -472,22 +466,38 @@ impl Scopes {
                 &self_mapping,
                 error_level,
             )?;
-            for method_unknown_type in [
-                method_unknown_type.clone(),
-                Type::new_ref(method_unknown_type),
-            ] {
-                if type_substitutions(&item_self_or_receiver_type, &self_unknown_type).is_some() {
-                    return Ok(resolved_item);
-                }
-                if let Some(mapping) = type_substitutions(self_type, &method_unknown_type) {
-                    return resolved_item.substitute_params(
-                        ctx,
-                        resolved_item.ident().span(),
-                        &mapping.into_iter().collect(),
-                        None,
-                        error_level,
-                    );
-                }
+            if type_substitutions(&item_self_or_receiver_type, &self_unknown_type).is_some() {
+                return Ok(resolved_item);
+            }
+            if let Some(mapping) = type_substitutions(self_type, &method_unknown_type) {
+                let reversed_method_mapping =
+                    method_mapping.into_iter().map(|(a, b)| (b, a)).collect();
+                let mapping = mapping
+                    .into_iter()
+                    .map(|(a, b)| {
+                        let a = a.substitute_params(
+                            ctx,
+                            resolved_item.ident().span(),
+                            &reversed_method_mapping,
+                            error_level,
+                        )?;
+                        let b = b.substitute_params(
+                            ctx,
+                            resolved_item.ident().span(),
+                            &reversed_method_mapping,
+                            error_level,
+                        )?;
+                        Ok((a, b))
+                    })
+                    .collect::<Result<_>>()?;
+                let r = resolved_item.substitute_params(
+                    ctx,
+                    resolved_item.ident().span(),
+                    &mapping,
+                    None,
+                    error_level,
+                )?;
+                return Ok(r);
             }
         }
 
@@ -506,102 +516,6 @@ impl Scopes {
                 self_type
             );
         }
-
-        /*
-        if item.impl_generics().is_empty() {
-
-        }
-
-        let mapping = infer_generic_params(
-            &[InferencePoint {
-                expected_type: self_type.clone(),
-                provided_type: item_self_or_receiver_type.clone(),
-                span: resolved_item.ident().span().clone(),
-            }],
-            error_level,
-        )
-        .map_err(|_err| {
-            if only_methods_with_receiver {
-                Error::new_spanless(
-                    ErrorId::Internal,
-                    format!(
-                        "this method can be called on a value of type `{}`, not `{}` \
-                        (cannot infer type)",
-                        item_self_or_receiver_type, self_type
-                    ),
-                    error_level,
-                )
-            } else {
-                Error::new_spanless(
-                    ErrorId::Internal,
-                    format!(
-                        "this item is available for type `{}`, not `{}` (cannot infer type)",
-                        item_self_or_receiver_type, self_type
-                    ),
-                    error_level,
-                )
-            }
-        })?;
-
-        let item = match item {
-            AssociatedItem::Impl(item) => match item {
-                ImplItem::Inherent(item) => item
-                    .impl_()
-                    .resolved(ctx, error_level)?
-                    .substitute_params(ctx, ident.span(), &mapping, error_level)?
-                    .item(item.ident())?
-                    .clone(),
-                ImplItem::Trait(item) => item
-                    .trait_impl()
-                    .resolved(ctx, error_level)?
-                    .substitute_params(ctx, ident.span(), &mapping, error_level)?
-                    .item(item.ident())?
-                    .clone(),
-            },
-            AssociatedItem::Trait(trait_, item) => trait_
-                .trait_
-                .definition(ctx, error_level)?
-                .substitute_params(ctx, ident.span(), &mapping, error_level)?
-                .item(&item.ident)?
-                .clone(),
-        };
-
-        let item_self_or_receiver_type = if only_methods_with_receiver {
-            item.as_method()
-                .context(ErrorLevel::Detailed, "this is not a method")?
-                .arguments()
-                .first()
-                .context(ErrorLevel::Detailed, "missing receiver arg")?
-                .clone()
-        } else {
-            match &item {
-                ImplItemDefinition::Method(definition) => definition.self_type().clone(),
-                ImplItemDefinition::Const(definition) => definition
-                    .self_type()
-                    .cloned()
-                    .context(ErrorLevel::Detailed, "missing self type for impl const")?,
-                ImplItemDefinition::Type(definition) => definition.self_type().clone(),
-            }
-        };
-
-        let type_matches = if only_methods_with_receiver {
-            item_self_or_receiver_type.is_equal_or_ref_to(self_type)
-        } else {
-            &item_self_or_receiver_type == self_type
-        };
-
-        if !type_matches {
-            if item.is_method() {
-                bail!(
-                    ErrorLevel::Detailed, "this method can be called on a value of type `{}`, not `{}`",
-                        item_self_or_receiver_type, self_type);
-            } else {
-                bail!(
-                    ErrorLevel::Detailed, "this item is only available on type `{}`, not `{}`",
-                        item_self_or_receiver_type, self_type);
-            }
-        }
-        Ok(item)*/
     }
 
     pub fn associated_item(
@@ -612,7 +526,7 @@ impl Scopes {
             ctx,
             self_type,
             ident,
-            only_methods_with_receiver: _,
+            only_methods_with_receiver,
             only_in_scope,
             from_scope_path,
             binding_frames,
@@ -627,14 +541,23 @@ impl Scopes {
         let self_type_as_searchable = self_type.to_searchable();
         let mut candidates = Vec::new();
         let mut error_details = Vec::new();
+        let mut types_to_search = vec![self_type_as_searchable.clone()];
+        if let Type::Ref { target } | Type::RefMut { target } = &self_type_as_searchable
+            && only_methods_with_receiver
+        {
+            types_to_search.push((**target).clone());
+        }
         for package_id in possible_packages {
             let package = self.0.get(package_id).with_context(error_level, || {
                 format!("unknown package id: {package_id:?}")
             })?;
-            let items = package
-                .impls()
-                .get(&(self_type_as_searchable.clone(), ident.to_string()))
-                .into_iter()
+            let items = types_to_search
+                .iter()
+                .flat_map(|type_to_search| {
+                    package
+                        .impls()
+                        .get(&(type_to_search.clone(), ident.to_string()))
+                })
                 .flatten()
                 .flat_map(|impl_| impl_.item(ident));
 
@@ -714,12 +637,20 @@ impl Scopes {
         }
 
         if candidates.is_empty() {
+            let mut types_to_search = vec![self_type_as_searchable.clone()];
+            if let Type::Ref { target } | Type::RefMut { target } = &self_type_as_searchable
+                && only_methods_with_receiver
+            {
+                types_to_search.push((**target).clone());
+            }
+            if !types_to_search.contains(&*SEARCHABLE_PLACEHOLDER) {
+                types_to_search.push(SEARCHABLE_PLACEHOLDER.clone());
+            }
+
             for package in self.0.values() {
-                let items = package
-                    .trait_impls()
-                    .get(&self_type_as_searchable)
-                    .into_iter()
-                    .chain(package.trait_impls().get(&*SEARCHABLE_PLACEHOLDER))
+                let items = types_to_search
+                    .iter()
+                    .flat_map(|type_to_search| package.trait_impls().get(type_to_search))
                     .flatten()
                     .flat_map(|impl_| impl_.item(ident));
                 for item in items {

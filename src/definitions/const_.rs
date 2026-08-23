@@ -91,7 +91,7 @@ pub struct ConstBodySlot {
     body: Arc<Mutex<Option<ConstBody>>>,
 }
 
-#[derive(Derivative, Serialize, Deserialize)]
+#[derive(Derivative, Clone, Serialize, Deserialize)]
 #[derivative(Debug)]
 struct ConstDefinitionInner {
     parent_scope_path: ScopePath,
@@ -262,6 +262,10 @@ impl ConstDefinition {
 
     pub fn impl_or_trait_params(&self) -> Option<&TypeParameters> {
         self.0.impl_or_trait_params.as_ref()
+    }
+
+    pub fn impl_or_trait_params_mut(&mut self) -> Option<&mut TypeParameters> {
+        Arc::make_mut(&mut self.0).impl_or_trait_params.as_mut()
     }
 
     pub fn substitute_params(

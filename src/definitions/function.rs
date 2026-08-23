@@ -344,6 +344,12 @@ impl FunctionDefinition {
         self.0.implementation.impl_or_trait_generics()
     }
 
+    pub fn impl_or_trait_generics_mut(&mut self) -> Option<&mut TypeParameters> {
+        Arc::make_mut(&mut self.0)
+            .implementation
+            .impl_or_trait_generics_mut()
+    }
+
     pub fn builtin(&self) -> Option<&BuiltinFn> {
         self.0.builtin.as_ref()
     }
@@ -649,6 +655,17 @@ impl FunctionImplementation {
     }
 
     pub fn impl_or_trait_generics(&self) -> Option<&TypeParameters> {
+        match self {
+            FunctionImplementation::Associated { impl_generics, .. } => Some(impl_generics),
+            FunctionImplementation::TraitDefault { trait_generics, .. } => Some(trait_generics),
+            FunctionImplementation::Regular(_)
+            | FunctionImplementation::VariantConstructor { .. }
+            | FunctionImplementation::StructConstructor { .. }
+            | FunctionImplementation::NoBody(_) => None,
+        }
+    }
+
+    pub fn impl_or_trait_generics_mut(&mut self) -> Option<&mut TypeParameters> {
         match self {
             FunctionImplementation::Associated { impl_generics, .. } => Some(impl_generics),
             FunctionImplementation::TraitDefault { trait_generics, .. } => Some(trait_generics),

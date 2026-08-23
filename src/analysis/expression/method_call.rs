@@ -1,13 +1,14 @@
 use {
     crate::{
+        Error, ErrorId,
         analysis::{
             context::AnalysisContext,
             expression::{CallExpression, Expression},
         },
         context::InterpreterContext,
-        error::{Context, ErrorLevel, Result, ResultCollector},
-        execution::ExecutionContext,
-        execution::ExpressionOutput,
+        definitions::MethodDefinition,
+        error::{Context, ErrorLevel, Result, ResultCollector, VecErrorDetailExt},
+        execution::{ExecutionContext, ExpressionOutput},
         scopes::find_matching_method,
         type_::Type,
     },
@@ -74,21 +75,70 @@ impl MethodCallExpression {
         results.into()
     }
 
-    pub fn promote(&self, context: &mut AnalysisContext<'_>) -> Result<Option<CallExpression>> {
+    fn find_method(
+        &self,
+        context: &mut AnalysisContext<'_>,
+    ) -> Result<Option<(Expression, Type, MethodDefinition)>> {
         if self.receiver.type_.is_unknown() {
             // Searching for the method now would match it against a type we haven't
             // inferred yet and bind the call to whatever turned up. Wait for the
             // receiver instead; if it never resolves, that is the error to report.
             return Ok(None);
         }
-        let method = find_matching_method(
+
+        let mut error_details = Vec::new();
+        match find_matching_method(
             context.interpreter,
             &context.scope_path,
             Some(context.binding_frames),
             &self.receiver.type_,
             &self.syn_repr.method,
             context.error_level,
-        )?;
+        ) {
+            Ok(method) => {
+                return Ok(Some((
+                    (*self.receiver).clone(),
+                    self.receiver.type_.clone(),
+                    method,
+                )));
+            }
+            Err(err) => {
+                error_details.extend_from_slice(err.details());
+            }
+        }
+
+        match find_matching_method(
+            context.interpreter,
+            &context.scope_path,
+            Some(context.binding_frames),
+            &Type::new_ref(self.receiver.type_.clone()),
+            &self.syn_repr.method,
+            context.error_level,
+        ) {
+            Ok(method) => {
+                let receiver_expr = Expression::new_reference((*self.receiver).clone(), false);
+                return Ok(Some((
+                    receiver_expr,
+                    Type::new_ref(self.receiver.type_.clone()),
+                    method,
+                )));
+            }
+            Err(err) => {
+                error_details.add_details_filtering_first(
+                    context.error_level,
+                    &err,
+                    ErrorId::AssociatedItemNotFound,
+                );
+            }
+        }
+
+        Err(Error::from_details(error_details))
+    }
+
+    pub fn promote(&self, context: &mut AnalysisContext<'_>) -> Result<Option<CallExpression>> {
+        let Some((receiver_expr, receiver_type, method)) = self.find_method(context)? else {
+            return Ok(None);
+        };
 
         let mapping = context.insert_unknowns_mapping(
             method.as_function().impl_or_trait_generics().context(
@@ -103,36 +153,15 @@ impl MethodCallExpression {
             None,
             context.error_level,
         )?;
-
         let method_receiver_type = method
             .receiver_type()
             .context(context.error_level, "missing receiver type")?;
-        let receiver_expr = match method_receiver_type {
-            _ if method_receiver_type == &self.receiver.type_ => (*self.receiver).clone(),
-            Type::Ref { target } | Type::RefMut { target } if **target == self.receiver.type_ => {
-                Expression::new_reference(
-                    (*self.receiver).clone(),
-                    method_receiver_type.is_ref_mut(),
-                )
-            }
-            _ => {
-                context.equalize_types(
-                    method_receiver_type,
-                    method.ident().span(),
-                    &self.receiver.type_,
-                    Some(&self.receiver.syn_repr.span()),
-                )?;
-                (*self.receiver).clone()
-                //     bail!(unsupported(
-                //     &self.receiver.syn_repr,
-                //     format!(
-                //         "receiver type: declared `{}`, actual `{}`",
-                //         method_receiver_type, &self.receiver.type_
-                //     ),
-                //     context.error_level
-                // )),
-            }
-        };
+        context.equalize_types(
+            method_receiver_type,
+            method.ident().span(),
+            &receiver_type,
+            Some(&self.receiver.syn_repr.span()),
+        )?;
 
         CallExpression::from_method(
             &method,
