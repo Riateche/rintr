@@ -1,26 +1,38 @@
 //! Parsing of `syn::Pat::Path`, which must resolve to a unit struct/variant or a const.
 
-use crate::{
-    analysis::{
-        context::AnalysisContext,
-        pattern::{ConstPattern, PatternFields, PatternKind, StructOrVariantPattern},
+use {
+    crate::{
+        analysis::{
+            context::AnalysisContext,
+            pattern::{ConstPattern, PatternFields, PatternKind, StructOrVariantPattern},
+        },
+        bail,
+        error::{Error, ErrorId, Result},
+        path_resolver::{ValueDefinition, resolve_path_as_value_definition},
     },
-    bail,
-    error::{Error, ErrorId, Result},
-    path_resolver::{ValueDefinition, resolve_path_as_value_definition},
+    syn::spanned::Spanned,
 };
 
 pub fn parse_path_pattern(
     syn_repr: syn::PatPath,
     context: &mut AnalysisContext<'_>,
 ) -> Result<PatternKind> {
-    let resolved = resolve_path_as_value_definition(
+    let mut resolved = resolve_path_as_value_definition(
         context.interpreter,
         &context.scope_path,
         syn_repr.qself.as_ref(),
         &syn_repr.path,
         context.error_level,
     )?;
+    if let Some(type_params) = resolved.type_params() {
+        let mapping = context.insert_unknowns_mapping(type_params);
+        resolved = resolved.substitute_params(
+            context.interpreter,
+            &syn_repr.span(),
+            &mapping,
+            context.error_level,
+        )?;
+    }
     match resolved {
         // Functions cannot be used in patterns, but they can shadow another
         // struct/variant/const that would be used otherwise, so we can't ignore them

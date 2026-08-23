@@ -105,6 +105,12 @@ impl MatchExpression {
         for arm in &mut self.arms {
             results.add(arm.resolve(context));
             results.add(context.equalize_types(
+                &arm.pattern.type_,
+                &arm.pattern.syn_repr.span(),
+                &self.base.type_,
+                Some(&self.base.syn_repr.span()),
+            ));
+            results.add(context.equalize_types(
                 &arm.body.type_,
                 &arm.body.syn_repr.span(),
                 self_type,

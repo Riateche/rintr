@@ -1,21 +1,24 @@
 //! Parsing of `syn::Pat::Ident`, which is a new binding unless the ident resolves
 //! to a unit struct/variant or a const.
 
-use crate::{
-    analysis::{
-        LocalBindingIdent,
-        context::AnalysisContext,
-        pattern::{
-            ConstPattern, NewBindingPattern, Pattern, PatternFields, PatternKind,
-            StructOrVariantPattern,
+use {
+    crate::{
+        analysis::{
+            LocalBindingIdent,
+            context::AnalysisContext,
+            pattern::{
+                ConstPattern, NewBindingPattern, Pattern, PatternFields, PatternKind,
+                StructOrVariantPattern,
+            },
         },
+        bail,
+        binding::Binding,
+        definitions::StructOrVariantDefinition,
+        error::{Error, ErrorId, Result},
+        path_resolver::{ValueDefinition, resolve_path_as_value_definition},
+        type_::Type,
     },
-    bail,
-    binding::Binding,
-    definitions::StructOrVariantDefinition,
-    error::{Error, ErrorId, Result},
-    path_resolver::{ValueDefinition, resolve_path_as_value_definition},
-    type_::Type,
+    syn::spanned::Spanned,
 };
 
 pub fn parse_ident_pattern(
@@ -31,13 +34,24 @@ pub fn parse_ident_pattern(
         .into_iter()
         .collect(),
     };
-    let resolved = resolve_path_as_value_definition(
+    let mut resolved = resolve_path_as_value_definition(
         context.interpreter,
         &context.scope_path,
         None,
         &fake_path,
         context.error_level,
     );
+    if let Ok(resolved) = &mut resolved {
+        if let Some(type_params) = resolved.type_params() {
+            let mapping = context.insert_unknowns_mapping(type_params);
+            *resolved = resolved.substitute_params(
+                context.interpreter,
+                &syn_repr.span(),
+                &mapping,
+                context.error_level,
+            )?;
+        }
+    }
     let kind: Option<PatternKind> = match resolved {
         Err(_) => None,
         // Functions cannot be used in patterns, but they can shadow another
