@@ -33,6 +33,7 @@ mod tests;
 mod token_error;
 mod traits;
 mod tuples;
+mod type_alias;
 mod type_inference;
 mod visibility;
 

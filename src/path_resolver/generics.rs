@@ -3,7 +3,8 @@ use {
         bail,
         context::InterpreterContext,
         definitions::{
-            EnumItem, ImplItemDefinition, StructItem, TraitInstance, TraitItem, TypeParameter,
+            EnumItem, ImplItemDefinition, StructItem, TraitInstance, TraitItem, TypeAliasItem,
+            TypeParameter,
         },
         error::{Context, Error, ErrorId, ErrorLevel, Result, unsupported},
         namespace::{TypeNamespaceItemKind, ValueNamespaceItemKind},
@@ -18,6 +19,7 @@ use {
     },
     indexmap::IndexMap,
     itertools::{EitherOrBoth, Itertools},
+    proc_macro2::Span,
     syn::spanned::Spanned,
 };
 
@@ -318,6 +320,38 @@ pub fn struct_to_type(
         arguments.push(arg);
     }
     Ok(StructType::new(item.struct_scope_path().clone(), arguments))
+}
+
+/// Construct a type from a struct type namespace item.
+///
+/// If `evaluate_default` is true, optional type parameters
+/// will be set to their default value. Other parameters are set
+/// to `Infer` (unknown type).
+pub fn type_alias_to_type(
+    ctx: &InterpreterContext,
+    item: &TypeAliasItem,
+    evaluate_default: bool,
+    error_level: ErrorLevel,
+    span: &Span,
+) -> Result<Type> {
+    let mut mapping = IndexMap::new();
+    for param in item.type_params() {
+        let arg = if evaluate_default && let Some(default) = param.default() {
+            syn_type_to_type(
+                ctx,
+                item.type_alias_scope_path(),
+                default,
+                PathContext::Regular,
+                error_level,
+            )?
+        } else {
+            Type::Infer
+        };
+        mapping.insert(Type::GenericParameter(param.clone()), arg);
+    }
+    item.definition(ctx, error_level)?
+        .type_()
+        .substitute_params(ctx, span, &mapping, error_level)
 }
 
 // Convert current position of path resolver from `ScopePath` to `Type`

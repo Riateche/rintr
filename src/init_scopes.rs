@@ -4,7 +4,7 @@ use {
         context::InterpreterContext,
         definitions::{
             ConstItem, EnumItem, EnumVariantItem, EnumVariantValueItem, FunctionItem, StaticItem,
-            StructItem, StructValueItem, TraitItem, TraitPath, TypeParameter,
+            StructItem, StructValueItem, TraitItem, TraitPath, TypeAliasItem, TypeParameter,
         },
         ensure,
         error::{Error, ErrorId, ErrorLevel, Result},
@@ -476,14 +476,27 @@ fn init_scopes_for_item(
             tracing::trace!("registered trait {} in {}", item.ident, scope_path);
         }
         syn::Item::Type(item) => {
-            let type_alias_scope = scope_path.join(ScopePathComponent::Type(item.ident.clone()));
+            let type_alias_scope_path = context.scopes.add_scope(
+                scope_path,
+                ScopePathComponent::Type(item.ident.clone()),
+                &item.ident,
+            )?;
             let visibility =
                 parse_visibility(context, scope_path, &item.vis, ErrorLevel::Detailed)?;
+            let type_params = register_generic_params(
+                context.scopes.get_mut(&type_alias_scope_path)?,
+                &item.generics,
+            )?;
+            let item = TypeAliasItem::new(
+                type_alias_scope_path.clone(),
+                type_params,
+                Arc::new(item.clone()),
+            );
             context.scopes.get_mut(scope_path)?.type_namespace.add(
-                &item.ident,
+                &item.ident().clone(),
                 TypeNamespaceItem {
                     visibility,
-                    kind: TypeNamespaceItemKind::TypeAlias(type_alias_scope),
+                    kind: TypeNamespaceItemKind::TypeAlias(item),
                 },
             )?;
         }

@@ -26,7 +26,7 @@ use {
             errors::{
                 ensure_generics_set, ensure_visible, expected_x_got_y_error, unresolved_name_error,
             },
-            generics::{apply_generic_arguments, enum_to_type, struct_to_type},
+            generics::{apply_generic_arguments, enum_to_type, struct_to_type, type_alias_to_type},
             glob_imports::lookup_segment_in_glob_imports_in_scope,
             impls::{lookup_trait_item, lookup_type_associated_item},
             keywords::resolve_keyword_segment,
@@ -103,8 +103,14 @@ fn resolve_path_as_type_single_stage(
                 Err(unsupported(args.path, "union", error_level))
             }
             TypeNamespaceItemKind::PrimitiveType(type_) => Ok(type_),
-            TypeNamespaceItemKind::TypeAlias(_) => {
-                Err(unsupported(args.path, "type alias", error_level))
+            TypeNamespaceItemKind::TypeAlias(item) => {
+                ensure_generics_set(
+                    args.path,
+                    item.type_params(),
+                    || item.description_for_error(),
+                    args.error_level,
+                )?;
+                type_alias_to_type(args.context, &item, true, error_level, &args.path.span())
             }
             TypeNamespaceItemKind::ExternCrate(_)
             | TypeNamespaceItemKind::Module(_)

@@ -12,22 +12,7 @@ mod static_;
 mod struct_;
 mod trait_;
 mod trait_impl;
-
-use {
-    crate::{
-        Context, bail,
-        context::InterpreterContext,
-        definitions::{impl_::InherentImplItem, trait_impl::AssociatedTypeDefinition},
-        error::{ErrorLevel, Result},
-        namespace::NamespaceKind,
-        type_::Type,
-    },
-    derive_more::From,
-    indexmap::IndexMap,
-    proc_macro2::Span,
-    serde::{Deserialize, Serialize},
-    syn::Ident,
-};
+mod type_alias;
 
 #[expect(unused_imports)]
 pub use {
@@ -49,6 +34,23 @@ pub use {
     trait_impl::{
         ResolvedTraitImpl, TraitImpl, TraitImplItem, TraitImplItemInfo, TraitImplItemKind,
     },
+    type_alias::{TypeAliasDefinition, TypeAliasItem},
+};
+
+use {
+    crate::{
+        Context, bail,
+        context::InterpreterContext,
+        definitions::{impl_::InherentImplItem, trait_impl::AssociatedTypeDefinition},
+        error::{ErrorLevel, Result},
+        namespace::NamespaceKind,
+        type_::Type,
+    },
+    derive_more::From,
+    indexmap::IndexMap,
+    proc_macro2::Span,
+    serde::{Deserialize, Serialize},
+    syn::Ident,
 };
 
 /// Information about an impl item and its parent impl.
