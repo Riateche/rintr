@@ -224,7 +224,7 @@ impl ImplItemDefinition {
 
     pub fn type_params(&self) -> Option<&TypeParameters> {
         match self {
-            ImplItemDefinition::Method(item) => Some(item.as_function().generics()),
+            ImplItemDefinition::Method(item) => Some(item.as_function().type_params()),
             ImplItemDefinition::Const(_) => None,
             ImplItemDefinition::Type(item) => Some(item.type_params()),
         }

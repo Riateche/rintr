@@ -85,18 +85,22 @@ pub fn lookup_trait_item(ctx: SegmentContext<'_>, pos: &ResolutionPos) -> Result
                     error_level,
                 )
                 .map_err(|err| {
-                    Error::new(
-                        ErrorId::MissingTraitImpl,
-                        &ctx.qself_span(),
-                        format!(
-                            "{} is not implemented for {}",
-                            trait_instance.description_for_error(),
-                            qself_type.description_for_error(),
-                        ),
-                        "missing trait implementation",
-                        error_level,
-                    )
-                    .with_details(err.details_filtering_first(ErrorId::MissingTraitImpl))
+                    if err.id() == ErrorId::ConflictingTraitImpl {
+                        err
+                    } else {
+                        Error::new(
+                            ErrorId::MissingTraitImpl,
+                            &ctx.qself_span(),
+                            format!(
+                                "{} is not implemented for {}",
+                                trait_instance.description_for_error(),
+                                qself_type.description_for_error(),
+                            ),
+                            "missing trait implementation",
+                            error_level,
+                        )
+                        .with_details(err.details_filtering_first(ErrorId::MissingTraitImpl))
+                    }
                 })?;
             let item = impl_
                 .item(&ctx.segment.ident)

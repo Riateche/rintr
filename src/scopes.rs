@@ -891,11 +891,16 @@ impl Scopes {
             let package = self.0.get(package_id).with_context(error_level, || {
                 format!("unknown package id: {package_id:?}")
             })?;
-            for impl_ in package
-                .trait_impls()
-                .get(&type_.to_searchable())
-                .into_iter()
-                .chain(package.trait_impls().get(&*SEARCHABLE_PLACEHOLDER))
+            let searchable_type = type_.to_searchable();
+            let types_to_search =
+                once(&searchable_type).chain(if searchable_type == *SEARCHABLE_PLACEHOLDER {
+                    None
+                } else {
+                    Some(&*SEARCHABLE_PLACEHOLDER)
+                });
+
+            for impl_ in types_to_search
+                .flat_map(|type_to_search| package.trait_impls().get(type_to_search))
                 .flatten()
                 .filter(|impl_| impl_.trait_instance().trait_().trait_path() == trait_.trait_path())
             {

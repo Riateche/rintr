@@ -199,7 +199,7 @@ impl ValueNamespaceItemKind {
         match self {
             ValueNamespaceItemKind::Function(item) => Ok(item
                 .definition(context, ErrorLevel::Detailed)?
-                .generics()
+                .type_params()
                 .clone()),
             ValueNamespaceItemKind::Struct(item) => Ok(item
                 .definition(context, ErrorLevel::Detailed)?

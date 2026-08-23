@@ -102,6 +102,14 @@ impl SynFn {
     pub fn ident(&self) -> &Ident {
         &self.signature().ident
     }
+
+    pub fn span(&self) -> Cow<'_, Span> {
+        match self {
+            SynFn::Regular(item) => item.span(),
+            SynFn::Associated(item) => item.span(),
+            SynFn::TraitDefault(item) => item.span(),
+        }
+    }
 }
 
 impl FunctionBody {

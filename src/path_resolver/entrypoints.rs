@@ -4,7 +4,7 @@ use {
         context::InterpreterContext,
         definitions::{
             ConstDefinition, EnumVariantDefinition, FunctionDefinition, ImplItemDefinition,
-            StructDefinition, StructVariantOrUnionDefinition, TraitInstance,
+            StructDefinition, StructVariantOrUnionDefinition, TraitInstance, TypeParameters,
         },
         error::{ErrorId, ErrorLevel, Result, unsupported},
         namespace::{
@@ -21,6 +21,8 @@ use {
         type_::Type,
     },
     derive_more::From,
+    indexmap::IndexMap,
+    proc_macro2::Span,
     serde::{Deserialize, Serialize},
     syn::spanned::Spanned,
 };
@@ -254,6 +256,41 @@ pub enum ValueDefinition {
     Struct(StructDefinition),
     Variant(EnumVariantDefinition),
     Const(ConstDefinition),
+}
+
+impl ValueDefinition {
+    pub fn type_params(&self) -> Option<&TypeParameters> {
+        match self {
+            ValueDefinition::Function(definition) => Some(definition.type_params()),
+            ValueDefinition::Struct(definition) => Some(definition.type_params()),
+            ValueDefinition::Variant(definition) => Some(definition.enum_().type_params()),
+            ValueDefinition::Const(_) => None,
+        }
+    }
+
+    pub fn substitute_params(
+        &self,
+        context: &InterpreterContext,
+        span: &Span,
+        mapping: &IndexMap<Type, Type>,
+        error_level: ErrorLevel,
+    ) -> Result<Self> {
+        let output = match self {
+            ValueDefinition::Function(definition) => definition
+                .substitute_params(context, span, mapping, None, error_level)?
+                .into(),
+            ValueDefinition::Struct(definition) => definition
+                .substitute_params(context, span, mapping, error_level)?
+                .into(),
+            ValueDefinition::Variant(definition) => definition
+                .substitute_params(context, span, mapping, error_level)?
+                .into(),
+            ValueDefinition::Const(definition) => definition
+                .substitute_params(context, span, mapping, None, error_level)?
+                .into(),
+        };
+        Ok(output)
+    }
 }
 
 /// Convert `syn::Path` to an item that can be used in value position.

@@ -202,6 +202,10 @@ impl BinaryExpression {
             return Ok(None);
         }
 
+        if self.left.type_.is_unknown() {
+            return Ok(None);
+        }
+
         let (trait_path, method_name, take_ref) =
             binary_op_to_trait(&self.syn_repr.op, context.error_level)?;
 

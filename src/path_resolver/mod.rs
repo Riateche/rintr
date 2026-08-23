@@ -425,7 +425,9 @@ fn resolve_regular_segment(pos: &ResolutionPos, ctx: SegmentContext<'_>) -> Resu
     }
 
     if error_details.first().is_some_and(|d| {
-        d.id() == ErrorId::AmbiguousGlobImport || d.id() == ErrorId::MissingTraitImpl
+        d.id() == ErrorId::AmbiguousGlobImport
+            || d.id() == ErrorId::MissingTraitImpl
+            || d.id() == ErrorId::ConflictingTraitImpl
     }) {
         Err(Error::from_details(error_details))
     } else {

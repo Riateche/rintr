@@ -266,6 +266,7 @@ pub enum ErrorId {
     MethodTraitBoundNotSatisfied,
     MultipleErrors,
     MissingGenerics,
+    BodyResolverMaxIterationsExceeded,
     Unknown,
 }
 

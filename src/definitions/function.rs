@@ -143,7 +143,7 @@ impl FunctionItem {
 #[derivative(Debug)]
 struct FunctionDefinitionInner {
     ident: Ident,
-    generics: TypeParameters,
+    type_params: TypeParameters,
     is_test: bool,
     implementation: FunctionImplementation,
     implementation2: FunctionImplementation2,
@@ -262,7 +262,7 @@ impl FunctionDefinition {
         };
         Ok(FunctionDefinition(Arc::new(FunctionDefinitionInner {
             ident: item.sig().ident.clone(),
-            generics,
+            type_params: generics,
             is_test: item.attrs().iter().any(|a| a.path().is_ident("test")),
             implementation,
             implementation2,
@@ -299,7 +299,7 @@ impl FunctionDefinition {
                 }
             },
             ident,
-            generics,
+            type_params: generics,
             is_test,
             implementation,
             fn_type,
@@ -336,8 +336,8 @@ impl FunctionDefinition {
         ValueBox::new(FnValue(self.clone()))
     }
 
-    pub fn generics(&self) -> &TypeParameters {
-        &self.0.generics
+    pub fn type_params(&self) -> &TypeParameters {
+        &self.0.type_params
     }
 
     pub fn impl_or_trait_generics(&self) -> Option<&TypeParameters> {
@@ -365,12 +365,12 @@ impl FunctionDefinition {
         }
         let new_generics =
             self.0
-                .generics
+                .type_params
                 .substitute_params(context, span, mapping, None, error_level)?;
 
         let inner = FunctionDefinitionInner {
             ident: self.0.ident.clone(),
-            generics: new_generics.clone(),
+            type_params: new_generics.clone(),
             is_test: self.is_test(),
             implementation: match &self.0.implementation {
                 FunctionImplementation::Regular(item) => {
@@ -488,7 +488,7 @@ impl FunctionDefinition {
 
         let mut mapping = self
             .0
-            .generics
+            .type_params
             .current_mapping()
             .map(|(t, v)| (Type::GenericParameter(t), v))
             .collect::<IndexMap<_, _>>();
