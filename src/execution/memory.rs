@@ -1,10 +1,11 @@
+#![allow(dead_code)] // TMP
+
 use {
     crate::{Context, ErrorLevel, Result, bail, ensure},
     parking_lot::{ArcMutexGuard, Mutex, RawMutex},
     std::{
         collections::{BTreeMap, btree_map},
         ops::Range,
-        ptr::NonNull,
         sync::{Arc, Weak},
     },
 };
@@ -17,7 +18,7 @@ struct MemoryBufferInner {
 #[derive(Debug, Clone)]
 pub struct MemoryBuffer {
     inner: Arc<Mutex<MemoryBufferInner>>,
-    len: usize,
+    range: Range<usize>,
 }
 
 fn ensure_valid_range(self_range: &Range<usize>, new_range: &Range<usize>) -> Result<()> {
@@ -37,19 +38,19 @@ fn ensure_valid_range(self_range: &Range<usize>, new_range: &Range<usize>) -> Re
 
 impl MemoryBuffer {
     pub fn create_ref(&self, range: Range<usize>) -> Result<MemoryRef> {
-        ensure_valid_range(&(0..self.len), &range)?;
+        ensure_valid_range(&range, &range)?;
         Ok(MemoryRef {
             buffer: Arc::downgrade(&self.inner),
-            buffer_len: self.len,
+            buffer_range: self.range.clone(),
             range,
         })
     }
 }
 
 #[derive(Debug)]
-struct MemoryRef {
+pub struct MemoryRef {
     buffer: Weak<Mutex<MemoryBufferInner>>,
-    buffer_len: usize,
+    buffer_range: Range<usize>,
     range: Range<usize>,
 }
 
@@ -64,11 +65,11 @@ impl MemoryRef {
             .context(crate::ErrorLevel::Detailed, "dangling reference access")
             .map(|inner| MemoryBuffer {
                 inner,
-                len: self.buffer_len,
+                range: self.buffer_range.clone(),
             })
     }
 
-    pub fn lock_buffer(&self) -> Result<ArcMutexGuard<RawMutex, MemoryBufferInner>> {
+    fn lock_buffer(&self) -> Result<ArcMutexGuard<RawMutex, MemoryBufferInner>> {
         Ok(self.buffer()?.inner.lock_arc())
     }
 
@@ -76,7 +77,7 @@ impl MemoryRef {
         ensure_valid_range(&self.range, &range)?;
         Ok(MemoryRef {
             buffer: self.buffer.clone(),
-            buffer_len: self.buffer_len,
+            buffer_range: self.buffer_range.clone(),
             range,
         })
     }
@@ -88,6 +89,7 @@ struct MemoryInner {
     empty_buffer: MemoryBuffer,
 }
 
+#[derive(Debug)]
 pub struct Memory(Arc<Mutex<MemoryInner>>);
 
 impl Memory {
@@ -96,7 +98,7 @@ impl Memory {
             buffers: BTreeMap::new(),
             empty_buffer: MemoryBuffer {
                 inner: Arc::new(Mutex::new(MemoryBufferInner { data: Vec::new() })),
-                len: 0,
+                range: 0..0,
             },
         })))
     }
@@ -106,18 +108,19 @@ impl Memory {
         if size == 0 {
             return Ok(MemoryRef {
                 buffer: Arc::downgrade(&inner.empty_buffer.inner),
-                buffer_len: 0,
+                buffer_range: 0..0,
                 range: alignment..alignment,
             });
         }
-        let data = vec![0; size + alignment];
+        let allocation_size = size + alignment;
+        let data = vec![0; allocation_size];
         let ptr = data.as_ptr().addr();
         let start = ptr
             .checked_next_multiple_of(alignment)
             .context(crate::ErrorLevel::Detailed, "Memory::allocate ptr overflow")?;
 
         let buffer = MemoryBuffer {
-            len: data.len(),
+            range: start..start + data.len(),
             inner: Arc::new(Mutex::new(MemoryBufferInner { data })),
         };
         match inner.buffers.entry(ptr) {
@@ -131,31 +134,25 @@ impl Memory {
         }
     }
 
-    pub fn load_ref(&self, ptr: usize, size: usize) -> Result<MemoryRef> {
-        let mut inner = self.0.lock();
-        if size == 0 {
+    pub fn load_ref(&self, range: Range<usize>) -> Result<MemoryRef> {
+        let inner = self.0.lock();
+        if range.start == range.end {
             return Ok(MemoryRef {
                 buffer: Arc::downgrade(&inner.empty_buffer.inner),
-                buffer_len: 0,
-                range: ptr..ptr,
+                buffer_range: 0..0,
+                range: 0..0,
             });
         }
-        let (buffer_start, buffer) = inner.buffers.range(..=ptr).next_back().context(
+        let (_, buffer) = inner.buffers.range(..=range.start).next_back().context(
             ErrorLevel::Detailed,
             "Memory::load_ref: pointer doesn't correspond to any live buffer",
         )?;
-
-        if ptr + size > *buffer_start + buffer.len {
-            bail!(
-                ErrorLevel::Detailed,
-                "Memory::load_ref: pointer doesn't correspond to any live buffer",
-            );
-        }
+        ensure_valid_range(&buffer.range, &range)?;
 
         Ok(MemoryRef {
             buffer: Arc::downgrade(&buffer.inner),
-            buffer_len: buffer.len,
-            range: ptr..ptr + size,
+            buffer_range: buffer.range.clone(),
+            range,
         })
     }
 }

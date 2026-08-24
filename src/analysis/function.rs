@@ -1,8 +1,8 @@
 use {
     crate::{
-        ScopePath,
+        Error, ScopePath,
         analysis::{
-            Block, LocalBindingIdent,
+            Block, LocalBindingIdent, StackFrameSizeInfo, populate_stack_space,
             resolver::{AnalysisInput, FunctionOrConstBody, resolve_function_or_const},
         },
         bail,
@@ -80,6 +80,7 @@ pub struct FunctionBody {
     block: Block,
     #[serde(with = "serde_rc")]
     syn_repr: Arc<SynFn>,
+    stack_frame_size_info: Result<StackFrameSizeInfo>,
 }
 
 #[derive(Debug, Clone, From, Serialize, Deserialize)]
@@ -162,11 +163,13 @@ impl FunctionBody {
         locals: IndexMap<LocalBindingIdent, Type>,
         block: Block,
         syn_repr: Arc<SynFn>,
+        stack_frame_size_info: Result<StackFrameSizeInfo>,
     ) -> Self {
         Self {
             locals,
             block,
             syn_repr,
+            stack_frame_size_info,
         }
     }
 
@@ -206,12 +209,20 @@ impl FunctionBody {
                 type_.substitute_params(context, span, mapping, error_level)?,
             );
         }
+        let mut new_block = self
+            .block
+            .substitute_params(context, span, mapping, error_level)?;
+        let stack_frame_size_info =
+            populate_stack_space(context, &new_locals, &mut new_block, error_level);
         Ok(Self {
             locals: new_locals,
-            block: self
-                .block
-                .substitute_params(context, span, mapping, error_level)?,
+            block: new_block,
             syn_repr: self.syn_repr.clone(),
+            stack_frame_size_info,
         })
+    }
+
+    pub fn stack_frame_size_info(&self) -> Result<&StackFrameSizeInfo, Error> {
+        self.stack_frame_size_info.as_ref().map_err(Clone::clone)
     }
 }

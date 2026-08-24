@@ -19,23 +19,22 @@ pub use self::new_binding::NewBindingPattern;
 
 // Every pattern kind is named here to build `PatternKind`; the kinds themselves stay
 // inside this module.
-use self::{
-    const_::ConstPattern,
-    ident::parse_ident_pattern,
-    literal::LiteralPattern,
-    or::OrPattern,
-    parenthesized::ParenthesizedPattern,
-    path::parse_path_pattern,
-    range::RangePattern,
-    reference::ReferencePattern,
-    slice::SlicePattern,
-    struct_::parse_struct_pattern,
-    struct_or_variant::{PatternFields, StructOrVariantPattern},
-    tuple::TuplePattern,
-    tuple_struct::parse_tuple_struct_pattern,
-};
-
 use {
+    self::{
+        const_::ConstPattern,
+        ident::parse_ident_pattern,
+        literal::LiteralPattern,
+        or::OrPattern,
+        parenthesized::ParenthesizedPattern,
+        path::parse_path_pattern,
+        range::RangePattern,
+        reference::ReferencePattern,
+        slice::SlicePattern,
+        struct_::parse_struct_pattern,
+        struct_or_variant::{PatternFields, StructOrVariantPattern},
+        tuple::TuplePattern,
+        tuple_struct::parse_tuple_struct_pattern,
+    },
     crate::{
         analysis::{LocalBindingIdent, context::AnalysisContext},
         bail,
@@ -188,35 +187,34 @@ impl Pattern {
         }
     }
 
-    /// Call `f` for every binding this pattern introduces.
-    pub fn for_each_binding(&self, f: &mut impl FnMut(&crate::analysis::LocalBindingIdent)) {
+    pub fn for_each_pattern(&self, f: &mut impl FnMut(&Pattern)) {
+        f(self);
         match &self.kind {
             PatternKind::NewBinding(pattern) => {
-                f(pattern.ident());
                 if let Some(subpattern) = pattern.subpattern() {
-                    subpattern.for_each_binding(f);
+                    subpattern.for_each_pattern(f);
                 }
             }
             PatternKind::StructOrVariant(pattern) => {
                 for field in pattern.fields.fields() {
-                    field.pattern.for_each_binding(f);
+                    field.pattern.for_each_pattern(f);
                 }
             }
             PatternKind::Or(pattern) => {
                 for case in &pattern.cases {
-                    case.for_each_binding(f);
+                    case.for_each_pattern(f);
                 }
             }
-            PatternKind::Parenthesized(pattern) => pattern.inner.for_each_binding(f),
-            PatternKind::Reference(pattern) => pattern.inner.for_each_binding(f),
+            PatternKind::Parenthesized(pattern) => pattern.inner.for_each_pattern(f),
+            PatternKind::Reference(pattern) => pattern.inner.for_each_pattern(f),
             PatternKind::Slice(pattern) => {
                 for element in &pattern.elements {
-                    element.for_each_binding(f);
+                    element.for_each_pattern(f);
                 }
             }
             PatternKind::Tuple(pattern) => {
                 for field in &pattern.fields {
-                    field.for_each_binding(f);
+                    field.for_each_pattern(f);
                 }
             }
             PatternKind::Const(_)
@@ -225,6 +223,15 @@ impl Pattern {
             | PatternKind::Rest(_)
             | PatternKind::Wild(_) => {}
         }
+    }
+
+    /// Call `f` for every binding this pattern introduces.
+    pub fn for_each_binding(&self, f: &mut impl FnMut(&LocalBindingIdent)) {
+        self.for_each_pattern(&mut |pattern| {
+            if let PatternKind::NewBinding(pattern) = &pattern.kind {
+                f(pattern.ident());
+            }
+        });
     }
 
     pub fn substitute_params(

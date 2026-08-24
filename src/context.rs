@@ -4,6 +4,7 @@ use {
         builder::InterpreterConfig,
         builtins::{override_builtins, register_language_prelude},
         error::{Context, Error, ErrorId, ErrorLevel, Result},
+        execution::Memory,
         import::resolve_imports,
         init_scopes::init_scopes_for_items,
         package::Package,
@@ -33,6 +34,8 @@ pub struct InterpreterContext {
     pub scopes: Scopes,
     #[expect(dead_code, reason = "may be useful later")]
     pub package_id: PackageId,
+
+    pub memory: Memory,
 
     pub capture_stdout: bool,
     pub overflow_checks: bool,
@@ -78,6 +81,7 @@ impl InterpreterContext {
         let (stdout_sender, stdout_receiver) = mpsc::sync_channel(100);
         let mut context = InterpreterContext {
             scopes: Scopes::new(),
+            memory: Memory::new(),
             package_id: DEFAULT_PACKAGE_ID.clone(),
             capture_stdout: config.capture_stdout,
             overflow_checks: config.overflow_checks,

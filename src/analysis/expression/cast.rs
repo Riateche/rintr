@@ -15,7 +15,7 @@ use {
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct CastExpression {
-    pub inner: Box<Expression>,
+    pub base: Box<Expression>,
     pub destination_type: Type,
     pub syn_repr: syn::ExprCast,
 }
@@ -23,7 +23,7 @@ pub struct CastExpression {
 impl CastExpression {
     pub fn new(syn_repr: syn::ExprCast, context: &mut AnalysisContext<'_>) -> Result<Self> {
         Ok(Self {
-            inner: Box::new(Expression::new((*syn_repr.expr).clone(), context)?),
+            base: Box::new(Expression::new((*syn_repr.expr).clone(), context)?),
             destination_type: context.parse_type(&syn_repr.ty)?,
             syn_repr,
         })
@@ -38,7 +38,7 @@ impl CastExpression {
             context.error_level,
         ));
 
-        results.add(self.inner.resolve(context));
+        results.add(self.base.resolve(context));
         if let Some(destination_type) = destination_type {
             self.destination_type = destination_type;
             results.add(context.equalize_types(
@@ -52,7 +52,7 @@ impl CastExpression {
     }
 
     pub fn execute(&self, context: &mut ExecutionContext<'_, '_>) -> Result<ExpressionOutput> {
-        let source = crate::pass_control_flow!(self.inner.execute(context)?);
+        let source = crate::pass_control_flow!(self.base.execute(context)?);
         let value = cast_value(
             &source,
             &self.destination_type,
@@ -70,8 +70,8 @@ impl CastExpression {
         error_level: ErrorLevel,
     ) -> Result<Self> {
         Ok(Self {
-            inner: Box::new(
-                self.inner
+            base: Box::new(
+                self.base
                     .substitute_params(context, span, mapping, error_level)?,
             ),
             destination_type: self.destination_type.substitute_params(

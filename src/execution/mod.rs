@@ -18,6 +18,7 @@ pub use self::{
         BreakRequest, ContinueRequest, ExpressionOutput, LoopOutcome, ReturnRequest,
         handle_loop_iteration,
     },
+    memory::{Memory, MemoryRef},
 };
 
 use {
@@ -33,7 +34,7 @@ use {
 };
 
 /// Locals of a single function or const invocation.
-#[derive(Debug, Default)]
+#[derive(Debug)]
 pub struct CallFrame {
     /// `LocalBindingIdent` has identity semantics, so every binding site in the body
     /// gets an entry of its own: shadowed bindings and bindings in sibling blocks never
@@ -45,11 +46,18 @@ pub struct CallFrame {
     /// Argument values of this invocation, in declaration order. Analysis turns every
     /// argument into a local initialized from its position.
     arguments: Vec<ValueBox>,
+
+    stack_memory: MemoryRef,
 }
 
 impl CallFrame {
-    pub fn new() -> Self {
-        Self::default()
+    pub fn new(stack_memory: MemoryRef) -> Self {
+        Self {
+            locals: IndexMap::new(),
+            temporaries: Vec::new(),
+            arguments: Vec::new(),
+            stack_memory,
+        }
     }
 
     pub fn set_arguments(&mut self, arguments: Vec<ValueBox>) {

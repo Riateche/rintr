@@ -5,6 +5,7 @@ use {
             context::AnalysisContext,
             expression::{CallExpression, Expression},
         },
+        bail,
         context::InterpreterContext,
         definitions::MethodDefinition,
         error::{Context, ErrorLevel, Result, ResultCollector, VecErrorDetailExt},
@@ -137,6 +138,15 @@ impl MethodCallExpression {
 
     pub fn promote(&self, context: &mut AnalysisContext<'_>) -> Result<Option<CallExpression>> {
         let Some((receiver_expr, receiver_type, method)) = self.find_method(context)? else {
+            if context.ensure_full_resolution {
+                bail!(Error::new(
+                    ErrorId::UnresolvedMethod,
+                    &self.syn_repr.method,
+                    "unresolved method",
+                    "not found",
+                    context.error_level
+                ));
+            }
             return Ok(None);
         };
 

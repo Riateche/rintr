@@ -43,6 +43,7 @@ use {
         fmt::Display,
         hash::{Hash, Hasher},
         iter::once,
+        ops::Range,
         str::FromStr,
         sync::Arc,
     },
@@ -402,6 +403,24 @@ impl Local {
             syn_repr: self.syn_repr.clone(),
         })
     }
+
+    fn try_for_each_expression<F>(&mut self, f: &mut F) -> Result<()>
+    where
+        F: FnMut(&mut Expression) -> Result<()>,
+    {
+        if let Some(init_value) = &mut self.init_value {
+            match init_value {
+                LocalInitValue::Expression(expression) => {
+                    f(expression)?;
+                }
+                LocalInitValue::Argument(_) => {}
+            }
+        }
+        if let Some(diverge) = &mut self.diverge {
+            f(diverge)?;
+        }
+        Ok(())
+    }
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -424,6 +443,10 @@ impl Hash for LocalBindingIdent {
 impl LocalBindingIdent {
     pub fn new(ident: Ident) -> Self {
         Self(Arc::new(ident))
+    }
+
+    pub fn span(&self) -> Cow<'_, Span> {
+        self.0.span()
     }
 }
 
@@ -644,12 +667,63 @@ impl Block {
             syn_repr: self.syn_repr.clone(),
         })
     }
+
+    fn try_for_each_expression<F>(&mut self, f: &mut F) -> Result<()>
+    where
+        F: FnMut(&mut Expression) -> Result<()>,
+    {
+        for statement in &mut self.statements {
+            match statement {
+                Statement::Local(local) => local.try_for_each_expression(f)?,
+                Statement::Expr(expression, _) => expression.try_for_each_expression(f)?,
+            }
+        }
+        Ok(())
+    }
+
+    pub fn populate_stack_space(
+        &mut self,
+        context: &mut PopulateStackSpaceContext<'_>,
+    ) -> Result<()> {
+        self.try_for_each_expression(&mut |expr| expr.populate_stack_space(context))
+    }
 }
 
 #[derive(Debug, Clone, From, Serialize, Deserialize)]
 enum BlockOrExpression {
     Block(Block),
     Expression(Expression),
+}
+
+impl BlockOrExpression {
+    pub fn as_mut(&mut self) -> BlockOrExpressionRefMut<'_> {
+        match self {
+            BlockOrExpression::Block(block) => BlockOrExpressionRefMut::Block(block),
+            BlockOrExpression::Expression(expression) => {
+                BlockOrExpressionRefMut::Expression(expression)
+            }
+        }
+    }
+}
+
+#[derive(Debug, From)]
+enum BlockOrExpressionRefMut<'a> {
+    Block(&'a mut Block),
+    Expression(&'a mut Expression),
+}
+
+impl<'a> BlockOrExpressionRefMut<'a> {
+    pub fn populate_stack_space(
+        &mut self,
+        context: &mut PopulateStackSpaceContext<'_>,
+    ) -> Result<()> {
+        match self {
+            BlockOrExpressionRefMut::Block(block) => block.populate_stack_space(context),
+            BlockOrExpressionRefMut::Expression(expression) => {
+                expression.populate_stack_space(context)
+            }
+        }
+    }
 }
 
 fn missing_fields_error_text<T: Display>(missing: &[T]) -> String {
@@ -715,4 +789,59 @@ pub fn insert_unknowns_mapping(
         mapping.insert(key, new_unknown_type.into());
     }
     mapping
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct StackFrameSizeInfo {
+    pub locals: IndexMap<LocalBindingIdent, Range<usize>>,
+    pub stack_frame_size: usize,
+}
+
+pub struct PopulateStackSpaceContext<'a> {
+    pub interpreter: &'a InterpreterContext,
+    pub error_level: ErrorLevel,
+    pub current_index: usize,
+}
+
+impl<'a> PopulateStackSpaceContext<'a> {
+    pub fn reserve(&mut self, size: usize) -> Range<usize> {
+        let range = self.current_index..self.current_index + size;
+        self.current_index = range.end;
+        range
+    }
+}
+
+fn populate_stack_space<'a>(
+    context: &InterpreterContext,
+    locals: &IndexMap<LocalBindingIdent, Type>,
+    body: impl Into<BlockOrExpressionRefMut<'a>>,
+    error_level: ErrorLevel,
+) -> Result<StackFrameSizeInfo> {
+    let mut body = body.into();
+    let mut local_sizes = IndexMap::new();
+    let mut context = PopulateStackSpaceContext {
+        interpreter: context,
+        error_level,
+        current_index: 0,
+    };
+    for (ident, type_) in locals {
+        let size = type_
+            .byte_size(context.interpreter, &ident.span())?
+            .ok_or_else(|| {
+                Error::new(
+                    ErrorId::UnsizedLocal,
+                    &ident.span(),
+                    "unsized type",
+                    "unsized type",
+                    error_level,
+                )
+            })?;
+        local_sizes.insert(ident.clone(), context.reserve(size));
+    }
+    body.populate_stack_space(&mut context)?;
+
+    Ok(StackFrameSizeInfo {
+        locals: local_sizes,
+        stack_frame_size: context.current_index,
+    })
 }

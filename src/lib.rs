@@ -240,10 +240,9 @@ impl Interpreter {
                 ErrorLevel::Detailed
             ));
         }
-        let mut frame = CallFrame::new();
         let mut execution_context = ExecutionContext {
             interpreter: &self.context,
-            frame: &mut frame,
+            frame: &mut CallFrame::new(self.context.memory.allocate(0, 1)?),
             error_level: ErrorLevel::Detailed,
         };
         call_function(
@@ -302,10 +301,9 @@ impl Interpreter {
                 .flush()
                 .context(ErrorLevel::Detailed, "failed to flush stdout")?;
 
-            let mut frame = CallFrame::new();
             let mut execution_context = ExecutionContext {
                 interpreter: &self.context,
-                frame: &mut frame,
+                frame: &mut CallFrame::new(self.context.memory.allocate(0, 1)?),
                 error_level: ErrorLevel::Detailed,
             };
             match call_function(

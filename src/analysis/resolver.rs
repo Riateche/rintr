@@ -8,6 +8,7 @@ use {
             context::{AnalysisContext, MAX_STRENGTH},
             expression::Expression,
             pattern::Pattern,
+            populate_stack_space,
         },
         bail,
         binding::{Binding, BindingFrameKind, BindingFrames},
@@ -281,6 +282,13 @@ pub fn resolve_function_or_const(
         }
     }
 
+    let stack_frame_size_info = populate_stack_space(
+        context.interpreter,
+        context.locals,
+        block_or_expr.as_mut(),
+        context.error_level,
+    );
+
     drop(context);
     binding_frames.close()?;
 
@@ -291,13 +299,13 @@ pub fn resolve_function_or_const(
             let BlockOrExpression::Block(block) = block_or_expr else {
                 bail!(ErrorLevel::Detailed, "block_or_expr kind mismatch");
             };
-            Ok(FunctionBody::new(locals, block, syn_repr.clone()).into())
+            Ok(FunctionBody::new(locals, block, syn_repr.clone(), stack_frame_size_info).into())
         }
         SynFnOrConst::Const(syn_repr) => {
             let BlockOrExpression::Expression(expression) = block_or_expr else {
                 bail!(ErrorLevel::Detailed, "block_or_expr kind mismatch");
             };
-            Ok(ConstBody::new(locals, expression, syn_repr.clone()).into())
+            Ok(ConstBody::new(locals, expression, syn_repr.clone(), stack_frame_size_info).into())
         }
     }
 }

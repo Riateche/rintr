@@ -374,8 +374,8 @@ impl Type {
             Type::Enum(type_) => type_.byte_size(context, span),
             Type::Struct(type_) => type_.byte_size(context, span),
             Type::Fn(fn_type) => Ok(fn_type.byte_size()),
-            Type::Ref { .. } => bail!(ErrorLevel::Detailed, "unsupported Ref byte repr"),
-            Type::RefMut { .. } => bail!(ErrorLevel::Detailed, "unsupported RefMut byte repr"),
+            // TODO: wide pointers
+            Type::Ref { .. } | Type::RefMut { .. } => Ok(Some(size_of::<usize>())),
             Type::Pointer(type_) => type_.byte_size(context, span),
             Type::DeferredDeref { .. } => {
                 bail!(ErrorLevel::Detailed, "unsupported DeferredDeref byte repr")
