@@ -1,10 +1,11 @@
 use {
     super::resolver::AnalysisInput,
     crate::{
-        ErrorLevel, Result, ScopePath,
+        Error, ErrorLevel, Result, ScopePath,
         analysis::{
-            LocalBindingIdent,
+            LocalBindingIdent, StackFrameSizeInfo,
             expression::Expression,
+            populate_stack_space,
             resolver::{FunctionOrConstBody, resolve_function_or_const},
         },
         bail,
@@ -28,6 +29,7 @@ pub struct ConstBody {
     expression: Expression,
     #[serde(with = "serde_rc")]
     syn_repr: Arc<SynConst>,
+    stack_frame_size_info: Result<StackFrameSizeInfo>,
 }
 
 impl ConstBody {
@@ -35,11 +37,13 @@ impl ConstBody {
         locals: IndexMap<LocalBindingIdent, Type>,
         expression: Expression,
         syn_repr: Arc<SynConst>,
+        stack_frame_size_info: Result<StackFrameSizeInfo>,
     ) -> Self {
         Self {
             locals,
             expression,
             syn_repr,
+            stack_frame_size_info,
         }
     }
 
@@ -79,13 +83,21 @@ impl ConstBody {
                 type_.substitute_params(context, span, mapping, error_level)?,
             );
         }
+        let mut new_expression =
+            self.expression
+                .substitute_params(context, span, mapping, error_level)?;
+        let stack_frame_size_info =
+            populate_stack_space(context, &new_locals, &mut new_expression, error_level);
         Ok(Self {
             locals: new_locals,
-            expression: self
-                .expression
-                .substitute_params(context, span, mapping, error_level)?,
+            expression: new_expression,
             syn_repr: self.syn_repr.clone(),
+            stack_frame_size_info,
         })
+    }
+
+    pub fn stack_frame_size_info(&self) -> Result<&StackFrameSizeInfo, Error> {
+        self.stack_frame_size_info.as_ref().map_err(Clone::clone)
     }
 }
 

@@ -201,6 +201,7 @@ pub enum ErrorId {
     Internal,
     SyntaxError,
     UnresolvedName,
+    UnresolvedMethod,
     AssociatedItemNotFound,
     InvalidNumberOfArguments,
     TypeMismatch,
@@ -268,6 +269,7 @@ pub enum ErrorId {
     MissingGenerics,
     BodyResolverMaxIterationsExceeded,
     Unknown,
+    UnsizedLocal,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]

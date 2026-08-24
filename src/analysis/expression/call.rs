@@ -138,6 +138,7 @@ impl CallExpression {
                 kind: callable.into(),
                 type_: method.as_function().fn_type().clone().into(),
                 syn_repr: callable_syn_expr,
+                stack_frame_slice: None,
             }),
             arguments,
             syn_repr,

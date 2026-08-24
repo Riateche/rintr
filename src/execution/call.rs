@@ -8,8 +8,7 @@ use {
         context::InterpreterContext,
         definitions::{ConstDefinition, FunctionDefinition, FunctionImplementation},
         error::{Error, ErrorId, ErrorLevel, Result},
-        execution::ExpressionOutput,
-        execution::{CallFrame, ExecutionContext},
+        execution::{CallFrame, ExecutionContext, ExpressionOutput},
         value::{EnumValue, FieldsValueKind, StructValue, ValueBox},
     },
     proc_macro2::Span,
@@ -96,7 +95,11 @@ pub fn call_function(
 
             // A call gets a frame of its own: analysis turned every argument into a
             // local initialized from its position, so binding them is the body's job.
-            let mut frame = CallFrame::new();
+            let stack_memory = context
+                .interpreter
+                .memory
+                .allocate(body.stack_frame_size_info()?.stack_frame_size, 1)?;
+            let mut frame = CallFrame::new(stack_memory);
             frame.set_arguments(arguments.into_iter().map(|(_span, value)| value).collect());
             let mut context = ExecutionContext {
                 interpreter: context.interpreter,
@@ -171,7 +174,10 @@ pub fn execute_const_body(
     body: &ConstBody,
     error_level: ErrorLevel,
 ) -> Result<ValueBox> {
-    let mut frame = CallFrame::new();
+    let stack_memory = interpreter
+        .memory
+        .allocate(body.stack_frame_size_info()?.stack_frame_size, 1)?;
+    let mut frame = CallFrame::new(stack_memory);
     let mut context = ExecutionContext {
         interpreter,
         frame: &mut frame,

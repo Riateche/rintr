@@ -65,7 +65,8 @@ use {
         while_loop::WhileLoopExpression,
     },
     crate::{
-        analysis::context::AnalysisContext,
+        Error, ErrorId,
+        analysis::{PopulateStackSpaceContext, context::AnalysisContext},
         bail,
         context::InterpreterContext,
         error::{ErrorLevel, Result, ResultCollector, unsupported},
@@ -77,6 +78,7 @@ use {
     proc_macro2::Span,
     quote::ToTokens,
     serde::{Deserialize, Serialize},
+    std::ops::Range,
     syn::spanned::Spanned,
 };
 
@@ -123,6 +125,7 @@ pub struct Expression {
     kind: ExpressionKind,
     pub type_: Type,
     pub syn_repr: syn::Expr,
+    pub stack_frame_slice: Option<Range<usize>>,
 }
 
 impl Expression {
@@ -202,6 +205,7 @@ impl Expression {
             },
             type_: Type::Unknown(context.create_unknown_type()),
             syn_repr,
+            stack_frame_slice: None,
         };
         Ok(expr)
     }
@@ -225,6 +229,7 @@ impl Expression {
                 },
                 base: Box::new(target),
             }),
+            stack_frame_slice: None,
         }
     }
 
@@ -396,6 +401,198 @@ impl Expression {
                 .type_
                 .substitute_params(context, span, mapping, error_level)?,
             syn_repr: self.syn_repr.clone(),
+            // Old stack frame indexes no longer apply because type sizes change
+            // during type substitution.
+            stack_frame_slice: None,
+        })
+    }
+
+    pub fn try_for_each_expression<F>(&mut self, f: &mut F) -> Result<()>
+    where
+        F: FnMut(&mut Expression) -> Result<()>,
+    {
+        f(self)?;
+        match &mut self.kind {
+            ExpressionKind::Array(expression) => {
+                for expression in &mut expression.elements {
+                    expression.try_for_each_expression(f)?;
+                }
+            }
+            ExpressionKind::Assign(expression) => {
+                expression.left.try_for_each_expression(f)?;
+                expression.right.try_for_each_expression(f)?;
+            }
+            ExpressionKind::Block(expression) => {
+                expression.block.try_for_each_expression(f)?;
+            }
+            ExpressionKind::Break(expression) => {
+                if let Some(expression) = &mut expression.value {
+                    expression.try_for_each_expression(f)?;
+                }
+            }
+            ExpressionKind::Call(expression) => {
+                expression.callable.try_for_each_expression(f)?;
+                for expression in &mut expression.arguments {
+                    expression.try_for_each_expression(f)?;
+                }
+            }
+            ExpressionKind::Cast(expression) => {
+                expression.base.try_for_each_expression(f)?;
+            }
+            ExpressionKind::Continue(_) => {}
+            ExpressionKind::FieldAccess(expression) => {
+                expression.base.try_for_each_expression(f)?;
+            }
+            ExpressionKind::ForLoop(expression) => {
+                expression.iterator.try_for_each_expression(f)?;
+                expression.body.try_for_each_expression(f)?;
+            }
+            ExpressionKind::Group(expression) => expression.inner.try_for_each_expression(f)?,
+            ExpressionKind::Parenthesized(expression) => {
+                expression.inner.try_for_each_expression(f)?
+            }
+            ExpressionKind::Loop(expression) => {
+                expression.body.try_for_each_expression(f)?;
+            }
+            ExpressionKind::If(expression) => {
+                expression.condition.try_for_each_expression(f)?;
+                expression.then.try_for_each_expression(f)?;
+                if let Some(expression) = &mut expression.else_ {
+                    expression.try_for_each_expression(f)?;
+                }
+            }
+            ExpressionKind::Literal(_) => {}
+            ExpressionKind::Macro(expression) => {
+                for expression in &mut expression.arguments {
+                    expression.try_for_each_expression(f)?;
+                }
+            }
+            ExpressionKind::Match(expression) => {
+                expression.base.try_for_each_expression(f)?;
+                for arm in &mut expression.arms {
+                    if let Some(expression) = &mut arm.guard {
+                        expression.try_for_each_expression(f)?;
+                    }
+                    arm.body.try_for_each_expression(f)?;
+                }
+            }
+            ExpressionKind::Range(expression) => {
+                if let Some(expression) = &mut expression.start {
+                    expression.try_for_each_expression(f)?;
+                }
+                if let Some(expression) = &mut expression.end {
+                    expression.try_for_each_expression(f)?;
+                }
+            }
+            ExpressionKind::Reference(expression) => {
+                expression.base.try_for_each_expression(f)?;
+            }
+            ExpressionKind::Return(expression) => {
+                if let Some(expression) = &mut expression.value {
+                    expression.try_for_each_expression(f)?;
+                }
+            }
+            ExpressionKind::StructOrVariant(expression) => {
+                for field in &mut expression.fields {
+                    field.value.try_for_each_expression(f)?;
+                }
+                if let Some(expression) = &mut expression.rest {
+                    expression.try_for_each_expression(f)?;
+                }
+            }
+            ExpressionKind::Tuple(expression) => {
+                for expression in &mut expression.fields {
+                    expression.try_for_each_expression(f)?;
+                }
+            }
+            ExpressionKind::WhileLoop(expression) => {
+                expression.condition.try_for_each_expression(f)?;
+                expression.body.try_for_each_expression(f)?;
+            }
+            ExpressionKind::Binary(expression) => {
+                expression.left.try_for_each_expression(f)?;
+                expression.right.try_for_each_expression(f)?;
+            }
+            ExpressionKind::Unary(expression) => {
+                expression.base.try_for_each_expression(f)?;
+            }
+            ExpressionKind::Index(expression) => {
+                expression.base.try_for_each_expression(f)?;
+                expression.index.try_for_each_expression(f)?;
+            }
+            ExpressionKind::MethodCall(expression) => {
+                expression.receiver.try_for_each_expression(f)?;
+                for expression in &mut expression.arguments {
+                    expression.try_for_each_expression(f)?;
+                }
+            }
+            ExpressionKind::FunctionPointer(_)
+            | ExpressionKind::LocalBindingValue(_)
+            | ExpressionKind::UnitStructOrVariantValue(_)
+            | ExpressionKind::Const(_) => {}
+        }
+        Ok(())
+    }
+
+    pub fn populate_stack_space(
+        &mut self,
+        context: &mut PopulateStackSpaceContext<'_>,
+    ) -> Result<()> {
+        self.try_for_each_expression(&mut |expr| {
+            expr.stack_frame_slice = None;
+            match &expr.kind {
+                ExpressionKind::Array(_) => {
+                    bail!(unsupported(&expr.syn_repr, "array", ErrorLevel::Detailed))
+                }
+                ExpressionKind::Range(_) => {
+                    bail!(unsupported(&expr.syn_repr, "range", ErrorLevel::Detailed))
+                }
+
+                ExpressionKind::Assign(_)
+                | ExpressionKind::Block(_)
+                | ExpressionKind::Break(_)
+                | ExpressionKind::Continue(_)
+                | ExpressionKind::FieldAccess(_)
+                | ExpressionKind::ForLoop(_)
+                | ExpressionKind::Group(_)
+                | ExpressionKind::Parenthesized(_)
+                | ExpressionKind::Loop(_)
+                | ExpressionKind::If(_)
+                | ExpressionKind::Macro(_)
+                | ExpressionKind::Match(_)
+                | ExpressionKind::Return(_)
+                | ExpressionKind::LocalBindingValue(_)
+                | ExpressionKind::WhileLoop(_)
+                | ExpressionKind::Index(_)
+                | ExpressionKind::MethodCall(_) => {}
+
+                ExpressionKind::Call(_)
+                | ExpressionKind::Cast(_)
+                | ExpressionKind::Literal(_)
+                | ExpressionKind::FunctionPointer(_)
+                | ExpressionKind::UnitStructOrVariantValue(_)
+                | ExpressionKind::Const(_)
+                | ExpressionKind::Reference(_)
+                | ExpressionKind::StructOrVariant(_)
+                | ExpressionKind::Tuple(_)
+                | ExpressionKind::Binary(_)
+                | ExpressionKind::Unary(_) => {
+                    let size = expr
+                        .type_
+                        .byte_size(context.interpreter, &expr.syn_repr.span())?
+                        .ok_or_else(|| {
+                            Error::new(
+                                ErrorId::UnsizedLocal,
+                                &expr.syn_repr.span(),
+                                "unsized type",
+                                "unsized type",
+                                context.error_level,
+                            )
+                        })?;
+                    expr.stack_frame_slice = Some(context.reserve(size));
+                }
+            }
+            Ok(())
         })
     }
 }
