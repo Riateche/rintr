@@ -8,8 +8,7 @@ use {
         context::InterpreterContext,
         definitions::TraitInstance,
         error::{Context, Error, ErrorId, ErrorLevel, Result, ResultCollector},
-        execution::ExecutionContext,
-        execution::ExpressionOutput,
+        execution::{ExecutionContext, ExpressionOutput, ExpressionOutput2},
         operators::unary_op_to_trait,
         type_::Type,
         value::{DeferredDeref, ValueBox},
@@ -147,6 +146,10 @@ impl UnaryExpression {
         Ok(ExpressionOutput::Value(ValueBox::new(DeferredDeref::new(
             source,
         ))))
+    }
+
+    pub fn execute2(&self, context: &mut ExecutionContext<'_, '_>) -> Result<ExpressionOutput2> {
+        todo!()
     }
 
     pub fn substitute_params(

@@ -105,6 +105,7 @@ pub fn call_function(
                 interpreter: context.interpreter,
                 frame: &mut frame,
                 error_level: context.error_level,
+                self_stack_frame_slice: None,
             };
 
             match body.execute(&mut context)? {
@@ -182,6 +183,7 @@ pub fn execute_const_body(
         interpreter,
         frame: &mut frame,
         error_level,
+        self_stack_frame_slice: None,
     };
     match body.execute(&mut context)? {
         ExpressionOutput::Value(value) => Ok(value),

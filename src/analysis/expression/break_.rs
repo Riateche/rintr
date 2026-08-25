@@ -3,8 +3,7 @@ use {
         analysis::{context::AnalysisContext, expression::Expression},
         context::InterpreterContext,
         error::{ErrorLevel, Result, ResultCollector},
-        execution::ExecutionContext,
-        execution::{BreakRequest, ExpressionOutput},
+        execution::{BreakRequest, ExecutionContext, ExpressionOutput, ExpressionOutput2},
         type_::Type,
     },
     indexmap::IndexMap,
@@ -51,6 +50,10 @@ impl BreakExpression {
             label: self.syn_repr.label.clone().map(Into::into),
             value,
         }))
+    }
+
+    pub fn execute2(&self, context: &mut ExecutionContext<'_, '_>) -> Result<ExpressionOutput2> {
+        todo!()
     }
 
     pub fn substitute_params(

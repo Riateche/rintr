@@ -3,8 +3,7 @@ use {
         analysis::{context::AnalysisContext, expression::Expression},
         context::InterpreterContext,
         error::{ErrorLevel, Result, ResultCollector},
-        execution::ExecutionContext,
-        execution::ExpressionOutput,
+        execution::{ExecutionContext, ExpressionOutput, ExpressionOutput2},
         type_::Type,
         value::{RefMutValue, RefValue, ValueBox},
     },
@@ -84,6 +83,10 @@ impl ReferenceExpression {
         // Referring to a temporary keeps it alive for the rest of the statement.
         context.frame.extend_lifetime_until_end_of_statement(target);
         Ok(ExpressionOutput::Value(value))
+    }
+
+    pub fn execute2(&self, context: &mut ExecutionContext<'_, '_>) -> Result<ExpressionOutput2> {
+        todo!()
     }
 
     pub fn substitute_params(

@@ -3,8 +3,7 @@ use {
         analysis::{LocalBindingIdent, context::AnalysisContext},
         context::InterpreterContext,
         error::{ErrorLevel, Result},
-        execution::ExecutionContext,
-        execution::ExpressionOutput,
+        execution::{ExecutionContext, ExpressionOutput, ExpressionOutput2},
         type_::Type,
     },
     indexmap::IndexMap,
@@ -29,6 +28,10 @@ impl LocalBindingValueExpression {
         // TODO: handle place expressions and move semantics.
         let value = context.frame.local(&self.binding_ident)?.clone_handle();
         Ok(ExpressionOutput::Value(value))
+    }
+
+    pub fn execute2(&self, context: &mut ExecutionContext<'_, '_>) -> Result<ExpressionOutput2> {
+        todo!()
     }
 
     pub fn substitute_params(

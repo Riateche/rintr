@@ -4,8 +4,7 @@ use {
         bail,
         context::InterpreterContext,
         error::{ErrorLevel, Result, ResultCollector, unsupported},
-        execution::ExecutionContext,
-        execution::ExpressionOutput,
+        execution::{ExecutionContext, ExpressionOutput, ExpressionOutput2},
         scope_path::ScopePathComponent,
         type_::Type,
     },
@@ -52,6 +51,10 @@ impl ForLoopExpression {
     pub fn execute(&self, context: &mut ExecutionContext<'_, '_>) -> Result<ExpressionOutput> {
         // Needs `IntoIterator`, which is not resolved during analysis yet.
         bail!(unsupported(&self.syn_repr, "for loop", context.error_level));
+    }
+
+    pub fn execute2(&self, context: &mut ExecutionContext<'_, '_>) -> Result<ExpressionOutput2> {
+        todo!()
     }
 
     pub fn substitute_params(

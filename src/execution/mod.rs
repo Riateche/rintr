@@ -9,6 +9,7 @@
 mod call;
 mod cast;
 mod control_flow;
+mod control_flow2;
 mod memory;
 
 pub use self::{
@@ -18,6 +19,7 @@ pub use self::{
         BreakRequest, ContinueRequest, ExpressionOutput, LoopOutcome, ReturnRequest,
         handle_loop_iteration,
     },
+    control_flow2::ExpressionOutput2,
     memory::{Memory, MemoryRef},
 };
 
@@ -30,6 +32,7 @@ use {
         value::ValueBox,
     },
     indexmap::IndexMap,
+    std::ops::Range,
     syn::spanned::Spanned,
 };
 
@@ -101,6 +104,7 @@ pub struct ExecutionContext<'a, 'b> {
     pub interpreter: &'a InterpreterContext,
     pub frame: &'b mut CallFrame,
     pub error_level: ErrorLevel,
+    pub self_stack_frame_slice: Option<Range<usize>>,
 }
 
 impl ExecutionContext<'_, '_> {
@@ -109,7 +113,16 @@ impl ExecutionContext<'_, '_> {
             interpreter: self.interpreter,
             frame: self.frame,
             error_level: self.error_level,
+            self_stack_frame_slice: self.self_stack_frame_slice.clone(),
         }
+    }
+
+    pub fn self_stack_memory(&self) -> Result<MemoryRef> {
+        let range = self
+            .self_stack_frame_slice
+            .clone()
+            .context(ErrorLevel::Detailed, "self_stack_space is not provided")?;
+        self.frame.stack_memory.slice(range)
     }
 }
 

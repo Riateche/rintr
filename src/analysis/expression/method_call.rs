@@ -9,7 +9,7 @@ use {
         context::InterpreterContext,
         definitions::MethodDefinition,
         error::{Context, ErrorLevel, Result, ResultCollector, VecErrorDetailExt},
-        execution::{ExecutionContext, ExpressionOutput},
+        execution::{ExecutionContext, ExpressionOutput, ExpressionOutput2},
         scopes::find_matching_method,
         type_::Type,
     },
@@ -191,6 +191,10 @@ impl MethodCallExpression {
             context.error_level,
             "method call was not resolved during analysis"
         );
+    }
+
+    pub fn execute2(&self, context: &mut ExecutionContext<'_, '_>) -> Result<ExpressionOutput2> {
+        todo!()
     }
 
     pub fn substitute_params(

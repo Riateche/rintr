@@ -11,8 +11,7 @@ use {
         context::InterpreterContext,
         ensure,
         error::{Context, Error, ErrorId, ErrorLevel, Result, ResultCollector, unsupported},
-        execution::ExecutionContext,
-        execution::ExpressionOutput,
+        execution::{ExecutionContext, ExpressionOutput, ExpressionOutput2},
         type_::Type,
     },
     indexmap::IndexMap,
@@ -200,6 +199,10 @@ impl MacroExpression {
             }
         }
         Ok(ExpressionOutput::unit())
+    }
+
+    pub fn execute2(&self, context: &mut ExecutionContext<'_, '_>) -> Result<ExpressionOutput2> {
+        todo!()
     }
 
     pub fn substitute_params(

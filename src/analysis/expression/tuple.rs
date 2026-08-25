@@ -3,8 +3,7 @@ use {
         analysis::{context::AnalysisContext, expression::Expression},
         context::InterpreterContext,
         error::{ErrorLevel, Result, ResultCollector},
-        execution::ExecutionContext,
-        execution::ExpressionOutput,
+        execution::{ExecutionContext, ExpressionOutput, ExpressionOutput2},
         type_::{TupleType, Type},
         value::{TupleValue, ValueBox},
     },
@@ -73,6 +72,10 @@ impl TupleExpression {
         Ok(ExpressionOutput::Value(ValueBox::new(TupleValue::new(
             fields,
         ))))
+    }
+
+    pub fn execute2(&self, context: &mut ExecutionContext<'_, '_>) -> Result<ExpressionOutput2> {
+        todo!()
     }
 
     pub fn substitute_params(

@@ -10,8 +10,7 @@ use {
         context::InterpreterContext,
         definitions::MethodDefinition,
         error::{Error, ErrorId, ErrorLevel, Result, ResultCollector},
-        execution::ExpressionOutput,
-        execution::{ExecutionContext, call_function},
+        execution::{ExecutionContext, ExpressionOutput, ExpressionOutput2, call_function},
         type_::Type,
         value::FnValue,
     },
@@ -248,6 +247,10 @@ impl CallExpression {
 
         let value = call_function(context, &definition, arguments, &self.syn_repr.span())?;
         Ok(ExpressionOutput::Value(value))
+    }
+
+    pub fn execute2(&self, context: &mut ExecutionContext<'_, '_>) -> Result<ExpressionOutput2> {
+        todo!()
     }
 
     pub fn substitute_params(

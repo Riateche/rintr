@@ -3,8 +3,7 @@ use {
         analysis::{Block, context::AnalysisContext, expression::Expression},
         context::InterpreterContext,
         error::{ErrorLevel, Result, ResultCollector},
-        execution::ExecutionContext,
-        execution::{ExpressionOutput, bool_value},
+        execution::{ExecutionContext, ExpressionOutput, ExpressionOutput2, bool_value},
         scope_path::ScopePathComponent,
         type_::Type,
     },
@@ -101,6 +100,10 @@ impl IfExpression {
         } else {
             Ok(ExpressionOutput::unit())
         }
+    }
+
+    pub fn execute2(&self, context: &mut ExecutionContext<'_, '_>) -> Result<ExpressionOutput2> {
+        todo!()
     }
 
     pub fn substitute_params(
