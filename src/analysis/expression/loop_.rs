@@ -3,8 +3,10 @@ use {
         analysis::{Block, context::AnalysisContext},
         context::InterpreterContext,
         error::{ErrorLevel, Result, ResultCollector},
-        execution::ExecutionContext,
-        execution::{ExpressionOutput, LoopOutcome, handle_loop_iteration},
+        execution::{
+            ExecutionContext, ExpressionOutput, ExpressionOutput2, LoopOutcome,
+            handle_loop_iteration,
+        },
         scope_path::ScopePathComponent,
         type_::Type,
     },
@@ -46,6 +48,10 @@ impl LoopExpression {
                 LoopOutcome::Finished(output) => return Ok(output),
             }
         }
+    }
+
+    pub fn execute2(&self, context: &mut ExecutionContext<'_, '_>) -> Result<ExpressionOutput2> {
+        todo!()
     }
 
     pub fn substitute_params(

@@ -1,13 +1,11 @@
 use {
     crate::{
-        analysis::member_text,
-        analysis::{context::AnalysisContext, expression::Expression},
+        analysis::{context::AnalysisContext, expression::Expression, member_text},
         bail,
         context::InterpreterContext,
         definitions::{FieldsDefinitionKind, StructDefinition},
         error::{Context, Error, ErrorId, ErrorLevel, Result, ResultCollector},
-        execution::ExecutionContext,
-        execution::ExpressionOutput,
+        execution::{ExecutionContext, ExpressionOutput, ExpressionOutput2},
         type_::{TupleType, Type},
         value::{FieldsValueKind, RefMutValue, RefValue, StructValue, TupleValue, Value, ValueBox},
     },
@@ -204,6 +202,10 @@ impl FieldAccessExpression {
             .map(ValueBox::clone_handle)
             .context(context.error_level, "missing value for field")?;
         Ok(ExpressionOutput::Value(value))
+    }
+
+    pub fn execute2(&self, context: &mut ExecutionContext<'_, '_>) -> Result<ExpressionOutput2> {
+        todo!()
     }
 
     pub fn substitute_params(

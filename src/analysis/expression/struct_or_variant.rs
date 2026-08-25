@@ -8,7 +8,7 @@ use {
         context::InterpreterContext,
         definitions::{FieldDefinition, FieldsDefinitionKind, StructOrVariantDefinition},
         error::{Context, Error, ErrorId, ErrorLevel, Result, ResultCollector},
-        execution::{ExecutionContext, ExpressionOutput},
+        execution::{ExecutionContext, ExpressionOutput, ExpressionOutput2},
         path_resolver::{PathContext, resolve_path_as_struct_variant_or_union},
         type_::Type,
         value::{EnumValue, FieldsValueKind, StructValue, ValueBox},
@@ -305,6 +305,10 @@ impl StructOrVariantExpression {
             }
         };
         Ok(ExpressionOutput::Value(value))
+    }
+
+    pub fn execute2(&self, context: &mut ExecutionContext<'_, '_>) -> Result<ExpressionOutput2> {
+        todo!()
     }
 
     pub fn substitute_params(

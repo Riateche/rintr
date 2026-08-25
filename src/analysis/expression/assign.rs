@@ -3,8 +3,8 @@ use {
         analysis::{context::AnalysisContext, expression::Expression},
         context::InterpreterContext,
         error::{ErrorLevel, Result, ResultCollector},
-        execution::ExecutionContext,
-        execution::ExpressionOutput,
+        execution::{ExecutionContext, ExpressionOutput, ExpressionOutput2},
+        pass_control_flow, pass_control_flow2,
         type_::Type,
         value::DeferredDeref,
     },
@@ -47,9 +47,9 @@ impl AssignExpression {
 
     pub fn execute(&self, context: &mut ExecutionContext<'_, '_>) -> Result<ExpressionOutput> {
         // The right side is evaluated first.
-        let right = crate::pass_control_flow!(self.right.execute(context)?)
-            .into_inner(&self.syn_repr.right)?;
-        let left = crate::pass_control_flow!(self.left.execute(context)?);
+        let right =
+            pass_control_flow!(self.right.execute(context)?).into_inner(&self.syn_repr.right)?;
+        let left = pass_control_flow!(self.left.execute(context)?);
         let mut left = left.try_write(&self.syn_repr.left)?;
         if let Some(deferred) = left.downcast_mut::<DeferredDeref>() {
             deferred.with_deref_mut(&self.syn_repr.left, true, |left| {
@@ -61,6 +61,15 @@ impl AssignExpression {
             *left = right;
         }
         Ok(ExpressionOutput::unit())
+    }
+
+    pub fn execute2(&self, context: &mut ExecutionContext<'_, '_>) -> Result<ExpressionOutput2> {
+        // The right side is evaluated first.
+        let right = pass_control_flow2!(self.right.execute2(context)?);
+        let left = pass_control_flow2!(self.left.execute2(context)?);
+        // TODO: validate place expression.
+        left.set_from(&right)?;
+        Ok(ExpressionOutput2::unit())
     }
 
     pub fn substitute_params(

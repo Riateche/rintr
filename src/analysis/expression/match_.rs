@@ -3,8 +3,7 @@ use {
         analysis::{context::AnalysisContext, expression::Expression, pattern::Pattern},
         context::InterpreterContext,
         error::{Error, ErrorId, ErrorLevel, Result, ResultCollector},
-        execution::ExecutionContext,
-        execution::{ExpressionOutput, bool_value},
+        execution::{ExecutionContext, ExpressionOutput, ExpressionOutput2, bool_value},
         scope_path::ScopePathComponent,
         type_::Type,
     },
@@ -141,6 +140,10 @@ impl MatchExpression {
             "value did not match any match arm",
             context.error_level,
         ))
+    }
+
+    pub fn execute2(&self, context: &mut ExecutionContext<'_, '_>) -> Result<ExpressionOutput2> {
+        todo!()
     }
 
     pub fn substitute_params(

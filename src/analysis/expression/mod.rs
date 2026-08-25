@@ -70,7 +70,7 @@ use {
         bail,
         context::InterpreterContext,
         error::{ErrorLevel, Result, ResultCollector, unsupported},
-        execution::{ContinueRequest, ExecutionContext, ExpressionOutput},
+        execution::{ContinueRequest, ExecutionContext, ExpressionOutput, ExpressionOutput2},
         type_::Type,
     },
     derive_more::From,
@@ -371,6 +371,46 @@ impl Expression {
         Ok(output)
     }
 
+    pub fn execute2(&self, context: &mut ExecutionContext<'_, '_>) -> Result<ExpressionOutput2> {
+        context.self_stack_frame_slice = self.stack_frame_slice.clone();
+        let output = match &self.kind {
+            ExpressionKind::Array(e) => e.execute2(context),
+            ExpressionKind::Assign(e) => e.execute2(context),
+            ExpressionKind::Block(e) => e.execute2(context),
+            ExpressionKind::Break(e) => e.execute2(context),
+            ExpressionKind::Call(e) => e.execute2(context),
+            ExpressionKind::Cast(e) => e.execute2(context),
+            ExpressionKind::Continue(e) => Ok(ExpressionOutput2::Continue(ContinueRequest {
+                span: e.span().into_owned(),
+                label: e.label.clone().map(Into::into),
+            })),
+            ExpressionKind::FieldAccess(e) => e.execute2(context),
+            ExpressionKind::ForLoop(e) => e.execute2(context),
+            ExpressionKind::Group(e) => e.inner.execute2(context),
+            ExpressionKind::Parenthesized(e) => e.inner.execute2(context),
+            ExpressionKind::Loop(e) => e.execute2(context),
+            ExpressionKind::If(e) => e.execute2(context),
+            ExpressionKind::Literal(e) => e.execute2(context),
+            ExpressionKind::Macro(e) => e.execute2(context),
+            ExpressionKind::Match(e) => e.execute2(context),
+            ExpressionKind::FunctionPointer(e) => e.execute2(context),
+            ExpressionKind::LocalBindingValue(e) => e.execute2(context),
+            ExpressionKind::UnitStructOrVariantValue(e) => e.execute2(context),
+            ExpressionKind::Const(e) => e.execute2(context),
+            ExpressionKind::Range(e) => e.execute2(context),
+            ExpressionKind::Reference(e) => e.execute2(context),
+            ExpressionKind::Return(e) => e.execute2(context),
+            ExpressionKind::StructOrVariant(e) => e.execute2(context),
+            ExpressionKind::Tuple(e) => e.execute2(context),
+            ExpressionKind::WhileLoop(e) => e.execute2(context),
+            ExpressionKind::Binary(e) => e.execute2(context),
+            ExpressionKind::Unary(e) => e.execute2(context),
+            ExpressionKind::Index(e) => e.execute2(context),
+            ExpressionKind::MethodCall(e) => e.execute2(context),
+        }?;
+        Ok(output)
+    }
+
     /// Whether `output` agrees with the type analysis assigned to this expression.
     ///
     /// Only used to catch analysis bugs while the engine is being built out — nothing
@@ -564,7 +604,8 @@ impl Expression {
                 | ExpressionKind::LocalBindingValue(_)
                 | ExpressionKind::WhileLoop(_)
                 | ExpressionKind::Index(_)
-                | ExpressionKind::MethodCall(_) => {}
+                | ExpressionKind::MethodCall(_)
+                | ExpressionKind::Binary(_) => {}
 
                 ExpressionKind::Call(_)
                 | ExpressionKind::Cast(_)
@@ -575,7 +616,6 @@ impl Expression {
                 | ExpressionKind::Reference(_)
                 | ExpressionKind::StructOrVariant(_)
                 | ExpressionKind::Tuple(_)
-                | ExpressionKind::Binary(_)
                 | ExpressionKind::Unary(_) => {
                     let size = expr
                         .type_

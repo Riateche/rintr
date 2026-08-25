@@ -3,8 +3,7 @@ use {
         analysis::{context::AnalysisContext, expression::Expression},
         context::InterpreterContext,
         error::{ErrorLevel, Result, ResultCollector},
-        execution::ExecutionContext,
-        execution::{ExpressionOutput, ReturnRequest},
+        execution::{ExecutionContext, ExpressionOutput, ExpressionOutput2, ReturnRequest},
         type_::Type,
     },
     indexmap::IndexMap,
@@ -64,6 +63,10 @@ impl ReturnExpression {
             },
             value,
         }))
+    }
+
+    pub fn execute2(&self, context: &mut ExecutionContext<'_, '_>) -> Result<ExpressionOutput2> {
+        todo!()
     }
 
     pub fn substitute_params(

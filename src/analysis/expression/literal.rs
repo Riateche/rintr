@@ -3,8 +3,7 @@ use {
         analysis::{Literal, context::AnalysisContext},
         context::InterpreterContext,
         error::{ErrorLevel, Result, ResultCollector},
-        execution::ExecutionContext,
-        execution::ExpressionOutput,
+        execution::{ExecutionContext, ExpressionOutput, ExpressionOutput2},
         type_::{FloatType, IntegerType, NumericType, Type},
     },
     indexmap::IndexMap,
@@ -70,6 +69,10 @@ impl LiteralExpression {
         Ok(ExpressionOutput::Value(
             self.literal.value(context.error_level)?,
         ))
+    }
+
+    pub fn execute2(&self, context: &mut ExecutionContext<'_, '_>) -> Result<ExpressionOutput2> {
+        todo!()
     }
 
     pub fn substitute_params(

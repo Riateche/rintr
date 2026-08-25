@@ -3,8 +3,7 @@ use {
         analysis::{context::AnalysisContext, expression::Expression},
         context::InterpreterContext,
         error::{Context, ErrorLevel, Result, ResultCollector, unsupported},
-        execution::ExecutionContext,
-        execution::ExpressionOutput,
+        execution::{ExecutionContext, ExpressionOutput, ExpressionOutput2},
         operators::WELL_KNOWN_TRAITS,
         scopes::TraitRequest,
         type_::Type,
@@ -102,6 +101,10 @@ impl IndexExpression {
             "index expression",
             context.error_level
         ));
+    }
+
+    pub fn execute2(&self, context: &mut ExecutionContext<'_, '_>) -> Result<ExpressionOutput2> {
+        todo!()
     }
 
     pub fn substitute_params(
