@@ -9,7 +9,7 @@ use {
         },
         ensure,
         error::{Context, ErrorLevel, Result},
-        execution::execute_const_body,
+        execution::{MemoryRef, execute_const_body},
         scope_path::{EnumVariantPath, ScopePath},
         type_::{EnumType, FnType, IntegerType, Type},
         value::EnumValue,
@@ -724,6 +724,30 @@ impl EnumVariantDefinition {
             .enum_
             .substitute_params(context, span, mapping, error_level)?;
         enum_.variant(&self.info.ident)
+    }
+
+    pub fn construct_fn_like_value(
+        &self,
+        args: &[MemoryRef],
+        output_memory: &MemoryRef,
+    ) -> Result<MemoryRef> {
+        let FieldsDefinitionKind::Unnamed(fields) = &self.info.fields else {
+            bail!(ErrorLevel::Detailed, "not a function-like variant");
+        };
+        ensure!(
+            fields.len() == args.len(),
+            ErrorLevel::Detailed,
+            "field number mismatch"
+        );
+        let discriminant = self.info.discriminant.to_bytes();
+        output_memory
+            .slice(0..discriminant.len())?
+            .set_from_slice(&discriminant)?;
+        output_memory
+            .slice(discriminant.len()..)?
+            .set_from_multiple(args)?;
+
+        Ok(output_memory.clone())
     }
 }
 

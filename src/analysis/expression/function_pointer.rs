@@ -142,7 +142,7 @@ impl FunctionPointerExpression {
                 }
             }
 
-            if let Some(generics) = self.definition.impl_or_trait_generics() {
+            if let Some(generics) = self.definition.impl_or_trait_params() {
                 for (param, type_) in generics.pairs() {
                     let impl_or_trait_text = if self.definition.implementation().is_trait_default()
                     {

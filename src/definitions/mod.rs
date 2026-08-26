@@ -249,7 +249,7 @@ impl ImplItemDefinition {
         match self {
             ImplItemDefinition::Method(item) => item
                 .as_function()
-                .impl_or_trait_generics()
+                .impl_or_trait_params()
                 .context(ErrorLevel::Detailed, "missing impl generics for method"),
             ImplItemDefinition::Const(item) => item
                 .impl_or_trait_params()

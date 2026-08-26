@@ -61,7 +61,7 @@ pub fn parse_path_expression(
     let kind: ExpressionKind = match resolved {
         ValueDefinition::Function(definition) => {
             let mut mapping = context.insert_unknowns_mapping(definition.type_params());
-            if let Some(generics) = definition.impl_or_trait_generics() {
+            if let Some(generics) = definition.impl_or_trait_params() {
                 mapping.extend(context.insert_unknowns_mapping(generics));
             }
             let definition = definition.substitute_params(

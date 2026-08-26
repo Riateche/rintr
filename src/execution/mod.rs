@@ -69,6 +69,10 @@ impl CallFrame {
         self.arguments = arguments;
     }
 
+    pub fn set_arguments2(&mut self, arguments: Vec<MemoryRef>) {
+        self.arguments2 = arguments;
+    }
+
     pub fn argument(&self, position: usize) -> Result<&ValueBox> {
         self.arguments
             .get(position)

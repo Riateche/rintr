@@ -5,7 +5,7 @@ use {
     parking_lot::{ArcMutexGuard, Mutex, RawMutex},
     std::{
         collections::{BTreeMap, btree_map},
-        ops::Range,
+        ops::{Range, RangeBounds},
         sync::{Arc, LazyLock, Weak},
     },
 };
@@ -98,7 +98,23 @@ impl MemoryRef {
         Ok(self.buffer()?.inner.lock_arc())
     }
 
-    pub fn slice(&self, range: Range<usize>) -> Result<MemoryRef> {
+    pub fn slice(&self, range: impl RangeBounds<usize>) -> Result<MemoryRef> {
+        let start = match range.start_bound() {
+            std::ops::Bound::Included(v) => *v,
+            std::ops::Bound::Excluded(v) => v
+                .checked_add(1)
+                .context(ErrorLevel::Detailed, "range bound overflow")?,
+            std::ops::Bound::Unbounded => 0,
+        };
+        let end = match range.end_bound() {
+            std::ops::Bound::Included(v) => v
+                .checked_add(1)
+                .context(ErrorLevel::Detailed, "range bound overflow")?,
+            std::ops::Bound::Excluded(v) => *v,
+            std::ops::Bound::Unbounded => self.len(),
+        };
+        let range = start..end;
+
         ensure_valid_range_in_buffer(self.range.end - self.range.start, &range)?;
         let start = self.range.start + range.start;
         let end = start + (range.end - range.start);
@@ -115,6 +131,17 @@ impl MemoryRef {
             buffer_range: 0..0,
             range: 0..0,
         }
+    }
+
+    pub fn set_from_slice(&self, other: &[u8]) -> Result<()> {
+        ensure!(
+            self.len() == other.len(),
+            ErrorLevel::Detailed,
+            "MemoryRef::set_from_slice: len mismatch"
+        );
+        let mut buffer = self.lock_buffer()?;
+        buffer.data[self.range.clone()].copy_from_slice(other);
+        Ok(())
     }
 
     pub fn set_from(&self, other: &MemoryRef) -> Result<()> {
@@ -136,6 +163,20 @@ impl MemoryRef {
             let other_buffer = other.lock_buffer()?;
             self_buffer.data[self.range.clone()]
                 .copy_from_slice(&other_buffer.data[other.range.clone()]);
+        }
+        Ok(())
+    }
+
+    pub fn set_from_multiple(&self, other: &[MemoryRef]) -> Result<()> {
+        ensure!(
+            self.len() == other.iter().map(|m| m.len()).sum(),
+            ErrorLevel::Detailed,
+            "MemoryRef::set_from_multiple: len mismatch"
+        );
+        let mut pos = 0;
+        for item in other {
+            self.slice(pos..pos + item.len())?.set_from(item)?;
+            pos += item.len();
         }
         Ok(())
     }

@@ -4,7 +4,7 @@ use {
     crate::{
         analysis::{FunctionAnalysisInput, FunctionBody, SynFn},
         bail,
-        builtins::BuiltinFn,
+        builtins::{BuiltinFn, BuiltinFn2},
         context::InterpreterContext,
         definitions::{
             EnumVariantDefinition, StructDefinition, StructOrVariantDefinition, TraitInstance,
@@ -162,6 +162,9 @@ struct FunctionDefinitionInner {
     #[serde(skip)]
     #[derivative(Debug = "ignore")]
     builtin: Option<BuiltinFn>,
+    #[serde(skip)]
+    #[derivative(Debug = "ignore")]
+    builtin2: Option<BuiltinFn2>,
 }
 
 /// Function (not inside an `impl`) with resolved types.
@@ -259,6 +262,7 @@ impl FunctionDefinition {
             fn_type,
             fn_scope_path: fn_scope_path.clone(),
             builtin: None,
+            builtin2: None,
         })))
     }
 
@@ -288,6 +292,7 @@ impl FunctionDefinition {
             fn_type,
             fn_scope_path,
             builtin: None,
+            builtin2: None,
         }))
     }
 
@@ -319,7 +324,7 @@ impl FunctionDefinition {
         &self.0.type_params
     }
 
-    pub fn impl_or_trait_generics(&self) -> Option<&TypeParameters> {
+    pub fn impl_or_trait_params(&self) -> Option<&TypeParameters> {
         self.0.impl_or_trait_params.as_ref()
     }
 
@@ -331,8 +336,16 @@ impl FunctionDefinition {
         self.0.builtin.as_ref()
     }
 
+    pub fn builtin2(&self) -> Option<&BuiltinFn2> {
+        self.0.builtin2.as_ref()
+    }
+
     pub fn set_builtin(&mut self, builtin: Option<BuiltinFn>) {
         Arc::make_mut(&mut self.0).builtin = builtin;
+    }
+
+    pub fn set_builtin2(&mut self, builtin: Option<BuiltinFn2>) {
+        Arc::make_mut(&mut self.0).builtin2 = builtin;
     }
 
     pub fn substitute_params(
@@ -376,6 +389,7 @@ impl FunctionDefinition {
                 .substitute_params(context, span, mapping, error_level)?,
             fn_scope_path: self.0.fn_scope_path.clone(),
             builtin: self.0.builtin.clone(),
+            builtin2: None,
         };
 
         Self(Arc::new(inner)).resolve_trait_item(context, span, error_level)
