@@ -8,7 +8,7 @@ use {
         context::InterpreterContext,
         definitions::{ConstDefinition, FunctionDefinition, FunctionImplementation},
         error::{Error, ErrorId, ErrorLevel, Result},
-        execution::{CallFrame, ExecutionContext, ExpressionOutput},
+        execution::{CallFrame, ExecutionContext, ExpressionOutput, MemoryRef},
         value::{EnumValue, FieldsValueKind, StructValue, ValueBox},
     },
     proc_macro2::Span,
@@ -155,6 +155,16 @@ pub fn call_function(
             ));
         }
     }
+}
+
+pub fn call_function2(
+    context: &mut ExecutionContext<'_, '_>,
+    function: &FunctionDefinition,
+    arguments: Vec<(Cow<'_, Span>, MemoryRef)>,
+    output_stack_memory: &MemoryRef,
+    span: &Span,
+) -> Result<MemoryRef> {
+    todo!()
 }
 
 pub fn evaluate_const(

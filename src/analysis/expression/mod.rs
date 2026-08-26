@@ -371,6 +371,7 @@ impl Expression {
         Ok(output)
     }
 
+    #[allow(dead_code)]
     pub fn execute2(&self, context: &mut ExecutionContext<'_, '_>) -> Result<ExpressionOutput2> {
         context.self_stack_frame_slice = self.stack_frame_slice.clone();
         let output = match &self.kind {
