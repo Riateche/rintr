@@ -127,6 +127,8 @@ load_store_int!(u64, load_u64, store_u64);
 load_store_int!(u128, load_u128, store_u128);
 load_store_int!(isize, load_isize, store_isize);
 load_store_int!(usize, load_usize, store_usize);
+load_store_int!(f32, load_usize, store_usize);
+load_store_int!(f64, load_usize, store_usize);
 
 impl MemoryLoad for bool {
     fn load_from_memory(source: &MemoryRef) -> Result<Self> {
@@ -157,6 +159,21 @@ impl MemoryStore for bool {
         let mut buffer = destination.lock_buffer()?;
         buffer.data[destination.range.start] = (*self).into();
         Ok(())
+    }
+}
+
+impl MemoryLoad for char {
+    fn load_from_memory(source: &MemoryRef) -> Result<Self> {
+        let value = u32::load_from_memory(source)?;
+        value
+            .try_into()
+            .context(ErrorLevel::Detailed, "invalid char value")
+    }
+}
+
+impl MemoryStore for char {
+    fn store_to_memory(&self, destination: &MemoryRef) -> Result<()> {
+        u32::from(*self).store_to_memory(destination)
     }
 }
 
@@ -277,18 +294,22 @@ impl MemoryRef {
             ErrorLevel::Detailed,
             "MemoryRef::store_fn: len mismatch"
         );
-        self.store_value(function.addr())
+        self.store_value(&function.addr())
     }
 
     pub fn load_value<T: MemoryLoad>(&self) -> Result<T> {
         T::load_from_memory(self)
     }
-    pub fn store_value<T: MemoryStore>(&self, value: T) -> Result<()> {
+    pub fn store_value<T: MemoryStore>(&self, value: &T) -> Result<()> {
         value.store_to_memory(self)
+    }
+    pub fn store_and_clone<T: MemoryStore>(&self, value: &T) -> Result<Self> {
+        value.store_to_memory(self)?;
+        Ok(self.clone())
     }
 }
 
-const EMPTY_BUFFER: LazyLock<MemoryBuffer> = LazyLock::new(|| MemoryBuffer {
+static EMPTY_BUFFER: LazyLock<MemoryBuffer> = LazyLock::new(|| MemoryBuffer {
     inner: Arc::new(Mutex::new(MemoryBufferInner { data: Vec::new() })),
     range: 0..0,
 });

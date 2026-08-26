@@ -228,18 +228,18 @@ impl CastSourceValue {
         macro_rules! cast_to_type {
             ($type_:ty) => {
                 match self {
-                    Self::I8(source) => output_memory.store_value(source as $type_)?,
-                    Self::I16(source) => output_memory.store_value(source as $type_)?,
-                    Self::I32(source) => output_memory.store_value(source as $type_)?,
-                    Self::I64(source) => output_memory.store_value(source as $type_)?,
-                    Self::I128(source) => output_memory.store_value(source as $type_)?,
-                    Self::U8(source) => output_memory.store_value(source as $type_)?,
-                    Self::U16(source) => output_memory.store_value(source as $type_)?,
-                    Self::U32(source) => output_memory.store_value(source as $type_)?,
-                    Self::U64(source) => output_memory.store_value(source as $type_)?,
-                    Self::U128(source) => output_memory.store_value(source as $type_)?,
-                    Self::ISize(source) => output_memory.store_value(source as $type_)?,
-                    Self::USize(source) => output_memory.store_value(source as $type_)?,
+                    Self::I8(source) => output_memory.store_and_clone(&(source as $type_)),
+                    Self::I16(source) => output_memory.store_and_clone(&(source as $type_)),
+                    Self::I32(source) => output_memory.store_and_clone(&(source as $type_)),
+                    Self::I64(source) => output_memory.store_and_clone(&(source as $type_)),
+                    Self::I128(source) => output_memory.store_and_clone(&(source as $type_)),
+                    Self::U8(source) => output_memory.store_and_clone(&(source as $type_)),
+                    Self::U16(source) => output_memory.store_and_clone(&(source as $type_)),
+                    Self::U32(source) => output_memory.store_and_clone(&(source as $type_)),
+                    Self::U64(source) => output_memory.store_and_clone(&(source as $type_)),
+                    Self::U128(source) => output_memory.store_and_clone(&(source as $type_)),
+                    Self::ISize(source) => output_memory.store_and_clone(&(source as $type_)),
+                    Self::USize(source) => output_memory.store_and_clone(&(source as $type_)),
                 }
             };
         }
@@ -258,6 +258,5 @@ impl CastSourceValue {
             IntegerType::ISize => cast_to_type!(isize),
             IntegerType::USize => cast_to_type!(usize),
         }
-        Ok(output_memory.clone())
     }
 }
