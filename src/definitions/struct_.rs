@@ -237,6 +237,10 @@ impl StructDefinition {
     pub fn description_for_error(&self) -> String {
         self.as_type().description_for_error()
     }
+
+    pub fn field_offset(&self, field: &syn::Member, context: &InterpreterContext) -> Result<usize> {
+        self.fields().field_offset(field, context)
+    }
 }
 
 #[derive(Debug, Serialize, Deserialize)]

@@ -373,7 +373,13 @@ impl Expression {
 
     #[allow(dead_code)]
     pub fn execute2(&self, context: &mut ExecutionContext<'_, '_>) -> Result<ExpressionOutput2> {
-        context.self_stack_frame_slice = self.stack_frame_slice.clone();
+        let context = &mut ExecutionContext {
+            interpreter: context.interpreter,
+            frame: context.frame,
+            error_level: context.error_level,
+            self_stack_frame_slice: self.stack_frame_slice.clone(),
+            self_type: Some(&self.type_),
+        };
         let output = match &self.kind {
             ExpressionKind::Array(e) => e.execute2(context),
             ExpressionKind::Assign(e) => e.execute2(context),

@@ -1,7 +1,20 @@
 use {
     crate::{
-        analysis::{context::AnalysisContext, expression::Expression, member_text}, bail, context::InterpreterContext, definitions::{FieldsDefinitionKind, StructDefinition}, error::{Context, Error, ErrorId, ErrorLevel, Result, ResultCollector}, execution::{ExecutionContext, ExpressionOutput, ExpressionOutput2}, pass_control_flow, type_::{TupleType, Type}, value::{FieldsValueKind, RefMutValue, RefValue, StructValue, TupleValue, Value, ValueBox},
-    }, cadd::convert::IntoType, indexmap::IndexMap, proc_macro2::Span, serde::{Deserialize, Serialize}, syn::spanned::Spanned,
+        analysis::{context::AnalysisContext, expression::Expression, member_text},
+        bail,
+        context::InterpreterContext,
+        definitions::{FieldsDefinitionKind, StructDefinition},
+        error::{Context, Error, ErrorId, ErrorLevel, Result, ResultCollector},
+        execution::{ExecutionContext, ExpressionOutput, ExpressionOutput2},
+        pass_control_flow, pass_control_flow2,
+        type_::{TupleType, Type},
+        value::{FieldsValueKind, RefMutValue, RefValue, StructValue, TupleValue, Value, ValueBox},
+    },
+    cadd::convert::IntoType,
+    indexmap::IndexMap,
+    proc_macro2::Span,
+    serde::{Deserialize, Serialize},
+    syn::spanned::Spanned,
 };
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -193,7 +206,26 @@ impl FieldAccessExpression {
     }
 
     pub fn execute2(&self, context: &mut ExecutionContext<'_, '_>) -> Result<ExpressionOutput2> {
-        todo!()
+        let base = pass_control_flow2!(self.base.execute2(context)?);
+        let kind = self
+            .kind
+            .as_ref()
+            .context(ErrorLevel::Detailed, "unresolved field access kind")?;
+        let field_size = context
+            .self_type
+            .context(context.error_level, "missing self_type")?
+            .byte_size(context.interpreter, &self.syn_repr.span())?
+            .context(context.error_level, "unsized type")?;
+        let offset = match kind {
+            FieldAccessKind::Struct(definition) => {
+                definition.field_offset(&self.syn_repr.member, context.interpreter)?
+            }
+            FieldAccessKind::Tuple(type_) => {
+                type_.field_offset(&self.syn_repr.member, context.interpreter)?
+            }
+        };
+        let value = base.slice(offset..offset + field_size)?;
+        Ok(ExpressionOutput2::Value(value))
     }
 
     pub fn substitute_params(

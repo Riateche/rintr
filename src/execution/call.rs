@@ -109,6 +109,7 @@ pub fn call_function(
                 frame: &mut frame,
                 error_level: context.error_level,
                 self_stack_frame_slice: None,
+                self_type: None,
             };
 
             match body.execute(&mut context)? {
@@ -238,6 +239,7 @@ pub fn call_function2(
                 frame: &mut frame,
                 error_level: context.error_level,
                 self_stack_frame_slice: None,
+                self_type: None,
             };
 
             let value = match body.execute2(&mut context)? {
@@ -307,6 +309,7 @@ pub fn execute_const_body(
         frame: &mut frame,
         error_level,
         self_stack_frame_slice: None,
+        self_type: None,
     };
     match body.execute(&mut context)? {
         ExpressionOutput::Value(value) => Ok(value),

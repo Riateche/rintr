@@ -1,6 +1,7 @@
 use {
     crate::{
         error::{Error, ErrorId, ErrorLevel},
+        execution::{ExpressionOutput2, MemoryRef},
         value::ValueBox,
     },
     proc_macro2::Span,
@@ -105,6 +106,14 @@ pub enum LoopOutcome {
     Finished(ExpressionOutput),
 }
 
+/// What a loop should do after one iteration of its body.
+pub enum LoopOutcome2 {
+    /// Run the body again.
+    Continue,
+    /// Stop, with this as the loop's output.
+    Finished(ExpressionOutput2),
+}
+
 /// Interpret the output of one loop-body iteration for a loop labelled `label`.
 ///
 /// A `break`/`continue` naming a different loop is passed outwards for that loop to
@@ -134,6 +143,39 @@ pub fn handle_loop_iteration(output: ExpressionOutput, label: Option<&Label>) ->
         }
         ExpressionOutput::Return(request) => {
             LoopOutcome::Finished(ExpressionOutput::Return(request))
+        }
+    }
+}
+
+/// Interpret the output of one loop-body iteration for a loop labelled `label`.
+///
+/// A `break`/`continue` naming a different loop is passed outwards for that loop to
+/// handle.
+pub fn handle_loop_iteration2(output: ExpressionOutput2, label: Option<&Label>) -> LoopOutcome2 {
+    let targets_this_loop = |request_label: &Option<Label>| match request_label {
+        Some(request_label) => label == Some(request_label),
+        None => true,
+    };
+    match output {
+        ExpressionOutput2::Value(_) => LoopOutcome2::Continue,
+        ExpressionOutput2::Break(request) => {
+            if targets_this_loop(&request.label) {
+                LoopOutcome2::Finished(ExpressionOutput2::Value(
+                    request.value.unwrap_or_else(MemoryRef::empty),
+                ))
+            } else {
+                LoopOutcome2::Finished(ExpressionOutput2::Break(request))
+            }
+        }
+        ExpressionOutput2::Continue(request) => {
+            if targets_this_loop(&request.label) {
+                LoopOutcome2::Continue
+            } else {
+                LoopOutcome2::Finished(ExpressionOutput2::Continue(request))
+            }
+        }
+        ExpressionOutput2::Return(request) => {
+            LoopOutcome2::Finished(ExpressionOutput2::Return(request))
         }
     }
 }

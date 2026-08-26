@@ -16,8 +16,8 @@ pub use self::{
     call::{call_function, call_function2, evaluate_const, execute_const_body},
     cast::{cast_value, cast_value2},
     control_flow::{
-        BreakRequest, ContinueRequest, ExpressionOutput, LoopOutcome, ReturnRequest,
-        handle_loop_iteration,
+        BreakRequest, ContinueRequest, ExpressionOutput, LoopOutcome, LoopOutcome2, ReturnRequest,
+        handle_loop_iteration, handle_loop_iteration2,
     },
     control_flow2::{BreakRequest2, ExpressionOutput2},
     memory::{Memory, MemoryRef},
@@ -117,6 +117,7 @@ pub struct ExecutionContext<'a, 'b> {
     pub frame: &'b mut CallFrame,
     pub error_level: ErrorLevel,
     pub self_stack_frame_slice: Option<Range<usize>>,
+    pub self_type: Option<&'a Type>,
 }
 
 impl ExecutionContext<'_, '_> {
@@ -126,6 +127,7 @@ impl ExecutionContext<'_, '_> {
             frame: self.frame,
             error_level: self.error_level,
             self_stack_frame_slice: self.self_stack_frame_slice.clone(),
+            self_type: self.self_type,
         }
     }
 
