@@ -5,24 +5,10 @@ use {
             expression::{
                 Expression, ExpressionKind, FunctionPointerExpression, SynExprFunctionPointer,
             },
-        },
-        bail,
-        context::InterpreterContext,
-        definitions::MethodDefinition,
-        error::{Error, ErrorId, ErrorLevel, Result, ResultCollector},
-        execution::{
+        }, bail, context::InterpreterContext, definitions::MethodDefinition, error::{Error, ErrorId, ErrorLevel, Result, ResultCollector}, execution::{
             ExecutionContext, ExpressionOutput, ExpressionOutput2, call_function, call_function2,
-        },
-        pass_control_flow2,
-        type_::Type,
-        value::FnValue,
-    },
-    derive_more::From,
-    indexmap::IndexMap,
-    proc_macro2::Span,
-    serde::{Deserialize, Serialize},
-    std::borrow::Cow,
-    syn::spanned::Spanned,
+        }, pass_control_flow, pass_control_flow2, type_::Type, value::FnValue,
+    }, derive_more::From, indexmap::IndexMap, proc_macro2::Span, serde::{Deserialize, Serialize}, std::borrow::Cow, syn::spanned::Spanned,
 };
 
 #[derive(Debug, Clone, From, Serialize, Deserialize)]
@@ -225,7 +211,7 @@ impl CallExpression {
         let definition = match &self.callable.kind {
             ExpressionKind::FunctionPointer(callable) => callable.definition.clone(),
             _ => {
-                let callable = crate::pass_control_flow!(self.callable.execute(context)?);
+                let callable = pass_control_flow!(self.callable.execute(context)?);
                 callable
                     .with(&self.callable.syn_repr, |value| {
                         value.downcast_ref::<FnValue>().map(|value| value.0.clone())
@@ -244,7 +230,7 @@ impl CallExpression {
 
         let mut arguments = Vec::with_capacity(self.arguments.len());
         for argument in &self.arguments {
-            let value = crate::pass_control_flow!(argument.execute(context)?);
+            let value = pass_control_flow!(argument.execute(context)?);
             arguments.push((argument.syn_repr.span(), value));
         }
 

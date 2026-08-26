@@ -3,22 +3,8 @@ use {
         analysis::{
             context::AnalysisContext, expression::Expression, member_text,
             missing_fields_error_text,
-        },
-        bail,
-        context::InterpreterContext,
-        definitions::{FieldDefinition, FieldsDefinitionKind, StructOrVariantDefinition},
-        error::{Context, Error, ErrorId, ErrorLevel, Result, ResultCollector},
-        execution::{ExecutionContext, ExpressionOutput, ExpressionOutput2},
-        path_resolver::{PathContext, resolve_path_as_struct_variant_or_union},
-        type_::Type,
-        value::{EnumValue, FieldsValueKind, StructValue, ValueBox},
-    },
-    cadd::convert::IntoType,
-    indexmap::IndexMap,
-    itertools::Itertools,
-    proc_macro2::Span,
-    serde::{Deserialize, Serialize},
-    syn::{Ident, spanned::Spanned},
+        }, bail, context::InterpreterContext, definitions::{FieldDefinition, FieldsDefinitionKind, StructOrVariantDefinition}, error::{Context, Error, ErrorId, ErrorLevel, Result, ResultCollector}, execution::{ExecutionContext, ExpressionOutput, ExpressionOutput2}, pass_control_flow, path_resolver::{PathContext, resolve_path_as_struct_variant_or_union}, type_::Type, value::{EnumValue, FieldsValueKind, StructValue, ValueBox},
+    }, cadd::convert::IntoType, indexmap::IndexMap, itertools::Itertools, proc_macro2::Span, serde::{Deserialize, Serialize}, syn::{Ident, spanned::Spanned},
 };
 
 /// Field of `definition` that `member` refers to, if any.
@@ -276,7 +262,7 @@ impl StructOrVariantExpression {
                 .context(context.error_level, "unknown field in struct expression")?;
             let ident = definition.ident().cloned();
             let index = definition.index();
-            let value = crate::pass_control_flow!(field.value.execute(context)?);
+            let value = pass_control_flow!(field.value.execute(context)?);
             match ident {
                 Some(ident) => {
                     named.insert(ident, value);

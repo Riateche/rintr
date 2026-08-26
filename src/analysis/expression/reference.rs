@@ -1,18 +1,7 @@
 use {
     crate::{
-        analysis::{context::AnalysisContext, expression::Expression},
-        context::InterpreterContext,
-        error::{ErrorLevel, Result, ResultCollector},
-        execution::{ExecutionContext, ExpressionOutput, ExpressionOutput2},
-        type_::Type,
-        value::{RefMutValue, RefValue, ValueBox},
-    },
-    derive_more::From,
-    indexmap::IndexMap,
-    proc_macro2::Span,
-    serde::{Deserialize, Serialize},
-    std::borrow::Cow,
-    syn::spanned::Spanned,
+        analysis::{context::AnalysisContext, expression::Expression}, context::InterpreterContext, error::{ErrorLevel, Result, ResultCollector}, execution::{ExecutionContext, ExpressionOutput, ExpressionOutput2}, pass_control_flow, type_::Type, value::{RefMutValue, RefValue, ValueBox},
+    }, derive_more::From, indexmap::IndexMap, proc_macro2::Span, serde::{Deserialize, Serialize}, std::borrow::Cow, syn::spanned::Spanned,
 };
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -72,7 +61,7 @@ impl ReferenceExpression {
     }
 
     pub fn execute(&self, context: &mut ExecutionContext<'_, '_>) -> Result<ExpressionOutput> {
-        let target = crate::pass_control_flow!(self.base.execute(context)?);
+        let target = pass_control_flow!(self.base.execute(context)?);
         // Borrow errors point at what is being borrowed.
         let span = self.base.syn_repr.span();
         let value = if self.syn_repr.is_mutable() {

@@ -79,6 +79,30 @@ pub struct MemoryRef {
     range: Range<usize>,
 }
 
+macro_rules! load_store_int {
+    ($ty:ty, $load:ident, $store:ident) => {
+        pub fn $load(&self) -> Result<$ty> {
+            let buffer = self.lock_buffer()?;
+            Ok(<$ty>::from_ne_bytes(
+                buffer.data[self.range.clone()]
+                    .try_into()
+                    .context(ErrorLevel::Detailed, "MemoryRef::load_int: len mismatch")?,
+            ))
+        }
+        pub fn $store(&self, value: $ty) -> Result<()> {
+            let bytes = value.to_ne_bytes();
+            ensure!(
+                self.len() == bytes.len(),
+                ErrorLevel::Detailed,
+                "MemoryRef::store_int: len mismatch"
+            );
+            let mut buffer = self.lock_buffer()?;
+            buffer.data[self.range.clone()].copy_from_slice(&bytes);
+            Ok(())
+        }
+    };
+}
+
 impl MemoryRef {
     pub fn range(&self) -> Range<usize> {
         self.range.clone()
@@ -214,12 +238,7 @@ impl MemoryRef {
     }
 
     pub fn load_fn(&self, memory: &Memory) -> Result<FunctionDefinition> {
-        let buffer = self.lock_buffer()?;
-        let addr = usize::from_ne_bytes(
-            buffer.data[self.range.clone()]
-                .try_into()
-                .context(ErrorLevel::Detailed, "MemoryRef::load_fn: len mismatch")?,
-        );
+        let addr = self.load_usize()?;
         memory.function(addr)
     }
 
@@ -230,10 +249,21 @@ impl MemoryRef {
             ErrorLevel::Detailed,
             "MemoryRef::store_fn: len mismatch"
         );
-        let mut buffer = self.lock_buffer()?;
-        buffer.data[self.range.clone()].copy_from_slice(&function.addr().to_ne_bytes());
-        Ok(())
+        self.store_usize(function.addr())
     }
+
+    load_store_int!(i8, load_i8, store_i8);
+    load_store_int!(i16, load_i16, store_i16);
+    load_store_int!(i32, load_i32, store_i32);
+    load_store_int!(i64, load_i64, store_i64);
+    load_store_int!(i128, load_i128, store_i128);
+    load_store_int!(u8, load_u8, store_u8);
+    load_store_int!(u16, load_u16, store_u16);
+    load_store_int!(u32, load_u32, store_u32);
+    load_store_int!(u64, load_u64, store_u64);
+    load_store_int!(u128, load_u128, store_u128);
+    load_store_int!(isize, load_isize, store_isize);
+    load_store_int!(usize, load_usize, store_usize);
 }
 
 const EMPTY_BUFFER: LazyLock<MemoryBuffer> = LazyLock::new(|| MemoryBuffer {

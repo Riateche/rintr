@@ -23,23 +23,8 @@ pub use self::{
 
 use {
     crate::{
-        analysis::{context::AnalysisContext, expression::Expression, pattern::Pattern},
-        bail,
-        context::InterpreterContext,
-        definitions::{TypeParameter, TypeParameters},
-        error::{Error, ErrorId, ErrorLevel, Result, unsupported},
-        execution::{ExecutionContext, ExpressionOutput, ExpressionOutput2, MemoryRef},
-        pass_control_flow2,
-        type_::{FloatType, IntegerType, NumericType, Type, UnknownType},
-        value::{Value, ValueBox},
-    },
-    derive_more::From,
-    indexmap::IndexMap,
-    itertools::Itertools,
-    proc_macro2::Span,
-    quote::ToTokens,
-    serde::{Deserialize, Serialize},
-    std::{
+        analysis::{context::AnalysisContext, expression::Expression, pattern::Pattern}, bail, context::InterpreterContext, definitions::{TypeParameter, TypeParameters}, error::{Error, ErrorId, ErrorLevel, Result, unsupported}, execution::{ExecutionContext, ExpressionOutput, ExpressionOutput2, MemoryRef}, pass_control_flow, pass_control_flow2, type_::{FloatType, IntegerType, NumericType, Type, UnknownType}, value::{Value, ValueBox},
+    }, derive_more::From, indexmap::IndexMap, itertools::Itertools, proc_macro2::Span, quote::ToTokens, serde::{Deserialize, Serialize}, std::{
         borrow::Cow,
         fmt::Display,
         hash::{Hash, Hasher},
@@ -47,8 +32,7 @@ use {
         ops::Range,
         str::FromStr,
         sync::Arc,
-    },
-    syn::{Ident, Token, spanned::Spanned},
+    }, syn::{Ident, Token, spanned::Spanned},
 };
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -331,7 +315,7 @@ impl Local {
     fn execute(&self, context: &mut ExecutionContext<'_, '_>) -> Result<ExpressionOutput> {
         let value = match &self.init_value {
             Some(LocalInitValue::Expression(expression)) => {
-                crate::pass_control_flow!(expression.execute(context)?)
+                pass_control_flow!(expression.execute(context)?)
             }
             // Arguments are bound by position; `call_function` put them in the frame.
             Some(LocalInitValue::Argument(position)) => {
@@ -357,7 +341,7 @@ impl Local {
                 context.error_level,
             ));
         };
-        let value = crate::pass_control_flow!(diverge.execute(context)?);
+        let value = pass_control_flow!(diverge.execute(context)?);
         bail!(Error::new(
             ErrorId::NonDivergingElse,
             &self.pattern.syn_repr,
@@ -679,11 +663,11 @@ impl Block {
         for (index, statement) in self.statements.iter().enumerate() {
             let value = match statement {
                 Statement::Local(local) => {
-                    crate::pass_control_flow!(local.execute(context)?);
+                    pass_control_flow!(local.execute(context)?);
                     ValueBox::unit()
                 }
                 Statement::Expr(expression, semi) => {
-                    let value = crate::pass_control_flow!(expression.execute(context)?);
+                    let value = pass_control_flow!(expression.execute(context)?);
                     if semi.is_none() {
                         value
                     } else {

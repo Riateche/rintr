@@ -6,18 +6,8 @@
 
 use {
     crate::{
-        analysis::{context::AnalysisContext, expression::Expression},
-        bail,
-        context::InterpreterContext,
-        ensure,
-        error::{Context, Error, ErrorId, ErrorLevel, Result, ResultCollector, unsupported},
-        execution::{ExecutionContext, ExpressionOutput, ExpressionOutput2},
-        type_::Type,
-    },
-    indexmap::IndexMap,
-    proc_macro2::Span,
-    serde::{Deserialize, Serialize},
-    syn::{punctuated::Punctuated, spanned::Spanned},
+        analysis::{context::AnalysisContext, expression::Expression}, bail, context::InterpreterContext, ensure, error::{Context, Error, ErrorId, ErrorLevel, Result, ResultCollector, unsupported}, execution::{ExecutionContext, ExpressionOutput, ExpressionOutput2}, pass_control_flow, type_::Type,
+    }, indexmap::IndexMap, proc_macro2::Span, serde::{Deserialize, Serialize}, syn::{punctuated::Punctuated, spanned::Spanned},
 };
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -160,7 +150,7 @@ impl MacroExpression {
     pub fn execute(&self, context: &mut ExecutionContext<'_, '_>) -> Result<ExpressionOutput> {
         let mut values = Vec::with_capacity(self.arguments.len());
         for argument in &self.arguments {
-            values.push(crate::pass_control_flow!(argument.execute(context)?));
+            values.push(pass_control_flow!(argument.execute(context)?));
         }
         let displayed = values
             .iter()
