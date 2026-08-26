@@ -1,19 +1,7 @@
 use {
     crate::{
-        analysis::{context::AnalysisContext, expression::Expression, member_text},
-        bail,
-        context::InterpreterContext,
-        definitions::{FieldsDefinitionKind, StructDefinition},
-        error::{Context, Error, ErrorId, ErrorLevel, Result, ResultCollector},
-        execution::{ExecutionContext, ExpressionOutput, ExpressionOutput2},
-        type_::{TupleType, Type},
-        value::{FieldsValueKind, RefMutValue, RefValue, StructValue, TupleValue, Value, ValueBox},
-    },
-    cadd::convert::IntoType,
-    indexmap::IndexMap,
-    proc_macro2::Span,
-    serde::{Deserialize, Serialize},
-    syn::spanned::Spanned,
+        analysis::{context::AnalysisContext, expression::Expression, member_text}, bail, context::InterpreterContext, definitions::{FieldsDefinitionKind, StructDefinition}, error::{Context, Error, ErrorId, ErrorLevel, Result, ResultCollector}, execution::{ExecutionContext, ExpressionOutput, ExpressionOutput2}, pass_control_flow, type_::{TupleType, Type}, value::{FieldsValueKind, RefMutValue, RefValue, StructValue, TupleValue, Value, ValueBox},
+    }, cadd::convert::IntoType, indexmap::IndexMap, proc_macro2::Span, serde::{Deserialize, Serialize}, syn::spanned::Spanned,
 };
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -151,7 +139,7 @@ impl FieldAccessExpression {
     }
 
     pub fn execute(&self, context: &mut ExecutionContext<'_, '_>) -> Result<ExpressionOutput> {
-        let base = crate::pass_control_flow!(self.base.execute(context)?);
+        let base = pass_control_flow!(self.base.execute(context)?);
         let mut base = base.try_write(&self.syn_repr.base)?;
 
         // Analysis recorded whether the base is behind references; field access looks

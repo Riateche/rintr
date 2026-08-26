@@ -14,7 +14,7 @@ mod memory;
 
 pub use self::{
     call::{call_function, call_function2, evaluate_const, execute_const_body},
-    cast::cast_value,
+    cast::{cast_value, cast_value2},
     control_flow::{
         BreakRequest, ContinueRequest, ExpressionOutput, LoopOutcome, ReturnRequest,
         handle_loop_iteration,

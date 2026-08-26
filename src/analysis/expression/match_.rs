@@ -1,16 +1,7 @@
 use {
     crate::{
-        analysis::{context::AnalysisContext, expression::Expression, pattern::Pattern},
-        context::InterpreterContext,
-        error::{Error, ErrorId, ErrorLevel, Result, ResultCollector},
-        execution::{ExecutionContext, ExpressionOutput, ExpressionOutput2, bool_value},
-        scope_path::ScopePathComponent,
-        type_::Type,
-    },
-    indexmap::IndexMap,
-    proc_macro2::Span,
-    serde::{Deserialize, Serialize},
-    syn::spanned::Spanned,
+        analysis::{context::AnalysisContext, expression::Expression, pattern::Pattern}, context::InterpreterContext, error::{Error, ErrorId, ErrorLevel, Result, ResultCollector}, execution::{ExecutionContext, ExpressionOutput, ExpressionOutput2, bool_value}, pass_control_flow, scope_path::ScopePathComponent, type_::Type,
+    }, indexmap::IndexMap, proc_macro2::Span, serde::{Deserialize, Serialize}, syn::spanned::Spanned,
 };
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -120,13 +111,13 @@ impl MatchExpression {
     }
 
     pub fn execute(&self, context: &mut ExecutionContext<'_, '_>) -> Result<ExpressionOutput> {
-        let value = crate::pass_control_flow!(self.base.execute(context)?);
+        let value = pass_control_flow!(self.base.execute(context)?);
         for arm in &self.arms {
             if !arm.pattern.match_value(&value, context)? {
                 continue;
             }
             if let Some(guard) = &arm.guard {
-                let guard_value = crate::pass_control_flow!(guard.execute(context)?);
+                let guard_value = pass_control_flow!(guard.execute(context)?);
                 if !bool_value(&guard_value, &guard.syn_repr, context.error_level)? {
                     continue;
                 }

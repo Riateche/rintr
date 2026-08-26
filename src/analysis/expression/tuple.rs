@@ -4,6 +4,7 @@ use {
         context::InterpreterContext,
         error::{ErrorLevel, Result, ResultCollector},
         execution::{ExecutionContext, ExpressionOutput, ExpressionOutput2},
+        pass_control_flow,
         type_::{TupleType, Type},
         value::{TupleValue, ValueBox},
     },
@@ -67,7 +68,7 @@ impl TupleExpression {
         }
         let mut fields = Vec::with_capacity(self.fields.len());
         for field in &self.fields {
-            fields.push(crate::pass_control_flow!(field.execute(context)?));
+            fields.push(pass_control_flow!(field.execute(context)?));
         }
         Ok(ExpressionOutput::Value(ValueBox::new(TupleValue::new(
             fields,

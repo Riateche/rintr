@@ -1,16 +1,7 @@
 use {
     crate::{
-        analysis::{Block, context::AnalysisContext, expression::Expression},
-        context::InterpreterContext,
-        error::{ErrorLevel, Result, ResultCollector},
-        execution::{ExecutionContext, ExpressionOutput, ExpressionOutput2, bool_value},
-        scope_path::ScopePathComponent,
-        type_::Type,
-    },
-    indexmap::IndexMap,
-    proc_macro2::Span,
-    serde::{Deserialize, Serialize},
-    syn::spanned::Spanned,
+        analysis::{Block, context::AnalysisContext, expression::Expression}, context::InterpreterContext, error::{ErrorLevel, Result, ResultCollector}, execution::{ExecutionContext, ExpressionOutput, ExpressionOutput2, bool_value}, pass_control_flow, scope_path::ScopePathComponent, type_::Type,
+    }, indexmap::IndexMap, proc_macro2::Span, serde::{Deserialize, Serialize}, syn::spanned::Spanned,
 };
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -92,7 +83,7 @@ impl IfExpression {
     }
 
     pub fn execute(&self, context: &mut ExecutionContext<'_, '_>) -> Result<ExpressionOutput> {
-        let condition = crate::pass_control_flow!(self.condition.execute(context)?);
+        let condition = pass_control_flow!(self.condition.execute(context)?);
         if bool_value(&condition, &self.syn_repr.cond, context.error_level)? {
             self.then.execute(context)
         } else if let Some(else_) = &self.else_ {

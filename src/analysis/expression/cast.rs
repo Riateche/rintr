@@ -3,7 +3,10 @@ use {
         analysis::{context::AnalysisContext, expression::Expression},
         context::InterpreterContext,
         error::{ErrorLevel, Result, ResultCollector},
-        execution::{ExecutionContext, ExpressionOutput, ExpressionOutput2, cast_value},
+        execution::{
+            ExecutionContext, ExpressionOutput, ExpressionOutput2, cast_value, cast_value2,
+        },
+        pass_control_flow, pass_control_flow2,
         type_::Type,
     },
     indexmap::IndexMap,
@@ -51,7 +54,7 @@ impl CastExpression {
     }
 
     pub fn execute(&self, context: &mut ExecutionContext<'_, '_>) -> Result<ExpressionOutput> {
-        let source = crate::pass_control_flow!(self.base.execute(context)?);
+        let source = pass_control_flow!(self.base.execute(context)?);
         let value = cast_value(
             &source,
             &self.destination_type,
@@ -62,7 +65,16 @@ impl CastExpression {
     }
 
     pub fn execute2(&self, context: &mut ExecutionContext<'_, '_>) -> Result<ExpressionOutput2> {
-        todo!()
+        let source = pass_control_flow2!(self.base.execute2(context)?);
+        let value = cast_value2(
+            &source,
+            &self.base.type_,
+            &context.self_stack_memory()?,
+            &self.destination_type,
+            &self.syn_repr,
+            context.error_level,
+        )?;
+        Ok(ExpressionOutput2::Value(value))
     }
 
     pub fn substitute_params(

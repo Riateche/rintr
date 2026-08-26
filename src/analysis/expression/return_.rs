@@ -1,15 +1,7 @@
 use {
     crate::{
-        analysis::{context::AnalysisContext, expression::Expression},
-        context::InterpreterContext,
-        error::{ErrorLevel, Result, ResultCollector},
-        execution::{ExecutionContext, ExpressionOutput, ExpressionOutput2, ReturnRequest},
-        type_::Type,
-    },
-    indexmap::IndexMap,
-    proc_macro2::Span,
-    serde::{Deserialize, Serialize},
-    syn::spanned::Spanned,
+        analysis::{context::AnalysisContext, expression::Expression}, context::InterpreterContext, error::{ErrorLevel, Result, ResultCollector}, execution::{ExecutionContext, ExpressionOutput, ExpressionOutput2, ReturnRequest}, pass_control_flow, type_::Type,
+    }, indexmap::IndexMap, proc_macro2::Span, serde::{Deserialize, Serialize}, syn::spanned::Spanned,
 };
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -51,7 +43,7 @@ impl ReturnExpression {
 
     pub fn execute(&self, context: &mut ExecutionContext<'_, '_>) -> Result<ExpressionOutput> {
         let value = match &self.value {
-            Some(value) => Some(crate::pass_control_flow!(value.execute(context)?)),
+            Some(value) => Some(pass_control_flow!(value.execute(context)?)),
             None => None,
         };
         Ok(ExpressionOutput::Return(ReturnRequest {
