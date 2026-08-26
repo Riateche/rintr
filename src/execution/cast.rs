@@ -167,18 +167,18 @@ impl CastSourceValue {
         };
 
         let value = match type_ {
-            IntegerType::I8 => Self::I8(source.load_i8()?),
-            IntegerType::I16 => Self::I16(source.load_i16()?),
-            IntegerType::I32 => Self::I32(source.load_i32()?),
-            IntegerType::I64 => Self::I64(source.load_i64()?),
-            IntegerType::I128 => Self::I128(source.load_i128()?),
-            IntegerType::U8 => Self::U8(source.load_u8()?),
-            IntegerType::U16 => Self::U16(source.load_u16()?),
-            IntegerType::U32 => Self::U32(source.load_u32()?),
-            IntegerType::U64 => Self::U64(source.load_u64()?),
-            IntegerType::U128 => Self::U128(source.load_u128()?),
-            IntegerType::ISize => Self::ISize(source.load_isize()?),
-            IntegerType::USize => Self::USize(source.load_usize()?),
+            IntegerType::I8 => Self::I8(source.load_value()?),
+            IntegerType::I16 => Self::I16(source.load_value()?),
+            IntegerType::I32 => Self::I32(source.load_value()?),
+            IntegerType::I64 => Self::I64(source.load_value()?),
+            IntegerType::I128 => Self::I128(source.load_value()?),
+            IntegerType::U8 => Self::U8(source.load_value()?),
+            IntegerType::U16 => Self::U16(source.load_value()?),
+            IntegerType::U32 => Self::U32(source.load_value()?),
+            IntegerType::U64 => Self::U64(source.load_value()?),
+            IntegerType::U128 => Self::U128(source.load_value()?),
+            IntegerType::ISize => Self::ISize(source.load_value()?),
+            IntegerType::USize => Self::USize(source.load_value()?),
         };
 
         Ok(Some(value))
@@ -226,37 +226,37 @@ impl CastSourceValue {
         output_memory: &MemoryRef,
     ) -> Result<MemoryRef> {
         macro_rules! cast_to_type {
-            ($type_:ty, $store:ident) => {
+            ($type_:ty) => {
                 match self {
-                    Self::I8(source) => output_memory.$store(source as $type_)?,
-                    Self::I16(source) => output_memory.$store(source as $type_)?,
-                    Self::I32(source) => output_memory.$store(source as $type_)?,
-                    Self::I64(source) => output_memory.$store(source as $type_)?,
-                    Self::I128(source) => output_memory.$store(source as $type_)?,
-                    Self::U8(source) => output_memory.$store(source as $type_)?,
-                    Self::U16(source) => output_memory.$store(source as $type_)?,
-                    Self::U32(source) => output_memory.$store(source as $type_)?,
-                    Self::U64(source) => output_memory.$store(source as $type_)?,
-                    Self::U128(source) => output_memory.$store(source as $type_)?,
-                    Self::ISize(source) => output_memory.$store(source as $type_)?,
-                    Self::USize(source) => output_memory.$store(source as $type_)?,
+                    Self::I8(source) => output_memory.store_value(source as $type_)?,
+                    Self::I16(source) => output_memory.store_value(source as $type_)?,
+                    Self::I32(source) => output_memory.store_value(source as $type_)?,
+                    Self::I64(source) => output_memory.store_value(source as $type_)?,
+                    Self::I128(source) => output_memory.store_value(source as $type_)?,
+                    Self::U8(source) => output_memory.store_value(source as $type_)?,
+                    Self::U16(source) => output_memory.store_value(source as $type_)?,
+                    Self::U32(source) => output_memory.store_value(source as $type_)?,
+                    Self::U64(source) => output_memory.store_value(source as $type_)?,
+                    Self::U128(source) => output_memory.store_value(source as $type_)?,
+                    Self::ISize(source) => output_memory.store_value(source as $type_)?,
+                    Self::USize(source) => output_memory.store_value(source as $type_)?,
                 }
             };
         }
 
         match destination_type {
-            IntegerType::I8 => cast_to_type!(i8, store_i8),
-            IntegerType::I16 => cast_to_type!(i16, store_i16),
-            IntegerType::I32 => cast_to_type!(i32, store_i32),
-            IntegerType::I64 => cast_to_type!(i64, store_i64),
-            IntegerType::I128 => cast_to_type!(i128, store_i128),
-            IntegerType::U8 => cast_to_type!(u8, store_u8),
-            IntegerType::U16 => cast_to_type!(u16, store_u16),
-            IntegerType::U32 => cast_to_type!(u32, store_u32),
-            IntegerType::U64 => cast_to_type!(u64, store_u64),
-            IntegerType::U128 => cast_to_type!(u128, store_u128),
-            IntegerType::ISize => cast_to_type!(isize, store_isize),
-            IntegerType::USize => cast_to_type!(usize, store_usize),
+            IntegerType::I8 => cast_to_type!(i8),
+            IntegerType::I16 => cast_to_type!(i16),
+            IntegerType::I32 => cast_to_type!(i32),
+            IntegerType::I64 => cast_to_type!(i64),
+            IntegerType::I128 => cast_to_type!(i128),
+            IntegerType::U8 => cast_to_type!(u8),
+            IntegerType::U16 => cast_to_type!(u16),
+            IntegerType::U32 => cast_to_type!(u32),
+            IntegerType::U64 => cast_to_type!(u64),
+            IntegerType::U128 => cast_to_type!(u128),
+            IntegerType::ISize => cast_to_type!(isize),
+            IntegerType::USize => cast_to_type!(usize),
         }
         Ok(output_memory.clone())
     }

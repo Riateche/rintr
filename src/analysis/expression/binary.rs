@@ -311,7 +311,7 @@ impl BinaryExpression {
             ),
         };
         let left = pass_control_flow2!(self.left.execute2(context)?);
-        let left_bool = left.load_bool()?;
+        let left_bool = left.load_value::<bool>()?;
         if left_bool != is_and {
             return Ok(ExpressionOutput2::Value(left));
         }
