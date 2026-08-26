@@ -10,7 +10,10 @@ use {
         context::InterpreterContext,
         definitions::MethodDefinition,
         error::{Error, ErrorId, ErrorLevel, Result, ResultCollector},
-        execution::{ExecutionContext, ExpressionOutput, ExpressionOutput2, call_function},
+        execution::{
+            ExecutionContext, ExpressionOutput, ExpressionOutput2, call_function, call_function2,
+        },
+        pass_control_flow2,
         type_::Type,
         value::FnValue,
     },
@@ -250,7 +253,32 @@ impl CallExpression {
     }
 
     pub fn execute2(&self, context: &mut ExecutionContext<'_, '_>) -> Result<ExpressionOutput2> {
-        todo!()
+        // A resolved function pointer names its definition directly; anything else has
+        // to produce one as a value first.
+        let definition = match &self.callable.kind {
+            ExpressionKind::FunctionPointer(callable) => callable.definition.clone(),
+            _ => {
+                let callable = pass_control_flow2!(self.callable.execute2(context)?);
+                callable.load_fn(&context.interpreter.memory)?
+            }
+        };
+
+        let mut arguments = Vec::with_capacity(self.arguments.len());
+        for argument in &self.arguments {
+            let value = pass_control_flow2!(argument.execute2(context)?);
+            arguments.push((argument.syn_repr.span(), value));
+        }
+
+        let stack_memory = context.self_stack_memory()?;
+
+        let value = call_function2(
+            context,
+            &definition,
+            arguments,
+            &stack_memory,
+            &self.syn_repr.span(),
+        )?;
+        Ok(ExpressionOutput2::Value(value))
     }
 
     pub fn substitute_params(

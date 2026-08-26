@@ -50,7 +50,7 @@ impl BlockExpression {
     }
 
     pub fn execute2(&self, context: &mut ExecutionContext<'_, '_>) -> Result<ExpressionOutput2> {
-        todo!()
+        self.block.execute2(context)
     }
 
     pub fn substitute_params(

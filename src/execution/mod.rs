@@ -13,13 +13,13 @@ mod control_flow2;
 mod memory;
 
 pub use self::{
-    call::{call_function, evaluate_const, execute_const_body},
+    call::{call_function, call_function2, evaluate_const, execute_const_body},
     cast::cast_value,
     control_flow::{
         BreakRequest, ContinueRequest, ExpressionOutput, LoopOutcome, ReturnRequest,
         handle_loop_iteration,
     },
-    control_flow2::ExpressionOutput2,
+    control_flow2::{BreakRequest2, ExpressionOutput2},
     memory::{Memory, MemoryRef},
 };
 
@@ -50,6 +50,7 @@ pub struct CallFrame {
     /// argument into a local initialized from its position.
     arguments: Vec<ValueBox>,
 
+    arguments2: Vec<MemoryRef>,
     stack_memory: MemoryRef,
 }
 
@@ -59,6 +60,7 @@ impl CallFrame {
             locals: IndexMap::new(),
             temporaries: Vec::new(),
             arguments: Vec::new(),
+            arguments2: Vec::new(),
             stack_memory,
         }
     }
@@ -69,6 +71,12 @@ impl CallFrame {
 
     pub fn argument(&self, position: usize) -> Result<&ValueBox> {
         self.arguments
+            .get(position)
+            .context(ErrorLevel::Detailed, "invalid argument position")
+    }
+
+    pub fn argument2(&self, position: usize) -> Result<&MemoryRef> {
+        self.arguments2
             .get(position)
             .context(ErrorLevel::Detailed, "invalid argument position")
     }

@@ -40,7 +40,7 @@ use {
         bail,
         context::InterpreterContext,
         error::{Error, ErrorId, ErrorLevel, Result, unsupported},
-        execution::ExecutionContext,
+        execution::{ExecutionContext, MemoryRef},
         type_::Type,
         value::ValueBox,
     },
@@ -185,6 +185,14 @@ impl Pattern {
             PatternKind::Tuple(pattern) => pattern.match_value(value, context),
             PatternKind::Wild(_) => Ok(true),
         }
+    }
+
+    pub fn match_value2(
+        &self,
+        value: &MemoryRef,
+        context: &mut ExecutionContext<'_, '_>,
+    ) -> Result<bool> {
+        todo!()
     }
 
     pub fn for_each_pattern(&self, f: &mut impl FnMut(&Pattern)) {

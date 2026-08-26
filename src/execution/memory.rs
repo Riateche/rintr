@@ -1,7 +1,7 @@
 #![allow(dead_code)] // TMP
 
 use {
-    crate::{Context, ErrorLevel, Result, bail, ensure},
+    crate::{Context, ErrorLevel, Result, bail, definitions::FunctionDefinition, ensure},
     parking_lot::{ArcMutexGuard, Mutex, RawMutex},
     std::{
         collections::{BTreeMap, btree_map},
@@ -70,7 +70,7 @@ impl MemoryBuffer {
     }
 }
 
-#[derive(Debug)]
+#[derive(Debug, Clone)]
 pub struct MemoryRef {
     buffer: Weak<Mutex<MemoryBufferInner>>,
     // Range of the buffer's pointer values in host memory.
@@ -171,6 +171,28 @@ impl MemoryRef {
         buffer.data[self.range.start] = value.into();
         Ok(())
     }
+
+    pub fn load_fn(&self, memory: &Memory) -> Result<FunctionDefinition> {
+        let buffer = self.lock_buffer()?;
+        let addr = usize::from_ne_bytes(
+            buffer.data[self.range.clone()]
+                .try_into()
+                .context(ErrorLevel::Detailed, "MemoryRef::load_fn: len mismatch")?,
+        );
+        memory.function(addr)
+    }
+
+    pub fn store_fn(&self, function: &FunctionDefinition, memory: &Memory) -> Result<()> {
+        memory.register_function(function);
+        ensure!(
+            self.len() == size_of::<usize>(),
+            ErrorLevel::Detailed,
+            "MemoryRef::store_fn: len mismatch"
+        );
+        let mut buffer = self.lock_buffer()?;
+        buffer.data[self.range.clone()].copy_from_slice(&function.addr().to_ne_bytes());
+        Ok(())
+    }
 }
 
 const EMPTY_BUFFER: LazyLock<MemoryBuffer> = LazyLock::new(|| MemoryBuffer {
@@ -181,6 +203,7 @@ const EMPTY_BUFFER: LazyLock<MemoryBuffer> = LazyLock::new(|| MemoryBuffer {
 #[derive(Debug)]
 struct MemoryInner {
     buffers: BTreeMap<usize, MemoryBuffer>,
+    function_pointers: BTreeMap<usize, FunctionDefinition>,
 }
 
 #[derive(Debug)]
@@ -190,6 +213,7 @@ impl Memory {
     pub fn new() -> Self {
         Self(Arc::new(Mutex::new(MemoryInner {
             buffers: BTreeMap::new(),
+            function_pointers: BTreeMap::new(),
         })))
     }
 
@@ -231,5 +255,21 @@ impl Memory {
             "Memory::load_ref: pointer doesn't correspond to any live buffer",
         )?;
         buffer.create_ref(range.start - buffer.range.start..range.end - buffer.range.start)
+    }
+
+    pub fn register_function(&self, function: &FunctionDefinition) {
+        let mut inner = self.0.lock();
+        if let btree_map::Entry::Vacant(entry) = inner.function_pointers.entry(function.addr()) {
+            entry.insert(function.clone());
+        }
+    }
+
+    pub fn function(&self, addr: usize) -> Result<FunctionDefinition> {
+        let inner = self.0.lock();
+        Ok(inner
+            .function_pointers
+            .get(&addr)
+            .context(ErrorLevel::Detailed, "invalid function pointer")?
+            .clone())
     }
 }
