@@ -105,7 +105,7 @@ impl IfExpression {
 
     pub fn execute2(&self, context: &mut ExecutionContext<'_, '_>) -> Result<ExpressionOutput2> {
         let condition = pass_control_flow2!(self.condition.execute2(context)?);
-        if condition.load_bool()? {
+        if condition.load_value()? {
             self.then.execute2(context)
         } else if let Some(else_) = &self.else_ {
             else_.execute2(context)

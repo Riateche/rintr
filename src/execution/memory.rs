@@ -79,28 +79,85 @@ pub struct MemoryRef {
     range: Range<usize>,
 }
 
+pub trait MemoryLoad: Sized {
+    fn load_from_memory(source: &MemoryRef) -> Result<Self>;
+}
+
+pub trait MemoryStore {
+    fn store_to_memory(&self, destination: &MemoryRef) -> Result<()>;
+}
+
 macro_rules! load_store_int {
     ($ty:ty, $load:ident, $store:ident) => {
-        pub fn $load(&self) -> Result<$ty> {
-            let buffer = self.lock_buffer()?;
-            Ok(<$ty>::from_ne_bytes(
-                buffer.data[self.range.clone()]
-                    .try_into()
-                    .context(ErrorLevel::Detailed, "MemoryRef::load_int: len mismatch")?,
-            ))
+        impl MemoryLoad for $ty {
+            fn load_from_memory(source: &MemoryRef) -> Result<Self> {
+                let buffer = source.lock_buffer()?;
+                Ok(<$ty>::from_ne_bytes(
+                    buffer.data[source.range.clone()]
+                        .try_into()
+                        .context(ErrorLevel::Detailed, "MemoryRef::load_int: len mismatch")?,
+                ))
+            }
         }
-        pub fn $store(&self, value: $ty) -> Result<()> {
-            let bytes = value.to_ne_bytes();
-            ensure!(
-                self.len() == bytes.len(),
-                ErrorLevel::Detailed,
-                "MemoryRef::store_int: len mismatch"
-            );
-            let mut buffer = self.lock_buffer()?;
-            buffer.data[self.range.clone()].copy_from_slice(&bytes);
-            Ok(())
+        impl MemoryStore for $ty {
+            fn store_to_memory(&self, destination: &MemoryRef) -> Result<()> {
+                let bytes = self.to_ne_bytes();
+                ensure!(
+                    destination.len() == bytes.len(),
+                    ErrorLevel::Detailed,
+                    "MemoryRef::store_int: len mismatch"
+                );
+                let mut buffer = destination.lock_buffer()?;
+                buffer.data[destination.range.clone()].copy_from_slice(&bytes);
+                Ok(())
+            }
         }
     };
+}
+
+load_store_int!(i8, load_i8, store_i8);
+load_store_int!(i16, load_i16, store_i16);
+load_store_int!(i32, load_i32, store_i32);
+load_store_int!(i64, load_i64, store_i64);
+load_store_int!(i128, load_i128, store_i128);
+load_store_int!(u8, load_u8, store_u8);
+load_store_int!(u16, load_u16, store_u16);
+load_store_int!(u32, load_u32, store_u32);
+load_store_int!(u64, load_u64, store_u64);
+load_store_int!(u128, load_u128, store_u128);
+load_store_int!(isize, load_isize, store_isize);
+load_store_int!(usize, load_usize, store_usize);
+
+impl MemoryLoad for bool {
+    fn load_from_memory(source: &MemoryRef) -> Result<Self> {
+        ensure!(
+            source.len() == 1,
+            ErrorLevel::Detailed,
+            "MemoryRef::load_bool: len mismatch"
+        );
+        let buffer = source.lock_buffer()?;
+        match buffer.data[source.range.start] {
+            0 => Ok(false),
+            1 => Ok(true),
+            _ => bail!(
+                ErrorLevel::Detailed,
+                "MemoryRef::load_bool: invalid byte value"
+            ),
+        }
+    }
+}
+
+impl MemoryStore for bool {
+    fn store_to_memory(&self, destination: &MemoryRef) -> Result<()> {
+        ensure!(
+            destination.len() == 1,
+            ErrorLevel::Detailed,
+            "MemoryRef::load_bool: len mismatch"
+        );
+        let mut buffer = destination.lock_buffer()?;
+        buffer.data[destination.range.start] = (*self).into();
+        Ok(())
+    }
 }
 
 impl MemoryRef {
@@ -209,37 +266,8 @@ impl MemoryRef {
         self.range.end - self.range.start
     }
 
-    pub fn load_bool(&self) -> Result<bool> {
-        ensure!(
-            self.len() == 1,
-            ErrorLevel::Detailed,
-            "MemoryRef::load_bool: len mismatch"
-        );
-        let buffer = self.lock_buffer()?;
-        match buffer.data[self.range.start] {
-            0 => Ok(false),
-            1 => Ok(true),
-            _ => bail!(
-                ErrorLevel::Detailed,
-                "MemoryRef::load_bool: invalid byte value"
-            ),
-        }
-    }
-
-    pub fn store_bool(&self, value: bool) -> Result<()> {
-        ensure!(
-            self.len() == 1,
-            ErrorLevel::Detailed,
-            "MemoryRef::load_bool: len mismatch"
-        );
-        let mut buffer = self.lock_buffer()?;
-        buffer.data[self.range.start] = value.into();
-        Ok(())
-    }
-
     pub fn load_fn(&self, memory: &Memory) -> Result<FunctionDefinition> {
-        let addr = self.load_usize()?;
-        memory.function(addr)
+        memory.function(self.load_value()?)
     }
 
     pub fn store_fn(&self, function: &FunctionDefinition, memory: &Memory) -> Result<()> {
@@ -249,21 +277,15 @@ impl MemoryRef {
             ErrorLevel::Detailed,
             "MemoryRef::store_fn: len mismatch"
         );
-        self.store_usize(function.addr())
+        self.store_value(function.addr())
     }
 
-    load_store_int!(i8, load_i8, store_i8);
-    load_store_int!(i16, load_i16, store_i16);
-    load_store_int!(i32, load_i32, store_i32);
-    load_store_int!(i64, load_i64, store_i64);
-    load_store_int!(i128, load_i128, store_i128);
-    load_store_int!(u8, load_u8, store_u8);
-    load_store_int!(u16, load_u16, store_u16);
-    load_store_int!(u32, load_u32, store_u32);
-    load_store_int!(u64, load_u64, store_u64);
-    load_store_int!(u128, load_u128, store_u128);
-    load_store_int!(isize, load_isize, store_isize);
-    load_store_int!(usize, load_usize, store_usize);
+    pub fn load_value<T: MemoryLoad>(&self) -> Result<T> {
+        T::load_from_memory(self)
+    }
+    pub fn store_value<T: MemoryStore>(&self, value: T) -> Result<()> {
+        value.store_to_memory(self)
+    }
 }
 
 const EMPTY_BUFFER: LazyLock<MemoryBuffer> = LazyLock::new(|| MemoryBuffer {
