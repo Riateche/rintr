@@ -9,7 +9,7 @@ use {
         context::InterpreterContext,
         definitions::TypeParameters,
         error::{ErrorLevel, Result},
-        execution::{ExecutionContext, ExpressionOutput},
+        execution::{ExecutionContext, ExpressionOutput, ExpressionOutput2},
         type_::{FnType, Type},
     },
     derivative::Derivative,
@@ -71,16 +71,6 @@ impl FunctionAnalysisInput {
     pub fn arguments_span(&self) -> Cow<'_, Span> {
         self.syn_repr.arguments_span()
     }
-}
-
-/// A function body with every path resolved and every expression typed.
-#[derive(Debug, Clone, Serialize, Deserialize)]
-pub struct FunctionBody {
-    locals: IndexMap<LocalBindingIdent, Type>,
-    block: Block,
-    #[serde(with = "serde_rc")]
-    syn_repr: Arc<SynFn>,
-    stack_frame_size_info: Result<StackFrameSizeInfo>,
 }
 
 #[derive(Debug, Clone, From, Serialize, Deserialize)]
@@ -158,6 +148,16 @@ impl SynFn {
     }
 }
 
+/// A function body with every path resolved and every expression typed.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct FunctionBody {
+    locals: IndexMap<LocalBindingIdent, Type>,
+    block: Block,
+    #[serde(with = "serde_rc")]
+    syn_repr: Arc<SynFn>,
+    stack_frame_size_info: Result<StackFrameSizeInfo>,
+}
+
 impl FunctionBody {
     pub(super) fn new(
         locals: IndexMap<LocalBindingIdent, Type>,
@@ -176,6 +176,10 @@ impl FunctionBody {
     /// Run the body, binding the arguments the frame was set up with.
     pub fn execute(&self, context: &mut ExecutionContext<'_, '_>) -> Result<ExpressionOutput> {
         self.block.execute(context)
+    }
+
+    pub fn execute2(&self, context: &mut ExecutionContext<'_, '_>) -> Result<ExpressionOutput2> {
+        self.block.execute2(context)
     }
 
     pub fn parse(context: &InterpreterContext, input: &FunctionAnalysisInput) -> Result<Self> {

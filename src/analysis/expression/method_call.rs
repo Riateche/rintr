@@ -150,12 +150,11 @@ impl MethodCallExpression {
             return Ok(None);
         };
 
-        let mapping = context.insert_unknowns_mapping(
-            method.as_function().impl_or_trait_generics().context(
+        let mapping =
+            context.insert_unknowns_mapping(method.as_function().impl_or_trait_params().context(
                 ErrorLevel::Detailed,
                 "missing impl or trait generics for method",
-            )?,
-        );
+            )?);
         let method = method.substitute_params(
             context.interpreter,
             self.syn_repr.method.span(),

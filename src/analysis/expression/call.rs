@@ -119,7 +119,7 @@ impl CallExpression {
         };
 
         let mut mapping = context.insert_unknowns_mapping(method.as_function().type_params());
-        if let Some(generics) = method.as_function().impl_or_trait_generics() {
+        if let Some(generics) = method.as_function().impl_or_trait_params() {
             mapping.extend(context.insert_unknowns_mapping(generics));
         }
         let method = method.substitute_params(
