@@ -1,15 +1,18 @@
 use {
     crate::{
+        Context, bail,
         context::InterpreterContext,
         error::{ErrorLevel, Result},
         type_::Type,
     },
+    cadd::convert::IntoType,
     derive_more::From,
     indexmap::IndexMap,
     itertools::Itertools,
     proc_macro2::Span,
     serde::{Deserialize, Serialize},
     std::fmt,
+    syn::spanned::Spanned,
 };
 
 #[derive(Debug, Clone, PartialEq, Eq, Hash, From, Serialize, Deserialize)]
@@ -62,6 +65,26 @@ impl TupleType {
             sum += field_size;
         }
         Ok(Some(sum))
+    }
+
+    pub fn field_offset(&self, field: &syn::Member, context: &InterpreterContext) -> Result<usize> {
+        let syn::Member::Unnamed(index) = field else {
+            bail!(ErrorLevel::Detailed, "field kind mismatch");
+        };
+        let index = index
+            .index
+            .cinto_type::<usize>()
+            .context(ErrorLevel::Detailed, "invalid index")?;
+        if index >= self.0.len() {
+            bail!(ErrorLevel::Detailed, "no such field");
+        }
+        let mut pos = 0;
+        for type_ in &self.0[..index] {
+            pos += type_
+                .byte_size(context, &field.span())?
+                .context(ErrorLevel::Detailed, "unsized type")?;
+        }
+        Ok(pos)
     }
 }
 

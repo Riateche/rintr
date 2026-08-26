@@ -54,7 +54,8 @@ impl ForLoopExpression {
     }
 
     pub fn execute2(&self, context: &mut ExecutionContext<'_, '_>) -> Result<ExpressionOutput2> {
-        todo!()
+        // Needs `IntoIterator`, which is not resolved during analysis yet.
+        bail!(unsupported(&self.syn_repr, "for loop", context.error_level));
     }
 
     pub fn substitute_params(

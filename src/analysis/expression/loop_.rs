@@ -4,8 +4,8 @@ use {
         context::InterpreterContext,
         error::{ErrorLevel, Result, ResultCollector},
         execution::{
-            ExecutionContext, ExpressionOutput, ExpressionOutput2, LoopOutcome,
-            handle_loop_iteration,
+            ExecutionContext, ExpressionOutput, ExpressionOutput2, LoopOutcome, LoopOutcome2,
+            handle_loop_iteration, handle_loop_iteration2,
         },
         scope_path::ScopePathComponent,
         type_::Type,
@@ -51,7 +51,13 @@ impl LoopExpression {
     }
 
     pub fn execute2(&self, context: &mut ExecutionContext<'_, '_>) -> Result<ExpressionOutput2> {
-        todo!()
+        let label = self.syn_repr.label.clone().map(Into::into);
+        loop {
+            match handle_loop_iteration2(self.body.execute2(context)?, label.as_ref()) {
+                LoopOutcome2::Continue => {}
+                LoopOutcome2::Finished(output) => return Ok(output),
+            }
+        }
     }
 
     pub fn substitute_params(

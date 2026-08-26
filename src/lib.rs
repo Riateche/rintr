@@ -245,6 +245,7 @@ impl Interpreter {
             frame: &mut CallFrame::new(self.context.memory.allocate(0, 1)?),
             error_level: ErrorLevel::Detailed,
             self_stack_frame_slice: None,
+            self_type: None,
         };
         call_function(
             &mut execution_context,
@@ -307,6 +308,7 @@ impl Interpreter {
                 frame: &mut CallFrame::new(self.context.memory.allocate(0, 1)?),
                 error_level: ErrorLevel::Detailed,
                 self_stack_frame_slice: None,
+                self_type: None,
             };
             match call_function(
                 &mut execution_context,

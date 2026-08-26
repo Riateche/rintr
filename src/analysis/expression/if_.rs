@@ -1,7 +1,17 @@
 use {
     crate::{
-        analysis::{Block, context::AnalysisContext, expression::Expression}, context::InterpreterContext, error::{ErrorLevel, Result, ResultCollector}, execution::{ExecutionContext, ExpressionOutput, ExpressionOutput2, bool_value}, pass_control_flow, scope_path::ScopePathComponent, type_::Type,
-    }, indexmap::IndexMap, proc_macro2::Span, serde::{Deserialize, Serialize}, syn::spanned::Spanned,
+        analysis::{Block, context::AnalysisContext, expression::Expression},
+        context::InterpreterContext,
+        error::{ErrorLevel, Result, ResultCollector},
+        execution::{ExecutionContext, ExpressionOutput, ExpressionOutput2, bool_value},
+        pass_control_flow, pass_control_flow2,
+        scope_path::ScopePathComponent,
+        type_::Type,
+    },
+    indexmap::IndexMap,
+    proc_macro2::Span,
+    serde::{Deserialize, Serialize},
+    syn::spanned::Spanned,
 };
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -94,7 +104,14 @@ impl IfExpression {
     }
 
     pub fn execute2(&self, context: &mut ExecutionContext<'_, '_>) -> Result<ExpressionOutput2> {
-        todo!()
+        let condition = pass_control_flow2!(self.condition.execute2(context)?);
+        if condition.load_bool()? {
+            self.then.execute2(context)
+        } else if let Some(else_) = &self.else_ {
+            else_.execute2(context)
+        } else {
+            Ok(ExpressionOutput2::unit())
+        }
     }
 
     pub fn substitute_params(

@@ -2,6 +2,7 @@
 
 use {
     crate::{
+        bail,
         context::InterpreterContext,
         ensure,
         error::{Context, ErrorLevel, Result},
@@ -11,6 +12,7 @@ use {
         type_inference::syn_type_to_type,
         value::{FieldsValueKind, ValueBox},
     },
+    cadd::convert::IntoType,
     indexmap::IndexMap,
     proc_macro2::Span,
     serde::{Deserialize, Serialize},
@@ -195,6 +197,55 @@ impl FieldsDefinitionKind {
                 Ok(Self::Unnamed(fields))
             }
             Self::Unit => Ok(Self::Unit),
+        }
+    }
+
+    pub fn field_offset(
+        &self,
+        member: &syn::Member,
+        context: &InterpreterContext,
+    ) -> Result<usize> {
+        match self {
+            FieldsDefinitionKind::Named(fields) => {
+                let syn::Member::Named(ident) = member else {
+                    bail!(ErrorLevel::Detailed, "field kind mismatch");
+                };
+                if !fields.contains_key(ident) {
+                    bail!(ErrorLevel::Detailed, "no such field");
+                }
+                let mut pos = 0;
+                for (field_ident, field) in fields {
+                    if field_ident == ident {
+                        break;
+                    }
+                    pos += field
+                        .type_
+                        .byte_size(context, &member.span())?
+                        .context(ErrorLevel::Detailed, "unsized type")?;
+                }
+                Ok(pos)
+            }
+            FieldsDefinitionKind::Unnamed(fields) => {
+                let syn::Member::Unnamed(index) = member else {
+                    bail!(ErrorLevel::Detailed, "field kind mismatch");
+                };
+                let index = index
+                    .index
+                    .cinto_type::<usize>()
+                    .context(ErrorLevel::Detailed, "invalid index")?;
+                if index >= fields.len() {
+                    bail!(ErrorLevel::Detailed, "no such field");
+                }
+                let mut pos = 0;
+                for field in &fields[..index] {
+                    pos += field
+                        .type_
+                        .byte_size(context, &member.span())?
+                        .context(ErrorLevel::Detailed, "unsized type")?;
+                }
+                Ok(pos)
+            }
+            FieldsDefinitionKind::Unit => bail!(ErrorLevel::Detailed, "no such field"),
         }
     }
 }
