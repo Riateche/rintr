@@ -23,8 +23,25 @@ pub use self::{
 
 use {
     crate::{
-        analysis::{context::AnalysisContext, expression::Expression, pattern::Pattern}, bail, context::InterpreterContext, definitions::{TypeParameter, TypeParameters}, error::{Error, ErrorId, ErrorLevel, Result, unsupported}, execution::{ExecutionContext, ExpressionOutput, ExpressionOutput2, MemoryRef}, pass_control_flow, pass_control_flow2, type_::{FloatType, IntegerType, NumericType, Type, UnknownType}, value::{Value, ValueBox},
-    }, derive_more::From, indexmap::IndexMap, itertools::Itertools, proc_macro2::Span, quote::ToTokens, serde::{Deserialize, Serialize}, std::{
+        analysis::{context::AnalysisContext, expression::Expression, pattern::Pattern},
+        bail,
+        context::InterpreterContext,
+        definitions::{TypeParameter, TypeParameters},
+        error::{Error, ErrorId, ErrorLevel, Result, unsupported},
+        execution::{
+            ExecutionContext, ExpressionOutput, ExpressionOutput2, MemoryRef, MemoryStore,
+        },
+        pass_control_flow, pass_control_flow2,
+        type_::{FloatType, IntegerType, NumericType, Type, UnknownType},
+        value::{Value, ValueBox},
+    },
+    derive_more::From,
+    indexmap::IndexMap,
+    itertools::Itertools,
+    proc_macro2::Span,
+    quote::ToTokens,
+    serde::{Deserialize, Serialize},
+    std::{
         borrow::Cow,
         fmt::Display,
         hash::{Hash, Hasher},
@@ -32,7 +49,8 @@ use {
         ops::Range,
         str::FromStr,
         sync::Arc,
-    }, syn::{Ident, Token, spanned::Spanned},
+    },
+    syn::{Ident, Token, spanned::Spanned},
 };
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -156,6 +174,74 @@ impl Literal {
             (_, syn::Lit::Byte(literal)) => Ok(ValueBox::new(literal.value())),
             (_, syn::Lit::Char(literal)) => Ok(ValueBox::new(literal.value())),
             (_, syn::Lit::Bool(literal)) => Ok(ValueBox::new(literal.value)),
+            (_, syn::Lit::Str(literal)) => {
+                bail!(unsupported(literal, "string literal", error_level))
+            }
+            _ => bail!(Error::new(
+                ErrorId::Internal,
+                &self.syn_repr,
+                format!(
+                    "literal `{}` does not match type `{}`",
+                    self.syn_repr.to_token_stream(),
+                    self.type_
+                ),
+                "type mismatch",
+                error_level,
+            )),
+        }
+    }
+
+    /// Build the value this literal denotes.
+    ///
+    /// The type was settled during analysis, so unlike the old executor this never has
+    /// to guess what an unsuffixed literal means.
+    fn value2(&self, output_memory: &MemoryRef, error_level: ErrorLevel) -> Result<MemoryRef> {
+        fn parse<T>(
+            literal: &impl LitBase10,
+            output_memory: &MemoryRef,
+            error_level: ErrorLevel,
+        ) -> Result<MemoryRef>
+        where
+            T: FromStr + MemoryStore,
+            <T as FromStr>::Err: Display,
+        {
+            let value: T = literal.base10_parse().map_err(|error| {
+                Error::new(
+                    ErrorId::InvalidLiteral,
+                    literal.spanned(),
+                    error.to_string(),
+                    "parse error",
+                    error_level,
+                )
+            })?;
+            output_memory.store_and_clone(&value)
+        }
+
+        match (&self.type_, &self.syn_repr) {
+            (Type::Numeric(NumericType::Integer(type_)), syn::Lit::Int(literal)) => match type_ {
+                IntegerType::I8 => parse::<i8>(literal, output_memory, error_level),
+                IntegerType::I16 => parse::<i16>(literal, output_memory, error_level),
+                IntegerType::I32 => parse::<i32>(literal, output_memory, error_level),
+                IntegerType::I64 => parse::<i64>(literal, output_memory, error_level),
+                IntegerType::I128 => parse::<i128>(literal, output_memory, error_level),
+                IntegerType::ISize => parse::<isize>(literal, output_memory, error_level),
+                IntegerType::U8 => parse::<u8>(literal, output_memory, error_level),
+                IntegerType::U16 => parse::<u16>(literal, output_memory, error_level),
+                IntegerType::U32 => parse::<u32>(literal, output_memory, error_level),
+                IntegerType::U64 => parse::<u64>(literal, output_memory, error_level),
+                IntegerType::U128 => parse::<u128>(literal, output_memory, error_level),
+                IntegerType::USize => parse::<usize>(literal, output_memory, error_level),
+            },
+            (Type::Numeric(NumericType::Float(type_)), syn::Lit::Float(literal)) => match type_ {
+                FloatType::F32 => parse::<f32>(literal, output_memory, error_level),
+                FloatType::F64 => parse::<f64>(literal, output_memory, error_level),
+                FloatType::F16 | FloatType::F128 => {
+                    bail!(unsupported(literal, "unstable float type", error_level))
+                }
+            },
+            (_, syn::Lit::Byte(literal)) => output_memory.store_and_clone(&literal.value()),
+            (_, syn::Lit::Char(literal)) => output_memory.store_and_clone(&literal.value()),
+            (_, syn::Lit::Bool(literal)) => output_memory.store_and_clone(&literal.value()),
             (_, syn::Lit::Str(literal)) => {
                 bail!(unsupported(literal, "string literal", error_level))
             }

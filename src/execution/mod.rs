@@ -20,7 +20,7 @@ pub use self::{
         handle_loop_iteration, handle_loop_iteration2,
     },
     control_flow2::{BreakRequest2, ExpressionOutput2},
-    memory::{Memory, MemoryRef},
+    memory::{Memory, MemoryLoad, MemoryRef, MemoryStore},
 };
 
 use {
