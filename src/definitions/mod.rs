@@ -19,7 +19,8 @@ pub use {
     bounds::{Bound, Bounds},
     const_::{ConstDefinition, ConstItem},
     enum_::{
-        EnumDefinition, EnumItem, EnumVariantDefinition, EnumVariantItem, EnumVariantValueItem,
+        EnumDefinition, EnumItem, EnumVariantDefinition, EnumVariantDiscriminantValue,
+        EnumVariantItem, EnumVariantValueItem,
     },
     fields::{FieldDefinition, FieldsDefinitionKind},
     function::{FunctionDefinition, FunctionImplementation, FunctionItem},

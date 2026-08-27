@@ -529,6 +529,25 @@ impl Local {
         }
         Ok(())
     }
+
+    pub fn populate_stack_space(
+        &mut self,
+        context: &mut PopulateStackSpaceContext<'_>,
+    ) -> Result<()> {
+        self.pattern.populate_stack_space(context)?;
+        if let Some(init_value) = &mut self.init_value {
+            match init_value {
+                LocalInitValue::Expression(expression) => {
+                    expression.populate_stack_space(context)?;
+                }
+                LocalInitValue::Argument(_) => {}
+            }
+        }
+        if let Some(diverge) = &mut self.diverge {
+            diverge.populate_stack_space(context)?;
+        }
+        Ok(())
+    }
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -838,7 +857,13 @@ impl Block {
         &mut self,
         context: &mut PopulateStackSpaceContext<'_>,
     ) -> Result<()> {
-        self.try_for_each_expression(&mut |expr| expr.populate_stack_space(context))
+        for statement in &mut self.statements {
+            match statement {
+                Statement::Local(local) => local.populate_stack_space(context)?,
+                Statement::Expr(expression, _) => expression.populate_stack_space(context)?,
+            }
+        }
+        Ok(())
     }
 }
 

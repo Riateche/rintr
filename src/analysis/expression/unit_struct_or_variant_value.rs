@@ -4,7 +4,7 @@ use {
         context::InterpreterContext,
         definitions::StructOrVariantDefinition,
         error::{ErrorLevel, Result},
-        execution::{ExecutionContext, ExpressionOutput, ExpressionOutput2},
+        execution::{ExecutionContext, ExpressionOutput, ExpressionOutput2, MemoryRef},
         type_::Type,
         value::{EnumValue, FieldsValueKind, StructValue, ValueBox},
     },
@@ -50,7 +50,19 @@ impl UnitStructOrVariantValueExpression {
     }
 
     pub fn execute2(&self, context: &mut ExecutionContext<'_, '_>) -> Result<ExpressionOutput2> {
-        todo!()
+        let value = match &self.definition {
+            StructOrVariantDefinition::Struct(_) => MemoryRef::empty(),
+            StructOrVariantDefinition::Variant(definition) => {
+                if definition.enum_().has_discriminant_bytes() {
+                    let output = context.self_stack_memory()?;
+                    output.store_value(&definition.discriminant())?;
+                    output
+                } else {
+                    MemoryRef::empty()
+                }
+            }
+        };
+        Ok(ExpressionOutput2::Value(value))
     }
 
     pub fn substitute_params(

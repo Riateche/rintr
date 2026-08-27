@@ -279,6 +279,26 @@ impl MemoryRef {
         Ok(())
     }
 
+    pub fn data_equals(&self, other: &MemoryRef) -> Result<bool> {
+        ensure!(
+            self.len() == other.len(),
+            ErrorLevel::Detailed,
+            "MemoryRef::data_equals: len mismatch"
+        );
+        if self.len() == 0 {
+            return Ok(true);
+        }
+        let output = if Weak::ptr_eq(&self.buffer, &other.buffer) {
+            let buffer = self.lock_buffer()?;
+            buffer.data[self.range.clone()] == buffer.data[other.range.clone()]
+        } else {
+            let self_buffer = self.lock_buffer()?;
+            let other_buffer = other.lock_buffer()?;
+            self_buffer.data[self.range.clone()] == other_buffer.data[other.range.clone()]
+        };
+        Ok(output)
+    }
+
     pub fn len(&self) -> usize {
         self.range.end - self.range.start
     }

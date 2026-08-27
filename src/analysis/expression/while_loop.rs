@@ -5,8 +5,8 @@ use {
         context::InterpreterContext,
         error::{Error, ErrorId, ErrorLevel, Result, ResultCollector},
         execution::{
-            ExecutionContext, ExpressionOutput, ExpressionOutput2, LoopOutcome, bool_value,
-            handle_loop_iteration,
+            ExecutionContext, ExpressionOutput, ExpressionOutput2, LoopOutcome, LoopOutcome2,
+            bool_value, handle_loop_iteration, handle_loop_iteration2,
         },
         scope_path::ScopePathComponent,
         type_::Type,
@@ -98,7 +98,44 @@ impl WhileLoopExpression {
     }
 
     pub fn execute2(&self, context: &mut ExecutionContext<'_, '_>) -> Result<ExpressionOutput2> {
-        todo!()
+        let label = self.syn_repr.label.clone().map(Into::into);
+        loop {
+            let condition = match self.condition.execute2(context)? {
+                ExpressionOutput2::Value(value) => value,
+                // A `break`/`continue` in the condition is handled like one in the body,
+                // but an unlabeled one has no loop to target: this loop's own body never
+                // ran, so it cannot be what is being left.
+                ExpressionOutput2::Break(request) if request.label.is_none() => {
+                    bail!(Error::new(
+                        ErrorId::BreakWithoutLabelInCondition,
+                        &request.span,
+                        "`break` with no label in the condition of a `while` loop",
+                        "unlabeled `break` in the condition of a `while` loop",
+                        context.error_level,
+                    ));
+                }
+                ExpressionOutput2::Continue(request) if request.label.is_none() => {
+                    bail!(Error::new(
+                        ErrorId::ContinueWithoutLabelInCondition,
+                        &request.span,
+                        "`continue` with no label in the condition of a `while` loop",
+                        "unlabeled `continue` in the condition of a `while` loop",
+                        context.error_level,
+                    ));
+                }
+                other => match handle_loop_iteration2(other, label.as_ref()) {
+                    LoopOutcome2::Continue => continue,
+                    LoopOutcome2::Finished(output) => return Ok(output),
+                },
+            };
+            if !condition.load_value()? {
+                return Ok(ExpressionOutput2::unit());
+            }
+            match handle_loop_iteration2(self.body.execute2(context)?, label.as_ref()) {
+                LoopOutcome2::Continue => {}
+                LoopOutcome2::Finished(output) => return Ok(output),
+            }
+        }
     }
 
     pub fn substitute_params(
