@@ -42,8 +42,7 @@ pub struct InterpreterContext {
 
     pub cache_dir: Option<PathBuf>,
 
-    pub stdout_sender: mpsc::SyncSender<Vec<u8>>,
-    pub stdout_receiver: mpsc::Receiver<Vec<u8>>,
+    pub stdout_sender: Option<mpsc::SyncSender<Vec<u8>>>,
 }
 
 impl std::fmt::Debug for InterpreterContext {
@@ -78,7 +77,6 @@ impl InterpreterContext {
             None
         };
 
-        let (stdout_sender, stdout_receiver) = mpsc::sync_channel(100);
         let mut context = InterpreterContext {
             scopes: Scopes::new(),
             memory: Memory::new(),
@@ -86,8 +84,7 @@ impl InterpreterContext {
             capture_stdout: config.capture_stdout,
             overflow_checks: config.overflow_checks,
             cache_dir: cache_dir.clone(),
-            stdout_sender,
-            stdout_receiver,
+            stdout_sender: config.stdout_sender,
         };
 
         register_language_prelude(&mut context)?;
@@ -217,8 +214,10 @@ impl InterpreterContext {
     }
 
     pub fn print_to_stdout(&self, data: impl AsRef<[u8]>) -> Result<()> {
-        if self.capture_stdout {
-            self.stdout_sender
+        if let Some(sender) = &self.stdout_sender
+            && self.capture_stdout
+        {
+            sender
                 .send(data.as_ref().to_vec())
                 .context(ErrorLevel::Detailed, "failed to send captured stdout")?;
         } else {

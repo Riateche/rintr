@@ -311,8 +311,11 @@ impl Pattern {
     }
 
     pub fn for_each_pattern(&self, f: &mut impl FnMut(&Pattern)) {
-        self.try_for_each_pattern(&mut |pattern| Ok(f(pattern)))
-            .unwrap();
+        self.try_for_each_pattern(&mut |pattern| {
+            f(pattern);
+            Ok(())
+        })
+        .unwrap();
     }
 
     /// Call `f` for every binding this pattern introduces.
@@ -349,7 +352,7 @@ impl Pattern {
     ) -> Result<()> {
         self.try_for_each_pattern_mut(&mut |pattern| {
             match &pattern.kind {
-                PatternKind::Const(_) => {
+                PatternKind::Const(_) | PatternKind::Literal(_) => {
                     let size = pattern
                         .type_
                         .byte_size(context.interpreter, &pattern.syn_repr.span())?;
@@ -357,7 +360,6 @@ impl Pattern {
                 }
                 PatternKind::StructOrVariant(_)
                 | PatternKind::NewBinding(_)
-                | PatternKind::Literal(_)
                 | PatternKind::Or(_)
                 | PatternKind::Parenthesized(_)
                 | PatternKind::Range(_)

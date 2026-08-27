@@ -78,7 +78,15 @@ impl NewBindingPattern {
         value: &MemoryRef,
         context: &mut ExecutionContext<'_, '_>,
     ) -> Result<bool> {
-        todo!()
+        if let Some(subpattern) = &self.subpattern {
+            if !subpattern.match_value2(value, context)? {
+                return Ok(false);
+            }
+        }
+        // TODO: handle `ref`/`mut` and move semantics.
+        let memory = context.frame.local_memory(&self.ident)?;
+        memory.set_from(value)?;
+        Ok(true)
     }
 
     pub fn substitute_params(

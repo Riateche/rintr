@@ -74,6 +74,7 @@ use {
     },
     indexmap::IndexMap,
     proc_macro2::Span,
+    std::sync::mpsc,
     syn::Ident,
 };
 
@@ -102,16 +103,8 @@ impl Interpreter {
         self.context.capture_stdout = value;
     }
 
-    pub fn stdout(&self) -> Vec<u8> {
-        let mut buf = Vec::new();
-        while let Ok(chunk) = self.context.stdout_receiver.try_recv() {
-            buf.extend(chunk);
-        }
-        buf
-    }
-
-    pub fn clear_stdout_buffer(&mut self) {
-        let _ = self.stdout();
+    pub fn set_stdout_sender(&mut self, sender: Option<mpsc::SyncSender<Vec<u8>>>) {
+        self.context.stdout_sender = sender;
     }
 
     pub fn has_package(&self, id: &PackageId) -> bool {

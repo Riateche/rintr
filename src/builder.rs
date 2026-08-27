@@ -1,6 +1,6 @@
 use {
     crate::{Interpreter, Result, context::InterpreterContext},
-    std::path::PathBuf,
+    std::{path::PathBuf, sync::mpsc},
 };
 
 #[derive(Debug)]
@@ -9,6 +9,7 @@ pub(crate) struct InterpreterConfig {
     pub(crate) overflow_checks: bool,
     pub(crate) cache_dir: Option<PathBuf>,
     pub(crate) enable_cache: bool,
+    pub(crate) stdout_sender: Option<mpsc::SyncSender<Vec<u8>>>,
 }
 
 impl Default for InterpreterConfig {
@@ -18,6 +19,7 @@ impl Default for InterpreterConfig {
             overflow_checks: true,
             cache_dir: None,
             enable_cache: true,
+            stdout_sender: None,
         }
     }
 }

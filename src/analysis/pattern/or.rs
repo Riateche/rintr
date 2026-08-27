@@ -1,7 +1,15 @@
 use {
     crate::{
-        analysis::{context::AnalysisContext, pattern::Pattern}, context::InterpreterContext, error::{ErrorLevel, Result}, execution::{ExecutionContext, MemoryRef}, type_::Type,
-    }, indexmap::IndexMap, proc_macro2::Span, serde::{Deserialize, Serialize}, syn::spanned::Spanned,
+        analysis::{context::AnalysisContext, pattern::Pattern},
+        context::InterpreterContext,
+        error::{ErrorLevel, Result},
+        execution::{ExecutionContext, MemoryRef},
+        type_::Type,
+    },
+    indexmap::IndexMap,
+    proc_macro2::Span,
+    serde::{Deserialize, Serialize},
+    syn::spanned::Spanned,
 };
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -54,9 +62,13 @@ impl OrPattern {
         value: &MemoryRef,
         context: &mut ExecutionContext<'_, '_>,
     ) -> Result<bool> {
-        todo!()
+        for case in &self.cases {
+            if case.match_value2(value, context)? {
+                return Ok(true);
+            }
+        }
+        Ok(false)
     }
-
 
     pub fn substitute_params(
         &self,

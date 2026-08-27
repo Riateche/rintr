@@ -55,10 +55,17 @@ impl ReferencePattern {
 
     pub fn match_value2(
         &self,
-        value: &MemoryRef,
+        _value: &MemoryRef,
         context: &mut ExecutionContext<'_, '_>,
     ) -> Result<bool> {
-        todo!()
+        // A `RefValue` holds a read permit rather than the referent's `ValueBox`, so
+        // there is nothing to hand to the inner pattern. The old executor did not
+        // support these either.
+        crate::bail!(crate::error::unsupported(
+            &self.syn_repr,
+            "reference pattern",
+            context.error_level
+        ));
     }
 
     pub fn substitute_params(
