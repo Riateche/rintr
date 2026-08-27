@@ -1,7 +1,19 @@
 use {
     crate::{
-        analysis::{context::AnalysisContext, expression::Expression}, context::InterpreterContext, error::{ErrorLevel, Result, ResultCollector}, execution::{ExecutionContext, ExpressionOutput, ExpressionOutput2}, pass_control_flow, type_::Type, value::{RefMutValue, RefValue, ValueBox},
-    }, derive_more::From, indexmap::IndexMap, proc_macro2::Span, serde::{Deserialize, Serialize}, std::borrow::Cow, syn::spanned::Spanned,
+        analysis::{context::AnalysisContext, expression::Expression},
+        context::InterpreterContext,
+        error::{ErrorLevel, Result, ResultCollector},
+        execution::{ExecutionContext, ExpressionOutput, ExpressionOutput2},
+        pass_control_flow, pass_control_flow2,
+        type_::Type,
+        value::{RefMutValue, RefValue, ValueBox},
+    },
+    derive_more::From,
+    indexmap::IndexMap,
+    proc_macro2::Span,
+    serde::{Deserialize, Serialize},
+    std::borrow::Cow,
+    syn::spanned::Spanned,
 };
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -75,7 +87,11 @@ impl ReferenceExpression {
     }
 
     pub fn execute2(&self, context: &mut ExecutionContext<'_, '_>) -> Result<ExpressionOutput2> {
-        todo!()
+        let target = pass_control_flow2!(self.base.execute2(context)?);
+        let ref_memory = context
+            .self_stack_memory()?
+            .store_and_clone(&target.addr())?;
+        Ok(ExpressionOutput2::Value(ref_memory))
     }
 
     pub fn substitute_params(

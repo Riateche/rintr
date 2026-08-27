@@ -193,7 +193,12 @@ impl MethodCallExpression {
     }
 
     pub fn execute2(&self, context: &mut ExecutionContext<'_, '_>) -> Result<ExpressionOutput2> {
-        todo!()
+        // Analysis promotes every method call to a `CallExpression`; reaching this means
+        // the body was executed without being fully resolved.
+        crate::bail!(
+            context.error_level,
+            "method call was not resolved during analysis"
+        );
     }
 
     pub fn substitute_params(

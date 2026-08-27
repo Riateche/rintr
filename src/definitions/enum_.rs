@@ -645,6 +645,23 @@ impl EnumVariantDiscriminantValue {
             Self::USize(value) => value.to_ne_bytes().into(),
         }
     }
+
+    pub fn byte_size(self) -> usize {
+        match self {
+            EnumVariantDiscriminantValue::I8(_) => size_of::<i8>(),
+            EnumVariantDiscriminantValue::I16(_) => size_of::<i16>(),
+            EnumVariantDiscriminantValue::I32(_) => size_of::<i32>(),
+            EnumVariantDiscriminantValue::I64(_) => size_of::<i64>(),
+            EnumVariantDiscriminantValue::I128(_) => size_of::<i128>(),
+            EnumVariantDiscriminantValue::U8(_) => size_of::<u8>(),
+            EnumVariantDiscriminantValue::U16(_) => size_of::<u16>(),
+            EnumVariantDiscriminantValue::U32(_) => size_of::<u32>(),
+            EnumVariantDiscriminantValue::U64(_) => size_of::<u64>(),
+            EnumVariantDiscriminantValue::U128(_) => size_of::<u128>(),
+            EnumVariantDiscriminantValue::ISize(_) => size_of::<isize>(),
+            EnumVariantDiscriminantValue::USize(_) => size_of::<usize>(),
+        }
+    }
 }
 
 impl MemoryStore for EnumVariantDiscriminantValue {
