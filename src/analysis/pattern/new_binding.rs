@@ -4,7 +4,7 @@ use {
         binding::Binding,
         context::InterpreterContext,
         error::{ErrorLevel, Result},
-        execution::ExecutionContext,
+        execution::{ExecutionContext, MemoryRef},
         type_::Type,
         value::ValueBox,
     },
@@ -42,6 +42,10 @@ impl NewBindingPattern {
     pub fn subpattern(&self) -> Option<&Pattern> {
         self.subpattern.as_deref()
     }
+
+    pub fn subpattern_mut(&mut self) -> Option<&mut Pattern> {
+        self.subpattern.as_deref_mut()
+    }
 }
 
 impl NewBindingPattern {
@@ -67,6 +71,14 @@ impl NewBindingPattern {
             .frame
             .set_local(self.ident.clone(), value.clone_handle());
         Ok(true)
+    }
+
+    pub fn match_value2(
+        &self,
+        value: &MemoryRef,
+        context: &mut ExecutionContext<'_, '_>,
+    ) -> Result<bool> {
+        todo!()
     }
 
     pub fn substitute_params(

@@ -3,9 +3,12 @@ use {
         analysis::{context::AnalysisContext, member_text, pattern::Pattern},
         bail,
         context::InterpreterContext,
-        definitions::{FieldDefinition, FieldsDefinitionKind, StructOrVariantDefinition},
+        definitions::{
+            EnumVariantDiscriminantValue, FieldDefinition, FieldsDefinitionKind,
+            StructOrVariantDefinition,
+        },
         error::{Context, Error, ErrorId, ErrorLevel, Result},
-        execution::ExecutionContext,
+        execution::{ExecutionContext, MemoryRef},
         type_::Type,
         value::{EnumValue, FieldsValueKind, StructValue, ValueBox},
     },
@@ -99,6 +102,48 @@ impl StructOrVariantPattern {
         Ok(true)
     }
 
+    pub fn match_value2(
+        &self,
+        value: &MemoryRef,
+        context: &mut ExecutionContext<'_, '_>,
+    ) -> Result<bool> {
+        let fields_value = match &self.definition {
+            StructOrVariantDefinition::Struct(_) => value.clone(),
+            StructOrVariantDefinition::Variant(definition) => {
+                let byte_size = definition.discriminant().byte_size();
+                let discriminant_value = EnumVariantDiscriminantValue::load_from_memory(
+                    &value.slice(..byte_size)?,
+                    definition.enum_().discriminant_type(),
+                )?;
+                if discriminant_value != definition.discriminant() {
+                    return Ok(false);
+                }
+                value.slice(byte_size..)?
+            }
+        };
+        let fields_definition = self.definition.fields();
+
+        for field in self.fields.fields() {
+            let ident = field
+                .field_definition
+                .ident()
+                .cloned()
+                .context(ErrorLevel::Detailed, "missing named field ident")?;
+            let offset =
+                fields_definition.field_offset(&syn::Member::Named(ident), context.interpreter)?;
+            let size = field
+                .field_definition
+                .type_()
+                .byte_size(context.interpreter, &field.syn_repr.span())?;
+            let value_slice = fields_value.slice(offset..offset + size)?;
+            if !field.pattern.match_value2(&value_slice, context)? {
+                return Ok(false);
+            }
+        }
+
+        Ok(true)
+    }
+
     pub fn substitute_params(
         &self,
         context: &InterpreterContext,
@@ -165,6 +210,15 @@ impl PatternField {
 pub enum SynPatOrPatField {
     Pat(syn::Pat),
     PatField(syn::FieldPat),
+}
+
+impl SynPatOrPatField {
+    pub fn span(&self) -> Cow<'_, Span> {
+        match self {
+            SynPatOrPatField::Pat(pat) => pat.span(),
+            SynPatOrPatField::PatField(pat) => pat.span(),
+        }
+    }
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]

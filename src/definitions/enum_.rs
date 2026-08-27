@@ -605,7 +605,7 @@ impl EnumVariantDiscriminantValue {
         Ok(value)
     }
 
-    fn load_from_memory(source: &MemoryRef, type_: IntegerType) -> Result<Self> {
+    pub fn load_from_memory(source: &MemoryRef, type_: IntegerType) -> Result<Self> {
         let size = type_.byte_size();
         ensure!(
             size == source.len(),

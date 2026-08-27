@@ -586,7 +586,7 @@ impl Expression {
     ) -> Result<()> {
         self.try_for_each_expression(&mut |expr| {
             expr.stack_frame_slice = None;
-            match &expr.kind {
+            match &mut expr.kind {
                 ExpressionKind::Array(_) => {
                     bail!(unsupported(&expr.syn_repr, "array", ErrorLevel::Detailed))
                 }
@@ -594,18 +594,24 @@ impl Expression {
                     bail!(unsupported(&expr.syn_repr, "range", ErrorLevel::Detailed))
                 }
 
+                ExpressionKind::ForLoop(expr) => {
+                    expr.pattern.populate_stack_space(context)?;
+                }
+                ExpressionKind::Match(expr) => {
+                    for arm in &mut expr.arms {
+                        arm.pattern.populate_stack_space(context)?;
+                    }
+                }
                 ExpressionKind::Assign(_)
                 | ExpressionKind::Block(_)
                 | ExpressionKind::Break(_)
                 | ExpressionKind::Continue(_)
                 | ExpressionKind::FieldAccess(_)
-                | ExpressionKind::ForLoop(_)
                 | ExpressionKind::Group(_)
                 | ExpressionKind::Parenthesized(_)
                 | ExpressionKind::Loop(_)
                 | ExpressionKind::If(_)
                 | ExpressionKind::Macro(_)
-                | ExpressionKind::Match(_)
                 | ExpressionKind::Return(_)
                 | ExpressionKind::LocalBindingValue(_)
                 | ExpressionKind::WhileLoop(_)

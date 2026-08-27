@@ -3,7 +3,7 @@ use {
         analysis::{context::AnalysisContext, pattern::Pattern},
         context::InterpreterContext,
         error::{ErrorLevel, Result},
-        execution::ExecutionContext,
+        execution::{ExecutionContext, MemoryRef},
         type_::Type,
     },
     indexmap::IndexMap,
@@ -51,6 +51,14 @@ impl ReferencePattern {
             "reference pattern",
             context.error_level
         ));
+    }
+
+    pub fn match_value2(
+        &self,
+        value: &MemoryRef,
+        context: &mut ExecutionContext<'_, '_>,
+    ) -> Result<bool> {
+        todo!()
     }
 
     pub fn substitute_params(

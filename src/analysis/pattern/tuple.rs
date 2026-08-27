@@ -4,7 +4,7 @@ use {
         context::InterpreterContext,
         ensure,
         error::{Context, ErrorLevel, Result},
-        execution::ExecutionContext,
+        execution::{ExecutionContext, MemoryRef},
         type_::{TupleType, Type},
     },
     indexmap::IndexMap,
@@ -91,6 +91,14 @@ impl TuplePattern {
             }
         }
         Ok(true)
+    }
+
+    pub fn match_value2(
+        &self,
+        value: &MemoryRef,
+        context: &mut ExecutionContext<'_, '_>,
+    ) -> Result<bool> {
+        todo!()
     }
 
     pub fn substitute_params(

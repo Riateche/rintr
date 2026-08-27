@@ -36,7 +36,7 @@ use {
         tuple_struct::parse_tuple_struct_pattern,
     },
     crate::{
-        analysis::{LocalBindingIdent, context::AnalysisContext},
+        analysis::{LocalBindingIdent, PopulateStackSpaceContext, context::AnalysisContext},
         bail,
         context::InterpreterContext,
         error::{Error, ErrorId, ErrorLevel, Result, unsupported},
@@ -48,6 +48,7 @@ use {
     indexmap::IndexMap,
     proc_macro2::Span,
     serde::{Deserialize, Serialize},
+    std::ops::Range,
     syn::spanned::Spanned,
 };
 
@@ -73,6 +74,7 @@ pub struct Pattern {
     kind: PatternKind,
     pub type_: Type,
     pub syn_repr: syn::Pat,
+    pub stack_frame_slice: Option<Range<usize>>,
 }
 
 impl Pattern {
@@ -83,6 +85,7 @@ impl Pattern {
             kind: NewBindingPattern::new(ident, None, syn_repr.clone()).into(),
             type_,
             syn_repr: syn::Pat::Ident(syn_repr),
+            stack_frame_slice: None,
         }
     }
 
@@ -124,6 +127,7 @@ impl Pattern {
             },
             type_: Type::Unknown(context.create_unknown_type()),
             syn_repr,
+            stack_frame_slice: None,
         })
     }
 
@@ -192,37 +196,67 @@ impl Pattern {
         value: &MemoryRef,
         context: &mut ExecutionContext<'_, '_>,
     ) -> Result<bool> {
-        todo!()
+        let context = &mut ExecutionContext {
+            interpreter: context.interpreter,
+            frame: context.frame,
+            error_level: context.error_level,
+            self_stack_frame_slice: self.stack_frame_slice.clone(),
+            self_type: Some(&self.type_),
+        };
+        match &self.kind {
+            PatternKind::Const(pattern) => pattern.match_value2(value, context),
+            PatternKind::StructOrVariant(pattern) => pattern.match_value2(value, context),
+            PatternKind::NewBinding(pattern) => pattern.match_value2(value, context),
+            PatternKind::Literal(pattern) => pattern.match_value2(value, context),
+            PatternKind::Or(pattern) => pattern.match_value2(value, context),
+            PatternKind::Parenthesized(pattern) => pattern.inner.match_value2(value, context),
+            PatternKind::Range(pattern) => bail!(unsupported(
+                &pattern.syn_repr,
+                "range pattern",
+                context.error_level
+            )),
+            PatternKind::Reference(pattern) => pattern.match_value2(value, context),
+            // `..` matches whatever the enclosing pattern didn't ask for; the enclosing
+            // pattern is what decides which fields that is.
+            PatternKind::Rest(_) => Ok(true),
+            PatternKind::Slice(pattern) => bail!(unsupported(
+                &pattern.syn_repr,
+                "slice pattern",
+                context.error_level
+            )),
+            PatternKind::Tuple(pattern) => pattern.match_value2(value, context),
+            PatternKind::Wild(_) => Ok(true),
+        }
     }
 
-    pub fn for_each_pattern(&self, f: &mut impl FnMut(&Pattern)) {
-        f(self);
+    pub fn try_for_each_pattern(&self, f: &mut impl FnMut(&Pattern) -> Result<()>) -> Result<()> {
+        f(self)?;
         match &self.kind {
             PatternKind::NewBinding(pattern) => {
                 if let Some(subpattern) = pattern.subpattern() {
-                    subpattern.for_each_pattern(f);
+                    subpattern.try_for_each_pattern(f)?;
                 }
             }
             PatternKind::StructOrVariant(pattern) => {
                 for field in pattern.fields.fields() {
-                    field.pattern.for_each_pattern(f);
+                    field.pattern.try_for_each_pattern(f)?;
                 }
             }
             PatternKind::Or(pattern) => {
                 for case in &pattern.cases {
-                    case.for_each_pattern(f);
+                    case.try_for_each_pattern(f)?;
                 }
             }
-            PatternKind::Parenthesized(pattern) => pattern.inner.for_each_pattern(f),
-            PatternKind::Reference(pattern) => pattern.inner.for_each_pattern(f),
+            PatternKind::Parenthesized(pattern) => pattern.inner.try_for_each_pattern(f)?,
+            PatternKind::Reference(pattern) => pattern.inner.try_for_each_pattern(f)?,
             PatternKind::Slice(pattern) => {
                 for element in &pattern.elements {
-                    element.for_each_pattern(f);
+                    element.try_for_each_pattern(f)?;
                 }
             }
             PatternKind::Tuple(pattern) => {
                 for field in &pattern.fields {
-                    field.for_each_pattern(f);
+                    field.try_for_each_pattern(f)?;
                 }
             }
             PatternKind::Const(_)
@@ -231,6 +265,54 @@ impl Pattern {
             | PatternKind::Rest(_)
             | PatternKind::Wild(_) => {}
         }
+        Ok(())
+    }
+
+    pub fn try_for_each_pattern_mut(
+        &mut self,
+        f: &mut impl FnMut(&mut Pattern) -> Result<()>,
+    ) -> Result<()> {
+        f(self)?;
+        match &mut self.kind {
+            PatternKind::NewBinding(pattern) => {
+                if let Some(subpattern) = pattern.subpattern_mut() {
+                    subpattern.try_for_each_pattern_mut(f)?;
+                }
+            }
+            PatternKind::StructOrVariant(pattern) => {
+                for field in pattern.fields.fields_mut() {
+                    field.pattern.try_for_each_pattern_mut(f)?;
+                }
+            }
+            PatternKind::Or(pattern) => {
+                for case in &mut pattern.cases {
+                    case.try_for_each_pattern_mut(f)?;
+                }
+            }
+            PatternKind::Parenthesized(pattern) => pattern.inner.try_for_each_pattern_mut(f)?,
+            PatternKind::Reference(pattern) => pattern.inner.try_for_each_pattern_mut(f)?,
+            PatternKind::Slice(pattern) => {
+                for element in &mut pattern.elements {
+                    element.try_for_each_pattern_mut(f)?;
+                }
+            }
+            PatternKind::Tuple(pattern) => {
+                for field in &mut pattern.fields {
+                    field.try_for_each_pattern_mut(f)?;
+                }
+            }
+            PatternKind::Const(_)
+            | PatternKind::Literal(_)
+            | PatternKind::Range(_)
+            | PatternKind::Rest(_)
+            | PatternKind::Wild(_) => {}
+        }
+        Ok(())
+    }
+
+    pub fn for_each_pattern(&self, f: &mut impl FnMut(&Pattern)) {
+        self.try_for_each_pattern(&mut |pattern| Ok(f(pattern)))
+            .unwrap();
     }
 
     /// Call `f` for every binding this pattern introduces.
@@ -257,6 +339,35 @@ impl Pattern {
                 .type_
                 .substitute_params(context, span, mapping, error_level)?,
             syn_repr: self.syn_repr.clone(),
+            stack_frame_slice: None,
+        })
+    }
+
+    pub fn populate_stack_space(
+        &mut self,
+        context: &mut PopulateStackSpaceContext<'_>,
+    ) -> Result<()> {
+        self.try_for_each_pattern_mut(&mut |pattern| {
+            match &pattern.kind {
+                PatternKind::Const(_) => {
+                    let size = pattern
+                        .type_
+                        .byte_size(context.interpreter, &pattern.syn_repr.span())?;
+                    pattern.stack_frame_slice = Some(context.reserve(size));
+                }
+                PatternKind::StructOrVariant(_)
+                | PatternKind::NewBinding(_)
+                | PatternKind::Literal(_)
+                | PatternKind::Or(_)
+                | PatternKind::Parenthesized(_)
+                | PatternKind::Range(_)
+                | PatternKind::Reference(_)
+                | PatternKind::Rest(_)
+                | PatternKind::Slice(_)
+                | PatternKind::Tuple(_)
+                | PatternKind::Wild(_) => {}
+            }
+            Ok(())
         })
     }
 }

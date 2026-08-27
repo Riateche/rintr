@@ -4,7 +4,7 @@ use {
         context::InterpreterContext,
         definitions::ConstDefinition,
         error::{ErrorLevel, Result},
-        execution::{ExecutionContext, evaluate_const},
+        execution::{ExecutionContext, MemoryRef, evaluate_const, evaluate_const2},
         type_::Type,
     },
     derive_more::From,
@@ -64,6 +64,17 @@ impl ConstPattern {
         let span = self.syn_repr.span();
         let expected = evaluate_const(context, &self.const_definition, &span)?;
         crate::analysis::pattern::values_are_equal(value, &expected, &span, context)
+    }
+
+    pub fn match_value2(
+        &self,
+        value: &MemoryRef,
+        context: &mut ExecutionContext<'_, '_>,
+    ) -> Result<bool> {
+        let span = self.syn_repr.span();
+        let memory = context.self_stack_memory()?;
+        let expected = evaluate_const2(context, &self.const_definition, &memory, &span)?;
+        expected.data_equals(value)
     }
 
     pub fn substitute_params(
