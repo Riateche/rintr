@@ -6,6 +6,7 @@ use {
         context::InterpreterContext,
         ensure,
         error::{Context, ErrorLevel, Result},
+        execution::MemoryRef,
         path_resolver::PathContext,
         scope_path::ScopePath,
         type_::Type,
@@ -14,6 +15,7 @@ use {
     },
     cadd::convert::IntoType,
     indexmap::IndexMap,
+    itertools::Itertools,
     proc_macro2::Span,
     serde::{Deserialize, Serialize},
     std::{collections::HashMap, fmt::Debug},
@@ -91,12 +93,16 @@ impl FieldsDefinitionKind {
         matches!(self, Self::Named { .. })
     }
 
-    pub fn byte_size(&self, context: &InterpreterContext, span: &Span) -> Result<Option<usize>> {
+    pub fn try_byte_size(
+        &self,
+        context: &InterpreterContext,
+        span: &Span,
+    ) -> Result<Option<usize>> {
         let mut sum = 0;
         match self {
             FieldsDefinitionKind::Named(fields) => {
                 for field in fields.values() {
-                    let Some(field_size) = field.type_.byte_size(context, span)? else {
+                    let Some(field_size) = field.type_.try_byte_size(context, span)? else {
                         return Ok(None);
                     };
                     sum += field_size;
@@ -104,7 +110,7 @@ impl FieldsDefinitionKind {
             }
             FieldsDefinitionKind::Unnamed(fields) => {
                 for field in fields {
-                    let Some(field_size) = field.type_.byte_size(context, span)? else {
+                    let Some(field_size) = field.type_.try_byte_size(context, span)? else {
                         return Ok(None);
                     };
                     sum += field_size;
@@ -126,10 +132,7 @@ impl FieldsDefinitionKind {
                 let mut values = HashMap::new();
                 let mut pos = 0;
                 for field in fields.values() {
-                    let size = field
-                        .type_
-                        .byte_size(context, span)?
-                        .context(ErrorLevel::Detailed, "unsized type")?;
+                    let size = field.type_.byte_size(context, span)?;
                     let field_bytes = bytes
                         .get(pos..pos + size)
                         .context(ErrorLevel::Detailed, "too few bytes")?;
@@ -150,10 +153,7 @@ impl FieldsDefinitionKind {
                 let mut values = Vec::new();
                 let mut pos = 0;
                 for field in fields {
-                    let size = field
-                        .type_
-                        .byte_size(context, span)?
-                        .context(ErrorLevel::Detailed, "unsized type")?;
+                    let size = field.type_.byte_size(context, span)?;
                     let field_bytes = bytes
                         .get(pos..pos + size)
                         .context(ErrorLevel::Detailed, "too few bytes")?;
@@ -218,10 +218,7 @@ impl FieldsDefinitionKind {
                     if field_ident == ident {
                         break;
                     }
-                    pos += field
-                        .type_
-                        .byte_size(context, &member.span())?
-                        .context(ErrorLevel::Detailed, "unsized type")?;
+                    pos += field.type_.byte_size(context, &member.span())?;
                 }
                 Ok(pos)
             }
@@ -238,14 +235,50 @@ impl FieldsDefinitionKind {
                 }
                 let mut pos = 0;
                 for field in &fields[..index] {
-                    pos += field
-                        .type_
-                        .byte_size(context, &member.span())?
-                        .context(ErrorLevel::Detailed, "unsized type")?;
+                    pos += field.type_.byte_size(context, &member.span())?;
                 }
                 Ok(pos)
             }
             FieldsDefinitionKind::Unit => bail!(ErrorLevel::Detailed, "no such field"),
+        }
+    }
+
+    pub fn display(
+        &self,
+        memory: &MemoryRef,
+        context: &InterpreterContext,
+        span: &Span,
+    ) -> Result<String> {
+        match self {
+            FieldsDefinitionKind::Named(fields) => {
+                let mut pos = 0;
+                let mut strings = Vec::new();
+                for (ident, field) in fields {
+                    let size = field.type_().byte_size(context, span)?;
+                    let value_string =
+                        field
+                            .type_()
+                            .display(&memory.slice(pos..pos + size)?, context, span)?;
+                    strings.push(format!("{}: {}", ident, value_string));
+                    pos += size;
+                }
+                Ok(format!("{{ {} }}", strings.iter().format(", ")))
+            }
+            FieldsDefinitionKind::Unnamed(fields) => {
+                let mut pos = 0;
+                let mut strings = Vec::new();
+                for field in fields {
+                    let size = field.type_().byte_size(context, span)?;
+                    strings.push(field.type_().display(
+                        &memory.slice(pos..pos + size)?,
+                        context,
+                        span,
+                    )?);
+                    pos += size;
+                }
+                Ok(format!("({})", strings.iter().format(", ")))
+            }
+            FieldsDefinitionKind::Unit => Ok(String::new()),
         }
     }
 }

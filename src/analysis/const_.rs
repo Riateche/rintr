@@ -11,7 +11,7 @@ use {
         bail,
         context::InterpreterContext,
         definitions::TypeParameters,
-        execution::{ExecutionContext, ExpressionOutput},
+        execution::{ExecutionContext, ExpressionOutput, ExpressionOutput2},
         type_::Type,
     },
     derive_more::From,
@@ -50,6 +50,11 @@ impl ConstBody {
     /// Evaluate the body.
     pub fn execute(&self, context: &mut ExecutionContext<'_, '_>) -> Result<ExpressionOutput> {
         self.expression.execute(context)
+    }
+
+    /// Evaluate the body.
+    pub fn execute2(&self, context: &mut ExecutionContext<'_, '_>) -> Result<ExpressionOutput2> {
+        self.expression.execute2(context)
     }
 
     pub fn parse(context: &InterpreterContext, input: &ConstAnalysisInput) -> Result<ConstBody> {

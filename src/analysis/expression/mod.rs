@@ -65,7 +65,6 @@ use {
         while_loop::WhileLoopExpression,
     },
     crate::{
-        Error, ErrorId,
         analysis::{PopulateStackSpaceContext, context::AnalysisContext},
         bail,
         context::InterpreterContext,
@@ -626,16 +625,7 @@ impl Expression {
                 | ExpressionKind::Unary(_) => {
                     let size = expr
                         .type_
-                        .byte_size(context.interpreter, &expr.syn_repr.span())?
-                        .ok_or_else(|| {
-                            Error::new(
-                                ErrorId::UnsizedLocal,
-                                &expr.syn_repr.span(),
-                                "unsized type",
-                                "unsized type",
-                                context.error_level,
-                            )
-                        })?;
+                        .byte_size(context.interpreter, &expr.syn_repr.span())?;
                     expr.stack_frame_slice = Some(context.reserve(size));
                 }
             }

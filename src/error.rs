@@ -269,7 +269,7 @@ pub enum ErrorId {
     MissingGenerics,
     BodyResolverMaxIterationsExceeded,
     Unknown,
-    UnsizedLocal,
+    UnsizedType,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]

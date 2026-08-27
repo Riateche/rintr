@@ -18,10 +18,11 @@ pub use self::{
 
 use {
     crate::{
-        PackageId, bail,
+        Error, ErrorId, PackageId, bail,
         context::InterpreterContext,
         definitions::TypeParameter,
         error::{ErrorLevel, Result, unsupported},
+        execution::MemoryRef,
         package_id::LANGUAGE_PRELUDE_PACKAGE_ID,
         scope_path::{ScopePath, ScopePathComponent},
         value::Value,
@@ -39,6 +40,7 @@ pub enum Type {
     Numeric(NumericType),
     Str,
     Never,
+    // TODO: SliceType
     #[from(ignore)]
     Slice {
         item: Box<Type>,
@@ -47,6 +49,7 @@ pub enum Type {
     Enum(EnumType),
     Struct(StructType),
     Fn(Box<FnType>),
+    // TODO: RefType
     #[from(ignore)]
     Ref {
         target: Box<Type>,
@@ -364,19 +367,23 @@ impl Type {
         matches!(self, Self::Tuple(..))
     }
 
-    pub fn byte_size(&self, context: &InterpreterContext, span: &Span) -> Result<Option<usize>> {
+    pub fn try_byte_size(
+        &self,
+        context: &InterpreterContext,
+        span: &Span,
+    ) -> Result<Option<usize>> {
         match self {
-            Type::Numeric(type_) => Ok(Some(type_.byte_size()?)),
+            Type::Numeric(type_) => Ok(Some(type_.try_byte_size()?)),
             Type::Str => Ok(None),
             Type::Never => Ok(Some(0)),
             Type::Slice { .. } => Ok(None),
-            Type::Tuple(type_) => type_.byte_size(context, span),
-            Type::Enum(type_) => type_.byte_size(context, span),
-            Type::Struct(type_) => type_.byte_size(context, span),
-            Type::Fn(fn_type) => Ok(fn_type.byte_size()),
+            Type::Tuple(type_) => type_.try_byte_size(context, span),
+            Type::Enum(type_) => type_.try_byte_size(context, span),
+            Type::Struct(type_) => type_.try_byte_size(context, span),
+            Type::Fn(fn_type) => Ok(fn_type.try_byte_size()),
             // TODO: wide pointers
             Type::Ref { .. } | Type::RefMut { .. } => Ok(Some(size_of::<usize>())),
-            Type::Pointer(type_) => type_.byte_size(context, span),
+            Type::Pointer(type_) => type_.try_byte_size(context, span),
             Type::DeferredDeref { .. } => {
                 bail!(ErrorLevel::Detailed, "unsupported DeferredDeref byte repr")
             }
@@ -385,6 +392,18 @@ impl Type {
             | Type::Unknown(_)
             | Type::Infer => Ok(None),
         }
+    }
+
+    pub fn byte_size(&self, context: &InterpreterContext, span: &Span) -> Result<usize> {
+        self.try_byte_size(context, span)?.ok_or_else(|| {
+            Error::new(
+                ErrorId::UnsizedType,
+                span,
+                format!("{} has no known size", self.description_for_error()),
+                "unsized type",
+                ErrorLevel::Detailed,
+            )
+        })
     }
 
     pub fn value_from_bytes(
@@ -535,6 +554,34 @@ impl Type {
     #[must_use]
     pub fn is_infer(&self) -> bool {
         matches!(self, Self::Infer)
+    }
+
+    pub fn display(
+        &self,
+        memory: &MemoryRef,
+        context: &InterpreterContext,
+        span: &Span,
+    ) -> Result<String> {
+        match self {
+            Type::Numeric(type_) => type_.display(memory, context, span),
+            Type::Str => bail!(unsupported(span, "str type", ErrorLevel::Detailed)),
+            Type::Never => bail!(ErrorLevel::Detailed, "never type is unobtainable"),
+            Type::Slice { .. } => bail!(unsupported(span, "slice type", ErrorLevel::Detailed)),
+            Type::Tuple(type_) => type_.display(memory, context, span),
+            Type::Enum(type_) => type_.display(memory, context, span),
+            Type::Struct(type_) => type_.display(memory, context, span),
+            Type::Fn(type_) => type_.display(memory, context, span),
+            Type::Ref { target } => target.display(memory, context, span),
+            Type::RefMut { target } => target.display(memory, context, span),
+            Type::Pointer(type_) => type_.display(memory, context, span),
+            Type::DeferredDeref { target } => target.display(memory, context, span),
+            Type::GenericParameter(_)
+            | Type::Infer
+            | Type::Unknown(_)
+            | Type::AssociatedType(_) => {
+                bail!(ErrorLevel::Detailed, "invalid runtime type: {:?}", self)
+            }
+        }
     }
 }
 

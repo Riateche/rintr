@@ -1,7 +1,18 @@
 use {
     crate::{
-        analysis::{context::AnalysisContext, expression::Expression}, context::InterpreterContext, error::{ErrorLevel, Result, ResultCollector}, execution::{ExecutionContext, ExpressionOutput, ExpressionOutput2, ReturnRequest}, pass_control_flow, type_::Type,
-    }, indexmap::IndexMap, proc_macro2::Span, serde::{Deserialize, Serialize}, syn::spanned::Spanned,
+        analysis::{context::AnalysisContext, expression::Expression},
+        context::InterpreterContext,
+        error::{ErrorLevel, Result, ResultCollector},
+        execution::{
+            ExecutionContext, ExpressionOutput, ExpressionOutput2, ReturnRequest, ReturnRequest2,
+        },
+        pass_control_flow, pass_control_flow2,
+        type_::Type,
+    },
+    indexmap::IndexMap,
+    proc_macro2::Span,
+    serde::{Deserialize, Serialize},
+    syn::spanned::Spanned,
 };
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -58,7 +69,19 @@ impl ReturnExpression {
     }
 
     pub fn execute2(&self, context: &mut ExecutionContext<'_, '_>) -> Result<ExpressionOutput2> {
-        todo!()
+        let value = match &self.value {
+            Some(value) => Some(pass_control_flow2!(value.execute2(context)?)),
+            None => None,
+        };
+        Ok(ExpressionOutput2::Return(ReturnRequest2 {
+            // Point at the returned value when there is one: that's what a type
+            // mismatch would be about.
+            span: match &self.syn_repr.expr {
+                Some(value) => value.span().into_owned(),
+                None => self.syn_repr.span().into_owned(),
+            },
+            value,
+        }))
     }
 
     pub fn substitute_params(

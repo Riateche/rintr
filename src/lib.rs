@@ -72,6 +72,7 @@ use {
         package::Package,
         type_::Type,
     },
+    indexmap::IndexMap,
     proc_macro2::Span,
     syn::Ident,
 };
@@ -242,7 +243,7 @@ impl Interpreter {
         }
         let mut execution_context = ExecutionContext {
             interpreter: &self.context,
-            frame: &mut CallFrame::new(self.context.memory.allocate(0, 1)?),
+            frame: &mut CallFrame::new(self.context.memory.allocate(0, 1)?, IndexMap::new()),
             error_level: ErrorLevel::Detailed,
             self_stack_frame_slice: None,
             self_type: None,
@@ -305,7 +306,7 @@ impl Interpreter {
 
             let mut execution_context = ExecutionContext {
                 interpreter: &self.context,
-                frame: &mut CallFrame::new(self.context.memory.allocate(0, 1)?),
+                frame: &mut CallFrame::new(self.context.memory.allocate(0, 1)?, IndexMap::new()),
                 error_level: ErrorLevel::Detailed,
                 self_stack_frame_slice: None,
                 self_type: None,

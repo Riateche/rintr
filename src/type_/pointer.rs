@@ -2,6 +2,7 @@ use {
     crate::{
         Context, ErrorLevel, Result,
         context::InterpreterContext,
+        execution::MemoryRef,
         type_::Type,
         value::{PointerValue, Value},
     },
@@ -51,7 +52,11 @@ impl PointerType {
         ))
     }
 
-    pub fn byte_size(&self, _context: &InterpreterContext, _span: &Span) -> Result<Option<usize>> {
+    pub fn try_byte_size(
+        &self,
+        _context: &InterpreterContext,
+        _span: &Span,
+    ) -> Result<Option<usize>> {
         // TODO: wide pointers?
         Ok(Some(size_of::<usize>()))
     }
@@ -68,6 +73,16 @@ impl PointerType {
                 .context(ErrorLevel::Detailed, "invalid bytes length")?,
         );
         Ok(Box::new(PointerValue::new(self.clone(), value)))
+    }
+
+    pub fn display(
+        &self,
+        memory: &MemoryRef,
+        _context: &InterpreterContext,
+        _span: &Span,
+    ) -> Result<String> {
+        let addr = memory.load_value::<usize>()?;
+        Ok(format!("0x{addr:x?}"))
     }
 }
 
