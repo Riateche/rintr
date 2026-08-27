@@ -160,7 +160,7 @@ impl CastSourceValue {
         Ok(Some(value))
     }
 
-    fn load2(source: &MemoryRef, source_type: &Type, span: &Span) -> Result<Option<Self>> {
+    fn load2(source: &MemoryRef, source_type: &Type, _span: &Span) -> Result<Option<Self>> {
         let Some(type_) = source_type.as_numeric().and_then(|t| t.as_integer()) else {
             // Only integers are supported for now.
             return Ok(None);

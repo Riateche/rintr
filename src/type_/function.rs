@@ -2,6 +2,7 @@ use {
     crate::{
         context::InterpreterContext,
         error::{ErrorLevel, Result},
+        execution::MemoryRef,
         type_::Type,
     },
     indexmap::IndexMap,
@@ -63,8 +64,18 @@ impl FnType {
         }
     }
 
-    pub fn byte_size(&self) -> Option<usize> {
+    pub fn try_byte_size(&self) -> Option<usize> {
         Some(size_of::<usize>())
+    }
+
+    pub fn display(
+        &self,
+        memory: &MemoryRef,
+        _context: &InterpreterContext,
+        _span: &Span,
+    ) -> Result<String> {
+        let addr = memory.load_value::<usize>()?;
+        Ok(format!("0x{addr:x?}"))
     }
 }
 

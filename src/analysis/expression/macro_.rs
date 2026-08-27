@@ -6,8 +6,19 @@
 
 use {
     crate::{
-        analysis::{context::AnalysisContext, expression::Expression}, bail, context::InterpreterContext, ensure, error::{Context, Error, ErrorId, ErrorLevel, Result, ResultCollector, unsupported}, execution::{ExecutionContext, ExpressionOutput, ExpressionOutput2}, pass_control_flow, type_::Type,
-    }, indexmap::IndexMap, proc_macro2::Span, serde::{Deserialize, Serialize}, syn::{punctuated::Punctuated, spanned::Spanned},
+        analysis::{context::AnalysisContext, expression::Expression},
+        bail,
+        context::InterpreterContext,
+        ensure,
+        error::{Context, Error, ErrorId, ErrorLevel, Result, ResultCollector, unsupported},
+        execution::{ExecutionContext, ExpressionOutput, ExpressionOutput2},
+        pass_control_flow, pass_control_flow2,
+        type_::Type,
+    },
+    indexmap::IndexMap,
+    proc_macro2::Span,
+    serde::{Deserialize, Serialize},
+    syn::{punctuated::Punctuated, spanned::Spanned},
 };
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -192,7 +203,47 @@ impl MacroExpression {
     }
 
     pub fn execute2(&self, context: &mut ExecutionContext<'_, '_>) -> Result<ExpressionOutput2> {
-        todo!()
+        let mut values = Vec::with_capacity(self.arguments.len());
+        for argument in &self.arguments {
+            values.push(pass_control_flow2!(argument.execute2(context)?));
+        }
+        let displayed = values
+            .iter()
+            .zip(&self.arguments)
+            .map(|(value, arg)| {
+                arg.type_
+                    .display(value, context.interpreter, &arg.syn_repr.span())
+            })
+            .collect::<Result<Vec<_>>>()?;
+
+        match self.kind {
+            MacroKind::Println => {
+                let mut output = displayed
+                    .into_iter()
+                    .next()
+                    .context(context.error_level, "missing argument for `println!`")?;
+                output.push('\n');
+                context.interpreter.print_to_stdout(output)?;
+            }
+            MacroKind::Assert => {
+                let value = values
+                    .first()
+                    .context(context.error_level, "missing argument for `assert!`")?;
+                let value = value.load_value::<bool>()?;
+                ensure!(value, context.error_level, "assertion failed");
+            }
+            MacroKind::AssertEq => {
+                let [left, right] = displayed.as_slice() else {
+                    crate::bail!(context.error_level, "assert_eq! takes 2 arguments");
+                };
+                ensure!(
+                    left == right,
+                    context.error_level,
+                    "assertion failed: `(left == right)`\n  left: `{left}`\n right: `{right}`"
+                );
+            }
+        }
+        Ok(ExpressionOutput2::unit())
     }
 
     pub fn substitute_params(

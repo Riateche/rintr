@@ -952,6 +952,7 @@ pub struct StackFrameSizeInfo {
 
 pub struct PopulateStackSpaceContext<'a> {
     pub interpreter: &'a InterpreterContext,
+    #[allow(dead_code)]
     pub error_level: ErrorLevel,
     pub current_index: usize,
 }
@@ -978,17 +979,7 @@ fn populate_stack_space<'a>(
         current_index: 0,
     };
     for (ident, type_) in locals {
-        let size = type_
-            .byte_size(context.interpreter, &ident.span())?
-            .ok_or_else(|| {
-                Error::new(
-                    ErrorId::UnsizedLocal,
-                    &ident.span(),
-                    "unsized type",
-                    "unsized type",
-                    error_level,
-                )
-            })?;
+        let size = type_.byte_size(context.interpreter, &ident.span())?;
         local_sizes.insert(ident.clone(), context.reserve(size));
     }
     body.populate_stack_space(&mut context)?;

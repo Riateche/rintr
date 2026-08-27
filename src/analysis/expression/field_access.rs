@@ -214,8 +214,7 @@ impl FieldAccessExpression {
         let field_size = context
             .self_type
             .context(context.error_level, "missing self_type")?
-            .byte_size(context.interpreter, &self.syn_repr.span())?
-            .context(context.error_level, "unsized type")?;
+            .byte_size(context.interpreter, &self.syn_repr.span())?;
         let offset = match kind {
             FieldAccessKind::Struct(definition) => {
                 definition.field_offset(&self.syn_repr.member, context.interpreter)?

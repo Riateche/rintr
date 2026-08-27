@@ -13,14 +13,14 @@ mod control_flow2;
 mod memory;
 
 pub use self::{
-    call::{call_function, call_function2, evaluate_const, execute_const_body},
+    call::{call_function, call_function2, evaluate_const, evaluate_const2, execute_const_body},
     cast::{cast_value, cast_value2},
     control_flow::{
         BreakRequest, ContinueRequest, ExpressionOutput, LoopOutcome, LoopOutcome2, ReturnRequest,
         handle_loop_iteration, handle_loop_iteration2,
     },
-    control_flow2::{BreakRequest2, ExpressionOutput2},
-    memory::{Memory, MemoryLoad, MemoryRef, MemoryStore},
+    control_flow2::{BreakRequest2, ExpressionOutput2, ReturnRequest2},
+    memory::{Memory, MemoryRef, MemoryStore},
 };
 
 use {
@@ -52,16 +52,22 @@ pub struct CallFrame {
 
     arguments2: Vec<MemoryRef>,
     stack_memory: MemoryRef,
+    // TODO: reference
+    locals_stack_memory: IndexMap<LocalBindingIdent, Range<usize>>,
 }
 
 impl CallFrame {
-    pub fn new(stack_memory: MemoryRef) -> Self {
+    pub fn new(
+        stack_memory: MemoryRef,
+        locals_stack_memory: IndexMap<LocalBindingIdent, Range<usize>>,
+    ) -> Self {
         Self {
             locals: IndexMap::new(),
             temporaries: Vec::new(),
             arguments: Vec::new(),
             arguments2: Vec::new(),
             stack_memory,
+            locals_stack_memory,
         }
     }
 
@@ -95,6 +101,14 @@ impl CallFrame {
         self.locals
             .get(ident)
             .context(ErrorLevel::Detailed, "local binding has no value")
+    }
+
+    pub fn local_memory(&self, ident: &LocalBindingIdent) -> Result<MemoryRef> {
+        let range = self
+            .locals_stack_memory
+            .get(ident)
+            .context(ErrorLevel::Detailed, "unknown local binding")?;
+        self.stack_memory.slice(range.clone())
     }
 
     /// Forget a binding, releasing the value the frame was keeping alive.

@@ -104,7 +104,12 @@ impl IndexExpression {
     }
 
     pub fn execute2(&self, context: &mut ExecutionContext<'_, '_>) -> Result<ExpressionOutput2> {
-        todo!()
+        // `Index` is never promoted to a call, so there is nothing to execute.
+        crate::bail!(unsupported(
+            &self.syn_repr,
+            "index expression",
+            context.error_level
+        ));
     }
 
     pub fn substitute_params(

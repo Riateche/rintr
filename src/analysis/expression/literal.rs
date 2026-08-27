@@ -72,7 +72,10 @@ impl LiteralExpression {
     }
 
     pub fn execute2(&self, context: &mut ExecutionContext<'_, '_>) -> Result<ExpressionOutput2> {
-        todo!()
+        Ok(ExpressionOutput2::Value(self.literal.value2(
+            &context.self_stack_memory()?,
+            context.error_level,
+        )?))
     }
 
     pub fn substitute_params(

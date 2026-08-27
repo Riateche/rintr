@@ -196,7 +196,9 @@ impl FunctionPointerExpression {
     }
 
     pub fn execute2(&self, context: &mut ExecutionContext<'_, '_>) -> Result<ExpressionOutput2> {
-        todo!()
+        let memory = context.self_stack_memory()?;
+        memory.store_fn(&self.definition, &context.interpreter.memory)?;
+        Ok(ExpressionOutput2::Value(memory))
     }
 
     pub fn substitute_params(

@@ -4,6 +4,7 @@ use {
         context::InterpreterContext,
         definitions::StructDefinition,
         error::{ErrorLevel, Result},
+        execution::MemoryRef,
         type_::{SEARCHABLE_PLACEHOLDER, Type},
         value::StructValue,
     },
@@ -60,10 +61,14 @@ impl StructType {
         definition.substitute_params(context, span, &mapping, error_level)
     }
 
-    pub fn byte_size(&self, context: &InterpreterContext, span: &Span) -> Result<Option<usize>> {
+    pub fn try_byte_size(
+        &self,
+        context: &InterpreterContext,
+        span: &Span,
+    ) -> Result<Option<usize>> {
         self.struct_definition(context, span, ErrorLevel::Detailed)?
             .fields()
-            .byte_size(context, span)
+            .try_byte_size(context, span)
     }
 
     pub fn value_from_bytes(
@@ -79,6 +84,17 @@ impl StructType {
 
     pub fn description_for_error(&self) -> String {
         format!("struct `{}`", self)
+    }
+
+    pub fn display(
+        &self,
+        memory: &MemoryRef,
+        context: &InterpreterContext,
+        span: &Span,
+    ) -> Result<String> {
+        let definition = self.struct_definition(context, span, ErrorLevel::Detailed)?;
+        let fields = definition.fields().display(memory, context, span)?;
+        Ok(format!("{}{}", definition.ident(), fields))
     }
 }
 

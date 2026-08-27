@@ -3,6 +3,7 @@ use {
         Context, bail,
         context::InterpreterContext,
         error::{ErrorLevel, Result},
+        execution::MemoryRef,
         type_::Type,
     },
     cadd::convert::IntoType,
@@ -56,10 +57,14 @@ impl TupleType {
         format!("tuple `{}`", self)
     }
 
-    pub fn byte_size(&self, context: &InterpreterContext, span: &Span) -> Result<Option<usize>> {
+    pub fn try_byte_size(
+        &self,
+        context: &InterpreterContext,
+        span: &Span,
+    ) -> Result<Option<usize>> {
         let mut sum = 0;
         for field in &self.0 {
-            let Some(field_size) = field.byte_size(context, span)? else {
+            let Some(field_size) = field.try_byte_size(context, span)? else {
                 return Ok(None);
             };
             sum += field_size;
@@ -80,11 +85,25 @@ impl TupleType {
         }
         let mut pos = 0;
         for type_ in &self.0[..index] {
-            pos += type_
-                .byte_size(context, &field.span())?
-                .context(ErrorLevel::Detailed, "unsized type")?;
+            pos += type_.byte_size(context, &field.span())?;
         }
         Ok(pos)
+    }
+
+    pub fn display(
+        &self,
+        memory: &MemoryRef,
+        context: &InterpreterContext,
+        span: &Span,
+    ) -> Result<String> {
+        let mut pos = 0;
+        let mut strings = Vec::new();
+        for type_ in &self.0 {
+            let size = type_.byte_size(context, span)?;
+            strings.push(type_.display(&memory.slice(pos..pos + size)?, context, span)?);
+            pos += size;
+        }
+        Ok(format!("({})", strings.iter().format(", ")))
     }
 }
 

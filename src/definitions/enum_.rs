@@ -9,7 +9,7 @@ use {
         },
         ensure,
         error::{Context, ErrorLevel, Result},
-        execution::{MemoryRef, execute_const_body},
+        execution::{MemoryRef, MemoryStore, execute_const_body},
         scope_path::{EnumVariantPath, ScopePath},
         type_::{EnumType, FnType, IntegerType, Type},
         value::EnumValue,
@@ -237,7 +237,7 @@ impl EnumDefinition {
         }
         let mut variant_sizes = Vec::new();
         for variant in self.0.variants.values() {
-            let Some(size) = variant.fields.byte_size(context, span)? else {
+            let Some(size) = variant.fields.try_byte_size(context, span)? else {
                 return Ok(None);
             };
             variant_sizes.push(size);
@@ -290,7 +290,7 @@ impl EnumDefinition {
             .context(ErrorLevel::Detailed, "invalid discriminant value")?;
         let payload_byte_size = variant
             .fields
-            .byte_size(context, span)?
+            .try_byte_size(context, span)?
             .context(ErrorLevel::Detailed, "unsized type")?;
 
         let payload_bytes = bytes
@@ -316,6 +316,45 @@ impl EnumDefinition {
         );
 
         Ok(value)
+    }
+
+    pub fn display(
+        &self,
+        memory: &MemoryRef,
+        context: &InterpreterContext,
+        span: &Span,
+    ) -> Result<String> {
+        if self.0.variants.is_empty() {
+            bail!(
+                ErrorLevel::Detailed,
+                "enums with no variants have no valid value"
+            );
+        }
+        if !self.has_discriminant_bytes() {
+            ensure!(
+                self.0.variants.len() == 1,
+                ErrorLevel::Detailed,
+                "assertion failed: self.0.variants.len() == 1"
+            );
+            let variant = &self.0.variants[0];
+            let fields = variant.fields.display(memory, context, span)?;
+            return Ok(format!("{}{}", variant.ident, fields));
+        }
+
+        let discriminant_bytes = self.0.discriminant_type.byte_size();
+        let discriminant = EnumVariantDiscriminantValue::load_from_memory(
+            &memory.slice(0..discriminant_bytes)?,
+            self.0.discriminant_type,
+        )?;
+        let variant = self
+            .0
+            .variants
+            .values()
+            .find(|v| v.0.discriminant == discriminant)
+            .context(ErrorLevel::Detailed, "invalid discriminant value")?;
+        let payload_bytes = memory.slice(discriminant_bytes..)?;
+        let fields = variant.fields.display(&payload_bytes, context, span)?;
+        Ok(format!("{}{}", variant.ident, fields))
     }
 
     pub fn type_params(&self) -> &TypeParameters {
@@ -566,6 +605,30 @@ impl EnumVariantDiscriminantValue {
         Ok(value)
     }
 
+    fn load_from_memory(source: &MemoryRef, type_: IntegerType) -> Result<Self> {
+        let size = type_.byte_size();
+        ensure!(
+            size == source.len(),
+            ErrorLevel::Detailed,
+            "enum discriminant len mismatch"
+        );
+        let output = match type_ {
+            IntegerType::I8 => Self::I8(source.load_value()?),
+            IntegerType::I16 => Self::I16(source.load_value()?),
+            IntegerType::I32 => Self::I32(source.load_value()?),
+            IntegerType::I64 => Self::I64(source.load_value()?),
+            IntegerType::I128 => Self::I128(source.load_value()?),
+            IntegerType::U8 => Self::U8(source.load_value()?),
+            IntegerType::U16 => Self::U16(source.load_value()?),
+            IntegerType::U32 => Self::U32(source.load_value()?),
+            IntegerType::U64 => Self::U64(source.load_value()?),
+            IntegerType::U128 => Self::U128(source.load_value()?),
+            IntegerType::ISize => Self::ISize(source.load_value()?),
+            IntegerType::USize => Self::USize(source.load_value()?),
+        };
+        Ok(output)
+    }
+
     pub fn to_bytes(self) -> Vec<u8> {
         match self {
             Self::I8(value) => value.to_ne_bytes().into(),
@@ -580,6 +643,25 @@ impl EnumVariantDiscriminantValue {
             Self::U128(value) => value.to_ne_bytes().into(),
             Self::ISize(value) => value.to_ne_bytes().into(),
             Self::USize(value) => value.to_ne_bytes().into(),
+        }
+    }
+}
+
+impl MemoryStore for EnumVariantDiscriminantValue {
+    fn store_to_memory(&self, destination: &MemoryRef) -> Result<()> {
+        match self {
+            EnumVariantDiscriminantValue::I8(value) => value.store_to_memory(destination),
+            EnumVariantDiscriminantValue::I16(value) => value.store_to_memory(destination),
+            EnumVariantDiscriminantValue::I32(value) => value.store_to_memory(destination),
+            EnumVariantDiscriminantValue::I64(value) => value.store_to_memory(destination),
+            EnumVariantDiscriminantValue::I128(value) => value.store_to_memory(destination),
+            EnumVariantDiscriminantValue::U8(value) => value.store_to_memory(destination),
+            EnumVariantDiscriminantValue::U16(value) => value.store_to_memory(destination),
+            EnumVariantDiscriminantValue::U32(value) => value.store_to_memory(destination),
+            EnumVariantDiscriminantValue::U64(value) => value.store_to_memory(destination),
+            EnumVariantDiscriminantValue::U128(value) => value.store_to_memory(destination),
+            EnumVariantDiscriminantValue::ISize(value) => value.store_to_memory(destination),
+            EnumVariantDiscriminantValue::USize(value) => value.store_to_memory(destination),
         }
     }
 }

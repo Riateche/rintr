@@ -1,7 +1,10 @@
 use {
     crate::{
-        bail, ensure,
+        bail,
+        context::InterpreterContext,
+        ensure,
         error::{Context, ErrorLevel, Result, unsupported},
+        execution::MemoryRef,
         type_::UnknownType,
         value::Value,
     },
@@ -42,7 +45,7 @@ impl NumericType {
         }
     }
 
-    pub fn byte_size(&self) -> Result<usize> {
+    pub fn try_byte_size(&self) -> Result<usize> {
         match self {
             NumericType::Bool => Ok(size_of::<bool>()),
             NumericType::Char => Ok(size_of::<char>()),
@@ -150,6 +153,23 @@ impl NumericType {
             },
             NumericType::UnknownInteger(_) => "unknown integer type".into(),
             NumericType::UnknownFloat(_) => "unknown float type".into(),
+        }
+    }
+
+    pub fn display(
+        &self,
+        memory: &MemoryRef,
+        context: &InterpreterContext,
+        span: &Span,
+    ) -> Result<String> {
+        match self {
+            NumericType::Bool => Ok(format!("{:?}", memory.load_value::<bool>()?)),
+            NumericType::Char => Ok(format!("{:?}", memory.load_value::<char>()?)),
+            NumericType::Integer(type_) => type_.display(memory, context, span),
+            NumericType::Float(type_) => type_.display(memory, context, span),
+            NumericType::UnknownInteger(_) | NumericType::UnknownFloat(_) => {
+                bail!(ErrorLevel::Detailed, "invalid runtime type: {:?}", self)
+            }
         }
     }
 }
@@ -283,6 +303,28 @@ impl IntegerType {
             ))),
         }
     }
+
+    pub fn display(
+        &self,
+        memory: &MemoryRef,
+        _context: &InterpreterContext,
+        _span: &Span,
+    ) -> Result<String> {
+        match self {
+            IntegerType::I8 => Ok(format!("{:?}", memory.load_value::<i8>()?)),
+            IntegerType::I16 => Ok(format!("{:?}", memory.load_value::<i16>()?)),
+            IntegerType::I32 => Ok(format!("{:?}", memory.load_value::<i32>()?)),
+            IntegerType::I64 => Ok(format!("{:?}", memory.load_value::<i64>()?)),
+            IntegerType::I128 => Ok(format!("{:?}", memory.load_value::<i128>()?)),
+            IntegerType::U8 => Ok(format!("{:?}", memory.load_value::<u8>()?)),
+            IntegerType::U16 => Ok(format!("{:?}", memory.load_value::<u16>()?)),
+            IntegerType::U32 => Ok(format!("{:?}", memory.load_value::<u32>()?)),
+            IntegerType::U64 => Ok(format!("{:?}", memory.load_value::<u64>()?)),
+            IntegerType::U128 => Ok(format!("{:?}", memory.load_value::<u128>()?)),
+            IntegerType::ISize => Ok(format!("{:?}", memory.load_value::<isize>()?)),
+            IntegerType::USize => Ok(format!("{:?}", memory.load_value::<usize>()?)),
+        }
+    }
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
@@ -300,6 +342,20 @@ impl FloatType {
             FloatType::F32 => size_of::<f32>(),
             FloatType::F64 => size_of::<f64>(),
             FloatType::F128 => 16,
+        }
+    }
+
+    pub fn display(
+        &self,
+        memory: &MemoryRef,
+        _context: &InterpreterContext,
+        span: &Span,
+    ) -> Result<String> {
+        match self {
+            FloatType::F16 => bail!(unsupported(span, "f16 type", ErrorLevel::Detailed)),
+            FloatType::F32 => Ok(format!("{:?}", memory.load_value::<f32>()?)),
+            FloatType::F64 => Ok(format!("{:?}", memory.load_value::<f64>()?)),
+            FloatType::F128 => bail!(unsupported(span, "f16 type", ErrorLevel::Detailed)),
         }
     }
 }

@@ -31,7 +31,10 @@ impl LocalBindingValueExpression {
     }
 
     pub fn execute2(&self, context: &mut ExecutionContext<'_, '_>) -> Result<ExpressionOutput2> {
-        todo!()
+        context
+            .frame
+            .local_memory(&self.binding_ident)
+            .map(ExpressionOutput2::Value)
     }
 
     pub fn substitute_params(

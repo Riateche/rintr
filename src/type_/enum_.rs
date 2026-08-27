@@ -4,6 +4,7 @@ use {
         context::InterpreterContext,
         definitions::EnumDefinition,
         error::{ErrorLevel, Result},
+        execution::MemoryRef,
         type_::{SEARCHABLE_PLACEHOLDER, Type},
         value::EnumValue,
     },
@@ -60,7 +61,11 @@ impl EnumType {
         definition.substitute_params(context, span, &mapping, error_level)
     }
 
-    pub fn byte_size(&self, context: &InterpreterContext, span: &Span) -> Result<Option<usize>> {
+    pub fn try_byte_size(
+        &self,
+        context: &InterpreterContext,
+        span: &Span,
+    ) -> Result<Option<usize>> {
         self.enum_definition(context, span, ErrorLevel::Detailed)?
             .byte_size(context, span)
     }
@@ -77,6 +82,16 @@ impl EnumType {
 
     pub fn description_for_error(&self) -> String {
         format!("enum `{}`", self)
+    }
+
+    pub fn display(
+        &self,
+        memory: &MemoryRef,
+        context: &InterpreterContext,
+        span: &Span,
+    ) -> Result<String> {
+        self.enum_definition(context, span, ErrorLevel::Detailed)?
+            .display(memory, context, span)
     }
 }
 
