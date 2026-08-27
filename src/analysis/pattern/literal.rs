@@ -1,7 +1,15 @@
 use {
     crate::{
-        analysis::{Literal, context::AnalysisContext}, context::InterpreterContext, error::{ErrorLevel, Result}, execution::{ExecutionContext, MemoryRef}, type_::Type,
-    }, indexmap::IndexMap, proc_macro2::Span, serde::{Deserialize, Serialize}, syn::spanned::Spanned,
+        analysis::{Literal, context::AnalysisContext},
+        context::InterpreterContext,
+        error::{ErrorLevel, Result},
+        execution::{ExecutionContext, MemoryRef},
+        type_::Type,
+    },
+    indexmap::IndexMap,
+    proc_macro2::Span,
+    serde::{Deserialize, Serialize},
+    syn::spanned::Spanned,
 };
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -43,9 +51,10 @@ impl LiteralPattern {
         value: &MemoryRef,
         context: &mut ExecutionContext<'_, '_>,
     ) -> Result<bool> {
-        todo!()
+        let memory = context.self_stack_memory()?;
+        let expected = self.literal.value2(&memory, context.error_level)?;
+        expected.data_equals(value)
     }
-
 
     pub fn substitute_params(
         &self,

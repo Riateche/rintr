@@ -7,7 +7,7 @@ use {
         definitions::TraitPath,
         ensure,
         error::{Context, Error, ErrorId, ErrorLevel, Result},
-        execution::{ExecutionContext, MemoryRef, call_function},
+        execution::{ExecutionContext, call_function},
         namespace::{TypeNamespaceItem, TypeNamespaceItemKind, Visibility},
         operators::WELL_KNOWN_TRAITS,
         package::Package,
@@ -30,16 +30,14 @@ use {
     syn::Ident,
 };
 
+mod v2;
+
+pub use self::v2::{BuiltinFn2, BuiltinFunctionArgument2, BuiltinFunctionInput2};
+
 #[derive(Debug)]
 pub struct BuiltinFunctionArgument<'a> {
     pub span: Cow<'a, Span>,
     pub value: ValueBox,
-}
-
-#[derive(Debug)]
-pub struct BuiltinFunctionArgument2<'a> {
-    pub span: Cow<'a, Span>,
-    pub value: MemoryRef,
 }
 
 #[derive(Debug)]
@@ -72,17 +70,7 @@ impl<'a, 'b> BuiltinFunctionInput<'a, 'b> {
     }
 }
 
-#[derive(Debug)]
-pub struct BuiltinFunctionInput2<'a, 'b> {
-    pub generic_arguments: &'a [Type],
-    pub arguments: Vec<BuiltinFunctionArgument2<'a>>,
-    pub output_memory: &'a MemoryRef,
-    pub call_span: &'a Span,
-    pub context: ExecutionContext<'a, 'b>,
-}
-
 pub type BuiltinFn = Arc<dyn Fn(BuiltinFunctionInput<'_, '_>) -> Result<ValueBox> + Send + Sync>;
-pub type BuiltinFn2 = Arc<dyn Fn(BuiltinFunctionInput2<'_, '_>) -> Result<MemoryRef> + Send + Sync>;
 
 /// Create a built-in function with signature `fn(T1) -> T2`.
 fn builtin_unary_fn<T1, T2, F>(f: F) -> BuiltinFn
@@ -657,6 +645,8 @@ fn override_fn(
 /// As built-ins are not serializable, this function should also be called after
 /// deserializing packages.
 pub fn override_builtins(context: &mut InterpreterContext, overflow_checks: bool) -> Result<()> {
+    v2::override_builtins(context, overflow_checks)?;
+
     macro_rules! integer_builtins {
         ($ty:ty) => {
             [

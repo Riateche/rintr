@@ -166,7 +166,7 @@ impl UnaryExpression {
             .self_type
             .context(ErrorLevel::Detailed, "missing self_type")?
             .byte_size(context.interpreter, &self.syn_repr.span())?;
-        let output = context.interpreter.memory.load_ref(addr..addr + len)?;
+        let output = context.interpreter.memory.load_ref(addr, len)?;
         Ok(ExpressionOutput2::Value(output))
     }
 

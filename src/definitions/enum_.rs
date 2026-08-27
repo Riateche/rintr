@@ -222,7 +222,6 @@ impl EnumDefinition {
         &self.0.ident
     }
 
-    #[expect(dead_code)]
     pub fn discriminant_type(&self) -> IntegerType {
         self.0.discriminant_type
     }

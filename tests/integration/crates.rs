@@ -1,17 +1,20 @@
 use {
     crate::{
         error::with_thread_local_config_for_test,
-        runner::{init, strip_code_block},
+        runner::{init, stdout, strip_code_block},
     },
     insta::assert_snapshot,
     proc_macro2::Span,
     rintr::{ALLOC_PACKAGE_ID, CORE_PACKAGE_ID, DEFAULT_PACKAGE_ID, PackageConfig, PackageId},
+    std::sync::mpsc,
     syn::Ident,
 };
 
 #[track_caller]
 fn execute_with_dependency(dep_source: &str, main_source: &str) -> anyhow::Result<String> {
     let mut interpreter = init();
+    let (stdout_sender, stdout_receiver) = mpsc::sync_channel(1000);
+    interpreter.set_stdout_sender(Some(stdout_sender));
 
     let dep1 = PackageId::new_ephemeral("dep1");
     if interpreter.has_package(&DEFAULT_PACKAGE_ID) {
@@ -63,7 +66,7 @@ fn execute_with_dependency(dep_source: &str, main_source: &str) -> anyhow::Resul
     )?;
 
     interpreter.execute_entry_point()?;
-    Ok(String::from_utf8(interpreter.stdout())?)
+    Ok(stdout(stdout_receiver))
 }
 
 #[track_caller]

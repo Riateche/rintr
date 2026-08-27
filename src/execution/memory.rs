@@ -383,7 +383,8 @@ impl Memory {
         }
     }
 
-    pub fn load_ref(&self, range: Range<usize>) -> Result<MemoryRef> {
+    pub fn load_ref(&self, addr: usize, size: usize) -> Result<MemoryRef> {
+        let range = addr..addr + size;
         let inner = self.0.lock();
         if range.start == range.end {
             return Ok(MemoryRef::empty());

@@ -8,7 +8,11 @@ use {
         ALLOC_PACKAGE_ID, CORE_PACKAGE_ID, DEFAULT_PACKAGE_ID, Error, ErrorId, ErrorLevel,
         Interpreter, PackageConfig, Result,
     },
-    std::{panic::catch_unwind, path::Path, sync::OnceLock},
+    std::{
+        panic::catch_unwind,
+        path::Path,
+        sync::{OnceLock, mpsc},
+    },
     syn::Ident,
 };
 
@@ -43,7 +47,6 @@ pub fn init() -> MappedMutexGuard<'static, Interpreter> {
     if interpreter.has_package(&DEFAULT_PACKAGE_ID) {
         interpreter.remove_package(&DEFAULT_PACKAGE_ID).unwrap();
     }
-    interpreter.clear_stdout_buffer();
     interpreter
 }
 
@@ -161,6 +164,14 @@ pub fn try_execute_common(
     let code = strip_code_block(code);
     let mut interpreter = init();
     interpreter.set_capture_stdout(capture_stdout);
+
+    let mut stdout_receiver = None;
+    if capture_stdout {
+        let (sender, receiver) = mpsc::sync_channel(1000);
+        interpreter.set_stdout_sender(Some(sender));
+        stdout_receiver = Some(receiver);
+    }
+
     interpreter.set_overflow_checks_enabled(overflow_checks);
     let core_dependency_config = interpreter.package_as_dependency_config(&CORE_PACKAGE_ID)?;
     let alloc_dependency_config = interpreter.package_as_dependency_config(&ALLOC_PACKAGE_ID)?;
@@ -182,7 +193,19 @@ pub fn try_execute_common(
         false,
     )?;
     interpreter.execute_entry_point()?;
-    Ok(String::from_utf8(interpreter.stdout())?)
+    if let Some(stdout_receiver) = stdout_receiver {
+        Ok(stdout(stdout_receiver))
+    } else {
+        Ok(String::new())
+    }
+}
+
+pub fn stdout(receiver: mpsc::Receiver<Vec<u8>>) -> String {
+    let mut buf = Vec::new();
+    while let Ok(chunk) = receiver.try_recv() {
+        buf.extend(chunk);
+    }
+    String::from_utf8(buf).expect("non-utf8 stdout")
 }
 
 #[track_caller]

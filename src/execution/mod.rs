@@ -16,11 +16,13 @@ pub use self::{
     call::{call_function, call_function2, evaluate_const, evaluate_const2, execute_const_body},
     cast::{cast_value, cast_value2},
     control_flow::{
-        BreakRequest, ContinueRequest, ExpressionOutput, LoopOutcome, LoopOutcome2, ReturnRequest,
-        handle_loop_iteration, handle_loop_iteration2,
+        BreakRequest, ContinueRequest, ExpressionOutput, LoopOutcome, ReturnRequest,
+        handle_loop_iteration,
     },
-    control_flow2::{BreakRequest2, ExpressionOutput2, ReturnRequest2},
-    memory::{Memory, MemoryRef, MemoryStore},
+    control_flow2::{
+        BreakRequest2, ExpressionOutput2, LoopOutcome2, ReturnRequest2, handle_loop_iteration2,
+    },
+    memory::{Memory, MemoryLoad, MemoryRef, MemoryStore},
 };
 
 use {
