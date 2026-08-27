@@ -1,7 +1,17 @@
 use {
     crate::{
-        analysis::{context::AnalysisContext, expression::Expression, pattern::Pattern}, context::InterpreterContext, error::{Error, ErrorId, ErrorLevel, Result, ResultCollector}, execution::{ExecutionContext, ExpressionOutput, ExpressionOutput2, bool_value}, pass_control_flow, scope_path::ScopePathComponent, type_::Type,
-    }, indexmap::IndexMap, proc_macro2::Span, serde::{Deserialize, Serialize}, syn::spanned::Spanned,
+        analysis::{context::AnalysisContext, expression::Expression, pattern::Pattern},
+        context::InterpreterContext,
+        error::{Error, ErrorId, ErrorLevel, Result, ResultCollector},
+        execution::{ExecutionContext, ExpressionOutput, ExpressionOutput2, bool_value},
+        pass_control_flow, pass_control_flow2,
+        scope_path::ScopePathComponent,
+        type_::Type,
+    },
+    indexmap::IndexMap,
+    proc_macro2::Span,
+    serde::{Deserialize, Serialize},
+    syn::spanned::Spanned,
 };
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -134,7 +144,26 @@ impl MatchExpression {
     }
 
     pub fn execute2(&self, context: &mut ExecutionContext<'_, '_>) -> Result<ExpressionOutput2> {
-        todo!()
+        let value = pass_control_flow2!(self.base.execute2(context)?);
+        for arm in &self.arms {
+            if !arm.pattern.match_value2(&value, context)? {
+                continue;
+            }
+            if let Some(guard) = &arm.guard {
+                let guard_value = pass_control_flow2!(guard.execute2(context)?);
+                if !guard_value.load_value()? {
+                    continue;
+                }
+            }
+            return arm.body.execute2(context);
+        }
+        Err(Error::new(
+            ErrorId::NonExhaustivePatterns,
+            &self.syn_repr,
+            "non-exhaustive patterns",
+            "value did not match any match arm",
+            context.error_level,
+        ))
     }
 
     pub fn substitute_params(

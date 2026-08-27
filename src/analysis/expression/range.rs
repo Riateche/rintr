@@ -56,7 +56,11 @@ impl RangeExpression {
     }
 
     pub fn execute2(&self, context: &mut ExecutionContext<'_, '_>) -> Result<ExpressionOutput2> {
-        todo!()
+        bail!(unsupported(
+            &self.syn_repr,
+            "range expression",
+            context.error_level
+        ));
     }
 
     pub fn substitute_params(

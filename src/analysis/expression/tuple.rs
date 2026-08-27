@@ -4,7 +4,7 @@ use {
         context::InterpreterContext,
         error::{ErrorLevel, Result, ResultCollector},
         execution::{ExecutionContext, ExpressionOutput, ExpressionOutput2},
-        pass_control_flow,
+        pass_control_flow, pass_control_flow2,
         type_::{TupleType, Type},
         value::{TupleValue, ValueBox},
     },
@@ -76,7 +76,13 @@ impl TupleExpression {
     }
 
     pub fn execute2(&self, context: &mut ExecutionContext<'_, '_>) -> Result<ExpressionOutput2> {
-        todo!()
+        let mut fields = Vec::with_capacity(self.fields.len());
+        for field in &self.fields {
+            fields.push(pass_control_flow2!(field.execute2(context)?));
+        }
+        let output = context.self_stack_memory()?;
+        output.set_from_multiple(&fields)?;
+        Ok(ExpressionOutput2::Value(output))
     }
 
     pub fn substitute_params(

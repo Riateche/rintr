@@ -3,8 +3,25 @@ use {
         analysis::{
             context::AnalysisContext, expression::Expression, member_text,
             missing_fields_error_text,
-        }, bail, context::InterpreterContext, definitions::{FieldDefinition, FieldsDefinitionKind, StructOrVariantDefinition}, error::{Context, Error, ErrorId, ErrorLevel, Result, ResultCollector}, execution::{ExecutionContext, ExpressionOutput, ExpressionOutput2}, pass_control_flow, path_resolver::{PathContext, resolve_path_as_struct_variant_or_union}, type_::Type, value::{EnumValue, FieldsValueKind, StructValue, ValueBox},
-    }, cadd::convert::IntoType, indexmap::IndexMap, itertools::Itertools, proc_macro2::Span, serde::{Deserialize, Serialize}, syn::{Ident, spanned::Spanned},
+        },
+        bail,
+        context::InterpreterContext,
+        definitions::{FieldDefinition, FieldsDefinitionKind, StructOrVariantDefinition},
+        ensure,
+        error::{Context, Error, ErrorId, ErrorLevel, Result, ResultCollector},
+        execution::{ExecutionContext, ExpressionOutput, ExpressionOutput2},
+        pass_control_flow, pass_control_flow2,
+        path_resolver::{PathContext, resolve_path_as_struct_variant_or_union},
+        type_::Type,
+        value::{EnumValue, FieldsValueKind, StructValue, ValueBox},
+    },
+    cadd::convert::IntoType,
+    indexmap::IndexMap,
+    itertools::Itertools,
+    proc_macro2::Span,
+    serde::{Deserialize, Serialize},
+    std::collections::HashMap,
+    syn::{Ident, spanned::Spanned},
 };
 
 /// Field of `definition` that `member` refers to, if any.
@@ -255,7 +272,7 @@ impl StructOrVariantExpression {
     }
 
     pub fn execute(&self, context: &mut ExecutionContext<'_, '_>) -> Result<ExpressionOutput> {
-        let mut named = std::collections::HashMap::new();
+        let mut named = HashMap::new();
         let mut unnamed = Vec::new();
         for field in &self.fields {
             let definition = field_definition(self.definition.fields(), &field.syn_repr.member)
@@ -294,7 +311,36 @@ impl StructOrVariantExpression {
     }
 
     pub fn execute2(&self, context: &mut ExecutionContext<'_, '_>) -> Result<ExpressionOutput2> {
-        todo!()
+        let mut field_values = IndexMap::new();
+        for field in &self.fields {
+            let definition = field_definition(self.definition.fields(), &field.syn_repr.member)
+                .context(context.error_level, "unknown field in struct expression")?;
+            let index = definition.index();
+            let value = pass_control_flow2!(field.value.execute2(context)?);
+            field_values.insert(index, value);
+        }
+        let output = context.self_stack_memory()?;
+        let mut pos = 0;
+        match &self.definition {
+            StructOrVariantDefinition::Struct(_) => {}
+            StructOrVariantDefinition::Variant(definition) => {
+                let byte_size = definition.discriminant().byte_size();
+                output
+                    .slice(pos..pos + byte_size)?
+                    .store_value(&definition.discriminant())?;
+                pos += byte_size;
+            }
+        }
+        for value in field_values.values() {
+            output.slice(pos..pos + value.len())?.set_from(value)?;
+            pos += value.len();
+        }
+        ensure!(
+            pos == output.len(),
+            ErrorLevel::Detailed,
+            "struct/variant constructor len mismatch"
+        );
+        Ok(ExpressionOutput2::Value(output))
     }
 
     pub fn substitute_params(

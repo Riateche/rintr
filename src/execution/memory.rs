@@ -307,6 +307,10 @@ impl MemoryRef {
         value.store_to_memory(self)?;
         Ok(self.clone())
     }
+
+    pub fn addr(&self) -> usize {
+        self.buffer_range.start + self.range.start
+    }
 }
 
 static EMPTY_BUFFER: LazyLock<MemoryBuffer> = LazyLock::new(|| MemoryBuffer {
