@@ -561,18 +561,14 @@ impl Expression {
                     }
                 }
                 ExpressionKind::Assign(_)
-                | ExpressionKind::Block(_)
                 | ExpressionKind::Break(_)
                 | ExpressionKind::Continue(_)
                 | ExpressionKind::FieldAccess(_)
                 | ExpressionKind::Group(_)
                 | ExpressionKind::Parenthesized(_)
-                | ExpressionKind::Loop(_)
-                | ExpressionKind::If(_)
                 | ExpressionKind::Macro(_)
                 | ExpressionKind::Return(_)
                 | ExpressionKind::LocalBindingValue(_)
-                | ExpressionKind::WhileLoop(_)
                 | ExpressionKind::Index(_)
                 | ExpressionKind::MethodCall(_)
                 | ExpressionKind::Binary(_) => {}
@@ -586,7 +582,11 @@ impl Expression {
                 | ExpressionKind::Reference(_)
                 | ExpressionKind::StructOrVariant(_)
                 | ExpressionKind::Tuple(_)
-                | ExpressionKind::Unary(_) => {
+                | ExpressionKind::Unary(_)
+                | ExpressionKind::Block(_)
+                | ExpressionKind::Loop(_)
+                | ExpressionKind::If(_)
+                | ExpressionKind::WhileLoop(_) => {
                     let size = expr
                         .type_
                         .byte_size(context.interpreter, &expr.syn_repr.span())?;

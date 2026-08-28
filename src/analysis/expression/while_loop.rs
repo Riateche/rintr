@@ -87,7 +87,9 @@ impl WhileLoopExpression {
             if !condition.load_value()? {
                 return Ok(ExpressionOutput::unit());
             }
-            match handle_loop_iteration(self.body.execute(context)?, label.as_ref()) {
+            let output_memory = context.self_stack_memory()?;
+            match handle_loop_iteration(self.body.execute(context, &output_memory)?, label.as_ref())
+            {
                 LoopOutcome::Continue => {}
                 LoopOutcome::Finished(output) => return Ok(output),
             }

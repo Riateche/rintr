@@ -52,7 +52,7 @@ use {
 };
 
 #[derive(Debug, Clone, From, Serialize, Deserialize)]
-enum PatternKind {
+pub enum PatternKind {
     Const(ConstPattern),
     StructOrVariant(StructOrVariantPattern),
     NewBinding(NewBindingPattern),
@@ -332,6 +332,10 @@ impl Pattern {
             }
             Ok(())
         })
+    }
+
+    pub fn kind(&self) -> &PatternKind {
+        &self.kind
     }
 }
 

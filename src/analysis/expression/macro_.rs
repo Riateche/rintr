@@ -10,7 +10,9 @@ use {
         bail,
         context::InterpreterContext,
         ensure,
-        error::{Context, Error, ErrorId, ErrorLevel, Result, ResultCollector, unsupported},
+        error::{
+            Context, Error, ErrorId, ErrorLevel, Result, ResultCollector, WithErrSpan, unsupported,
+        },
         execution::{ExecutionContext, ExpressionOutput},
         pass_control_flow,
         type_::Type,
@@ -170,7 +172,8 @@ impl MacroExpression {
                 arg.type_
                     .display(value, context.interpreter, &arg.syn_repr.span())
             })
-            .collect::<Result<Vec<_>>>()?;
+            .collect::<Result<Vec<_>>>()
+            .with_err_span(&self.syn_repr)?;
 
         match self.kind {
             MacroKind::Println => {

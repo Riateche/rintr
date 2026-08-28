@@ -1,18 +1,170 @@
 #![allow(dead_code)] // TMP
 
 use {
-    crate::{Context, ErrorLevel, Result, bail, definitions::FunctionDefinition, ensure},
+    crate::{
+        Context, Error, ErrorId, ErrorLevel, Result, bail, definitions::FunctionDefinition, ensure,
+    },
     parking_lot::{ArcMutexGuard, Mutex, RawMutex},
     std::{
         collections::{BTreeMap, btree_map},
+        iter::once,
         ops::{Range, RangeBounds},
         sync::{Arc, LazyLock, Weak},
     },
 };
 
+#[derive(Debug, Clone, Copy, PartialEq)]
+enum ByteState {
+    Uninitialized,
+    Initialized,
+    // ImmutablyBorrowed(u32),
+    // MutablyBorrowed,
+}
+
+impl ByteState {
+    // /// Returns `true` if the byte state is [`MutablyBorrowed`].
+    // ///
+    // /// [`MutablyBorrowed`]: ByteState::MutablyBorrowed
+    // #[must_use]
+    // fn is_mutably_borrowed(&self) -> bool {
+    //     matches!(self, Self::MutablyBorrowed)
+    // }
+
+    // /// Returns `true` if the byte state is [`ImmutablyBorrowed`].
+    // ///
+    // /// [`ImmutablyBorrowed`]: ByteState::ImmutablyBorrowed
+    // #[must_use]
+    // fn is_immutably_borrowed(&self) -> bool {
+    //     matches!(self, Self::ImmutablyBorrowed(..))
+    // }
+
+    // /// Returns `true` if the byte state is [`ImmutablyBorrowed`] or [`MutablyBorrowed`].
+    // ///
+    // /// [`ImmutablyBorrowed`]: ByteState::ImmutablyBorrowed
+    // /// [`MutablyBorrowed`]: ByteState::MutablyBorrowed
+    // #[must_use]
+    // fn is_borrowed(&self) -> bool {
+    //     matches!(self, Self::ImmutablyBorrowed(..) | Self::MutablyBorrowed)
+    // }
+
+    /// Returns `true` if the byte state is [`Unborrowed`].
+    ///
+    /// [`Unborrowed`]: ByteState::Unborrowed
+    #[must_use]
+    fn is_initialized(&self) -> bool {
+        matches!(self, Self::Initialized)
+    }
+
+    /// Returns `true` if the byte state is [`Uninitialized`].
+    ///
+    /// [`Uninitialized`]: ByteState::Uninitialized
+    #[must_use]
+    fn is_uninitialized(&self) -> bool {
+        matches!(self, Self::Uninitialized)
+    }
+}
+
+#[derive(Debug, PartialEq)]
+struct ByteStateTracker {
+    map: BTreeMap<usize, ByteState>,
+    len: usize,
+}
+
+impl ByteStateTracker {
+    fn new(len: usize) -> Self {
+        Self {
+            map: once((0, ByteState::Uninitialized)).collect(),
+            len,
+        }
+    }
+
+    fn state_at(&self, index: usize) -> ByteState {
+        self.map
+            .range(0..=index)
+            .next_back()
+            .map(|(_k, v)| *v)
+            .unwrap_or(ByteState::Uninitialized)
+    }
+
+    fn insert_breakpoint(&mut self, index: usize) -> Result<()> {
+        ensure!(
+            index <= self.len,
+            ErrorLevel::Detailed,
+            "index out of bounds"
+        );
+        if index == self.len {
+            return Ok(());
+        }
+        let value = self.state_at(index);
+        match self.map.entry(index) {
+            btree_map::Entry::Vacant(entry) => {
+                entry.insert(value);
+            }
+            btree_map::Entry::Occupied(mut entry) => {
+                *entry.get_mut() = value;
+            }
+        }
+        Ok(())
+    }
+
+    fn set_initialized(&mut self, range: Range<usize>) -> Result<()> {
+        self.insert_breakpoint(range.start)?;
+        self.insert_breakpoint(range.end)?;
+        for (_, state) in self.map.range_mut(range) {
+            // if item.is_borrowed() {
+            //     bail!(ErrorLevel::Detailed, "cannot write to borrowed memory");
+            // }
+            //if item.is_uninitialized() {
+            *state = ByteState::Initialized;
+            //}
+        }
+        Ok(())
+    }
+
+    fn set_uninitialized(&mut self, range: Range<usize>) -> Result<()> {
+        self.insert_breakpoint(range.start)?;
+        self.insert_breakpoint(range.end)?;
+        for (_, state) in self.map.range_mut(range) {
+            // if item.is_borrowed() {
+            //     bail!(ErrorLevel::Detailed, "cannot write to borrowed memory");
+            // }
+            //if item.is_uninitialized() {
+            *state = ByteState::Uninitialized;
+            //}
+        }
+        Ok(())
+    }
+
+    fn is_initialized(&self, range: Range<usize>) -> bool {
+        for (index, state) in self.map.range(range.start..) {
+            if *index >= range.end {
+                return true;
+            }
+            if *state == ByteState::Uninitialized {
+                return false;
+            }
+        }
+        true
+    }
+
+    fn ensure_initialized(&self, range: Range<usize>) -> Result<()> {
+        ensure!(
+            self.is_initialized(range),
+            Error::new_spanless(
+                ErrorId::UninitializedMemoryRead,
+                "attempt to read uninitialized memory",
+                ErrorLevel::Detailed
+            )
+            .with_secondary_message(Some("uninitialized".into()))
+        );
+        Ok(())
+    }
+}
+
 #[derive(Debug)]
 struct MemoryBufferInner {
     data: Vec<u8>,
+    state: ByteStateTracker,
 }
 
 #[derive(Debug, Clone)]
@@ -52,6 +204,17 @@ fn ensure_valid_range(self_range: &Range<usize>, new_range: &Range<usize>) -> Re
 }
 
 impl MemoryBuffer {
+    fn new(buf: Vec<u8>) -> Self {
+        let start = buf.as_ptr().addr();
+        MemoryBuffer {
+            range: start..start + buf.len(),
+            inner: Arc::new(Mutex::new(MemoryBufferInner {
+                state: ByteStateTracker::new(buf.len()),
+                data: buf,
+            })),
+        }
+    }
+
     pub fn as_ref(&self) -> MemoryRef {
         MemoryRef {
             buffer: Arc::downgrade(&self.inner),
@@ -92,6 +255,7 @@ macro_rules! load_store_int {
         impl MemoryLoad for $ty {
             fn load_from_memory(source: &MemoryRef) -> Result<Self> {
                 let buffer = source.lock_buffer()?;
+                buffer.state.ensure_initialized(source.range.clone())?;
                 Ok(<$ty>::from_ne_bytes(
                     buffer.data[source.range.clone()]
                         .try_into()
@@ -109,6 +273,7 @@ macro_rules! load_store_int {
                 );
                 let mut buffer = destination.lock_buffer()?;
                 buffer.data[destination.range.clone()].copy_from_slice(&bytes);
+                buffer.state.set_initialized(destination.range.clone())?;
                 Ok(())
             }
         }
@@ -138,6 +303,7 @@ impl MemoryLoad for bool {
             "MemoryRef::load_bool: len mismatch"
         );
         let buffer = source.lock_buffer()?;
+        buffer.state.ensure_initialized(source.range.clone())?;
         match buffer.data[source.range.start] {
             0 => Ok(false),
             1 => Ok(true),
@@ -158,6 +324,7 @@ impl MemoryStore for bool {
         );
         let mut buffer = destination.lock_buffer()?;
         buffer.data[destination.range.start] = (*self).into();
+        buffer.state.set_initialized(destination.range.clone())?;
         Ok(())
     }
 }
@@ -175,6 +342,24 @@ impl MemoryStore for char {
     fn store_to_memory(&self, destination: &MemoryRef) -> Result<()> {
         u32::from(*self).store_to_memory(destination)
     }
+}
+
+fn bounds_to_range(range: impl RangeBounds<usize>, len: usize) -> Result<Range<usize>> {
+    let start = match range.start_bound() {
+        std::ops::Bound::Included(v) => *v,
+        std::ops::Bound::Excluded(v) => v
+            .checked_add(1)
+            .context(ErrorLevel::Detailed, "range bound overflow")?,
+        std::ops::Bound::Unbounded => 0,
+    };
+    let end = match range.end_bound() {
+        std::ops::Bound::Included(v) => v
+            .checked_add(1)
+            .context(ErrorLevel::Detailed, "range bound overflow")?,
+        std::ops::Bound::Excluded(v) => *v,
+        std::ops::Bound::Unbounded => len,
+    };
+    Ok(start..end)
 }
 
 impl MemoryRef {
@@ -197,21 +382,7 @@ impl MemoryRef {
     }
 
     pub fn slice(&self, range: impl RangeBounds<usize>) -> Result<MemoryRef> {
-        let start = match range.start_bound() {
-            std::ops::Bound::Included(v) => *v,
-            std::ops::Bound::Excluded(v) => v
-                .checked_add(1)
-                .context(ErrorLevel::Detailed, "range bound overflow")?,
-            std::ops::Bound::Unbounded => 0,
-        };
-        let end = match range.end_bound() {
-            std::ops::Bound::Included(v) => v
-                .checked_add(1)
-                .context(ErrorLevel::Detailed, "range bound overflow")?,
-            std::ops::Bound::Excluded(v) => *v,
-            std::ops::Bound::Unbounded => self.len(),
-        };
-        let range = start..end;
+        let range = bounds_to_range(range, self.len())?;
 
         ensure_valid_range_in_buffer(self.range.end - self.range.start, &range)?;
         let start = self.range.start + range.start;
@@ -239,12 +410,21 @@ impl MemoryRef {
         );
         let mut buffer = self.lock_buffer()?;
         buffer.data[self.range.clone()].copy_from_slice(other);
+        buffer.state.set_initialized(self.range.clone())?;
         Ok(())
     }
 
     pub fn fill(&self, value: u8) -> Result<()> {
         let mut buffer = self.lock_buffer()?;
         buffer.data[self.range.clone()].fill(value);
+        buffer.state.set_initialized(self.range.clone())?;
+        Ok(())
+    }
+
+    pub fn unset(&self) -> Result<()> {
+        let mut buffer = self.lock_buffer()?;
+        buffer.data[self.range.clone()].fill(0);
+        buffer.state.set_uninitialized(self.range.clone())?;
         Ok(())
     }
 
@@ -259,14 +439,18 @@ impl MemoryRef {
         }
         if Weak::ptr_eq(&self.buffer, &other.buffer) {
             let mut buffer = self.lock_buffer()?;
+            buffer.state.ensure_initialized(other.range.clone())?;
             buffer
                 .data
                 .copy_within(other.range.clone(), self.range.start);
+            buffer.state.set_initialized(self.range.clone())?;
         } else {
             let mut self_buffer = self.lock_buffer()?;
             let other_buffer = other.lock_buffer()?;
+            other_buffer.state.ensure_initialized(other.range.clone())?;
             self_buffer.data[self.range.clone()]
                 .copy_from_slice(&other_buffer.data[other.range.clone()]);
+            self_buffer.state.set_initialized(self.range.clone())?;
         }
         Ok(())
     }
@@ -296,10 +480,14 @@ impl MemoryRef {
         }
         let output = if Weak::ptr_eq(&self.buffer, &other.buffer) {
             let buffer = self.lock_buffer()?;
+            buffer.state.ensure_initialized(self.range.clone())?;
+            buffer.state.ensure_initialized(other.range.clone())?;
             buffer.data[self.range.clone()] == buffer.data[other.range.clone()]
         } else {
             let self_buffer = self.lock_buffer()?;
+            self_buffer.state.ensure_initialized(self.range.clone())?;
             let other_buffer = other.lock_buffer()?;
+            other_buffer.state.ensure_initialized(other.range.clone())?;
             self_buffer.data[self.range.clone()] == other_buffer.data[other.range.clone()]
         };
         Ok(output)
@@ -340,7 +528,10 @@ impl MemoryRef {
 }
 
 static EMPTY_BUFFER: LazyLock<MemoryBuffer> = LazyLock::new(|| MemoryBuffer {
-    inner: Arc::new(Mutex::new(MemoryBufferInner { data: Vec::new() })),
+    inner: Arc::new(Mutex::new(MemoryBufferInner {
+        data: Vec::new(),
+        state: ByteStateTracker::new(0),
+    })),
     range: 0..0,
 });
 
@@ -374,10 +565,7 @@ impl Memory {
             .context(crate::ErrorLevel::Detailed, "Memory::allocate ptr overflow")?
             - ptr;
 
-        let buffer = MemoryBuffer {
-            range: ptr..ptr + data.len(),
-            inner: Arc::new(Mutex::new(MemoryBufferInner { data })),
-        };
+        let buffer = MemoryBuffer::new(data);
         match inner.buffers.entry(ptr) {
             btree_map::Entry::Vacant(entry) => {
                 entry.insert(buffer.clone());

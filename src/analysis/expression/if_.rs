@@ -95,7 +95,8 @@ impl IfExpression {
     pub fn execute(&self, context: &mut ExecutionContext<'_, '_>) -> Result<ExpressionOutput> {
         let condition = pass_control_flow!(self.condition.execute(context)?);
         if condition.load_value()? {
-            self.then.execute(context)
+            let output_memory = context.self_stack_memory()?;
+            self.then.execute(context, &output_memory)
         } else if let Some(else_) = &self.else_ {
             else_.execute(context)
         } else {
