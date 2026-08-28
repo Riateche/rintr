@@ -4,7 +4,7 @@ use {
     crate::{
         analysis::{FunctionAnalysisInput, FunctionBody, SynFn},
         bail,
-        builtins::BuiltinFn2,
+        builtins::BuiltinFn,
         context::InterpreterContext,
         definitions::{
             EnumVariantDefinition, StructDefinition, StructOrVariantDefinition, TraitInstance,
@@ -159,7 +159,7 @@ struct FunctionDefinitionInner {
     /// `builtin` takes precedence over `implementation`.
     #[serde(skip)]
     #[derivative(Debug = "ignore")]
-    builtin2: Option<BuiltinFn2>,
+    builtin: Option<BuiltinFn>,
 }
 
 /// Function (not inside an `impl`) with resolved types.
@@ -256,7 +256,7 @@ impl FunctionDefinition {
             has_receiver_argument: item.has_receiver_argument(),
             fn_type,
             fn_scope_path: fn_scope_path.clone(),
-            builtin2: None,
+            builtin: None,
         })))
     }
 
@@ -285,7 +285,7 @@ impl FunctionDefinition {
             has_receiver_argument: false,
             fn_type,
             fn_scope_path,
-            builtin2: None,
+            builtin: None,
         }))
     }
 
@@ -321,12 +321,12 @@ impl FunctionDefinition {
         Arc::make_mut(&mut self.0).impl_or_trait_params.as_mut()
     }
 
-    pub fn builtin2(&self) -> Option<&BuiltinFn2> {
-        self.0.builtin2.as_ref()
+    pub fn builtin(&self) -> Option<&BuiltinFn> {
+        self.0.builtin.as_ref()
     }
 
-    pub fn set_builtin2(&mut self, builtin: Option<BuiltinFn2>) {
-        Arc::make_mut(&mut self.0).builtin2 = builtin;
+    pub fn set_builtin(&mut self, builtin: Option<BuiltinFn>) {
+        Arc::make_mut(&mut self.0).builtin = builtin;
     }
 
     pub fn substitute_params(
@@ -369,7 +369,7 @@ impl FunctionDefinition {
                 .fn_type
                 .substitute_params(context, span, mapping, error_level)?,
             fn_scope_path: self.0.fn_scope_path.clone(),
-            builtin2: self.0.builtin2.clone(),
+            builtin: self.0.builtin.clone(),
         };
 
         Self(Arc::new(inner)).resolve_trait_item(context, span, error_level)

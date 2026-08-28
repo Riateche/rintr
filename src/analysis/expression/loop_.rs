@@ -3,7 +3,7 @@ use {
         analysis::{Block, context::AnalysisContext},
         context::InterpreterContext,
         error::{ErrorLevel, Result, ResultCollector},
-        execution::{ExecutionContext, ExpressionOutput2, LoopOutcome2, handle_loop_iteration2},
+        execution::{ExecutionContext, ExpressionOutput, LoopOutcome, handle_loop_iteration},
         scope_path::ScopePathComponent,
         type_::Type,
     },
@@ -37,12 +37,12 @@ impl LoopExpression {
         results.into()
     }
 
-    pub fn execute2(&self, context: &mut ExecutionContext<'_, '_>) -> Result<ExpressionOutput2> {
+    pub fn execute(&self, context: &mut ExecutionContext<'_, '_>) -> Result<ExpressionOutput> {
         let label = self.syn_repr.label.clone().map(Into::into);
         loop {
-            match handle_loop_iteration2(self.body.execute2(context)?, label.as_ref()) {
-                LoopOutcome2::Continue => {}
-                LoopOutcome2::Finished(output) => return Ok(output),
+            match handle_loop_iteration(self.body.execute(context)?, label.as_ref()) {
+                LoopOutcome::Continue => {}
+                LoopOutcome::Finished(output) => return Ok(output),
             }
         }
     }

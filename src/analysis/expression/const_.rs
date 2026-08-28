@@ -4,7 +4,7 @@ use {
         context::InterpreterContext,
         definitions::ConstDefinition,
         error::{ErrorLevel, Result},
-        execution::{ExecutionContext, ExpressionOutput2, evaluate_const2},
+        execution::{ExecutionContext, ExpressionOutput, evaluate_const},
         type_::Type,
     },
     indexmap::IndexMap,
@@ -44,14 +44,14 @@ impl ConstExpression {
         )
     }
 
-    pub fn execute2(&self, context: &mut ExecutionContext<'_, '_>) -> Result<ExpressionOutput2> {
-        let value = evaluate_const2(
+    pub fn execute(&self, context: &mut ExecutionContext<'_, '_>) -> Result<ExpressionOutput> {
+        let value = evaluate_const(
             context,
             &self.definition,
             &context.self_stack_memory()?,
             &self.syn_repr.span(),
         )?;
-        Ok(ExpressionOutput2::Value(value))
+        Ok(ExpressionOutput::Value(value))
     }
 
     pub fn substitute_params(

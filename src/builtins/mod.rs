@@ -10,7 +10,7 @@ use {
         definitions::TraitPath,
         ensure,
         error::{Context, Error, ErrorId, ErrorLevel, Result},
-        execution::{ExecutionContext, MemoryLoad, MemoryRef, MemoryStore, call_function2},
+        execution::{ExecutionContext, MemoryLoad, MemoryRef, MemoryStore, call_function},
         namespace::{TypeNamespaceItem, TypeNamespaceItemKind, Visibility},
         operators::WELL_KNOWN_TRAITS,
         package::Package,
@@ -33,21 +33,21 @@ use {
 };
 
 #[derive(Debug)]
-pub struct BuiltinFunctionArgument2<'a> {
+pub struct BuiltinFunctionArgument<'a> {
     pub span: Cow<'a, Span>,
     pub value: MemoryRef,
 }
 
 #[derive(Debug)]
-pub struct BuiltinFunctionInput2<'a, 'b> {
+pub struct BuiltinFunctionInput<'a, 'b> {
     pub generic_arguments: &'a [Type],
-    pub arguments: Vec<BuiltinFunctionArgument2<'a>>,
+    pub arguments: Vec<BuiltinFunctionArgument<'a>>,
     pub output_memory: &'a MemoryRef,
     pub call_span: &'a Span,
     pub context: ExecutionContext<'a, 'b>,
 }
 
-impl<'a, 'b> BuiltinFunctionInput2<'a, 'b> {
+impl<'a, 'b> BuiltinFunctionInput<'a, 'b> {
     pub fn ensure_arg_count(&self, generics: usize, args: usize) -> Result<()> {
         // Function call normally checks for argument count before the function's
         // implementation is called, so failing here is an internal error.
@@ -69,10 +69,10 @@ impl<'a, 'b> BuiltinFunctionInput2<'a, 'b> {
     }
 }
 
-pub type BuiltinFn2 = Arc<dyn Fn(BuiltinFunctionInput2<'_, '_>) -> Result<MemoryRef> + Send + Sync>;
+pub type BuiltinFn = Arc<dyn Fn(BuiltinFunctionInput<'_, '_>) -> Result<MemoryRef> + Send + Sync>;
 
 /// Create a built-in function with signature `fn(T1) -> T2`.
-fn builtin_unary_fn<T1, T2, F>(f: F) -> BuiltinFn2
+fn builtin_unary_fn<T1, T2, F>(f: F) -> BuiltinFn
 where
     T1: MemoryLoad,
     T2: MemoryStore,
@@ -89,7 +89,7 @@ where
 }
 
 /// Create a built-in function with signature `fn(&T1) -> T2`.
-fn builtin_unary_ref_fn<T1, T2, F>(f: F) -> BuiltinFn2
+fn builtin_unary_ref_fn<T1, T2, F>(f: F) -> BuiltinFn
 where
     T1: MemoryLoad,
     T2: MemoryStore,
@@ -112,7 +112,7 @@ where
 }
 
 /// Create a built-in function with signature `fn(T1, T2) -> T3`.
-fn builtin_binary_fn<T1, T2, T3, F>(f: F) -> BuiltinFn2
+fn builtin_binary_fn<T1, T2, T3, F>(f: F) -> BuiltinFn
 where
     T1: MemoryLoad,
     T2: MemoryLoad,
@@ -133,7 +133,7 @@ where
 }
 
 /// Create a built-in function with signature `fn(&T1, &T2) -> T3`.
-fn builtin_binary_ref_fn<T1, T2, T3, F>(f: F) -> BuiltinFn2
+fn builtin_binary_ref_fn<T1, T2, T3, F>(f: F) -> BuiltinFn
 where
     T1: MemoryLoad,
     T2: MemoryLoad,
@@ -173,7 +173,7 @@ struct TraitImplOverride {
     trait_path: TraitPath,
     trait_arguments: Vec<Type>,
     self_type: Type,
-    methods: Vec<(&'static str, BuiltinFn2)>,
+    methods: Vec<(&'static str, BuiltinFn)>,
 }
 
 impl TraitImplOverride {
@@ -183,7 +183,7 @@ impl TraitImplOverride {
         trait_arguments: Vec<Type>,
         self_type: Type,
         method_name: &'static str,
-        f: BuiltinFn2,
+        f: BuiltinFn,
     ) -> Self {
         Self {
             trait_path: trait_path.clone(),
@@ -198,7 +198,7 @@ impl TraitImplOverride {
         trait_path: &TraitPath,
         trait_arguments: Vec<Type>,
         self_type: Type,
-        methods: Vec<(&'static str, BuiltinFn2)>,
+        methods: Vec<(&'static str, BuiltinFn)>,
     ) -> Self {
         Self {
             trait_path: trait_path.clone(),
@@ -590,7 +590,7 @@ impl TraitImplOverride {
 fn override_fn(
     context: &mut InterpreterContext,
     path: &str,
-    f: impl Fn(BuiltinFunctionInput2<'_, '_>) -> Result<MemoryRef> + Send + Sync + 'static,
+    f: impl Fn(BuiltinFunctionInput<'_, '_>) -> Result<MemoryRef> + Send + Sync + 'static,
 ) -> Result<()> {
     let mut syn_path =
         syn::parse_str::<syn::Path>(path).context(ErrorLevel::Detailed, "invalid built-in path")?;
@@ -628,7 +628,7 @@ fn override_fn(
         .context(ErrorLevel::Detailed, "invalid fn path: not a function")?
         .clone();
     let mut fn_definition = fn_item.definition_mut(context, ErrorLevel::Detailed)?;
-    fn_definition.set_builtin2(Some(Arc::new(f)));
+    fn_definition.set_builtin(Some(Arc::new(f)));
     tracing::trace!(
         "successfully overriden function `{}`",
         fn_definition.fn_scope_path()
@@ -790,7 +790,7 @@ pub fn override_builtins(context: &mut InterpreterContext, overflow_checks: bool
                     resolved
                         .method_mut(name)?
                         .as_function_mut()
-                        .set_builtin2(Some(f));
+                        .set_builtin(Some(f));
                 }
             }
         }
@@ -833,7 +833,7 @@ pub fn override_builtins(context: &mut InterpreterContext, overflow_checks: bool
     Ok(())
 }
 
-fn ctpop(input: BuiltinFunctionInput2<'_, '_>) -> Result<MemoryRef> {
+fn ctpop(input: BuiltinFunctionInput<'_, '_>) -> Result<MemoryRef> {
     input.ensure_arg_count(1, 1)?;
     let type_ = &input.generic_arguments[0];
     let type_ = type_
@@ -873,7 +873,7 @@ fn ctpop(input: BuiltinFunctionInput2<'_, '_>) -> Result<MemoryRef> {
     input.output_memory.store_and_clone(&output)
 }
 
-fn const_eval_select(input: BuiltinFunctionInput2<'_, '_>) -> Result<MemoryRef> {
+fn const_eval_select(input: BuiltinFunctionInput<'_, '_>) -> Result<MemoryRef> {
     input.ensure_arg_count(4, 3)?;
     let args_type = input.generic_arguments[0].as_tuple().context(
         ErrorLevel::Detailed,
@@ -899,7 +899,7 @@ fn const_eval_select(input: BuiltinFunctionInput2<'_, '_>) -> Result<MemoryRef> 
     );
 
     let args_span = input.arguments[0].span.clone();
-    call_function2(
+    call_function(
         &mut { input.context },
         &called_at_rt,
         split_args
@@ -911,7 +911,7 @@ fn const_eval_select(input: BuiltinFunctionInput2<'_, '_>) -> Result<MemoryRef> 
     )
 }
 
-fn transmute(input: BuiltinFunctionInput2<'_, '_>) -> Result<MemoryRef> {
+fn transmute(input: BuiltinFunctionInput<'_, '_>) -> Result<MemoryRef> {
     input.ensure_arg_count(2, 1)?;
     let src_type = &input.generic_arguments[0];
     let dst_type = &input.generic_arguments[1];
@@ -928,7 +928,7 @@ fn transmute(input: BuiltinFunctionInput2<'_, '_>) -> Result<MemoryRef> {
     Ok(input.output_memory.clone())
 }
 
-fn unchecked_sub(input: BuiltinFunctionInput2<'_, '_>) -> Result<MemoryRef> {
+fn unchecked_sub(input: BuiltinFunctionInput<'_, '_>) -> Result<MemoryRef> {
     input.ensure_arg_count(1, 2)?;
     let type_ = &input.generic_arguments[0];
     let type_ = type_

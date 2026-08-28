@@ -65,7 +65,7 @@ impl StructOrVariantPattern {
         )
     }
 
-    pub fn match_value2(
+    pub fn match_value(
         &self,
         value: &MemoryRef,
         context: &mut ExecutionContext<'_, '_>,
@@ -102,7 +102,7 @@ impl StructOrVariantPattern {
                 .type_()
                 .byte_size(context.interpreter, &field.syn_repr.span())?;
             let value_slice = fields_value.slice(offset..offset + size)?;
-            if !field.pattern.match_value2(&value_slice, context)? {
+            if !field.pattern.match_value(&value_slice, context)? {
                 return Ok(false);
             }
         }

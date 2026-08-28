@@ -56,13 +56,13 @@ impl NewBindingPattern {
         context.equalize_types(&type_, &self.syn_repr.span(), self_type, None)
     }
 
-    pub fn match_value2(
+    pub fn match_value(
         &self,
         value: &MemoryRef,
         context: &mut ExecutionContext<'_, '_>,
     ) -> Result<bool> {
         if let Some(subpattern) = &self.subpattern {
-            if !subpattern.match_value2(value, context)? {
+            if !subpattern.match_value(value, context)? {
                 return Ok(false);
             }
         }

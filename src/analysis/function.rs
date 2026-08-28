@@ -9,7 +9,7 @@ use {
         context::InterpreterContext,
         definitions::TypeParameters,
         error::{ErrorLevel, Result},
-        execution::{ExecutionContext, ExpressionOutput2},
+        execution::{ExecutionContext, ExpressionOutput},
         type_::{FnType, Type},
     },
     derivative::Derivative,
@@ -173,8 +173,8 @@ impl FunctionBody {
         }
     }
 
-    pub fn execute2(&self, context: &mut ExecutionContext<'_, '_>) -> Result<ExpressionOutput2> {
-        self.block.execute2(context)
+    pub fn execute(&self, context: &mut ExecutionContext<'_, '_>) -> Result<ExpressionOutput> {
+        self.block.execute(context)
     }
 
     pub fn parse(context: &InterpreterContext, input: &FunctionAnalysisInput) -> Result<Self> {

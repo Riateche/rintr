@@ -3,8 +3,8 @@ use {
         analysis::{context::AnalysisContext, expression::Expression},
         context::InterpreterContext,
         error::{ErrorLevel, Result, ResultCollector},
-        execution::{ExecutionContext, ExpressionOutput2, ReturnRequest2},
-        pass_control_flow2,
+        execution::{ExecutionContext, ExpressionOutput, ReturnRequest},
+        pass_control_flow,
         type_::Type,
     },
     indexmap::IndexMap,
@@ -50,12 +50,12 @@ impl ReturnExpression {
         results.into()
     }
 
-    pub fn execute2(&self, context: &mut ExecutionContext<'_, '_>) -> Result<ExpressionOutput2> {
+    pub fn execute(&self, context: &mut ExecutionContext<'_, '_>) -> Result<ExpressionOutput> {
         let value = match &self.value {
-            Some(value) => Some(pass_control_flow2!(value.execute2(context)?)),
+            Some(value) => Some(pass_control_flow!(value.execute(context)?)),
             None => None,
         };
-        Ok(ExpressionOutput2::Return(ReturnRequest2 {
+        Ok(ExpressionOutput::Return(ReturnRequest {
             // Point at the returned value when there is one: that's what a type
             // mismatch would be about.
             span: match &self.syn_repr.expr {

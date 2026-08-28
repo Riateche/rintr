@@ -38,7 +38,7 @@ impl ReferencePattern {
         context.equalize_types(&expected_type, &self.syn_repr.span(), self_type, None)
     }
 
-    pub fn match_value2(
+    pub fn match_value(
         &self,
         _value: &MemoryRef,
         context: &mut ExecutionContext<'_, '_>,

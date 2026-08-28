@@ -39,13 +39,13 @@ impl ContinueRequest {
     }
 }
 
-pub struct BreakRequest2 {
+pub struct BreakRequest {
     pub span: Span,
     pub label: Option<Label>,
     pub value: Option<MemoryRef>,
 }
 
-impl BreakRequest2 {
+impl BreakRequest {
     pub fn break_outside_loop_error(&self, error_level: ErrorLevel) -> Error {
         Error::new(
             ErrorId::BreakOutsideLoop,
@@ -57,12 +57,12 @@ impl BreakRequest2 {
     }
 }
 
-pub struct ReturnRequest2 {
+pub struct ReturnRequest {
     pub span: Span,
     pub value: Option<MemoryRef>,
 }
 
-impl ReturnRequest2 {
+impl ReturnRequest {
     pub fn return_outside_fn_error(&self, error_level: ErrorLevel) -> Error {
         Error::new(
             ErrorId::ReturnOutsideFn,
@@ -74,66 +74,66 @@ impl ReturnRequest2 {
     }
 }
 
-pub enum ExpressionOutput2 {
+pub enum ExpressionOutput {
     Value(MemoryRef),
-    Break(BreakRequest2),
+    Break(BreakRequest),
     Continue(ContinueRequest),
-    Return(ReturnRequest2),
+    Return(ReturnRequest),
 }
 
 #[macro_export]
-macro_rules! pass_control_flow2 {
+macro_rules! pass_control_flow {
     ($value:expr) => {
         match $value {
-            $crate::execution::ExpressionOutput2::Value(value) => value,
+            $crate::execution::ExpressionOutput::Value(value) => value,
             other => return Ok(other),
         }
     };
 }
 
-impl ExpressionOutput2 {
+impl ExpressionOutput {
     pub fn unit() -> Self {
         Self::Value(MemoryRef::empty())
     }
 }
 
 /// What a loop should do after one iteration of its body.
-pub enum LoopOutcome2 {
+pub enum LoopOutcome {
     /// Run the body again.
     Continue,
     /// Stop, with this as the loop's output.
-    Finished(ExpressionOutput2),
+    Finished(ExpressionOutput),
 }
 
 /// Interpret the output of one loop-body iteration for a loop labelled `label`.
 ///
 /// A `break`/`continue` naming a different loop is passed outwards for that loop to
 /// handle.
-pub fn handle_loop_iteration2(output: ExpressionOutput2, label: Option<&Label>) -> LoopOutcome2 {
+pub fn handle_loop_iteration(output: ExpressionOutput, label: Option<&Label>) -> LoopOutcome {
     let targets_this_loop = |request_label: &Option<Label>| match request_label {
         Some(request_label) => label == Some(request_label),
         None => true,
     };
     match output {
-        ExpressionOutput2::Value(_) => LoopOutcome2::Continue,
-        ExpressionOutput2::Break(request) => {
+        ExpressionOutput::Value(_) => LoopOutcome::Continue,
+        ExpressionOutput::Break(request) => {
             if targets_this_loop(&request.label) {
-                LoopOutcome2::Finished(ExpressionOutput2::Value(
+                LoopOutcome::Finished(ExpressionOutput::Value(
                     request.value.unwrap_or_else(MemoryRef::empty),
                 ))
             } else {
-                LoopOutcome2::Finished(ExpressionOutput2::Break(request))
+                LoopOutcome::Finished(ExpressionOutput::Break(request))
             }
         }
-        ExpressionOutput2::Continue(request) => {
+        ExpressionOutput::Continue(request) => {
             if targets_this_loop(&request.label) {
-                LoopOutcome2::Continue
+                LoopOutcome::Continue
             } else {
-                LoopOutcome2::Finished(ExpressionOutput2::Continue(request))
+                LoopOutcome::Finished(ExpressionOutput::Continue(request))
             }
         }
-        ExpressionOutput2::Return(request) => {
-            LoopOutcome2::Finished(ExpressionOutput2::Return(request))
+        ExpressionOutput::Return(request) => {
+            LoopOutcome::Finished(ExpressionOutput::Return(request))
         }
     }
 }

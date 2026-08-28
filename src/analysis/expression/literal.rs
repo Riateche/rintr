@@ -3,7 +3,7 @@ use {
         analysis::{Literal, context::AnalysisContext},
         context::InterpreterContext,
         error::{ErrorLevel, Result, ResultCollector},
-        execution::{ExecutionContext, ExpressionOutput2},
+        execution::{ExecutionContext, ExpressionOutput},
         type_::{FloatType, IntegerType, NumericType, Type},
     },
     indexmap::IndexMap,
@@ -65,8 +65,8 @@ impl LiteralExpression {
         results.into()
     }
 
-    pub fn execute2(&self, context: &mut ExecutionContext<'_, '_>) -> Result<ExpressionOutput2> {
-        Ok(ExpressionOutput2::Value(self.literal.value2(
+    pub fn execute(&self, context: &mut ExecutionContext<'_, '_>) -> Result<ExpressionOutput> {
+        Ok(ExpressionOutput::Value(self.literal.value(
             &context.self_stack_memory()?,
             context.error_level,
         )?))

@@ -8,9 +8,9 @@ use {
         context::InterpreterContext,
         definitions::TraitInstance,
         error::{Context, Error, ErrorId, ErrorLevel, Result, ResultCollector},
-        execution::{ExecutionContext, ExpressionOutput2},
+        execution::{ExecutionContext, ExpressionOutput},
         operators::binary_op_to_trait,
-        pass_control_flow2,
+        pass_control_flow,
         scopes::TraitRequest,
         type_::Type,
     },
@@ -277,7 +277,7 @@ impl BinaryExpression {
         )?))
     }
 
-    pub fn execute2(&self, context: &mut ExecutionContext<'_, '_>) -> Result<ExpressionOutput2> {
+    pub fn execute(&self, context: &mut ExecutionContext<'_, '_>) -> Result<ExpressionOutput> {
         // Every other operator was promoted to a trait method call during analysis.
         // `&&` and `||` stay here because they short-circuit and cannot be overloaded.
         let is_and = match self.syn_repr.op {
@@ -288,12 +288,12 @@ impl BinaryExpression {
                 "binary operator was not resolved during analysis"
             ),
         };
-        let left = pass_control_flow2!(self.left.execute2(context)?);
+        let left = pass_control_flow!(self.left.execute(context)?);
         let left_bool = left.load_value::<bool>()?;
         if left_bool != is_and {
-            return Ok(ExpressionOutput2::Value(left));
+            return Ok(ExpressionOutput::Value(left));
         }
-        self.right.execute2(context)
+        self.right.execute(context)
     }
 
     pub fn substitute_params(

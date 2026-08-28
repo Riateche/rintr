@@ -12,11 +12,11 @@ mod control_flow;
 mod memory;
 
 pub use self::{
-    call::{call_function2, evaluate_const2, execute_const_body2},
-    cast::cast_value2,
+    call::{call_function, evaluate_const, execute_const_body},
+    cast::cast_value,
     control_flow::{
-        BreakRequest2, ContinueRequest, ExpressionOutput2, LoopOutcome2, ReturnRequest2,
-        handle_loop_iteration2,
+        BreakRequest, ContinueRequest, ExpressionOutput, LoopOutcome, ReturnRequest,
+        handle_loop_iteration,
     },
     memory::{Memory, MemoryLoad, MemoryRef, MemoryStore},
 };
@@ -37,7 +37,7 @@ use {
 pub struct CallFrame {
     /// Argument values of this invocation, in declaration order. Analysis turns every
     /// argument into a local initialized from its position.
-    arguments2: Vec<MemoryRef>,
+    arguments: Vec<MemoryRef>,
     stack_memory: MemoryRef,
     // TODO: reference
     /// `LocalBindingIdent` has identity semantics, so every binding site in the body
@@ -52,18 +52,18 @@ impl CallFrame {
         locals_stack_memory: IndexMap<LocalBindingIdent, Range<usize>>,
     ) -> Self {
         Self {
-            arguments2: Vec::new(),
+            arguments: Vec::new(),
             stack_memory,
             locals_stack_memory,
         }
     }
 
-    pub fn set_arguments2(&mut self, arguments: Vec<MemoryRef>) {
-        self.arguments2 = arguments;
+    pub fn set_arguments(&mut self, arguments: Vec<MemoryRef>) {
+        self.arguments = arguments;
     }
 
-    pub fn argument2(&self, position: usize) -> Result<&MemoryRef> {
-        self.arguments2
+    pub fn argument(&self, position: usize) -> Result<&MemoryRef> {
+        self.arguments
             .get(position)
             .context(ErrorLevel::Detailed, "invalid argument position")
     }

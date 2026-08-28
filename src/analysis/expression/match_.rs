@@ -3,8 +3,8 @@ use {
         analysis::{context::AnalysisContext, expression::Expression, pattern::Pattern},
         context::InterpreterContext,
         error::{Error, ErrorId, ErrorLevel, Result, ResultCollector},
-        execution::{ExecutionContext, ExpressionOutput2},
-        pass_control_flow2,
+        execution::{ExecutionContext, ExpressionOutput},
+        pass_control_flow,
         scope_path::ScopePathComponent,
         type_::Type,
     },
@@ -120,19 +120,19 @@ impl MatchExpression {
         results.into()
     }
 
-    pub fn execute2(&self, context: &mut ExecutionContext<'_, '_>) -> Result<ExpressionOutput2> {
-        let value = pass_control_flow2!(self.base.execute2(context)?);
+    pub fn execute(&self, context: &mut ExecutionContext<'_, '_>) -> Result<ExpressionOutput> {
+        let value = pass_control_flow!(self.base.execute(context)?);
         for arm in &self.arms {
-            if !arm.pattern.match_value2(&value, context)? {
+            if !arm.pattern.match_value(&value, context)? {
                 continue;
             }
             if let Some(guard) = &arm.guard {
-                let guard_value = pass_control_flow2!(guard.execute2(context)?);
+                let guard_value = pass_control_flow!(guard.execute(context)?);
                 if !guard_value.load_value()? {
                     continue;
                 }
             }
-            return arm.body.execute2(context);
+            return arm.body.execute(context);
         }
         Err(Error::new(
             ErrorId::NonExhaustivePatterns,

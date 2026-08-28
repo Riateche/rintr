@@ -8,8 +8,8 @@ use {
         context::InterpreterContext,
         definitions::{FieldDefinition, FieldsDefinitionKind, StructOrVariantDefinition},
         error::{Context, Error, ErrorId, ErrorLevel, Result, ResultCollector},
-        execution::{ExecutionContext, ExpressionOutput2},
-        pass_control_flow2,
+        execution::{ExecutionContext, ExpressionOutput},
+        pass_control_flow,
         path_resolver::{PathContext, resolve_path_as_struct_variant_or_union},
         type_::Type,
     },
@@ -268,13 +268,13 @@ impl StructOrVariantExpression {
         }
     }
 
-    pub fn execute2(&self, context: &mut ExecutionContext<'_, '_>) -> Result<ExpressionOutput2> {
+    pub fn execute(&self, context: &mut ExecutionContext<'_, '_>) -> Result<ExpressionOutput> {
         let mut field_values = IndexMap::new();
         for field in &self.fields {
             let definition = field_definition(self.definition.fields(), &field.syn_repr.member)
                 .context(context.error_level, "unknown field in struct expression")?;
             let index = definition.index();
-            let value = pass_control_flow2!(field.value.execute2(context)?);
+            let value = pass_control_flow!(field.value.execute(context)?);
             field_values.insert(index, value);
         }
         let output = context.self_stack_memory()?;
@@ -294,7 +294,7 @@ impl StructOrVariantExpression {
             pos += value.len();
         }
         output.slice(pos..)?.fill(0)?;
-        Ok(ExpressionOutput2::Value(output))
+        Ok(ExpressionOutput::Value(output))
     }
 
     pub fn substitute_params(

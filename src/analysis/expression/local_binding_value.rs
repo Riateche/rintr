@@ -3,7 +3,7 @@ use {
         analysis::{LocalBindingIdent, context::AnalysisContext},
         context::InterpreterContext,
         error::{ErrorLevel, Result},
-        execution::{ExecutionContext, ExpressionOutput2},
+        execution::{ExecutionContext, ExpressionOutput},
         type_::Type,
     },
     indexmap::IndexMap,
@@ -24,11 +24,11 @@ impl LocalBindingValueExpression {
         context.equalize_types(&type_, &self.syn_repr.span(), self_type, None)
     }
 
-    pub fn execute2(&self, context: &mut ExecutionContext<'_, '_>) -> Result<ExpressionOutput2> {
+    pub fn execute(&self, context: &mut ExecutionContext<'_, '_>) -> Result<ExpressionOutput> {
         context
             .frame
             .local_memory(&self.binding_ident)
-            .map(ExpressionOutput2::Value)
+            .map(ExpressionOutput::Value)
     }
 
     pub fn substitute_params(

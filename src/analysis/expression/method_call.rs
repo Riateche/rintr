@@ -9,7 +9,7 @@ use {
         context::InterpreterContext,
         definitions::MethodDefinition,
         error::{Context, ErrorLevel, Result, ResultCollector, VecErrorDetailExt},
-        execution::{ExecutionContext, ExpressionOutput2},
+        execution::{ExecutionContext, ExpressionOutput},
         scopes::find_matching_method,
         type_::Type,
     },
@@ -183,7 +183,7 @@ impl MethodCallExpression {
         .map(Some)
     }
 
-    pub fn execute2(&self, context: &mut ExecutionContext<'_, '_>) -> Result<ExpressionOutput2> {
+    pub fn execute(&self, context: &mut ExecutionContext<'_, '_>) -> Result<ExpressionOutput> {
         // Analysis promotes every method call to a `CallExpression`; reaching this means
         // the body was executed without being fully resolved.
         crate::bail!(

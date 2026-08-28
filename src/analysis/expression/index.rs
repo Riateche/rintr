@@ -3,7 +3,7 @@ use {
         analysis::{context::AnalysisContext, expression::Expression},
         context::InterpreterContext,
         error::{Context, ErrorLevel, Result, ResultCollector, unsupported},
-        execution::{ExecutionContext, ExpressionOutput2},
+        execution::{ExecutionContext, ExpressionOutput},
         operators::WELL_KNOWN_TRAITS,
         scopes::TraitRequest,
         type_::Type,
@@ -94,7 +94,7 @@ impl IndexExpression {
         results.into()
     }
 
-    pub fn execute2(&self, context: &mut ExecutionContext<'_, '_>) -> Result<ExpressionOutput2> {
+    pub fn execute(&self, context: &mut ExecutionContext<'_, '_>) -> Result<ExpressionOutput> {
         // `Index` is never promoted to a call, so there is nothing to execute.
         crate::bail!(unsupported(
             &self.syn_repr,

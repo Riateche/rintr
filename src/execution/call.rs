@@ -4,17 +4,17 @@ use {
     crate::{
         analysis::ConstBody,
         bail,
-        builtins::{BuiltinFunctionArgument2, BuiltinFunctionInput2},
+        builtins::{BuiltinFunctionArgument, BuiltinFunctionInput},
         context::InterpreterContext,
         definitions::{ConstDefinition, FunctionDefinition, FunctionImplementation},
         error::{Error, ErrorId, ErrorLevel, Result},
-        execution::{CallFrame, ExecutionContext, ExpressionOutput2, MemoryRef},
+        execution::{CallFrame, ExecutionContext, ExpressionOutput, MemoryRef},
     },
     proc_macro2::Span,
     std::borrow::Cow,
 };
 
-pub fn call_function2(
+pub fn call_function(
     context: &mut ExecutionContext<'_, '_>,
     function: &FunctionDefinition,
     arguments: Vec<(Cow<'_, Span>, MemoryRef)>,
@@ -44,12 +44,12 @@ pub fn call_function2(
         ));
     }
 
-    if let Some(builtin) = function.builtin2() {
-        let input = BuiltinFunctionInput2 {
+    if let Some(builtin) = function.builtin() {
+        let input = BuiltinFunctionInput {
             generic_arguments: function.type_params().values(),
             arguments: arguments
                 .into_iter()
-                .map(|(span, value)| BuiltinFunctionArgument2 { span, value })
+                .map(|(span, value)| BuiltinFunctionArgument { span, value })
                 .collect(),
             output_memory,
             call_span: span,
@@ -87,7 +87,7 @@ pub fn call_function2(
                 .memory
                 .allocate(stack_frame_size_info.stack_frame_size, 1)?;
             let mut frame = CallFrame::new(stack_memory, stack_frame_size_info.locals.clone());
-            frame.set_arguments2(arguments);
+            frame.set_arguments(arguments);
             let mut context = ExecutionContext {
                 interpreter: context.interpreter,
                 frame: &mut frame,
@@ -96,17 +96,15 @@ pub fn call_function2(
                 self_type: None,
             };
 
-            let value = match body.execute2(&mut context)? {
-                ExpressionOutput2::Value(value) => value,
-                ExpressionOutput2::Break(request) => {
+            let value = match body.execute(&mut context)? {
+                ExpressionOutput::Value(value) => value,
+                ExpressionOutput::Break(request) => {
                     bail!(request.break_outside_loop_error(context.error_level));
                 }
-                ExpressionOutput2::Continue(request) => {
+                ExpressionOutput::Continue(request) => {
                     bail!(request.continue_outside_loop_error(context.error_level));
                 }
-                ExpressionOutput2::Return(request) => {
-                    request.value.unwrap_or_else(MemoryRef::empty)
-                }
+                ExpressionOutput::Return(request) => request.value.unwrap_or_else(MemoryRef::empty),
             };
             // Note: `value` is likely stored within the function's stack frame
             // that will be destroyed when we exit this block. Thus, we have to
@@ -136,7 +134,7 @@ pub fn call_function2(
     }
 }
 
-pub fn evaluate_const2(
+pub fn evaluate_const(
     context: &mut ExecutionContext<'_, '_>,
     definition: &ConstDefinition,
     output_memory: &MemoryRef,
@@ -146,7 +144,7 @@ pub fn evaluate_const2(
         generics.ensure_all_set(span, context.error_level)?;
     }
     let body = definition.analyzed_body(context.interpreter, context.error_level)?;
-    execute_const_body2(
+    execute_const_body(
         context.interpreter,
         &body,
         output_memory,
@@ -155,7 +153,7 @@ pub fn evaluate_const2(
 }
 
 /// Evaluate an analyzed const body in a frame of its own.
-pub fn execute_const_body2(
+pub fn execute_const_body(
     interpreter: &InterpreterContext,
     body: &ConstBody,
     output_memory: &MemoryRef,
@@ -173,15 +171,15 @@ pub fn execute_const_body2(
         self_stack_frame_slice: None,
         self_type: None,
     };
-    match body.execute2(&mut context)? {
-        ExpressionOutput2::Value(value) => {
+    match body.execute(&mut context)? {
+        ExpressionOutput::Value(value) => {
             output_memory.set_from(&value)?;
             Ok(output_memory.clone())
         }
-        ExpressionOutput2::Break(request) => Err(request.break_outside_loop_error(error_level)),
-        ExpressionOutput2::Continue(request) => {
+        ExpressionOutput::Break(request) => Err(request.break_outside_loop_error(error_level)),
+        ExpressionOutput::Continue(request) => {
             Err(request.continue_outside_loop_error(error_level))
         }
-        ExpressionOutput2::Return(request) => Err(request.return_outside_fn_error(error_level)),
+        ExpressionOutput::Return(request) => Err(request.return_outside_fn_error(error_level)),
     }
 }

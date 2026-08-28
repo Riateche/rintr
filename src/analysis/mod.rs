@@ -28,8 +28,8 @@ use {
         context::InterpreterContext,
         definitions::{TypeParameter, TypeParameters},
         error::{Error, ErrorId, ErrorLevel, Result, unsupported},
-        execution::{ExecutionContext, ExpressionOutput2, MemoryRef, MemoryStore},
-        pass_control_flow2,
+        execution::{ExecutionContext, ExpressionOutput, MemoryRef, MemoryStore},
+        pass_control_flow,
         type_::{FloatType, IntegerType, NumericType, Type, UnknownType},
     },
     derive_more::From,
@@ -128,7 +128,7 @@ impl Literal {
     ///
     /// The type was settled during analysis, so unlike the old executor this never has
     /// to guess what an unsuffixed literal means.
-    fn value2(&self, output_memory: &MemoryRef, error_level: ErrorLevel) -> Result<MemoryRef> {
+    fn value(&self, output_memory: &MemoryRef, error_level: ErrorLevel) -> Result<MemoryRef> {
         fn parse<T>(
             literal: &impl LitBase10,
             output_memory: &MemoryRef,
@@ -327,13 +327,13 @@ impl Local {
         Ok(())
     }
 
-    fn execute2(&self, context: &mut ExecutionContext<'_, '_>) -> Result<ExpressionOutput2> {
+    fn execute(&self, context: &mut ExecutionContext<'_, '_>) -> Result<ExpressionOutput> {
         let value = match &self.init_value {
             Some(LocalInitValue::Expression(expression)) => {
-                pass_control_flow2!(expression.execute2(context)?)
+                pass_control_flow!(expression.execute(context)?)
             }
             // Arguments are bound by position; `call_function` put them in the frame.
-            Some(LocalInitValue::Argument(position)) => context.frame.argument2(*position)?.clone(),
+            Some(LocalInitValue::Argument(position)) => context.frame.argument(*position)?.clone(),
             None => bail!(unsupported(
                 &*self.syn_repr.span(),
                 "non-initialized binding",
@@ -341,8 +341,8 @@ impl Local {
             )),
         };
 
-        if self.pattern.match_value2(&value, context)? {
-            return Ok(ExpressionOutput2::unit());
+        if self.pattern.match_value(&value, context)? {
+            return Ok(ExpressionOutput::unit());
         }
 
         let Some(diverge) = &self.diverge else {
@@ -354,7 +354,7 @@ impl Local {
                 context.error_level,
             ));
         };
-        pass_control_flow2!(diverge.execute2(context)?);
+        pass_control_flow!(diverge.execute(context)?);
         bail!(Error::new(
             ErrorId::NonDivergingElse,
             &self.pattern.syn_repr,
@@ -616,7 +616,7 @@ impl Block {
         once(self.last_expr_type())
     }
 
-    pub fn execute2(&self, context: &mut ExecutionContext<'_, '_>) -> Result<ExpressionOutput2> {
+    pub fn execute(&self, context: &mut ExecutionContext<'_, '_>) -> Result<ExpressionOutput> {
         let result = self.execute_statements2(context);
         // Locals go out of scope with the block. Dropping the frame's handles is what
         // releases the borrows they hold, so a `&mut` taken inside a block does not
@@ -635,17 +635,17 @@ impl Block {
     fn execute_statements2(
         &self,
         context: &mut ExecutionContext<'_, '_>,
-    ) -> Result<ExpressionOutput2> {
+    ) -> Result<ExpressionOutput> {
         let mut result = MemoryRef::empty();
         let last_index = self.statements.len().saturating_sub(1);
         for (index, statement) in self.statements.iter().enumerate() {
             let value = match statement {
                 Statement::Local(local) => {
-                    pass_control_flow2!(local.execute2(context)?);
+                    pass_control_flow!(local.execute(context)?);
                     MemoryRef::empty()
                 }
                 Statement::Expr(expression, semi) => {
-                    let value = pass_control_flow2!(expression.execute2(context)?);
+                    let value = pass_control_flow!(expression.execute(context)?);
                     if semi.is_none() {
                         value
                     } else {
@@ -660,7 +660,7 @@ impl Block {
                 result = value;
             }
         }
-        Ok(ExpressionOutput2::Value(result))
+        Ok(ExpressionOutput::Value(result))
     }
 
     fn substitute_params(
