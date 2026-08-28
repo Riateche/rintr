@@ -4,7 +4,7 @@ use {
         context::InterpreterContext,
         definitions::StructOrVariantDefinition,
         error::{ErrorLevel, Result},
-        execution::{ExecutionContext, ExpressionOutput2, MemoryRef},
+        execution::{ExecutionContext, ExpressionOutput, MemoryRef},
         type_::Type,
     },
     indexmap::IndexMap,
@@ -36,7 +36,7 @@ impl UnitStructOrVariantValueExpression {
         )
     }
 
-    pub fn execute2(&self, context: &mut ExecutionContext<'_, '_>) -> Result<ExpressionOutput2> {
+    pub fn execute(&self, context: &mut ExecutionContext<'_, '_>) -> Result<ExpressionOutput> {
         let value = match &self.definition {
             StructOrVariantDefinition::Struct(_) => MemoryRef::empty(),
             StructOrVariantDefinition::Variant(definition) => {
@@ -53,7 +53,7 @@ impl UnitStructOrVariantValueExpression {
                 }
             }
         };
-        Ok(ExpressionOutput2::Value(value))
+        Ok(ExpressionOutput::Value(value))
     }
 
     pub fn substitute_params(

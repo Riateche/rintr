@@ -10,7 +10,7 @@ use {
 };
 
 /// Cast `source` to `destination_type`.
-pub fn cast_value2(
+pub fn cast_value(
     source: &MemoryRef,
     source_type: &Type,
     output_memory: &MemoryRef,
@@ -18,11 +18,11 @@ pub fn cast_value2(
     span: &impl Spanned,
     error_level: ErrorLevel,
 ) -> Result<MemoryRef> {
-    if let Some(source_value) = CastSourceValue::load2(source, source_type, &span.span())? {
+    if let Some(source_value) = CastSourceValue::load(source, source_type, &span.span())? {
         if let Some(destination_int_type) =
             destination_type.as_numeric().and_then(|t| t.as_integer())
         {
-            return source_value.cast_to2(*destination_int_type, output_memory);
+            return source_value.cast_to(*destination_int_type, output_memory);
         }
     }
 
@@ -56,7 +56,7 @@ enum CastSourceValue {
 }
 
 impl CastSourceValue {
-    fn load2(source: &MemoryRef, source_type: &Type, _span: &Span) -> Result<Option<Self>> {
+    fn load(source: &MemoryRef, source_type: &Type, _span: &Span) -> Result<Option<Self>> {
         let Some(type_) = source_type.as_numeric().and_then(|t| t.as_integer()) else {
             // Only integers are supported for now.
             return Ok(None);
@@ -80,7 +80,7 @@ impl CastSourceValue {
         Ok(Some(value))
     }
 
-    fn cast_to2(
+    fn cast_to(
         self,
         destination_type: IntegerType,
         output_memory: &MemoryRef,

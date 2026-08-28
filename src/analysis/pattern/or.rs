@@ -44,13 +44,13 @@ impl OrPattern {
         Ok(())
     }
 
-    pub fn match_value2(
+    pub fn match_value(
         &self,
         value: &MemoryRef,
         context: &mut ExecutionContext<'_, '_>,
     ) -> Result<bool> {
         for case in &self.cases {
-            if case.match_value2(value, context)? {
+            if case.match_value(value, context)? {
                 return Ok(true);
             }
         }

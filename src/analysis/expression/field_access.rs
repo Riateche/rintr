@@ -4,8 +4,8 @@ use {
         context::InterpreterContext,
         definitions::{FieldsDefinitionKind, StructDefinition},
         error::{Context, Error, ErrorId, ErrorLevel, Result, ResultCollector},
-        execution::{ExecutionContext, ExpressionOutput2},
-        pass_control_flow2,
+        execution::{ExecutionContext, ExpressionOutput},
+        pass_control_flow,
         type_::{TupleType, Type},
     },
     cadd::convert::IntoType,
@@ -144,8 +144,8 @@ impl FieldAccessExpression {
         results.into()
     }
 
-    pub fn execute2(&self, context: &mut ExecutionContext<'_, '_>) -> Result<ExpressionOutput2> {
-        let base = pass_control_flow2!(self.base.execute2(context)?);
+    pub fn execute(&self, context: &mut ExecutionContext<'_, '_>) -> Result<ExpressionOutput> {
+        let base = pass_control_flow!(self.base.execute(context)?);
         let kind = self
             .kind
             .as_ref()
@@ -165,7 +165,7 @@ impl FieldAccessExpression {
         let value = base
             .slice(offset..offset + field_size)
             .map_err(|err| err.with_span(&self.syn_repr))?;
-        Ok(ExpressionOutput2::Value(value))
+        Ok(ExpressionOutput::Value(value))
     }
 
     pub fn substitute_params(

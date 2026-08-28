@@ -37,13 +37,13 @@ impl LiteralPattern {
         context.equalize_types(&self.literal.type_, &self.syn_repr.span(), self_type, None)
     }
 
-    pub fn match_value2(
+    pub fn match_value(
         &self,
         value: &MemoryRef,
         context: &mut ExecutionContext<'_, '_>,
     ) -> Result<bool> {
         let memory = context.self_stack_memory()?;
-        let expected = self.literal.value2(&memory, context.error_level)?;
+        let expected = self.literal.value(&memory, context.error_level)?;
         expected.data_equals(value)
     }
 

@@ -3,8 +3,8 @@ use {
         analysis::{Block, context::AnalysisContext, expression::Expression},
         context::InterpreterContext,
         error::{ErrorLevel, Result, ResultCollector},
-        execution::{ExecutionContext, ExpressionOutput2},
-        pass_control_flow2,
+        execution::{ExecutionContext, ExpressionOutput},
+        pass_control_flow,
         scope_path::ScopePathComponent,
         type_::Type,
     },
@@ -92,14 +92,14 @@ impl IfExpression {
         results.into()
     }
 
-    pub fn execute2(&self, context: &mut ExecutionContext<'_, '_>) -> Result<ExpressionOutput2> {
-        let condition = pass_control_flow2!(self.condition.execute2(context)?);
+    pub fn execute(&self, context: &mut ExecutionContext<'_, '_>) -> Result<ExpressionOutput> {
+        let condition = pass_control_flow!(self.condition.execute(context)?);
         if condition.load_value()? {
-            self.then.execute2(context)
+            self.then.execute(context)
         } else if let Some(else_) = &self.else_ {
-            else_.execute2(context)
+            else_.execute(context)
         } else {
-            Ok(ExpressionOutput2::unit())
+            Ok(ExpressionOutput::unit())
         }
     }
 

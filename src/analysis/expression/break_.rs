@@ -3,8 +3,8 @@ use {
         analysis::{context::AnalysisContext, expression::Expression},
         context::InterpreterContext,
         error::{ErrorLevel, Result, ResultCollector},
-        execution::{BreakRequest2, ExecutionContext, ExpressionOutput2},
-        pass_control_flow2,
+        execution::{BreakRequest, ExecutionContext, ExpressionOutput},
+        pass_control_flow,
         type_::Type,
     },
     indexmap::IndexMap,
@@ -41,12 +41,12 @@ impl BreakExpression {
         results.into()
     }
 
-    pub fn execute2(&self, context: &mut ExecutionContext<'_, '_>) -> Result<ExpressionOutput2> {
+    pub fn execute(&self, context: &mut ExecutionContext<'_, '_>) -> Result<ExpressionOutput> {
         let value = match &self.value {
-            Some(value) => Some(pass_control_flow2!(value.execute2(context)?)),
+            Some(value) => Some(pass_control_flow!(value.execute(context)?)),
             None => None,
         };
-        Ok(ExpressionOutput2::Break(BreakRequest2 {
+        Ok(ExpressionOutput::Break(BreakRequest {
             span: self.syn_repr.span().into_owned(),
             label: self.syn_repr.label.clone().map(Into::into),
             value,

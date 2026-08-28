@@ -3,7 +3,7 @@ use {
         analysis::{Block, context::AnalysisContext},
         context::InterpreterContext,
         error::{ErrorLevel, Result, ResultCollector},
-        execution::{ExecutionContext, ExpressionOutput2},
+        execution::{ExecutionContext, ExpressionOutput},
         scope_path::ScopePathComponent,
         type_::Type,
     },
@@ -44,8 +44,8 @@ impl BlockExpression {
         results.into()
     }
 
-    pub fn execute2(&self, context: &mut ExecutionContext<'_, '_>) -> Result<ExpressionOutput2> {
-        self.block.execute2(context)
+    pub fn execute(&self, context: &mut ExecutionContext<'_, '_>) -> Result<ExpressionOutput> {
+        self.block.execute(context)
     }
 
     pub fn substitute_params(

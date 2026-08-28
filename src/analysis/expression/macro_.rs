@@ -11,8 +11,8 @@ use {
         context::InterpreterContext,
         ensure,
         error::{Context, Error, ErrorId, ErrorLevel, Result, ResultCollector, unsupported},
-        execution::{ExecutionContext, ExpressionOutput2},
-        pass_control_flow2,
+        execution::{ExecutionContext, ExpressionOutput},
+        pass_control_flow,
         type_::Type,
     },
     indexmap::IndexMap,
@@ -158,10 +158,10 @@ impl MacroExpression {
         results.into()
     }
 
-    pub fn execute2(&self, context: &mut ExecutionContext<'_, '_>) -> Result<ExpressionOutput2> {
+    pub fn execute(&self, context: &mut ExecutionContext<'_, '_>) -> Result<ExpressionOutput> {
         let mut values = Vec::with_capacity(self.arguments.len());
         for argument in &self.arguments {
-            values.push(pass_control_flow2!(argument.execute2(context)?));
+            values.push(pass_control_flow!(argument.execute(context)?));
         }
         let displayed = values
             .iter()
@@ -199,7 +199,7 @@ impl MacroExpression {
                 );
             }
         }
-        Ok(ExpressionOutput2::unit())
+        Ok(ExpressionOutput::unit())
     }
 
     pub fn substitute_params(

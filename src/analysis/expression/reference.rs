@@ -3,8 +3,8 @@ use {
         analysis::{context::AnalysisContext, expression::Expression},
         context::InterpreterContext,
         error::{ErrorLevel, Result, ResultCollector},
-        execution::{ExecutionContext, ExpressionOutput2},
-        pass_control_flow2,
+        execution::{ExecutionContext, ExpressionOutput},
+        pass_control_flow,
         type_::Type,
     },
     derive_more::From,
@@ -71,12 +71,12 @@ impl ReferenceExpression {
         results.into()
     }
 
-    pub fn execute2(&self, context: &mut ExecutionContext<'_, '_>) -> Result<ExpressionOutput2> {
-        let target = pass_control_flow2!(self.base.execute2(context)?);
+    pub fn execute(&self, context: &mut ExecutionContext<'_, '_>) -> Result<ExpressionOutput> {
+        let target = pass_control_flow!(self.base.execute(context)?);
         let ref_memory = context
             .self_stack_memory()?
             .store_and_clone(&target.addr())?;
-        Ok(ExpressionOutput2::Value(ref_memory))
+        Ok(ExpressionOutput::Value(ref_memory))
     }
 
     pub fn substitute_params(

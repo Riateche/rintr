@@ -159,7 +159,7 @@ impl Pattern {
     /// Try to match `value`, adding every binding the pattern introduces to the current
     /// frame. Returns `false` if the value doesn't match, in which case some bindings
     /// may already have been added; the caller only reads them after a match.
-    pub fn match_value2(
+    pub fn match_value(
         &self,
         value: &MemoryRef,
         context: &mut ExecutionContext<'_, '_>,
@@ -172,18 +172,18 @@ impl Pattern {
             self_type: Some(&self.type_),
         };
         match &self.kind {
-            PatternKind::Const(pattern) => pattern.match_value2(value, context),
-            PatternKind::StructOrVariant(pattern) => pattern.match_value2(value, context),
-            PatternKind::NewBinding(pattern) => pattern.match_value2(value, context),
-            PatternKind::Literal(pattern) => pattern.match_value2(value, context),
-            PatternKind::Or(pattern) => pattern.match_value2(value, context),
-            PatternKind::Parenthesized(pattern) => pattern.inner.match_value2(value, context),
+            PatternKind::Const(pattern) => pattern.match_value(value, context),
+            PatternKind::StructOrVariant(pattern) => pattern.match_value(value, context),
+            PatternKind::NewBinding(pattern) => pattern.match_value(value, context),
+            PatternKind::Literal(pattern) => pattern.match_value(value, context),
+            PatternKind::Or(pattern) => pattern.match_value(value, context),
+            PatternKind::Parenthesized(pattern) => pattern.inner.match_value(value, context),
             PatternKind::Range(pattern) => bail!(unsupported(
                 &pattern.syn_repr,
                 "range pattern",
                 context.error_level
             )),
-            PatternKind::Reference(pattern) => pattern.match_value2(value, context),
+            PatternKind::Reference(pattern) => pattern.match_value(value, context),
             // `..` matches whatever the enclosing pattern didn't ask for; the enclosing
             // pattern is what decides which fields that is.
             PatternKind::Rest(_) => Ok(true),
@@ -192,7 +192,7 @@ impl Pattern {
                 "slice pattern",
                 context.error_level
             )),
-            PatternKind::Tuple(pattern) => pattern.match_value2(value, context),
+            PatternKind::Tuple(pattern) => pattern.match_value(value, context),
             PatternKind::Wild(_) => Ok(true),
         }
     }

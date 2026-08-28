@@ -10,7 +10,7 @@ use {
         },
         ensure,
         error::{Context, ErrorLevel, Result},
-        execution::{MemoryRef, MemoryStore, execute_const_body2},
+        execution::{MemoryRef, MemoryStore, execute_const_body},
         scope_path::{EnumVariantPath, ScopePath},
         type_::{EnumType, FnType, IntegerType, Type},
     },
@@ -829,7 +829,7 @@ fn parse_discriminant_repr(
     )?;
     // TODO: deallocate
     let output_memory = context.memory.allocate(discriminant_type.byte_size(), 1)?;
-    let value = execute_const_body2(context, &body, &output_memory, error_level)?;
+    let value = execute_const_body(context, &body, &output_memory, error_level)?;
     let value = match discriminant_type {
         IntegerType::I8 => value.load_value::<i8>()?.into(),
         IntegerType::I16 => value.load_value::<i16>()?.into(),

@@ -63,7 +63,7 @@ impl TuplePattern {
         Ok(())
     }
 
-    pub fn match_value2(
+    pub fn match_value(
         &self,
         value: &MemoryRef,
         context: &mut ExecutionContext<'_, '_>,
@@ -74,7 +74,7 @@ impl TuplePattern {
                 .type_
                 .byte_size(context.interpreter, &field.syn_repr.span())?;
             let field_value = value.slice(pos..pos + size)?;
-            if !field.match_value2(&field_value, context)? {
+            if !field.match_value(&field_value, context)? {
                 return Ok(false);
             }
             pos += size;

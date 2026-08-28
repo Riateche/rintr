@@ -5,7 +5,7 @@ use {
         context::InterpreterContext,
         definitions::FunctionDefinition,
         error::{Error, ErrorId, ErrorLevel, Result},
-        execution::{ExecutionContext, ExpressionOutput2},
+        execution::{ExecutionContext, ExpressionOutput},
         type_::Type,
     },
     derive_more::From,
@@ -191,10 +191,10 @@ impl FunctionPointerExpression {
         Ok(())
     }
 
-    pub fn execute2(&self, context: &mut ExecutionContext<'_, '_>) -> Result<ExpressionOutput2> {
+    pub fn execute(&self, context: &mut ExecutionContext<'_, '_>) -> Result<ExpressionOutput> {
         let memory = context.self_stack_memory()?;
         memory.store_fn(&self.definition, &context.interpreter.memory)?;
-        Ok(ExpressionOutput2::Value(memory))
+        Ok(ExpressionOutput::Value(memory))
     }
 
     pub fn substitute_params(

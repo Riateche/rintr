@@ -3,8 +3,8 @@ use {
         analysis::{context::AnalysisContext, expression::Expression},
         context::InterpreterContext,
         error::{ErrorLevel, Result, ResultCollector},
-        execution::{ExecutionContext, ExpressionOutput2},
-        pass_control_flow2,
+        execution::{ExecutionContext, ExpressionOutput},
+        pass_control_flow,
         type_::{TupleType, Type},
     },
     indexmap::IndexMap,
@@ -61,14 +61,14 @@ impl TupleExpression {
         results.into()
     }
 
-    pub fn execute2(&self, context: &mut ExecutionContext<'_, '_>) -> Result<ExpressionOutput2> {
+    pub fn execute(&self, context: &mut ExecutionContext<'_, '_>) -> Result<ExpressionOutput> {
         let mut fields = Vec::with_capacity(self.fields.len());
         for field in &self.fields {
-            fields.push(pass_control_flow2!(field.execute2(context)?));
+            fields.push(pass_control_flow!(field.execute(context)?));
         }
         let output = context.self_stack_memory()?;
         output.set_from_multiple(&fields)?;
-        Ok(ExpressionOutput2::Value(output))
+        Ok(ExpressionOutput::Value(output))
     }
 
     pub fn substitute_params(

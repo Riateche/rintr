@@ -8,9 +8,9 @@ use {
         context::InterpreterContext,
         definitions::TraitInstance,
         error::{Context, Error, ErrorId, ErrorLevel, Result, ResultCollector},
-        execution::{ExecutionContext, ExpressionOutput2},
+        execution::{ExecutionContext, ExpressionOutput},
         operators::unary_op_to_trait,
-        pass_control_flow2,
+        pass_control_flow,
         type_::Type,
     },
     derive_more::From,
@@ -176,7 +176,7 @@ impl UnaryExpression {
         )?))
     }
 
-    pub fn execute2(&self, context: &mut ExecutionContext<'_, '_>) -> Result<ExpressionOutput2> {
+    pub fn execute(&self, context: &mut ExecutionContext<'_, '_>) -> Result<ExpressionOutput> {
         // `!` and `-` were promoted to trait method calls during analysis; `*` is not,
         // because it is not dispatched through `Deref` yet.
         if !matches!(self.syn_repr.op(), UnOp::Deref(_)) {
@@ -185,7 +185,7 @@ impl UnaryExpression {
                 "unary operator was not resolved during analysis"
             );
         }
-        let source = pass_control_flow2!(self.base.execute2(context)?);
+        let source = pass_control_flow!(self.base.execute(context)?);
         // The expression wasn't promoted to a trait method call, so
         // we assume that source is a plain reference or pointer.
         let addr = source.load_value::<usize>()?;
@@ -194,7 +194,7 @@ impl UnaryExpression {
             .context(ErrorLevel::Detailed, "missing self_type")?
             .byte_size(context.interpreter, &self.syn_repr.span())?;
         let output = context.interpreter.memory.load_ref(addr, len)?;
-        Ok(ExpressionOutput2::Value(output))
+        Ok(ExpressionOutput::Value(output))
     }
 
     pub fn substitute_params(

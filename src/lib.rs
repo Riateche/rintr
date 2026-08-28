@@ -65,7 +65,7 @@ use {
     crate::{
         builtins::override_builtins,
         error::unsupported,
-        execution::{CallFrame, ExecutionContext, MemoryRef, call_function2},
+        execution::{CallFrame, ExecutionContext, MemoryRef, call_function},
         namespace::ValueNamespaceItemKind,
         package::Package,
         type_::Type,
@@ -239,7 +239,7 @@ impl Interpreter {
             self_stack_frame_slice: None,
             self_type: None,
         };
-        call_function2(
+        call_function(
             &mut execution_context,
             &main_function,
             Vec::new(),
@@ -303,7 +303,7 @@ impl Interpreter {
                 self_stack_frame_slice: None,
                 self_type: None,
             };
-            match call_function2(
+            match call_function(
                 &mut execution_context,
                 test_fn,
                 Vec::new(),

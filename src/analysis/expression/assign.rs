@@ -3,8 +3,8 @@ use {
         analysis::{context::AnalysisContext, expression::Expression},
         context::InterpreterContext,
         error::{ErrorLevel, Result, ResultCollector},
-        execution::{ExecutionContext, ExpressionOutput2},
-        pass_control_flow2,
+        execution::{ExecutionContext, ExpressionOutput},
+        pass_control_flow,
         type_::Type,
     },
     indexmap::IndexMap,
@@ -44,13 +44,13 @@ impl AssignExpression {
         results.into()
     }
 
-    pub fn execute2(&self, context: &mut ExecutionContext<'_, '_>) -> Result<ExpressionOutput2> {
+    pub fn execute(&self, context: &mut ExecutionContext<'_, '_>) -> Result<ExpressionOutput> {
         // The right side is evaluated first.
-        let right = pass_control_flow2!(self.right.execute2(context)?);
-        let left = pass_control_flow2!(self.left.execute2(context)?);
+        let right = pass_control_flow!(self.right.execute(context)?);
+        let left = pass_control_flow!(self.left.execute(context)?);
         // TODO: validate place expression.
         left.set_from(&right)?;
-        Ok(ExpressionOutput2::unit())
+        Ok(ExpressionOutput::unit())
     }
 
     pub fn substitute_params(
