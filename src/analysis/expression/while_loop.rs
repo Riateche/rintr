@@ -4,10 +4,7 @@ use {
         bail,
         context::InterpreterContext,
         error::{Error, ErrorId, ErrorLevel, Result, ResultCollector},
-        execution::{
-            ExecutionContext, ExpressionOutput, ExpressionOutput2, LoopOutcome, LoopOutcome2,
-            bool_value, handle_loop_iteration, handle_loop_iteration2,
-        },
+        execution::{ExecutionContext, ExpressionOutput2, LoopOutcome2, handle_loop_iteration2},
         scope_path::ScopePathComponent,
         type_::Type,
     },
@@ -54,47 +51,6 @@ impl WhileLoopExpression {
         results.add(context.equalize_types(self_type, &self.syn_repr.span(), &Type::UNIT, None));
         // TODO: forbid breaks with value inside while loop
         results.into()
-    }
-
-    pub fn execute(&self, context: &mut ExecutionContext<'_, '_>) -> Result<ExpressionOutput> {
-        let label = self.syn_repr.label.clone().map(Into::into);
-        loop {
-            let condition = match self.condition.execute(context)? {
-                ExpressionOutput::Value(value) => value,
-                // A `break`/`continue` in the condition is handled like one in the body,
-                // but an unlabeled one has no loop to target: this loop's own body never
-                // ran, so it cannot be what is being left.
-                ExpressionOutput::Break(request) if request.label.is_none() => {
-                    bail!(Error::new(
-                        ErrorId::BreakWithoutLabelInCondition,
-                        &request.span,
-                        "`break` with no label in the condition of a `while` loop",
-                        "unlabeled `break` in the condition of a `while` loop",
-                        context.error_level,
-                    ));
-                }
-                ExpressionOutput::Continue(request) if request.label.is_none() => {
-                    bail!(Error::new(
-                        ErrorId::ContinueWithoutLabelInCondition,
-                        &request.span,
-                        "`continue` with no label in the condition of a `while` loop",
-                        "unlabeled `continue` in the condition of a `while` loop",
-                        context.error_level,
-                    ));
-                }
-                other => match handle_loop_iteration(other, label.as_ref()) {
-                    LoopOutcome::Continue => continue,
-                    LoopOutcome::Finished(output) => return Ok(output),
-                },
-            };
-            if !bool_value(&condition, &self.syn_repr.cond, context.error_level)? {
-                return Ok(ExpressionOutput::unit());
-            }
-            match handle_loop_iteration(self.body.execute(context)?, label.as_ref()) {
-                LoopOutcome::Continue => {}
-                LoopOutcome::Finished(output) => return Ok(output),
-            }
-        }
     }
 
     pub fn execute2(&self, context: &mut ExecutionContext<'_, '_>) -> Result<ExpressionOutput2> {

@@ -4,9 +4,8 @@ use {
         context::InterpreterContext,
         definitions::StructOrVariantDefinition,
         error::{ErrorLevel, Result},
-        execution::{ExecutionContext, ExpressionOutput, ExpressionOutput2, MemoryRef},
+        execution::{ExecutionContext, ExpressionOutput2, MemoryRef},
         type_::Type,
-        value::{EnumValue, FieldsValueKind, StructValue, ValueBox},
     },
     indexmap::IndexMap,
     proc_macro2::Span,
@@ -35,18 +34,6 @@ impl UnitStructOrVariantValueExpression {
             &self.definition.as_type(),
             None,
         )
-    }
-
-    pub fn execute(&self, _context: &mut ExecutionContext<'_, '_>) -> Result<ExpressionOutput> {
-        let value = match &self.definition {
-            StructOrVariantDefinition::Struct(definition) => ValueBox::new(
-                StructValue::new_validated(definition.clone(), FieldsValueKind::Unit),
-            ),
-            StructOrVariantDefinition::Variant(definition) => ValueBox::new(
-                EnumValue::new_validated(definition.clone(), FieldsValueKind::Unit),
-            ),
-        };
-        Ok(ExpressionOutput::Value(value))
     }
 
     pub fn execute2(&self, context: &mut ExecutionContext<'_, '_>) -> Result<ExpressionOutput2> {

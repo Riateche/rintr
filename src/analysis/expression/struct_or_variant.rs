@@ -8,18 +8,16 @@ use {
         context::InterpreterContext,
         definitions::{FieldDefinition, FieldsDefinitionKind, StructOrVariantDefinition},
         error::{Context, Error, ErrorId, ErrorLevel, Result, ResultCollector},
-        execution::{ExecutionContext, ExpressionOutput, ExpressionOutput2},
-        pass_control_flow, pass_control_flow2,
+        execution::{ExecutionContext, ExpressionOutput2},
+        pass_control_flow2,
         path_resolver::{PathContext, resolve_path_as_struct_variant_or_union},
         type_::Type,
-        value::{EnumValue, FieldsValueKind, StructValue, ValueBox},
     },
     cadd::convert::IntoType,
     indexmap::IndexMap,
     itertools::Itertools,
     proc_macro2::Span,
     serde::{Deserialize, Serialize},
-    std::collections::HashMap,
     syn::{Ident, spanned::Spanned},
 };
 
@@ -268,45 +266,6 @@ impl StructOrVariantExpression {
                 definition.ident()
             ),
         }
-    }
-
-    pub fn execute(&self, context: &mut ExecutionContext<'_, '_>) -> Result<ExpressionOutput> {
-        let mut named = HashMap::new();
-        let mut unnamed = Vec::new();
-        for field in &self.fields {
-            let definition = field_definition(self.definition.fields(), &field.syn_repr.member)
-                .context(context.error_level, "unknown field in struct expression")?;
-            let ident = definition.ident().cloned();
-            let index = definition.index();
-            let value = pass_control_flow!(field.value.execute(context)?);
-            match ident {
-                Some(ident) => {
-                    named.insert(ident, value);
-                }
-                None => unnamed.push((index, value)),
-            }
-        }
-
-        let fields = match self.definition.fields() {
-            FieldsDefinitionKind::Named(_) => FieldsValueKind::Named(named),
-            FieldsDefinitionKind::Unnamed(_) => {
-                // Fields may be written in any order, but the value holds them in
-                // declaration order.
-                unnamed.sort_by_key(|(index, _)| *index);
-                FieldsValueKind::Unnamed(unnamed.into_iter().map(|(_, value)| value).collect())
-            }
-            FieldsDefinitionKind::Unit => FieldsValueKind::Unit,
-        };
-
-        let value = match &self.definition {
-            StructOrVariantDefinition::Struct(definition) => {
-                ValueBox::new(StructValue::new_validated(definition.clone(), fields))
-            }
-            StructOrVariantDefinition::Variant(definition) => {
-                ValueBox::new(EnumValue::new_validated(definition.clone(), fields))
-            }
-        };
-        Ok(ExpressionOutput::Value(value))
     }
 
     pub fn execute2(&self, context: &mut ExecutionContext<'_, '_>) -> Result<ExpressionOutput2> {

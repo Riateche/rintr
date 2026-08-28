@@ -4,7 +4,7 @@ use {
     crate::{
         analysis::{FunctionAnalysisInput, FunctionBody, SynFn},
         bail,
-        builtins::{BuiltinFn, BuiltinFn2},
+        builtins::BuiltinFn2,
         context::InterpreterContext,
         definitions::{
             EnumVariantDefinition, StructDefinition, StructOrVariantDefinition, TraitInstance,
@@ -14,10 +14,10 @@ use {
         error::{Context, ErrorLevel, Result},
         parser::ItemFnNoBody,
         path_resolver::PathContext,
+        scope_path::ScopePath,
         scopes::TraitRequest,
-        type_::Type,
+        type_::{FnType, Type},
         type_inference::{syn_return_type_to_type, syn_type_to_type},
-        value::FnValue,
     },
     derivative::Derivative,
     derive_more::From,
@@ -32,8 +32,6 @@ use {
     },
     syn::Ident,
 };
-
-use crate::{scope_path::ScopePath, type_::FnType, value::ValueBox};
 
 #[derive(Debug, Clone, PartialEq, From, Serialize, Deserialize)]
 pub enum FunctionItemKind {
@@ -161,9 +159,6 @@ struct FunctionDefinitionInner {
     /// `builtin` takes precedence over `implementation`.
     #[serde(skip)]
     #[derivative(Debug = "ignore")]
-    builtin: Option<BuiltinFn>,
-    #[serde(skip)]
-    #[derivative(Debug = "ignore")]
     builtin2: Option<BuiltinFn2>,
 }
 
@@ -261,7 +256,6 @@ impl FunctionDefinition {
             has_receiver_argument: item.has_receiver_argument(),
             fn_type,
             fn_scope_path: fn_scope_path.clone(),
-            builtin: None,
             builtin2: None,
         })))
     }
@@ -291,7 +285,6 @@ impl FunctionDefinition {
             has_receiver_argument: false,
             fn_type,
             fn_scope_path,
-            builtin: None,
             builtin2: None,
         }))
     }
@@ -316,10 +309,6 @@ impl FunctionDefinition {
         &self.0.fn_scope_path
     }
 
-    pub fn as_value(&self) -> ValueBox {
-        ValueBox::new(FnValue(self.clone()))
-    }
-
     pub fn type_params(&self) -> &TypeParameters {
         &self.0.type_params
     }
@@ -332,16 +321,8 @@ impl FunctionDefinition {
         Arc::make_mut(&mut self.0).impl_or_trait_params.as_mut()
     }
 
-    pub fn builtin(&self) -> Option<&BuiltinFn> {
-        self.0.builtin.as_ref()
-    }
-
     pub fn builtin2(&self) -> Option<&BuiltinFn2> {
         self.0.builtin2.as_ref()
-    }
-
-    pub fn set_builtin(&mut self, builtin: Option<BuiltinFn>) {
-        Arc::make_mut(&mut self.0).builtin = builtin;
     }
 
     pub fn set_builtin2(&mut self, builtin: Option<BuiltinFn2>) {
@@ -388,7 +369,6 @@ impl FunctionDefinition {
                 .fn_type
                 .substitute_params(context, span, mapping, error_level)?,
             fn_scope_path: self.0.fn_scope_path.clone(),
-            builtin: self.0.builtin.clone(),
             builtin2: self.0.builtin2.clone(),
         };
 

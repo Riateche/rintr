@@ -6,7 +6,6 @@ use {
         error::{ErrorLevel, Result},
         execution::MemoryRef,
         type_::{SEARCHABLE_PLACEHOLDER, Type},
-        value::StructValue,
     },
     itertools::Itertools,
     proc_macro2::Span,
@@ -69,17 +68,6 @@ impl StructType {
         self.struct_definition(context, span, ErrorLevel::Detailed)?
             .fields()
             .try_byte_size(context, span)
-    }
-
-    pub fn value_from_bytes(
-        &self,
-        context: &InterpreterContext,
-        span: &Span,
-        bytes: &[u8],
-    ) -> Result<StructValue> {
-        let definition = self.struct_definition(context, span, ErrorLevel::Detailed)?;
-        let fields = definition.fields().value_from_bytes(context, span, bytes)?;
-        Ok(StructValue::new_validated(definition, fields))
     }
 
     pub fn description_for_error(&self) -> String {

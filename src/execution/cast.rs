@@ -1,42 +1,13 @@
 use {
     crate::{
         bail,
-        error::{Context, Error, ErrorId, ErrorLevel, Result},
+        error::{Error, ErrorId, ErrorLevel, Result},
         execution::MemoryRef,
         type_::{IntegerType, Type},
-        value::ValueBox,
     },
     proc_macro2::Span,
     syn::spanned::Spanned,
 };
-
-/// Cast `source` to `destination_type`.
-pub fn cast_value(
-    source: &ValueBox,
-    destination_type: &Type,
-    span: &impl Spanned,
-    error_level: ErrorLevel,
-) -> Result<ValueBox> {
-    if let Some(source_value) = CastSourceValue::load(source, &span.span())? {
-        if let Some(destination_int_type) =
-            destination_type.as_numeric().and_then(|t| t.as_integer())
-        {
-            return Ok(source_value.cast_to(*destination_int_type));
-        }
-    }
-
-    bail!(Error::new(
-        ErrorId::InvalidCast,
-        span,
-        format!(
-            "unable to cast from {} to {}",
-            source.type_().description_for_error(),
-            destination_type.description_for_error()
-        ),
-        "an `as` expression can only be used to convert between primitive types or to coerce to a specific trait object",
-        error_level
-    ));
-}
 
 /// Cast `source` to `destination_type`.
 pub fn cast_value2(
@@ -85,81 +56,6 @@ enum CastSourceValue {
 }
 
 impl CastSourceValue {
-    fn load(source: &ValueBox, span: &Span) -> Result<Option<Self>> {
-        let Some(type_) = source.type_().as_numeric().and_then(|t| t.as_integer()) else {
-            // Only integers are supported for now.
-            return Ok(None);
-        };
-
-        let source = source.try_read(span)?;
-
-        let err = "value downcast failed";
-        let value = match type_ {
-            IntegerType::I8 => Self::I8(
-                *source
-                    .downcast_ref::<i8>()
-                    .context(ErrorLevel::Detailed, err)?,
-            ),
-            IntegerType::I16 => Self::I16(
-                *source
-                    .downcast_ref::<i16>()
-                    .context(ErrorLevel::Detailed, err)?,
-            ),
-            IntegerType::I32 => Self::I32(
-                *source
-                    .downcast_ref::<i32>()
-                    .context(ErrorLevel::Detailed, err)?,
-            ),
-            IntegerType::I64 => Self::I64(
-                *source
-                    .downcast_ref::<i64>()
-                    .context(ErrorLevel::Detailed, err)?,
-            ),
-            IntegerType::I128 => Self::I128(
-                *source
-                    .downcast_ref::<i128>()
-                    .context(ErrorLevel::Detailed, err)?,
-            ),
-            IntegerType::U8 => Self::U8(
-                *source
-                    .downcast_ref::<u8>()
-                    .context(ErrorLevel::Detailed, err)?,
-            ),
-            IntegerType::U16 => Self::U16(
-                *source
-                    .downcast_ref::<u16>()
-                    .context(ErrorLevel::Detailed, err)?,
-            ),
-            IntegerType::U32 => Self::U32(
-                *source
-                    .downcast_ref::<u32>()
-                    .context(ErrorLevel::Detailed, err)?,
-            ),
-            IntegerType::U64 => Self::U64(
-                *source
-                    .downcast_ref::<u64>()
-                    .context(ErrorLevel::Detailed, err)?,
-            ),
-            IntegerType::U128 => Self::U128(
-                *source
-                    .downcast_ref::<u128>()
-                    .context(ErrorLevel::Detailed, err)?,
-            ),
-            IntegerType::ISize => Self::ISize(
-                *source
-                    .downcast_ref::<isize>()
-                    .context(ErrorLevel::Detailed, err)?,
-            ),
-            IntegerType::USize => Self::USize(
-                *source
-                    .downcast_ref::<usize>()
-                    .context(ErrorLevel::Detailed, err)?,
-            ),
-        };
-
-        Ok(Some(value))
-    }
-
     fn load2(source: &MemoryRef, source_type: &Type, _span: &Span) -> Result<Option<Self>> {
         let Some(type_) = source_type.as_numeric().and_then(|t| t.as_integer()) else {
             // Only integers are supported for now.
@@ -182,42 +78,6 @@ impl CastSourceValue {
         };
 
         Ok(Some(value))
-    }
-
-    fn cast_to(self, destination_type: IntegerType) -> ValueBox {
-        macro_rules! cast_to_type {
-            ($type_:ty) => {
-                match self {
-                    Self::I8(source) => source as $type_,
-                    Self::I16(source) => source as $type_,
-                    Self::I32(source) => source as $type_,
-                    Self::I64(source) => source as $type_,
-                    Self::I128(source) => source as $type_,
-                    Self::U8(source) => source as $type_,
-                    Self::U16(source) => source as $type_,
-                    Self::U32(source) => source as $type_,
-                    Self::U64(source) => source as $type_,
-                    Self::U128(source) => source as $type_,
-                    Self::ISize(source) => source as $type_,
-                    Self::USize(source) => source as $type_,
-                }
-            };
-        }
-
-        match destination_type {
-            IntegerType::I8 => ValueBox::new(cast_to_type!(i8)),
-            IntegerType::I16 => ValueBox::new(cast_to_type!(i16)),
-            IntegerType::I32 => ValueBox::new(cast_to_type!(i32)),
-            IntegerType::I64 => ValueBox::new(cast_to_type!(i64)),
-            IntegerType::I128 => ValueBox::new(cast_to_type!(i128)),
-            IntegerType::U8 => ValueBox::new(cast_to_type!(u8)),
-            IntegerType::U16 => ValueBox::new(cast_to_type!(u16)),
-            IntegerType::U32 => ValueBox::new(cast_to_type!(u32)),
-            IntegerType::U64 => ValueBox::new(cast_to_type!(u64)),
-            IntegerType::U128 => ValueBox::new(cast_to_type!(u128)),
-            IntegerType::ISize => ValueBox::new(cast_to_type!(isize)),
-            IntegerType::USize => ValueBox::new(cast_to_type!(usize)),
-        }
     }
 
     fn cast_to2(

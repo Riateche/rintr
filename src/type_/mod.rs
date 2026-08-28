@@ -25,7 +25,6 @@ use {
         execution::MemoryRef,
         package_id::LANGUAGE_PRELUDE_PACKAGE_ID,
         scope_path::{ScopePath, ScopePathComponent},
-        value::Value,
     },
     derive_more::From,
     indexmap::IndexMap,
@@ -404,61 +403,6 @@ impl Type {
                 ErrorLevel::Detailed,
             )
         })
-    }
-
-    pub fn value_from_bytes(
-        &self,
-        context: &InterpreterContext,
-        span: &Span,
-        bytes: &[u8],
-    ) -> Result<Box<dyn Value>> {
-        match self {
-            Type::Numeric(type_) => type_.value_from_bytes(span, bytes),
-            Type::Str => bail!(unsupported(span, "Str from bytes", ErrorLevel::Detailed)),
-            Type::Never => bail!(unsupported(span, "Never from bytes", ErrorLevel::Detailed)),
-            Type::Slice { item: _ } => {
-                bail!(unsupported(span, "Slice from bytes", ErrorLevel::Detailed))
-            }
-            Type::Tuple(_type_) => {
-                bail!(unsupported(span, "Tuple from bytes", ErrorLevel::Detailed))
-            }
-            Type::Enum(type_) => type_
-                .value_from_bytes(context, span, bytes)
-                .map(|v| Box::new(v) as Box<dyn Value>),
-            Type::Struct(type_) => type_
-                .value_from_bytes(context, span, bytes)
-                .map(|v| Box::new(v) as Box<dyn Value>),
-            Type::Fn(_type_) => bail!(unsupported(span, "Fn from bytes", ErrorLevel::Detailed)),
-            Type::Ref { target: _ } => {
-                bail!(unsupported(span, "Ref from bytes", ErrorLevel::Detailed))
-            }
-            Type::RefMut { target: _ } => {
-                bail!(unsupported(span, "RefMut from bytes", ErrorLevel::Detailed))
-            }
-            Type::Pointer(type_) => type_.value_from_bytes(context, span, bytes),
-            Type::DeferredDeref { target: _ } => {
-                bail!(unsupported(
-                    span,
-                    "DeferredDeref from bytes",
-                    ErrorLevel::Detailed
-                ))
-            }
-            Type::GenericParameter(_param) => {
-                bail!(
-                    ErrorLevel::Detailed,
-                    "cannot convert bytes to type parameter"
-                )
-            }
-            Type::AssociatedType(_param) => {
-                bail!(
-                    ErrorLevel::Detailed,
-                    "cannot convert bytes to associated type"
-                )
-            }
-            Type::Unknown(_) | Type::Infer => {
-                bail!(ErrorLevel::Detailed, "cannot convert bytes to unknown type")
-            }
-        }
     }
 
     pub fn as_generic_parameter(&self) -> Option<&TypeParameter> {

@@ -4,21 +4,19 @@ use {
     crate::{
         bail,
         context::InterpreterContext,
-        ensure,
         error::{Context, ErrorLevel, Result},
         execution::MemoryRef,
         path_resolver::PathContext,
         scope_path::ScopePath,
         type_::Type,
         type_inference::syn_type_to_type,
-        value::{FieldsValueKind, ValueBox},
     },
     cadd::convert::IntoType,
     indexmap::IndexMap,
     itertools::Itertools,
     proc_macro2::Span,
     serde::{Deserialize, Serialize},
-    std::{collections::HashMap, fmt::Debug},
+    std::fmt::Debug,
     syn::{Ident, spanned::Spanned},
 };
 
@@ -119,56 +117,6 @@ impl FieldsDefinitionKind {
             FieldsDefinitionKind::Unit => {}
         }
         Ok(Some(sum))
-    }
-
-    pub fn value_from_bytes(
-        &self,
-        context: &InterpreterContext,
-        span: &Span,
-        bytes: &[u8],
-    ) -> Result<FieldsValueKind> {
-        match self {
-            FieldsDefinitionKind::Named(fields) => {
-                let mut values = HashMap::new();
-                let mut pos = 0;
-                for field in fields.values() {
-                    let size = field.type_.byte_size(context, span)?;
-                    let field_bytes = bytes
-                        .get(pos..pos + size)
-                        .context(ErrorLevel::Detailed, "too few bytes")?;
-                    let value = field.type_.value_from_bytes(context, span, field_bytes)?;
-                    values.insert(
-                        field
-                            .ident()
-                            .context(ErrorLevel::Detailed, "missing ident for named field")?
-                            .clone(),
-                        ValueBox::from_boxed(value),
-                    );
-                    pos += size;
-                }
-                ensure!(pos == bytes.len(), ErrorLevel::Detailed, "too many bytes");
-                Ok(FieldsValueKind::Named(values))
-            }
-            FieldsDefinitionKind::Unnamed(fields) => {
-                let mut values = Vec::new();
-                let mut pos = 0;
-                for field in fields {
-                    let size = field.type_.byte_size(context, span)?;
-                    let field_bytes = bytes
-                        .get(pos..pos + size)
-                        .context(ErrorLevel::Detailed, "too few bytes")?;
-                    let value = field.type_.value_from_bytes(context, span, field_bytes)?;
-                    values.push(ValueBox::from_boxed(value));
-                    pos += size;
-                }
-                ensure!(pos == bytes.len(), ErrorLevel::Detailed, "too many bytes");
-                Ok(FieldsValueKind::Unnamed(values))
-            }
-            FieldsDefinitionKind::Unit => {
-                ensure!(bytes.is_empty(), ErrorLevel::Detailed, "too many bytes");
-                Ok(FieldsValueKind::Unit)
-            }
-        }
     }
 
     pub fn substitute_params(

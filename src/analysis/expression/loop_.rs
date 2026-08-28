@@ -3,10 +3,7 @@ use {
         analysis::{Block, context::AnalysisContext},
         context::InterpreterContext,
         error::{ErrorLevel, Result, ResultCollector},
-        execution::{
-            ExecutionContext, ExpressionOutput, ExpressionOutput2, LoopOutcome, LoopOutcome2,
-            handle_loop_iteration, handle_loop_iteration2,
-        },
+        execution::{ExecutionContext, ExpressionOutput2, LoopOutcome2, handle_loop_iteration2},
         scope_path::ScopePathComponent,
         type_::Type,
     },
@@ -38,16 +35,6 @@ impl LoopExpression {
         results.add(context.equalize_types(&last_expr_type, &last_expr_span, &Type::UNIT, None));
         // TODO: look for matching breaks inside body and equalize break value types.
         results.into()
-    }
-
-    pub fn execute(&self, context: &mut ExecutionContext<'_, '_>) -> Result<ExpressionOutput> {
-        let label = self.syn_repr.label.clone().map(Into::into);
-        loop {
-            match handle_loop_iteration(self.body.execute(context)?, label.as_ref()) {
-                LoopOutcome::Continue => {}
-                LoopOutcome::Finished(output) => return Ok(output),
-            }
-        }
     }
 
     pub fn execute2(&self, context: &mut ExecutionContext<'_, '_>) -> Result<ExpressionOutput2> {

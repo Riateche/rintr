@@ -44,19 +44,6 @@ impl OrPattern {
         Ok(())
     }
 
-    pub fn match_value(
-        &self,
-        value: &crate::value::ValueBox,
-        context: &mut ExecutionContext<'_, '_>,
-    ) -> Result<bool> {
-        for case in &self.cases {
-            if case.match_value(value, context)? {
-                return Ok(true);
-            }
-        }
-        Ok(false)
-    }
-
     pub fn match_value2(
         &self,
         value: &MemoryRef,

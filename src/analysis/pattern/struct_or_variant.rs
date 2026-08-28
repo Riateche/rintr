@@ -7,10 +7,9 @@ use {
             EnumVariantDiscriminantValue, FieldDefinition, FieldsDefinitionKind,
             StructOrVariantDefinition,
         },
-        error::{Context, Error, ErrorId, ErrorLevel, Result},
+        error::{Error, ErrorId, ErrorLevel, Result},
         execution::{ExecutionContext, MemoryRef},
         type_::Type,
-        value::{EnumValue, FieldsValueKind, StructValue, ValueBox},
     },
     cadd::convert::IntoType,
     derive_more::From,
@@ -18,7 +17,7 @@ use {
     proc_macro2::Span,
     serde::{Deserialize, Serialize},
     std::{borrow::Cow, collections::HashSet},
-    syn::{Ident, spanned::Spanned},
+    syn::spanned::Spanned,
 };
 
 #[derive(Debug, Clone, From, Serialize, Deserialize)]
@@ -64,42 +63,6 @@ impl StructOrVariantPattern {
             self_type,
             None,
         )
-    }
-
-    pub fn match_value(
-        &self,
-        value: &ValueBox,
-        context: &mut ExecutionContext<'_, '_>,
-    ) -> Result<bool> {
-        let span = self.syn_repr.span();
-        // Collect the fields we need before matching: the sub-patterns run with the
-        // value unlocked, and one of them may want to read it again.
-        let fields = {
-            let value_guard = value.try_read(&span)?;
-            let fields = match &self.definition {
-                StructOrVariantDefinition::Struct(_) => value_guard
-                    .downcast_ref::<StructValue>()
-                    .map(|value| value.fields()),
-                StructOrVariantDefinition::Variant(definition) => {
-                    let value = value_guard
-                        .downcast_ref::<EnumValue>()
-                        .context(context.error_level, "expected an enum value")?;
-                    if value.variant_definition().ident() != definition.ident() {
-                        return Ok(false);
-                    }
-                    Some(value.fields())
-                }
-            }
-            .context(context.error_level, "value kind does not match the pattern")?;
-            self.fields.collect_values(fields, context)?
-        };
-
-        for (pattern, field_value) in self.fields.fields().iter().zip(&fields) {
-            if !pattern.pattern.match_value(field_value, context)? {
-                return Ok(false);
-            }
-        }
-        Ok(true)
     }
 
     pub fn match_value2(
@@ -428,40 +391,6 @@ impl PatternFields {
             PatternFields::Unnamed { fields, .. } => fields,
             PatternFields::Unit => &[],
         }
-    }
-
-    /// Pick out the value of every field this pattern names, in pattern order.
-    ///
-    /// Analysis already paired each sub-pattern with its field definition, so this only
-    /// has to look the values up.
-    pub fn collect_values(
-        &self,
-        values: &FieldsValueKind,
-        context: &ExecutionContext<'_, '_>,
-    ) -> Result<Vec<ValueBox>> {
-        self.fields()
-            .iter()
-            .map(|field| {
-                let value = match (values, field.field_definition.ident()) {
-                    (FieldsValueKind::Named(values), Some(ident)) => values.get(ident),
-                    (FieldsValueKind::Unnamed(values), None) => {
-                        values.get(field.field_definition.index())
-                    }
-                    _ => None,
-                };
-                value
-                    .map(ValueBox::clone_handle)
-                    .with_context(context.error_level, || {
-                        format!(
-                            "missing value for field `{}`",
-                            field.field_definition.ident().map_or_else(
-                                || field.field_definition.index().to_string(),
-                                Ident::to_string
-                            )
-                        )
-                    })
-            })
-            .collect::<Result<Vec<_>>>()
     }
 
     pub fn substitute_params(

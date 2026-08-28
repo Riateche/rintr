@@ -38,7 +38,6 @@ mod package_config;
 mod package_id;
 mod parser;
 mod path_resolver;
-mod perwlock;
 mod register_impls;
 mod scope;
 mod scope_path;
@@ -48,7 +47,6 @@ mod scopes;
 pub mod tracing;
 mod type_;
 mod type_inference;
-mod value;
 
 #[doc(hidden)]
 pub use crate::error::with_thread_local_config;

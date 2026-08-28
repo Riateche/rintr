@@ -4,9 +4,7 @@ use {
         context::InterpreterContext,
         definitions::ConstDefinition,
         error::{ErrorLevel, Result},
-        execution::{
-            ExecutionContext, ExpressionOutput, ExpressionOutput2, evaluate_const, evaluate_const2,
-        },
+        execution::{ExecutionContext, ExpressionOutput2, evaluate_const2},
         type_::Type,
     },
     indexmap::IndexMap,
@@ -44,11 +42,6 @@ impl ConstExpression {
             self_type,
             None,
         )
-    }
-
-    pub fn execute(&self, context: &mut ExecutionContext<'_, '_>) -> Result<ExpressionOutput> {
-        let value = evaluate_const(context, &self.definition, &self.syn_repr.span())?;
-        Ok(ExpressionOutput::Value(value))
     }
 
     pub fn execute2(&self, context: &mut ExecutionContext<'_, '_>) -> Result<ExpressionOutput2> {

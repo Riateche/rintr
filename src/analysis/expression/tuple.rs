@@ -3,10 +3,9 @@ use {
         analysis::{context::AnalysisContext, expression::Expression},
         context::InterpreterContext,
         error::{ErrorLevel, Result, ResultCollector},
-        execution::{ExecutionContext, ExpressionOutput, ExpressionOutput2},
-        pass_control_flow, pass_control_flow2,
+        execution::{ExecutionContext, ExpressionOutput2},
+        pass_control_flow2,
         type_::{TupleType, Type},
-        value::{TupleValue, ValueBox},
     },
     indexmap::IndexMap,
     proc_macro2::Span,
@@ -60,19 +59,6 @@ impl TupleExpression {
             ));
         }
         results.into()
-    }
-
-    pub fn execute(&self, context: &mut ExecutionContext<'_, '_>) -> Result<ExpressionOutput> {
-        if self.fields.is_empty() {
-            return Ok(ExpressionOutput::unit());
-        }
-        let mut fields = Vec::with_capacity(self.fields.len());
-        for field in &self.fields {
-            fields.push(pass_control_flow!(field.execute(context)?));
-        }
-        Ok(ExpressionOutput::Value(ValueBox::new(TupleValue::new(
-            fields,
-        ))))
     }
 
     pub fn execute2(&self, context: &mut ExecutionContext<'_, '_>) -> Result<ExpressionOutput2> {

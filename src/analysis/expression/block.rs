@@ -3,7 +3,7 @@ use {
         analysis::{Block, context::AnalysisContext},
         context::InterpreterContext,
         error::{ErrorLevel, Result, ResultCollector},
-        execution::{ExecutionContext, ExpressionOutput, ExpressionOutput2},
+        execution::{ExecutionContext, ExpressionOutput2},
         scope_path::ScopePathComponent,
         type_::Type,
     },
@@ -42,11 +42,6 @@ impl BlockExpression {
             results.add(context.equalize_types(&type_, &span, self_type, None));
         }
         results.into()
-    }
-
-    pub fn execute(&self, context: &mut ExecutionContext<'_, '_>) -> Result<ExpressionOutput> {
-        // Locals are keyed by binding site, so a block needs no scope of its own.
-        self.block.execute(context)
     }
 
     pub fn execute2(&self, context: &mut ExecutionContext<'_, '_>) -> Result<ExpressionOutput2> {
