@@ -262,7 +262,7 @@ impl FieldsDefinitionKind {
                     strings.push(format!("{}: {}", ident, value_string));
                     pos += size;
                 }
-                Ok(format!("{{ {} }}", strings.iter().format(", ")))
+                Ok(format!(" {{ {} }}", strings.iter().format(", ")))
             }
             FieldsDefinitionKind::Unnamed(fields) => {
                 let mut pos = 0;
