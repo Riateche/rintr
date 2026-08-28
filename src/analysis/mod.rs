@@ -23,12 +23,18 @@ pub use self::{
 
 use {
     crate::{
-        analysis::{context::AnalysisContext, expression::Expression, pattern::Pattern},
+        analysis::{
+            context::AnalysisContext,
+            expression::Expression,
+            pattern::{Pattern, PatternKind},
+        },
         bail,
         context::InterpreterContext,
         definitions::{TypeParameter, TypeParameters},
         error::{Error, ErrorId, ErrorLevel, Result, unsupported},
-        execution::{ExecutionContext, ExpressionOutput, MemoryRef, MemoryStore},
+        execution::{
+            BreakRequest, ExecutionContext, ExpressionOutput, MemoryRef, MemoryStore, ReturnRequest,
+        },
         pass_control_flow,
         type_::{FloatType, IntegerType, NumericType, Type, UnknownType},
     },
@@ -616,19 +622,48 @@ impl Block {
         once(self.last_expr_type())
     }
 
-    pub fn execute(&self, context: &mut ExecutionContext<'_, '_>) -> Result<ExpressionOutput> {
-        let result = self.execute_statements2(context);
+    pub fn execute(
+        &self,
+        context: &mut ExecutionContext<'_, '_>,
+        output_memory: &MemoryRef,
+    ) -> Result<ExpressionOutput> {
+        let mut result = self.execute_statements2(context);
+        // Note: `value` is likely stored within the block's stack space
+        // that will be erased. Thus, we have to move it to the output memory.
+        match &mut result {
+            Ok(ExpressionOutput::Value(value)) => {
+                output_memory.set_from(value)?;
+                *value = output_memory.clone();
+            }
+            Ok(ExpressionOutput::Break(BreakRequest {
+                value: Some(value), ..
+            })) => {
+                output_memory.set_from(value)?;
+                *value = output_memory.clone();
+            }
+            Ok(ExpressionOutput::Return(ReturnRequest {
+                value: Some(value), ..
+            })) => {
+                output_memory.set_from(value)?;
+                *value = output_memory.clone();
+            }
+            _ => (),
+        }
+
         // Locals go out of scope with the block. Dropping the frame's handles is what
         // releases the borrows they hold, so a `&mut` taken inside a block does not
         // outlive it, and a loop body starts each iteration with its locals unset.
         // TODO: mark memory as unset
-        // for statement in &self.statements {
-        //     if let Statement::Local(local) = statement {
-        //         local
-        //             .pattern
-        //             .for_each_binding(&mut |ident| context.frame.remove_local(ident));
-        //     }
-        // }
+        for statement in &self.statements {
+            if let Statement::Local(local) = statement {
+                local.pattern.try_for_each_pattern(&mut |pattern| {
+                    if let PatternKind::NewBinding(pattern) = pattern.kind() {
+                        context.frame.local_memory(pattern.ident())?.unset()?;
+                    }
+                    Ok(())
+                })?;
+            }
+        }
         result
     }
 

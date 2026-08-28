@@ -157,6 +157,16 @@ where
     }
 }
 
+pub trait WithErrSpan: Sized {
+    fn with_err_span(self, spanned: &impl Spanned) -> Self;
+}
+
+impl<T> WithErrSpan for Result<T, Error> {
+    fn with_err_span(self, spanned: &impl Spanned) -> Self {
+        self.map_err(|err| err.with_span(spanned))
+    }
+}
+
 #[derive(Debug, Clone, Copy, Default)]
 pub struct ThreadLocalConfig {
     pub suppress_color: bool,
@@ -271,6 +281,7 @@ pub enum ErrorId {
     Unknown,
     UnsizedType,
     DiscriminantConflict,
+    UninitializedMemoryRead,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]

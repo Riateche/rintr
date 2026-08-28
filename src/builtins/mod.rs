@@ -9,7 +9,7 @@ use {
         context::InterpreterContext,
         definitions::TraitPath,
         ensure,
-        error::{Context, Error, ErrorId, ErrorLevel, Result},
+        error::{Context, Error, ErrorId, ErrorLevel, Result, WithErrSpan},
         execution::{ExecutionContext, MemoryLoad, MemoryRef, MemoryStore, call_function},
         namespace::{TypeNamespaceItem, TypeNamespaceItemKind, Visibility},
         operators::WELL_KNOWN_TRAITS,
@@ -151,7 +151,7 @@ where
             .interpreter
             .memory
             .load_ref(arg1_ptr, arg1_size)?;
-        let arg1_value = arg1_target.load_value::<T1>()?;
+        let arg1_value = arg1_target.load_value::<T1>().with_err_span(&arg1.span)?;
 
         let arg2 = &input.arguments[1];
         let arg2_ptr = arg2.value.load_value::<usize>()?;
@@ -161,7 +161,7 @@ where
             .interpreter
             .memory
             .load_ref(arg2_ptr, arg2_size)?;
-        let arg2_value = arg2_target.load_value::<T2>()?;
+        let arg2_value = arg2_target.load_value::<T2>().with_err_span(&arg2.span)?;
 
         let output = f(&arg1_value, &arg2_value);
         input.output_memory.store_and_clone(&output)

@@ -39,8 +39,10 @@ impl LoopExpression {
 
     pub fn execute(&self, context: &mut ExecutionContext<'_, '_>) -> Result<ExpressionOutput> {
         let label = self.syn_repr.label.clone().map(Into::into);
+        let output_memory = context.self_stack_memory()?;
         loop {
-            match handle_loop_iteration(self.body.execute(context)?, label.as_ref()) {
+            match handle_loop_iteration(self.body.execute(context, &output_memory)?, label.as_ref())
+            {
                 LoopOutcome::Continue => {}
                 LoopOutcome::Finished(output) => return Ok(output),
             }

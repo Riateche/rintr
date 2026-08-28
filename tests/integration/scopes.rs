@@ -50,7 +50,6 @@ fn scope_inaccessible_after_block() {
 }
 
 #[test]
-#[ignore]
 fn value_inaccessible_after_scope() {
     assert_error!(
         r#"
@@ -65,12 +64,12 @@ fn value_inaccessible_after_scope() {
         }
         "#,
         @r#"
-    Error: cannot borrow value because it was already dropped
+    Error: attempt to read uninitialized memory
        ╭─[ main.rs:8:25 ]
        │
      8 │     println!("{}", 2.ne(b));
        │                         ┬
-       │                         ╰── borrow failed
+       │                         ╰── uninitialized
     ───╯
     "#
     );

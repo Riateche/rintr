@@ -96,21 +96,18 @@ pub fn call_function(
                 self_type: None,
             };
 
-            let value = match body.execute(&mut context)? {
-                ExpressionOutput::Value(value) => value,
+            match body.execute(&mut context, output_memory)? {
+                ExpressionOutput::Value(value) => Ok(value),
                 ExpressionOutput::Break(request) => {
                     bail!(request.break_outside_loop_error(context.error_level));
                 }
                 ExpressionOutput::Continue(request) => {
                     bail!(request.continue_outside_loop_error(context.error_level));
                 }
-                ExpressionOutput::Return(request) => request.value.unwrap_or_else(MemoryRef::empty),
-            };
-            // Note: `value` is likely stored within the function's stack frame
-            // that will be destroyed when we exit this block. Thus, we have to
-            // copy it to the output memory.
-            output_memory.set_from(&value)?;
-            Ok(output_memory.clone())
+                ExpressionOutput::Return(request) => {
+                    Ok(request.value.unwrap_or_else(MemoryRef::empty))
+                }
+            }
         }
         FunctionImplementation::VariantConstructor(variant) => {
             variant.construct_fn_like_value(&arguments, output_memory)

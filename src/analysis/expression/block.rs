@@ -45,7 +45,8 @@ impl BlockExpression {
     }
 
     pub fn execute(&self, context: &mut ExecutionContext<'_, '_>) -> Result<ExpressionOutput> {
-        self.block.execute(context)
+        let output_memory = context.self_stack_memory()?;
+        self.block.execute(context, &output_memory)
     }
 
     pub fn substitute_params(
