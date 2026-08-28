@@ -4,11 +4,26 @@ use {
             context::AnalysisContext,
             expression::{
                 Expression, ExpressionKind, FunctionPointerExpression, SynExprFunctionPointer,
+                unary::SynExprUnary,
             },
-        }, bail, context::InterpreterContext, definitions::MethodDefinition, error::{Error, ErrorId, ErrorLevel, Result, ResultCollector}, execution::{
+        },
+        bail,
+        context::InterpreterContext,
+        definitions::MethodDefinition,
+        error::{Error, ErrorId, ErrorLevel, Result, ResultCollector},
+        execution::{
             ExecutionContext, ExpressionOutput, ExpressionOutput2, call_function, call_function2,
-        }, pass_control_flow, pass_control_flow2, type_::Type, value::FnValue,
-    }, derive_more::From, indexmap::IndexMap, proc_macro2::Span, serde::{Deserialize, Serialize}, std::borrow::Cow, syn::spanned::Spanned,
+        },
+        pass_control_flow, pass_control_flow2,
+        type_::Type,
+        value::FnValue,
+    },
+    derive_more::From,
+    indexmap::IndexMap,
+    proc_macro2::Span,
+    serde::{Deserialize, Serialize},
+    std::borrow::Cow,
+    syn::spanned::Spanned,
 };
 
 #[derive(Debug, Clone, From, Serialize, Deserialize)]
@@ -16,7 +31,7 @@ pub enum SynExprCall {
     Call(syn::ExprCall),
     MethodCall(syn::ExprMethodCall),
     Binary(syn::ExprBinary),
-    Unary(syn::ExprUnary),
+    Unary(SynExprUnary),
     Index(syn::ExprIndex),
 }
 
@@ -26,7 +41,10 @@ impl From<SynExprCall> for syn::Expr {
             SynExprCall::Call(expr) => syn::Expr::Call(expr),
             SynExprCall::MethodCall(expr) => syn::Expr::MethodCall(expr),
             SynExprCall::Binary(expr) => syn::Expr::Binary(expr),
-            SynExprCall::Unary(expr) => syn::Expr::Unary(expr),
+            SynExprCall::Unary(expr) => match expr {
+                SynExprUnary::Regular(expr) => syn::Expr::Unary(expr),
+                SynExprUnary::AutoDeref(expr) => expr,
+            },
             SynExprCall::Index(expr) => syn::Expr::Index(expr),
         }
     }
@@ -83,14 +101,17 @@ impl CallExpression {
             SynExprCall::Call(expr) => expr.func.span(),
             SynExprCall::MethodCall(expr) => Cow::Borrowed(expr.method.span()),
             SynExprCall::Binary(expr) => expr.op.span(),
-            SynExprCall::Unary(expr) => expr.op.span(),
+            SynExprCall::Unary(expr) => Cow::Owned(expr.op().span().into_owned()),
             SynExprCall::Index(expr) => Cow::Owned(expr.bracket_token.span.open()),
         };
         let callable_syn_expr = match &syn_repr {
             SynExprCall::Call(expr) => (*expr.func).clone(),
             SynExprCall::MethodCall(expr) => syn::Expr::MethodCall(expr.clone()),
             SynExprCall::Binary(expr) => syn::Expr::Binary(expr.clone()),
-            SynExprCall::Unary(expr) => syn::Expr::Unary(expr.clone()),
+            SynExprCall::Unary(expr) => match expr {
+                SynExprUnary::Regular(expr) => syn::Expr::Unary(expr.clone()),
+                SynExprUnary::AutoDeref(expr) => expr.clone(),
+            },
             SynExprCall::Index(expr) => syn::Expr::Index(expr.clone()),
         };
         let operation_repr = match &syn_repr {

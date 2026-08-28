@@ -8,7 +8,7 @@ use {
         execution::{ExecutionContext, ExpressionOutput, ExpressionOutput2},
         pass_control_flow, pass_control_flow2,
         type_::{TupleType, Type},
-        value::{FieldsValueKind, RefMutValue, RefValue, StructValue, TupleValue, Value, ValueBox},
+        value::{FieldsValueKind, StructValue, TupleValue, Value, ValueBox},
     },
     cadd::convert::IntoType,
     indexmap::IndexMap,
@@ -51,7 +51,6 @@ pub struct FieldAccessExpression {
     pub kind: Option<FieldAccessKind>,
     /// How many references the base has to be dereferenced through to reach the value
     /// holding the field.
-    pub derefs: usize,
     pub base: Box<Expression>,
     pub syn_repr: syn::ExprField,
 }
@@ -61,7 +60,6 @@ impl FieldAccessExpression {
         Ok(Self {
             base: Box::new(Expression::new((*syn_repr.base).clone(), context)?),
             kind: None,
-            derefs: 0,
             syn_repr,
         })
     }
@@ -72,13 +70,10 @@ impl FieldAccessExpression {
         // Field access auto-dereferences, so look past any references the base is
         // wrapped in and remember how many, so that execution can unwrap the same
         // number of them.
-        let mut base_type = self.base.type_();
-        self.derefs = 0;
-        while let Type::Ref { target } | Type::RefMut { target } = base_type {
-            base_type = target;
-            self.derefs += 1;
+        while self.base.type_().is_ref_or_ref_mut() {
+            *self.base = Expression::new_dereference((*self.base).clone())?;
         }
-        let field_type = match base_type {
+        let field_type = match self.base.type_() {
             Type::Struct(type_) => {
                 let definition = results.add_value(type_.struct_definition(
                     context.interpreter,
@@ -153,27 +148,11 @@ impl FieldAccessExpression {
 
     pub fn execute(&self, context: &mut ExecutionContext<'_, '_>) -> Result<ExpressionOutput> {
         let base = pass_control_flow!(self.base.execute(context)?);
-        let mut base = base.try_write(&self.syn_repr.base)?;
+        let base = base.try_write(&self.syn_repr.base)?;
 
         // Analysis recorded whether the base is behind references; field access looks
         // through them.
-        let mut ref_target = None;
-        let mut ref_mut_target = None;
-        let base: &dyn Value = if self.derefs == 0 {
-            &**base
-        } else if base.is::<RefValue>() {
-            let reference = base
-                .downcast_ref::<RefValue>()
-                .context(context.error_level, "expected a reference value")?;
-            &***ref_target.insert(reference.target(&self.syn_repr.base)?)
-        } else if base.is::<RefMutValue>() {
-            let reference = base
-                .downcast_mut::<RefMutValue>()
-                .context(context.error_level, "expected a reference value")?;
-            &***ref_mut_target.insert(reference.target_mut(&self.syn_repr.base)?)
-        } else {
-            &**base
-        };
+        let base: &dyn Value = &**base;
 
         let fields = if let Some(base) = base.downcast_ref::<StructValue>() {
             base.fields()
@@ -223,7 +202,11 @@ impl FieldAccessExpression {
                 type_.field_offset(&self.syn_repr.member, context.interpreter)?
             }
         };
-        let value = base.slice(offset..offset + field_size)?;
+        println!("ok1 field access, base len = {}", base.len());
+        println!("offset = {offset}, field_size = {field_size}");
+        let value = base
+            .slice(offset..offset + field_size)
+            .map_err(|err| err.with_span(&self.syn_repr))?;
         Ok(ExpressionOutput2::Value(value))
     }
 
@@ -240,7 +223,6 @@ impl FieldAccessExpression {
                 .as_ref()
                 .map(|kind| kind.substitute_params(context, span, mapping, error_level))
                 .transpose()?,
-            derefs: self.derefs,
             base: Box::new(
                 self.base
                     .substitute_params(context, span, mapping, error_level)?,

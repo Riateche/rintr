@@ -65,7 +65,10 @@ use {
         while_loop::WhileLoopExpression,
     },
     crate::{
-        analysis::{PopulateStackSpaceContext, context::AnalysisContext},
+        Context,
+        analysis::{
+            PopulateStackSpaceContext, context::AnalysisContext, expression::unary::SynExprUnary,
+        },
         bail,
         context::InterpreterContext,
         error::{ErrorLevel, Result, ResultCollector, unsupported},
@@ -230,6 +233,22 @@ impl Expression {
             }),
             stack_frame_slice: None,
         }
+    }
+
+    pub fn new_dereference(target: Expression) -> Result<Self> {
+        let target_type = target.type_.ref_target().context(
+            ErrorLevel::Detailed,
+            "Expression::new_dereference: not a ref",
+        )?;
+        Ok(Expression {
+            type_: target_type.clone(),
+            syn_repr: target.syn_repr.clone(),
+            kind: ExpressionKind::Unary(UnaryExpression {
+                syn_repr: SynExprUnary::AutoDeref(target.syn_repr.clone()),
+                base: Box::new(target),
+            }),
+            stack_frame_slice: None,
+        })
     }
 
     pub fn type_(&self) -> &Type {
