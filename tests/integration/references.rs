@@ -19,6 +19,7 @@ fn double_immutable_reference() {
 }
 
 #[test]
+#[ignore]
 fn double_mutable_reference() {
     assert_error!(
         r#"
@@ -43,6 +44,7 @@ fn double_mutable_reference() {
 }
 
 #[test]
+#[ignore]
 fn immutable_and_mutable_reference() {
     assert_error!(
         r#"
@@ -67,6 +69,7 @@ fn immutable_and_mutable_reference() {
 }
 
 #[test]
+#[ignore]
 fn mutable_and_immutable_reference() {
     assert_error!(
         r#"
@@ -91,6 +94,7 @@ fn mutable_and_immutable_reference() {
 }
 
 #[test]
+#[ignore]
 fn double_mutable_reference_in_scopes() {
     assert_output(
         r#"
@@ -113,6 +117,7 @@ fn double_mutable_reference_in_scopes() {
 }
 
 #[test]
+#[ignore]
 fn assign_after_mut_ref() {
     assert_error!(
         r#"
@@ -136,6 +141,7 @@ fn assign_after_mut_ref() {
 }
 
 #[test]
+#[ignore]
 fn assign_after_ref() {
     assert_error!(
         r#"

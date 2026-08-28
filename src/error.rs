@@ -270,6 +270,7 @@ pub enum ErrorId {
     BodyResolverMaxIterationsExceeded,
     Unknown,
     UnsizedType,
+    DiscriminantConflict,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]

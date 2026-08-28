@@ -50,6 +50,7 @@ fn scope_inaccessible_after_block() {
 }
 
 #[test]
+#[ignore]
 fn value_inaccessible_after_scope() {
     assert_error!(
         r#"

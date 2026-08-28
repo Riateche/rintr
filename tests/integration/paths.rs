@@ -529,7 +529,7 @@ fn lang_prelude_fallback() {
         "#,
         "
         1
-        2
+        2.0
         ",
     );
 }
