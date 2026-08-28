@@ -6,7 +6,6 @@ use {
         error::{ErrorLevel, Result},
         execution::MemoryRef,
         type_::{SEARCHABLE_PLACEHOLDER, Type},
-        value::EnumValue,
     },
     itertools::Itertools,
     proc_macro2::Span,
@@ -68,16 +67,6 @@ impl EnumType {
     ) -> Result<Option<usize>> {
         self.enum_definition(context, span, ErrorLevel::Detailed)?
             .byte_size(context, span)
-    }
-
-    pub fn value_from_bytes(
-        &self,
-        context: &InterpreterContext,
-        span: &Span,
-        bytes: &[u8],
-    ) -> Result<EnumValue> {
-        self.enum_definition(context, span, ErrorLevel::Detailed)?
-            .value_from_bytes(context, span, bytes)
     }
 
     pub fn description_for_error(&self) -> String {

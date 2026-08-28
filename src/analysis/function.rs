@@ -9,7 +9,7 @@ use {
         context::InterpreterContext,
         definitions::TypeParameters,
         error::{ErrorLevel, Result},
-        execution::{ExecutionContext, ExpressionOutput, ExpressionOutput2},
+        execution::{ExecutionContext, ExpressionOutput2},
         type_::{FnType, Type},
     },
     derivative::Derivative,
@@ -171,11 +171,6 @@ impl FunctionBody {
             syn_repr,
             stack_frame_size_info,
         }
-    }
-
-    /// Run the body, binding the arguments the frame was set up with.
-    pub fn execute(&self, context: &mut ExecutionContext<'_, '_>) -> Result<ExpressionOutput> {
-        self.block.execute(context)
     }
 
     pub fn execute2(&self, context: &mut ExecutionContext<'_, '_>) -> Result<ExpressionOutput2> {

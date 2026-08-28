@@ -42,7 +42,6 @@ use {
         error::{Error, ErrorId, ErrorLevel, Result, unsupported},
         execution::{ExecutionContext, MemoryRef},
         type_::Type,
-        value::ValueBox,
     },
     derive_more::From,
     indexmap::IndexMap,
@@ -160,37 +159,6 @@ impl Pattern {
     /// Try to match `value`, adding every binding the pattern introduces to the current
     /// frame. Returns `false` if the value doesn't match, in which case some bindings
     /// may already have been added; the caller only reads them after a match.
-    pub fn match_value(
-        &self,
-        value: &ValueBox,
-        context: &mut ExecutionContext<'_, '_>,
-    ) -> Result<bool> {
-        match &self.kind {
-            PatternKind::Const(pattern) => pattern.match_value(value, context),
-            PatternKind::StructOrVariant(pattern) => pattern.match_value(value, context),
-            PatternKind::NewBinding(pattern) => pattern.match_value(value, context),
-            PatternKind::Literal(pattern) => pattern.match_value(value, context),
-            PatternKind::Or(pattern) => pattern.match_value(value, context),
-            PatternKind::Parenthesized(pattern) => pattern.inner.match_value(value, context),
-            PatternKind::Range(pattern) => bail!(unsupported(
-                &pattern.syn_repr,
-                "range pattern",
-                context.error_level
-            )),
-            PatternKind::Reference(pattern) => pattern.match_value(value, context),
-            // `..` matches whatever the enclosing pattern didn't ask for; the enclosing
-            // pattern is what decides which fields that is.
-            PatternKind::Rest(_) => Ok(true),
-            PatternKind::Slice(pattern) => bail!(unsupported(
-                &pattern.syn_repr,
-                "slice pattern",
-                context.error_level
-            )),
-            PatternKind::Tuple(pattern) => pattern.match_value(value, context),
-            PatternKind::Wild(_) => Ok(true),
-        }
-    }
-
     pub fn match_value2(
         &self,
         value: &MemoryRef,
@@ -229,6 +197,7 @@ impl Pattern {
         }
     }
 
+    #[allow(dead_code)]
     pub fn try_for_each_pattern(&self, f: &mut impl FnMut(&Pattern) -> Result<()>) -> Result<()> {
         f(self)?;
         match &self.kind {
@@ -310,21 +279,13 @@ impl Pattern {
         Ok(())
     }
 
+    #[allow(dead_code)]
     pub fn for_each_pattern(&self, f: &mut impl FnMut(&Pattern)) {
         self.try_for_each_pattern(&mut |pattern| {
             f(pattern);
             Ok(())
         })
         .unwrap();
-    }
-
-    /// Call `f` for every binding this pattern introduces.
-    pub fn for_each_binding(&self, f: &mut impl FnMut(&LocalBindingIdent)) {
-        self.for_each_pattern(&mut |pattern| {
-            if let PatternKind::NewBinding(pattern) = &pattern.kind {
-                f(pattern.ident());
-            }
-        });
     }
 
     pub fn substitute_params(
@@ -372,26 +333,6 @@ impl Pattern {
             Ok(())
         })
     }
-}
-
-/// Compare two values of the same type for equality, as constant and literal patterns
-/// need to. Values are compared by their byte representation, so this only works for
-/// types that have one.
-pub(crate) fn values_are_equal(
-    left: &ValueBox,
-    right: &ValueBox,
-    span: &impl Spanned,
-    context: &ExecutionContext<'_, '_>,
-) -> Result<bool> {
-    if left.type_() != right.type_() {
-        return Ok(false);
-    }
-    let span = span.span();
-    let left = left.try_read(&span)?.to_bytes(context.interpreter, &span)?;
-    let right = right
-        .try_read(&span)?
-        .to_bytes(context.interpreter, &span)?;
-    Ok(left == right)
 }
 
 impl PatternKind {

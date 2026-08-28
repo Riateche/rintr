@@ -4,7 +4,7 @@ use {
         bail,
         context::InterpreterContext,
         error::{ErrorLevel, Result, unsupported},
-        execution::{ExecutionContext, ExpressionOutput, ExpressionOutput2},
+        execution::{ExecutionContext, ExpressionOutput2},
         type_::Type,
     },
     indexmap::IndexMap,
@@ -40,14 +40,6 @@ impl RangeExpression {
     }
 
     pub fn resolve(&mut self, context: &mut AnalysisContext<'_>, _self_type: &Type) -> Result<()> {
-        bail!(unsupported(
-            &self.syn_repr,
-            "range expression",
-            context.error_level
-        ));
-    }
-
-    pub fn execute(&self, context: &mut ExecutionContext<'_, '_>) -> Result<ExpressionOutput> {
         bail!(unsupported(
             &self.syn_repr,
             "range expression",

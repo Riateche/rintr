@@ -1,13 +1,16 @@
 //! Native functions and built-in types necessary for the most fundamental operations.
 
+mod type_to_const_rintr_type;
+
 use {
     crate::{
         ALLOC_PACKAGE_ID, CORE_PACKAGE_ID, PackageId, STD_PACKAGE_ID, bail,
+        builtins::type_to_const_rintr_type::TypeToConstRintrType,
         context::InterpreterContext,
         definitions::TraitPath,
         ensure,
         error::{Context, Error, ErrorId, ErrorLevel, Result},
-        execution::{ExecutionContext, call_function},
+        execution::{ExecutionContext, MemoryLoad, MemoryRef, MemoryStore, call_function2},
         namespace::{TypeNamespaceItem, TypeNamespaceItemKind, Visibility},
         operators::WELL_KNOWN_TRAITS,
         package::Package,
@@ -16,7 +19,6 @@ use {
         path_resolver::{PathContext, resolve_path_as_module},
         scope_path::{ScopePath, ScopePathComponent},
         type_::{IntegerType, Type},
-        value::{FnValue, RefValue, TupleValue, TypeToConstRintrType, Value, ValueBox},
     },
     indexmap::IndexMap,
     itertools::Itertools,
@@ -30,25 +32,22 @@ use {
     syn::Ident,
 };
 
-mod v2;
-
-pub use self::v2::{BuiltinFn2, BuiltinFunctionArgument2, BuiltinFunctionInput2};
-
 #[derive(Debug)]
-pub struct BuiltinFunctionArgument<'a> {
+pub struct BuiltinFunctionArgument2<'a> {
     pub span: Cow<'a, Span>,
-    pub value: ValueBox,
+    pub value: MemoryRef,
 }
 
 #[derive(Debug)]
-pub struct BuiltinFunctionInput<'a, 'b> {
+pub struct BuiltinFunctionInput2<'a, 'b> {
     pub generic_arguments: &'a [Type],
-    pub arguments: Vec<BuiltinFunctionArgument<'a>>,
+    pub arguments: Vec<BuiltinFunctionArgument2<'a>>,
+    pub output_memory: &'a MemoryRef,
     pub call_span: &'a Span,
     pub context: ExecutionContext<'a, 'b>,
 }
 
-impl<'a, 'b> BuiltinFunctionInput<'a, 'b> {
+impl<'a, 'b> BuiltinFunctionInput2<'a, 'b> {
     pub fn ensure_arg_count(&self, generics: usize, args: usize) -> Result<()> {
         // Function call normally checks for argument count before the function's
         // implementation is called, so failing here is an internal error.
@@ -70,99 +69,102 @@ impl<'a, 'b> BuiltinFunctionInput<'a, 'b> {
     }
 }
 
-pub type BuiltinFn = Arc<dyn Fn(BuiltinFunctionInput<'_, '_>) -> Result<ValueBox> + Send + Sync>;
+pub type BuiltinFn2 = Arc<dyn Fn(BuiltinFunctionInput2<'_, '_>) -> Result<MemoryRef> + Send + Sync>;
 
 /// Create a built-in function with signature `fn(T1) -> T2`.
-fn builtin_unary_fn<T1, T2, F>(f: F) -> BuiltinFn
+fn builtin_unary_fn<T1, T2, F>(f: F) -> BuiltinFn2
 where
-    T1: Value,
-    T2: Value,
+    T1: MemoryLoad,
+    T2: MemoryStore,
     F: Fn(&T1) -> T2 + Send + Sync + 'static,
 {
     Arc::new(move |input| {
         input.ensure_arg_count(0, 1)?;
         let arg1 = &input.arguments[0];
-        let arg1 = arg1.value.try_read(&arg1.span)?;
-        let arg1 = arg1.downcast_ref::<T1>().expect("value type mismatch");
-        Ok(ValueBox::new(f(arg1)))
+        let arg1_value = arg1.value.load_value::<T1>()?;
+
+        let output = f(&arg1_value);
+        input.output_memory.store_and_clone(&output)
     })
 }
 
 /// Create a built-in function with signature `fn(&T1) -> T2`.
-fn builtin_unary_ref_fn<T1, T2, F>(f: F) -> BuiltinFn
+fn builtin_unary_ref_fn<T1, T2, F>(f: F) -> BuiltinFn2
 where
-    T1: Value,
-    T2: Value,
+    T1: MemoryLoad,
+    T2: MemoryStore,
     F: Fn(&T1) -> T2 + Send + Sync + 'static,
 {
     Arc::new(move |input| {
         input.ensure_arg_count(0, 1)?;
         let arg1 = &input.arguments[0];
-        let arg1_value = arg1.value.try_read(&arg1.span)?;
-        let arg1_value = arg1_value
-            .downcast_ref::<RefValue>()
-            .expect("value type mismatch");
-        let arg1_target = arg1_value.target(&arg1.span)?;
-        let arg1_target = arg1_target
-            .downcast_ref::<T1>()
-            .expect("value type mismatch");
-        Ok(ValueBox::new(f(arg1_target)))
+        let arg1_ptr = arg1.value.load_value::<usize>()?;
+        let arg1_size = size_of::<T1>();
+        let arg1_target = input
+            .context
+            .interpreter
+            .memory
+            .load_ref(arg1_ptr, arg1_size)?;
+        let arg1_value = arg1_target.load_value::<T1>()?;
+        let output = f(&arg1_value);
+        input.output_memory.store_and_clone(&output)
     })
 }
 
 /// Create a built-in function with signature `fn(T1, T2) -> T3`.
-fn builtin_binary_fn<T1, T2, T3, F>(f: F) -> BuiltinFn
+fn builtin_binary_fn<T1, T2, T3, F>(f: F) -> BuiltinFn2
 where
-    T1: Value,
-    T2: Value,
-    T3: Value,
+    T1: MemoryLoad,
+    T2: MemoryLoad,
+    T3: MemoryStore,
     F: Fn(&T1, &T2) -> T3 + Send + Sync + 'static,
 {
     Arc::new(move |input| {
         input.ensure_arg_count(0, 2)?;
         let arg1 = &input.arguments[0];
-        let arg1 = arg1.value.try_read(&arg1.span)?;
-        let arg1 = arg1.downcast_ref::<T1>().expect("value type mismatch");
+        let arg1_value = arg1.value.load_value::<T1>()?;
 
         let arg2 = &input.arguments[1];
-        let arg2 = arg2.value.try_read(&arg2.span)?;
-        let arg2 = arg2.downcast_ref::<T2>().expect("value type mismatch");
-        Ok(ValueBox::new(f(arg1, arg2)))
+        let arg2_value = arg2.value.load_value::<T2>()?;
+
+        let output = f(&arg1_value, &arg2_value);
+        input.output_memory.store_and_clone(&output)
     })
 }
 
 /// Create a built-in function with signature `fn(&T1, &T2) -> T3`.
-fn builtin_binary_ref_fn<T1, T2, T3, F>(f: F) -> BuiltinFn
+fn builtin_binary_ref_fn<T1, T2, T3, F>(f: F) -> BuiltinFn2
 where
-    T1: Value,
-    T2: Value,
-    T3: Value,
+    T1: MemoryLoad,
+    T2: MemoryLoad,
+    T3: MemoryStore,
     F: Fn(&T1, &T2) -> T3 + Send + Sync + 'static,
 {
     Arc::new(move |input| {
         input.ensure_arg_count(0, 2)?;
 
         let arg1 = &input.arguments[0];
-        let arg1_value = arg1.value.try_read(&arg1.span)?;
-        let arg1_value = arg1_value
-            .downcast_ref::<RefValue>()
-            .expect("value type mismatch");
-        let arg1_target = arg1_value.target(&arg1.span)?;
-        let arg1_target = arg1_target
-            .downcast_ref::<T1>()
-            .expect("value type mismatch");
+        let arg1_ptr = arg1.value.load_value::<usize>()?;
+        let arg1_size = size_of::<T1>();
+        let arg1_target = input
+            .context
+            .interpreter
+            .memory
+            .load_ref(arg1_ptr, arg1_size)?;
+        let arg1_value = arg1_target.load_value::<T1>()?;
 
         let arg2 = &input.arguments[1];
-        let arg2_value = arg2.value.try_read(&arg2.span)?;
-        let arg2_value = arg2_value
-            .downcast_ref::<RefValue>()
-            .expect("value type mismatch");
-        let arg2_target = arg2_value.target(&arg2.span)?;
-        let arg2_target = arg2_target
-            .downcast_ref::<T2>()
-            .expect("value type mismatch");
+        let arg2_ptr = arg2.value.load_value::<usize>()?;
+        let arg2_size = size_of::<T2>();
+        let arg2_target = input
+            .context
+            .interpreter
+            .memory
+            .load_ref(arg2_ptr, arg2_size)?;
+        let arg2_value = arg2_target.load_value::<T2>()?;
 
-        Ok(ValueBox::new(f(arg1_target, arg2_target)))
+        let output = f(&arg1_value, &arg2_value);
+        input.output_memory.store_and_clone(&output)
     })
 }
 
@@ -171,7 +173,7 @@ struct TraitImplOverride {
     trait_path: TraitPath,
     trait_arguments: Vec<Type>,
     self_type: Type,
-    methods: Vec<(&'static str, BuiltinFn)>,
+    methods: Vec<(&'static str, BuiltinFn2)>,
 }
 
 impl TraitImplOverride {
@@ -181,7 +183,7 @@ impl TraitImplOverride {
         trait_arguments: Vec<Type>,
         self_type: Type,
         method_name: &'static str,
-        f: BuiltinFn,
+        f: BuiltinFn2,
     ) -> Self {
         Self {
             trait_path: trait_path.clone(),
@@ -196,7 +198,7 @@ impl TraitImplOverride {
         trait_path: &TraitPath,
         trait_arguments: Vec<Type>,
         self_type: Type,
-        methods: Vec<(&'static str, BuiltinFn)>,
+        methods: Vec<(&'static str, BuiltinFn2)>,
     ) -> Self {
         Self {
             trait_path: trait_path.clone(),
@@ -214,8 +216,8 @@ impl TraitImplOverride {
         f: F,
     ) -> Self
     where
-        T1: Value + TypeToConstRintrType,
-        T2: Value,
+        T1: MemoryLoad + TypeToConstRintrType,
+        T2: MemoryStore,
         F: Fn(&T1) -> T2 + Send + Sync + 'static,
     {
         Self::new(
@@ -235,8 +237,8 @@ impl TraitImplOverride {
         f: F,
     ) -> Self
     where
-        T1: Value + TypeToConstRintrType,
-        T2: Value,
+        T1: MemoryLoad + TypeToConstRintrType,
+        T2: MemoryStore,
         F: Fn(&T1) -> T2 + Send + Sync + 'static,
     {
         Self::new(
@@ -256,9 +258,9 @@ impl TraitImplOverride {
         f: F,
     ) -> Self
     where
-        T1: Value + TypeToConstRintrType,
-        T2: Value,
-        T3: Value,
+        T1: MemoryLoad + TypeToConstRintrType,
+        T2: MemoryLoad,
+        T3: MemoryStore,
         F: Fn(&T1, &T2) -> T3 + Send + Sync + 'static,
     {
         Self::new(
@@ -279,9 +281,9 @@ impl TraitImplOverride {
         f: F,
     ) -> Self
     where
-        T1: Value + TypeToConstRintrType,
-        T2: Value,
-        T3: Value,
+        T1: MemoryLoad + TypeToConstRintrType,
+        T2: MemoryLoad,
+        T3: MemoryStore,
         F: Fn(&T1, &T2) -> T3 + Send + Sync + 'static,
     {
         Self::new(
@@ -294,14 +296,14 @@ impl TraitImplOverride {
     }
 
     /// Override the type's `Clone` implementation.
-    fn clone<T: Value + TypeToConstRintrType + Clone>() -> Self {
+    fn clone<T: MemoryLoad + MemoryStore + TypeToConstRintrType + Clone>() -> Self {
         Self::unary_ref(&WELL_KNOWN_TRAITS.clone, Vec::new(), "clone", |v: &T| {
             v.clone()
         })
     }
 
     /// Override the type's `PartialEq` implementation.
-    fn partial_eq<T: Value + TypeToConstRintrType + PartialEq>() -> Self {
+    fn partial_eq<T: MemoryLoad + MemoryStore + TypeToConstRintrType + PartialEq>() -> Self {
         Self::multi_method(
             &WELL_KNOWN_TRAITS.partial_eq,
             vec![T::RINTR_TYPE],
@@ -314,7 +316,7 @@ impl TraitImplOverride {
     }
 
     /// Override the type's `PartialOrd` implementation.
-    fn partial_ord<T: Value + TypeToConstRintrType + PartialOrd>() -> Self {
+    fn partial_ord<T: MemoryLoad + MemoryStore + TypeToConstRintrType + PartialOrd>() -> Self {
         Self::multi_method(
             &WELL_KNOWN_TRAITS.partial_ord,
             vec![T::RINTR_TYPE],
@@ -331,8 +333,8 @@ impl TraitImplOverride {
     /// Override the type's `BitAnd` implementation.
     fn bit_and<T>() -> Self
     where
-        T: Value + TypeToConstRintrType + BitAnd + Copy,
-        <T as BitAnd>::Output: Value,
+        T: MemoryLoad + TypeToConstRintrType + BitAnd + Copy,
+        <T as BitAnd>::Output: MemoryStore,
     {
         Self::binary(
             &WELL_KNOWN_TRAITS.bit_and,
@@ -345,8 +347,8 @@ impl TraitImplOverride {
     /// Override the type's `BitOr` implementation.
     fn bit_or<T>() -> Self
     where
-        T: Value + TypeToConstRintrType + BitOr + Copy,
-        <T as BitOr>::Output: Value,
+        T: MemoryLoad + TypeToConstRintrType + BitOr + Copy,
+        <T as BitOr>::Output: MemoryStore,
     {
         Self::binary(
             &WELL_KNOWN_TRAITS.bit_or,
@@ -359,8 +361,8 @@ impl TraitImplOverride {
     /// Override the type's `BitXor` implementation.
     fn bit_xor<T>() -> Self
     where
-        T: Value + TypeToConstRintrType + BitXor + Copy,
-        <T as BitXor>::Output: Value,
+        T: MemoryLoad + TypeToConstRintrType + BitXor + Copy,
+        <T as BitXor>::Output: MemoryStore,
     {
         Self::binary(
             &WELL_KNOWN_TRAITS.bit_xor,
@@ -373,8 +375,8 @@ impl TraitImplOverride {
     /// Override the type's `Not` implementation.
     fn not<T>() -> Self
     where
-        T: Value + TypeToConstRintrType + Not + Copy,
-        <T as Not>::Output: Value,
+        T: MemoryLoad + TypeToConstRintrType + Not + Copy,
+        <T as Not>::Output: MemoryStore,
     {
         Self::unary(&WELL_KNOWN_TRAITS.not, Vec::new(), "not", |a: &T| a.not())
     }
@@ -382,8 +384,8 @@ impl TraitImplOverride {
     /// Override the type's `Div<Self>` implementation.
     fn div<T>() -> Self
     where
-        T: Value + TypeToConstRintrType + Div + Copy,
-        <T as Div>::Output: Value,
+        T: MemoryLoad + TypeToConstRintrType + Div + Copy,
+        <T as Div>::Output: MemoryStore,
     {
         Self::binary(
             &WELL_KNOWN_TRAITS.div,
@@ -401,7 +403,7 @@ impl TraitImplOverride {
         wrapping: impl Fn(T, T) -> T + Copy + Send + Sync + 'static,
     ) -> Self
     where
-        T: Value + TypeToConstRintrType + Copy,
+        T: MemoryLoad + MemoryStore + TypeToConstRintrType + Copy,
     {
         let trait_ = &WELL_KNOWN_TRAITS.add;
         let trait_args = vec![T::RINTR_TYPE];
@@ -425,7 +427,7 @@ impl TraitImplOverride {
         wrapping: impl Fn(T, T) -> T + Copy + Send + Sync + 'static,
     ) -> Self
     where
-        T: Value + TypeToConstRintrType + Copy,
+        T: MemoryLoad + MemoryStore + TypeToConstRintrType + Copy,
     {
         let trait_ = &WELL_KNOWN_TRAITS.sub;
         let trait_args = vec![T::RINTR_TYPE];
@@ -449,7 +451,7 @@ impl TraitImplOverride {
         wrapping: impl Fn(T, T) -> T + Copy + Send + Sync + 'static,
     ) -> Self
     where
-        T: Value + TypeToConstRintrType + Copy,
+        T: MemoryLoad + MemoryStore + TypeToConstRintrType + Copy,
     {
         let trait_ = &WELL_KNOWN_TRAITS.mul;
         let trait_args = vec![T::RINTR_TYPE];
@@ -473,7 +475,7 @@ impl TraitImplOverride {
         wrapping: impl Fn(T, T) -> T + Copy + Send + Sync + 'static,
     ) -> Self
     where
-        T: Value + TypeToConstRintrType + Copy,
+        T: MemoryLoad + MemoryStore + TypeToConstRintrType + Copy,
     {
         let trait_ = &WELL_KNOWN_TRAITS.div;
         let trait_args = vec![T::RINTR_TYPE];
@@ -497,7 +499,7 @@ impl TraitImplOverride {
         wrapping: impl Fn(T, T) -> T + Copy + Send + Sync + 'static,
     ) -> Self
     where
-        T: Value + TypeToConstRintrType + Copy,
+        T: MemoryLoad + MemoryStore + TypeToConstRintrType + Copy,
     {
         let trait_ = &WELL_KNOWN_TRAITS.rem;
         let trait_args = vec![T::RINTR_TYPE];
@@ -521,8 +523,8 @@ impl TraitImplOverride {
         wrapping: impl Fn(T1, T2) -> T1 + Copy + Send + Sync + 'static,
     ) -> Self
     where
-        T1: Value + TypeToConstRintrType + Copy,
-        T2: Value + TypeToConstRintrType + Copy,
+        T1: MemoryLoad + MemoryStore + TypeToConstRintrType + Copy,
+        T2: MemoryLoad + MemoryStore + TypeToConstRintrType + Copy,
     {
         let trait_ = &WELL_KNOWN_TRAITS.shl;
         let trait_args = vec![T2::RINTR_TYPE];
@@ -546,8 +548,8 @@ impl TraitImplOverride {
         wrapping: impl Fn(T1, T2) -> T1 + Copy + Send + Sync + 'static,
     ) -> Self
     where
-        T1: Value + TypeToConstRintrType + Copy,
-        T2: Value + TypeToConstRintrType + Copy,
+        T1: MemoryLoad + MemoryStore + TypeToConstRintrType + Copy,
+        T2: MemoryLoad + MemoryStore + TypeToConstRintrType + Copy,
     {
         let trait_ = &WELL_KNOWN_TRAITS.shr;
         let trait_args = vec![T2::RINTR_TYPE];
@@ -571,7 +573,7 @@ impl TraitImplOverride {
         wrapping: impl Fn(T) -> T + Copy + Send + Sync + 'static,
     ) -> Self
     where
-        T: Value + TypeToConstRintrType + Copy,
+        T: MemoryLoad + MemoryStore + TypeToConstRintrType + Copy,
     {
         let trait_ = &WELL_KNOWN_TRAITS.neg;
         let method = "neg";
@@ -588,7 +590,7 @@ impl TraitImplOverride {
 fn override_fn(
     context: &mut InterpreterContext,
     path: &str,
-    f: impl Fn(BuiltinFunctionInput<'_, '_>) -> Result<ValueBox> + Send + Sync + 'static,
+    f: impl Fn(BuiltinFunctionInput2<'_, '_>) -> Result<MemoryRef> + Send + Sync + 'static,
 ) -> Result<()> {
     let mut syn_path =
         syn::parse_str::<syn::Path>(path).context(ErrorLevel::Detailed, "invalid built-in path")?;
@@ -626,7 +628,7 @@ fn override_fn(
         .context(ErrorLevel::Detailed, "invalid fn path: not a function")?
         .clone();
     let mut fn_definition = fn_item.definition_mut(context, ErrorLevel::Detailed)?;
-    fn_definition.set_builtin(Some(Arc::new(f)));
+    fn_definition.set_builtin2(Some(Arc::new(f)));
     tracing::trace!(
         "successfully overriden function `{}`",
         fn_definition.fn_scope_path()
@@ -645,9 +647,6 @@ fn override_fn(
 /// As built-ins are not serializable, this function should also be called after
 /// deserializing packages.
 pub fn override_builtins(context: &mut InterpreterContext, overflow_checks: bool) -> Result<()> {
-    v2::override_builtins(context, overflow_checks)?;
-    return Ok(());
-
     macro_rules! integer_builtins {
         ($ty:ty) => {
             [
@@ -791,7 +790,7 @@ pub fn override_builtins(context: &mut InterpreterContext, overflow_checks: bool
                     resolved
                         .method_mut(name)?
                         .as_function_mut()
-                        .set_builtin(Some(f));
+                        .set_builtin2(Some(f));
                 }
             }
         }
@@ -812,11 +811,14 @@ pub fn override_builtins(context: &mut InterpreterContext, overflow_checks: bool
         }
     }
 
-    override_fn(context, "core::intrinsics::size_of", |_args| {
-        Ok(ValueBox::new(1_usize))
+    override_fn(context, "core::intrinsics::size_of", |input| {
+        input.ensure_arg_count(1, 0)?;
+        let output =
+            input.generic_arguments[0].byte_size(input.context.interpreter, input.call_span)?;
+        input.output_memory.store_and_clone(&output)
     })?;
-    override_fn(context, "core::intrinsics::align_of", |_args| {
-        Ok(ValueBox::new(1_usize))
+    override_fn(context, "core::intrinsics::align_of", |input| {
+        input.output_memory.store_and_clone::<usize>(&1)
     })?;
     override_fn(context, "core::intrinsics::ctpop", ctpop)?;
     override_fn(context, "core::intrinsics::unchecked_sub", unchecked_sub)?;
@@ -829,6 +831,179 @@ pub fn override_builtins(context: &mut InterpreterContext, overflow_checks: bool
     override_fn(context, "core::intrinsics::transmute_unchecked", transmute)?;
 
     Ok(())
+}
+
+fn ctpop(input: BuiltinFunctionInput2<'_, '_>) -> Result<MemoryRef> {
+    input.ensure_arg_count(1, 1)?;
+    let type_ = &input.generic_arguments[0];
+    let type_ = type_
+        .as_numeric()
+        .and_then(|t| t.as_integer())
+        .ok_or_else(|| {
+            Error::new(
+                ErrorId::InvalidMonomorphization,
+                input.call_span,
+                format!(
+                    "invalid monomorphization of `ctpop` intrinsic: \
+                    expected basic integer type, found {}",
+                    type_.description_for_error()
+                ),
+                "invalid generic argument",
+                input.context.error_level,
+            )
+        })?;
+
+    let arg1 = &input.arguments[0];
+
+    let output: u32 = match type_ {
+        IntegerType::I8 => arg1.value.load_value::<i8>()?.count_ones(),
+        IntegerType::I16 => arg1.value.load_value::<i16>()?.count_ones(),
+        IntegerType::I32 => arg1.value.load_value::<i32>()?.count_ones(),
+        IntegerType::I64 => arg1.value.load_value::<i64>()?.count_ones(),
+        IntegerType::I128 => arg1.value.load_value::<i128>()?.count_ones(),
+        IntegerType::U8 => arg1.value.load_value::<u8>()?.count_ones(),
+        IntegerType::U16 => arg1.value.load_value::<u16>()?.count_ones(),
+        IntegerType::U32 => arg1.value.load_value::<u32>()?.count_ones(),
+        IntegerType::U64 => arg1.value.load_value::<u64>()?.count_ones(),
+        IntegerType::U128 => arg1.value.load_value::<u128>()?.count_ones(),
+        IntegerType::ISize => arg1.value.load_value::<isize>()?.count_ones(),
+        IntegerType::USize => arg1.value.load_value::<usize>()?.count_ones(),
+    };
+
+    input.output_memory.store_and_clone(&output)
+}
+
+fn const_eval_select(input: BuiltinFunctionInput2<'_, '_>) -> Result<MemoryRef> {
+    input.ensure_arg_count(4, 3)?;
+    let args_type = input.generic_arguments[0].as_tuple().context(
+        ErrorLevel::Detailed,
+        "invalid argument type: args is not tuple",
+    )?;
+    let args = &input.arguments[0].value;
+    let _called_in_const = &input.arguments[1];
+    let called_at_rt = &input.arguments[2].value;
+
+    let mut split_args = Vec::new();
+    let mut pos = 0;
+    for field in args_type.fields() {
+        let size = field.byte_size(input.context.interpreter, input.call_span)?;
+        split_args.push(args.slice(pos..pos + size)?);
+        pos += size;
+    }
+
+    let called_at_rt = called_at_rt.load_fn(&input.context.interpreter.memory)?;
+    ensure!(
+        split_args.len() == called_at_rt.fn_type().arguments().len(),
+        ErrorLevel::Detailed,
+        "const_eval_select arg count mismatch"
+    );
+
+    let args_span = input.arguments[0].span.clone();
+    call_function2(
+        &mut { input.context },
+        &called_at_rt,
+        split_args
+            .into_iter()
+            .map(|value| (args_span.clone(), value))
+            .collect(),
+        input.output_memory,
+        input.call_span,
+    )
+}
+
+fn transmute(input: BuiltinFunctionInput2<'_, '_>) -> Result<MemoryRef> {
+    input.ensure_arg_count(2, 1)?;
+    let src_type = &input.generic_arguments[0];
+    let dst_type = &input.generic_arguments[1];
+    let src_size = src_type.byte_size(input.context.interpreter, input.call_span)?;
+    let dst_size = dst_type.byte_size(input.context.interpreter, input.call_span)?;
+    if src_size != dst_size {
+        bail!(
+            ErrorLevel::Detailed,
+            "invalid transmute from `{src_type}` ({src_size} bytes) to `{dst_type}` ({dst_size} bytes)"
+        );
+    }
+    let arg = &input.arguments[0].value;
+    input.output_memory.set_from(arg)?;
+    Ok(input.output_memory.clone())
+}
+
+fn unchecked_sub(input: BuiltinFunctionInput2<'_, '_>) -> Result<MemoryRef> {
+    input.ensure_arg_count(1, 2)?;
+    let type_ = &input.generic_arguments[0];
+    let type_ = type_
+        .as_numeric()
+        .and_then(|t| t.as_integer())
+        .ok_or_else(|| {
+            Error::new(
+                ErrorId::InvalidMonomorphization,
+                input.call_span,
+                format!(
+                    "invalid monomorphization of `unchecked_sub` intrinsic: \
+                    expected basic integer type, found {}",
+                    type_.description_for_error()
+                ),
+                "invalid generic argument",
+                input.context.error_level,
+            )
+        })?;
+
+    let arg1 = &input.arguments[0].value;
+    let arg2 = &input.arguments[1].value;
+
+    fn unchecked_sub_impl<T: MemoryLoad + MemoryStore + Copy>(
+        arg1: &MemoryRef,
+        arg2: &MemoryRef,
+        checked: impl Fn(T, T) -> Option<T>,
+        output_memory: &MemoryRef,
+    ) -> Result<MemoryRef> {
+        let arg1 = arg1.load_value::<T>()?;
+        let arg2 = arg2.load_value::<T>()?;
+        let output = checked(arg1, arg2).context(
+            ErrorLevel::Detailed,
+            "overflow in `unchecked_sub` intrinsic",
+        )?;
+        output_memory.store_and_clone(&output)
+    }
+
+    match type_ {
+        IntegerType::I8 => {
+            unchecked_sub_impl::<i8>(arg1, arg2, i8::checked_sub, input.output_memory)
+        }
+        IntegerType::I16 => {
+            unchecked_sub_impl::<i16>(arg1, arg2, i16::checked_sub, input.output_memory)
+        }
+        IntegerType::I32 => {
+            unchecked_sub_impl::<i32>(arg1, arg2, i32::checked_sub, input.output_memory)
+        }
+        IntegerType::I64 => {
+            unchecked_sub_impl::<i64>(arg1, arg2, i64::checked_sub, input.output_memory)
+        }
+        IntegerType::I128 => {
+            unchecked_sub_impl::<i128>(arg1, arg2, i128::checked_sub, input.output_memory)
+        }
+        IntegerType::U8 => {
+            unchecked_sub_impl::<u8>(arg1, arg2, u8::checked_sub, input.output_memory)
+        }
+        IntegerType::U16 => {
+            unchecked_sub_impl::<u16>(arg1, arg2, u16::checked_sub, input.output_memory)
+        }
+        IntegerType::U32 => {
+            unchecked_sub_impl::<u32>(arg1, arg2, u32::checked_sub, input.output_memory)
+        }
+        IntegerType::U64 => {
+            unchecked_sub_impl::<u64>(arg1, arg2, u64::checked_sub, input.output_memory)
+        }
+        IntegerType::U128 => {
+            unchecked_sub_impl::<u128>(arg1, arg2, u128::checked_sub, input.output_memory)
+        }
+        IntegerType::ISize => {
+            unchecked_sub_impl::<isize>(arg1, arg2, isize::checked_sub, input.output_memory)
+        }
+        IntegerType::USize => {
+            unchecked_sub_impl::<usize>(arg1, arg2, usize::checked_sub, input.output_memory)
+        }
+    }
 }
 
 /// Create a package and scopes for [language prelude](https://doc.rust-lang.org/reference/names/preludes.html#language-prelude).
@@ -884,201 +1059,4 @@ pub fn register_language_prelude(context: &mut InterpreterContext) -> Result<()>
     }
 
     Ok(())
-}
-
-fn ctpop(input: BuiltinFunctionInput<'_, '_>) -> Result<ValueBox> {
-    input.ensure_arg_count(1, 1)?;
-    let type_ = &input.generic_arguments[0];
-    let type_ = type_
-        .as_numeric()
-        .and_then(|t| t.as_integer())
-        .ok_or_else(|| {
-            Error::new(
-                ErrorId::InvalidMonomorphization,
-                input.call_span,
-                format!(
-                    "invalid monomorphization of `ctpop` intrinsic: \
-                    expected basic integer type, found {}",
-                    type_.description_for_error()
-                ),
-                "invalid generic argument",
-                input.context.error_level,
-            )
-        })?;
-
-    let arg1 = &input.arguments[0];
-    let arg1 = arg1.value.try_read(&arg1.span)?;
-
-    let output: u32 = match type_ {
-        IntegerType::I8 => arg1
-            .downcast_ref::<i8>()
-            .context(ErrorLevel::Detailed, "type mismatch")?
-            .count_ones(),
-        IntegerType::I16 => arg1
-            .downcast_ref::<i16>()
-            .context(ErrorLevel::Detailed, "type mismatch")?
-            .count_ones(),
-        IntegerType::I32 => arg1
-            .downcast_ref::<i32>()
-            .context(ErrorLevel::Detailed, "type mismatch")?
-            .count_ones(),
-        IntegerType::I64 => arg1
-            .downcast_ref::<i64>()
-            .context(ErrorLevel::Detailed, "type mismatch")?
-            .count_ones(),
-        IntegerType::I128 => arg1
-            .downcast_ref::<i128>()
-            .context(ErrorLevel::Detailed, "type mismatch")?
-            .count_ones(),
-        IntegerType::U8 => arg1
-            .downcast_ref::<u8>()
-            .context(ErrorLevel::Detailed, "type mismatch")?
-            .count_ones(),
-        IntegerType::U16 => arg1
-            .downcast_ref::<u16>()
-            .context(ErrorLevel::Detailed, "type mismatch")?
-            .count_ones(),
-        IntegerType::U32 => arg1
-            .downcast_ref::<u32>()
-            .context(ErrorLevel::Detailed, "type mismatch")?
-            .count_ones(),
-        IntegerType::U64 => arg1
-            .downcast_ref::<u64>()
-            .context(ErrorLevel::Detailed, "type mismatch")?
-            .count_ones(),
-        IntegerType::U128 => arg1
-            .downcast_ref::<u128>()
-            .context(ErrorLevel::Detailed, "type mismatch")?
-            .count_ones(),
-        IntegerType::ISize => arg1
-            .downcast_ref::<isize>()
-            .context(ErrorLevel::Detailed, "type mismatch")?
-            .count_ones(),
-        IntegerType::USize => arg1
-            .downcast_ref::<usize>()
-            .context(ErrorLevel::Detailed, "type mismatch")?
-            .count_ones(),
-    };
-
-    Ok(ValueBox::new(output))
-}
-
-fn const_eval_select(input: BuiltinFunctionInput<'_, '_>) -> Result<ValueBox> {
-    input.ensure_arg_count(4, 3)?;
-    let args = &input.arguments[0];
-    let _called_in_const = &input.arguments[1];
-    let called_at_rt = &input.arguments[2];
-
-    let args_value = args.value.try_read(&args.span)?;
-    let args_value = args_value.downcast_ref::<TupleValue>().context(
-        ErrorLevel::Detailed,
-        "value type mismatch: args is not tuple",
-    )?;
-
-    let called_at_rt = called_at_rt.value.try_read(&called_at_rt.span)?;
-    let called_at_rt = called_at_rt.downcast_ref::<FnValue>().context(
-        ErrorLevel::Detailed,
-        "value type mismatch: called_at_rt is not fn",
-    )?;
-    ensure!(
-        args_value.fields().len() == called_at_rt.0.fn_type().arguments().len(),
-        ErrorLevel::Detailed,
-        "const_eval_select arg count mismatch"
-    );
-
-    call_function(
-        &mut { input.context },
-        &called_at_rt.0,
-        // TODO: find a way to pass by value
-        args_value
-            .fields()
-            .iter()
-            .map(|value| (args.span.clone(), value.clone_handle()))
-            .collect(),
-        input.call_span,
-    )
-}
-
-fn transmute(input: BuiltinFunctionInput<'_, '_>) -> Result<ValueBox> {
-    input.ensure_arg_count(2, 1)?;
-    let src_type = &input.generic_arguments[0];
-    let dst_type = &input.generic_arguments[1];
-    let src_size = src_type.byte_size(input.context.interpreter, input.call_span)?;
-    let dst_size = dst_type.byte_size(input.context.interpreter, input.call_span)?;
-    if src_size != dst_size {
-        bail!(
-            ErrorLevel::Detailed,
-            "invalid transmute from `{src_type}` ({src_size} bytes) to `{dst_type}` ({dst_size} bytes)"
-        );
-    }
-    let arg = &input.arguments[0];
-    let bytes = arg.value.with(&arg.span, |v| {
-        v.to_bytes(input.context.interpreter, &arg.span)
-    })??;
-    let value = input.generic_arguments[1].value_from_bytes(
-        input.context.interpreter,
-        input.call_span,
-        &bytes,
-    )?;
-    Ok(ValueBox::from_boxed(value))
-}
-
-fn unchecked_sub(input: BuiltinFunctionInput<'_, '_>) -> Result<ValueBox> {
-    input.ensure_arg_count(1, 2)?;
-    let type_ = &input.generic_arguments[0];
-    let type_ = type_
-        .as_numeric()
-        .and_then(|t| t.as_integer())
-        .ok_or_else(|| {
-            Error::new(
-                ErrorId::InvalidMonomorphization,
-                input.call_span,
-                format!(
-                    "invalid monomorphization of `unchecked_sub` intrinsic: \
-                    expected basic integer type, found {}",
-                    type_.description_for_error()
-                ),
-                "invalid generic argument",
-                input.context.error_level,
-            )
-        })?;
-
-    let arg1 = &input.arguments[0];
-    let arg1 = arg1.value.try_read(&arg1.span)?;
-
-    let arg2 = &input.arguments[1];
-    let arg2 = arg2.value.try_read(&arg2.span)?;
-
-    fn unchecked_sub_impl<T: Value + Copy>(
-        arg1: &dyn Value,
-        arg2: &dyn Value,
-        checked: impl Fn(T, T) -> Option<T>,
-    ) -> Result<ValueBox> {
-        let arg1 = arg1
-            .downcast_ref::<T>()
-            .context(ErrorLevel::Detailed, "value type mismatch")?;
-        let arg2 = arg2
-            .downcast_ref::<T>()
-            .context(ErrorLevel::Detailed, "value type mismatch")?;
-        let output = checked(*arg1, *arg2).context(
-            ErrorLevel::Detailed,
-            "overflow in `unchecked_sub` intrinsic",
-        )?;
-        Ok(ValueBox::new(output))
-    }
-
-    match type_ {
-        IntegerType::I8 => unchecked_sub_impl::<i8>(&**arg1, &**arg2, i8::checked_sub),
-        IntegerType::I16 => unchecked_sub_impl::<i16>(&**arg1, &**arg2, i16::checked_sub),
-        IntegerType::I32 => unchecked_sub_impl::<i32>(&**arg1, &**arg2, i32::checked_sub),
-        IntegerType::I64 => unchecked_sub_impl::<i64>(&**arg1, &**arg2, i64::checked_sub),
-        IntegerType::I128 => unchecked_sub_impl::<i128>(&**arg1, &**arg2, i128::checked_sub),
-        IntegerType::U8 => unchecked_sub_impl::<u8>(&**arg1, &**arg2, u8::checked_sub),
-        IntegerType::U16 => unchecked_sub_impl::<u16>(&**arg1, &**arg2, u16::checked_sub),
-        IntegerType::U32 => unchecked_sub_impl::<u32>(&**arg1, &**arg2, u32::checked_sub),
-        IntegerType::U64 => unchecked_sub_impl::<u64>(&**arg1, &**arg2, u64::checked_sub),
-        IntegerType::U128 => unchecked_sub_impl::<u128>(&**arg1, &**arg2, u128::checked_sub),
-        IntegerType::ISize => unchecked_sub_impl::<isize>(&**arg1, &**arg2, isize::checked_sub),
-        IntegerType::USize => unchecked_sub_impl::<usize>(&**arg1, &**arg2, usize::checked_sub),
-    }
 }

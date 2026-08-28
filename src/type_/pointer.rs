@@ -1,11 +1,5 @@
 use {
-    crate::{
-        Context, ErrorLevel, Result,
-        context::InterpreterContext,
-        execution::MemoryRef,
-        type_::Type,
-        value::{PointerValue, Value},
-    },
+    crate::{ErrorLevel, Result, context::InterpreterContext, execution::MemoryRef, type_::Type},
     indexmap::IndexMap,
     proc_macro2::Span,
     serde::{Deserialize, Serialize},
@@ -59,20 +53,6 @@ impl PointerType {
     ) -> Result<Option<usize>> {
         // TODO: wide pointers?
         Ok(Some(size_of::<usize>()))
-    }
-
-    pub fn value_from_bytes(
-        &self,
-        _context: &InterpreterContext,
-        _span: &Span,
-        bytes: &[u8],
-    ) -> Result<Box<dyn Value>> {
-        let value = usize::from_ne_bytes(
-            bytes
-                .try_into()
-                .context(ErrorLevel::Detailed, "invalid bytes length")?,
-        );
-        Ok(Box::new(PointerValue::new(self.clone(), value)))
     }
 
     pub fn display(

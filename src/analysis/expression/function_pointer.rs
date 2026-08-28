@@ -5,7 +5,7 @@ use {
         context::InterpreterContext,
         definitions::FunctionDefinition,
         error::{Error, ErrorId, ErrorLevel, Result},
-        execution::{ExecutionContext, ExpressionOutput, ExpressionOutput2},
+        execution::{ExecutionContext, ExpressionOutput2},
         type_::Type,
     },
     derive_more::From,
@@ -189,10 +189,6 @@ impl FunctionPointerExpression {
         }
 
         Ok(())
-    }
-
-    pub fn execute(&self) -> Result<ExpressionOutput> {
-        Ok(ExpressionOutput::Value(self.definition.as_value()))
     }
 
     pub fn execute2(&self, context: &mut ExecutionContext<'_, '_>) -> Result<ExpressionOutput2> {

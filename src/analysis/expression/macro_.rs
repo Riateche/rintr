@@ -11,8 +11,8 @@ use {
         context::InterpreterContext,
         ensure,
         error::{Context, Error, ErrorId, ErrorLevel, Result, ResultCollector, unsupported},
-        execution::{ExecutionContext, ExpressionOutput, ExpressionOutput2},
-        pass_control_flow, pass_control_flow2,
+        execution::{ExecutionContext, ExpressionOutput2},
+        pass_control_flow2,
         type_::Type,
     },
     indexmap::IndexMap,
@@ -156,50 +156,6 @@ impl MacroExpression {
         }
         results.add(context.equalize_types(self_type, &self.syn_repr.span(), &Type::UNIT, None));
         results.into()
-    }
-
-    pub fn execute(&self, context: &mut ExecutionContext<'_, '_>) -> Result<ExpressionOutput> {
-        let mut values = Vec::with_capacity(self.arguments.len());
-        for argument in &self.arguments {
-            values.push(pass_control_flow!(argument.execute(context)?));
-        }
-        let displayed = values
-            .iter()
-            .map(|value| value.display().map_err(|e| e.with_span(&self.syn_repr)))
-            .collect::<Result<Vec<_>>>()?;
-
-        match self.kind {
-            MacroKind::Println => {
-                let mut output = displayed
-                    .into_iter()
-                    .next()
-                    .context(context.error_level, "missing argument for `println!`")?;
-                output.push('\n');
-                context.interpreter.print_to_stdout(output)?;
-            }
-            MacroKind::Assert => {
-                let value = values
-                    .first()
-                    .context(context.error_level, "missing argument for `assert!`")?;
-                let value = value
-                    .with(&self.syn_repr, |value| {
-                        value.downcast_ref::<bool>().copied()
-                    })?
-                    .context(context.error_level, "assert expected bool")?;
-                ensure!(value, context.error_level, "assertion failed");
-            }
-            MacroKind::AssertEq => {
-                let [left, right] = displayed.as_slice() else {
-                    crate::bail!(context.error_level, "assert_eq! takes 2 arguments");
-                };
-                ensure!(
-                    left == right,
-                    context.error_level,
-                    "assertion failed: `(left == right)`\n  left: `{left}`\n right: `{right}`"
-                );
-            }
-        }
-        Ok(ExpressionOutput::unit())
     }
 
     pub fn execute2(&self, context: &mut ExecutionContext<'_, '_>) -> Result<ExpressionOutput2> {

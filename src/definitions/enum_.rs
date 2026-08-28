@@ -13,7 +13,6 @@ use {
         execution::{MemoryRef, MemoryStore, execute_const_body2},
         scope_path::{EnumVariantPath, ScopePath},
         type_::{EnumType, FnType, IntegerType, Type},
-        value::EnumValue,
     },
     cadd::ops::Cadd,
     derive_more::{Deref, From},
@@ -264,73 +263,6 @@ impl EnumDefinition {
             max_variant_size
         };
         Ok(Some(size))
-    }
-
-    pub fn value_from_bytes(
-        &self,
-        context: &InterpreterContext,
-        span: &Span,
-        bytes: &[u8],
-    ) -> Result<EnumValue> {
-        if self.0.variants.is_empty() {
-            bail!(
-                ErrorLevel::Detailed,
-                "enums with no variants have no valid value"
-            );
-        }
-        if !self.has_discriminant_bytes() {
-            ensure!(
-                self.0.variants.len() == 1,
-                ErrorLevel::Detailed,
-                "assertion failed: self.0.variants.len() == 1"
-            );
-            let variant = &self.0.variants[0];
-            let fields = variant.fields.value_from_bytes(context, span, bytes)?;
-            let variant = EnumVariantDefinition {
-                info: (**variant).clone(),
-                enum_: self.clone(),
-            };
-            let value = EnumValue::new_validated(variant, fields);
-            return Ok(value);
-        }
-
-        let discriminant_bytes = self.0.discriminant_type.byte_size();
-        let discriminant =
-            EnumVariantDiscriminantValue::from_bytes(self.0.discriminant_type, bytes)?;
-        let variant = self
-            .0
-            .variants
-            .values()
-            .find(|v| v.0.discriminant == discriminant)
-            .context(ErrorLevel::Detailed, "invalid discriminant value")?;
-        let payload_byte_size = variant
-            .fields
-            .try_byte_size(context, span)?
-            .context(ErrorLevel::Detailed, "unsized type")?;
-
-        let payload_bytes = bytes
-            .get(discriminant_bytes..discriminant_bytes + payload_byte_size)
-            .context(ErrorLevel::Detailed, "not enough bytes")?;
-
-        let fields = variant
-            .fields
-            .value_from_bytes(context, span, payload_bytes)?;
-        let variant = EnumVariantDefinition {
-            info: (**variant).clone(),
-            enum_: self.clone(),
-        };
-        let value = EnumValue::new_validated(variant, fields);
-
-        let total_byte_size = self
-            .byte_size(context, span)?
-            .context(ErrorLevel::Detailed, "unsized type")?;
-        ensure!(
-            bytes.len() == total_byte_size,
-            ErrorLevel::Detailed,
-            "too many bytes"
-        );
-
-        Ok(value)
     }
 
     pub fn display(
@@ -617,28 +549,6 @@ impl EnumVariantDiscriminantValue {
         Ok(value)
     }
 
-    pub fn from_bytes(type_: IntegerType, bytes: &[u8]) -> Result<Self> {
-        let size = type_.byte_size();
-        let bytes = bytes
-            .get(..size)
-            .context(ErrorLevel::Detailed, "not enough bytes")?;
-        let value = match type_ {
-            IntegerType::I8 => Self::I8(i8::from_ne_bytes(bytes.try_into().unwrap())),
-            IntegerType::I16 => Self::I16(i16::from_ne_bytes(bytes.try_into().unwrap())),
-            IntegerType::I32 => Self::I32(i32::from_ne_bytes(bytes.try_into().unwrap())),
-            IntegerType::I64 => Self::I64(i64::from_ne_bytes(bytes.try_into().unwrap())),
-            IntegerType::I128 => Self::I128(i128::from_ne_bytes(bytes.try_into().unwrap())),
-            IntegerType::U8 => Self::U8(u8::from_ne_bytes(bytes.try_into().unwrap())),
-            IntegerType::U16 => Self::U16(u16::from_ne_bytes(bytes.try_into().unwrap())),
-            IntegerType::U32 => Self::U32(u32::from_ne_bytes(bytes.try_into().unwrap())),
-            IntegerType::U64 => Self::U64(u64::from_ne_bytes(bytes.try_into().unwrap())),
-            IntegerType::U128 => Self::U128(u128::from_ne_bytes(bytes.try_into().unwrap())),
-            IntegerType::ISize => Self::ISize(isize::from_ne_bytes(bytes.try_into().unwrap())),
-            IntegerType::USize => Self::USize(usize::from_ne_bytes(bytes.try_into().unwrap())),
-        };
-        Ok(value)
-    }
-
     pub fn load_from_memory(source: &MemoryRef, type_: IntegerType) -> Result<Self> {
         let size = type_.byte_size();
         ensure!(
@@ -897,13 +807,13 @@ fn parse_discriminant_repr(
     previous: Option<EnumVariantDiscriminantValue>,
     error_level: ErrorLevel,
 ) -> Result<EnumVariantDiscriminantValue> {
-    let Some((_eq, expr)) = &item.discriminant else {
+    if item.discriminant.is_none() {
         if let Some(previous) = previous {
             return previous.next();
         } else {
             return Ok(EnumVariantDiscriminantValue::zero(discriminant_type));
         }
-    };
+    }
 
     // A discriminant is analyzed and evaluated like a const: its declared type is the
     // enum's discriminant type. Using generics in a discriminant is forbidden, so there

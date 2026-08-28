@@ -4,7 +4,7 @@ use {
         bail,
         context::InterpreterContext,
         error::{ErrorLevel, Result, ResultCollector, unsupported},
-        execution::{ExecutionContext, ExpressionOutput, ExpressionOutput2},
+        execution::{ExecutionContext, ExpressionOutput2},
         type_::Type,
     },
     indexmap::IndexMap,
@@ -43,14 +43,6 @@ impl ArrayExpression {
             ));
         }
         results.into()
-    }
-
-    pub fn execute(&self, context: &mut ExecutionContext<'_, '_>) -> Result<ExpressionOutput> {
-        bail!(unsupported(
-            &self.syn_repr,
-            "array expression",
-            context.error_level
-        ));
     }
 
     pub fn execute2(&self, context: &mut ExecutionContext<'_, '_>) -> Result<ExpressionOutput2> {

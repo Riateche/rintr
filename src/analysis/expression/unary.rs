@@ -8,11 +8,10 @@ use {
         context::InterpreterContext,
         definitions::TraitInstance,
         error::{Context, Error, ErrorId, ErrorLevel, Result, ResultCollector},
-        execution::{ExecutionContext, ExpressionOutput, ExpressionOutput2},
+        execution::{ExecutionContext, ExpressionOutput2},
         operators::unary_op_to_trait,
-        pass_control_flow, pass_control_flow2,
+        pass_control_flow2,
         type_::Type,
-        value::{DeferredDeref, ValueBox},
     },
     derive_more::From,
     indexmap::IndexMap,
@@ -175,21 +174,6 @@ impl UnaryExpression {
             self.syn_repr.clone(),
             context,
         )?))
-    }
-
-    pub fn execute(&self, context: &mut ExecutionContext<'_, '_>) -> Result<ExpressionOutput> {
-        // `!` and `-` were promoted to trait method calls during analysis; `*` is not,
-        // because it is not dispatched through `Deref` yet.
-        if !matches!(self.syn_repr.op(), UnOp::Deref(_)) {
-            bail!(
-                context.error_level,
-                "unary operator was not resolved during analysis"
-            );
-        }
-        let source = pass_control_flow!(self.base.execute(context)?);
-        Ok(ExpressionOutput::Value(ValueBox::new(DeferredDeref::new(
-            source,
-        ))))
     }
 
     pub fn execute2(&self, context: &mut ExecutionContext<'_, '_>) -> Result<ExpressionOutput2> {

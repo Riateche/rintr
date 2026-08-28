@@ -3,10 +3,9 @@ use {
         analysis::{context::AnalysisContext, expression::Expression},
         context::InterpreterContext,
         error::{ErrorLevel, Result, ResultCollector},
-        execution::{ExecutionContext, ExpressionOutput, ExpressionOutput2},
-        pass_control_flow, pass_control_flow2,
+        execution::{ExecutionContext, ExpressionOutput2},
+        pass_control_flow2,
         type_::Type,
-        value::{RefMutValue, RefValue, ValueBox},
     },
     derive_more::From,
     indexmap::IndexMap,
@@ -70,20 +69,6 @@ impl ReferenceExpression {
         };
         results.add(context.equalize_types(&type_, &self.syn_repr.span(), self_type, None));
         results.into()
-    }
-
-    pub fn execute(&self, context: &mut ExecutionContext<'_, '_>) -> Result<ExpressionOutput> {
-        let target = pass_control_flow!(self.base.execute(context)?);
-        // Borrow errors point at what is being borrowed.
-        let span = self.base.syn_repr.span();
-        let value = if self.syn_repr.is_mutable() {
-            ValueBox::new(RefMutValue::new(&span, &target)?)
-        } else {
-            ValueBox::new(RefValue::new(&span, &target)?)
-        };
-        // Referring to a temporary keeps it alive for the rest of the statement.
-        context.frame.extend_lifetime_until_end_of_statement(target);
-        Ok(ExpressionOutput::Value(value))
     }
 
     pub fn execute2(&self, context: &mut ExecutionContext<'_, '_>) -> Result<ExpressionOutput2> {

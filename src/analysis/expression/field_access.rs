@@ -1,14 +1,12 @@
 use {
     crate::{
         analysis::{context::AnalysisContext, expression::Expression, member_text},
-        bail,
         context::InterpreterContext,
         definitions::{FieldsDefinitionKind, StructDefinition},
         error::{Context, Error, ErrorId, ErrorLevel, Result, ResultCollector},
-        execution::{ExecutionContext, ExpressionOutput, ExpressionOutput2},
-        pass_control_flow, pass_control_flow2,
+        execution::{ExecutionContext, ExpressionOutput2},
+        pass_control_flow2,
         type_::{TupleType, Type},
-        value::{FieldsValueKind, StructValue, TupleValue, Value, ValueBox},
     },
     cadd::convert::IntoType,
     indexmap::IndexMap,
@@ -146,44 +144,6 @@ impl FieldAccessExpression {
         results.into()
     }
 
-    pub fn execute(&self, context: &mut ExecutionContext<'_, '_>) -> Result<ExpressionOutput> {
-        let base = pass_control_flow!(self.base.execute(context)?);
-        let base = base.try_write(&self.syn_repr.base)?;
-
-        // Analysis recorded whether the base is behind references; field access looks
-        // through them.
-        let base: &dyn Value = &**base;
-
-        let fields = if let Some(base) = base.downcast_ref::<StructValue>() {
-            base.fields()
-        } else if let Some(base) = base.downcast_ref::<TupleValue>() {
-            return tuple_field(base, &self.syn_repr, context);
-        } else {
-            bail!(Error::new(
-                ErrorId::ExpectedStruct,
-                &self.syn_repr.base,
-                format!("{} doesn't have fields", self.base.type_()),
-                "invalid field access",
-                context.error_level,
-            ));
-        };
-
-        let value = match (fields, &self.syn_repr.member) {
-            (FieldsValueKind::Named(fields), syn::Member::Named(ident)) => fields.get(ident),
-            (FieldsValueKind::Unnamed(fields), syn::Member::Unnamed(index)) => index
-                .index
-                .try_into_type::<usize>()
-                .ok()
-                .and_then(|index| fields.get(index)),
-            _ => None,
-        };
-        // TODO: pass by value or by reference?
-        let value = value
-            .map(ValueBox::clone_handle)
-            .context(context.error_level, "missing value for field")?;
-        Ok(ExpressionOutput::Value(value))
-    }
-
     pub fn execute2(&self, context: &mut ExecutionContext<'_, '_>) -> Result<ExpressionOutput2> {
         let base = pass_control_flow2!(self.base.execute2(context)?);
         let kind = self
@@ -202,8 +162,6 @@ impl FieldAccessExpression {
                 type_.field_offset(&self.syn_repr.member, context.interpreter)?
             }
         };
-        println!("ok1 field access, base len = {}", base.len());
-        println!("offset = {offset}, field_size = {field_size}");
         let value = base
             .slice(offset..offset + field_size)
             .map_err(|err| err.with_span(&self.syn_repr))?;
@@ -230,29 +188,4 @@ impl FieldAccessExpression {
             syn_repr: self.syn_repr.clone(),
         })
     }
-}
-
-/// Field of a tuple value, which has no definition to consult.
-fn tuple_field(
-    base: &TupleValue,
-    syn_repr: &syn::ExprField,
-    context: &ExecutionContext<'_, '_>,
-) -> Result<ExpressionOutput> {
-    let syn::Member::Unnamed(index) = &syn_repr.member else {
-        bail!(Error::new(
-            ErrorId::UnresolvedName,
-            &syn_repr.base,
-            "a tuple has no named fields",
-            "unknown field",
-            context.error_level,
-        ));
-    };
-    let value = index
-        .index
-        .try_into_type::<usize>()
-        .ok()
-        .and_then(|index| base.fields().get(index))
-        .map(ValueBox::clone_handle)
-        .context(context.error_level, "missing value for tuple field")?;
-    Ok(ExpressionOutput::Value(value))
 }

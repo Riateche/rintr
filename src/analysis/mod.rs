@@ -28,12 +28,9 @@ use {
         context::InterpreterContext,
         definitions::{TypeParameter, TypeParameters},
         error::{Error, ErrorId, ErrorLevel, Result, unsupported},
-        execution::{
-            ExecutionContext, ExpressionOutput, ExpressionOutput2, MemoryRef, MemoryStore,
-        },
-        pass_control_flow, pass_control_flow2,
+        execution::{ExecutionContext, ExpressionOutput2, MemoryRef, MemoryStore},
+        pass_control_flow2,
         type_::{FloatType, IntegerType, NumericType, Type, UnknownType},
-        value::{Value, ValueBox},
     },
     derive_more::From,
     indexmap::IndexMap,
@@ -125,70 +122,6 @@ impl Literal {
                 .substitute_params(context, span, mapping, error_level)?,
             syn_repr: self.syn_repr.clone(),
         })
-    }
-
-    /// Build the value this literal denotes.
-    ///
-    /// The type was settled during analysis, so unlike the old executor this never has
-    /// to guess what an unsuffixed literal means.
-    fn value(&self, error_level: ErrorLevel) -> Result<ValueBox> {
-        fn parse<T>(literal: &impl LitBase10, error_level: ErrorLevel) -> Result<ValueBox>
-        where
-            T: FromStr + Value,
-            <T as FromStr>::Err: Display,
-        {
-            let value: T = literal.base10_parse().map_err(|error| {
-                Error::new(
-                    ErrorId::InvalidLiteral,
-                    literal.spanned(),
-                    error.to_string(),
-                    "parse error",
-                    error_level,
-                )
-            })?;
-            Ok(ValueBox::new(value))
-        }
-
-        match (&self.type_, &self.syn_repr) {
-            (Type::Numeric(NumericType::Integer(type_)), syn::Lit::Int(literal)) => match type_ {
-                IntegerType::I8 => parse::<i8>(literal, error_level),
-                IntegerType::I16 => parse::<i16>(literal, error_level),
-                IntegerType::I32 => parse::<i32>(literal, error_level),
-                IntegerType::I64 => parse::<i64>(literal, error_level),
-                IntegerType::I128 => parse::<i128>(literal, error_level),
-                IntegerType::ISize => parse::<isize>(literal, error_level),
-                IntegerType::U8 => parse::<u8>(literal, error_level),
-                IntegerType::U16 => parse::<u16>(literal, error_level),
-                IntegerType::U32 => parse::<u32>(literal, error_level),
-                IntegerType::U64 => parse::<u64>(literal, error_level),
-                IntegerType::U128 => parse::<u128>(literal, error_level),
-                IntegerType::USize => parse::<usize>(literal, error_level),
-            },
-            (Type::Numeric(NumericType::Float(type_)), syn::Lit::Float(literal)) => match type_ {
-                FloatType::F32 => parse::<f32>(literal, error_level),
-                FloatType::F64 => parse::<f64>(literal, error_level),
-                FloatType::F16 | FloatType::F128 => {
-                    bail!(unsupported(literal, "unstable float type", error_level))
-                }
-            },
-            (_, syn::Lit::Byte(literal)) => Ok(ValueBox::new(literal.value())),
-            (_, syn::Lit::Char(literal)) => Ok(ValueBox::new(literal.value())),
-            (_, syn::Lit::Bool(literal)) => Ok(ValueBox::new(literal.value)),
-            (_, syn::Lit::Str(literal)) => {
-                bail!(unsupported(literal, "string literal", error_level))
-            }
-            _ => bail!(Error::new(
-                ErrorId::Internal,
-                &self.syn_repr,
-                format!(
-                    "literal `{}` does not match type `{}`",
-                    self.syn_repr.to_token_stream(),
-                    self.type_
-                ),
-                "type mismatch",
-                error_level,
-            )),
-        }
     }
 
     /// Build the value this literal denotes.
@@ -392,52 +325,6 @@ impl Local {
             // TODO: enforce that it diverges
         }
         Ok(())
-    }
-
-    /// Bind this local's pattern to its initial value.
-    ///
-    /// The returned output is a unit value unless evaluating the initializer diverted
-    /// control flow.
-    fn execute(&self, context: &mut ExecutionContext<'_, '_>) -> Result<ExpressionOutput> {
-        let value = match &self.init_value {
-            Some(LocalInitValue::Expression(expression)) => {
-                pass_control_flow!(expression.execute(context)?)
-            }
-            // Arguments are bound by position; `call_function` put them in the frame.
-            Some(LocalInitValue::Argument(position)) => {
-                context.frame.argument(*position)?.clone_handle()
-            }
-            None => bail!(unsupported(
-                &*self.syn_repr.span(),
-                "non-initialized binding",
-                context.error_level
-            )),
-        };
-
-        if self.pattern.match_value(&value, context)? {
-            return Ok(ExpressionOutput::unit());
-        }
-
-        let Some(diverge) = &self.diverge else {
-            bail!(Error::new(
-                ErrorId::NonExhaustivePatterns,
-                &self.pattern.syn_repr,
-                "refutable pattern in local binding",
-                "provided value did not match the pattern",
-                context.error_level,
-            ));
-        };
-        let value = pass_control_flow!(diverge.execute(context)?);
-        bail!(Error::new(
-            ErrorId::NonDivergingElse,
-            &self.pattern.syn_repr,
-            "`else` clause of `let...else` does not diverge",
-            format!(
-                "expected `!`, found {}",
-                value.type_().description_for_error()
-            ),
-            context.error_level,
-        ));
     }
 
     fn execute2(&self, context: &mut ExecutionContext<'_, '_>) -> Result<ExpressionOutput2> {
@@ -729,64 +616,20 @@ impl Block {
         once(self.last_expr_type())
     }
 
-    fn execute(&self, context: &mut ExecutionContext<'_, '_>) -> Result<ExpressionOutput> {
-        let result = self.execute_statements(context);
-        // Locals go out of scope with the block. Dropping the frame's handles is what
-        // releases the borrows they hold, so a `&mut` taken inside a block does not
-        // outlive it, and a loop body starts each iteration with its locals unset.
-        for statement in &self.statements {
-            if let Statement::Local(local) = statement {
-                local
-                    .pattern
-                    .for_each_binding(&mut |ident| context.frame.remove_local(ident));
-            }
-        }
-        result
-    }
-
     pub fn execute2(&self, context: &mut ExecutionContext<'_, '_>) -> Result<ExpressionOutput2> {
         let result = self.execute_statements2(context);
         // Locals go out of scope with the block. Dropping the frame's handles is what
         // releases the borrows they hold, so a `&mut` taken inside a block does not
         // outlive it, and a loop body starts each iteration with its locals unset.
-        for statement in &self.statements {
-            if let Statement::Local(local) = statement {
-                local
-                    .pattern
-                    .for_each_binding(&mut |ident| context.frame.remove_local(ident));
-            }
-        }
+        // TODO: mark memory as unset
+        // for statement in &self.statements {
+        //     if let Statement::Local(local) = statement {
+        //         local
+        //             .pattern
+        //             .for_each_binding(&mut |ident| context.frame.remove_local(ident));
+        //     }
+        // }
         result
-    }
-
-    fn execute_statements(
-        &self,
-        context: &mut ExecutionContext<'_, '_>,
-    ) -> Result<ExpressionOutput> {
-        let mut result = ValueBox::unit();
-        let last_index = self.statements.len().saturating_sub(1);
-        for (index, statement) in self.statements.iter().enumerate() {
-            let value = match statement {
-                Statement::Local(local) => {
-                    pass_control_flow!(local.execute(context)?);
-                    ValueBox::unit()
-                }
-                Statement::Expr(expression, semi) => {
-                    let value = pass_control_flow!(expression.execute(context)?);
-                    if semi.is_none() {
-                        value
-                    } else {
-                        ValueBox::unit()
-                    }
-                }
-            };
-            // Exiting early skips this, but then the whole frame is about to go away.
-            context.frame.on_end_of_statement();
-            if index == last_index {
-                result = value;
-            }
-        }
-        Ok(ExpressionOutput::Value(result))
     }
 
     fn execute_statements2(
@@ -810,8 +653,9 @@ impl Block {
                     }
                 }
             };
+            // TODO: mark memory as unset
             // Exiting early skips this, but then the whole frame is about to go away.
-            context.frame.on_end_of_statement();
+            // context.frame.on_end_of_statement();
             if index == last_index {
                 result = value;
             }

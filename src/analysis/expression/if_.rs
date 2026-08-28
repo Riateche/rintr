@@ -3,8 +3,8 @@ use {
         analysis::{Block, context::AnalysisContext, expression::Expression},
         context::InterpreterContext,
         error::{ErrorLevel, Result, ResultCollector},
-        execution::{ExecutionContext, ExpressionOutput, ExpressionOutput2, bool_value},
-        pass_control_flow, pass_control_flow2,
+        execution::{ExecutionContext, ExpressionOutput2},
+        pass_control_flow2,
         scope_path::ScopePathComponent,
         type_::Type,
     },
@@ -90,17 +90,6 @@ impl IfExpression {
             ));
         }
         results.into()
-    }
-
-    pub fn execute(&self, context: &mut ExecutionContext<'_, '_>) -> Result<ExpressionOutput> {
-        let condition = pass_control_flow!(self.condition.execute(context)?);
-        if bool_value(&condition, &self.syn_repr.cond, context.error_level)? {
-            self.then.execute(context)
-        } else if let Some(else_) = &self.else_ {
-            else_.execute(context)
-        } else {
-            Ok(ExpressionOutput::unit())
-        }
     }
 
     pub fn execute2(&self, context: &mut ExecutionContext<'_, '_>) -> Result<ExpressionOutput2> {
