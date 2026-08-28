@@ -7,7 +7,6 @@ use {
         bail,
         context::InterpreterContext,
         definitions::{FieldDefinition, FieldsDefinitionKind, StructOrVariantDefinition},
-        ensure,
         error::{Context, Error, ErrorId, ErrorLevel, Result, ResultCollector},
         execution::{ExecutionContext, ExpressionOutput, ExpressionOutput2},
         pass_control_flow, pass_control_flow2,
@@ -335,11 +334,7 @@ impl StructOrVariantExpression {
             output.slice(pos..pos + value.len())?.set_from(value)?;
             pos += value.len();
         }
-        ensure!(
-            pos == output.len(),
-            ErrorLevel::Detailed,
-            "struct/variant constructor len mismatch"
-        );
+        output.slice(pos..)?.fill(0)?;
         Ok(ExpressionOutput2::Value(output))
     }
 

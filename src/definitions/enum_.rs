@@ -872,14 +872,19 @@ impl EnumVariantDefinition {
             ErrorLevel::Detailed,
             "field number mismatch"
         );
-        let discriminant = self.info.discriminant.to_bytes();
-        output_memory
-            .slice(0..discriminant.len())?
-            .set_from_slice(&discriminant)?;
-        output_memory
-            .slice(discriminant.len()..)?
-            .set_from_multiple(args)?;
-
+        let mut pos = 0;
+        if self.enum_.has_discriminant_bytes() {
+            let discriminant = self.info.discriminant.to_bytes();
+            output_memory
+                .slice(pos..pos + discriminant.len())?
+                .set_from_slice(&discriminant)?;
+            pos += discriminant.len();
+        }
+        for arg in args {
+            output_memory.slice(pos..pos + arg.len())?.set_from(arg)?;
+            pos += arg.len();
+        }
+        output_memory.slice(pos..)?.fill(0)?;
         Ok(output_memory.clone())
     }
 }

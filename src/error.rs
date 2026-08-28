@@ -526,6 +526,16 @@ impl Error {
         self.set_secondary_message(secondary_message);
         self
     }
+
+    pub fn with_span(mut self, spanned: &impl Spanned) -> Self {
+        if self.details[0].span.is_none() {
+            self.details[0].span = Some(spanned.span().into_owned());
+            self.details[0].show_snippet = true;
+        } else {
+            self.add_new_detail(spanned, "at this location");
+        }
+        self
+    }
 }
 
 impl Display for Error {

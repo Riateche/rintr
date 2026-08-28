@@ -532,6 +532,23 @@ impl Type {
         matches!(self, Self::RefMut { .. })
     }
 
+    /// Returns `true` if the type is [`RefMut`].
+    ///
+    /// [`RefMut`]: Type::RefMut
+    #[must_use]
+    #[allow(dead_code)]
+    pub fn is_ref_or_ref_mut(&self) -> bool {
+        matches!(self, Self::Ref { .. } | Self::RefMut { .. })
+    }
+
+    pub fn ref_target(&self) -> Option<&Type> {
+        if let Type::Ref { target } | Type::RefMut { target } = self {
+            Some(target)
+        } else {
+            None
+        }
+    }
+
     /// Returns `true` if the type is [`GenericParameter`].
     ///
     /// [`GenericParameter`]: Type::GenericParameter

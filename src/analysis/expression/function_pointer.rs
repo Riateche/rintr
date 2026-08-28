@@ -1,6 +1,6 @@
 use {
     crate::{
-        analysis::context::AnalysisContext,
+        analysis::{context::AnalysisContext, expression::unary::SynExprUnary},
         bail,
         context::InterpreterContext,
         definitions::FunctionDefinition,
@@ -21,7 +21,7 @@ pub enum SynExprFunctionPointer {
     Path(syn::ExprPath),
     MethodCall(syn::ExprMethodCall),
     Binary(syn::ExprBinary),
-    Unary(syn::ExprUnary),
+    Unary(SynExprUnary),
     Index(syn::ExprIndex),
 }
 

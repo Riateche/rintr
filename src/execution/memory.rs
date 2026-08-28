@@ -242,6 +242,12 @@ impl MemoryRef {
         Ok(())
     }
 
+    pub fn fill(&self, value: u8) -> Result<()> {
+        let mut buffer = self.lock_buffer()?;
+        buffer.data[self.range.clone()].fill(value);
+        Ok(())
+    }
+
     pub fn set_from(&self, other: &MemoryRef) -> Result<()> {
         ensure!(
             self.len() == other.len(),

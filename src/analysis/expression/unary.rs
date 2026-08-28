@@ -14,24 +14,47 @@ use {
         type_::Type,
         value::{DeferredDeref, ValueBox},
     },
+    derive_more::From,
     indexmap::IndexMap,
     proc_macro2::Span,
     serde::{Deserialize, Serialize},
+    std::borrow::Cow,
     syn::{Ident, UnOp, spanned::Spanned},
 };
+
+#[derive(Debug, Clone, From, Serialize, Deserialize)]
+pub enum SynExprUnary {
+    Regular(syn::ExprUnary),
+    AutoDeref(syn::Expr),
+}
+
+impl SynExprUnary {
+    pub fn span(&self) -> Cow<'_, Span> {
+        match self {
+            SynExprUnary::Regular(expr) => expr.span(),
+            SynExprUnary::AutoDeref(expr) => expr.span(),
+        }
+    }
+    pub fn op(&self) -> syn::UnOp {
+        match self {
+            SynExprUnary::Regular(expr) => expr.op.clone(),
+            SynExprUnary::AutoDeref(_) => syn::UnOp::Deref(Default::default()),
+        }
+    }
+}
 
 // Temporary representation, should be promoted to `CallExpression`.
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct UnaryExpression {
     pub base: Box<Expression>,
-    pub syn_repr: syn::ExprUnary,
+    pub syn_repr: SynExprUnary,
 }
 
 impl UnaryExpression {
     pub fn new(syn_repr: syn::ExprUnary, context: &mut AnalysisContext<'_>) -> Result<Self> {
         Ok(Self {
             base: Box::new(Expression::new((*syn_repr.expr).clone(), context)?),
-            syn_repr,
+            syn_repr: syn_repr.into(),
         })
     }
 
@@ -39,16 +62,35 @@ impl UnaryExpression {
         let mut results = ResultCollector::new(context.error_level, &self.syn_repr.span());
         results.add(self.base.resolve(context));
         //let (trait_path, _method_name) = unary_op_to_trait(&self.syn_repr.op)?;
-        match &self.syn_repr.op {
+        match self.syn_repr.op() {
             syn::UnOp::Deref(_) => {
-                results.add(context.equalize_types(
-                    &self.base.type_,
-                    &self.base.syn_repr.span(),
-                    &Type::RefMut {
-                        target: Box::new(self_type.clone()),
-                    },
-                    Some(&self.syn_repr.span()),
-                ));
+                if self.base.type_.is_ref_or_ref_mut() {
+                    results.add(context.equalize_types(
+                        &self.base.type_,
+                        &self.base.syn_repr.span(),
+                        &if self.base.type_.is_ref_mut() {
+                            Type::RefMut {
+                                target: Box::new(self_type.clone()),
+                            }
+                        } else {
+                            Type::Ref {
+                                target: Box::new(self_type.clone()),
+                            }
+                        },
+                        Some(&self.syn_repr.span()),
+                    ));
+                } else if !self.base.type_.is_unknown() || context.ensure_full_resolution {
+                    results.add(Err(Error::new(
+                        ErrorId::DerefMutFailed,
+                        &self.syn_repr.span(),
+                        format!(
+                            "{} cannot be dereferenced",
+                            self.base.type_.description_for_error()
+                        ),
+                        "not a reference",
+                        context.error_level,
+                    )));
+                }
             }
             syn::UnOp::Not(_) | syn::UnOp::Neg(_) => {
                 if self
@@ -76,12 +118,13 @@ impl UnaryExpression {
     }
 
     pub fn promote(&self, context: &mut AnalysisContext<'_>) -> Result<Option<CallExpression>> {
-        if matches!(self.syn_repr.op, UnOp::Deref(_)) {
+        if matches!(self.syn_repr.op(), UnOp::Deref(_)) {
             // TODO: we should promote derefs that use real `Deref` trait impl.
             return Ok(None);
         }
 
-        let (trait_path, method_name) = unary_op_to_trait(&self.syn_repr.op, context.error_level)?;
+        let (trait_path, method_name) =
+            unary_op_to_trait(&self.syn_repr.op(), context.error_level)?;
 
         let trait_instance = TraitInstance::new(
             context.interpreter.scopes.trait_item(trait_path)?.clone(),
@@ -95,7 +138,7 @@ impl UnaryExpression {
         let Some(trait_impl) = trait_impl else {
             bail!(Error::new(
                 ErrorId::MissingOperatorTraitImplementation,
-                &self.syn_repr.op,
+                &self.syn_repr.op(),
                 format!(
                     "trait `{}` is not implemented for {}",
                     trait_instance,
@@ -111,7 +154,7 @@ impl UnaryExpression {
             .resolved(context.interpreter, context.error_level)?
             .method(&Ident::new(
                 method_name,
-                self.syn_repr.op.span().clone().into_owned(),
+                self.syn_repr.op().span().clone().into_owned(),
             ))
             .with_context(context.error_level, || {
                 format!(
@@ -137,7 +180,7 @@ impl UnaryExpression {
     pub fn execute(&self, context: &mut ExecutionContext<'_, '_>) -> Result<ExpressionOutput> {
         // `!` and `-` were promoted to trait method calls during analysis; `*` is not,
         // because it is not dispatched through `Deref` yet.
-        if !matches!(self.syn_repr.op, UnOp::Deref(_)) {
+        if !matches!(self.syn_repr.op(), UnOp::Deref(_)) {
             bail!(
                 context.error_level,
                 "unary operator was not resolved during analysis"
@@ -152,7 +195,7 @@ impl UnaryExpression {
     pub fn execute2(&self, context: &mut ExecutionContext<'_, '_>) -> Result<ExpressionOutput2> {
         // `!` and `-` were promoted to trait method calls during analysis; `*` is not,
         // because it is not dispatched through `Deref` yet.
-        if !matches!(self.syn_repr.op, UnOp::Deref(_)) {
+        if !matches!(self.syn_repr.op(), UnOp::Deref(_)) {
             bail!(
                 context.error_level,
                 "unary operator was not resolved during analysis"

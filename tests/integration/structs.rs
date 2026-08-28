@@ -215,3 +215,50 @@ fn struct_in_struct_module() {
         "Car { speed: 1, price: 2, engine: Engine { horses: 3 } }",
     );
 }
+
+#[test]
+fn struct_field_access() {
+    assert_output(
+        r#"
+        struct Car {
+            speed: u32,
+            price: u64,
+        }
+        fn main() {
+            let car = Car { speed: 1_u32, price: 2_u64 };
+            println!("{}", car.speed);
+            println!("{}", car.price);
+        }
+        "#,
+        "
+        1
+        2
+        ",
+    );
+}
+
+#[test]
+fn struct_field_access_by_ref() {
+    assert_output(
+        r#"
+        struct Car {
+            speed: u32,
+            price: u64,
+        }
+        impl Car {
+            fn f(&self) {
+                println!("{}", self.speed);
+                println!("{}", self.price);
+            }
+        }
+        fn main() {
+            let car = Car { speed: 1_u32, price: 2_u64 };
+            car.f();
+        }
+        "#,
+        "
+        1
+        2
+        ",
+    );
+}

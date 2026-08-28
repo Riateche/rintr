@@ -175,6 +175,12 @@ pub struct PatternField {
 
 impl PatternField {
     pub fn resolve(&mut self, context: &mut AnalysisContext<'_>) -> Result<()> {
+        self.field_definition = self.field_definition.substitute_params(
+            context.interpreter,
+            &self.syn_repr.span(),
+            context.current_type_substitutions,
+            context.error_level,
+        )?;
         self.pattern.resolve(context)?;
         context.equalize_types(
             &self.pattern.type_,

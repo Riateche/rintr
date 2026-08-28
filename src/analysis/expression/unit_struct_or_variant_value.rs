@@ -55,7 +55,11 @@ impl UnitStructOrVariantValueExpression {
             StructOrVariantDefinition::Variant(definition) => {
                 if definition.enum_().has_discriminant_bytes() {
                     let output = context.self_stack_memory()?;
-                    output.store_value(&definition.discriminant())?;
+                    let size = definition.enum_().discriminant_type().byte_size();
+                    output
+                        .slice(..size)?
+                        .store_value(&definition.discriminant())?;
+                    output.slice(size..)?.fill(0)?;
                     output
                 } else {
                     MemoryRef::empty()
