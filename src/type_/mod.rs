@@ -571,8 +571,12 @@ impl Type {
             Type::Enum(type_) => type_.display(memory, context, span),
             Type::Struct(type_) => type_.display(memory, context, span),
             Type::Fn(type_) => type_.display(memory, context, span),
-            Type::Ref { target } => target.display(memory, context, span),
-            Type::RefMut { target } => target.display(memory, context, span),
+            Type::Ref { target } | Type::RefMut { target } => {
+                let addr = memory.load_value::<usize>()?;
+                let size = target.byte_size(context, span)?;
+                let target_memory = context.memory.load_ref(addr, size)?;
+                target.display(&target_memory, context, span)
+            }
             Type::Pointer(type_) => type_.display(memory, context, span),
             Type::DeferredDeref { target } => target.display(memory, context, span),
             Type::GenericParameter(_)

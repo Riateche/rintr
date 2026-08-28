@@ -153,7 +153,7 @@ fn enum_discriminants() {
             A = 5,
             B,
             C = BASE,
-            D = 2 + 3,
+            D = 2 + 5,
         }
         fn main() {
             println!("{}", E::A);
@@ -187,6 +187,33 @@ fn enum_discriminant_type_mismatch() {
      2 │     A = true,
        │         ──┬─
        │           ╰─── type mismatch
+    ───╯
+    "
+    );
+}
+
+#[test]
+fn enum_discriminant_conflict() {
+    assert_error!(
+        r#"
+        const BASE: isize = 10;
+        enum E {
+            A = 5,
+            B,
+            C = BASE,
+            D = 2 + 3,
+        }
+        fn main() {
+            let e = E::A;
+        }
+        "#,
+        @"
+    Error: discriminant value `5` assigned more than once
+       ╭─[ main.rs:6:5 ]
+       │
+     6 │     D = 2 + 3,
+       │     ────┬────
+       │         ╰────── discriminants must be unique
     ───╯
     "
     );

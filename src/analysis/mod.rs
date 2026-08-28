@@ -304,15 +304,6 @@ enum LocalInitValue {
     Argument(usize),
 }
 
-#[derive(Debug, Clone, Serialize, Deserialize)]
-struct Local {
-    pattern: Pattern,
-    type_ascription: Option<Type>,
-    init_value: Option<LocalInitValue>,
-    diverge: Option<Expression>,
-    syn_repr: SynLocalOrArg,
-}
-
 #[derive(Debug, Clone, From, Serialize, Deserialize)]
 enum SynLocalOrArg {
     Local(syn::Local),
@@ -328,6 +319,15 @@ impl SynLocalOrArg {
             SynLocalOrArg::Receiver(receiver) => receiver.span(),
         }
     }
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+struct Local {
+    pattern: Pattern,
+    type_ascription: Option<Type>,
+    init_value: Option<LocalInitValue>,
+    diverge: Option<Expression>,
+    syn_repr: SynLocalOrArg,
 }
 
 impl Local {

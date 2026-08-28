@@ -251,6 +251,9 @@ impl FieldsDefinitionKind {
     ) -> Result<String> {
         match self {
             FieldsDefinitionKind::Named(fields) => {
+                if fields.is_empty() {
+                    return Ok(String::new());
+                }
                 let mut pos = 0;
                 let mut strings = Vec::new();
                 for (ident, field) in fields {

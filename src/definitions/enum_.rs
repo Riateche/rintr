@@ -1,6 +1,7 @@
 //! `enum` types.
 use {
     crate::{
+        Error, ErrorId,
         analysis::{ConstAnalysisInput, ConstBody, SynConst},
         bail,
         context::InterpreterContext,
@@ -193,7 +194,7 @@ impl EnumDefinition {
             .get(enum_scope_path)?
             .set_bounds(bounds.clone());
         let type_params = TypeParameters::new(item.type_params().to_vec(), bounds);
-        let mut variants = IndexMap::default();
+        let mut variants = IndexMap::<_, SerdeRc<Arc<EnumVariantDefinitionInfo>>>::default();
         let mut previous_discriminant_value = None;
         for variant_item in &item.0.syn_item.variants {
             let definition = EnumVariantDefinitionInfo::parse(
@@ -204,6 +205,21 @@ impl EnumDefinition {
                 previous_discriminant_value,
                 error_level,
             )?;
+            if variants
+                .values()
+                .any(|variant| variant.discriminant == definition.discriminant)
+            {
+                bail!(Error::new(
+                    ErrorId::DiscriminantConflict,
+                    variant_item,
+                    format!(
+                        "discriminant value `{}` assigned more than once",
+                        definition.discriminant
+                    ),
+                    "discriminants must be unique",
+                    ErrorLevel::Detailed
+                ));
+            }
             previous_discriminant_value = Some(definition.discriminant);
             variants.insert(variant_item.ident.clone(), SerdeRc(Arc::new(definition)));
         }
@@ -496,6 +512,25 @@ pub enum EnumVariantDiscriminantValue {
     U128(u128),
     ISize(isize),
     USize(usize),
+}
+
+impl Display for EnumVariantDiscriminantValue {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Self::I8(v) => write!(f, "{v}"),
+            Self::I16(v) => write!(f, "{v}"),
+            Self::I32(v) => write!(f, "{v}"),
+            Self::I64(v) => write!(f, "{v}"),
+            Self::I128(v) => write!(f, "{v}"),
+            Self::U8(v) => write!(f, "{v}"),
+            Self::U16(v) => write!(f, "{v}"),
+            Self::U32(v) => write!(f, "{v}"),
+            Self::U64(v) => write!(f, "{v}"),
+            Self::U128(v) => write!(f, "{v}"),
+            Self::ISize(v) => write!(f, "{v}"),
+            Self::USize(v) => write!(f, "{v}"),
+        }
+    }
 }
 
 impl EnumVariantDiscriminantValue {
