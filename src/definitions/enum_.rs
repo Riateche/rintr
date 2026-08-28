@@ -9,7 +9,7 @@ use {
         },
         ensure,
         error::{Context, ErrorLevel, Result},
-        execution::{MemoryRef, MemoryStore, execute_const_body},
+        execution::{MemoryRef, MemoryStore, execute_const_body2},
         scope_path::{EnumVariantPath, ScopePath},
         type_::{EnumType, FnType, IntegerType, Type},
         value::EnumValue,
@@ -877,57 +877,22 @@ fn parse_discriminant_repr(
             enum_scope_path.clone(),
         ),
     )?;
-    let value = execute_const_body(context, &body, error_level)?;
-    let value = value.try_read(expr)?;
+    // TODO: deallocate
+    let output_memory = context.memory.allocate(discriminant_type.byte_size(), 1)?;
+    let value = execute_const_body2(context, &body, &output_memory, error_level)?;
     let value = match discriminant_type {
-        IntegerType::I8 => (*value
-            .downcast_ref::<i8>()
-            .context(error_level, "type mismatch")?)
-        .into(),
-        IntegerType::I16 => (*value
-            .downcast_ref::<i16>()
-            .context(error_level, "type mismatch")?)
-        .into(),
-        IntegerType::I32 => (*value
-            .downcast_ref::<i32>()
-            .context(error_level, "type mismatch")?)
-        .into(),
-        IntegerType::I64 => (*value
-            .downcast_ref::<i64>()
-            .context(error_level, "type mismatch")?)
-        .into(),
-        IntegerType::I128 => (*value
-            .downcast_ref::<i128>()
-            .context(error_level, "type mismatch")?)
-        .into(),
-        IntegerType::U8 => (*value
-            .downcast_ref::<u8>()
-            .context(error_level, "type mismatch")?)
-        .into(),
-        IntegerType::U16 => (*value
-            .downcast_ref::<u16>()
-            .context(error_level, "type mismatch")?)
-        .into(),
-        IntegerType::U32 => (*value
-            .downcast_ref::<u32>()
-            .context(error_level, "type mismatch")?)
-        .into(),
-        IntegerType::U64 => (*value
-            .downcast_ref::<u64>()
-            .context(error_level, "type mismatch")?)
-        .into(),
-        IntegerType::U128 => (*value
-            .downcast_ref::<u128>()
-            .context(error_level, "type mismatch")?)
-        .into(),
-        IntegerType::ISize => (*value
-            .downcast_ref::<isize>()
-            .context(error_level, "type mismatch")?)
-        .into(),
-        IntegerType::USize => (*value
-            .downcast_ref::<usize>()
-            .context(error_level, "type mismatch")?)
-        .into(),
+        IntegerType::I8 => value.load_value::<i8>()?.into(),
+        IntegerType::I16 => value.load_value::<i16>()?.into(),
+        IntegerType::I32 => value.load_value::<i32>()?.into(),
+        IntegerType::I64 => value.load_value::<i64>()?.into(),
+        IntegerType::I128 => value.load_value::<i128>()?.into(),
+        IntegerType::U8 => value.load_value::<u8>()?.into(),
+        IntegerType::U16 => value.load_value::<u16>()?.into(),
+        IntegerType::U32 => value.load_value::<u32>()?.into(),
+        IntegerType::U64 => value.load_value::<u64>()?.into(),
+        IntegerType::U128 => value.load_value::<u128>()?.into(),
+        IntegerType::ISize => value.load_value::<isize>()?.into(),
+        IntegerType::USize => value.load_value::<usize>()?.into(),
     };
 
     Ok(value)

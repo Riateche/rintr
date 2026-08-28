@@ -646,6 +646,7 @@ fn override_fn(
 /// deserializing packages.
 pub fn override_builtins(context: &mut InterpreterContext, overflow_checks: bool) -> Result<()> {
     v2::override_builtins(context, overflow_checks)?;
+    return Ok(());
 
     macro_rules! integer_builtins {
         ($ty:ty) => {

@@ -389,7 +389,7 @@ impl FunctionDefinition {
                 .substitute_params(context, span, mapping, error_level)?,
             fn_scope_path: self.0.fn_scope_path.clone(),
             builtin: self.0.builtin.clone(),
-            builtin2: None,
+            builtin2: self.0.builtin2.clone(),
         };
 
         Self(Arc::new(inner)).resolve_trait_item(context, span, error_level)

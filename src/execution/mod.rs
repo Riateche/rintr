@@ -13,7 +13,10 @@ mod control_flow2;
 mod memory;
 
 pub use self::{
-    call::{call_function, call_function2, evaluate_const, evaluate_const2, execute_const_body},
+    call::{
+        call_function, call_function2, evaluate_const, evaluate_const2, execute_const_body,
+        execute_const_body2,
+    },
     cast::{cast_value, cast_value2},
     control_flow::{
         BreakRequest, ContinueRequest, ExpressionOutput, LoopOutcome, ReturnRequest,

@@ -124,13 +124,16 @@ impl StructOrVariantPattern {
         let fields_definition = self.definition.fields();
 
         for field in self.fields.fields() {
-            let ident = field
-                .field_definition
-                .ident()
-                .cloned()
-                .context(ErrorLevel::Detailed, "missing named field ident")?;
-            let offset =
-                fields_definition.field_offset(&syn::Member::Named(ident), context.interpreter)?;
+            // TODO: refactor
+            let member = if let Some(ident) = field.field_definition.ident().cloned() {
+                syn::Member::Named(ident)
+            } else {
+                syn::Member::Unnamed(syn::Index {
+                    index: field.field_definition.index() as u32,
+                    span: field.syn_repr.span().into_owned(),
+                })
+            };
+            let offset = fields_definition.field_offset(&member, context.interpreter)?;
             let size = field
                 .field_definition
                 .type_()
