@@ -82,6 +82,7 @@ pub fn resolve_function_or_const(
 ) -> Result<FunctionOrConstBody> {
     let mut had_progress = false;
     let mut next_unknown_type_id = 1;
+    let mut next_temporary_id = 1;
     let mut binding_frames = BindingFrames::new();
     let frame_kind = match &input.syn_repr {
         SynFnOrConst::Fn(_) => BindingFrameKind::Function,
@@ -135,6 +136,7 @@ pub fn resolve_function_or_const(
         scope_path: input.scope_path.clone(),
         had_progress: &mut had_progress,
         next_unknown_type_id: &mut next_unknown_type_id,
+        next_temporary_id: &mut next_temporary_id,
         // Building the expression tree below happens once and its errors are reported
         // directly, so it needs full detail. The resolution loop lowers this to
         // `Minimal` for its iterations.

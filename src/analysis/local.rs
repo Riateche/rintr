@@ -1,8 +1,8 @@
 use {
     crate::{
         analysis::{
-            PopulateStackSpaceContext, context::AnalysisContext, expression::Expression,
-            pattern::Pattern,
+            LocalBindingIdent, PopulateStackSpaceContext, context::AnalysisContext,
+            expression::Expression, pattern::Pattern,
         },
         bail,
         context::InterpreterContext,
@@ -30,6 +30,7 @@ pub enum SynLocalOrArg {
     Local(syn::Local),
     Arg(syn::PatType),
     Receiver(syn::Receiver),
+    Temporary(syn::Expr),
 }
 
 impl SynLocalOrArg {
@@ -38,6 +39,7 @@ impl SynLocalOrArg {
             SynLocalOrArg::Local(local) => local.span(),
             SynLocalOrArg::Arg(pat_type) => pat_type.span(),
             SynLocalOrArg::Receiver(receiver) => receiver.span(),
+            SynLocalOrArg::Temporary(expr) => expr.span(),
         }
     }
 }
@@ -76,6 +78,20 @@ impl Local {
                 .transpose()?,
             syn_repr: syn_repr.into(),
         })
+    }
+
+    pub fn new_temporary(ident: LocalBindingIdent, expression: Expression) -> Self {
+        Self {
+            pattern: Pattern::new_temporary_binding(
+                ident,
+                expression.type_.clone(),
+                expression.syn_repr.clone(),
+            ),
+            type_ascription: Some(expression.type_.clone()),
+            syn_repr: SynLocalOrArg::Temporary(expression.syn_repr.clone()),
+            init_value: Some(LocalInitValue::Expression(expression)),
+            diverge: None,
+        }
     }
 
     pub fn resolve(&mut self, context: &mut AnalysisContext<'_>) -> Result<()> {
@@ -136,7 +152,7 @@ impl Local {
         let Some(diverge) = &self.diverge else {
             bail!(Error::new(
                 ErrorId::NonExhaustivePatterns,
-                &self.pattern.syn_repr,
+                &self.pattern.syn_repr.span(),
                 "refutable pattern in local binding",
                 "provided value did not match the pattern",
                 context.error_level,
@@ -145,7 +161,7 @@ impl Local {
         pass_control_flow!(diverge.execute(context)?);
         bail!(Error::new(
             ErrorId::NonDivergingElse,
-            &self.pattern.syn_repr,
+            &self.pattern.syn_repr.span(),
             "`else` clause of `let...else` does not diverge",
             "expected this block to diverge",
             context.error_level,

@@ -47,7 +47,7 @@ use {
     indexmap::IndexMap,
     proc_macro2::Span,
     serde::{Deserialize, Serialize},
-    std::ops::Range,
+    std::{borrow::Cow, ops::Range},
     syn::spanned::Spanned,
 };
 
@@ -68,11 +68,26 @@ pub enum PatternKind {
     Wild(syn::PatWild),
 }
 
+#[derive(Debug, Clone, From, Serialize, Deserialize)]
+pub enum SynPat {
+    Pat(syn::Pat),
+    Temporary(syn::Expr),
+}
+
+impl SynPat {
+    pub fn span(&self) -> Cow<'_, Span> {
+        match self {
+            SynPat::Pat(pat) => pat.span(),
+            SynPat::Temporary(expr) => expr.span(),
+        }
+    }
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct Pattern {
     kind: PatternKind,
     pub type_: Type,
-    pub syn_repr: syn::Pat,
+    pub syn_repr: SynPat,
     pub stack_frame_slice: Option<Range<usize>>,
 }
 
@@ -83,7 +98,7 @@ impl Pattern {
         Self {
             kind: NewBindingPattern::new(ident, None, syn_repr.clone()).into(),
             type_,
-            syn_repr: syn::Pat::Ident(syn_repr),
+            syn_repr: SynPat::Pat(syn::Pat::Ident(syn_repr)),
             stack_frame_slice: None,
         }
     }
@@ -125,9 +140,22 @@ impl Pattern {
                 }
             },
             type_: Type::Unknown(context.create_unknown_type()),
-            syn_repr,
+            syn_repr: syn_repr.into(),
             stack_frame_slice: None,
         })
+    }
+
+    pub fn new_temporary_binding(
+        ident: LocalBindingIdent,
+        type_: Type,
+        syn_expr: syn::Expr,
+    ) -> Self {
+        Self {
+            kind: PatternKind::NewBinding(NewBindingPattern::new(ident, None, syn_expr.clone())),
+            type_,
+            syn_repr: SynPat::Temporary(syn_expr),
+            stack_frame_slice: None,
+        }
     }
 
     pub fn resolve(&mut self, context: &mut AnalysisContext<'_>) -> Result<()> {
