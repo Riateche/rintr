@@ -1,6 +1,6 @@
 use {
     crate::{
-        analysis::{context::AnalysisContext, expression::Expression},
+        analysis::{context::AnalysisContext, expression::Expression, local::Local},
         context::InterpreterContext,
         error::{ErrorLevel, Result, ResultCollector},
         execution::{ExecutionContext, ExpressionOutput},
@@ -86,5 +86,15 @@ impl TupleExpression {
                 .collect::<Result<Vec<_>>>()?,
             syn_repr: self.syn_repr.clone(),
         })
+    }
+
+    pub fn lift_temporaries(&mut self, context: &mut AnalysisContext<'_>) -> Vec<Local> {
+        let mut temporaries = Vec::new();
+        for field in &mut self.fields {
+            if let Some(local) = field.extract_into_temporary(context) {
+                temporaries.push(local);
+            }
+        }
+        temporaries
     }
 }

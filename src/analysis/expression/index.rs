@@ -1,6 +1,6 @@
 use {
     crate::{
-        analysis::{context::AnalysisContext, expression::Expression},
+        analysis::{context::AnalysisContext, expression::Expression, local::Local},
         context::InterpreterContext,
         error::{Context, ErrorLevel, Result, ResultCollector, unsupported},
         execution::{ExecutionContext, ExpressionOutput},
@@ -121,5 +121,17 @@ impl IndexExpression {
             ),
             syn_repr: self.syn_repr.clone(),
         })
+    }
+
+    pub fn lift_temporaries(&mut self, context: &mut AnalysisContext<'_>) -> Vec<Local> {
+        let mut temporaries = Vec::new();
+        // A base that is already a place is left alone by `extract_into_temporary`.
+        if let Some(local) = self.base.extract_into_temporary(context) {
+            temporaries.push(local);
+        }
+        if let Some(local) = self.index.extract_into_temporary(context) {
+            temporaries.push(local);
+        }
+        temporaries
     }
 }

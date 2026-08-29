@@ -1,6 +1,6 @@
 use {
     crate::{
-        analysis::{context::AnalysisContext, expression::Expression},
+        analysis::{context::AnalysisContext, expression::Expression, local::Local},
         context::InterpreterContext,
         error::{ErrorLevel, Result, ResultCollector},
         execution::{ExecutionContext, ExpressionOutput},
@@ -93,5 +93,14 @@ impl ReferenceExpression {
             ),
             syn_repr: self.syn_repr.clone(),
         })
+    }
+
+    pub fn lift_temporaries(&mut self, context: &mut AnalysisContext<'_>) -> Vec<Local> {
+        // `extract_into_temporary` declines places, so a borrow of an existing place still
+        // points at that place; only a borrowed value gets a temporary to live in.
+        self.base
+            .extract_into_temporary(context)
+            .into_iter()
+            .collect()
     }
 }
