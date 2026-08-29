@@ -2,7 +2,9 @@ use {
     crate::{
         Error, ScopePath,
         analysis::{
-            Block, LocalBindingIdent, StackFrameSizeInfo, populate_stack_space,
+            LocalBindingIdent, StackFrameSizeInfo,
+            block::Block,
+            populate_stack_space,
             resolver::{AnalysisInput, FunctionOrConstBody, resolve_function_or_const},
         },
         bail,
