@@ -2,13 +2,14 @@ use {
     crate::{
         Context, Error, ErrorId, ErrorLevel, Result, ScopePath,
         analysis::{
-            Block, BlockOrExpression, FunctionBody, Local, LocalBindingIdent, LocalInitValue,
-            Statement, SynFn,
+            Block, BlockOrExpression, FunctionBody, LocalBindingIdent, SynFn,
             const_::{ConstBody, SynConst},
             context::{AnalysisContext, MAX_STRENGTH},
             expression::Expression,
+            local::{Local, LocalInitValue},
             pattern::Pattern,
             populate_stack_space,
+            statement::Statement,
         },
         bail,
         binding::{Binding, BindingFrameKind, BindingFrames},

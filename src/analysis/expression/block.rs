@@ -1,6 +1,6 @@
 use {
     crate::{
-        analysis::{Block, context::AnalysisContext},
+        analysis::{block::Block, context::AnalysisContext},
         context::InterpreterContext,
         error::{ErrorLevel, Result, ResultCollector},
         execution::{ExecutionContext, ExpressionOutput},
