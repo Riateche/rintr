@@ -75,7 +75,6 @@ impl BreakExpression {
         self.value
             .iter_mut()
             .flat_map(|value| value.lift_temporaries(context))
-            .into_iter()
             .collect()
     }
 }

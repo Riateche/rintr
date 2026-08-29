@@ -222,11 +222,23 @@ impl Block {
             statements: Vec::new(),
             syn_repr: self.syn_repr.clone(),
         };
-        for statement in &self.statements {
+        for (i, statement) in self.statements.iter().enumerate() {
             output
                 .statements
-                .extend(statement.with_temps_and_drops(context));
+                .extend(statement.with_temps_and_drops(context, i == self.statements.len() - 1)?);
         }
+        // All locals declared within the block are dropped at the end of the block.
+        let mut drops = Vec::new();
+        for statement in &output.statements {
+            if let Statement::Local(local) = statement {
+                local.pattern.for_each_pattern(&mut |pattern| {
+                    if let PatternKind::NewBinding(pattern) = pattern.kind() {
+                        drops.push(Statement::Drop(pattern.ident().clone()));
+                    }
+                });
+            }
+        }
+        output.statements.extend(drops);
 
         Ok(output)
     }

@@ -15,7 +15,7 @@ pub use self::{
     call::{call_function, evaluate_const, execute_const_body},
     cast::cast_value,
     control_flow::{
-        BreakRequest, ContinueRequest, ExpressionOutput, LoopOutcome, ReturnRequest,
+        BreakRequest, ContinueRequest, ExpressionOutput, Label, LoopOutcome, ReturnRequest,
         handle_loop_iteration,
     },
     memory::{Memory, MemoryLoad, MemoryRef, MemoryStore},

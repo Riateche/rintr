@@ -26,6 +26,7 @@ use {
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct ConstBody {
     locals: IndexMap<LocalBindingIdent, Type>,
+    return_local: LocalBindingIdent,
     expression: Expression,
     #[serde(with = "serde_rc")]
     syn_repr: Arc<SynConst>,
@@ -35,12 +36,14 @@ pub struct ConstBody {
 impl ConstBody {
     pub fn new(
         locals: IndexMap<LocalBindingIdent, Type>,
+        return_local: LocalBindingIdent,
         expression: Expression,
         syn_repr: Arc<SynConst>,
         stack_frame_size_info: Result<StackFrameSizeInfo>,
     ) -> Self {
         Self {
             locals,
+            return_local,
             expression,
             syn_repr,
             stack_frame_size_info,
@@ -90,6 +93,7 @@ impl ConstBody {
             populate_stack_space(context, &new_locals, &mut new_expression, error_level);
         Ok(Self {
             locals: new_locals,
+            return_local: self.return_local.clone(),
             expression: new_expression,
             syn_repr: self.syn_repr.clone(),
             stack_frame_size_info,

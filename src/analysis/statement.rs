@@ -10,8 +10,7 @@ use {
     indexmap::IndexMap,
     proc_macro2::Span,
     serde::{Deserialize, Serialize},
-    std::iter::once,
-    syn::Token,
+    syn::{Token, spanned::Spanned},
     tracing::error,
 };
 
@@ -96,12 +95,41 @@ impl Statement {
         })
     }
 
-    pub fn with_temps_and_drops(&self, context: &mut AnalysisContext<'_>) -> Vec<Self> {
+    /// Creates a copy of `self` with the following modifications:
+    /// * All temporaries are bound to a new local ident.
+    /// * All required drop operations are inserted.
+    /// * All value-bearing returns from blocks (`return x`, `break x`, and
+    ///   implicit return by the last expression without semicolon) are converted
+    ///   to assignment and/or value-less control flow operation (`return`, `break`).
+    pub fn with_temps_and_drops(
+        &self,
+        context: &mut AnalysisContext<'_>,
+        is_last: bool,
+    ) -> Result<Vec<Self>> {
         match self {
-            Statement::Local(local) => vec![Statement::Local(local.clone())],
+            Statement::Local(local) => {
+                // TODO: handle init, diverge
+                Ok(vec![Statement::Local(local.clone())])
+            }
             Statement::Expr(expression, semi) => {
-                let mut expression = expression.clone();
-                let locals = expression.lift_temporaries(context);
+                let mut expression = (**expression).clone();
+                let mut locals = expression.lift_temporaries(context);
+
+                let new_expression = if is_last && semi.is_none() {
+                    let output = context.current_block_output()?;
+                    let new_expression = Expression::new_assign(output.clone(), expression);
+                    Some(Statement::Expr(Box::new(new_expression), semi.clone()))
+                } else {
+                    let ident = context.create_temporary(
+                        expression.syn_repr.span().into_owned(),
+                        expression.type_.clone(),
+                    );
+                    locals.push(Local::new_temporary(ident.clone(), expression));
+                    None
+                };
+
+                // Temporaries within a statement generally live until the end of
+                // the statement (unless temporary lifetime extension applies).
                 let mut drops = Vec::new();
                 for local in &locals {
                     let Some(binding) = local.pattern.kind().as_new_binding() else {
@@ -110,15 +138,16 @@ impl Statement {
                     };
                     drops.push(Statement::Drop(binding.ident().clone()));
                 }
-                locals
+
+                Ok(locals
                     .into_iter()
                     .map(Box::new)
                     .map(Statement::Local)
-                    .chain(once(Statement::Expr(expression, semi.clone())))
+                    .chain(new_expression)
                     .chain(drops)
-                    .collect()
+                    .collect())
             }
-            Statement::Drop(ident) => vec![Statement::Drop(ident.clone())],
+            Statement::Drop(ident) => Ok(vec![Statement::Drop(ident.clone())]),
         }
     }
 }

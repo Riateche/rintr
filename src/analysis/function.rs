@@ -154,6 +154,7 @@ impl SynFn {
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct FunctionBody {
     locals: IndexMap<LocalBindingIdent, Type>,
+    return_local: LocalBindingIdent,
     block: Block,
     #[serde(with = "serde_rc")]
     syn_repr: Arc<SynFn>,
@@ -163,12 +164,14 @@ pub struct FunctionBody {
 impl FunctionBody {
     pub(super) fn new(
         locals: IndexMap<LocalBindingIdent, Type>,
+        return_local: LocalBindingIdent,
         block: Block,
         syn_repr: Arc<SynFn>,
         stack_frame_size_info: Result<StackFrameSizeInfo>,
     ) -> Self {
         Self {
             locals,
+            return_local,
             block,
             syn_repr,
             stack_frame_size_info,
@@ -221,6 +224,7 @@ impl FunctionBody {
             populate_stack_space(context, &new_locals, &mut new_block, error_level);
         Ok(Self {
             locals: new_locals,
+            return_local: self.return_local.clone(),
             block: new_block,
             syn_repr: self.syn_repr.clone(),
             stack_frame_size_info,
