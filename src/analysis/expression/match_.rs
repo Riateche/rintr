@@ -1,6 +1,8 @@
 use {
     crate::{
-        analysis::{context::AnalysisContext, expression::Expression, pattern::Pattern},
+        analysis::{
+            context::AnalysisContext, expression::Expression, local::Local, pattern::Pattern,
+        },
         context::InterpreterContext,
         error::{Error, ErrorId, ErrorLevel, Result, ResultCollector},
         execution::{ExecutionContext, ExpressionOutput},
@@ -162,5 +164,14 @@ impl MatchExpression {
                 .collect::<Result<Vec<_>>>()?,
             syn_repr: self.syn_repr.clone(),
         })
+    }
+
+    pub fn lift_temporaries(&mut self, context: &mut AnalysisContext<'_>) -> Vec<Local> {
+        // Only the scrutinee is evaluated unconditionally; arm guards and arm bodies run
+        // for at most one arm, so they keep their temporaries to themselves.
+        self.base
+            .extract_into_temporary(context)
+            .into_iter()
+            .collect()
     }
 }

@@ -609,44 +609,58 @@ impl Expression {
         })
     }
 
-    #[allow(unused, clippy::todo)]
+    /// Extract every temporary sub-expression that this expression evaluates on its way
+    /// to producing a value, replacing each with a read of a fresh local. The returned
+    /// locals are meant to be bound, in order, right before this expression runs.
+    ///
+    /// Sub-expressions that live inside a block are left alone: a block's temporaries
+    /// belong to that block, and hoisting them out would give them the wrong lifetime,
+    /// or evaluate them when the block never runs. The same goes for anything else the
+    /// expression only conditionally or repeatedly evaluates.
+    #[allow(unused)]
     pub fn lift_temporaries(&mut self, context: &mut AnalysisContext<'_>) -> Vec<Local> {
         match &mut self.kind {
             ExpressionKind::Array(expression) => expression.lift_temporaries(context),
-            ExpressionKind::Assign(expression) => todo!(),
-            ExpressionKind::Block(expression) => todo!(),
-            ExpressionKind::Break(expression) => todo!(),
-            ExpressionKind::Call(expression) => todo!(),
-            ExpressionKind::Cast(expression) => todo!(),
-            ExpressionKind::Continue(expression) => todo!(),
-            ExpressionKind::FieldAccess(expression) => todo!(),
-            ExpressionKind::ForLoop(expression) => todo!(),
-            ExpressionKind::Group(expression) => todo!(),
-            ExpressionKind::Parenthesized(expression) => todo!(),
-            ExpressionKind::Loop(expression) => todo!(),
-            ExpressionKind::If(expression) => todo!(),
-            ExpressionKind::Literal(expression) => todo!(),
-            ExpressionKind::Macro(expression) => todo!(),
-            ExpressionKind::Match(expression) => todo!(),
-            ExpressionKind::FunctionPointer(expression) => todo!(),
-            ExpressionKind::LocalBindingValue(expression) => todo!(),
-            ExpressionKind::UnitStructOrVariantValue(expression) => todo!(),
-            ExpressionKind::Const(expression) => todo!(),
-            ExpressionKind::Range(expression) => todo!(),
-            ExpressionKind::Reference(expression) => todo!(),
-            ExpressionKind::Return(expression) => todo!(),
-            ExpressionKind::StructOrVariant(expression) => todo!(),
-            ExpressionKind::Tuple(expression) => todo!(),
-            ExpressionKind::WhileLoop(expression) => todo!(),
-            ExpressionKind::Binary(expression) => todo!(),
-            ExpressionKind::Unary(expression) => todo!(),
-            ExpressionKind::Index(expression) => todo!(),
-            ExpressionKind::MethodCall(expression) => todo!(),
+            ExpressionKind::Assign(expression) => expression.lift_temporaries(context),
+            ExpressionKind::Break(expression) => expression.lift_temporaries(context),
+            ExpressionKind::Call(expression) => expression.lift_temporaries(context),
+            ExpressionKind::Cast(expression) => expression.lift_temporaries(context),
+            ExpressionKind::FieldAccess(expression) => expression.lift_temporaries(context),
+            ExpressionKind::ForLoop(expression) => expression.lift_temporaries(context),
+            ExpressionKind::Group(expression) => expression.lift_temporaries(context),
+            ExpressionKind::Parenthesized(expression) => expression.lift_temporaries(context),
+            ExpressionKind::If(expression) => expression.lift_temporaries(context),
+            ExpressionKind::Macro(expression) => expression.lift_temporaries(context),
+            ExpressionKind::Match(expression) => expression.lift_temporaries(context),
+            ExpressionKind::Range(expression) => expression.lift_temporaries(context),
+            ExpressionKind::Reference(expression) => expression.lift_temporaries(context),
+            ExpressionKind::Return(expression) => expression.lift_temporaries(context),
+            ExpressionKind::StructOrVariant(expression) => expression.lift_temporaries(context),
+            ExpressionKind::Tuple(expression) => expression.lift_temporaries(context),
+            ExpressionKind::Binary(expression) => expression.lift_temporaries(context),
+            ExpressionKind::Unary(expression) => expression.lift_temporaries(context),
+            ExpressionKind::Index(expression) => expression.lift_temporaries(context),
+            ExpressionKind::MethodCall(expression) => expression.lift_temporaries(context),
+
+            // Everything these evaluate is inside a block, so their temporaries are
+            // created when that block is processed. A `while` condition is re-checked
+            // before every iteration, which makes it part of the loop just as much.
+            ExpressionKind::Block(_) | ExpressionKind::Loop(_) | ExpressionKind::WhileLoop(_) => {
+                Vec::new()
+            }
+
+            // No sub-expressions to lift.
+            ExpressionKind::Continue(_)
+            | ExpressionKind::Literal(_)
+            | ExpressionKind::FunctionPointer(_)
+            | ExpressionKind::LocalBindingValue(_)
+            | ExpressionKind::UnitStructOrVariantValue(_)
+            | ExpressionKind::Const(_) => Vec::new(),
         }
     }
 
     pub fn extract_into_temporary(&mut self, context: &mut AnalysisContext<'_>) -> Option<Local> {
-        if self.kind.is_local_binding_value() {
+        if self.kind.is_place() {
             return None;
         }
         let ident = context.create_temporary(self.syn_repr.span().into_owned());
@@ -757,11 +771,23 @@ impl ExpressionKind {
         })
     }
 
-    /// Returns `true` if the expression kind is [`LocalBindingValue`].
-    ///
-    /// [`LocalBindingValue`]: ExpressionKind::LocalBindingValue
+    /// Returns `true` if the expression designates memory that a binding already owns:
+    /// a local, or a chain of projections rooted at one. Such an expression is not a
+    /// temporary — extracting it would copy the value out of its home, which quietly
+    /// breaks assignment targets and `&mut` borrows.
     #[must_use]
-    fn is_local_binding_value(&self) -> bool {
-        matches!(self, Self::LocalBindingValue(..))
+    fn is_place(&self) -> bool {
+        match self {
+            ExpressionKind::LocalBindingValue(_) => true,
+            ExpressionKind::FieldAccess(expression) => expression.base.kind.is_place(),
+            ExpressionKind::Index(expression) => expression.base.kind.is_place(),
+            // Whatever produced the pointer, the pointee is owned somewhere else.
+            ExpressionKind::Unary(expression) => {
+                matches!(expression.syn_repr.op(), syn::UnOp::Deref(_))
+            }
+            ExpressionKind::Group(expression) => expression.inner.kind.is_place(),
+            ExpressionKind::Parenthesized(expression) => expression.inner.kind.is_place(),
+            _ => false,
+        }
     }
 }

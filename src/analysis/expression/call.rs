@@ -6,6 +6,7 @@ use {
                 Expression, ExpressionKind, FunctionPointerExpression, SynExprFunctionPointer,
                 unary::SynExprUnary,
             },
+            local::Local,
         },
         bail,
         context::InterpreterContext,
@@ -273,5 +274,18 @@ impl CallExpression {
                 .collect::<Result<Vec<_>>>()?,
             syn_repr: self.syn_repr.clone(),
         })
+    }
+
+    pub fn lift_temporaries(&mut self, context: &mut AnalysisContext<'_>) -> Vec<Local> {
+        let mut temporaries = Vec::new();
+        if let Some(local) = self.callable.extract_into_temporary(context) {
+            temporaries.push(local);
+        }
+        for argument in &mut self.arguments {
+            if let Some(local) = argument.extract_into_temporary(context) {
+                temporaries.push(local);
+            }
+        }
+        temporaries
     }
 }

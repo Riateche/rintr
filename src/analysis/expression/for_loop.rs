@@ -1,7 +1,8 @@
 use {
     crate::{
         analysis::{
-            block::Block, context::AnalysisContext, expression::Expression, pattern::Pattern,
+            block::Block, context::AnalysisContext, expression::Expression, local::Local,
+            pattern::Pattern,
         },
         bail,
         context::InterpreterContext,
@@ -77,5 +78,14 @@ impl ForLoopExpression {
                 .substitute_params(context, span, mapping, error_level)?,
             syn_repr: self.syn_repr.clone(),
         })
+    }
+
+    pub fn lift_temporaries(&mut self, context: &mut AnalysisContext<'_>) -> Vec<Local> {
+        // The iterator is evaluated once, before the loop starts. The body is a block, and
+        // its temporaries have to live and die inside a single iteration.
+        self.iterator
+            .extract_into_temporary(context)
+            .into_iter()
+            .collect()
     }
 }

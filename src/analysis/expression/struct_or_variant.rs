@@ -1,7 +1,7 @@
 use {
     crate::{
         analysis::{
-            context::AnalysisContext, expression::Expression, member_text,
+            context::AnalysisContext, expression::Expression, local::Local, member_text,
             missing_fields_error_text,
         },
         bail,
@@ -321,5 +321,20 @@ impl StructOrVariantExpression {
                 .map(Box::new),
             syn_repr: self.syn_repr.clone(),
         })
+    }
+
+    pub fn lift_temporaries(&mut self, context: &mut AnalysisContext<'_>) -> Vec<Local> {
+        let mut temporaries = Vec::new();
+        for field in &mut self.fields {
+            if let Some(local) = field.value.extract_into_temporary(context) {
+                temporaries.push(local);
+            }
+        }
+        if let Some(rest) = &mut self.rest
+            && let Some(local) = rest.extract_into_temporary(context)
+        {
+            temporaries.push(local);
+        }
+        temporaries
     }
 }

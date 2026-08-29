@@ -1,6 +1,6 @@
 use {
     crate::{
-        analysis::{context::AnalysisContext, expression::Expression, member_text},
+        analysis::{context::AnalysisContext, expression::Expression, local::Local, member_text},
         context::InterpreterContext,
         definitions::{FieldsDefinitionKind, StructDefinition},
         error::{Context, Error, ErrorId, ErrorLevel, Result, ResultCollector},
@@ -187,5 +187,14 @@ impl FieldAccessExpression {
             ),
             syn_repr: self.syn_repr.clone(),
         })
+    }
+
+    pub fn lift_temporaries(&mut self, context: &mut AnalysisContext<'_>) -> Vec<Local> {
+        // A base that is already a place is left alone by `extract_into_temporary`, so
+        // this only materializes bases that produce a value, such as `f().field`.
+        self.base
+            .extract_into_temporary(context)
+            .into_iter()
+            .collect()
     }
 }

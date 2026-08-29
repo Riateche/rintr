@@ -3,6 +3,7 @@ use {
         analysis::{
             context::AnalysisContext,
             expression::{CallExpression, Expression},
+            local::Local,
         },
         bail,
         context::InterpreterContext,
@@ -211,5 +212,14 @@ impl UnaryExpression {
             ),
             syn_repr: self.syn_repr.clone(),
         })
+    }
+
+    pub fn lift_temporaries(&mut self, context: &mut AnalysisContext<'_>) -> Vec<Local> {
+        // A dereference is a place, so `extract_into_temporary` only lifts the operand when
+        // it produces the pointer as a value, as in `*f()`.
+        self.base
+            .extract_into_temporary(context)
+            .into_iter()
+            .collect()
     }
 }

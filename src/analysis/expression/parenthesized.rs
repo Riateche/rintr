@@ -1,6 +1,6 @@
 use {
     crate::{
-        analysis::{context::AnalysisContext, expression::Expression},
+        analysis::{context::AnalysisContext, expression::Expression, local::Local},
         context::InterpreterContext,
         error::{ErrorLevel, Result, ResultCollector},
         type_::Type,
@@ -51,5 +51,12 @@ impl ParenthesizedExpression {
             ),
             syn_repr: self.syn_repr.clone(),
         })
+    }
+
+    pub fn lift_temporaries(&mut self, context: &mut AnalysisContext<'_>) -> Vec<Local> {
+        self.inner
+            .extract_into_temporary(context)
+            .into_iter()
+            .collect()
     }
 }

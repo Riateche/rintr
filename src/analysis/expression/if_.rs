@@ -1,6 +1,6 @@
 use {
     crate::{
-        analysis::{block::Block, context::AnalysisContext, expression::Expression},
+        analysis::{block::Block, context::AnalysisContext, expression::Expression, local::Local},
         context::InterpreterContext,
         error::{ErrorLevel, Result, ResultCollector},
         execution::{ExecutionContext, ExpressionOutput},
@@ -129,5 +129,14 @@ impl IfExpression {
                 .map(Box::new),
             syn_repr: self.syn_repr.clone(),
         })
+    }
+
+    pub fn lift_temporaries(&mut self, context: &mut AnalysisContext<'_>) -> Vec<Local> {
+        // `then` is a block, and `else_` only runs when the condition is false; neither can
+        // be hoisted to a point where it would always be evaluated.
+        self.condition
+            .extract_into_temporary(context)
+            .into_iter()
+            .collect()
     }
 }
