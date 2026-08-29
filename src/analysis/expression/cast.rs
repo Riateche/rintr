@@ -87,9 +87,6 @@ impl CastExpression {
     }
 
     pub fn lift_temporaries(&mut self, context: &mut AnalysisContext<'_>) -> Vec<Local> {
-        self.base
-            .extract_into_temporary(context)
-            .into_iter()
-            .collect()
+        self.base.lift_temporaries(context).into_iter().collect()
     }
 }

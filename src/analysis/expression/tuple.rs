@@ -91,9 +91,7 @@ impl TupleExpression {
     pub fn lift_temporaries(&mut self, context: &mut AnalysisContext<'_>) -> Vec<Local> {
         let mut temporaries = Vec::new();
         for field in &mut self.fields {
-            if let Some(local) = field.extract_into_temporary(context) {
-                temporaries.push(local);
-            }
+            temporaries.extend(field.lift_temporaries(context));
         }
         temporaries
     }

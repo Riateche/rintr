@@ -135,7 +135,7 @@ impl IfExpression {
         // `then` is a block, and `else_` only runs when the condition is false; neither can
         // be hoisted to a point where it would always be evaluated.
         self.condition
-            .extract_into_temporary(context)
+            .lift_temporaries(context)
             .into_iter()
             .collect()
     }

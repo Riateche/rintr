@@ -319,15 +319,11 @@ impl BinaryExpression {
 
     pub fn lift_temporaries(&mut self, context: &mut AnalysisContext<'_>) -> Vec<Local> {
         let mut temporaries = Vec::new();
-        if let Some(local) = self.left.extract_into_temporary(context) {
-            temporaries.push(local);
-        }
+        temporaries.extend(self.left.lift_temporaries(context));
         // `&&` and `||` only evaluate the right side when the left side didn't already
         // decide the result, so lifting it would turn a skipped evaluation into a real one.
-        if !matches!(&self.syn_repr.op, syn::BinOp::And(_) | syn::BinOp::Or(_))
-            && let Some(local) = self.right.extract_into_temporary(context)
-        {
-            temporaries.push(local);
+        if !matches!(&self.syn_repr.op, syn::BinOp::And(_) | syn::BinOp::Or(_)) {
+            temporaries.extend(self.right.lift_temporaries(context));
         }
         temporaries
     }

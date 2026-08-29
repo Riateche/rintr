@@ -125,13 +125,9 @@ impl IndexExpression {
 
     pub fn lift_temporaries(&mut self, context: &mut AnalysisContext<'_>) -> Vec<Local> {
         let mut temporaries = Vec::new();
-        // A base that is already a place is left alone by `extract_into_temporary`.
-        if let Some(local) = self.base.extract_into_temporary(context) {
-            temporaries.push(local);
-        }
-        if let Some(local) = self.index.extract_into_temporary(context) {
-            temporaries.push(local);
-        }
+        // A base that is already a place is left alone by `lift_temporaries`.
+        temporaries.extend(self.base.lift_temporaries(context));
+        temporaries.extend(self.index.lift_temporaries(context));
         temporaries
     }
 }

@@ -85,9 +85,7 @@ impl RangeExpression {
             .into_iter()
             .flatten()
         {
-            if let Some(local) = bound.extract_into_temporary(context) {
-                temporaries.push(local);
-            }
+            temporaries.extend(bound.lift_temporaries(context));
         }
         temporaries
     }

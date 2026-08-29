@@ -215,11 +215,8 @@ impl UnaryExpression {
     }
 
     pub fn lift_temporaries(&mut self, context: &mut AnalysisContext<'_>) -> Vec<Local> {
-        // A dereference is a place, so `extract_into_temporary` only lifts the operand when
+        // A dereference is a place, so `lift_temporaries` only lifts the operand when
         // it produces the pointer as a value, as in `*f()`.
-        self.base
-            .extract_into_temporary(context)
-            .into_iter()
-            .collect()
+        self.base.lift_temporaries(context).into_iter().collect()
     }
 }

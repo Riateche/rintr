@@ -10,7 +10,9 @@ use {
     indexmap::IndexMap,
     proc_macro2::Span,
     serde::{Deserialize, Serialize},
+    std::iter::once,
     syn::Token,
+    tracing::error,
 };
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -94,8 +96,29 @@ impl Statement {
         })
     }
 
-    #[allow(unused, clippy::todo)]
-    pub fn with_temps_and_drops(&self, context: &mut AnalysisContext<'_>) -> Result<Vec<Self>> {
-        todo!()
+    pub fn with_temps_and_drops(&self, context: &mut AnalysisContext<'_>) -> Vec<Self> {
+        match self {
+            Statement::Local(local) => vec![Statement::Local(local.clone())],
+            Statement::Expr(expression, semi) => {
+                let mut expression = expression.clone();
+                let locals = expression.lift_temporaries(context);
+                let mut drops = Vec::new();
+                for local in &locals {
+                    let Some(binding) = local.pattern.kind().as_new_binding() else {
+                        error!("non-binding pattern in generated locals");
+                        continue;
+                    };
+                    drops.push(Statement::Drop(binding.ident().clone()));
+                }
+                locals
+                    .into_iter()
+                    .map(Box::new)
+                    .map(Statement::Local)
+                    .chain(once(Statement::Expr(expression, semi.clone())))
+                    .chain(drops)
+                    .collect()
+            }
+            Statement::Drop(ident) => vec![Statement::Drop(ident.clone())],
+        }
     }
 }

@@ -278,13 +278,9 @@ impl CallExpression {
 
     pub fn lift_temporaries(&mut self, context: &mut AnalysisContext<'_>) -> Vec<Local> {
         let mut temporaries = Vec::new();
-        if let Some(local) = self.callable.extract_into_temporary(context) {
-            temporaries.push(local);
-        }
+        temporaries.extend(self.callable.lift_temporaries(context));
         for argument in &mut self.arguments {
-            if let Some(local) = argument.extract_into_temporary(context) {
-                temporaries.push(local);
-            }
+            temporaries.extend(argument.lift_temporaries(context));
         }
         temporaries
     }

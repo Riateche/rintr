@@ -190,11 +190,8 @@ impl FieldAccessExpression {
     }
 
     pub fn lift_temporaries(&mut self, context: &mut AnalysisContext<'_>) -> Vec<Local> {
-        // A base that is already a place is left alone by `extract_into_temporary`, so
+        // A base that is already a place is left alone by `lift_temporaries`, so
         // this only materializes bases that produce a value, such as `f().field`.
-        self.base
-            .extract_into_temporary(context)
-            .into_iter()
-            .collect()
+        self.base.lift_temporaries(context).into_iter().collect()
     }
 }

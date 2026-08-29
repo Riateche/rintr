@@ -73,8 +73,8 @@ impl BreakExpression {
 
     pub fn lift_temporaries(&mut self, context: &mut AnalysisContext<'_>) -> Vec<Local> {
         self.value
-            .as_mut()
-            .and_then(|value| value.extract_into_temporary(context))
+            .iter_mut()
+            .flat_map(|value| value.lift_temporaries(context))
             .into_iter()
             .collect()
     }

@@ -84,7 +84,7 @@ impl ForLoopExpression {
         // The iterator is evaluated once, before the loop starts. The body is a block, and
         // its temporaries have to live and die inside a single iteration.
         self.iterator
-            .extract_into_temporary(context)
+            .lift_temporaries(context)
             .into_iter()
             .collect()
     }
