@@ -169,9 +169,6 @@ impl MatchExpression {
     pub fn lift_temporaries(&mut self, context: &mut AnalysisContext<'_>) -> Vec<Local> {
         // Only the scrutinee is evaluated unconditionally; arm guards and arm bodies run
         // for at most one arm, so they keep their temporaries to themselves.
-        self.base
-            .extract_into_temporary(context)
-            .into_iter()
-            .collect()
+        self.base.lift_temporaries(context).into_iter().collect()
     }
 }

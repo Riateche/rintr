@@ -225,7 +225,7 @@ impl Block {
         for statement in &self.statements {
             output
                 .statements
-                .extend(statement.with_temps_and_drops(context)?);
+                .extend(statement.with_temps_and_drops(context));
         }
 
         Ok(output)

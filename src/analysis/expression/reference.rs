@@ -96,11 +96,8 @@ impl ReferenceExpression {
     }
 
     pub fn lift_temporaries(&mut self, context: &mut AnalysisContext<'_>) -> Vec<Local> {
-        // `extract_into_temporary` declines places, so a borrow of an existing place still
+        // `lift_temporaries` declines places, so a borrow of an existing place still
         // points at that place; only a borrowed value gets a temporary to live in.
-        self.base
-            .extract_into_temporary(context)
-            .into_iter()
-            .collect()
+        self.base.lift_temporaries(context).into_iter().collect()
     }
 }

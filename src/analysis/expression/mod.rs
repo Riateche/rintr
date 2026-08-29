@@ -619,7 +619,7 @@ impl Expression {
     /// expression only conditionally or repeatedly evaluates.
     #[allow(unused)]
     pub fn lift_temporaries(&mut self, context: &mut AnalysisContext<'_>) -> Vec<Local> {
-        match &mut self.kind {
+        let mut locals = match &mut self.kind {
             ExpressionKind::Array(expression) => expression.lift_temporaries(context),
             ExpressionKind::Assign(expression) => expression.lift_temporaries(context),
             ExpressionKind::Break(expression) => expression.lift_temporaries(context),
@@ -656,18 +656,19 @@ impl Expression {
             | ExpressionKind::LocalBindingValue(_)
             | ExpressionKind::UnitStructOrVariantValue(_)
             | ExpressionKind::Const(_) => Vec::new(),
-        }
-    }
+        };
 
-    pub fn extract_into_temporary(&mut self, context: &mut AnalysisContext<'_>) -> Option<Local> {
-        if self.kind.is_place() {
-            return None;
+        if !self.kind.is_place() {
+            let ident = context.create_temporary(self.syn_repr.span().into_owned());
+            let replacement = Expression::new_local_value(
+                ident.clone(),
+                self.type_.clone(),
+                self.syn_repr.clone(),
+            );
+            let original_expr = mem::replace(self, replacement);
+            locals.push(Local::new_temporary(ident.clone(), original_expr));
         }
-        let ident = context.create_temporary(self.syn_repr.span().into_owned());
-        let replacement =
-            Expression::new_local_value(ident.clone(), self.type_.clone(), self.syn_repr.clone());
-        let original_expr = mem::replace(self, replacement);
-        Some(Local::new_temporary(ident.clone(), original_expr))
+        locals
     }
 }
 

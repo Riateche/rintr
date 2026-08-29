@@ -410,4 +410,12 @@ impl PatternKind {
             PatternKind::Wild(pattern) => PatternKind::Wild(pattern.clone()),
         })
     }
+
+    pub fn as_new_binding(&self) -> Option<&NewBindingPattern> {
+        if let Self::NewBinding(v) = self {
+            Some(v)
+        } else {
+            None
+        }
+    }
 }

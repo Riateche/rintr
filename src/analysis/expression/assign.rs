@@ -76,9 +76,6 @@ impl AssignExpression {
     pub fn lift_temporaries(&mut self, context: &mut AnalysisContext<'_>) -> Vec<Local> {
         // The left side designates the place being written to; replacing it with a
         // temporary would make the assignment land on a copy of that place.
-        self.right
-            .extract_into_temporary(context)
-            .into_iter()
-            .collect()
+        self.right.lift_temporaries(context).into_iter().collect()
     }
 }

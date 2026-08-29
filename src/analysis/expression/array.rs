@@ -73,9 +73,7 @@ impl ArrayExpression {
     pub fn lift_temporaries(&mut self, context: &mut AnalysisContext<'_>) -> Vec<Local> {
         let mut temporaries = Vec::new();
         for element in &mut self.elements {
-            if let Some(local) = element.extract_into_temporary(context) {
-                temporaries.push(local);
-            }
+            temporaries.extend(element.lift_temporaries(context));
         }
 
         temporaries

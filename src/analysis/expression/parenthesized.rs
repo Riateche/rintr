@@ -54,9 +54,6 @@ impl ParenthesizedExpression {
     }
 
     pub fn lift_temporaries(&mut self, context: &mut AnalysisContext<'_>) -> Vec<Local> {
-        self.inner
-            .extract_into_temporary(context)
-            .into_iter()
-            .collect()
+        self.inner.lift_temporaries(context).into_iter().collect()
     }
 }

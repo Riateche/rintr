@@ -224,14 +224,10 @@ impl MethodCallExpression {
     pub fn lift_temporaries(&mut self, context: &mut AnalysisContext<'_>) -> Vec<Local> {
         let mut temporaries = Vec::new();
         // The receiver is auto-referenced, so a receiver that is already a place is left
-        // alone by `extract_into_temporary` rather than borrowed from a copy.
-        if let Some(local) = self.receiver.extract_into_temporary(context) {
-            temporaries.push(local);
-        }
+        // alone by `lift_temporaries` rather than borrowed from a copy.
+        temporaries.extend(self.receiver.lift_temporaries(context));
         for argument in &mut self.arguments {
-            if let Some(local) = argument.extract_into_temporary(context) {
-                temporaries.push(local);
-            }
+            temporaries.extend(argument.lift_temporaries(context));
         }
         temporaries
     }

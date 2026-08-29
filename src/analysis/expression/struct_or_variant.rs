@@ -326,14 +326,10 @@ impl StructOrVariantExpression {
     pub fn lift_temporaries(&mut self, context: &mut AnalysisContext<'_>) -> Vec<Local> {
         let mut temporaries = Vec::new();
         for field in &mut self.fields {
-            if let Some(local) = field.value.extract_into_temporary(context) {
-                temporaries.push(local);
-            }
+            temporaries.extend(field.value.lift_temporaries(context));
         }
-        if let Some(rest) = &mut self.rest
-            && let Some(local) = rest.extract_into_temporary(context)
-        {
-            temporaries.push(local);
+        if let Some(rest) = &mut self.rest {
+            temporaries.extend(rest.lift_temporaries(context));
         }
         temporaries
     }
