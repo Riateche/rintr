@@ -67,8 +67,10 @@ use {
     crate::{
         Context,
         analysis::{
-            LocalBindingIdent, PopulateStackSpaceContext, context::AnalysisContext,
-            expression::unary::SynExprUnary, local::Local,
+            LocalBindingIdent, PopulateStackSpaceContext,
+            context::AnalysisContext,
+            expression::{assign::SynExprAssign, unary::SynExprUnary},
+            local::Local,
         },
         bail,
         context::InterpreterContext,
@@ -260,6 +262,24 @@ impl Expression {
             type_,
             syn_repr: syn_expr,
             stack_frame_slice: None,
+        }
+    }
+
+    pub fn new_assign(ident: LocalBindingIdent, expression: Expression) -> Self {
+        let left = Expression::new_local_value(
+            ident,
+            expression.type_.clone(),
+            expression.syn_repr.clone(),
+        );
+        Self {
+            type_: Type::UNIT,
+            syn_repr: expression.syn_repr.clone(),
+            stack_frame_slice: None,
+            kind: ExpressionKind::Assign(AssignExpression {
+                syn_repr: SynExprAssign::Generated(expression.syn_repr.clone()),
+                left: Box::new(left),
+                right: Box::new(expression),
+            }),
         }
     }
 
@@ -659,7 +679,8 @@ impl Expression {
         };
 
         if !self.kind.is_place() {
-            let ident = context.create_temporary(self.syn_repr.span().into_owned());
+            let ident =
+                context.create_temporary(self.syn_repr.span().into_owned(), self.type_.clone());
             let replacement = Expression::new_local_value(
                 ident.clone(),
                 self.type_.clone(),

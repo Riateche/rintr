@@ -7,17 +7,34 @@ use {
         pass_control_flow,
         type_::Type,
     },
+    derive_more::From,
     indexmap::IndexMap,
     proc_macro2::Span,
     serde::{Deserialize, Serialize},
+    std::borrow::Cow,
     syn::spanned::Spanned,
 };
+
+#[derive(Debug, Clone, From, Serialize, Deserialize)]
+pub enum SynExprAssign {
+    ExprAssign(syn::ExprAssign),
+    Generated(syn::Expr),
+}
+
+impl SynExprAssign {
+    pub fn span(&self) -> Cow<'_, Span> {
+        match self {
+            SynExprAssign::ExprAssign(expr) => expr.span(),
+            SynExprAssign::Generated(expr) => expr.span(),
+        }
+    }
+}
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct AssignExpression {
     pub left: Box<Expression>,
     pub right: Box<Expression>,
-    syn_repr: syn::ExprAssign,
+    pub syn_repr: SynExprAssign,
 }
 
 impl AssignExpression {
@@ -25,7 +42,7 @@ impl AssignExpression {
         Ok(Self {
             left: Box::new(Expression::new((*syn_repr.left).clone(), context)?),
             right: Box::new(Expression::new((*syn_repr.right).clone(), context)?),
-            syn_repr,
+            syn_repr: syn_repr.into(),
         })
     }
 
