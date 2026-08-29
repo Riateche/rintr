@@ -50,6 +50,7 @@ impl Block {
                 Statement::Expr(expression, _semi) => {
                     expression.resolve(context)?;
                 }
+                Statement::Drop(_) => {}
             }
         }
         if let Some((return_type, return_type_span)) = require_return_type {
@@ -151,6 +152,10 @@ impl Block {
                         MemoryRef::empty()
                     }
                 }
+                Statement::Drop(local) => {
+                    context.frame.local_memory(local)?.unset()?;
+                    MemoryRef::empty()
+                }
             };
             // TODO: mark memory as unset
             // Exiting early skips this, but then the whole frame is about to go away.
@@ -191,6 +196,7 @@ impl Block {
             match statement {
                 Statement::Local(local) => local.try_for_each_expression(f)?,
                 Statement::Expr(expression, _) => expression.try_for_each_expression(f)?,
+                Statement::Drop(_) => {}
             }
         }
         Ok(())
@@ -204,8 +210,24 @@ impl Block {
             match statement {
                 Statement::Local(local) => local.populate_stack_space(context)?,
                 Statement::Expr(expression, _) => expression.populate_stack_space(context)?,
+                Statement::Drop(_) => {}
             }
         }
         Ok(())
+    }
+
+    #[allow(dead_code)]
+    pub fn with_temps_and_drops(&self, context: &mut AnalysisContext<'_>) -> Result<Self> {
+        let mut output = Block {
+            statements: Vec::new(),
+            syn_repr: self.syn_repr.clone(),
+        };
+        for statement in &self.statements {
+            output
+                .statements
+                .extend(statement.with_temps_and_drops(context)?);
+        }
+
+        Ok(output)
     }
 }

@@ -67,7 +67,8 @@ use {
     crate::{
         Context,
         analysis::{
-            PopulateStackSpaceContext, context::AnalysisContext, expression::unary::SynExprUnary,
+            LocalBindingIdent, PopulateStackSpaceContext, context::AnalysisContext,
+            expression::unary::SynExprUnary, local::Local,
         },
         bail,
         context::InterpreterContext,
@@ -79,7 +80,7 @@ use {
     indexmap::IndexMap,
     proc_macro2::Span,
     serde::{Deserialize, Serialize},
-    std::ops::Range,
+    std::{mem, ops::Range},
     syn::spanned::Spanned,
 };
 
@@ -250,6 +251,18 @@ impl Expression {
         })
     }
 
+    pub fn new_local_value(ident: LocalBindingIdent, type_: Type, syn_expr: syn::Expr) -> Self {
+        Self {
+            kind: ExpressionKind::LocalBindingValue(LocalBindingValueExpression {
+                binding_ident: ident.clone(),
+                syn_repr: syn_expr.clone().into(),
+            }),
+            type_,
+            syn_repr: syn_expr,
+            stack_frame_slice: None,
+        }
+    }
+
     pub fn type_(&self) -> &Type {
         &self.type_
     }
@@ -343,7 +356,6 @@ impl Expression {
         results.into()
     }
 
-    #[allow(dead_code)]
     pub fn execute(&self, context: &mut ExecutionContext<'_, '_>) -> Result<ExpressionOutput> {
         let context = &mut ExecutionContext {
             interpreter: context.interpreter,
@@ -596,6 +608,53 @@ impl Expression {
             Ok(())
         })
     }
+
+    #[allow(unused, clippy::todo)]
+    pub fn lift_temporaries(&mut self, context: &mut AnalysisContext<'_>) -> Vec<Local> {
+        match &mut self.kind {
+            ExpressionKind::Array(expression) => expression.lift_temporaries(context),
+            ExpressionKind::Assign(expression) => todo!(),
+            ExpressionKind::Block(expression) => todo!(),
+            ExpressionKind::Break(expression) => todo!(),
+            ExpressionKind::Call(expression) => todo!(),
+            ExpressionKind::Cast(expression) => todo!(),
+            ExpressionKind::Continue(expression) => todo!(),
+            ExpressionKind::FieldAccess(expression) => todo!(),
+            ExpressionKind::ForLoop(expression) => todo!(),
+            ExpressionKind::Group(expression) => todo!(),
+            ExpressionKind::Parenthesized(expression) => todo!(),
+            ExpressionKind::Loop(expression) => todo!(),
+            ExpressionKind::If(expression) => todo!(),
+            ExpressionKind::Literal(expression) => todo!(),
+            ExpressionKind::Macro(expression) => todo!(),
+            ExpressionKind::Match(expression) => todo!(),
+            ExpressionKind::FunctionPointer(expression) => todo!(),
+            ExpressionKind::LocalBindingValue(expression) => todo!(),
+            ExpressionKind::UnitStructOrVariantValue(expression) => todo!(),
+            ExpressionKind::Const(expression) => todo!(),
+            ExpressionKind::Range(expression) => todo!(),
+            ExpressionKind::Reference(expression) => todo!(),
+            ExpressionKind::Return(expression) => todo!(),
+            ExpressionKind::StructOrVariant(expression) => todo!(),
+            ExpressionKind::Tuple(expression) => todo!(),
+            ExpressionKind::WhileLoop(expression) => todo!(),
+            ExpressionKind::Binary(expression) => todo!(),
+            ExpressionKind::Unary(expression) => todo!(),
+            ExpressionKind::Index(expression) => todo!(),
+            ExpressionKind::MethodCall(expression) => todo!(),
+        }
+    }
+
+    pub fn extract_into_temporary(&mut self, context: &mut AnalysisContext<'_>) -> Option<Local> {
+        if self.kind.is_local_binding_value() {
+            return None;
+        }
+        let ident = context.create_temporary(self.syn_repr.span().into_owned());
+        let replacement =
+            Expression::new_local_value(ident.clone(), self.type_.clone(), self.syn_repr.clone());
+        let original_expr = mem::replace(self, replacement);
+        Some(Local::new_temporary(ident.clone(), original_expr))
+    }
 }
 
 impl ExpressionKind {
@@ -696,5 +755,13 @@ impl ExpressionKind {
                 .substitute_params(context, span, mapping, error_level)?
                 .into(),
         })
+    }
+
+    /// Returns `true` if the expression kind is [`LocalBindingValue`].
+    ///
+    /// [`LocalBindingValue`]: ExpressionKind::LocalBindingValue
+    #[must_use]
+    fn is_local_binding_value(&self) -> bool {
+        matches!(self, Self::LocalBindingValue(..))
     }
 }

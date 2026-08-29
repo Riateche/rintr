@@ -16,6 +16,7 @@ use {
     itertools::{EitherOrBoth, Itertools},
     proc_macro2::Span,
     std::iter::once,
+    syn::Ident,
 };
 
 pub const MAX_STRENGTH: u32 = 4;
@@ -39,6 +40,7 @@ pub struct AnalysisContext<'a> {
     pub strength: u32,
     pub had_progress: &'a mut bool,
     pub next_unknown_type_id: &'a mut u64,
+    pub next_temporary_id: &'a mut u64,
     pub current_type_substitutions: &'a mut IndexMap<Type, Type>,
     pub new_type_substitutions: &'a mut IndexMap<Type, Type>,
     pub details: &'a mut Vec<ErrorDetail>,
@@ -65,6 +67,7 @@ impl<'a> AnalysisContext<'a> {
             locals: self.locals,
             had_progress: self.had_progress,
             next_unknown_type_id: self.next_unknown_type_id,
+            next_temporary_id: self.next_temporary_id,
             scope_path: self.scope_path.clone(),
             pop_frame_on_drop: false,
             ensure_full_resolution: false,
@@ -75,6 +78,15 @@ impl<'a> AnalysisContext<'a> {
     pub fn create_unknown_type(&mut self) -> UnknownType {
         let value = UnknownType::new(*self.next_unknown_type_id);
         *self.next_unknown_type_id += 1;
+        value
+    }
+
+    pub fn create_temporary(&mut self, span: Span) -> LocalBindingIdent {
+        let value = LocalBindingIdent::new(Ident::new(
+            &format!("_temp{}", self.next_temporary_id),
+            span,
+        ));
+        *self.next_temporary_id += 1;
         value
     }
 

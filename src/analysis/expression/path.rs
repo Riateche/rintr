@@ -45,7 +45,7 @@ pub fn parse_path_expression(
         if let Some(binding) = binding {
             return Ok(LocalBindingValueExpression {
                 binding_ident: binding.ident().clone(),
-                syn_repr,
+                syn_repr: syn_repr.into(),
             }
             .into());
         }

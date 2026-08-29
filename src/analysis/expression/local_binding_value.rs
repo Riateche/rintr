@@ -6,16 +6,33 @@ use {
         execution::{ExecutionContext, ExpressionOutput},
         type_::Type,
     },
+    derive_more::From,
     indexmap::IndexMap,
     proc_macro2::Span,
     serde::{Deserialize, Serialize},
+    std::borrow::Cow,
     syn::spanned::Spanned,
 };
+
+#[derive(Debug, Clone, From, Serialize, Deserialize)]
+pub enum SynLocalBindingValue {
+    Path(syn::ExprPath),
+    Temporary(syn::Expr),
+}
+
+impl SynLocalBindingValue {
+    pub fn span(&self) -> Cow<'_, Span> {
+        match self {
+            SynLocalBindingValue::Path(expr) => expr.span(),
+            SynLocalBindingValue::Temporary(expr) => expr.span(),
+        }
+    }
+}
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct LocalBindingValueExpression {
     pub binding_ident: LocalBindingIdent,
-    pub syn_repr: syn::ExprPath,
+    pub syn_repr: SynLocalBindingValue,
 }
 
 impl LocalBindingValueExpression {

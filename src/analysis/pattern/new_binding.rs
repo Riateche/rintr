@@ -7,30 +7,47 @@ use {
         execution::{ExecutionContext, MemoryRef},
         type_::Type,
     },
+    derive_more::From,
     indexmap::IndexMap,
     proc_macro2::Span,
     serde::{Deserialize, Serialize},
+    std::borrow::Cow,
     syn::spanned::Spanned,
 };
+
+#[derive(Debug, Clone, From, Serialize, Deserialize)]
+pub enum SynPatIdent {
+    PatIdent(syn::PatIdent),
+    Temporary(syn::Expr),
+}
+
+impl SynPatIdent {
+    pub fn span(&self) -> Cow<'_, Span> {
+        match self {
+            SynPatIdent::PatIdent(pat) => pat.span(),
+            SynPatIdent::Temporary(expr) => expr.span(),
+        }
+    }
+}
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct NewBindingPattern {
     ident: LocalBindingIdent,
     // from syn_repr: by_ref, mutability
     subpattern: Option<Box<Pattern>>,
-    syn_repr: syn::PatIdent,
+    syn_repr: SynPatIdent,
 }
 
 impl NewBindingPattern {
     pub fn new(
         ident: LocalBindingIdent,
         subpattern: Option<Box<Pattern>>,
-        syn_repr: syn::PatIdent,
+        syn_repr: impl Into<SynPatIdent>,
     ) -> Self {
         Self {
             ident,
             subpattern,
-            syn_repr,
+            syn_repr: syn_repr.into(),
         }
     }
 

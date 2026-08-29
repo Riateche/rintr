@@ -1,6 +1,6 @@
 use {
     crate::{
-        analysis::{context::AnalysisContext, expression::Expression},
+        analysis::{context::AnalysisContext, expression::Expression, local::Local},
         bail,
         context::InterpreterContext,
         error::{ErrorLevel, Result, ResultCollector, unsupported},
@@ -68,5 +68,16 @@ impl ArrayExpression {
                 .collect::<Result<Vec<_>>>()?,
             syn_repr: self.syn_repr.clone(),
         })
+    }
+
+    pub fn lift_temporaries(&mut self, context: &mut AnalysisContext<'_>) -> Vec<Local> {
+        let mut temporaries = Vec::new();
+        for element in &mut self.elements {
+            if let Some(local) = element.extract_into_temporary(context) {
+                temporaries.push(local);
+            }
+        }
+
+        temporaries
     }
 }

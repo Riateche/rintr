@@ -1,6 +1,8 @@
 use {
     crate::{
-        analysis::{context::AnalysisContext, expression::Expression, local::Local},
+        analysis::{
+            LocalBindingIdent, context::AnalysisContext, expression::Expression, local::Local,
+        },
         context::InterpreterContext,
         error::{ErrorLevel, Result},
         type_::Type,
@@ -15,6 +17,7 @@ use {
 pub enum Statement {
     Local(Box<Local>),
     Expr(Box<Expression>, Option<Token![;]>),
+    Drop(LocalBindingIdent),
 }
 
 impl Statement {
@@ -64,7 +67,7 @@ impl Statement {
 
     pub fn as_expr(&self) -> Option<(&Expression, Option<&Token![;]>)> {
         match self {
-            Statement::Local(_) => None,
+            Statement::Local(_) | Statement::Drop(_) => None,
             Statement::Expr(expression, semi) => Some((expression, semi.as_ref())),
         }
     }
@@ -87,6 +90,12 @@ impl Statement {
                 Box::new(expression.substitute_params(context, span, mapping, error_level)?),
                 semi.clone(),
             ),
+            Statement::Drop(local) => Statement::Drop(local.clone()),
         })
+    }
+
+    #[allow(unused, clippy::todo)]
+    pub fn with_temps_and_drops(&self, context: &mut AnalysisContext<'_>) -> Result<Vec<Self>> {
+        todo!()
     }
 }
