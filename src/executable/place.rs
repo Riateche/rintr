@@ -3,6 +3,7 @@
 use {
     crate::executable::LocalId,
     serde::{Deserialize, Serialize},
+    syn::Ident,
 };
 
 /// A location: a local, optionally narrowed by projections.
@@ -38,13 +39,32 @@ impl Place {
 
 /// A step from a place to a part of it.
 ///
-/// Field access is by position: names are resolved during lowering, so a struct field and a
-/// tuple field are the same thing here.
+/// Field access is by position, because that is what the memory layout is: a field's offset
+/// is the sum of the sizes of the fields declared before it. A named field and a tuple field
+/// are the same thing here -- lowering resolves the name to its position.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub enum Projection {
-    Field(usize),
+    Field {
+        index: usize,
+        /// The source name, when the field has one. Display only -- `index` is what
+        /// addresses the memory. Lowering sets both from the same definition.
+        name: Option<Ident>,
+    },
     Deref,
     Index(Place),
+}
+
+impl Projection {
+    pub fn field(index: usize) -> Self {
+        Self::Field { index, name: None }
+    }
+
+    pub fn named_field(index: usize, name: Ident) -> Self {
+        Self::Field {
+            index,
+            name: Some(name),
+        }
+    }
 }
 
 impl Place {
