@@ -15,6 +15,7 @@ mod expression;
 mod function;
 mod literal;
 mod local;
+mod lower;
 mod pattern;
 mod resolver;
 mod statement;

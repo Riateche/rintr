@@ -21,10 +21,6 @@
 //!   separate pass stamping byte ranges onto nodes.
 //! * Drops are explicit [`Statement::Drop`]s rather than an implicit epilogue.
 
-// Nothing constructs these yet -- the lowering pass that does is the next stage. Remove this
-// once `lower()` exists and execution runs on `Body`.
-#![allow(dead_code)]
-
 mod format;
 mod place;
 mod rvalue;
@@ -33,7 +29,7 @@ mod statement;
 pub use self::{
     format::BodyDisplay,
     place::{Place, Projection},
-    rvalue::{AggregateKind, Rvalue},
+    rvalue::{AggregateKind, Callee, Rvalue},
     statement::{Arm, Guard, Statement},
 };
 

@@ -24,6 +24,14 @@ pub enum Statement {
         #[serde(skip, default = "Span::call_site")]
         span: Span,
     },
+    /// Bind an irrefutable pattern to a place: `let (a, b) = _1;`.
+    ///
+    /// A `let` whose pattern is a single binding lowers to an `Assign` instead, so this is
+    /// only for destructuring.
+    Bind {
+        pattern: Box<Pattern>,
+        source: Place,
+    },
     /// Clear a local. Emitted at the end of the block that declared it, and at the end of the
     /// statement that created it when it is a temporary.
     Drop(LocalId),
@@ -34,14 +42,6 @@ pub enum Statement {
     },
     Loop {
         label: Option<Label>,
-        body: Block,
-    },
-    /// The condition is a block because it is re-evaluated before every iteration, and
-    /// evaluating it may need statements of its own. It assigns to `condition`.
-    While {
-        label: Option<Label>,
-        condition_block: Block,
-        condition: Place,
         body: Block,
     },
     Match {
@@ -81,6 +81,7 @@ impl Statement {
                 place.for_each_place(f);
                 value.for_each_place(f);
             }
+            Statement::Bind { source, .. } => source.for_each_place(f),
             Statement::Drop(_) => {}
             Statement::If {
                 condition,
@@ -94,16 +95,6 @@ impl Statement {
                 }
             }
             Statement::Loop { body, .. } => body.for_each_place(f),
-            Statement::While {
-                condition_block,
-                condition,
-                body,
-                ..
-            } => {
-                condition_block.for_each_place(f);
-                condition.for_each_place(f);
-                body.for_each_place(f);
-            }
             Statement::Match { scrutinee, arms } => {
                 scrutinee.for_each_place(f);
                 for arm in arms {

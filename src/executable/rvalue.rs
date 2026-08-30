@@ -22,14 +22,14 @@ use {
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub enum Rvalue {
     /// Copy a place.
-    Use(Place),
+    Place(Place),
     /// Take the address of a place.
     Ref {
         place: Place,
         mutable: bool,
     },
     Call {
-        function: FunctionDefinition,
+        callee: Callee,
         arguments: Vec<Place>,
     },
     Cast {
@@ -58,6 +58,15 @@ pub enum Rvalue {
     },
 }
 
+/// What a call calls.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub enum Callee {
+    /// A function named at the call site.
+    Function(FunctionDefinition),
+    /// A function value held in a place.
+    Place(Place),
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub enum AggregateKind {
     Tuple,
@@ -68,10 +77,17 @@ impl Rvalue {
     /// Visit every place this rvalue mentions, including those in a short-circuit block.
     pub fn for_each_place(&self, f: &mut impl FnMut(&Place)) {
         match self {
-            Rvalue::Use(place) | Rvalue::Cast { operand: place, .. } => place.for_each_place(f),
+            Rvalue::Place(place) | Rvalue::Cast { operand: place, .. } => place.for_each_place(f),
             Rvalue::Ref { place, .. } => place.for_each_place(f),
-            Rvalue::Call { arguments, .. }
-            | Rvalue::Aggregate {
+            Rvalue::Call { callee, arguments } => {
+                if let Callee::Place(place) = callee {
+                    place.for_each_place(f);
+                }
+                for argument in arguments {
+                    argument.for_each_place(f);
+                }
+            }
+            Rvalue::Aggregate {
                 operands: arguments,
                 ..
             }

@@ -64,6 +64,25 @@ impl TupleType {
         Ok(Some(sum))
     }
 
+    /// The position `member` addresses. A tuple field is already positional; this only
+    /// rejects a named member and an out-of-range index.
+    pub fn field_index(&self, member: &syn::Member) -> Result<usize> {
+        let syn::Member::Unnamed(index) = member else {
+            bail!(ErrorLevel::Detailed, "field kind mismatch");
+        };
+        let index = index.index.try_into().map_err(|_| {
+            crate::Error::new_spanless(
+                crate::ErrorId::Internal,
+                "invalid tuple index",
+                ErrorLevel::Detailed,
+            )
+        })?;
+        if index >= self.0.len() {
+            bail!(ErrorLevel::Detailed, "no such field");
+        }
+        Ok(index)
+    }
+
     pub fn field_offset(&self, field: &syn::Member, context: Definitions<'_>) -> Result<usize> {
         let syn::Member::Unnamed(index) = field else {
             bail!(ErrorLevel::Detailed, "field kind mismatch");

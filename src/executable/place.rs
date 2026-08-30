@@ -6,11 +6,9 @@ use {
     syn::Ident,
 };
 
-/// A location: a local, optionally narrowed by projections.
+/// A local, optionally narrowed by projections (e.g. field accessors, deref).
 ///
-/// Every operand in this representation is a place. Anything that would be a nested
-/// sub-expression in the analysed body has been lifted into a local of its own, so there is
-/// no such thing as "the value of a subexpression" to talk about.
+/// For every executble expression or block, a known output `Place` is provided.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct Place {
     pub local: LocalId,
@@ -18,7 +16,7 @@ pub struct Place {
 }
 
 impl Place {
-    /// The whole of a local.
+    /// Create a place corresponding to the specified local binding.
     pub fn local(local: LocalId) -> Self {
         Self {
             local,
@@ -26,36 +24,30 @@ impl Place {
         }
     }
 
+    /// Apply a projection (e.g. field accessors, deref) to the place.
     pub fn project(mut self, projection: Projection) -> Self {
         self.projections.push(projection);
         self
     }
-
-    /// Whether this place is a whole local rather than a part of one.
-    pub fn is_whole_local(&self) -> bool {
-        self.projections.is_empty()
-    }
 }
 
-/// A step from a place to a part of it.
-///
-/// Field access is by position, because that is what the memory layout is: a field's offset
-/// is the sum of the sizes of the fields declared before it. A named field and a tuple field
-/// are the same thing here -- lowering resolves the name to its position.
+/// A transformation of a place.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub enum Projection {
+    /// Access to a field of a struct, struct-like variant, or tuple value.
     Field {
         index: usize,
-        /// The source name, when the field has one. Display only -- `index` is what
-        /// addresses the memory. Lowering sets both from the same definition.
+        /// Only for display purposes.
         name: Option<Ident>,
     },
+    /// Derefernce of a reference or pointer.
     Deref,
+    // TODO: impl slices
     Index(Place),
 }
 
 impl Projection {
-    pub fn field(index: usize) -> Self {
+    pub fn unnamed_field(index: usize) -> Self {
         Self::Field { index, name: None }
     }
 

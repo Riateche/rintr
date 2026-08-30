@@ -231,6 +231,22 @@ impl FunctionBody {
         })
     }
 
+    pub(super) fn locals(&self) -> &IndexMap<LocalBindingIdent, Type> {
+        &self.locals
+    }
+
+    pub(super) fn return_local(&self) -> &LocalBindingIdent {
+        &self.return_local
+    }
+
+    pub(super) fn block(&self) -> &Block {
+        &self.block
+    }
+
+    pub(super) fn syn_repr(&self) -> &SynFn {
+        &self.syn_repr
+    }
+
     pub fn stack_frame_size_info(&self) -> Result<&StackFrameSizeInfo, Error> {
         self.stack_frame_size_info.as_ref().map_err(Clone::clone)
     }

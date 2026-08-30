@@ -144,6 +144,56 @@ impl FieldsDefinitionKind {
         }
     }
 
+    pub fn len(&self) -> usize {
+        match self {
+            FieldsDefinitionKind::Named(fields) => fields.len(),
+            FieldsDefinitionKind::Unnamed(fields) => fields.len(),
+            FieldsDefinitionKind::Unit => 0,
+        }
+    }
+
+    /// The name of the field at `index`, or `None` when the fields are unnamed.
+    ///
+    /// An index past the end is an error, not an unnamed field.
+    pub fn field_name(&self, index: usize) -> Result<Option<&Ident>> {
+        if index >= self.len() {
+            bail!(
+                ErrorLevel::Detailed,
+                "field index {index} is out of range for {} field(s)",
+                self.len()
+            );
+        }
+        match self {
+            FieldsDefinitionKind::Named(fields) => {
+                Ok(fields.get_index(index).map(|(name, _)| name))
+            }
+            FieldsDefinitionKind::Unnamed(_) | FieldsDefinitionKind::Unit => Ok(None),
+        }
+    }
+
+    /// The position of `member` in declaration order, which is also its position in memory.
+    ///
+    /// Lowering resolves field names to positions once, so nothing has to look an ident up
+    /// again while the program runs.
+    pub fn field_index(&self, member: &syn::Member) -> Result<usize> {
+        match (self, member) {
+            (FieldsDefinitionKind::Named(fields), syn::Member::Named(ident)) => fields
+                .get_index_of(ident)
+                .context(ErrorLevel::Detailed, "no such field"),
+            (FieldsDefinitionKind::Unnamed(fields), syn::Member::Unnamed(index)) => {
+                let index = index
+                    .index
+                    .cinto_type::<usize>()
+                    .context(ErrorLevel::Detailed, "invalid index")?;
+                if index >= fields.len() {
+                    bail!(ErrorLevel::Detailed, "no such field");
+                }
+                Ok(index)
+            }
+            _ => bail!(ErrorLevel::Detailed, "field kind mismatch"),
+        }
+    }
+
     pub fn field_offset(&self, member: &syn::Member, context: Definitions<'_>) -> Result<usize> {
         match self {
             FieldsDefinitionKind::Named(fields) => {

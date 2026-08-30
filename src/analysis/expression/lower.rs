@@ -1,0 +1,560 @@
+//! Lowering expressions. See [`crate::analysis::lower`] for the rules this follows.
+
+use {
+    super::{
+        Expression, ExpressionKind, binary::BinaryExpression, call::CallExpression,
+        field_access::FieldAccessKind, if_::IfExpression, match_::MatchExpression,
+        struct_or_variant::StructOrVariantExpression, while_loop::WhileLoopExpression,
+    },
+    crate::{
+        analysis::lower::LoweringContext,
+        bail,
+        error::{ErrorLevel, Result},
+        executable::{self, AggregateKind, Callee, Place, Projection, Rvalue},
+        execution::Label,
+        type_::Type,
+    },
+    proc_macro2::Span,
+    syn::spanned::Spanned,
+};
+
+type Out = Vec<executable::Statement>;
+
+/// Where an expression's value should go.
+///
+/// The distinction that matters is between "I have a place for it" and "produce it wherever
+/// you like" -- only the latter lets a place expression avoid a pointless copy -- and between
+/// both of those and "nobody wants it", which is what keeps `if c { .. }` in statement
+/// position from allocating a unit temporary.
+#[derive(Debug, Clone, Copy)]
+pub enum Destination<'a> {
+    Into(&'a Place),
+    Anywhere,
+    Discard,
+}
+
+impl Destination<'_> {
+    /// A place to write into, allocating a temporary if the caller did not name one.
+    fn place(self, ctx: &mut LoweringContext, span: &Span, type_: &Type) -> Option<Place> {
+        match self {
+            Destination::Into(place) => Some(place.clone()),
+            Destination::Anywhere => Some(Place::local(ctx.new_temp(span.clone(), type_.clone()))),
+            Destination::Discard => None,
+        }
+    }
+}
+
+/// What lowering an expression turned out to produce.
+///
+/// One classification, decided by the same match that does the lowering -- rather than a
+/// separate `is_place` predicate that the lowering has to agree with.
+#[derive(Debug)]
+pub enum Lowered {
+    /// Memory that already exists: a local, or a projection from one. Reading it is free and
+    /// writing through it is what makes assignment and `&mut` work.
+    Place(Place),
+    /// A computation the caller has to store somewhere.
+    Value(Rvalue),
+    /// The expression emitted its own statements, writing the given place if it produced a
+    /// value. Control flow that assigns from several branches works this way.
+    Written(Option<Place>),
+    /// Transfers control; no value is ever produced.
+    Diverges,
+}
+
+impl Expression {
+    /// Lower this expression, emitting whatever statements it needs into `out`.
+    ///
+    /// `destination` only matters to the kinds that write it themselves -- control flow
+    /// assigning from several branches. Everything else reports what it is and lets the
+    /// caller decide where it goes.
+    pub fn lower(
+        &self,
+        ctx: &mut LoweringContext,
+        destination: Destination<'_>,
+        out: &mut Out,
+    ) -> Result<Lowered> {
+        let span = self.syn_repr.span().into_owned();
+        match &self.kind {
+            // Places: memory that already exists.
+            ExpressionKind::LocalBindingValue(expression) => Ok(Lowered::Place(Place::local(
+                expression.binding_ident.clone(),
+            ))),
+            ExpressionKind::Group(expression) => expression.inner.lower(ctx, destination, out),
+            ExpressionKind::Parenthesized(expression) => {
+                expression.inner.lower(ctx, destination, out)
+            }
+            ExpressionKind::FieldAccess(expression) => {
+                let base = expression.base.lower_place(ctx, out)?;
+                let kind = expression.kind.as_ref().ok_or_else(|| {
+                    crate::Error::new(
+                        crate::ErrorId::Internal,
+                        &expression.syn_repr,
+                        "field access was not resolved during analysis",
+                        "unresolved field",
+                        ErrorLevel::Detailed,
+                    )
+                })?;
+                let member = &expression.syn_repr.member;
+                let index = match kind {
+                    FieldAccessKind::Struct(definition) => {
+                        definition.fields().field_index(member)?
+                    }
+                    FieldAccessKind::Tuple(type_) => type_.field_index(member)?,
+                };
+                Ok(Lowered::Place(base.project(match member {
+                    syn::Member::Named(ident) => Projection::named_field(index, ident.clone()),
+                    syn::Member::Unnamed(_) => Projection::unnamed_field(index),
+                })))
+            }
+            // A deref names memory owned elsewhere, so it is a place whatever produced it.
+            ExpressionKind::Unary(expression)
+                if matches!(expression.syn_repr.op(), syn::UnOp::Deref(_)) =>
+            {
+                let base = expression.base.lower_operand(ctx, out)?;
+                Ok(Lowered::Place(base.project(Projection::Deref)))
+            }
+
+            // Control flow that writes its own destination.
+            ExpressionKind::If(expression) => expression.lower(ctx, destination, out),
+            ExpressionKind::Match(expression) => expression.lower(ctx, destination, out),
+            ExpressionKind::Block(expression) => {
+                let place = destination.place(ctx, &span, &self.type_);
+                let block = ctx.lower_block(&expression.block, place.as_ref())?;
+                out.extend(block.statements);
+                Ok(Lowered::Written(place))
+            }
+            ExpressionKind::Loop(expression) => {
+                let label: Option<Label> = expression.syn_repr.label.clone().map(Into::into);
+                let place = destination.place(ctx, &span, &self.type_);
+                ctx.push_loop(label.clone(), place.clone());
+                let body = ctx.lower_block(&expression.body, None);
+                ctx.pop_loop()?;
+                out.push(executable::Statement::Loop { label, body: body? });
+                Ok(Lowered::Written(place))
+            }
+            ExpressionKind::WhileLoop(expression) => expression.lower(ctx, out),
+            ExpressionKind::Assign(expression) => {
+                let place = expression.left.lower_place(ctx, out)?;
+                expression.right.lower_into(ctx, Some(&place), out)?;
+                // An assignment's own value is `()`, which is zero-sized.
+                Ok(Lowered::Written(None))
+            }
+            ExpressionKind::Binary(expression) => expression.lower(ctx, destination, out),
+
+            // Diverging: control leaves, so nothing reads a destination.
+            ExpressionKind::Break(expression) => {
+                let label: Option<Label> = expression.syn_repr.label.clone().map(Into::into);
+                match &expression.value {
+                    Some(value) => {
+                        // `break x` is an assignment to the loop's output, then a plain jump.
+                        let output = ctx.loop_output(label.as_ref())?.ok_or_else(|| {
+                            crate::Error::new(
+                                crate::ErrorId::BreakOutsideLoop,
+                                &expression.syn_repr,
+                                "this loop cannot produce a value",
+                                "unexpected value",
+                                ErrorLevel::Detailed,
+                            )
+                        })?;
+                        value.lower_into(ctx, Some(&output), out)?;
+                    }
+                    // Check the loop exists even when there is no value to place.
+                    None => {
+                        ctx.loop_output(label.as_ref())?;
+                    }
+                }
+                out.push(executable::Statement::Break { label });
+                Ok(Lowered::Diverges)
+            }
+            ExpressionKind::Continue(expression) => {
+                out.push(executable::Statement::Continue {
+                    label: expression.label.clone().map(Into::into),
+                });
+                Ok(Lowered::Diverges)
+            }
+            ExpressionKind::Return(expression) => {
+                if let Some(value) = &expression.value {
+                    let return_place = ctx.return_place().clone();
+                    value.lower_into(ctx, Some(&return_place), out)?;
+                }
+                out.push(executable::Statement::Return);
+                Ok(Lowered::Diverges)
+            }
+
+            // Values the caller has to store.
+            ExpressionKind::Literal(expression) => Ok(Lowered::Value(Rvalue::Literal(
+                expression.literal.syn_repr.clone(),
+            ))),
+            ExpressionKind::FunctionPointer(expression) => Ok(Lowered::Value(
+                Rvalue::FunctionPointer(expression.definition.clone()),
+            )),
+            ExpressionKind::Const(expression) => {
+                Ok(Lowered::Value(Rvalue::Const(expression.definition.clone())))
+            }
+            ExpressionKind::Call(expression) => Ok(Lowered::Value(expression.lower(ctx, out)?)),
+            ExpressionKind::Cast(expression) => Ok(Lowered::Value(Rvalue::Cast {
+                operand: expression.base.lower_operand(ctx, out)?,
+                to: expression.destination_type.clone(),
+            })),
+            ExpressionKind::Reference(expression) => Ok(Lowered::Value(Rvalue::Ref {
+                // `&x` refers to `x` itself, but `&1` has to materialize the value first --
+                // the temporary lives to the end of the statement, as it does in Rust.
+                place: expression.base.lower_operand(ctx, out)?,
+                mutable: expression.syn_repr.is_mutable(),
+            })),
+            ExpressionKind::Tuple(expression) => Ok(Lowered::Value(Rvalue::Aggregate {
+                kind: AggregateKind::Tuple,
+                operands: lower_operands(&expression.fields, ctx, out)?,
+            })),
+            ExpressionKind::StructOrVariant(expression) => {
+                Ok(Lowered::Value(expression.lower(ctx, out)?))
+            }
+            ExpressionKind::UnitStructOrVariantValue(expression) => {
+                Ok(Lowered::Value(Rvalue::Aggregate {
+                    kind: AggregateKind::StructOrVariant(expression.definition.clone()),
+                    operands: Vec::new(),
+                }))
+            }
+            ExpressionKind::Macro(expression) => Ok(Lowered::Value(Rvalue::Macro {
+                kind: expression.kind,
+                arguments: lower_operands(&expression.arguments, ctx, out)?,
+            })),
+
+            // Sugar that analysis should have promoted, and things not supported yet.
+            ExpressionKind::Unary(expression) => bail!(
+                ErrorLevel::Detailed,
+                "unary operator was not promoted to a call during analysis: {:?}",
+                expression.syn_repr.op()
+            ),
+            ExpressionKind::MethodCall(_) => bail!(
+                ErrorLevel::Detailed,
+                "method call was not resolved during analysis"
+            ),
+            ExpressionKind::Index(_) => {
+                bail!(ErrorLevel::Detailed, "indexing is not supported yet")
+            }
+            ExpressionKind::Array(_) => bail!(
+                ErrorLevel::Detailed,
+                "array expressions are not supported yet"
+            ),
+            ExpressionKind::Range(_) => bail!(
+                ErrorLevel::Detailed,
+                "range expressions are not supported yet"
+            ),
+            ExpressionKind::ForLoop(_) => {
+                bail!(ErrorLevel::Detailed, "`for` loops are not supported yet")
+            }
+        }
+    }
+
+    /// Emit statements execute this expression and that
+    /// leave the expression's value in `destination`, or that simply
+    /// run it when there is no destination.
+    pub fn lower_into(
+        &self,
+        ctx: &mut LoweringContext,
+        destination: Option<&Place>,
+        out: &mut Out,
+    ) -> Result<()> {
+        let span = self.syn_repr.span().into_owned();
+        let lowered = self.lower(
+            ctx,
+            match destination {
+                Some(destination) => Destination::Into(destination),
+                None => Destination::Discard,
+            },
+            out,
+        )?;
+        match lowered {
+            Lowered::Place(source) => {
+                // Reading a place has no effect, so with nowhere to put it there is nothing
+                // to do.
+                if let Some(destination) = destination {
+                    out.push(executable::Statement::Assign {
+                        place: destination.clone(),
+                        value: Rvalue::Place(source),
+                        span,
+                    });
+                }
+            }
+            Lowered::Value(value) => {
+                // A computation still has to write somewhere even when its value is
+                // discarded -- `f();` runs the call.
+                let place = match destination {
+                    Some(destination) => destination.clone(),
+                    None => Place::local(ctx.new_temp(span.clone(), self.type_.clone())),
+                };
+                out.push(executable::Statement::Assign { place, value, span });
+            }
+            Lowered::Written(_) | Lowered::Diverges => {}
+        }
+        Ok(())
+    }
+
+    /// Emit statements to execute this expression and make the output value available at a place.
+    /// If the expression isn't a place expression, this function introduces a temporary
+    /// binding and assignment.
+    pub fn lower_operand(&self, ctx: &mut LoweringContext, out: &mut Out) -> Result<Place> {
+        let span = self.syn_repr.span().into_owned();
+        match self.lower(ctx, Destination::Anywhere, out)? {
+            Lowered::Place(place) => Ok(place),
+            Lowered::Value(value) => {
+                let place = Place::local(ctx.new_temp(span.clone(), self.type_.clone()));
+                out.push(executable::Statement::Assign {
+                    place: place.clone(),
+                    value,
+                    span,
+                });
+                Ok(place)
+            }
+            Lowered::Written(Some(place)) => Ok(place),
+            // `Anywhere` always yields a place, so this is a diverging operand such as
+            // `f(return 1)`. Nothing will read it.
+            Lowered::Written(None) | Lowered::Diverges => {
+                Ok(Place::local(ctx.new_temp(span, self.type_.clone())))
+            }
+        }
+    }
+
+    /// Returns `Place` representation of this expression, or an error if it's not
+    /// a place expression.
+    pub fn lower_place(&self, ctx: &mut LoweringContext, out: &mut Out) -> Result<Place> {
+        match self.lower(ctx, Destination::Anywhere, out)? {
+            Lowered::Place(place) => Ok(place),
+            other => bail!(
+                ErrorLevel::Detailed,
+                "expected a place expression, got {other:?} for {:?}",
+                self.syn_repr
+            ),
+        }
+    }
+}
+
+fn lower_operands(
+    expressions: &[Expression],
+    ctx: &mut LoweringContext,
+    out: &mut Out,
+) -> Result<Vec<Place>> {
+    expressions
+        .iter()
+        .map(|expression| expression.lower_operand(ctx, out))
+        .collect()
+}
+
+impl CallExpression {
+    fn lower(&self, ctx: &mut LoweringContext, out: &mut Out) -> Result<Rvalue> {
+        // A resolved function pointer names its definition; anything else has to produce a
+        // function value first.
+        let callee = match &self.callable.kind {
+            ExpressionKind::FunctionPointer(callable) => {
+                Callee::Function(callable.definition.clone())
+            }
+            _ => Callee::Place(self.callable.lower_operand(ctx, out)?),
+        };
+        Ok(Rvalue::Call {
+            callee,
+            arguments: lower_operands(&self.arguments, ctx, out)?,
+        })
+    }
+}
+
+impl BinaryExpression {
+    /// `a && b` is `a; if a { b }`, and `a || b` is `a; if a {} else { b }`. There is no `!`
+    /// to negate with, so the branches swap instead.
+    fn lower(
+        &self,
+        ctx: &mut LoweringContext,
+        destination: Destination<'_>,
+        out: &mut Out,
+    ) -> Result<Lowered> {
+        let is_and = match &self.syn_repr.op {
+            syn::BinOp::And(_) => true,
+            syn::BinOp::Or(_) => false,
+            op => bail!(
+                ErrorLevel::Detailed,
+                "binary operator was not promoted to a call during analysis: {op:?}"
+            ),
+        };
+        let span = self.syn_repr.span().into_owned();
+        // Both sides write the same place, so the result is whichever side decided it. The
+        // value is always used -- it is what the `if` tests -- so `Discard` still needs one.
+        let place = match destination.place(ctx, &span, &Type::BOOL) {
+            Some(place) => place,
+            None => Place::local(ctx.new_temp(span, Type::BOOL)),
+        };
+        self.left.lower_into(ctx, Some(&place), out)?;
+
+        let mut right_out = Vec::new();
+        self.right.lower_into(ctx, Some(&place), &mut right_out)?;
+        let right = executable::Block::new(right_out);
+
+        let (then_block, else_block) = if is_and {
+            (right, None)
+        } else {
+            (executable::Block::default(), Some(right))
+        };
+        out.push(executable::Statement::If {
+            condition: place.clone(),
+            then_block,
+            else_block,
+        });
+        Ok(Lowered::Written(Some(place)))
+    }
+}
+
+impl WhileLoopExpression {
+    /// `while c { body }` is `loop { c; if c { body } else { break } }`.
+    ///
+    /// Writing it out means there is no `while` in the representation at all, and the
+    /// condition's temporaries are dropped once per iteration like any other statement's.
+    fn lower(&self, ctx: &mut LoweringContext, out: &mut Out) -> Result<Lowered> {
+        let label: Option<Label> = self.syn_repr.label.clone().map(Into::into);
+        let mut loop_body = Vec::new();
+        ctx.push_temp_scope();
+        let condition = self.condition.lower_operand(ctx, &mut loop_body)?;
+        let condition_temporaries = ctx.pop_temp_scope()?;
+
+        // A `while` never produces a value, so `break` inside it cannot carry one.
+        ctx.push_loop(label.clone(), None);
+        let body = ctx.lower_block(&self.body, None);
+        ctx.pop_loop()?;
+
+        loop_body.push(executable::Statement::If {
+            condition,
+            then_block: body?,
+            else_block: Some(executable::Block::new(vec![executable::Statement::Break {
+                label: label.clone(),
+            }])),
+        });
+        for local in condition_temporaries.into_iter().rev() {
+            loop_body.push(executable::Statement::Drop(local));
+        }
+        out.push(executable::Statement::Loop {
+            label,
+            body: executable::Block::new(loop_body),
+        });
+        Ok(Lowered::Written(None))
+    }
+}
+
+impl IfExpression {
+    fn lower(
+        &self,
+        ctx: &mut LoweringContext,
+        destination: Destination<'_>,
+        out: &mut Out,
+    ) -> Result<Lowered> {
+        let condition = self.condition.lower_operand(ctx, out)?;
+        let span = self.syn_repr.span().into_owned();
+        let place = destination.place(ctx, &span, &self.type_of_branches());
+        let then_block = ctx.lower_block(&self.then, place.as_ref())?;
+        let else_block = match &self.else_ {
+            Some(else_) => {
+                let mut else_out = Vec::new();
+                else_.lower_into(ctx, place.as_ref(), &mut else_out)?;
+                Some(executable::Block::new(else_out))
+            }
+            None => None,
+        };
+        out.push(executable::Statement::If {
+            condition,
+            then_block,
+            else_block,
+        });
+        Ok(Lowered::Written(place))
+    }
+
+    /// The type both branches produce, for the temporary an `Anywhere` destination needs.
+    fn type_of_branches(&self) -> Type {
+        self.else_
+            .as_ref()
+            .map_or(Type::UNIT, |else_| else_.type_.clone())
+    }
+}
+
+impl MatchExpression {
+    fn lower(
+        &self,
+        ctx: &mut LoweringContext,
+        destination: Destination<'_>,
+        out: &mut Out,
+    ) -> Result<Lowered> {
+        let scrutinee = self.base.lower_operand(ctx, out)?;
+        let span = self.syn_repr.span().into_owned();
+        let arm_type = self
+            .arms
+            .first()
+            .map_or(Type::UNIT, |arm| arm.body.type_.clone());
+        let place = destination.place(ctx, &span, &arm_type);
+
+        let mut arms = Vec::new();
+        for arm in &self.arms {
+            let guard = match &arm.guard {
+                Some(guard) => {
+                    let mut guard_out = Vec::new();
+                    let condition = guard.lower_operand(ctx, &mut guard_out)?;
+                    Some(executable::Guard {
+                        block: executable::Block::new(guard_out),
+                        condition,
+                    })
+                }
+                None => None,
+            };
+            let mut body_out = Vec::new();
+            arm.body.lower_into(ctx, place.as_ref(), &mut body_out)?;
+            arms.push(executable::Arm {
+                pattern: arm.pattern.clone(),
+                guard,
+                body: executable::Block::new(body_out),
+            });
+        }
+        out.push(executable::Statement::Match { scrutinee, arms });
+        Ok(Lowered::Written(place))
+    }
+}
+
+impl StructOrVariantExpression {
+    fn lower(&self, ctx: &mut LoweringContext, out: &mut Out) -> Result<Rvalue> {
+        // Operands go in declaration order, whatever order the literal listed them in.
+        let fields = self.definition.fields();
+        let mut operands: Vec<Option<Place>> = vec![None; fields.len()];
+        for field in &self.fields {
+            let index = fields.field_index(&field.syn_repr.member)?;
+            operands[index] = Some(field.value.lower_operand(ctx, out)?);
+        }
+
+        // `..base` fills whatever the literal left out, by copying each missing field.
+        if let Some(rest) = &self.rest {
+            let rest = rest.lower_place(ctx, out)?;
+            for (index, operand) in operands.iter_mut().enumerate() {
+                if operand.is_none() {
+                    *operand = Some(rest.clone().project(match fields.field_name(index)? {
+                        Some(name) => Projection::named_field(index, name.clone()),
+                        None => Projection::unnamed_field(index),
+                    }));
+                }
+            }
+        }
+
+        let operands = operands
+            .into_iter()
+            .enumerate()
+            .map(|(index, operand)| {
+                operand.ok_or_else(|| {
+                    crate::Error::new(
+                        crate::ErrorId::MissingField,
+                        &self.syn_repr,
+                        format!("field {index} has no value"),
+                        "missing field",
+                        ErrorLevel::Detailed,
+                    )
+                })
+            })
+            .collect::<Result<Vec<_>>>()?;
+        Ok(Rvalue::Aggregate {
+            kind: AggregateKind::StructOrVariant(self.definition.clone()),
+            operands,
+        })
+    }
+}

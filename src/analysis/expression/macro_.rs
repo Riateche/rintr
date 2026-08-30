@@ -41,6 +41,16 @@ pub struct MacroExpression {
     pub syn_repr: syn::Macro,
 }
 
+impl MacroKind {
+    pub fn name(self) -> &'static str {
+        match self {
+            MacroKind::Println => "println",
+            MacroKind::Assert => "assert",
+            MacroKind::AssertEq => "assert_eq",
+        }
+    }
+}
+
 impl MacroExpression {
     pub fn new(syn_repr: syn::Macro, context: &mut AnalysisContext<'_>) -> Result<Self> {
         let kind = if syn_repr.path.is_ident("println") {
