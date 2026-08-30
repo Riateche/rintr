@@ -22,7 +22,9 @@ mod statement;
 pub use self::{
     const_::{ConstAnalysisInput, ConstBody, SynConst},
     context::type_substitutions,
+    expression::MacroKind,
     function::{FunctionAnalysisInput, FunctionBody, SynFn},
+    pattern::Pattern,
 };
 
 use {
@@ -72,6 +74,16 @@ impl LocalBindingIdent {
 
     pub fn span(&self) -> Cow<'_, Span> {
         self.0.span()
+    }
+
+    // Used by the executable representation's formatter, which nothing calls yet.
+    #[allow(dead_code)]
+    /// The source name this binding was introduced under.
+    ///
+    /// Not unique within a body -- shadowing and separate blocks reuse names freely -- so it
+    /// is for display only. Identity is the `Arc`'s address.
+    pub fn ident(&self) -> &Ident {
+        &self.0
     }
 }
 

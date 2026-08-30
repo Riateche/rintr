@@ -364,6 +364,41 @@ impl Type {
         matches!(self, Self::Unknown(..))
     }
 
+    /// Whether this type still contains an inference variable.
+    ///
+    /// Unlike [`Self::has_unknowns`], a generic parameter does **not** count: a generic body
+    /// is fully analysed while still mentioning its own parameters, which are substituted per
+    /// call site. This is the invariant the executable representation requires -- inference
+    /// variables belong to body analysis and must not outlive it.
+    pub fn has_inference_variables(&self) -> bool {
+        match self {
+            Type::Numeric(type_) => type_.is_unknown(),
+            Type::Str | Type::Never | Type::GenericParameter(_) => false,
+            Type::Slice { item } => item.has_inference_variables(),
+            Type::Tuple(type_) => type_.fields().iter().any(Type::has_inference_variables),
+            Type::Enum(type_) => type_.generics().iter().any(Type::has_inference_variables),
+            Type::Struct(type_) => type_.generics().iter().any(Type::has_inference_variables),
+            Type::Fn(fn_type) => {
+                fn_type.return_type().has_inference_variables()
+                    || fn_type
+                        .arguments()
+                        .iter()
+                        .any(Type::has_inference_variables)
+            }
+            Type::Ref { target } | Type::RefMut { target } => target.has_inference_variables(),
+            Type::Pointer(type_) => type_.target().has_inference_variables(),
+            Type::Unknown(_) | Type::Infer => true,
+            Type::AssociatedType(type_) => {
+                type_.self_type().has_inference_variables()
+                    || type_
+                        .trait_()
+                        .arguments()
+                        .iter()
+                        .any(Type::has_inference_variables)
+            }
+        }
+    }
+
     pub fn has_unknowns(&self, known_params: &[TypeParameter]) -> bool {
         match self {
             Type::Numeric(type_) => type_.is_unknown(),

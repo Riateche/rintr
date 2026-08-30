@@ -28,6 +28,7 @@ mod builtins;
 mod context;
 mod definitions;
 mod error;
+mod executable;
 mod execution;
 mod import;
 mod init_scopes;

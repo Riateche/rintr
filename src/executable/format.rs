@@ -1,0 +1,652 @@
+//! Rendering a [`Body`] as Rust-like source.
+//!
+//! This exists to be read. The lowering does a lot -- lifting operands into temporaries,
+//! turning value-bearing exits into assignments, inserting drops -- and reading the result as
+//! something close to Rust is far easier than diffing behaviour through execution or squinting
+//! at `{:#?}`.
+//!
+//! It is not valid Rust and does not try to be: `drop x;` is a statement, and locals that
+//! shadow each other are disambiguated with a `#n` suffix, which no real program can contain.
+
+use {
+    crate::{
+        executable::{
+            AggregateKind, Arm, Block, Body, Guard, LocalId, LogicalOp, Place, Projection, Rvalue,
+            Statement,
+        },
+        type_::Type,
+    },
+    indexmap::IndexMap,
+    quote::ToTokens,
+    std::fmt::{self, Display, Write},
+};
+
+/// The name shown for the body's return place, whatever its generated ident happens to be.
+const RETURN_PLACE_NAME: &str = "_return";
+
+pub struct BodyDisplay<'a> {
+    body: &'a Body,
+    names: IndexMap<LocalId, String>,
+}
+
+impl<'a> BodyDisplay<'a> {
+    pub fn new(body: &'a Body) -> Self {
+        Self {
+            names: local_names(body),
+            body,
+        }
+    }
+
+    fn name(&self, local: &LocalId) -> &str {
+        // A local missing from the table means the body was built inconsistently; say so
+        // rather than rendering something that looks fine.
+        self.names
+            .get(local)
+            .map(String::as_str)
+            .unwrap_or("<unknown local>")
+    }
+}
+
+/// Assign a display name to every local.
+///
+/// Source names are kept, because that is what makes the output readable. They are not unique
+/// -- shadowing and separate blocks reuse them freely -- so any name used more than once gets
+/// a `#n` suffix in declaration order.
+fn local_names(body: &Body) -> IndexMap<LocalId, String> {
+    let mut counts: IndexMap<String, usize> = IndexMap::new();
+    for local in body.locals().keys() {
+        *counts.entry(local.ident().to_string()).or_default() += 1;
+    }
+
+    let mut seen: IndexMap<String, usize> = IndexMap::new();
+    let mut names = IndexMap::new();
+    for local in body.locals().keys() {
+        if local == body.return_place() {
+            names.insert(local.clone(), RETURN_PLACE_NAME.to_owned());
+            continue;
+        }
+        let base = local.ident().to_string();
+        let name = if counts.get(&base).copied().unwrap_or(0) > 1 {
+            let index = seen.entry(base.clone()).or_default();
+            *index += 1;
+            format!("{base}#{index}")
+        } else {
+            base
+        };
+        names.insert(local.clone(), name);
+    }
+    names
+}
+
+impl Display for BodyDisplay<'_> {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        let arguments = self
+            .body
+            .arguments()
+            .iter()
+            .map(|local| {
+                format!(
+                    "{}: {}",
+                    self.name(local),
+                    TypeOf(self.body.local_type(local))
+                )
+            })
+            .collect::<Vec<_>>()
+            .join(", ");
+        writeln!(
+            f,
+            "fn {}({arguments}) -> {} {{",
+            self.body.name(),
+            TypeOf(self.body.local_type(self.body.return_place()))
+        )?;
+
+        // Declarations first, so a reader can look up any name in one place.
+        for (local, type_) in self.body.locals() {
+            if self.body.arguments().contains(local) {
+                continue;
+            }
+            writeln!(f, "    let {}: {type_};", self.name(local))?;
+        }
+        if self.body.locals().len() > self.body.arguments().len() {
+            writeln!(f)?;
+        }
+
+        self.write_block_body(f, self.body.block(), 1)?;
+        write!(f, "}}")
+    }
+}
+
+impl BodyDisplay<'_> {
+    fn write_block_body(
+        &self,
+        f: &mut fmt::Formatter<'_>,
+        block: &Block,
+        depth: usize,
+    ) -> fmt::Result {
+        for statement in &block.statements {
+            self.write_statement(f, statement, depth)?;
+        }
+        Ok(())
+    }
+
+    /// A block in statement position: `{ .. }` with its contents indented.
+    fn write_nested_block(
+        &self,
+        f: &mut fmt::Formatter<'_>,
+        block: &Block,
+        depth: usize,
+    ) -> fmt::Result {
+        self.write_block_with_tail(f, block, depth, None)
+    }
+
+    /// A block whose value is a place, rendered as a trailing expression -- which is how a
+    /// `while` condition and a match guard read as Rust rather than as two dangling parts.
+    fn write_block_with_tail(
+        &self,
+        f: &mut fmt::Formatter<'_>,
+        block: &Block,
+        depth: usize,
+        tail: Option<&Place>,
+    ) -> fmt::Result {
+        match (block.statements.is_empty(), tail) {
+            (true, None) => return write!(f, "{{}}"),
+            (true, Some(tail)) => return write!(f, "{{ {} }}", self.place(tail)),
+            _ => {}
+        }
+        writeln!(f, "{{")?;
+        self.write_block_body(f, block, depth + 1)?;
+        if let Some(tail) = tail {
+            writeln!(f, "{}{}", indent(depth + 1), self.place(tail))?;
+        }
+        write!(f, "{}}}", indent(depth))
+    }
+
+    fn write_statement(
+        &self,
+        f: &mut fmt::Formatter<'_>,
+        statement: &Statement,
+        depth: usize,
+    ) -> fmt::Result {
+        write!(f, "{}", indent(depth))?;
+        match statement {
+            Statement::Assign { place, value, .. } => {
+                write!(f, "{} = ", self.place(place))?;
+                self.write_rvalue(f, value, depth)?;
+                writeln!(f, ";")
+            }
+            Statement::Drop(local) => writeln!(f, "drop {};", self.name(local)),
+            Statement::If {
+                condition,
+                then_block,
+                else_block,
+            } => {
+                write!(f, "if {} ", self.place(condition))?;
+                self.write_nested_block(f, then_block, depth)?;
+                if let Some(else_block) = else_block {
+                    write!(f, " else ")?;
+                    self.write_nested_block(f, else_block, depth)?;
+                }
+                writeln!(f)
+            }
+            Statement::Loop { label, body } => {
+                write!(f, "{}loop ", LabelPrefix(label.as_ref()))?;
+                self.write_nested_block(f, body, depth)?;
+                writeln!(f)
+            }
+            Statement::While {
+                label,
+                condition_block,
+                condition,
+                body,
+            } => {
+                // The condition is a block because it re-runs every iteration; show it as one
+                // rather than pretending it is an expression.
+                write!(f, "{}while ", LabelPrefix(label.as_ref()))?;
+                self.write_block_with_tail(f, condition_block, depth, Some(condition))?;
+                write!(f, " ")?;
+                self.write_nested_block(f, body, depth)?;
+                writeln!(f)
+            }
+            Statement::Match { scrutinee, arms } => {
+                writeln!(f, "match {} {{", self.place(scrutinee))?;
+                for arm in arms {
+                    self.write_arm(f, arm, depth + 1)?;
+                }
+                writeln!(f, "{}}}", indent(depth))
+            }
+            Statement::Break { label } => writeln!(f, "break{};", LabelSuffix(label.as_ref())),
+            Statement::Continue { label } => {
+                writeln!(f, "continue{};", LabelSuffix(label.as_ref()))
+            }
+            Statement::Return => writeln!(f, "return;"),
+        }
+    }
+
+    fn write_arm(&self, f: &mut fmt::Formatter<'_>, arm: &Arm, depth: usize) -> fmt::Result {
+        write!(
+            f,
+            "{}{}",
+            indent(depth),
+            arm.pattern.syn_repr.to_token_stream()
+        )?;
+        if let Some(Guard { block, condition }) = &arm.guard {
+            write!(f, " if ")?;
+            self.write_block_with_tail(f, block, depth, Some(condition))?;
+        }
+        write!(f, " => ")?;
+        self.write_nested_block(f, &arm.body, depth)?;
+        writeln!(f, ",")
+    }
+
+    fn write_rvalue(
+        &self,
+        f: &mut fmt::Formatter<'_>,
+        value: &Rvalue,
+        depth: usize,
+    ) -> fmt::Result {
+        match value {
+            Rvalue::Use(place) => write!(f, "{}", self.place(place)),
+            Rvalue::Ref { place, mutable } => {
+                let mutable = if *mutable { "mut " } else { "" };
+                write!(f, "&{mutable}{}", self.place(place))
+            }
+            Rvalue::Call {
+                function,
+                arguments,
+            } => write!(
+                f,
+                "{}({})",
+                function.fn_scope_path(),
+                self.places(arguments)
+            ),
+            Rvalue::Cast { operand, to } => write!(f, "{} as {to}", self.place(operand)),
+            Rvalue::Aggregate { kind, operands } => match kind {
+                AggregateKind::Tuple => write!(f, "({})", self.places(operands)),
+                AggregateKind::StructOrVariant(definition) => write!(
+                    f,
+                    "{} {{ {} }}",
+                    definition.description_for_error(),
+                    self.places(operands)
+                ),
+            },
+            Rvalue::Literal(literal) => write!(f, "{}", literal.to_token_stream()),
+            Rvalue::FunctionPointer(function) => write!(f, "{}", function.fn_scope_path()),
+            Rvalue::Const(definition) => write!(f, "{}", definition.ident()),
+            Rvalue::Logical { op, left, right } => {
+                let op = match op {
+                    LogicalOp::And => "&&",
+                    LogicalOp::Or => "||",
+                };
+                write!(f, "{} {op} ", self.place(left))?;
+                self.write_nested_block(f, right, depth)
+            }
+            Rvalue::Macro { kind, arguments } => {
+                write!(f, "{kind:?}!({})", self.places(arguments))
+            }
+        }
+    }
+
+    fn places(&self, places: &[Place]) -> String {
+        places
+            .iter()
+            .map(|place| self.place(place))
+            .collect::<Vec<_>>()
+            .join(", ")
+    }
+
+    /// Render a place, wrapping in parentheses only where a deref makes it ambiguous.
+    fn place(&self, place: &Place) -> String {
+        let mut output = self.name(&place.local).to_owned();
+        for projection in &place.projections {
+            match projection {
+                Projection::Field(index) => {
+                    let _ = write!(output, ".{index}");
+                }
+                Projection::Deref => output = format!("(*{output})"),
+                Projection::Index(index) => {
+                    let _ = write!(output, "[{}]", self.place(index));
+                }
+            }
+        }
+        output
+    }
+}
+
+fn indent(depth: usize) -> String {
+    "    ".repeat(depth)
+}
+
+/// A type that may be missing, so a malformed body renders instead of panicking.
+struct TypeOf<'a>(Option<&'a Type>);
+
+impl Display for TypeOf<'_> {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self.0 {
+            Some(type_) => write!(f, "{type_}"),
+            None => write!(f, "<unknown type>"),
+        }
+    }
+}
+
+struct LabelPrefix<'a>(Option<&'a crate::execution::Label>);
+
+impl Display for LabelPrefix<'_> {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self.0 {
+            Some(label) => write!(f, "'{label}: "),
+            None => Ok(()),
+        }
+    }
+}
+
+struct LabelSuffix<'a>(Option<&'a crate::execution::Label>);
+
+impl Display for LabelSuffix<'_> {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self.0 {
+            Some(label) => write!(f, " '{label}"),
+            None => Ok(()),
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use {
+        super::*,
+        crate::executable::{Block, LogicalOp, Statement},
+        proc_macro2::Span,
+        syn::Ident,
+    };
+
+    fn ident(name: &str) -> Ident {
+        Ident::new(name, Span::call_site())
+    }
+
+    fn local(name: &str) -> LocalId {
+        LocalId::new(ident(name))
+    }
+
+    fn assign(place: Place, value: Rvalue) -> Statement {
+        Statement::Assign {
+            place,
+            value,
+            span: Span::call_site(),
+        }
+    }
+
+    fn int(value: &str) -> Rvalue {
+        Rvalue::Literal(syn::Lit::Int(syn::LitInt::new(value, Span::call_site())))
+    }
+
+    /// A body with `locals` in declaration order; the last one is the return place.
+    fn body(
+        name: &str,
+        arguments: Vec<(LocalId, Type)>,
+        extra: Vec<(LocalId, Type)>,
+        return_type: Type,
+        return_place: LocalId,
+        statements: Vec<Statement>,
+    ) -> Body {
+        let mut locals: IndexMap<LocalId, Type> = IndexMap::new();
+        for (local, type_) in arguments.iter().chain(&extra) {
+            locals.insert(local.clone(), type_.clone());
+        }
+        locals.insert(return_place.clone(), return_type);
+        Body::new(
+            ident(name),
+            locals,
+            arguments.into_iter().map(|(local, _)| local).collect(),
+            return_place,
+            Block::new(statements),
+        )
+        .expect("invalid body")
+    }
+
+    #[test]
+    fn formats_assignments_and_drops() {
+        let x = local("x");
+        let temp = local("_temp1");
+        let ret = local("_ret");
+        let body = body(
+            "sum",
+            vec![(x.clone(), Type::U32)],
+            vec![(temp.clone(), Type::U32)],
+            Type::U32,
+            ret.clone(),
+            vec![
+                assign(Place::local(temp.clone()), int("1u32")),
+                assign(Place::local(ret), Rvalue::Use(Place::local(temp.clone()))),
+                Statement::Drop(temp),
+            ],
+        );
+        insta::assert_snapshot!(body.display(), @"
+        fn sum(x: u32) -> u32 {
+            let _temp1: u32;
+            let _return: u32;
+
+            _temp1 = 1u32;
+            _return = _temp1;
+            drop _temp1;
+        }
+        ");
+    }
+
+    #[test]
+    fn formats_places_with_projections() {
+        let pair = local("pair");
+        let out = local("out");
+        let index = local("i");
+        let body = body(
+            "project",
+            vec![
+                (
+                    pair.clone(),
+                    Type::Tuple(crate::type_::TupleType::new(vec![
+                        Type::new_ref(Type::U32),
+                        Type::U32,
+                    ])),
+                ),
+                (index.clone(), Type::USIZE),
+            ],
+            vec![(out.clone(), Type::U32)],
+            Type::UNIT,
+            local("_ret"),
+            vec![
+                assign(
+                    Place::local(out.clone()),
+                    Rvalue::Use(
+                        Place::local(pair.clone())
+                            .project(Projection::Field(0))
+                            .project(Projection::Deref),
+                    ),
+                ),
+                assign(
+                    Place::local(out.clone()),
+                    Rvalue::Use(
+                        Place::local(pair.clone()).project(Projection::Index(Place::local(index))),
+                    ),
+                ),
+                assign(
+                    Place::local(out),
+                    Rvalue::Ref {
+                        place: Place::local(pair).project(Projection::Field(1)),
+                        mutable: true,
+                    },
+                ),
+            ],
+        );
+        insta::assert_snapshot!(body.display(), @"
+        fn project(pair: (&u32, u32), i: usize) -> () {
+            let out: u32;
+            let _return: ();
+
+            out = (*pair.0);
+            out = pair[i];
+            out = &mut pair.1;
+        }
+        ");
+    }
+
+    #[test]
+    fn formats_control_flow() {
+        let cond = local("cond");
+        let out = local("out");
+        let ret = local("_ret");
+        let body = body(
+            "control",
+            vec![(cond.clone(), Type::BOOL)],
+            vec![(out.clone(), Type::U32)],
+            Type::U32,
+            ret.clone(),
+            vec![
+                Statement::If {
+                    condition: Place::local(cond.clone()),
+                    then_block: Block::new(vec![assign(Place::local(out.clone()), int("1u32"))]),
+                    else_block: Some(Block::new(vec![assign(
+                        Place::local(out.clone()),
+                        int("2u32"),
+                    )])),
+                },
+                Statement::Loop {
+                    label: None,
+                    body: Block::new(vec![
+                        assign(Place::local(ret), Rvalue::Use(Place::local(out.clone()))),
+                        Statement::Break { label: None },
+                    ]),
+                },
+                Statement::While {
+                    label: None,
+                    condition_block: Block::new(vec![assign(
+                        Place::local(cond.clone()),
+                        int("0u32"),
+                    )]),
+                    condition: Place::local(cond),
+                    body: Block::new(vec![Statement::Continue { label: None }]),
+                },
+                Statement::Return,
+            ],
+        );
+        insta::assert_snapshot!(body.display(), @"
+        fn control(cond: bool) -> u32 {
+            let out: u32;
+            let _return: u32;
+
+            if cond {
+                out = 1u32;
+            } else {
+                out = 2u32;
+            }
+            loop {
+                _return = out;
+                break;
+            }
+            while {
+                cond = 0u32;
+                cond
+            } {
+                continue;
+            }
+            return;
+        }
+        ");
+    }
+
+    #[test]
+    fn formats_short_circuit_as_a_block() {
+        let left = local("left");
+        let out = local("out");
+        let body = body(
+            "logical",
+            vec![(left.clone(), Type::BOOL)],
+            vec![(out.clone(), Type::BOOL)],
+            Type::BOOL,
+            local("_ret"),
+            vec![assign(
+                Place::local(out.clone()),
+                Rvalue::Logical {
+                    op: LogicalOp::And,
+                    left: Place::local(left),
+                    // The right side runs only if the left didn't decide the answer, so it
+                    // stays a block that assigns to the same place.
+                    right: Block::new(vec![assign(
+                        Place::local(out),
+                        Rvalue::Literal(syn::Lit::Bool(syn::LitBool::new(true, Span::call_site()))),
+                    )]),
+                },
+            )],
+        );
+        insta::assert_snapshot!(body.display(), @"
+        fn logical(left: bool) -> bool {
+            let out: bool;
+            let _return: bool;
+
+            out = left && {
+                out = true;
+            };
+        }
+        ");
+    }
+
+    #[test]
+    fn disambiguates_shadowed_names() {
+        let outer = local("x");
+        let inner = local("x");
+        let body = body(
+            "shadow",
+            vec![],
+            vec![(outer.clone(), Type::U32), (inner.clone(), Type::BOOL)],
+            Type::UNIT,
+            local("_ret"),
+            vec![
+                assign(Place::local(outer), int("1u32")),
+                assign(Place::local(inner), int("2u32")),
+            ],
+        );
+        insta::assert_snapshot!(body.display(), @"
+        fn shadow() -> () {
+            let x#1: u32;
+            let x#2: bool;
+            let _return: ();
+
+            x#1 = 1u32;
+            x#2 = 2u32;
+        }
+        ");
+    }
+
+    #[test]
+    fn rejects_inference_variables() {
+        let x = local("x");
+        let mut locals = IndexMap::new();
+        locals.insert(x.clone(), Type::Unknown(crate::type_::UnknownType::new(7)));
+        let return_place = local("_ret");
+        locals.insert(return_place.clone(), Type::UNIT);
+        let error = Body::new(ident("bad"), locals, vec![], return_place, Block::default())
+            .expect_err("a body with an inference variable must be rejected");
+        assert!(
+            error.message().contains("inference variable"),
+            "unexpected error: {error}"
+        );
+    }
+
+    #[test]
+    fn rejects_places_that_are_not_locals_of_the_body() {
+        let stray = local("stray");
+        let return_place = local("_ret");
+        let mut locals = IndexMap::new();
+        locals.insert(return_place.clone(), Type::UNIT);
+        let error = Body::new(
+            ident("bad"),
+            locals,
+            vec![stray],
+            return_place,
+            Block::default(),
+        )
+        .expect_err("an argument that is not a local must be rejected");
+        assert!(
+            error.message().contains("not among the body's locals"),
+            "unexpected error: {error}"
+        );
+    }
+}

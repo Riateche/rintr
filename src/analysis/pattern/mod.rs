@@ -74,6 +74,15 @@ pub enum SynPat {
     Temporary(syn::Expr),
 }
 
+impl quote::ToTokens for SynPat {
+    fn to_tokens(&self, tokens: &mut proc_macro2::TokenStream) {
+        match self {
+            SynPat::Pat(pat) => pat.to_tokens(tokens),
+            SynPat::Temporary(expr) => expr.to_tokens(tokens),
+        }
+    }
+}
+
 impl SynPat {
     pub fn span(&self) -> Cow<'_, Span> {
         match self {
