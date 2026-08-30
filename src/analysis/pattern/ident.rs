@@ -83,6 +83,7 @@ pub fn parse_ident_pattern(
         Ok(ValueDefinition::Const(definition)) => Some(PatternKind::Const(ConstPattern {
             const_definition: definition.clone(),
             syn_repr: syn_repr.clone().into(),
+            value: None,
         })),
     };
     let new_binding_is_forced =

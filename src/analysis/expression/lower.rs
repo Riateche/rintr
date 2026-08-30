@@ -591,10 +591,12 @@ impl MatchExpression {
                 }
                 None => None,
             };
+            // The values the pattern compares against are materialized before the match.
+            let pattern = arm.pattern.lower(ctx, out)?;
             let mut body_out = Vec::new();
             arm.body.lower_into(ctx, place.as_ref(), &mut body_out)?;
             arms.push(executable::Arm {
-                pattern: arm.pattern.clone(),
+                pattern,
                 guard,
                 body: executable::Block::new(body_out),
             });

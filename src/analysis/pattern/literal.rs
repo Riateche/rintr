@@ -1,6 +1,6 @@
 use {
     crate::{
-        analysis::{context::AnalysisContext, literal::Literal},
+        analysis::{LocalBindingIdent, context::AnalysisContext, literal::Literal},
         error::{ErrorLevel, Result},
         execution::{ExecutionContext, MemoryRef},
         scopes::Definitions,
@@ -16,6 +16,11 @@ use {
 pub struct LiteralPattern {
     pub literal: Literal,
     pub syn_repr: syn::PatLit,
+    /// The local holding the value to compare against, once lowering has materialized it.
+    ///
+    /// `None` in an analysed body, `Some` in a lowered one -- lowering emits the assignment
+    /// that fills it, so matching is a comparison rather than a materialization.
+    pub value: Option<LocalBindingIdent>,
 }
 
 impl LiteralPattern {
@@ -23,6 +28,7 @@ impl LiteralPattern {
         Ok(Self {
             literal: Literal::new(syn_repr.lit.clone(), context)?,
             syn_repr,
+            value: None,
         })
     }
 
@@ -42,8 +48,14 @@ impl LiteralPattern {
         value: &MemoryRef,
         context: &mut ExecutionContext<'_, '_>,
     ) -> Result<bool> {
-        let memory = context.self_stack_memory()?;
-        let expected = self.literal.value(&memory, context.error_level)?;
+        let expected = match &self.value {
+            Some(local) => context.frame.local_memory(local)?,
+            // The analysed body has nowhere to put it, so materialize into scratch space.
+            None => {
+                let memory = context.self_stack_memory()?;
+                self.literal.value(&memory, context.error_level)?
+            }
+        };
         expected.data_equals(value)
     }
 
@@ -59,6 +71,7 @@ impl LiteralPattern {
                 .literal
                 .substitute_params(context, span, mapping, error_level)?,
             syn_repr: self.syn_repr.clone(),
+            value: self.value.clone(),
         })
     }
 }

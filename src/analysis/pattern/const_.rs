@@ -1,6 +1,6 @@
 use {
     crate::{
-        analysis::context::AnalysisContext,
+        analysis::{LocalBindingIdent, context::AnalysisContext},
         definitions::ConstDefinition,
         error::{ErrorLevel, Result},
         execution::{ExecutionContext, MemoryRef, evaluate_const},
@@ -37,6 +37,9 @@ pub struct ConstPattern {
     // item or trait impl const.
     pub const_definition: ConstDefinition,
     pub syn_repr: SynPatIdentOrPath,
+    /// The local holding the value to compare against, once lowering has materialized it.
+    /// See [`LiteralPattern::value`](super::literal::LiteralPattern::value).
+    pub value: Option<LocalBindingIdent>,
 }
 
 impl ConstPattern {
@@ -61,9 +64,15 @@ impl ConstPattern {
         value: &MemoryRef,
         context: &mut ExecutionContext<'_, '_>,
     ) -> Result<bool> {
-        let span = self.syn_repr.span();
-        let memory = context.self_stack_memory()?;
-        let expected = evaluate_const(context, &self.const_definition, &memory, &span)?;
+        let expected = match &self.value {
+            Some(local) => context.frame.local_memory(local)?,
+            // The analysed body has nowhere to put it, so evaluate into scratch space.
+            None => {
+                let span = self.syn_repr.span();
+                let memory = context.self_stack_memory()?;
+                evaluate_const(context, &self.const_definition, &memory, &span)?
+            }
+        };
         expected.data_equals(value)
     }
 
@@ -83,6 +92,7 @@ impl ConstPattern {
                 error_level,
             )?,
             syn_repr: self.syn_repr.clone(),
+            value: self.value.clone(),
         })
     }
 }
