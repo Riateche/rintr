@@ -58,10 +58,6 @@ pub enum Type {
         target: Box<Type>,
     },
     Pointer(PointerType),
-    #[from(ignore)]
-    DeferredDeref {
-        target: Box<Type>,
-    },
     GenericParameter(TypeParameter),
     // No type information provided.
     Infer,
@@ -179,8 +175,7 @@ impl Type {
             | Type::Fn(_)
             | Type::Ref { .. }
             | Type::RefMut { .. }
-            | Type::Pointer(_)
-            | Type::DeferredDeref { .. } => return None,
+            | Type::Pointer(_) => return None,
         };
         Some(scope)
     }
@@ -197,9 +192,7 @@ impl Type {
             | Type::Infer => &LANGUAGE_PRELUDE_PACKAGE_ID,
             Type::Enum(t) => t.enum_scope_path().package_id(),
             Type::Struct(t) => t.struct_scope_path().package_id(),
-            Type::Ref { target } | Type::RefMut { target } | Type::DeferredDeref { target } => {
-                target.owner_package()
-            }
+            Type::Ref { target } | Type::RefMut { target } => target.owner_package(),
             Type::Pointer(type_) => type_.target().owner_package(),
             Type::GenericParameter(param) => param.declaration_scope_path().package_id(),
             Type::AssociatedType(type_) => type_.self_type().owner_package(),
@@ -220,7 +213,6 @@ impl Type {
             Type::Ref { target } => target.has_type_params(),
             Type::RefMut { target } => target.has_type_params(),
             Type::Pointer(type_) => type_.target().has_type_params(),
-            Type::DeferredDeref { target } => target.has_type_params(),
             Type::GenericParameter(_)
             | Type::AssociatedType(_)
             | Type::Unknown(_)
@@ -280,9 +272,6 @@ impl Type {
             Type::Pointer(type_) => type_
                 .substitute_params(context, span, mapping, error_level)?
                 .into(),
-            Type::DeferredDeref { target } => Type::DeferredDeref {
-                target: Box::new(target.substitute_params(context, span, mapping, error_level)?),
-            },
             Type::AssociatedType(type_) => {
                 type_.substitute_params(context, span, mapping, error_level)?
             }
@@ -312,9 +301,6 @@ impl Type {
                 type_.target().to_searchable(),
                 type_.is_mutable(),
             )),
-            Type::DeferredDeref { target } => Type::DeferredDeref {
-                target: Box::new(target.to_searchable()),
-            },
             Type::GenericParameter(_)
             | Type::AssociatedType(_)
             | Type::Unknown(_)
@@ -335,7 +321,6 @@ impl Type {
             Type::Ref { target } => format!("type `&{}`", target),
             Type::RefMut { target } => format!("type `&mut {}`", target),
             Type::Pointer(type_) => type_.description_for_error(),
-            Type::DeferredDeref { target } => format!("type `*{}`", target),
             Type::GenericParameter(param) => format!("type parameter `{}`", param.ident()),
             Type::AssociatedType(param) => format!("associated type `{}`", param),
             Type::Unknown(_) | Type::Infer => "unknown type".into(),
@@ -383,9 +368,6 @@ impl Type {
             // TODO: wide pointers
             Type::Ref { .. } | Type::RefMut { .. } => Ok(Some(size_of::<usize>())),
             Type::Pointer(type_) => type_.try_byte_size(context, span),
-            Type::DeferredDeref { .. } => {
-                bail!(ErrorLevel::Detailed, "unsupported DeferredDeref byte repr")
-            }
             Type::GenericParameter(_)
             | Type::AssociatedType(_)
             | Type::Unknown(_)
@@ -442,9 +424,7 @@ impl Type {
                         .iter()
                         .any(|f| f.has_unknowns(known_params))
             }
-            Type::Ref { target } | Type::RefMut { target } | Type::DeferredDeref { target } => {
-                target.has_unknowns(known_params)
-            }
+            Type::Ref { target } | Type::RefMut { target } => target.has_unknowns(known_params),
             Type::Pointer(type_) => type_.target().has_unknowns(known_params),
             Type::GenericParameter(param) => !known_params.iter().any(|t| t == param),
             Type::Unknown(_) | Type::Infer => true,
@@ -539,7 +519,6 @@ impl Type {
                 target.display(&target_memory, context, span)
             }
             Type::Pointer(type_) => type_.display(memory, context, span),
-            Type::DeferredDeref { target } => target.display(memory, context, span),
             Type::GenericParameter(_)
             | Type::Infer
             | Type::Unknown(_)
@@ -570,8 +549,6 @@ impl fmt::Display for Type {
             Type::Ref { target } => write!(f, "&{target}"),
             Type::RefMut { target } => write!(f, "&mut {target}"),
             Type::Pointer(type_) => write!(f, "{type_}"),
-            // TODO: calculate actual type after dereferencing instead
-            Type::DeferredDeref { target } => write!(f, "*{target}"),
             Type::GenericParameter(param) => write!(f, "{}", param.ident()),
             Type::AssociatedType(type_) => write!(f, "{}", type_),
             Type::Unknown(type_) => write!(f, "_unknown{}_", type_.id()),
