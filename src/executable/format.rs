@@ -241,6 +241,18 @@ impl BodyDisplay<'_> {
 
     fn write_arm(&self, f: &mut fmt::Formatter<'_>, arm: &Arm, depth: usize) -> fmt::Result {
         write!(f, "{}{}", indent(depth), syn_source(&arm.pattern.syn_repr))?;
+        // Show which locals hold the values the pattern compares against; the assignments
+        // that fill them are statements before the match, and the link is otherwise
+        // invisible.
+        let compared = arm.pattern.compared_values();
+        if !compared.is_empty() {
+            let compared = compared
+                .iter()
+                .map(|local| self.name(local))
+                .collect::<Vec<_>>()
+                .join(", ");
+            write!(f, " [{compared}]")?;
+        }
         if let Some(Guard { block, condition }) = &arm.guard {
             write!(f, " if ")?;
             self.write_block_with_tail(f, block, depth, Some(condition))?;

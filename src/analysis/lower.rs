@@ -253,8 +253,9 @@ impl LoweringContext {
             return init.lower_into(self, Some(&place), out);
         }
         let source = init.lower_operand(self, out)?;
+        let pattern = local.pattern.lower(self, out)?;
         out.push(executable::Statement::Bind {
-            pattern: Box::new(local.pattern.clone()),
+            pattern: Box::new(pattern),
             source,
             else_block,
         });

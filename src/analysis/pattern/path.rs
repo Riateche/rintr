@@ -90,6 +90,7 @@ pub fn parse_path_pattern(
         ValueDefinition::Const(definition) => Ok(PatternKind::Const(ConstPattern {
             const_definition: definition.clone(),
             syn_repr: syn_repr.clone().into(),
+            value: None,
         })),
     }
 }

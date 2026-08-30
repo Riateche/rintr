@@ -1,6 +1,7 @@
 mod const_;
 mod ident;
 mod literal;
+mod lower;
 mod new_binding;
 mod or;
 mod parenthesized;

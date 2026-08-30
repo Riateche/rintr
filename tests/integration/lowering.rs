@@ -436,3 +436,47 @@ fn macros_lift_their_arguments() {
     "
     );
 }
+
+#[test]
+fn literal_and_const_patterns_materialize_their_values() {
+    assert_body!(
+        r#"
+        const LIMIT: u32 = 10u32;
+
+        fn classify(n: u32) -> u32 {
+            match n {
+                0u32 => 1u32,
+                LIMIT => 2u32,
+                _ => 3u32,
+            }
+        }
+
+        fn main() {}
+        "#,
+        "classify",
+        @"
+    fn classify(n: u32) -> u32 {
+        let _return: u32;
+        let _low1: u32;
+        let _low2: u32;
+
+        _low1 = 0u32;
+        _low2 = LIMIT;
+        match n {
+            0u32 [_low1] => {
+                _return = 1u32;
+            },
+            LIMIT [_low2] => {
+                _return = 2u32;
+            },
+            _ => {
+                _return = 3u32;
+            },
+        }
+        drop _low2;
+        drop _low1;
+        drop n;
+    }
+    "
+    );
+}
