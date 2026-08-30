@@ -152,7 +152,7 @@ impl InherentImpl {
             match impl_item {
                 syn::ImplItem::Const(item) => {
                     let visibility =
-                        parse_visibility(context, impl_scope_path, &item.vis, error_level);
+                        parse_visibility(context.scopes, impl_scope_path, &item.vis, error_level);
 
                     items.push(InherentImplItemInfo {
                         visibility,
@@ -162,7 +162,7 @@ impl InherentImpl {
                 }
                 syn::ImplItem::Fn(item) => {
                     let visibility =
-                        parse_visibility(context, impl_scope_path, &item.vis, error_level);
+                        parse_visibility(context.scopes, impl_scope_path, &item.vis, error_level);
                     items.push(InherentImplItemInfo {
                         visibility,
                         ident: item.sig.ident.clone(),

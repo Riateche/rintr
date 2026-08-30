@@ -17,7 +17,7 @@ use {
             types::{ResolvePathArgs, ResolvedPath},
         },
         scope_path::ScopePath,
-        scopes::Definitions,
+        scopes::{Definitions, ItemGraph, ResolverEnv},
         type_::Type,
     },
     derive_more::From,
@@ -39,7 +39,7 @@ pub fn resolve_path_as_type(
     error_level: ErrorLevel,
 ) -> Result<Type> {
     let mut args = ResolvePathArgs {
-        context,
+        context: context.into(),
         original_scope_path,
         qself,
         path,
@@ -73,7 +73,7 @@ pub fn resolve_path_as_type(
 ///
 /// Path is resolved relative to `original_scope_path`.
 pub fn resolve_path_as_module(
-    context: Definitions<'_>,
+    context: ResolverEnv<'_>,
     original_scope_path: &ScopePath,
     path: &syn::Path,
     path_context: PathContext,
@@ -126,7 +126,7 @@ pub fn resolve_path_as_struct_variant_or_union(
     error_level: ErrorLevel,
 ) -> Result<StructVariantOrUnionDefinition> {
     let resolved = resolve_path(&mut ResolvePathArgs {
-        context,
+        context: context.into(),
         original_scope_path,
         qself,
         path,
@@ -214,7 +214,7 @@ pub fn resolve_path_as_trait(
     error_level: ErrorLevel,
 ) -> Result<TraitInstance> {
     let resolved = resolve_path(&mut ResolvePathArgs {
-        context,
+        context: context.into(),
         original_scope_path,
         qself: None,
         path,
@@ -304,7 +304,7 @@ pub fn resolve_path_as_value_definition(
     error_level: ErrorLevel,
 ) -> Result<ValueDefinition> {
     let resolved = resolve_path(&mut ResolvePathArgs {
-        context,
+        context: context.into(),
         original_scope_path,
         qself,
         path,
@@ -373,14 +373,14 @@ pub enum ResolvedImportPath {
 }
 
 pub fn resolve_path_as_import(
-    context: Definitions<'_>,
+    context: ItemGraph<'_>,
     original_scope_path: &ScopePath,
     path: &syn::Path,
     namespace: NamespaceKind,
     error_level: ErrorLevel,
 ) -> Result<ResolvedImportPath> {
     let resolved = resolve_path(&mut ResolvePathArgs {
-        context,
+        context: context.into(),
         original_scope_path,
         qself: None,
         path,

@@ -1198,6 +1198,61 @@ impl<'a> ItemGraph<'a> {
     }
 }
 
+/// What a path resolution is allowed to do.
+///
+/// Path resolution runs at every stage, but not every stage may resolve items to definitions:
+/// import resolution and visibility resolution must not, or they would re-enter the stage that
+/// depends on them. That used to be a runtime check on `PathContext`; now the caller simply
+/// cannot supply the capability -- it hands over an [`ItemGraph`] and the impl lookups
+/// disable themselves.
+#[derive(Debug, Clone, Copy, From)]
+pub enum ResolverEnv<'a> {
+    /// Names only. Cannot reach impls or definitions.
+    Items(ItemGraph<'a>),
+    /// Names plus item resolution.
+    Definitions(Definitions<'a>),
+}
+
+impl<'a> ResolverEnv<'a> {
+    pub fn scopes(self) -> ItemGraph<'a> {
+        match self {
+            ResolverEnv::Items(items) => items,
+            ResolverEnv::Definitions(definitions) => definitions.scopes,
+        }
+    }
+
+    /// The definition-resolving capability, if this resolution has it.
+    pub fn definitions(self) -> Option<Definitions<'a>> {
+        match self {
+            ResolverEnv::Items(_) => None,
+            ResolverEnv::Definitions(definitions) => Some(definitions),
+        }
+    }
+
+    /// The definition-resolving capability, or an error explaining that this path cannot be
+    /// resolved at this stage.
+    ///
+    /// Reached when a path needs an item's type to continue -- descending through a type
+    /// alias, say -- from a stage that must not resolve types. In an import that means the
+    /// path is not a legal import path.
+    pub fn require_definitions(
+        self,
+        spanned: &impl Spanned,
+        error_level: ErrorLevel,
+    ) -> Result<Definitions<'a>> {
+        self.definitions().ok_or_else(|| {
+            Error::new(
+                ErrorId::UnresolvedNameInPath,
+                spanned,
+                "cannot resolve this path here: it requires resolving a type, \
+                 which is not possible at this stage",
+                "unsupported path",
+                error_level,
+            )
+        })
+    }
+}
+
 /// Everything a stage from item type resolution onward may use: the [`ItemGraph`], the impl
 /// registries, resolution of items to definitions, and the memory that const evaluation runs
 /// against.

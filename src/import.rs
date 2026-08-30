@@ -11,7 +11,7 @@ use {
         package_id::PackageId,
         path_resolver::{ResolvedImportPath, resolve_path_as_import},
         scope_path::ScopePath,
-        scopes::Definitions,
+        scopes::ItemGraph,
     },
     indexmap::IndexMap,
     itertools::Itertools,
@@ -313,7 +313,7 @@ fn resolve_imports_once_in_scope(
             match state {
                 ResolveState::Unknown => {
                     let new_state = resolve_import(
-                        context.definitions(),
+                        ItemGraph::new(&context.scopes),
                         &scope.path,
                         &import.target,
                         *namespace,
@@ -337,7 +337,7 @@ fn resolve_imports_once_in_scope(
         }
         if return_resolve_errors && !any_resolved {
             match resolve_import(
-                context.definitions(),
+                ItemGraph::new(&context.scopes),
                 &scope.path,
                 &import.target,
                 NamespaceKind::Type,
@@ -550,7 +550,7 @@ pub fn resolve_imports(context: &mut InterpreterContext, package_id: &PackageId)
 }
 
 fn resolve_import(
-    context: Definitions<'_>,
+    context: ItemGraph<'_>,
     import_scope_path: &ScopePath,
     target: &ImportTargetPath,
     namespace: NamespaceKind,

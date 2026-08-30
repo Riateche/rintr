@@ -6,7 +6,6 @@ use {
             unsupported,
         },
         path_resolver::{
-            PathContext,
             errors::unresolved_name_error,
             types::{ResolutionPos, ResolvedPath, SegmentContext},
         },
@@ -23,12 +22,14 @@ pub fn lookup_type_associated_item(
     let error_level = ctx.error_level;
     let mut error_details = Vec::new();
 
+    // No `Definitions` means this resolution may not reach impls -- import and visibility
+    // resolution. That used to be a `PathContext::Regular` check.
     if !ctx.is_first_segment
-        && ctx.path_context == PathContext::Regular
+        && let Some(definitions) = ctx.interpreter.definitions()
         && let Some(type_) = pos.type_(ctx)?
     {
         let query = AssociatedItemQuery {
-            ctx: ctx.interpreter,
+            ctx: definitions,
             self_type: &type_,
             ident: &ctx.segment.ident,
             only_methods_with_receiver: false,
@@ -38,7 +39,7 @@ pub fn lookup_type_associated_item(
             error_level,
             namespace: Some(ctx.segment_namespace),
         };
-        match ctx.interpreter.associated_item(query) {
+        match definitions.associated_item(query) {
             Ok(impl_item) => return Ok(ResolvedPath::ImplItem(impl_item)),
             Err(err) => {
                 error_details.add_details_filtering_first(
@@ -58,8 +59,9 @@ pub fn lookup_trait_item(ctx: SegmentContext<'_>, pos: &ResolutionPos) -> Result
     let error_level = ctx.error_level;
     let mut error_details = Vec::new();
 
+    // As above: no `Definitions`, no impl lookup.
     if !ctx.is_first_segment
-        && ctx.path_context == PathContext::Regular
+        && let Some(definitions) = ctx.interpreter.definitions()
         && let Some(trait_instance) = pos.trait_(ctx)?
         && trait_instance
             .trait_()
@@ -74,8 +76,7 @@ pub fn lookup_trait_item(ctx: SegmentContext<'_>, pos: &ResolutionPos) -> Result
                 trait_instance.trait_().ident(),
                 qself_type
             );
-            let impl_ = ctx
-                .interpreter
+            let impl_ = definitions
                 .trait_impl(
                     qself_type,
                     (&trait_instance).into(),

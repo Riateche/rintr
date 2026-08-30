@@ -13,7 +13,7 @@ use {
             generics::{scope_to_trait, scope_to_type, type_alias_to_type},
         },
         scope_path::ScopePath,
-        scopes::Definitions,
+        scopes::ResolverEnv,
         type_::Type,
     },
     proc_macro2::Span,
@@ -73,7 +73,7 @@ pub enum ResolveStage {
 
 #[derive(Debug)]
 pub struct ResolvePathArgs<'a> {
-    pub context: Definitions<'a>,
+    pub context: ResolverEnv<'a>,
     pub original_scope_path: &'a ScopePath,
     pub qself: Option<&'a syn::QSelf>,
     pub path: &'a syn::Path,
@@ -204,7 +204,8 @@ impl ResolvedPath {
                 }
                 TypeNamespaceItemKind::TypeAlias(item) => {
                     let type_ = type_alias_to_type(
-                        ctx.interpreter,
+                        ctx.interpreter
+                            .require_definitions(ctx.path, ctx.error_level)?,
                         item,
                         true,
                         ctx.error_level,
@@ -243,7 +244,7 @@ impl ResolvedPath {
 /// Per-segment context.
 #[derive(Clone, Copy)]
 pub struct SegmentContext<'a> {
-    pub interpreter: Definitions<'a>,
+    pub interpreter: ResolverEnv<'a>,
     pub path_context: PathContext,
     pub error_level: ErrorLevel,
     /// Scope that contains the original path (for visibility resolution
@@ -324,9 +325,12 @@ impl ResolutionPos {
 
     pub fn type_(&self, ctx: SegmentContext<'_>) -> Result<Option<Type>> {
         match self {
-            ResolutionPos::Scope(scope_path) => {
-                scope_to_type(ctx.interpreter, scope_path, ctx.error_level)
-            }
+            ResolutionPos::Scope(scope_path) => scope_to_type(
+                ctx.interpreter
+                    .require_definitions(ctx.path, ctx.error_level)?,
+                scope_path,
+                ctx.error_level,
+            ),
             ResolutionPos::Type(type_) => Ok(Some(type_.clone())),
             ResolutionPos::Trait(_) => Ok(None),
         }

@@ -74,14 +74,16 @@ pub fn parse_generic_args(
     for zipped in type_arguments.iter().zip_longest(item_generics) {
         let param_value = match zipped {
             EitherOrBoth::Both(arg, _) | EitherOrBoth::Left(arg) => syn_type_to_type(
-                ctx.interpreter,
+                ctx.interpreter
+                    .require_definitions(ctx.path, ctx.error_level)?,
                 ctx.original_scope_path,
                 arg,
                 ctx.path_context,
                 error_level,
             )?,
             EitherOrBoth::Right(param) => syn_type_to_type(
-                ctx.interpreter,
+                ctx.interpreter
+                    .require_definitions(ctx.path, ctx.error_level)?,
                 param.declaration_scope_path(),
                 param
                     .default()
@@ -128,7 +130,12 @@ pub fn apply_generic_arguments(
                 let type_ = EnumType::new(item.path().enum_scope.clone(), arguments);
                 ResolvedPath::EnumVariant(
                     type_
-                        .enum_definition(ctx.interpreter, &ctx.path.span(), ctx.error_level)?
+                        .enum_definition(
+                            ctx.interpreter
+                                .require_definitions(ctx.path, ctx.error_level)?,
+                            &ctx.path.span(),
+                            ctx.error_level,
+                        )?
                         .variant(item.ident())?,
                 )
             }
@@ -171,21 +178,29 @@ pub fn apply_generic_arguments(
             }
         },
         ResolvedPath::ValueNamespaceItem(item) => {
-            let params = item.type_params(ctx.interpreter)?;
+            let params = item.type_params(
+                ctx.interpreter
+                    .require_definitions(ctx.path, ctx.error_level)?,
+            )?;
             let arguments = parse_generic_args(ctx, params.params())?;
 
             match item {
                 ValueNamespaceItemKind::Function(item) => {
                     let mapping = params.create_mapping(&arguments)?;
                     ResolvedPath::Function(
-                        item.definition(ctx.interpreter, error_level)?
-                            .substitute_params(
-                                ctx.interpreter,
-                                &ctx.segment.arguments.span(),
-                                &mapping,
-                                None,
-                                error_level,
-                            )?,
+                        item.definition(
+                            ctx.interpreter
+                                .require_definitions(ctx.path, ctx.error_level)?,
+                            error_level,
+                        )?
+                        .substitute_params(
+                            ctx.interpreter
+                                .require_definitions(ctx.path, ctx.error_level)?,
+                            &ctx.segment.arguments.span(),
+                            &mapping,
+                            None,
+                            error_level,
+                        )?,
                     )
                 }
                 ValueNamespaceItemKind::Struct(item) => ResolvedPath::Type(Type::Struct(
@@ -195,7 +210,12 @@ pub fn apply_generic_arguments(
                     let type_ = EnumType::new(item.path().enum_scope.clone(), arguments);
                     ResolvedPath::EnumVariant(
                         type_
-                            .enum_definition(ctx.interpreter, &ctx.path.span(), ctx.error_level)?
+                            .enum_definition(
+                                ctx.interpreter
+                                    .require_definitions(ctx.path, ctx.error_level)?,
+                                &ctx.path.span(),
+                                ctx.error_level,
+                            )?
                             .variant(item.ident())?,
                     )
                 }
@@ -220,7 +240,8 @@ pub fn apply_generic_arguments(
                         .type_params()
                         .create_mapping(&arguments)?;
                     let new_method = method.substitute_params(
-                        ctx.interpreter,
+                        ctx.interpreter
+                            .require_definitions(ctx.path, ctx.error_level)?,
                         &ctx.segment.arguments.span(),
                         &mapping,
                         None,
@@ -236,7 +257,8 @@ pub fn apply_generic_arguments(
                 ImplItemDefinition::Type(type_) => {
                     let mapping = type_.type_params().create_mapping(&arguments)?;
                     let new_type = type_.substitute_params(
-                        ctx.interpreter,
+                        ctx.interpreter
+                            .require_definitions(ctx.path, ctx.error_level)?,
                         &ctx.segment.arguments.span(),
                         &mapping,
                         None,
@@ -413,7 +435,7 @@ pub fn scope_to_trait(
     };
     let item = ctx
         .interpreter
-        .scopes
+        .scopes()
         .get(&parent_path)?
         .type_namespace
         .get(&ident)
@@ -422,7 +444,8 @@ pub fn scope_to_trait(
         .as_trait()
         .context(ctx.error_level, "item is not trait")?;
     Ok(Some(trait_to_instance(
-        ctx.interpreter,
+        ctx.interpreter
+            .require_definitions(ctx.path, ctx.error_level)?,
         item.clone(),
         self_type,
         true,

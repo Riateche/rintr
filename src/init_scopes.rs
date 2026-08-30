@@ -17,7 +17,7 @@ use {
         path_resolver::{PathContext, resolve_path_as_module},
         scope::Scope,
         scope_path::{EnumVariantPath, ScopePath, ScopePathComponent},
-        scopes::Definitions,
+        scopes::ItemGraph,
         type_::Type,
     },
     std::sync::Arc,
@@ -38,7 +38,7 @@ pub fn init_scopes_for_items(
 }
 
 pub fn parse_visibility(
-    context: Definitions<'_>,
+    context: ItemGraph<'_>,
     scope_path: &ScopePath,
     visibility: &syn::Visibility,
     error_level: ErrorLevel,
@@ -78,7 +78,7 @@ pub fn parse_visibility(
                 }
             } else {
                 let path = resolve_path_as_module(
-                    context,
+                    context.into(),
                     scope_path,
                     &visibility.path,
                     PathContext::VisibilitySpecifier,
@@ -113,7 +113,7 @@ fn init_scopes_for_item(
         syn::Item::Const(item) => {
             if item.ident != "_" {
                 let visibility = parse_visibility(
-                    context.definitions(),
+                    ItemGraph::new(&context.scopes),
                     scope_path,
                     &item.vis,
                     ErrorLevel::Detailed,
@@ -142,7 +142,7 @@ fn init_scopes_for_item(
             let syn_generics = Arc::new(item.generics.clone());
             let namespace_item = TypeNamespaceItem {
                 visibility: parse_visibility(
-                    context.definitions(),
+                    ItemGraph::new(&context.scopes),
                     scope_path,
                     &item.vis,
                     ErrorLevel::Detailed,
@@ -233,7 +233,7 @@ fn init_scopes_for_item(
             };
 
             let visibility = parse_visibility(
-                context.definitions(),
+                ItemGraph::new(&context.scopes),
                 scope_path,
                 &item.vis,
                 ErrorLevel::Detailed,
@@ -261,7 +261,7 @@ fn init_scopes_for_item(
             let fn_scope = context.scopes.get_mut(&fn_scope_path)?;
             let generics = register_generic_params(fn_scope, &item.sig.generics)?;
             let visibility = parse_visibility(
-                context.definitions(),
+                ItemGraph::new(&context.scopes),
                 scope_path,
                 &item.vis,
                 ErrorLevel::Detailed,
@@ -343,7 +343,7 @@ fn init_scopes_for_item(
                 &item.ident,
             )?;
             let visibility = parse_visibility(
-                context.definitions(),
+                ItemGraph::new(&context.scopes),
                 scope_path,
                 &item.vis,
                 ErrorLevel::Detailed,
@@ -362,7 +362,7 @@ fn init_scopes_for_item(
         }
         syn::Item::Static(item) => {
             let visibility = parse_visibility(
-                context.definitions(),
+                ItemGraph::new(&context.scopes),
                 scope_path,
                 &item.vis,
                 ErrorLevel::Detailed,
@@ -390,7 +390,7 @@ fn init_scopes_for_item(
                 &item.generics,
             )?;
             let visibility = parse_visibility(
-                context.definitions(),
+                ItemGraph::new(&context.scopes),
                 scope_path,
                 &item.vis,
                 ErrorLevel::Detailed,
@@ -432,7 +432,7 @@ fn init_scopes_for_item(
                 &item.ident,
             )?;
             let visibility = parse_visibility(
-                context.definitions(),
+                ItemGraph::new(&context.scopes),
                 scope_path,
                 &item.vis,
                 ErrorLevel::Detailed,
@@ -495,7 +495,7 @@ fn init_scopes_for_item(
             // Nightly only.
             let trait_scope = scope_path.join(ScopePathComponent::Trait(item.ident.clone()));
             let visibility = parse_visibility(
-                context.definitions(),
+                ItemGraph::new(&context.scopes),
                 scope_path,
                 &item.vis,
                 ErrorLevel::Detailed,
@@ -516,7 +516,7 @@ fn init_scopes_for_item(
                 &item.ident,
             )?;
             let visibility = parse_visibility(
-                context.definitions(),
+                ItemGraph::new(&context.scopes),
                 scope_path,
                 &item.vis,
                 ErrorLevel::Detailed,
@@ -545,7 +545,7 @@ fn init_scopes_for_item(
                 &item.ident,
             )?;
             let visibility = parse_visibility(
-                context.definitions(),
+                ItemGraph::new(&context.scopes),
                 scope_path,
                 &item.vis,
                 ErrorLevel::Detailed,
@@ -567,7 +567,7 @@ fn init_scopes_for_item(
                 glob: None,
             };
             let visibility = parse_visibility(
-                context.definitions(),
+                ItemGraph::new(&context.scopes),
                 scope_path,
                 &item.vis,
                 ErrorLevel::Detailed,
@@ -598,7 +598,7 @@ fn init_scopes_for_item(
         syn::Item::Verbatim(tokens) => {
             if let Ok(macro_item) = syn::parse2::<NightlyMacroItem>(tokens.clone()) {
                 let visibility = parse_visibility(
-                    context.definitions(),
+                    ItemGraph::new(&context.scopes),
                     scope_path,
                     &macro_item.vis,
                     ErrorLevel::Detailed,
@@ -624,7 +624,7 @@ fn init_scopes_for_item(
                     &fn_no_body.sig.generics,
                 )?;
                 let visibility = parse_visibility(
-                    context.definitions(),
+                    ItemGraph::new(&context.scopes),
                     scope_path,
                     &fn_no_body.vis,
                     ErrorLevel::Detailed,
