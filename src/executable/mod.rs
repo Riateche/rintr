@@ -33,7 +33,7 @@ mod statement;
 pub use self::{
     format::BodyDisplay,
     place::{Place, Projection},
-    rvalue::{AggregateKind, LogicalOp, Rvalue},
+    rvalue::{AggregateKind, Rvalue},
     statement::{Arm, Guard, Statement},
 };
 

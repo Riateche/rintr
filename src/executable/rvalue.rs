@@ -4,7 +4,7 @@ use {
     crate::{
         analysis::MacroKind,
         definitions::{ConstDefinition, FunctionDefinition, StructOrVariantDefinition},
-        executable::{Block, Place},
+        executable::Place,
         type_::Type,
     },
     serde::{Deserialize, Serialize},
@@ -13,9 +13,12 @@ use {
 /// A computation whose result is written into the place of the enclosing
 /// [`Statement::Assign`](crate::executable::Statement::Assign).
 ///
-/// Note what is absent: no method calls and no indexing (both must have been promoted to
-/// `Call` during analysis), no arithmetic or comparison operators (likewise), and no field
-/// access (that is a [`Projection`](crate::executable::Projection) on a place).
+/// Note what is absent. Method calls and indexing must have been promoted to `Call` during
+/// analysis; arithmetic and comparison operators likewise. Field access is a
+/// [`Projection`](crate::executable::Projection) on a place. `&&` and `||` are gone too:
+/// they short-circuit, so lowering turns them into an
+/// [`If`](crate::executable::Statement::If) whose branches assign to the same place, which
+/// leaves no binary operator in the representation at all.
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub enum Rvalue {
     /// Copy a place.
@@ -35,9 +38,11 @@ pub enum Rvalue {
     },
     /// Build a tuple, struct or enum variant.
     ///
-    /// One operand per field, in declaration order. A struct expression's `..base` is
-    /// resolved during lowering into explicit copies from `base`, so there is nothing left
-    /// of it here.
+    /// One operand per field, **in declaration order**, which is also memory order: a field's
+    /// offset is the sum of the sizes of the fields before it. Named and unnamed fields are
+    /// therefore the same thing here -- lowering resolves a field name to its position, and a
+    /// struct literal written out of order is reordered. A `..base` is expanded into explicit
+    /// copies from `base`, so nothing of it survives either.
     Aggregate {
         kind: AggregateKind,
         operands: Vec<Place>,
@@ -46,27 +51,11 @@ pub enum Rvalue {
     Literal(syn::Lit),
     FunctionPointer(FunctionDefinition),
     Const(ConstDefinition),
-    /// `&&` or `||`.
-    ///
-    /// The only binary operator left: every other one is overloadable and became a `Call`.
-    /// These two short-circuit, so the right-hand side stays a block that runs only when the
-    /// left side did not already decide the answer. It assigns to the same place.
-    Logical {
-        op: LogicalOp,
-        left: Place,
-        right: Block,
-    },
     /// One of the handful of macros the interpreter implements natively.
     Macro {
         kind: MacroKind,
         arguments: Vec<Place>,
     },
-}
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
-pub enum LogicalOp {
-    And,
-    Or,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -92,10 +81,6 @@ impl Rvalue {
                 }
             }
             Rvalue::Literal(_) | Rvalue::FunctionPointer(_) | Rvalue::Const(_) => {}
-            Rvalue::Logical { left, right, .. } => {
-                left.for_each_place(f);
-                right.for_each_place(f);
-            }
         }
     }
 }

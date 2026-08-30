@@ -6,19 +6,22 @@
 //! at `{:#?}`.
 //!
 //! It is not valid Rust and does not try to be: `drop x;` is a statement, and locals that
-//! shadow each other are disambiguated with a `#n` suffix, which no real program can contain.
+//! shadow each other are disambiguated with a `_n` suffix.
 
 use {
     crate::{
+        definitions::{FieldsDefinitionKind, StructOrVariantDefinition},
         executable::{
-            AggregateKind, Arm, Block, Body, Guard, LocalId, LogicalOp, Place, Projection, Rvalue,
-            Statement,
+            AggregateKind, Arm, Block, Body, Guard, LocalId, Place, Projection, Rvalue, Statement,
         },
         type_::Type,
     },
     indexmap::IndexMap,
     quote::ToTokens,
-    std::fmt::{self, Display, Write},
+    std::{
+        collections::HashSet,
+        fmt::{self, Display, Write},
+    },
 };
 
 /// The name shown for the body's return place, whatever its generated ident happens to be.
@@ -51,14 +54,18 @@ impl<'a> BodyDisplay<'a> {
 ///
 /// Source names are kept, because that is what makes the output readable. They are not unique
 /// -- shadowing and separate blocks reuse them freely -- so any name used more than once gets
-/// a `#n` suffix in declaration order.
+/// a `_n` suffix in declaration order. A suffixed name that would collide with a name the
+/// program already uses is skipped, so `x`, `x` and `x_1` render as `x_2`, `x_3` and `x_1`
+/// rather than two locals both called `x_1`.
 fn local_names(body: &Body) -> IndexMap<LocalId, String> {
     let mut counts: IndexMap<String, usize> = IndexMap::new();
     for local in body.locals().keys() {
         *counts.entry(local.ident().to_string()).or_default() += 1;
     }
+    let mut taken: HashSet<String> = counts.keys().cloned().collect();
+    taken.insert(RETURN_PLACE_NAME.to_owned());
 
-    let mut seen: IndexMap<String, usize> = IndexMap::new();
+    let mut next_suffix: IndexMap<String, usize> = IndexMap::new();
     let mut names = IndexMap::new();
     for local in body.locals().keys() {
         if local == body.return_place() {
@@ -66,12 +73,17 @@ fn local_names(body: &Body) -> IndexMap<LocalId, String> {
             continue;
         }
         let base = local.ident().to_string();
-        let name = if counts.get(&base).copied().unwrap_or(0) > 1 {
-            let index = seen.entry(base.clone()).or_default();
-            *index += 1;
-            format!("{base}#{index}")
-        } else {
-            base
+        if counts.get(&base).copied().unwrap_or(0) == 1 {
+            names.insert(local.clone(), base);
+            continue;
+        }
+        let suffix = next_suffix.entry(base.clone()).or_default();
+        let name = loop {
+            *suffix += 1;
+            let candidate = format!("{base}_{suffix}");
+            if taken.insert(candidate.clone()) {
+                break candidate;
+            }
         };
         names.insert(local.clone(), name);
     }
@@ -171,7 +183,7 @@ impl BodyDisplay<'_> {
         match statement {
             Statement::Assign { place, value, .. } => {
                 write!(f, "{} = ", self.place(place))?;
-                self.write_rvalue(f, value, depth)?;
+                self.write_rvalue(f, value)?;
                 writeln!(f, ";")
             }
             Statement::Drop(local) => writeln!(f, "drop {};", self.name(local)),
@@ -238,12 +250,7 @@ impl BodyDisplay<'_> {
         writeln!(f, ",")
     }
 
-    fn write_rvalue(
-        &self,
-        f: &mut fmt::Formatter<'_>,
-        value: &Rvalue,
-        depth: usize,
-    ) -> fmt::Result {
+    fn write_rvalue(&self, f: &mut fmt::Formatter<'_>, value: &Rvalue) -> fmt::Result {
         match value {
             Rvalue::Use(place) => write!(f, "{}", self.place(place)),
             Rvalue::Ref { place, mutable } => {
@@ -262,24 +269,31 @@ impl BodyDisplay<'_> {
             Rvalue::Cast { operand, to } => write!(f, "{} as {to}", self.place(operand)),
             Rvalue::Aggregate { kind, operands } => match kind {
                 AggregateKind::Tuple => write!(f, "({})", self.places(operands)),
-                AggregateKind::StructOrVariant(definition) => write!(
-                    f,
-                    "{} {{ {} }}",
-                    definition.description_for_error(),
-                    self.places(operands)
-                ),
+                AggregateKind::StructOrVariant(definition) => {
+                    // Operands are in declaration order, so they line up with the
+                    // definition's fields and can be shown with their names.
+                    let path = aggregate_path(definition);
+                    match definition.fields() {
+                        FieldsDefinitionKind::Named(fields) => {
+                            let fields = fields
+                                .keys()
+                                .map(|name| name.to_string())
+                                .zip(operands.iter().map(|place| self.place(place)))
+                                .map(|(name, value)| format!("{name}: {value}"))
+                                .collect::<Vec<_>>()
+                                .join(", ");
+                            write!(f, "{path} {{ {fields} }}")
+                        }
+                        FieldsDefinitionKind::Unnamed(_) => {
+                            write!(f, "{path}({})", self.places(operands))
+                        }
+                        FieldsDefinitionKind::Unit => write!(f, "{path}"),
+                    }
+                }
             },
             Rvalue::Literal(literal) => write!(f, "{}", literal.to_token_stream()),
             Rvalue::FunctionPointer(function) => write!(f, "{}", function.fn_scope_path()),
             Rvalue::Const(definition) => write!(f, "{}", definition.ident()),
-            Rvalue::Logical { op, left, right } => {
-                let op = match op {
-                    LogicalOp::And => "&&",
-                    LogicalOp::Or => "||",
-                };
-                write!(f, "{} {op} ", self.place(left))?;
-                self.write_nested_block(f, right, depth)
-            }
             Rvalue::Macro { kind, arguments } => {
                 write!(f, "{kind:?}!({})", self.places(arguments))
             }
@@ -299,9 +313,14 @@ impl BodyDisplay<'_> {
         let mut output = self.name(&place.local).to_owned();
         for projection in &place.projections {
             match projection {
-                Projection::Field(index) => {
-                    let _ = write!(output, ".{index}");
-                }
+                Projection::Field { index, name } => match name {
+                    Some(name) => {
+                        let _ = write!(output, ".{name}");
+                    }
+                    None => {
+                        let _ = write!(output, ".{index}");
+                    }
+                },
                 Projection::Deref => output = format!("(*{output})"),
                 Projection::Index(index) => {
                     let _ = write!(output, "[{}]", self.place(index));
@@ -309,6 +328,17 @@ impl BodyDisplay<'_> {
             }
         }
         output
+    }
+}
+
+/// How an aggregate names itself: the struct's path, or `Enum::Variant`.
+fn aggregate_path(definition: &StructOrVariantDefinition) -> String {
+    match definition {
+        StructOrVariantDefinition::Struct(definition) => definition.type_scope().to_string(),
+        StructOrVariantDefinition::Variant(definition) => {
+            let path = definition.path();
+            format!("{}::{}", path.enum_scope, path.variant)
+        }
     }
 }
 
@@ -354,7 +384,7 @@ impl Display for LabelSuffix<'_> {
 mod tests {
     use {
         super::*,
-        crate::executable::{Block, LogicalOp, Statement},
+        crate::executable::{Block, Statement},
         proc_macro2::Span,
         syn::Ident,
     };
@@ -457,7 +487,7 @@ mod tests {
                     Place::local(out.clone()),
                     Rvalue::Use(
                         Place::local(pair.clone())
-                            .project(Projection::Field(0))
+                            .project(Projection::field(0))
                             .project(Projection::Deref),
                     ),
                 ),
@@ -470,7 +500,8 @@ mod tests {
                 assign(
                     Place::local(out),
                     Rvalue::Ref {
-                        place: Place::local(pair).project(Projection::Field(1)),
+                        place: Place::local(pair)
+                            .project(Projection::named_field(1, ident("count"))),
                         mutable: true,
                     },
                 ),
@@ -483,7 +514,7 @@ mod tests {
 
             out = (*pair.0);
             out = pair[i];
-            out = &mut pair.1;
+            out = &mut pair.count;
         }
         ");
     }
@@ -553,7 +584,7 @@ mod tests {
     }
 
     #[test]
-    fn formats_short_circuit_as_a_block() {
+    fn formats_short_circuit_as_an_if() {
         let left = local("left");
         let out = local("out");
         let body = body(
@@ -562,28 +593,29 @@ mod tests {
             vec![(out.clone(), Type::BOOL)],
             Type::BOOL,
             local("_ret"),
-            vec![assign(
-                Place::local(out.clone()),
-                Rvalue::Logical {
-                    op: LogicalOp::And,
-                    left: Place::local(left),
-                    // The right side runs only if the left didn't decide the answer, so it
-                    // stays a block that assigns to the same place.
-                    right: Block::new(vec![assign(
+            // `left && right` after lowering: the right side only runs when the left side
+            // did not already decide the answer.
+            vec![
+                assign(Place::local(out.clone()), Rvalue::Use(Place::local(left))),
+                Statement::If {
+                    condition: Place::local(out.clone()),
+                    then_block: Block::new(vec![assign(
                         Place::local(out),
                         Rvalue::Literal(syn::Lit::Bool(syn::LitBool::new(true, Span::call_site()))),
                     )]),
+                    else_block: None,
                 },
-            )],
+            ],
         );
         insta::assert_snapshot!(body.display(), @"
         fn logical(left: bool) -> bool {
             let out: bool;
             let _return: bool;
 
-            out = left && {
+            out = left;
+            if out {
                 out = true;
-            };
+            }
         }
         ");
     }
@@ -592,25 +624,34 @@ mod tests {
     fn disambiguates_shadowed_names() {
         let outer = local("x");
         let inner = local("x");
+        // A local the program already calls `x_1`: the generated suffixes must step over it.
+        let collides = local("x_1");
         let body = body(
             "shadow",
             vec![],
-            vec![(outer.clone(), Type::U32), (inner.clone(), Type::BOOL)],
+            vec![
+                (outer.clone(), Type::U32),
+                (inner.clone(), Type::BOOL),
+                (collides.clone(), Type::U32),
+            ],
             Type::UNIT,
             local("_ret"),
             vec![
                 assign(Place::local(outer), int("1u32")),
                 assign(Place::local(inner), int("2u32")),
+                assign(Place::local(collides), int("3u32")),
             ],
         );
         insta::assert_snapshot!(body.display(), @"
         fn shadow() -> () {
-            let x#1: u32;
-            let x#2: bool;
+            let x_2: u32;
+            let x_3: bool;
+            let x_1: u32;
             let _return: ();
 
-            x#1 = 1u32;
-            x#2 = 2u32;
+            x_2 = 1u32;
+            x_3 = 2u32;
+            x_1 = 3u32;
         }
         ");
     }
