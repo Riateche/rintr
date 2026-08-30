@@ -30,8 +30,6 @@ struct ConstItemInner {
     parent_scope_path: ScopePath,
     #[serde(with = "serde_rc")]
     item: Arc<syn::ItemConst>,
-    #[serde(with = "serde_rc")]
-    definition: Arc<Mutex<Option<ConstDefinition>>>,
 }
 
 /// Type namespace item corresponding to a `const`.
@@ -56,7 +54,6 @@ impl ConstItem {
         Self(Arc::new(ConstItemInner {
             parent_scope_path,
             item,
-            definition: Arc::new(Mutex::new(None)),
         }))
     }
 
@@ -69,18 +66,19 @@ impl ConstItem {
         context: Definitions<'_>,
         error_level: ErrorLevel,
     ) -> Result<ConstDefinition> {
-        let mut lock = self.0.definition.lock();
-        if let Some(value) = &*lock {
-            return Ok(value.clone());
-        }
-        let definition = ConstDefinition::parse_non_impl(
-            context,
-            &self.0.parent_scope_path,
-            &self.0.item,
-            error_level,
-        )?;
-        *lock = Some(definition.clone());
-        Ok(definition)
+        let parent = &self.0.parent_scope_path;
+        let ident = &self.0.item.ident;
+        context
+            .scopes
+            .package(parent.package_id())?
+            .definitions()
+            .consts
+            .get_or_parse(
+                &(parent.clone(), ident.clone()),
+                error_level,
+                || format!("const `{parent}::{ident}`"),
+                || ConstDefinition::parse_non_impl(context, parent, &self.0.item, error_level),
+            )
     }
 }
 

@@ -19,7 +19,6 @@ use {
         scope_path::{EnumVariantPath, ScopePath, ScopePathComponent},
         type_::Type,
     },
-    parking_lot::Mutex,
     std::sync::Arc,
     strum::IntoEnumIterator,
     syn::Ident,
@@ -397,7 +396,6 @@ fn init_scopes_for_item(
             )?;
             let scope = context.scopes.get_mut(scope_path)?;
             let arc_item = Arc::new(item.clone());
-            let definition_slot = Arc::new(Mutex::new(None));
             scope.type_namespace.add(
                 &item.ident,
                 TypeNamespaceItem {
@@ -406,7 +404,6 @@ fn init_scopes_for_item(
                         struct_scope_path.clone(),
                         generics.clone(),
                         arc_item.clone(),
-                        definition_slot.clone(),
                     )),
                 },
             )?;
@@ -420,7 +417,6 @@ fn init_scopes_for_item(
                             kind: ValueNamespaceItemKind::Struct(StructValueItem::new(
                                 struct_scope_path,
                                 arc_item,
-                                definition_slot,
                                 generics.clone(),
                             )),
                         },

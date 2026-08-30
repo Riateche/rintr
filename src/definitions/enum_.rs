@@ -17,7 +17,6 @@ use {
     cadd::ops::Cadd,
     derive_more::{Deref, From},
     indexmap::IndexMap,
-    parking_lot::Mutex,
     proc_macro2::Span,
     serde::{Deserialize, Serialize},
     serde_rc::SerdeRc,
@@ -34,8 +33,6 @@ struct EnumItemInner {
     enum_scope_path: ScopePath,
     syn_item: syn::ItemEnum,
     type_params: Vec<TypeParameter>,
-    #[serde(with = "serde_rc")]
-    definition: Arc<Mutex<Option<EnumDefinition>>>,
 }
 
 /// Type namespace item corresponding to an `enum`.
@@ -67,7 +64,6 @@ impl EnumItem {
             enum_scope_path,
             type_params: generics,
             syn_item: item,
-            definition: Arc::new(Mutex::new(None)),
         }))
     }
 
@@ -84,14 +80,18 @@ impl EnumItem {
         context: Definitions<'_>,
         error_level: ErrorLevel,
     ) -> Result<EnumDefinition> {
-        let mut lock = self.0.definition.lock();
-        if let Some(value) = &*lock {
-            return Ok(value.clone());
-        }
-        let definition =
-            EnumDefinition::parse(context, &self.0.enum_scope_path, self, error_level)?;
-        *lock = Some(definition.clone());
-        Ok(definition)
+        let path = &self.0.enum_scope_path;
+        context
+            .scopes
+            .package(path.package_id())?
+            .definitions()
+            .enums
+            .get_or_parse(
+                path,
+                error_level,
+                || format!("enum `{path}`"),
+                || EnumDefinition::parse(context, path, self, error_level),
+            )
     }
 
     pub fn description_for_error(&self) -> String {

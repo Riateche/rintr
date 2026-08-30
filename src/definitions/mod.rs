@@ -1,6 +1,7 @@
 //! Namespace items and definitions.
 
 mod bounds;
+mod cache;
 mod const_;
 mod enum_;
 mod fields;
@@ -17,6 +18,7 @@ mod type_alias;
 #[expect(unused_imports)]
 pub use {
     bounds::{Bound, Bounds},
+    cache::DefinitionCache,
     const_::{ConstDefinition, ConstItem},
     enum_::{
         EnumDefinition, EnumItem, EnumVariantDefinition, EnumVariantDiscriminantValue,
