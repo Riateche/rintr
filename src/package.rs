@@ -2,7 +2,10 @@ use {
     crate::{
         bail,
         context::Digest,
-        definitions::{InherentImpl, TraitImpl},
+        definitions::{
+            ConstDefinition, DefinitionCache, EnumDefinition, FunctionDefinition, InherentImpl,
+            StructDefinition, TraitImpl, TypeAliasDefinition,
+        },
         error::{ErrorLevel, Result},
         package_config::{PackageConfig, PackageDependencyConfig},
         package_id::PackageId,
@@ -44,6 +47,26 @@ pub struct Package {
     /// See [docs](https://doc.rust-lang.org/reference/items/implementations.html)
     /// for more specific rules.
     trait_impls: IndexMap<Type, Vec<TraitImpl>>,
+    /// Definitions resolved so far for this package's items.
+    ///
+    /// Not serialized: the package cache stores the result of the eager stages only, and a
+    /// definition is a lazy-stage result. It is also not always serializable -- native
+    /// implementations are function pointers installed over `core`'s definitions at startup.
+    #[serde(skip)]
+    definitions: PackageDefinitions,
+}
+
+/// Memoized definitions for one package's items, keyed by the item's scope path.
+///
+/// Consts are keyed by their parent scope and name instead, because a free-standing const
+/// introduces no scope of its own.
+#[derive(Debug, Default)]
+pub struct PackageDefinitions {
+    pub structs: DefinitionCache<ScopePath, StructDefinition>,
+    pub enums: DefinitionCache<ScopePath, EnumDefinition>,
+    pub functions: DefinitionCache<ScopePath, FunctionDefinition>,
+    pub type_aliases: DefinitionCache<ScopePath, TypeAliasDefinition>,
+    pub consts: DefinitionCache<(ScopePath, Ident), ConstDefinition>,
 }
 
 impl Package {
@@ -72,6 +95,7 @@ impl Package {
             extern_prelude,
             impls: IndexMap::new(),
             trait_impls: IndexMap::new(),
+            definitions: PackageDefinitions::default(),
         })
     }
 
@@ -81,6 +105,10 @@ impl Package {
 
     pub fn config(&self) -> &PackageConfig {
         &self.config
+    }
+
+    pub fn definitions(&self) -> &PackageDefinitions {
+        &self.definitions
     }
 
     pub fn root_scope(&self) -> &Scope {

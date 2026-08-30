@@ -7,7 +7,6 @@ use {
         type_::Type,
         type_inference::syn_type_to_type,
     },
-    parking_lot::Mutex,
     serde::{Deserialize, Serialize},
     std::{
         fmt::Display,
@@ -23,8 +22,6 @@ struct TypeAliasItemInner {
     type_params: Vec<TypeParameter>,
     #[serde(with = "serde_rc")]
     item: Arc<syn::ItemType>,
-    #[serde(with = "serde_rc")]
-    definition: Arc<Mutex<Option<TypeAliasDefinition>>>,
 }
 
 /// Type namespace item corresponding to a type alias (`type Result = ...`).
@@ -56,7 +53,6 @@ impl TypeAliasItem {
             type_alias_scope_path,
             type_params,
             item,
-            definition: Default::default(),
         }))
     }
 
@@ -77,19 +73,26 @@ impl TypeAliasItem {
         context: Definitions<'_>,
         error_level: ErrorLevel,
     ) -> Result<TypeAliasDefinition> {
-        let mut lock = self.0.definition.lock();
-        if let Some(value) = &*lock {
-            return Ok(value.clone());
-        }
-        let definition = TypeAliasDefinition::parse(
-            context,
-            &self.0.type_alias_scope_path,
-            &self.0.item,
-            self.0.type_params.clone(),
-            error_level,
-        )?;
-        *lock = Some(definition.clone());
-        Ok(definition)
+        let path = &self.0.type_alias_scope_path;
+        context
+            .scopes
+            .package(path.package_id())?
+            .definitions()
+            .type_aliases
+            .get_or_parse(
+                path,
+                error_level,
+                || format!("type alias `{path}`"),
+                || {
+                    TypeAliasDefinition::parse(
+                        context,
+                        path,
+                        &self.0.item,
+                        self.0.type_params.clone(),
+                        error_level,
+                    )
+                },
+            )
     }
 
     pub fn description_for_error(&self) -> String {

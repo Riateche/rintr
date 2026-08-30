@@ -615,13 +615,18 @@ fn override_fn(
         .as_function_mut()
         .context(ErrorLevel::Detailed, "invalid fn path: not a function")?
         .clone();
-    let mut fn_definition = fn_item.definition_mut(context.definitions(), ErrorLevel::Detailed)?;
-    fn_definition.set_builtin(Some(Arc::new(f)));
-    tracing::trace!(
-        "successfully overriden function `{}`",
-        fn_definition.fn_scope_path()
-    );
-    Ok(())
+    fn_item.modify_definition(
+        context.definitions(),
+        ErrorLevel::Detailed,
+        |fn_definition| {
+            fn_definition.set_builtin(Some(Arc::new(f)));
+            tracing::trace!(
+                "successfully overriden function `{}`",
+                fn_definition.fn_scope_path()
+            );
+            Ok(())
+        },
+    )
 }
 
 /// Insert overrides into existing function items in the context.

@@ -11,7 +11,6 @@ use {
         type_::{FnType, StructType, Type},
     },
     indexmap::IndexMap,
-    parking_lot::Mutex,
     proc_macro2::Span,
     serde::{Deserialize, Serialize},
     std::{
@@ -28,8 +27,6 @@ struct StructItemInner {
     generics: Vec<TypeParameter>,
     #[serde(with = "serde_rc")]
     item: Arc<syn::ItemStruct>,
-    #[serde(with = "serde_rc")]
-    definition: Arc<Mutex<Option<StructDefinition>>>,
 }
 
 /// Type namespace item corresponding to a `struct`.
@@ -56,13 +53,11 @@ impl StructItem {
         struct_scope_path: ScopePath,
         generics: Vec<TypeParameter>,
         item: Arc<syn::ItemStruct>,
-        definition: Arc<Mutex<Option<StructDefinition>>>,
     ) -> Self {
         Self(Arc::new(StructItemInner {
             struct_scope_path,
             generics,
             item,
-            definition,
         }))
     }
 
@@ -79,19 +74,28 @@ impl StructItem {
         context: Definitions<'_>,
         error_level: ErrorLevel,
     ) -> Result<StructDefinition> {
-        let mut lock = self.0.definition.lock();
-        if let Some(value) = &*lock {
-            return Ok(value.clone());
-        }
-        let definition = StructDefinition::parse(
-            context,
-            &self.0.struct_scope_path,
-            &self.0.item,
-            self.0.generics.clone(),
-            error_level,
-        )?;
-        *lock = Some(definition.clone());
-        Ok(definition)
+        // `StructItem` and `StructValueItem` describe the same struct and key the same
+        // cache entry, so a unit struct is parsed once whichever namespace reaches it first.
+        let path = &self.0.struct_scope_path;
+        context
+            .scopes
+            .package(path.package_id())?
+            .definitions()
+            .structs
+            .get_or_parse(
+                path,
+                error_level,
+                || format!("struct `{path}`"),
+                || {
+                    StructDefinition::parse(
+                        context,
+                        path,
+                        &self.0.item,
+                        self.0.generics.clone(),
+                        error_level,
+                    )
+                },
+            )
     }
 
     pub fn description_for_error(&self) -> String {
@@ -248,8 +252,6 @@ struct StructValueItemInner {
     struct_scope_path: ScopePath,
     #[serde(with = "serde_rc")]
     item: Arc<syn::ItemStruct>,
-    #[serde(with = "serde_rc")]
-    definition: Arc<Mutex<Option<StructDefinition>>>,
     generics: Vec<TypeParameter>,
 }
 
@@ -266,13 +268,11 @@ impl StructValueItem {
     pub fn new(
         struct_scope_path: ScopePath,
         item: Arc<syn::ItemStruct>,
-        definition: Arc<Mutex<Option<StructDefinition>>>,
         generics: Vec<TypeParameter>,
     ) -> Self {
         Self(Arc::new(StructValueItemInner {
             struct_scope_path,
             item,
-            definition,
             generics,
         }))
     }
@@ -290,18 +290,27 @@ impl StructValueItem {
         context: Definitions<'_>,
         error_level: ErrorLevel,
     ) -> Result<StructDefinition> {
-        let mut lock = self.0.definition.lock();
-        if let Some(value) = &*lock {
-            return Ok(value.clone());
-        }
-        let definition = StructDefinition::parse(
-            context,
-            &self.0.struct_scope_path,
-            &self.0.item,
-            self.0.generics.clone(),
-            error_level,
-        )?;
-        *lock = Some(definition.clone());
-        Ok(definition)
+        // `StructItem` and `StructValueItem` describe the same struct and key the same
+        // cache entry, so a unit struct is parsed once whichever namespace reaches it first.
+        let path = &self.0.struct_scope_path;
+        context
+            .scopes
+            .package(path.package_id())?
+            .definitions()
+            .structs
+            .get_or_parse(
+                path,
+                error_level,
+                || format!("struct `{path}`"),
+                || {
+                    StructDefinition::parse(
+                        context,
+                        path,
+                        &self.0.item,
+                        self.0.generics.clone(),
+                        error_level,
+                    )
+                },
+            )
     }
 }

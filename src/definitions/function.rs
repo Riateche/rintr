@@ -8,7 +8,7 @@ use {
         context::Definitions,
         definitions::{
             EnumVariantDefinition, StructDefinition, StructOrVariantDefinition, TraitInstance,
-            TypeParameter, as_mut_unwrap, bounds::Bounds, generic_param::TypeParameters,
+            TypeParameter, bounds::Bounds, generic_param::TypeParameters,
             trait_::instantiated_trait,
         },
         error::{Context, ErrorLevel, Result},
@@ -22,7 +22,7 @@ use {
     derivative::Derivative,
     derive_more::From,
     indexmap::IndexMap,
-    parking_lot::{MappedMutexGuard, Mutex, MutexGuard},
+    parking_lot::Mutex,
     proc_macro2::Span,
     serde::{Deserialize, Serialize},
     std::{
@@ -79,8 +79,6 @@ struct FunctionItemInner {
     fn_scope_path: ScopePath,
     item: FunctionItemKind,
     generics: Vec<TypeParameter>,
-    #[serde(with = "serde_rc")]
-    definition: Arc<Mutex<Option<FunctionDefinition>>>,
 }
 
 /// Type namespace item corresponding to a function (that is not a part of an `impl`).
@@ -106,7 +104,6 @@ impl FunctionItem {
             fn_scope_path,
             generics,
             item: item.into(),
-            definition: Arc::new(Mutex::new(None)),
         }))
     }
 
@@ -123,23 +120,42 @@ impl FunctionItem {
         context: Definitions<'_>,
         error_level: ErrorLevel,
     ) -> Result<FunctionDefinition> {
-        let lock = self.definition_mut(context, error_level)?;
-        Ok(lock.clone())
+        let path = &self.0.fn_scope_path;
+        context
+            .scopes
+            .package(path.package_id())?
+            .definitions()
+            .functions
+            .get_or_parse(
+                path,
+                error_level,
+                || format!("function `{path}`"),
+                || FunctionDefinition::parse(context, path, &self.0.item, error_level),
+            )
     }
 
-    pub fn definition_mut(
+    /// Resolve this function and patch the memoized definition in place.
+    ///
+    /// Used to install a native implementation over `core`'s. `f` must not resolve anything.
+    pub fn modify_definition<R>(
         &self,
         context: Definitions<'_>,
         error_level: ErrorLevel,
-    ) -> Result<MappedMutexGuard<'_, FunctionDefinition>> {
-        let mut lock = self.0.definition.lock();
-        if lock.is_some() {
-            return Ok(MutexGuard::map(lock, as_mut_unwrap));
-        }
-        let definition =
-            FunctionDefinition::parse(context, &self.0.fn_scope_path, &self.0.item, error_level)?;
-        *lock = Some(definition);
-        Ok(MutexGuard::map(lock, as_mut_unwrap))
+        f: impl FnOnce(&mut FunctionDefinition) -> Result<R>,
+    ) -> Result<R> {
+        let path = &self.0.fn_scope_path;
+        context
+            .scopes
+            .package(path.package_id())?
+            .definitions()
+            .functions
+            .modify(
+                path,
+                error_level,
+                || format!("function `{path}`"),
+                || FunctionDefinition::parse(context, path, &self.0.item, error_level),
+                f,
+            )
     }
 }
 
