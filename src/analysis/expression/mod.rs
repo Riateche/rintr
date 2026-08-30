@@ -29,6 +29,8 @@ mod unary;
 mod unit_struct_or_variant_value;
 mod while_loop;
 
+pub use self::macro_::MacroKind;
+
 // Every expression kind is named here to build `ExpressionKind`; the kinds themselves
 // stay inside this module.
 use {
