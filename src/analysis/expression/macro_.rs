@@ -182,7 +182,16 @@ impl MacroExpression {
                     .next()
                     .context(context.error_level, "missing argument for `println!`")?;
                 output.push('\n');
-                context.interpreter.print_to_stdout(output)?;
+                let stdout = context.stdout.ok_or_else(|| {
+                    Error::new(
+                        ErrorId::ConstStdoutAccess,
+                        &self.syn_repr,
+                        "cannot print during const evaluation",
+                        "not allowed in a const context",
+                        context.error_level,
+                    )
+                })?;
+                stdout.print(output)?;
             }
             MacroKind::Assert => {
                 let value = values

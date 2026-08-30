@@ -231,7 +231,7 @@ impl CallExpression {
             ExpressionKind::FunctionPointer(callable) => callable.definition.clone(),
             _ => {
                 let callable = pass_control_flow!(self.callable.execute(context)?);
-                callable.load_fn(&context.interpreter.memory)?
+                callable.load_fn(context.memory)?
             }
         };
 

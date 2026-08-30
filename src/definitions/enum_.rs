@@ -827,9 +827,14 @@ fn parse_discriminant_repr(
             enum_scope_path.clone(),
         ),
     )?;
+    // Const evaluation uses the interpreter's memory, the same one execution uses --
+    // there is exactly one `Memory` per interpreter. A scratch buffer would work for a
+    // discriminant, which only yields an integer, but const evaluation will run at more
+    // stages once const generics are supported, and values produced by one stage have to
+    // stay usable as memory references in the next.
     // TODO: deallocate
     let output_memory = context.memory.allocate(discriminant_type.byte_size(), 1)?;
-    let value = execute_const_body(context, &body, &output_memory, error_level)?;
+    let value = execute_const_body(context, &context.memory, &body, &output_memory, error_level)?;
     let value = match discriminant_type {
         IntegerType::I8 => value.load_value::<i8>()?.into(),
         IntegerType::I16 => value.load_value::<i16>()?.into(),
