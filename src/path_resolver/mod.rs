@@ -79,7 +79,8 @@ fn resolve_path_as_type_single_stage(
                     args.error_level,
                 )?;
                 Ok(Type::Enum(enum_to_type(
-                    args.context,
+                    args.context
+                        .require_definitions(args.path, args.error_level)?,
                     &item,
                     true,
                     error_level,
@@ -93,7 +94,8 @@ fn resolve_path_as_type_single_stage(
                     args.error_level,
                 )?;
                 Ok(Type::Struct(struct_to_type(
-                    args.context,
+                    args.context
+                        .require_definitions(args.path, args.error_level)?,
                     &item,
                     true,
                     error_level,
@@ -110,7 +112,14 @@ fn resolve_path_as_type_single_stage(
                     || item.description_for_error(),
                     args.error_level,
                 )?;
-                type_alias_to_type(args.context, &item, true, error_level, &args.path.span())
+                type_alias_to_type(
+                    args.context
+                        .require_definitions(args.path, args.error_level)?,
+                    &item,
+                    true,
+                    error_level,
+                    &args.path.span(),
+                )
             }
             TypeNamespaceItemKind::ExternCrate(_)
             | TypeNamespaceItemKind::Module(_)
@@ -185,7 +194,7 @@ fn lookup_explicit_segment_in_type_params_and_namespace(
     match ctx.segment_namespace {
         NamespaceKind::Type => {
             if let Some(current_scope_path) = pos.scope_path() {
-                let scope = ctx.interpreter.scopes.get(current_scope_path)?;
+                let scope = ctx.interpreter.scopes().get(current_scope_path)?;
                 // Type parameters take precedence over items in scope.
                 if ctx.is_first_segment
                     && let Some(param) = scope.find_generic_param(&ctx.segment.ident)
@@ -211,7 +220,8 @@ fn lookup_explicit_segment_in_type_params_and_namespace(
                         return Ok(ResolvedPath::EnumVariant(
                             type_
                                 .enum_definition(
-                                    ctx.interpreter,
+                                    ctx.interpreter
+                                        .require_definitions(ctx.path, ctx.error_level)?,
                                     &ctx.path.span(),
                                     ctx.error_level,
                                 )?
@@ -224,7 +234,7 @@ fn lookup_explicit_segment_in_type_params_and_namespace(
         }
         NamespaceKind::Value => {
             if let Some(current_scope_path) = pos.scope_path() {
-                let scope = ctx.interpreter.scopes.get(current_scope_path)?;
+                let scope = ctx.interpreter.scopes().get(current_scope_path)?;
                 if let Some((item_ident, item)) =
                     scope.value_namespace.get_key_value(&ctx.segment.ident)
                     && ensure_visible(
@@ -245,7 +255,8 @@ fn lookup_explicit_segment_in_type_params_and_namespace(
                         return Ok(ResolvedPath::EnumVariant(
                             type_
                                 .enum_definition(
-                                    ctx.interpreter,
+                                    ctx.interpreter
+                                        .require_definitions(ctx.path, ctx.error_level)?,
                                     &ctx.path.span(),
                                     ctx.error_level,
                                 )?
@@ -258,7 +269,7 @@ fn lookup_explicit_segment_in_type_params_and_namespace(
         }
         NamespaceKind::Macro => {
             if let ResolutionPos::Scope(pos) = pos {
-                let scope = ctx.interpreter.scopes.get(pos)?;
+                let scope = ctx.interpreter.scopes().get(pos)?;
                 if let Some((item_ident, item)) =
                     scope.macro_namespace.get_key_value(&ctx.segment.ident)
                     && ensure_visible(
@@ -337,7 +348,7 @@ fn resolve_regular_segment_with_lookup_type(
         let mut error_details = Vec::new();
 
         // Iterate over scopes that can contain the item the first segment is referring to.
-        let mut walker = ctx.interpreter.scopes.walker(scope_path.clone());
+        let mut walker = ctx.interpreter.scopes().walker(scope_path.clone());
         loop {
             let mut visited_scopes = HashSet::new();
             match lookup_segment_in_scope(
@@ -506,7 +517,7 @@ fn resolve_path_single_stage(
     let qself_type = if let Some(qself) = qself {
         super_allowed = false;
         let qself_type = syn_type_to_type(
-            context,
+            context.require_definitions(path, *error_level)?,
             original_scope_path,
             &qself.ty,
             *path_context,
@@ -522,7 +533,7 @@ fn resolve_path_single_stage(
                 segments: path.segments.iter().take(qself.position).cloned().collect(),
             };
             let trait_ = resolve_path_as_trait(
-                context,
+                context.require_definitions(path, *error_level)?,
                 original_scope_path,
                 &trait_path,
                 &qself_type,

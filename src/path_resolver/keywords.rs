@@ -106,7 +106,12 @@ fn resolve_super_segment(
 }
 
 fn resolve_self_type_segment(ctx: SegmentContext<'_>) -> Result<ResolvedPath> {
-    let self_type = self_type(ctx.interpreter, ctx.original_scope_path)?.ok_or_else(|| {
+    let self_type = self_type(
+        ctx.interpreter
+            .require_definitions(ctx.path, ctx.error_level)?,
+        ctx.original_scope_path,
+    )?
+    .ok_or_else(|| {
         Error::new(
             ErrorId::UnresolvedName,
             &ctx.segment,
@@ -121,7 +126,8 @@ fn resolve_self_type_segment(ctx: SegmentContext<'_>) -> Result<ResolvedPath> {
         NamespaceKind::Value => match &self_type {
             Type::Struct(struct_) => {
                 let definition = struct_.struct_definition(
-                    ctx.interpreter,
+                    ctx.interpreter
+                        .require_definitions(ctx.path, ctx.error_level)?,
                     &ctx.path.span(),
                     ctx.error_level,
                 )?;

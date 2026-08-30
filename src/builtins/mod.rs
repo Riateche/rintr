@@ -599,7 +599,7 @@ fn override_fn(
         .context(ErrorLevel::Detailed, "empty path")?;
 
     let parent_scope_path = resolve_path_as_module(
-        context.definitions(),
+        context.definitions().into(),
         &package_id.root_scope_path(),
         &syn_path,
         PathContext::Regular,
