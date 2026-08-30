@@ -1,9 +1,9 @@
 use {
     crate::{
         analysis::{context::AnalysisContext, literal::Literal},
-        context::Definitions,
         error::{ErrorLevel, Result, ResultCollector},
         execution::{ExecutionContext, ExpressionOutput},
+        scopes::Definitions,
         type_::{FloatType, IntegerType, NumericType, Type},
     },
     indexmap::IndexMap,

@@ -1,7 +1,6 @@
 use {
     crate::{
         bail,
-        context::Definitions,
         definitions::{
             EnumVariantDefinition, FunctionDefinition, ImplItemDefinition, TraitInstance,
         },
@@ -14,6 +13,7 @@ use {
             generics::{scope_to_trait, scope_to_type, type_alias_to_type},
         },
         scope_path::ScopePath,
+        scopes::Definitions,
         type_::Type,
     },
     proc_macro2::Span,

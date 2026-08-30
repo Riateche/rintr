@@ -19,12 +19,12 @@ pub use self::{
 use {
     crate::{
         Error, ErrorId, PackageId, bail,
-        context::Definitions,
         definitions::TypeParameter,
         error::{ErrorLevel, Result, unsupported},
         execution::MemoryRef,
         package_id::LANGUAGE_PRELUDE_PACKAGE_ID,
         scope_path::{ScopePath, ScopePathComponent},
+        scopes::Definitions,
     },
     derive_more::From,
     indexmap::IndexMap,

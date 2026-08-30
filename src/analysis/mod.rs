@@ -28,9 +28,9 @@ pub use self::{
 use {
     crate::{
         analysis::{block::Block, expression::Expression},
-        context::Definitions,
         definitions::{TypeParameter, TypeParameters},
         error::{ErrorLevel, Result},
+        scopes::Definitions,
         type_::{Type, UnknownType},
     },
     derive_more::From,

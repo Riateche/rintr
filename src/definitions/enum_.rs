@@ -4,12 +4,12 @@ use {
         Error, ErrorId,
         analysis::{ConstAnalysisInput, ConstBody, SynConst},
         bail,
-        context::Definitions,
         definitions::{FieldsDefinitionKind, FunctionDefinition, TypeParameter, TypeParameters},
         ensure,
         error::{Context, ErrorLevel, Result},
         execution::{MemoryRef, MemoryStore, execute_const_body},
         scope_path::{EnumVariantPath, ScopePath},
+        scopes::Definitions,
         type_::{EnumType, FnType, IntegerType, Type},
     },
     cadd::ops::Cadd,
@@ -84,9 +84,7 @@ impl EnumItem {
     ) -> Result<EnumDefinition> {
         let path = &self.0.enum_scope_path;
         context
-            .scopes
-            .package(path.package_id())?
-            .definitions()
+            .package_definitions(path.package_id())?
             .enums
             .get_or_parse(
                 path,
@@ -191,9 +189,7 @@ impl EnumDefinition {
     ) -> Result<Self> {
         let repr_discriminant_type = parse_repr(&item.0.syn_item.attrs)?;
         let discriminant_type = repr_discriminant_type.unwrap_or(IntegerType::ISize);
-        let bounds = context
-            .scopes
-            .scope_bounds(context, enum_scope_path, error_level)?;
+        let bounds = context.scope_bounds(enum_scope_path, error_level)?;
         let type_params = TypeParameters::new(item.type_params().to_vec(), bounds);
         let mut variants = IndexMap::<_, SerdeRc<Arc<EnumVariantDefinitionInfo>>>::default();
         let mut previous_discriminant_value = None;

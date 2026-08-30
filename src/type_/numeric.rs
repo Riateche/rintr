@@ -1,9 +1,9 @@
 use {
     crate::{
         bail,
-        context::Definitions,
         error::{ErrorLevel, Result, unsupported},
         execution::MemoryRef,
+        scopes::Definitions,
         type_::UnknownType,
     },
     core::fmt,

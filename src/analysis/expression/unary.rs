@@ -6,12 +6,12 @@ use {
             local::Local,
         },
         bail,
-        context::Definitions,
         definitions::TraitInstance,
         error::{Context, Error, ErrorId, ErrorLevel, Result, ResultCollector},
         execution::{ExecutionContext, ExpressionOutput},
         operators::unary_op_to_trait,
         pass_control_flow,
+        scopes::Definitions,
         type_::Type,
     },
     derive_more::From,
@@ -132,7 +132,6 @@ impl UnaryExpression {
         );
         let trait_impl = context
             .interpreter
-            .scopes
             .all_trait_impls(&self.base.type_)
             .find(|impl_| impl_.trait_instance() == &trait_instance);
         let Some(trait_impl) = trait_impl else {

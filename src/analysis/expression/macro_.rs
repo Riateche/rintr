@@ -7,14 +7,13 @@
 use {
     crate::{
         analysis::{context::AnalysisContext, expression::Expression, local::Local},
-        bail,
-        context::Definitions,
-        ensure,
+        bail, ensure,
         error::{
             Context, Error, ErrorId, ErrorLevel, Result, ResultCollector, WithErrSpan, unsupported,
         },
         execution::{ExecutionContext, ExpressionOutput},
         pass_control_flow,
+        scopes::Definitions,
         type_::Type,
     },
     indexmap::IndexMap,

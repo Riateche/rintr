@@ -43,10 +43,10 @@ pub use {
 use {
     crate::{
         Context, bail,
-        context::Definitions,
         definitions::{impl_::InherentImplItem, trait_impl::AssociatedTypeDefinition},
         error::{ErrorLevel, Result},
         namespace::NamespaceKind,
+        scopes::Definitions,
         type_::Type,
     },
     derive_more::From,

@@ -1,12 +1,12 @@
 use {
     crate::{
         ScopePath,
-        context::Definitions,
         definitions::TraitInstance,
         ensure,
         error::{Error, ErrorId, ErrorLevel, Result},
         operators::WELL_KNOWN_TRAITS,
         path_resolver::{PathContext, resolve_path_as_trait},
+        scopes::Definitions,
         type_::Type,
         type_inference::syn_type_to_type,
     },
@@ -272,9 +272,7 @@ impl Bounds {
                             new_requirements.push(Requirement::Trait(new_trait_instance));
                         } else {
                             let trait_impl = context
-                                .scopes
                                 .trait_impl(
-                                    context,
                                     &new_type,
                                     (&new_trait_instance).into(),
                                     call_site,

@@ -1,8 +1,8 @@
 use {
     crate::{
-        context::Definitions,
         definitions::TraitInstance,
         error::{Context, ErrorLevel, Result},
+        scopes::Definitions,
         scopes::TraitRequest,
         type_::Type,
     },
@@ -45,9 +45,7 @@ impl UnresolvedAssociatedType {
             .substitute_params(context, span, mapping, error_level)?;
         if !new_self_type.has_type_params() {
             let impl_ = context
-                .scopes
                 .trait_impl(
-                    context,
                     &new_self_type,
                     TraitRequest::Instance(&new_trait),
                     span,

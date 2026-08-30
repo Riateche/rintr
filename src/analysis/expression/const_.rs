@@ -1,10 +1,10 @@
 use {
     crate::{
         analysis::context::AnalysisContext,
-        context::Definitions,
         definitions::ConstDefinition,
         error::{ErrorLevel, Result},
         execution::{ExecutionContext, ExpressionOutput, evaluate_const},
+        scopes::Definitions,
         type_::Type,
     },
     indexmap::IndexMap,

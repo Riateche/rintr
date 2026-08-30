@@ -1,10 +1,10 @@
 use {
     crate::{
         ScopePath,
-        context::Definitions,
         definitions::StructDefinition,
         error::{ErrorLevel, Result},
         execution::MemoryRef,
+        scopes::Definitions,
         type_::{SEARCHABLE_PLACEHOLDER, Type},
     },
     itertools::Itertools,

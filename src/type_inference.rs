@@ -1,10 +1,10 @@
 use {
     crate::{
         ScopePath, bail,
-        context::Definitions,
         definitions::TypeParameter,
         error::{Error, ErrorId, ErrorLevel, Result, unsupported},
         path_resolver::{PathContext, resolve_path_as_type},
+        scopes::Definitions,
         type_::{PointerType, Type},
     },
     indexmap::IndexMap,

@@ -2,9 +2,9 @@ use {
     crate::{
         analysis::context::AnalysisContext,
         bail,
-        context::Definitions,
         error::{Error, ErrorId, ErrorLevel, Result, unsupported},
         execution::{MemoryRef, MemoryStore},
+        scopes::Definitions,
         type_::{FloatType, IntegerType, NumericType, Type},
     },
     indexmap::IndexMap,

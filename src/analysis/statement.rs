@@ -3,8 +3,8 @@ use {
         analysis::{
             LocalBindingIdent, context::AnalysisContext, expression::Expression, local::Local,
         },
-        context::Definitions,
         error::{ErrorLevel, Result},
+        scopes::Definitions,
         type_::Type,
     },
     indexmap::IndexMap,

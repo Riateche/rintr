@@ -770,9 +770,8 @@ pub fn override_builtins(context: &mut InterpreterContext, overflow_checks: bool
 
     #[allow(clippy::iter_over_hash_type, reason = "order doesn't matter")]
     for (self_type, mut overrides) in overrides_map {
-        let impls = context
-            .scopes
-            .trait_impls_for_type(&CORE_PACKAGE_ID, &self_type)?;
+        let definitions = context.definitions();
+        let impls = definitions.trait_impls_for_type(&CORE_PACKAGE_ID, &self_type)?;
         for impl_ in impls {
             if let Some(override_) = overrides.swap_remove(&(
                 impl_.trait_path().clone(),
@@ -791,7 +790,7 @@ pub fn override_builtins(context: &mut InterpreterContext, overflow_checks: bool
         }
         if !overrides.is_empty() {
             let existing = context
-                .scopes
+                .definitions()
                 .trait_impls_for_type(&CORE_PACKAGE_ID, &self_type)?
                 .map(|impl_| format!("`{}`", impl_.trait_instance()))
                 .join(", ");

@@ -3,11 +3,11 @@ use {
         analysis::{
             context::AnalysisContext, expression::Expression, local::Local, pattern::Pattern,
         },
-        context::Definitions,
         error::{Error, ErrorId, ErrorLevel, Result, ResultCollector},
         execution::{ExecutionContext, ExpressionOutput},
         pass_control_flow,
         scope_path::ScopePathComponent,
+        scopes::Definitions,
         type_::Type,
     },
     indexmap::IndexMap,

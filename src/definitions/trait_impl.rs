@@ -1,7 +1,6 @@
 use {
     crate::{
         bail,
-        context::Definitions,
         definitions::{
             ConstDefinition, ImplItemDefinition, ImplItemDefinitionOrError, MethodDefinition,
             Partial, TraitDefinition, TraitInstance, TraitPath, TypeParameter, TypeParameters,
@@ -11,6 +10,7 @@ use {
         namespace::NamespaceKind,
         path_resolver::{PathContext, resolve_path_as_trait},
         scope_path::{ScopePath, ScopePathComponent},
+        scopes::Definitions,
         type_::Type,
         type_inference::syn_type_to_type,
     },
@@ -285,9 +285,7 @@ impl TraitImpl {
         );
         let path = self.scope_path(error_level)?;
         context
-            .scopes
-            .package(path.package_id())?
-            .definitions()
+            .package_definitions(path.package_id())?
             .trait_impls
             .get_or_parse_partial(
                 path,
@@ -307,9 +305,7 @@ impl TraitImpl {
     ) -> Result<R> {
         let path = self.scope_path(error_level)?;
         context
-            .scopes
-            .package(path.package_id())?
-            .definitions()
+            .package_definitions(path.package_id())?
             .trait_impls
             .modify_partial(
                 path,
@@ -489,9 +485,7 @@ impl AssociatedTypeDefinition {
             None
         };
         let params = &context.scopes.get(type_scope_path)?.type_params;
-        let bounds = context
-            .scopes
-            .scope_bounds(context, type_scope_path, error_level)?;
+        let bounds = context.scope_bounds(type_scope_path, error_level)?;
         let type_params = TypeParameters::new(params.to_vec(), bounds.clone());
         Ok(Self(Arc::new(AssociatedTypeDefinitionInner {
             ident: ident.clone(),
@@ -599,9 +593,7 @@ impl ResolvedTraitImpl {
         error_level: ErrorLevel,
     ) -> Result<Self> {
         let type_params = context.scopes.get(impl_scope_path)?.type_params.clone();
-        let bounds = context
-            .scopes
-            .scope_bounds(context, impl_scope_path, error_level)?;
+        let bounds = context.scope_bounds(impl_scope_path, error_level)?;
         let type_params = TypeParameters::new(type_params, bounds);
         let trait_parent_scope_path = trait_instance
             .trait_()

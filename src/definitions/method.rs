@@ -1,13 +1,13 @@
 use {
     crate::{
         ScopePath,
-        context::Definitions,
         definitions::{
             FunctionDefinition, TraitDefinition, TraitInstance, TypeParameters,
             function::FunctionItemKind,
         },
         error::{ErrorLevel, Result},
         scope_path::ScopePathComponent,
+        scopes::Definitions,
         type_::Type,
     },
     derivative::Derivative,

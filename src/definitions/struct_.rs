@@ -2,10 +2,10 @@
 
 use {
     crate::{
-        context::Definitions,
         definitions::{FieldsDefinitionKind, FunctionDefinition, TypeParameter, TypeParameters},
         error::{Error, ErrorId, ErrorLevel, Result},
         scope_path::ScopePath,
+        scopes::Definitions,
         type_::{FnType, StructType, Type},
     },
     indexmap::IndexMap,
@@ -80,9 +80,7 @@ impl StructItem {
         // cache entry, so a unit struct is parsed once whichever namespace reaches it first.
         let path = &self.0.struct_scope_path;
         context
-            .scopes
-            .package(path.package_id())?
-            .definitions()
+            .package_definitions(path.package_id())?
             .structs
             .get_or_parse(
                 path,
@@ -156,9 +154,7 @@ impl StructDefinition {
         type_parameters: Vec<TypeParameter>,
         error_level: ErrorLevel,
     ) -> Result<Self> {
-        let bounds = context
-            .scopes
-            .scope_bounds(context, struct_scope_path, error_level)?;
+        let bounds = context.scope_bounds(struct_scope_path, error_level)?;
         let fields =
             FieldsDefinitionKind::parse(context, struct_scope_path, &item.fields, error_level)?;
         Ok(Self(Arc::new(StructDefinitionInner {
@@ -301,9 +297,7 @@ impl StructValueItem {
         // cache entry, so a unit struct is parsed once whichever namespace reaches it first.
         let path = &self.0.struct_scope_path;
         context
-            .scopes
-            .package(path.package_id())?
-            .definitions()
+            .package_definitions(path.package_id())?
             .structs
             .get_or_parse(
                 path,

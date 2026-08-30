@@ -1,11 +1,11 @@
 use {
     crate::{
         analysis::{context::AnalysisContext, expression::Expression, local::Local, member_text},
-        context::Definitions,
         definitions::{FieldsDefinitionKind, StructDefinition},
         error::{Context, Error, ErrorId, ErrorLevel, Result, ResultCollector},
         execution::{ExecutionContext, ExpressionOutput},
         pass_control_flow,
+        scopes::Definitions,
         type_::{TupleType, Type},
     },
     cadd::convert::IntoType,

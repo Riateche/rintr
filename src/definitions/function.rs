@@ -5,7 +5,6 @@ use {
         analysis::{FunctionAnalysisInput, FunctionBody, SynFn},
         bail,
         builtins::BuiltinFn,
-        context::Definitions,
         definitions::{
             EnumVariantDefinition, StructDefinition, StructOrVariantDefinition, TraitInstance,
             TypeParameter, generic_param::TypeParameters, trait_::instantiated_trait,
@@ -14,6 +13,7 @@ use {
         parser::ItemFnNoBody,
         path_resolver::PathContext,
         scope_path::ScopePath,
+        scopes::Definitions,
         scopes::TraitRequest,
         type_::{FnType, Type},
         type_inference::{syn_return_type_to_type, syn_type_to_type},
@@ -124,9 +124,7 @@ impl FunctionItem {
     ) -> Result<FunctionDefinition> {
         let path = &self.0.fn_scope_path;
         context
-            .scopes
-            .package(path.package_id())?
-            .definitions()
+            .package_definitions(path.package_id())?
             .functions
             .get_or_parse(
                 path,
@@ -154,9 +152,7 @@ impl FunctionItem {
     ) -> Result<R> {
         let path = &self.0.fn_scope_path;
         context
-            .scopes
-            .package(path.package_id())?
-            .definitions()
+            .package_definitions(path.package_id())?
             .functions
             .modify(
                 path,
@@ -241,9 +237,7 @@ impl FunctionDefinition {
         let return_type =
             syn_return_type_to_type(context, fn_scope_path, &item.sig().output, error_level)?;
         let generics = context.scopes.get(fn_scope_path)?.type_params.clone();
-        let bounds = context
-            .scopes
-            .scope_bounds(context, fn_scope_path, error_level)?;
+        let bounds = context.scope_bounds(fn_scope_path, error_level)?;
 
         let impl_or_trait_params = match item {
             FunctionItemKind::Regular(_) | FunctionItemKind::NoBody(_) => None,
@@ -427,8 +421,7 @@ impl FunctionDefinition {
             return Ok(self);
         };
 
-        let trait_impl = context.scopes.trait_impl(
-            context,
+        let trait_impl = context.trait_impl(
             &self_type,
             TraitRequest::Instance(&trait_instance),
             span,
@@ -473,9 +466,7 @@ impl FunctionDefinition {
         // arguments into a clone of it.
         let path = &self.0.fn_scope_path;
         let body = context
-            .scopes
-            .package(path.package_id())?
-            .definitions()
+            .package_definitions(path.package_id())?
             .function_bodies
             .get_or_parse(
                 path,

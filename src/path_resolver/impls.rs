@@ -38,7 +38,7 @@ pub fn lookup_type_associated_item(
             error_level,
             namespace: Some(ctx.segment_namespace),
         };
-        match ctx.interpreter.scopes.associated_item(query) {
+        match ctx.interpreter.associated_item(query) {
             Ok(impl_item) => return Ok(ResolvedPath::ImplItem(impl_item)),
             Err(err) => {
                 error_details.add_details_filtering_first(
@@ -76,9 +76,7 @@ pub fn lookup_trait_item(ctx: SegmentContext<'_>, pos: &ResolutionPos) -> Result
             );
             let impl_ = ctx
                 .interpreter
-                .scopes
                 .trait_impl(
-                    ctx.interpreter,
                     qself_type,
                     (&trait_instance).into(),
                     &ctx.segment.span(),

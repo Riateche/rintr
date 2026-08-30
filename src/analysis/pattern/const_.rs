@@ -1,10 +1,10 @@
 use {
     crate::{
         analysis::context::AnalysisContext,
-        context::Definitions,
         definitions::ConstDefinition,
         error::{ErrorLevel, Result},
         execution::{ExecutionContext, MemoryRef, evaluate_const},
+        scopes::Definitions,
         type_::Type,
     },
     derive_more::From,

@@ -38,9 +38,9 @@ use {
     crate::{
         analysis::{LocalBindingIdent, PopulateStackSpaceContext, context::AnalysisContext},
         bail,
-        context::Definitions,
         error::{Error, ErrorId, ErrorLevel, Result, unsupported},
         execution::{ExecutionContext, MemoryRef},
+        scopes::Definitions,
         type_::Type,
     },
     derive_more::From,

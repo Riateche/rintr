@@ -1,5 +1,5 @@
 use {
-    crate::{ErrorLevel, Result, context::Definitions, execution::MemoryRef, type_::Type},
+    crate::{ErrorLevel, Result, execution::MemoryRef, scopes::Definitions, type_::Type},
     indexmap::IndexMap,
     proc_macro2::Span,
     serde::{Deserialize, Serialize},
