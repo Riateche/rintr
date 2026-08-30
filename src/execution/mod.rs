@@ -24,7 +24,7 @@ pub use self::{
 use {
     crate::{
         analysis::LocalBindingIdent,
-        context::InterpreterContext,
+        context::{InterpreterContext, StdoutSink},
         error::{Context, ErrorLevel, Result},
         type_::Type,
     },
@@ -80,6 +80,20 @@ impl CallFrame {
 #[derive(Debug)]
 pub struct ExecutionContext<'a, 'b> {
     pub interpreter: &'a InterpreterContext,
+    /// Memory this execution allocates from and loads references through.
+    ///
+    /// There is one [`Memory`] per interpreter and every execution shares it, including
+    /// const evaluation that runs before the program does (enum discriminants today,
+    /// const generics later) -- a value produced by one stage stays addressable in the
+    /// next. It is named here rather than reached through `interpreter` so that the
+    /// dependency is visible in the signature.
+    pub memory: &'a Memory,
+    /// Where `println!` writes, or `None` if this execution may not print.
+    ///
+    /// Const evaluation gets `None`: a const must not have side effects, and it can run
+    /// during item type resolution, long before the program does. Calls propagate the
+    /// field, so a function reached from a const body cannot print either.
+    pub stdout: Option<&'a StdoutSink>,
     pub frame: &'b mut CallFrame,
     pub error_level: ErrorLevel,
     pub self_stack_frame_slice: Option<Range<usize>>,
@@ -90,6 +104,8 @@ impl ExecutionContext<'_, '_> {
     pub fn reborrow(&mut self) -> ExecutionContext<'_, '_> {
         ExecutionContext {
             interpreter: self.interpreter,
+            memory: self.memory,
+            stdout: self.stdout,
             frame: self.frame,
             error_level: self.error_level,
             self_stack_frame_slice: self.self_stack_frame_slice.clone(),

@@ -100,11 +100,7 @@ where
         let arg1 = &input.arguments[0];
         let arg1_ptr = arg1.value.load_value::<usize>()?;
         let arg1_size = size_of::<T1>();
-        let arg1_target = input
-            .context
-            .interpreter
-            .memory
-            .load_ref(arg1_ptr, arg1_size)?;
+        let arg1_target = input.context.memory.load_ref(arg1_ptr, arg1_size)?;
         let arg1_value = arg1_target.load_value::<T1>()?;
         let output = f(&arg1_value);
         input.output_memory.store_and_clone(&output)
@@ -146,21 +142,13 @@ where
         let arg1 = &input.arguments[0];
         let arg1_ptr = arg1.value.load_value::<usize>()?;
         let arg1_size = size_of::<T1>();
-        let arg1_target = input
-            .context
-            .interpreter
-            .memory
-            .load_ref(arg1_ptr, arg1_size)?;
+        let arg1_target = input.context.memory.load_ref(arg1_ptr, arg1_size)?;
         let arg1_value = arg1_target.load_value::<T1>().with_err_span(&arg1.span)?;
 
         let arg2 = &input.arguments[1];
         let arg2_ptr = arg2.value.load_value::<usize>()?;
         let arg2_size = size_of::<T2>();
-        let arg2_target = input
-            .context
-            .interpreter
-            .memory
-            .load_ref(arg2_ptr, arg2_size)?;
+        let arg2_target = input.context.memory.load_ref(arg2_ptr, arg2_size)?;
         let arg2_value = arg2_target.load_value::<T2>().with_err_span(&arg2.span)?;
 
         let output = f(&arg1_value, &arg2_value);
@@ -891,7 +879,7 @@ fn const_eval_select(input: BuiltinFunctionInput<'_, '_>) -> Result<MemoryRef> {
         pos += size;
     }
 
-    let called_at_rt = called_at_rt.load_fn(&input.context.interpreter.memory)?;
+    let called_at_rt = called_at_rt.load_fn(input.context.memory)?;
     ensure!(
         split_args.len() == called_at_rt.fn_type().arguments().len(),
         ErrorLevel::Detailed,

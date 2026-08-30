@@ -193,7 +193,7 @@ impl FunctionPointerExpression {
 
     pub fn execute(&self, context: &mut ExecutionContext<'_, '_>) -> Result<ExpressionOutput> {
         let memory = context.self_stack_memory()?;
-        memory.store_fn(&self.definition, &context.interpreter.memory)?;
+        memory.store_fn(&self.definition, context.memory)?;
         Ok(ExpressionOutput::Value(memory))
     }
 

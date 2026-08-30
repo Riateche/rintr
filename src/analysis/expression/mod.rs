@@ -379,6 +379,8 @@ impl Expression {
     pub fn execute(&self, context: &mut ExecutionContext<'_, '_>) -> Result<ExpressionOutput> {
         let context = &mut ExecutionContext {
             interpreter: context.interpreter,
+            memory: context.memory,
+            stdout: context.stdout,
             frame: context.frame,
             error_level: context.error_level,
             self_stack_frame_slice: self.stack_frame_slice.clone(),

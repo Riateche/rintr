@@ -98,11 +98,11 @@ impl Interpreter {
     }
 
     pub fn set_capture_stdout(&mut self, value: bool) {
-        self.context.capture_stdout = value;
+        self.context.stdout.capture = value;
     }
 
     pub fn set_stdout_sender(&mut self, sender: Option<mpsc::SyncSender<Vec<u8>>>) {
-        self.context.stdout_sender = sender;
+        self.context.stdout.sender = sender;
     }
 
     pub fn has_package(&self, id: &PackageId) -> bool {
@@ -234,6 +234,8 @@ impl Interpreter {
         }
         let mut execution_context = ExecutionContext {
             interpreter: &self.context,
+            memory: &self.context.memory,
+            stdout: Some(&self.context.stdout),
             frame: &mut CallFrame::new(self.context.memory.allocate(0, 1)?, IndexMap::new()),
             error_level: ErrorLevel::Detailed,
             self_stack_frame_slice: None,
@@ -298,6 +300,8 @@ impl Interpreter {
 
             let mut execution_context = ExecutionContext {
                 interpreter: &self.context,
+                memory: &self.context.memory,
+                stdout: Some(&self.context.stdout),
                 frame: &mut CallFrame::new(self.context.memory.allocate(0, 1)?, IndexMap::new()),
                 error_level: ErrorLevel::Detailed,
                 self_stack_frame_slice: None,

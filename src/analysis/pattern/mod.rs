@@ -194,6 +194,8 @@ impl Pattern {
     ) -> Result<bool> {
         let context = &mut ExecutionContext {
             interpreter: context.interpreter,
+            memory: context.memory,
+            stdout: context.stdout,
             frame: context.frame,
             error_level: context.error_level,
             self_stack_frame_slice: self.stack_frame_slice.clone(),

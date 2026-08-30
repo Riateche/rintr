@@ -282,6 +282,7 @@ pub enum ErrorId {
     UnsizedType,
     DiscriminantConflict,
     UninitializedMemoryRead,
+    ConstStdoutAccess,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]

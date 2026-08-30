@@ -37,12 +37,42 @@ pub struct InterpreterContext {
 
     pub memory: Memory,
 
-    pub capture_stdout: bool,
     pub overflow_checks: bool,
 
     pub cache_dir: Option<PathBuf>,
 
-    pub stdout_sender: Option<mpsc::SyncSender<Vec<u8>>>,
+    pub stdout: StdoutSink,
+}
+
+/// Where a running program's output goes.
+///
+/// This is a capability, not just configuration: an execution that holds one can print, and
+/// one that does not, cannot. Const evaluation is given no sink, which is what makes
+/// `println!` in a const context an error rather than a side effect at resolution time.
+#[derive(Debug, Default)]
+pub struct StdoutSink {
+    pub capture: bool,
+    pub sender: Option<mpsc::SyncSender<Vec<u8>>>,
+}
+
+impl StdoutSink {
+    pub fn print(&self, data: impl AsRef<[u8]>) -> Result<()> {
+        if let Some(sender) = &self.sender
+            && self.capture
+        {
+            sender
+                .send(data.as_ref().to_vec())
+                .context(ErrorLevel::Detailed, "failed to send captured stdout")?;
+        } else {
+            stdout()
+                .write_all(data.as_ref())
+                .context(ErrorLevel::Detailed, "failed to write to stdout")?;
+            stdout()
+                .flush()
+                .context(ErrorLevel::Detailed, "failed to flush stdout")?;
+        }
+        Ok(())
+    }
 }
 
 impl std::fmt::Debug for InterpreterContext {
@@ -81,10 +111,12 @@ impl InterpreterContext {
             scopes: Scopes::new(),
             memory: Memory::new(),
             package_id: DEFAULT_PACKAGE_ID.clone(),
-            capture_stdout: config.capture_stdout,
             overflow_checks: config.overflow_checks,
             cache_dir: cache_dir.clone(),
-            stdout_sender: config.stdout_sender,
+            stdout: StdoutSink {
+                capture: config.capture_stdout,
+                sender: config.stdout_sender,
+            },
         };
 
         register_language_prelude(&mut context)?;
@@ -213,22 +245,12 @@ impl InterpreterContext {
         Ok(())
     }
 
+    /// Print interpreter output (test harness progress, failure reports).
+    ///
+    /// Program output does not go through here -- it goes through the
+    /// [`StdoutSink`](crate::context::StdoutSink) an execution holds, if it holds one.
     pub fn print_to_stdout(&self, data: impl AsRef<[u8]>) -> Result<()> {
-        if let Some(sender) = &self.stdout_sender
-            && self.capture_stdout
-        {
-            sender
-                .send(data.as_ref().to_vec())
-                .context(ErrorLevel::Detailed, "failed to send captured stdout")?;
-        } else {
-            stdout()
-                .write_all(data.as_ref())
-                .context(ErrorLevel::Detailed, "failed to write to stdout")?;
-            stdout()
-                .flush()
-                .context(ErrorLevel::Detailed, "failed to flush stdout")?;
-        }
-        Ok(())
+        self.stdout.print(data)
     }
 }
 
