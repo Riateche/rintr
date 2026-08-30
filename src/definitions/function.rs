@@ -5,7 +5,7 @@ use {
         analysis::{FunctionAnalysisInput, FunctionBody, SynFn},
         bail,
         builtins::BuiltinFn,
-        context::InterpreterContext,
+        context::Definitions,
         definitions::{
             EnumVariantDefinition, StructDefinition, StructOrVariantDefinition, TraitInstance,
             TypeParameter, as_mut_unwrap, bounds::Bounds, generic_param::TypeParameters,
@@ -120,7 +120,7 @@ impl FunctionItem {
 
     pub fn definition(
         &self,
-        context: &InterpreterContext,
+        context: Definitions<'_>,
         error_level: ErrorLevel,
     ) -> Result<FunctionDefinition> {
         let lock = self.definition_mut(context, error_level)?;
@@ -129,7 +129,7 @@ impl FunctionItem {
 
     pub fn definition_mut(
         &self,
-        context: &InterpreterContext,
+        context: Definitions<'_>,
         error_level: ErrorLevel,
     ) -> Result<MappedMutexGuard<'_, FunctionDefinition>> {
         let mut lock = self.0.definition.lock();
@@ -180,7 +180,7 @@ impl Hash for FunctionDefinition {
 
 impl FunctionDefinition {
     pub fn parse(
-        context: &InterpreterContext,
+        context: Definitions<'_>,
         fn_scope_path: &ScopePath,
         item: &FunctionItemKind,
         error_level: ErrorLevel,
@@ -331,7 +331,7 @@ impl FunctionDefinition {
 
     pub fn substitute_params(
         &self,
-        context: &InterpreterContext,
+        context: Definitions<'_>,
         span: &Span,
         mapping: &IndexMap<Type, Type>,
         known_impl: Option<&(Type, TraitInstance)>,
@@ -383,7 +383,7 @@ impl FunctionDefinition {
     /// implementation behind them.
     fn resolve_trait_item(
         self,
-        context: &InterpreterContext,
+        context: Definitions<'_>,
         span: &Span,
         error_level: ErrorLevel,
     ) -> Result<Self> {
@@ -418,7 +418,7 @@ impl FunctionDefinition {
 
     pub fn analyzed_body(
         &self,
-        context: &InterpreterContext,
+        context: Definitions<'_>,
         error_level: ErrorLevel,
     ) -> Result<FunctionBody> {
         let FunctionImplementation::Regular(input, body) = &self.0.implementation else {
@@ -474,7 +474,7 @@ pub enum FunctionImplementation {
 impl FunctionImplementation {
     pub fn substitute_params(
         &self,
-        context: &InterpreterContext,
+        context: Definitions<'_>,
         span: &Span,
         mapping: &IndexMap<Type, Type>,
         error_level: ErrorLevel,

@@ -24,7 +24,7 @@ pub use self::{
 use {
     crate::{
         analysis::LocalBindingIdent,
-        context::{InterpreterContext, StdoutSink},
+        context::{Definitions, StdoutSink},
         error::{Context, ErrorLevel, Result},
         type_::Type,
     },
@@ -79,15 +79,7 @@ impl CallFrame {
 
 #[derive(Debug)]
 pub struct ExecutionContext<'a, 'b> {
-    pub interpreter: &'a InterpreterContext,
-    /// Memory this execution allocates from and loads references through.
-    ///
-    /// There is one [`Memory`] per interpreter and every execution shares it, including
-    /// const evaluation that runs before the program does (enum discriminants today,
-    /// const generics later) -- a value produced by one stage stays addressable in the
-    /// next. It is named here rather than reached through `interpreter` so that the
-    /// dependency is visible in the signature.
-    pub memory: &'a Memory,
+    pub interpreter: Definitions<'a>,
     /// Where `println!` writes, or `None` if this execution may not print.
     ///
     /// Const evaluation gets `None`: a const must not have side effects, and it can run
@@ -100,17 +92,27 @@ pub struct ExecutionContext<'a, 'b> {
     pub self_type: Option<&'a Type>,
 }
 
-impl ExecutionContext<'_, '_> {
+impl<'a> ExecutionContext<'a, '_> {
     pub fn reborrow(&mut self) -> ExecutionContext<'_, '_> {
         ExecutionContext {
             interpreter: self.interpreter,
-            memory: self.memory,
             stdout: self.stdout,
             frame: self.frame,
             error_level: self.error_level,
             self_stack_frame_slice: self.self_stack_frame_slice.clone(),
             self_type: self.self_type,
         }
+    }
+
+    /// Memory this execution allocates from and loads references through.
+    ///
+    /// There is one [`Memory`] per interpreter and every execution shares it, including
+    /// const evaluation that runs before the program does (enum discriminants today,
+    /// const generics later) -- a value produced by one stage stays addressable in the
+    /// next. It comes from [`Definitions`] because being able to run code is exactly
+    /// what that handle grants.
+    pub fn memory(&self) -> &'a Memory {
+        self.interpreter.memory
     }
 
     pub fn self_stack_memory(&self) -> Result<MemoryRef> {

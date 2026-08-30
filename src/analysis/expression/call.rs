@@ -9,7 +9,7 @@ use {
             local::Local,
         },
         bail,
-        context::InterpreterContext,
+        context::Definitions,
         definitions::MethodDefinition,
         error::{Error, ErrorId, ErrorLevel, Result, ResultCollector},
         execution::{ExecutionContext, ExpressionOutput, call_function},
@@ -231,7 +231,7 @@ impl CallExpression {
             ExpressionKind::FunctionPointer(callable) => callable.definition.clone(),
             _ => {
                 let callable = pass_control_flow!(self.callable.execute(context)?);
-                callable.load_fn(context.memory)?
+                callable.load_fn(context.memory())?
             }
         };
 
@@ -255,7 +255,7 @@ impl CallExpression {
 
     pub fn substitute_params(
         &self,
-        context: &InterpreterContext,
+        context: Definitions<'_>,
         span: &Span,
         mapping: &IndexMap<Type, Type>,
         error_level: ErrorLevel,

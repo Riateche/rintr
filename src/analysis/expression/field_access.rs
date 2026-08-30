@@ -1,7 +1,7 @@
 use {
     crate::{
         analysis::{context::AnalysisContext, expression::Expression, local::Local, member_text},
-        context::InterpreterContext,
+        context::Definitions,
         definitions::{FieldsDefinitionKind, StructDefinition},
         error::{Context, Error, ErrorId, ErrorLevel, Result, ResultCollector},
         execution::{ExecutionContext, ExpressionOutput},
@@ -24,7 +24,7 @@ pub enum FieldAccessKind {
 impl FieldAccessKind {
     pub fn substitute_params(
         &self,
-        context: &InterpreterContext,
+        context: Definitions<'_>,
         span: &Span,
         mapping: &IndexMap<Type, Type>,
         error_level: ErrorLevel,
@@ -170,7 +170,7 @@ impl FieldAccessExpression {
 
     pub fn substitute_params(
         &self,
-        context: &InterpreterContext,
+        context: Definitions<'_>,
         span: &Span,
         mapping: &IndexMap<Type, Type>,
         error_level: ErrorLevel,

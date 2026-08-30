@@ -4,7 +4,7 @@ use {
         Error, ErrorId,
         analysis::{ConstAnalysisInput, ConstBody, SynConst},
         bail,
-        context::InterpreterContext,
+        context::Definitions,
         definitions::{
             FieldsDefinitionKind, FunctionDefinition, TypeParameter, TypeParameters, bounds::Bounds,
         },
@@ -81,7 +81,7 @@ impl EnumItem {
 
     pub fn definition(
         &self,
-        context: &InterpreterContext,
+        context: Definitions<'_>,
         error_level: ErrorLevel,
     ) -> Result<EnumDefinition> {
         let mut lock = self.0.definition.lock();
@@ -175,7 +175,7 @@ impl Hash for EnumDefinition {
 
 impl EnumDefinition {
     pub fn parse(
-        context: &InterpreterContext,
+        context: Definitions<'_>,
         enum_scope_path: &ScopePath,
         item: &EnumItem,
         error_level: ErrorLevel,
@@ -245,7 +245,7 @@ impl EnumDefinition {
         self.0.repr_discriminant_type.is_some() || self.0.variants.len() > 1
     }
 
-    pub fn byte_size(&self, context: &InterpreterContext, span: &Span) -> Result<Option<usize>> {
+    pub fn byte_size(&self, context: Definitions<'_>, span: &Span) -> Result<Option<usize>> {
         if self.0.variants.is_empty() {
             return Ok(Some(0));
         }
@@ -268,7 +268,7 @@ impl EnumDefinition {
     pub fn display(
         &self,
         memory: &MemoryRef,
-        context: &InterpreterContext,
+        context: Definitions<'_>,
         span: &Span,
     ) -> Result<String> {
         if self.0.variants.is_empty() {
@@ -337,7 +337,7 @@ impl EnumDefinition {
 
     pub fn substitute_params(
         &self,
-        context: &InterpreterContext,
+        context: Definitions<'_>,
         span: &Span,
         mapping: &IndexMap<Type, Type>,
         error_level: ErrorLevel,
@@ -421,7 +421,7 @@ impl EnumVariantItem {
 
     pub fn definition(
         &self,
-        context: &InterpreterContext,
+        context: Definitions<'_>,
         error_level: ErrorLevel,
     ) -> Result<EnumVariantDefinition> {
         let item = context.scopes.enum_item(&self.0.path.enum_scope)?.clone();
@@ -656,7 +656,7 @@ impl Hash for EnumVariantDefinition {
 
 impl EnumVariantDefinitionInfo {
     pub fn parse(
-        context: &InterpreterContext,
+        context: Definitions<'_>,
         enum_scope_path: &ScopePath,
         item: &syn::Variant,
         discriminant_type: IntegerType,
@@ -682,7 +682,7 @@ impl EnumVariantDefinitionInfo {
 
     pub fn substitute_params(
         &self,
-        context: &InterpreterContext,
+        context: Definitions<'_>,
         span: &Span,
         mapping: &IndexMap<Type, Type>,
         error_level: ErrorLevel,
@@ -758,7 +758,7 @@ impl EnumVariantDefinition {
 
     pub fn substitute_params(
         &self,
-        context: &InterpreterContext,
+        context: Definitions<'_>,
         span: &Span,
         mapping: &IndexMap<Type, Type>,
         error_level: ErrorLevel,
@@ -800,7 +800,7 @@ impl EnumVariantDefinition {
 }
 
 fn parse_discriminant_repr(
-    context: &InterpreterContext,
+    context: Definitions<'_>,
     enum_scope_path: &ScopePath,
     item: &syn::Variant,
     discriminant_type: IntegerType,
@@ -834,7 +834,7 @@ fn parse_discriminant_repr(
     // stay usable as memory references in the next.
     // TODO: deallocate
     let output_memory = context.memory.allocate(discriminant_type.byte_size(), 1)?;
-    let value = execute_const_body(context, &context.memory, &body, &output_memory, error_level)?;
+    let value = execute_const_body(context, &body, &output_memory, error_level)?;
     let value = match discriminant_type {
         IntegerType::I8 => value.load_value::<i8>()?.into(),
         IntegerType::I16 => value.load_value::<i16>()?.into(),
@@ -867,7 +867,7 @@ impl EnumVariantValueItem {
 
     pub fn definition(
         &self,
-        context: &InterpreterContext,
+        context: Definitions<'_>,
         error_level: ErrorLevel,
     ) -> Result<EnumVariantDefinition> {
         self.0.definition(context, error_level)

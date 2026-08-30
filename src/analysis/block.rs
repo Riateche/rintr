@@ -4,7 +4,7 @@ use {
             PopulateStackSpaceContext, context::AnalysisContext, expression::Expression,
             pattern::PatternKind, statement::Statement,
         },
-        context::InterpreterContext,
+        context::Definitions,
         error::{ErrorLevel, Result},
         execution::{BreakRequest, ExecutionContext, ExpressionOutput, MemoryRef, ReturnRequest},
         pass_control_flow,
@@ -169,7 +169,7 @@ impl Block {
 
     pub fn substitute_params(
         &self,
-        context: &InterpreterContext,
+        context: Definitions<'_>,
         span: &Span,
         mapping: &IndexMap<Type, Type>,
         error_level: ErrorLevel,

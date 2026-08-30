@@ -1,7 +1,7 @@
 use {
     crate::{
         ScopePath,
-        context::InterpreterContext,
+        context::Definitions,
         definitions::TraitInstance,
         ensure,
         error::{Error, ErrorId, ErrorLevel, Result},
@@ -32,7 +32,7 @@ pub enum Bound {
 }
 
 pub fn parse_requirements(
-    context: &InterpreterContext,
+    context: Definitions<'_>,
     scope_path: &ScopePath,
     self_type: &Type,
     bounds: &Punctuated<syn::TypeParamBound, Token![+]>,
@@ -74,7 +74,7 @@ pub fn parse_requirements(
 
 impl Bound {
     pub fn parse(
-        context: &InterpreterContext,
+        context: Definitions<'_>,
         scope_path: &ScopePath,
         type_: &syn::Type,
         bounds: &Punctuated<syn::TypeParamBound, Token![+]>,
@@ -97,7 +97,7 @@ impl Bound {
     }
 
     pub fn parse_type_param(
-        context: &InterpreterContext,
+        context: Definitions<'_>,
         scope_path: &ScopePath,
         param: &syn::TypeParam,
         error_level: ErrorLevel,
@@ -144,7 +144,7 @@ impl Bounds {
     }
 
     pub fn parse(
-        context: &InterpreterContext,
+        context: Definitions<'_>,
         scope_path: &ScopePath,
         syn_generics: &syn::Generics,
         error_level: ErrorLevel,
@@ -201,7 +201,7 @@ impl Bounds {
         &self,
         mapping: &IndexMap<Type, Type>,
         known_impl: Option<&(Type, TraitInstance)>,
-        context: &InterpreterContext,
+        context: Definitions<'_>,
         call_site: &Span,
         error_level: ErrorLevel,
     ) -> Result<Bounds> {

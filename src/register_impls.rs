@@ -27,7 +27,7 @@ pub fn register_impls<'a>(
                 let impl_scope_path = scope_path.join(ScopePathComponent::impl_(item_impl));
 
                 let self_type = match syn_type_to_type(
-                    context,
+                    context.definitions(),
                     &impl_scope_path,
                     &item_impl.self_ty,
                     PathContext::Regular,
@@ -51,7 +51,7 @@ pub fn register_impls<'a>(
                     }
 
                     match TraitImpl::parse(
-                        context,
+                        context.definitions(),
                         &impl_scope_path,
                         Arc::new(item_impl.clone()),
                         ErrorLevel::Minimal,
@@ -79,7 +79,7 @@ pub fn register_impls<'a>(
                 } else {
                     // Not trait impl, just regular impl.
                     match InherentImpl::parse(
-                        context,
+                        context.definitions(),
                         &impl_scope_path,
                         Arc::new(item_impl.clone()),
                         ErrorLevel::Minimal,

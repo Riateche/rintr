@@ -13,7 +13,7 @@ use {
         },
         bail,
         binding::{Binding, BindingFrameKind, BindingFrames},
-        context::InterpreterContext,
+        context::Definitions,
         definitions::TypeParameters,
         ensure,
         error::ResultCollector,
@@ -77,7 +77,7 @@ pub enum FunctionOrConstBody {
 const MAX_ITERATIONS: usize = 64;
 
 pub fn resolve_function_or_const(
-    context: &InterpreterContext,
+    context: Definitions<'_>,
     input: &AnalysisInput,
 ) -> Result<FunctionOrConstBody> {
     let mut had_progress = false;

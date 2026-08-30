@@ -5,10 +5,10 @@ use {
         analysis::ConstBody,
         bail,
         builtins::{BuiltinFunctionArgument, BuiltinFunctionInput},
-        context::InterpreterContext,
+        context::Definitions,
         definitions::{ConstDefinition, FunctionDefinition, FunctionImplementation},
         error::{Error, ErrorId, ErrorLevel, Result},
-        execution::{CallFrame, ExecutionContext, ExpressionOutput, Memory, MemoryRef},
+        execution::{CallFrame, ExecutionContext, ExpressionOutput, MemoryRef},
     },
     proc_macro2::Span,
     std::borrow::Cow,
@@ -83,13 +83,12 @@ pub fn call_function(
             // local initialized from its position, so binding them is the body's job.
             let stack_frame_size_info = body.stack_frame_size_info()?;
             let stack_memory = context
-                .memory
+                .memory()
                 .allocate(stack_frame_size_info.stack_frame_size, 1)?;
             let mut frame = CallFrame::new(stack_memory, stack_frame_size_info.locals.clone());
             frame.set_arguments(arguments);
             let mut context = ExecutionContext {
                 interpreter: context.interpreter,
-                memory: context.memory,
                 stdout: context.stdout,
                 frame: &mut frame,
                 error_level: context.error_level,
@@ -144,7 +143,6 @@ pub fn evaluate_const(
     let body = definition.analyzed_body(context.interpreter, context.error_level)?;
     execute_const_body(
         context.interpreter,
-        context.memory,
         &body,
         output_memory,
         context.error_level,
@@ -153,21 +151,22 @@ pub fn evaluate_const(
 
 /// Evaluate an analyzed const body in a frame of its own.
 ///
-/// Callers pass the interpreter's [`Memory`] -- const evaluation and execution share one,
-/// so a const evaluated during item resolution leaves its values addressable later.
+/// Allocates from the interpreter's single [`Memory`], reached through `interpreter` --
+/// const evaluation and execution share one, so a const evaluated during item resolution
+/// leaves its values addressable later.
 pub fn execute_const_body(
-    interpreter: &InterpreterContext,
-    memory: &Memory,
+    interpreter: Definitions<'_>,
     body: &ConstBody,
     output_memory: &MemoryRef,
     error_level: ErrorLevel,
 ) -> Result<MemoryRef> {
     let stack_frame_size_info = body.stack_frame_size_info()?;
-    let stack_memory = memory.allocate(stack_frame_size_info.stack_frame_size, 1)?;
+    let stack_memory = interpreter
+        .memory
+        .allocate(stack_frame_size_info.stack_frame_size, 1)?;
     let mut frame = CallFrame::new(stack_memory, stack_frame_size_info.locals.clone());
     let mut context = ExecutionContext {
         interpreter,
-        memory,
         // Const evaluation never prints -- see `ExecutionContext::stdout`.
         stdout: None,
         frame: &mut frame,

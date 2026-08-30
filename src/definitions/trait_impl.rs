@@ -1,7 +1,7 @@
 use {
     crate::{
         bail,
-        context::InterpreterContext,
+        context::Definitions,
         definitions::{
             ConstDefinition, ImplItemDefinition, ImplItemDefinitionOrError, MethodDefinition,
             TraitDefinition, TraitInstance, TraitPath, TypeParameter, TypeParameters,
@@ -144,7 +144,7 @@ thread_local! {
 
 impl TraitImpl {
     pub fn parse(
-        context: &InterpreterContext,
+        context: Definitions<'_>,
         impl_scope_path: &ScopePath,
         item: Arc<syn::ItemImpl>,
         error_level: ErrorLevel,
@@ -286,7 +286,7 @@ impl TraitImpl {
 
     pub fn resolved(
         &self,
-        context: &InterpreterContext,
+        context: Definitions<'_>,
         error_level: ErrorLevel,
     ) -> Result<ResolvedTraitImpl> {
         tracing::trace!(
@@ -329,7 +329,7 @@ impl TraitImpl {
 
     pub fn resolved_mut(
         &self,
-        context: &InterpreterContext,
+        context: Definitions<'_>,
         error_level: ErrorLevel,
     ) -> Result<MappedMutexGuard<'_, ResolvedTraitImpl>> {
         let _ = self.resolved(context, error_level)?;
@@ -424,7 +424,7 @@ impl Hash for AssociatedTypeDefinition {
 }
 
 pub struct AssociatedTypeParseInput<'a> {
-    pub context: &'a InterpreterContext,
+    pub context: Definitions<'a>,
     pub self_type: &'a Type,
     pub trait_: &'a TraitInstance,
     pub type_scope_path: &'a ScopePath,
@@ -496,7 +496,7 @@ impl AssociatedTypeDefinition {
 
     pub fn substitute_params(
         &self,
-        context: &InterpreterContext,
+        context: Definitions<'_>,
         span: &Span,
         mapping: &IndexMap<Type, Type>,
         known_impl: Option<&(Type, TraitInstance)>,
@@ -563,7 +563,7 @@ impl Hash for ResolvedTraitImpl {
 impl ResolvedTraitImpl {
     pub fn parse(
         slot: &Arc<Mutex<Option<ResolvedTraitImpl>>>,
-        context: &InterpreterContext,
+        context: Definitions<'_>,
         impl_scope_path: &ScopePath,
         trait_instance: &TraitInstance,
         self_type: &Type,
@@ -896,7 +896,7 @@ impl ResolvedTraitImpl {
     /// on the `impl`'s type parameters.
     pub fn substitute_params(
         &self,
-        context: &InterpreterContext,
+        context: Definitions<'_>,
         span: &Span,
         mapping: &IndexMap<Type, Type>,
         error_level: ErrorLevel,

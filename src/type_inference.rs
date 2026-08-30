@@ -1,7 +1,7 @@
 use {
     crate::{
         ScopePath, bail,
-        context::InterpreterContext,
+        context::Definitions,
         definitions::TypeParameter,
         error::{Error, ErrorId, ErrorLevel, Result, unsupported},
         path_resolver::{PathContext, resolve_path_as_type},
@@ -12,7 +12,7 @@ use {
 };
 
 pub fn syn_type_to_type(
-    context: &InterpreterContext,
+    context: Definitions<'_>,
     scope_path: &ScopePath,
     type_: &syn::Type,
     path_context: PathContext,
@@ -65,7 +65,7 @@ pub fn syn_type_to_type(
 }
 
 pub fn syn_return_type_to_type(
-    context: &InterpreterContext,
+    context: Definitions<'_>,
     scope_path: &ScopePath,
     output: &syn::ReturnType,
     error_level: ErrorLevel,

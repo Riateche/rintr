@@ -1,7 +1,7 @@
 use {
     crate::{
         ScopePath,
-        context::InterpreterContext,
+        context::Definitions,
         definitions::{
             FunctionDefinition, TraitDefinition, TraitInstance, TypeParameters,
             function::FunctionItemKind,
@@ -69,7 +69,7 @@ impl TraitFnItem {
 
 impl MethodDefinition {
     pub fn parse(
-        context: &InterpreterContext,
+        context: Definitions<'_>,
         impl_or_trait_scope_path: &ScopePath,
         impl_or_trait_params: TypeParameters,
         self_type: &Type,
@@ -106,7 +106,7 @@ impl MethodDefinition {
 
     pub fn substitute_params(
         &self,
-        context: &InterpreterContext,
+        context: Definitions<'_>,
         span: &Span,
         mapping: &IndexMap<Type, Type>,
         known_impl: Option<&(Type, TraitInstance)>,

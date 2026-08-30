@@ -5,7 +5,7 @@ use {
         ScopePath,
         analysis::{ConstAnalysisInput, ConstBody},
         bail,
-        context::InterpreterContext,
+        context::Definitions,
         definitions::{TraitInstance, TypeParameters, trait_::instantiated_trait},
         error::{Context, ErrorLevel, Result},
         path_resolver::PathContext,
@@ -66,7 +66,7 @@ impl ConstItem {
 
     pub fn definition(
         &self,
-        context: &InterpreterContext,
+        context: Definitions<'_>,
         error_level: ErrorLevel,
     ) -> Result<ConstDefinition> {
         let mut lock = self.0.definition.lock();
@@ -130,7 +130,7 @@ impl Hash for ConstDefinition {
 impl ConstDefinition {
     /// Parse a `const` item outside of an `impl`.
     pub fn parse_non_impl(
-        context: &InterpreterContext,
+        context: Definitions<'_>,
         parent_scope_path: &ScopePath,
         item: &syn::ItemConst,
         error_level: ErrorLevel,
@@ -166,7 +166,7 @@ impl ConstDefinition {
 
     /// Parse a `const` item inside an `impl`.
     pub fn parse_impl(
-        context: &InterpreterContext,
+        context: Definitions<'_>,
         parent_scope_path: &ScopePath,
         self_type: &Type,
         impl_params: TypeParameters,
@@ -205,7 +205,7 @@ impl ConstDefinition {
     /// Parse a `const` item inside a `trait`.
     /// Note: `self_type` is always the trait's `Self` parameter.
     pub fn parse_trait(
-        context: &InterpreterContext,
+        context: Definitions<'_>,
         parent_scope_path: &ScopePath,
         self_type: &Type,
         trait_params: TypeParameters,
@@ -270,7 +270,7 @@ impl ConstDefinition {
 
     pub fn substitute_params(
         &self,
-        context: &InterpreterContext,
+        context: Definitions<'_>,
         span: &Span,
         mapping: &IndexMap<Type, Type>,
         known_impl: Option<&(Type, TraitInstance)>,
@@ -305,7 +305,7 @@ impl ConstDefinition {
     /// known. An implementation that doesn't override it keeps the trait's default.
     fn resolve_trait_item(
         self,
-        context: &InterpreterContext,
+        context: Definitions<'_>,
         span: &Span,
         known_impl: Option<&(Type, TraitInstance)>,
         error_level: ErrorLevel,
@@ -341,7 +341,7 @@ impl ConstDefinition {
 
     pub fn analyzed_body(
         &self,
-        context: &InterpreterContext,
+        context: Definitions<'_>,
         error_level: ErrorLevel,
     ) -> Result<ConstBody> {
         let Some(ConstBodySlot { input, body }) = &self.0.body else {

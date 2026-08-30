@@ -1,7 +1,7 @@
 use {
     crate::{
         bail,
-        context::InterpreterContext,
+        context::Definitions,
         error::{ErrorLevel, Result, unsupported},
         execution::MemoryRef,
         type_::UnknownType,
@@ -119,7 +119,7 @@ impl NumericType {
     pub fn display(
         &self,
         memory: &MemoryRef,
-        context: &InterpreterContext,
+        context: Definitions<'_>,
         span: &Span,
     ) -> Result<String> {
         match self {
@@ -202,7 +202,7 @@ impl IntegerType {
     pub fn display(
         &self,
         memory: &MemoryRef,
-        _context: &InterpreterContext,
+        _context: Definitions<'_>,
         _span: &Span,
     ) -> Result<String> {
         match self {
@@ -243,7 +243,7 @@ impl FloatType {
     pub fn display(
         &self,
         memory: &MemoryRef,
-        _context: &InterpreterContext,
+        _context: Definitions<'_>,
         span: &Span,
     ) -> Result<String> {
         match self {

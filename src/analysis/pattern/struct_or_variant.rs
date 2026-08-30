@@ -2,7 +2,7 @@ use {
     crate::{
         analysis::{context::AnalysisContext, member_text, pattern::Pattern},
         bail,
-        context::InterpreterContext,
+        context::Definitions,
         definitions::{
             EnumVariantDiscriminantValue, FieldDefinition, FieldsDefinitionKind,
             StructOrVariantDefinition,
@@ -112,7 +112,7 @@ impl StructOrVariantPattern {
 
     pub fn substitute_params(
         &self,
-        context: &InterpreterContext,
+        context: Definitions<'_>,
         span: &Span,
         mapping: &IndexMap<Type, Type>,
         error_level: ErrorLevel,
@@ -155,7 +155,7 @@ impl PatternField {
 
     pub fn substitute_params(
         &self,
-        context: &InterpreterContext,
+        context: Definitions<'_>,
         span: &Span,
         mapping: &IndexMap<Type, Type>,
         error_level: ErrorLevel,
@@ -395,7 +395,7 @@ impl PatternFields {
 
     pub fn substitute_params(
         &self,
-        context: &InterpreterContext,
+        context: Definitions<'_>,
         span: &Span,
         mapping: &IndexMap<Type, Type>,
         error_level: ErrorLevel,

@@ -1,7 +1,7 @@
 use {
     crate::{
         analysis::{LocalBindingIdent, context::AnalysisContext},
-        context::InterpreterContext,
+        context::Definitions,
         error::{ErrorLevel, Result},
         execution::{ExecutionContext, ExpressionOutput},
         type_::Type,
@@ -50,7 +50,7 @@ impl LocalBindingValueExpression {
 
     pub fn substitute_params(
         &self,
-        _context: &InterpreterContext,
+        _context: Definitions<'_>,
         _span: &Span,
         _mapping: &IndexMap<Type, Type>,
         _error_level: ErrorLevel,

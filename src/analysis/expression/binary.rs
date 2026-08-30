@@ -6,7 +6,7 @@ use {
             local::Local,
         },
         bail,
-        context::InterpreterContext,
+        context::Definitions,
         definitions::TraitInstance,
         error::{Context, Error, ErrorId, ErrorLevel, Result, ResultCollector},
         execution::{ExecutionContext, ExpressionOutput},
@@ -299,7 +299,7 @@ impl BinaryExpression {
 
     pub fn substitute_params(
         &self,
-        context: &InterpreterContext,
+        context: Definitions<'_>,
         span: &Span,
         mapping: &IndexMap<Type, Type>,
         error_level: ErrorLevel,

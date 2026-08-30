@@ -1,7 +1,7 @@
 use {
     crate::{
         ScopePath,
-        context::InterpreterContext,
+        context::Definitions,
         definitions::StructDefinition,
         error::{ErrorLevel, Result},
         execution::MemoryRef,
@@ -48,7 +48,7 @@ impl StructType {
 
     pub fn struct_definition(
         &self,
-        context: &InterpreterContext,
+        context: Definitions<'_>,
         span: &Span,
         error_level: ErrorLevel,
     ) -> Result<StructDefinition> {
@@ -60,11 +60,7 @@ impl StructType {
         definition.substitute_params(context, span, &mapping, error_level)
     }
 
-    pub fn try_byte_size(
-        &self,
-        context: &InterpreterContext,
-        span: &Span,
-    ) -> Result<Option<usize>> {
+    pub fn try_byte_size(&self, context: Definitions<'_>, span: &Span) -> Result<Option<usize>> {
         self.struct_definition(context, span, ErrorLevel::Detailed)?
             .fields()
             .try_byte_size(context, span)
@@ -77,7 +73,7 @@ impl StructType {
     pub fn display(
         &self,
         memory: &MemoryRef,
-        context: &InterpreterContext,
+        context: Definitions<'_>,
         span: &Span,
     ) -> Result<String> {
         let definition = self.struct_definition(context, span, ErrorLevel::Detailed)?;

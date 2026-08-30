@@ -28,7 +28,7 @@ pub use self::{
 use {
     crate::{
         analysis::{block::Block, expression::Expression},
-        context::InterpreterContext,
+        context::Definitions,
         definitions::{TypeParameter, TypeParameters},
         error::{ErrorLevel, Result},
         type_::{Type, UnknownType},
@@ -190,7 +190,7 @@ pub struct StackFrameSizeInfo {
 }
 
 pub struct PopulateStackSpaceContext<'a> {
-    pub interpreter: &'a InterpreterContext,
+    pub interpreter: Definitions<'a>,
     #[allow(dead_code)]
     pub error_level: ErrorLevel,
     pub current_index: usize,
@@ -205,7 +205,7 @@ impl<'a> PopulateStackSpaceContext<'a> {
 }
 
 fn populate_stack_space<'a>(
-    context: &InterpreterContext,
+    context: Definitions<'_>,
     locals: &IndexMap<LocalBindingIdent, Type>,
     body: impl Into<BlockOrExpressionRefMut<'a>>,
     error_level: ErrorLevel,

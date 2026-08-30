@@ -1,7 +1,7 @@
 use {
     crate::{
         Context, bail,
-        context::InterpreterContext,
+        context::Definitions,
         error::{ErrorLevel, Result},
         execution::MemoryRef,
         type_::Type,
@@ -36,7 +36,7 @@ impl TupleType {
 
     pub fn substitute_params(
         &self,
-        context: &InterpreterContext,
+        context: Definitions<'_>,
         span: &Span,
         mapping: &IndexMap<Type, Type>,
         error_level: ErrorLevel,
@@ -57,11 +57,7 @@ impl TupleType {
         format!("tuple `{}`", self)
     }
 
-    pub fn try_byte_size(
-        &self,
-        context: &InterpreterContext,
-        span: &Span,
-    ) -> Result<Option<usize>> {
+    pub fn try_byte_size(&self, context: Definitions<'_>, span: &Span) -> Result<Option<usize>> {
         let mut sum = 0;
         for field in &self.0 {
             let Some(field_size) = field.try_byte_size(context, span)? else {
@@ -72,7 +68,7 @@ impl TupleType {
         Ok(Some(sum))
     }
 
-    pub fn field_offset(&self, field: &syn::Member, context: &InterpreterContext) -> Result<usize> {
+    pub fn field_offset(&self, field: &syn::Member, context: Definitions<'_>) -> Result<usize> {
         let syn::Member::Unnamed(index) = field else {
             bail!(ErrorLevel::Detailed, "field kind mismatch");
         };
@@ -93,7 +89,7 @@ impl TupleType {
     pub fn display(
         &self,
         memory: &MemoryRef,
-        context: &InterpreterContext,
+        context: Definitions<'_>,
         span: &Span,
     ) -> Result<String> {
         let mut pos = 0;

@@ -1,7 +1,7 @@
 use {
     crate::{
         bail,
-        context::InterpreterContext,
+        context::Definitions,
         definitions::{
             EnumVariantDefinition, FunctionDefinition, ImplItemDefinition, TraitInstance,
         },
@@ -73,7 +73,7 @@ pub enum ResolveStage {
 
 #[derive(Debug)]
 pub struct ResolvePathArgs<'a> {
-    pub context: &'a InterpreterContext,
+    pub context: Definitions<'a>,
     pub original_scope_path: &'a ScopePath,
     pub qself: Option<&'a syn::QSelf>,
     pub path: &'a syn::Path,
@@ -243,7 +243,7 @@ impl ResolvedPath {
 /// Per-segment context.
 #[derive(Clone, Copy)]
 pub struct SegmentContext<'a> {
-    pub interpreter: &'a InterpreterContext,
+    pub interpreter: Definitions<'a>,
     pub path_context: PathContext,
     pub error_level: ErrorLevel,
     /// Scope that contains the original path (for visibility resolution

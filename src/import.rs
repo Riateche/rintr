@@ -1,7 +1,7 @@
 use {
     crate::{
         bail,
-        context::InterpreterContext,
+        context::{Definitions, InterpreterContext},
         ensure,
         error::{Context, Error, ErrorId, ErrorLevel, Result},
         namespace::{
@@ -311,8 +311,13 @@ fn resolve_imports_once_in_scope(
         for (namespace, state) in &import.resolve_state {
             match state {
                 ResolveState::Unknown => {
-                    let new_state =
-                        resolve_import(context, &scope.path, &import.target, *namespace, false)?;
+                    let new_state = resolve_import(
+                        context.definitions(),
+                        &scope.path,
+                        &import.target,
+                        *namespace,
+                        false,
+                    )?;
                     match new_state {
                         ResolveState::Unknown => {}
                         ResolveState::Resolved(resolved_path) => {
@@ -331,7 +336,7 @@ fn resolve_imports_once_in_scope(
         }
         if return_resolve_errors && !any_resolved {
             match resolve_import(
-                context,
+                context.definitions(),
                 &scope.path,
                 &import.target,
                 NamespaceKind::Type,
@@ -544,7 +549,7 @@ pub fn resolve_imports(context: &mut InterpreterContext, package_id: &PackageId)
 }
 
 fn resolve_import(
-    context: &InterpreterContext,
+    context: Definitions<'_>,
     import_scope_path: &ScopePath,
     target: &ImportTargetPath,
     namespace: NamespaceKind,

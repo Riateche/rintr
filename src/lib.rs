@@ -199,7 +199,7 @@ impl Interpreter {
             .context(ErrorLevel::Detailed, "no main function")?;
         let main_function = match &main.kind {
             ValueNamespaceItemKind::Function(item) => {
-                item.definition(&self.context, ErrorLevel::Detailed)?
+                item.definition(self.context.definitions(), ErrorLevel::Detailed)?
             }
             _ => {
                 bail!(Error::new(
@@ -233,8 +233,7 @@ impl Interpreter {
             ));
         }
         let mut execution_context = ExecutionContext {
-            interpreter: &self.context,
-            memory: &self.context.memory,
+            interpreter: self.context.definitions(),
             stdout: Some(&self.context.stdout),
             frame: &mut CallFrame::new(self.context.memory.allocate(0, 1)?, IndexMap::new()),
             error_level: ErrorLevel::Detailed,
@@ -260,7 +259,7 @@ impl Interpreter {
             .value_namespace
             .all()
             .filter_map(|v| v.kind.as_function())
-            .map(|v| v.definition(&self.context, ErrorLevel::Detailed))
+            .map(|v| v.definition(self.context.definitions(), ErrorLevel::Detailed))
             .filter(|v| v.as_ref().is_ok_and(|v| v.is_test()))
             .collect::<Result<Vec<_>>>()?;
 
@@ -299,8 +298,7 @@ impl Interpreter {
                 .context(ErrorLevel::Detailed, "failed to flush stdout")?;
 
             let mut execution_context = ExecutionContext {
-                interpreter: &self.context,
-                memory: &self.context.memory,
+                interpreter: self.context.definitions(),
                 stdout: Some(&self.context.stdout),
                 frame: &mut CallFrame::new(self.context.memory.allocate(0, 1)?, IndexMap::new()),
                 error_level: ErrorLevel::Detailed,
