@@ -19,7 +19,7 @@ use {
         scope::{Scope, ScopeKind},
         scope_path::{ScopePath, ScopePathComponent},
         scope_walker::ScopeWalker,
-        type_::{SEARCHABLE_PLACEHOLDER, Type},
+        type_::{Type, TypeKey},
         type_inference::{InferencePoint, infer_generic_params},
     },
     derive_more::From,
@@ -536,26 +536,20 @@ impl Scopes {
         if receiver_owner_package == &*LANGUAGE_PRELUDE_PACKAGE_ID {
             possible_packages.push(&*CORE_PACKAGE_ID);
         }
-        let self_type_as_searchable = self_type.to_searchable();
+        let self_key = TypeKey::of(self_type);
         let mut candidates = Vec::new();
         let mut error_details = Vec::new();
-        let mut types_to_search = vec![self_type_as_searchable.clone()];
-        if let Type::Ref { target } | Type::RefMut { target } = &self_type_as_searchable
-            && only_methods_with_receiver
-        {
-            types_to_search.push((**target).clone());
+        let mut keys_to_search = vec![self_key.clone()];
+        if only_methods_with_receiver && let Some(referent) = self_key.referent() {
+            keys_to_search.push(referent.clone());
         }
         for package_id in possible_packages {
             let package = self.0.get(package_id).with_context(error_level, || {
                 format!("unknown package id: {package_id:?}")
             })?;
-            let items = types_to_search
+            let items = keys_to_search
                 .iter()
-                .flat_map(|type_to_search| {
-                    package
-                        .impls()
-                        .get(&(type_to_search.clone(), ident.to_string()))
-                })
+                .flat_map(|key| package.impls().get(&(key.clone(), ident.to_string())))
                 .flatten()
                 .flat_map(|impl_| impl_.item(ident));
 
@@ -635,20 +629,19 @@ impl Scopes {
         }
 
         if candidates.is_empty() {
-            let mut types_to_search = vec![self_type_as_searchable.clone()];
-            if let Type::Ref { target } | Type::RefMut { target } = &self_type_as_searchable
-                && only_methods_with_receiver
-            {
-                types_to_search.push((**target).clone());
+            let mut keys_to_search = vec![self_key.clone()];
+            if only_methods_with_receiver && let Some(referent) = self_key.referent() {
+                keys_to_search.push(referent.clone());
             }
-            if !types_to_search.contains(&*SEARCHABLE_PLACEHOLDER) {
-                types_to_search.push(SEARCHABLE_PLACEHOLDER.clone());
+            // Blanket impls are registered under `Any`.
+            if !keys_to_search.contains(&TypeKey::Any) {
+                keys_to_search.push(TypeKey::Any);
             }
 
             for package in self.0.values() {
-                let items = types_to_search
+                let items = keys_to_search
                     .iter()
-                    .flat_map(|type_to_search| package.trait_impls().get(type_to_search))
+                    .flat_map(|key| package.trait_impls().get(key))
                     .flatten()
                     .flat_map(|impl_| impl_.item(ident));
                 for item in items {
@@ -820,16 +813,15 @@ impl Scopes {
             let package = self.0.get(package_id).with_context(error_level, || {
                 format!("unknown package id: {package_id:?}")
             })?;
-            let searchable_type = type_.to_searchable();
-            let types_to_search =
-                once(&searchable_type).chain(if searchable_type == *SEARCHABLE_PLACEHOLDER {
-                    None
-                } else {
-                    Some(&*SEARCHABLE_PLACEHOLDER)
-                });
+            let key = TypeKey::of(type_);
+            let keys_to_search = once(&key).chain(if key == TypeKey::Any {
+                None
+            } else {
+                Some(&TypeKey::Any)
+            });
 
-            for impl_ in types_to_search
-                .flat_map(|type_to_search| package.trait_impls().get(type_to_search))
+            for impl_ in keys_to_search
+                .flat_map(|key| package.trait_impls().get(key))
                 .flatten()
                 .filter(|impl_| impl_.trait_instance().trait_().trait_path() == trait_.trait_path())
             {
@@ -912,17 +904,18 @@ impl Scopes {
             })?;
         Ok(package
             .trait_impls()
-            .get(type_)
+            .get(&TypeKey::of(type_))
             .map(|v| &v[..])
             .unwrap_or(&[])
             .iter())
     }
 
     fn all_trait_impls<'a>(&'a self, type_: &Type) -> impl Iterator<Item = &'a TraitImpl> {
-        self.0.values().flat_map(|package| {
+        let key = TypeKey::of(type_);
+        self.0.values().flat_map(move |package| {
             package
                 .trait_impls()
-                .get(type_)
+                .get(&key)
                 .map(|v| &v[..])
                 .unwrap_or(&[])
                 .iter()

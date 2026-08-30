@@ -5,7 +5,7 @@ use {
         error::{ErrorLevel, Result},
         execution::MemoryRef,
         scopes::Definitions,
-        type_::{SEARCHABLE_PLACEHOLDER, Type},
+        type_::Type,
     },
     itertools::Itertools,
     proc_macro2::Span,
@@ -33,17 +33,6 @@ impl EnumType {
 
     pub fn generics(&self) -> &[Type] {
         &self.generics
-    }
-
-    pub fn to_searchable(&self) -> Self {
-        Self {
-            enum_scope_path: self.enum_scope_path.clone(),
-            generics: self
-                .generics
-                .iter()
-                .map(|_| SEARCHABLE_PLACEHOLDER.clone())
-                .collect(),
-        }
     }
 
     pub fn enum_definition(

@@ -1,6 +1,7 @@
 mod associated_type;
 mod enum_;
 mod function;
+mod key;
 mod numeric;
 mod pointer;
 mod struct_;
@@ -10,6 +11,7 @@ pub use self::{
     associated_type::UnresolvedAssociatedType,
     enum_::EnumType,
     function::FnType,
+    key::TypeKey,
     numeric::{FloatType, IntegerType, NumericType},
     pointer::PointerType,
     struct_::StructType,
@@ -30,7 +32,7 @@ use {
     indexmap::IndexMap,
     proc_macro2::Span,
     serde::{Deserialize, Serialize},
-    std::{fmt, sync::LazyLock},
+    std::fmt,
     syn::Ident,
 };
 
@@ -97,14 +99,6 @@ impl From<UnresolvedAssociatedType> for Type {
         Self::AssociatedType(Box::new(value))
     }
 }
-
-pub static SEARCHABLE_PLACEHOLDER: LazyLock<Type> = LazyLock::new(|| {
-    Type::GenericParameter(TypeParameter::new(
-        LANGUAGE_PRELUDE_PACKAGE_ID.root_scope_path(),
-        Ident::new("__", Span::call_site()),
-        None,
-    ))
-});
 
 impl Type {
     pub const UNIT: Type = Type::Tuple(TupleType::UNIT);
@@ -277,35 +271,6 @@ impl Type {
             }
         };
         Ok(output)
-    }
-
-    pub fn to_searchable(&self) -> Type {
-        match self {
-            Type::Numeric(_) => self.clone(),
-            Type::Str => Type::Str,
-            Type::Never => Type::Never,
-            Type::Tuple(t) => Type::Tuple(t.to_searchable()),
-            Type::Slice { item } => Type::Slice {
-                item: Box::new(item.to_searchable()),
-            },
-            Type::Enum(type_) => Type::Enum(type_.to_searchable()),
-            Type::Struct(type_) => Type::Struct(type_.to_searchable()),
-            Type::Fn(type_) => Type::Fn(Box::new(type_.to_searchable())),
-            Type::Ref { target } => Type::Ref {
-                target: Box::new(target.to_searchable()),
-            },
-            Type::RefMut { target } => Type::RefMut {
-                target: Box::new(target.to_searchable()),
-            },
-            Type::Pointer(type_) => Type::Pointer(PointerType::new(
-                type_.target().to_searchable(),
-                type_.is_mutable(),
-            )),
-            Type::GenericParameter(_)
-            | Type::AssociatedType(_)
-            | Type::Unknown(_)
-            | Type::Infer => SEARCHABLE_PLACEHOLDER.clone(),
-        }
     }
 
     pub fn description_for_error(&self) -> String {
