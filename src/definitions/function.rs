@@ -8,8 +8,7 @@ use {
         context::Definitions,
         definitions::{
             EnumVariantDefinition, StructDefinition, StructOrVariantDefinition, TraitInstance,
-            TypeParameter, bounds::Bounds, generic_param::TypeParameters,
-            trait_::instantiated_trait,
+            TypeParameter, generic_param::TypeParameters, trait_::instantiated_trait,
         },
         error::{Context, Error, ErrorId, ErrorLevel, Result},
         parser::ItemFnNoBody,
@@ -108,6 +107,10 @@ impl FunctionItem {
 
     pub fn ident(&self) -> &Ident {
         &self.0.item.sig().ident
+    }
+
+    pub fn syn_generics(&self) -> &syn::Generics {
+        &self.0.item.sig().generics
     }
 
     pub fn fn_scope_path(&self) -> &ScopePath {
@@ -238,11 +241,9 @@ impl FunctionDefinition {
         let return_type =
             syn_return_type_to_type(context, fn_scope_path, &item.sig().output, error_level)?;
         let generics = context.scopes.get(fn_scope_path)?.type_params.clone();
-        let bounds = Bounds::parse(context, fn_scope_path, &item.sig().generics, error_level)?;
-        context
+        let bounds = context
             .scopes
-            .get(fn_scope_path)?
-            .set_bounds(bounds.clone());
+            .scope_bounds(context, fn_scope_path, error_level)?;
 
         let impl_or_trait_params = match item {
             FunctionItemKind::Regular(_) | FunctionItemKind::NoBody(_) => None,

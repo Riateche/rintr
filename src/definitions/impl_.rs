@@ -3,8 +3,8 @@ use {
         ScopePath,
         context::Definitions,
         definitions::{
-            Bounds, ConstDefinition, ImplItemDefinition, ImplItemDefinitionOrError,
-            MethodDefinition, TypeParameter, TypeParameters,
+            ConstDefinition, ImplItemDefinition, ImplItemDefinitionOrError, MethodDefinition,
+            TypeParameter, TypeParameters,
         },
         error::{Context, Error, ErrorId, ErrorLevel, Result},
         init_scopes::parse_visibility,
@@ -254,6 +254,14 @@ impl InherentImpl {
         &self.0.self_type
     }
 
+    pub fn impl_scope_path(&self) -> Option<&ScopePath> {
+        self.0.impl_scope_path.as_ref()
+    }
+
+    pub fn syn_item(&self) -> Option<&Arc<syn::ItemImpl>> {
+        self.0.syn_item.as_ref()
+    }
+
     pub fn items_info(&self) -> &[InherentImplItemInfo] {
         &self.0.items
     }
@@ -322,11 +330,9 @@ impl ResolvedInherentImpl {
         error_level: ErrorLevel,
     ) -> Result<Self> {
         let type_params = context.scopes.get(impl_scope_path)?.type_params.clone();
-        let bounds = Bounds::parse(context, impl_scope_path, &syn_item.generics, error_level)?;
-        context
+        let bounds = context
             .scopes
-            .get(impl_scope_path)?
-            .set_bounds(bounds.clone());
+            .scope_bounds(context, impl_scope_path, error_level)?;
         let type_params = TypeParameters::new(type_params, bounds);
 
         let mut inner = ResolvedInherentImplInner {

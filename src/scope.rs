@@ -1,14 +1,13 @@
 use {
     crate::{
         CORE_PACKAGE_ID,
-        definitions::{Bounds, TypeParameter},
+        definitions::TypeParameter,
         import::{Imports, ResolvedGlobImport},
         namespace::{MacroNamespaceItem, Namespace, TypeNamespaceItem, ValueNamespaceItem},
         scope_path::{ScopePath, ScopePathComponent},
         type_::Type,
     },
     indexmap::IndexMap,
-    parking_lot::Mutex,
     proc_macro2::{LineColumn, Span},
     serde::{Deserialize, Serialize},
     std::{
@@ -124,7 +123,6 @@ pub struct Scope {
     /// (they cannot be imported or referred to by path, and they do not conflict with
     /// other type items with the same name), but they participate in name resolution.
     pub type_params: Vec<TypeParameter>,
-    pub bounds: Mutex<Option<Bounds>>,
     pub value_namespace: Namespace<ValueNamespaceItem>,
     pub macro_namespace: Namespace<MacroNamespaceItem>,
     pub glob_imports: Vec<ResolvedGlobImport>,
@@ -141,7 +139,6 @@ impl Default for Scope {
             kind: ScopeKind::PackageRoot,
             self_type: None,
             type_params: Vec::new(),
-            bounds: Mutex::new(None),
             child_scopes: Default::default(),
             type_namespace: Default::default(),
             value_namespace: Default::default(),
@@ -161,7 +158,6 @@ impl Scope {
             child_scopes: IndexMap::new(),
             self_type: None,
             type_params: Vec::new(),
-            bounds: Mutex::new(None),
             type_namespace: Namespace::new(),
             value_namespace: Namespace::new(),
             macro_namespace: Namespace::new(),
@@ -171,13 +167,5 @@ impl Scope {
 
     pub fn find_generic_param(&self, name: &Ident) -> Option<&TypeParameter> {
         self.type_params.iter().find(|t| t.ident() == name)
-    }
-
-    pub fn bounds(&self) -> Option<Bounds> {
-        self.bounds.lock().clone()
-    }
-
-    pub fn set_bounds(&self, bounds: Bounds) {
-        *self.bounds.lock() = Some(bounds);
     }
 }

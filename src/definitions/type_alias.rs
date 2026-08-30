@@ -2,7 +2,7 @@ use {
     crate::{
         Error, ErrorId, ErrorLevel, Result, ScopePath,
         context::Definitions,
-        definitions::{Bounds, TypeParameter, TypeParameters},
+        definitions::{TypeParameter, TypeParameters},
         path_resolver::PathContext,
         type_::Type,
         type_inference::syn_type_to_type,
@@ -62,6 +62,10 @@ impl TypeAliasItem {
 
     pub fn type_alias_scope_path(&self) -> &ScopePath {
         &self.0.type_alias_scope_path
+    }
+
+    pub fn syn_generics(&self) -> &syn::Generics {
+        &self.0.item.generics
     }
 
     pub fn type_params(&self) -> &[TypeParameter] {
@@ -151,11 +155,9 @@ impl TypeAliasDefinition {
         type_parameters: Vec<TypeParameter>,
         error_level: ErrorLevel,
     ) -> Result<Self> {
-        let bounds = Bounds::parse(context, type_alias_scope_path, &item.generics, error_level)?;
-        context
+        let bounds = context
             .scopes
-            .get(type_alias_scope_path)?
-            .set_bounds(bounds.clone());
+            .scope_bounds(context, type_alias_scope_path, error_level)?;
         let type_ = syn_type_to_type(
             context,
             type_alias_scope_path,

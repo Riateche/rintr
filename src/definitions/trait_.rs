@@ -311,6 +311,47 @@ impl TraitItem {
         &self.0.items
     }
 
+    pub fn syn_item(&self) -> &syn::ItemTrait {
+        &self.0.syn_item
+    }
+
+    /// Bounds declared by this trait's `impl`-level generics, plus the implicit
+    /// `Self: ThisTrait + <supertraits>` bound that every trait carries.
+    pub fn declared_bounds(
+        &self,
+        context: Definitions<'_>,
+        trait_scope_path: &ScopePath,
+        error_level: ErrorLevel,
+    ) -> Result<Bounds> {
+        let syn_item = &self.0.syn_item;
+        let params = self.all_generics();
+        let self_param = params
+            .first()
+            .context(error_level, "trait is missing its `Self` parameter")?;
+        let mut bounds = Bounds::parse(context, trait_scope_path, &syn_item.generics, error_level)?;
+        let mut self_requirements = parse_requirements(
+            context,
+            trait_scope_path,
+            &Type::GenericParameter(self_param.clone()),
+            &syn_item.supertraits,
+            error_level,
+        )?;
+        self_requirements.push(Requirement::Trait(TraitInstance::new(
+            self.clone(),
+            self.explicit_generics()
+                .iter()
+                .cloned()
+                .map(Type::GenericParameter)
+                .collect(),
+        )));
+        bounds.add(Bound::Type {
+            type_: Type::GenericParameter(self_param.clone()),
+            requirements: self_requirements,
+            span: syn_item.ident.span().clone(),
+        });
+        Ok(bounds)
+    }
+
     pub fn definition(
         &self,
         context: Definitions<'_>,
@@ -518,27 +559,9 @@ impl TraitDefinition {
         })));
 
         let params = trait_item.all_generics();
-        let mut bounds =
-            Bounds::parse(context, &trait_scope_path, &syn_item.generics, error_level)?;
-        let mut self_requirements = parse_requirements(
-            context,
-            &trait_scope_path,
-            &Type::GenericParameter(params[0].clone()),
-            &syn_item.supertraits,
-            error_level,
-        )?;
-        self_requirements.push(Requirement::Trait(trait_instance.clone()));
-        bounds.add(Bound::Type {
-            type_: Type::GenericParameter(params[0].clone()),
-            requirements: self_requirements,
-            span: syn_item.ident.span().clone(),
-        });
-
-        context
+        let bounds = context
             .scopes
-            .get(&trait_scope_path)?
-            .set_bounds(bounds.clone());
-
+            .scope_bounds(context, &trait_scope_path, error_level)?;
         let type_params = TypeParameters::new(params.to_vec(), bounds.clone());
         let self_type = Type::GenericParameter(
             trait_item
@@ -559,7 +582,6 @@ impl TraitDefinition {
                         trait_: &trait_instance,
                         type_scope_path: &type_scope_path,
                         ident: &item.ident,
-                        syn_generics: &item.generics,
                         syn_type: item.default.as_ref().map(|(_eq, t)| t),
                         error_level,
                     },
