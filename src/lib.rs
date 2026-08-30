@@ -177,6 +177,26 @@ impl Interpreter {
             .add_dependency(dependant, dependency, dependency_crate_name)
     }
 
+    /// Lower a function of the default package and render it as Rust-like source.
+    ///
+    /// For inspecting and snapshot-testing the lowering. Not part of the interpreter's job.
+    pub fn lowered_body(&self, name: &str) -> Result<String> {
+        let scope_path = DEFAULT_PACKAGE_ID.root_scope_path();
+        let item = self
+            .context
+            .scopes
+            .get(&scope_path)?
+            .value_namespace
+            .get(&Ident::new(name, Span::call_site()))
+            .context(ErrorLevel::Detailed, "no such function")?;
+        let ValueNamespaceItemKind::Function(item) = &item.kind else {
+            bail!(ErrorLevel::Detailed, "`{name}` is not a function");
+        };
+        let definition = item.definition(self.context.definitions(), ErrorLevel::Detailed)?;
+        let body = definition.analyzed_body(self.context.definitions(), ErrorLevel::Detailed)?;
+        Ok(body.lower()?.display().to_string())
+    }
+
     pub fn execute_entry_point(&mut self) -> Result<()> {
         if self
             .context

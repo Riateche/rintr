@@ -135,6 +135,47 @@ pub fn execute_expecting_error(code: &str) -> String {
     }
 }
 
+/// Load `code` and render the lowered body of `fn_name` as Rust-like source.
+#[track_caller]
+pub fn lowered_body(code: &str, fn_name: &str) -> String {
+    let code = strip_code_block(code);
+    let mut interpreter = init();
+    let core = interpreter
+        .package_as_dependency_config(&CORE_PACKAGE_ID)
+        .expect("missing core");
+    let alloc = interpreter
+        .package_as_dependency_config(&ALLOC_PACKAGE_ID)
+        .expect("missing alloc");
+    interpreter
+        .load_package(
+            PackageConfig {
+                package_id: DEFAULT_PACKAGE_ID.clone(),
+                crate_name: Ident::new(DEFAULT_PACKAGE_ID.display(), Span::call_site()),
+                overflow_checks: false,
+                test: false,
+                dependencies: [("core".to_owned(), core), ("alloc".to_owned(), alloc)]
+                    .into_iter()
+                    .collect(),
+            },
+            "main.rs",
+            &code,
+            false,
+        )
+        .expect("failed to load code");
+    match interpreter.lowered_body(fn_name) {
+        Ok(body) => body,
+        Err(error) => with_thread_local_config_for_test(|| error.to_string()),
+    }
+}
+
+/// Assert on the lowered body of a function, as Rust-like source.
+#[macro_export]
+macro_rules! assert_body {
+    ($code:literal, $fn_name:literal, @$snapshot:literal) => {
+        $crate::assert_snapshot!($crate::runner::lowered_body($code, $fn_name), @$snapshot);
+    };
+}
+
 #[macro_export]
 macro_rules! assert_error {
     ($code:literal, @$snapshot:literal) => {

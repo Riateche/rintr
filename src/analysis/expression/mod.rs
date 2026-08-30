@@ -15,6 +15,7 @@ mod index;
 mod literal;
 mod local_binding_value;
 mod loop_;
+mod lower;
 mod macro_;
 mod match_;
 mod method_call;

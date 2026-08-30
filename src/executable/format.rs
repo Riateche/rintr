@@ -12,8 +12,10 @@ use {
     crate::{
         definitions::{FieldsDefinitionKind, StructOrVariantDefinition},
         executable::{
-            AggregateKind, Arm, Block, Body, Guard, LocalId, Place, Projection, Rvalue, Statement,
+            AggregateKind, Arm, Block, Body, Callee, Guard, LocalId, Place, Projection, Rvalue,
+            Statement,
         },
+        scope_path::{ScopePath, ScopePathComponent},
         type_::Type,
     },
     indexmap::IndexMap,
@@ -186,6 +188,12 @@ impl BodyDisplay<'_> {
                 self.write_rvalue(f, value)?;
                 writeln!(f, ";")
             }
+            Statement::Bind { pattern, source } => writeln!(
+                f,
+                "let {} = {};",
+                syn_source(&pattern.syn_repr),
+                self.place(source)
+            ),
             Statement::Drop(local) => writeln!(f, "drop {};", self.name(local)),
             Statement::If {
                 condition,
@@ -205,20 +213,6 @@ impl BodyDisplay<'_> {
                 self.write_nested_block(f, body, depth)?;
                 writeln!(f)
             }
-            Statement::While {
-                label,
-                condition_block,
-                condition,
-                body,
-            } => {
-                // The condition is a block because it re-runs every iteration; show it as one
-                // rather than pretending it is an expression.
-                write!(f, "{}while ", LabelPrefix(label.as_ref()))?;
-                self.write_block_with_tail(f, condition_block, depth, Some(condition))?;
-                write!(f, " ")?;
-                self.write_nested_block(f, body, depth)?;
-                writeln!(f)
-            }
             Statement::Match { scrutinee, arms } => {
                 writeln!(f, "match {} {{", self.place(scrutinee))?;
                 for arm in arms {
@@ -235,12 +229,7 @@ impl BodyDisplay<'_> {
     }
 
     fn write_arm(&self, f: &mut fmt::Formatter<'_>, arm: &Arm, depth: usize) -> fmt::Result {
-        write!(
-            f,
-            "{}{}",
-            indent(depth),
-            arm.pattern.syn_repr.to_token_stream()
-        )?;
+        write!(f, "{}{}", indent(depth), syn_source(&arm.pattern.syn_repr))?;
         if let Some(Guard { block, condition }) = &arm.guard {
             write!(f, " if ")?;
             self.write_block_with_tail(f, block, depth, Some(condition))?;
@@ -252,20 +241,20 @@ impl BodyDisplay<'_> {
 
     fn write_rvalue(&self, f: &mut fmt::Formatter<'_>, value: &Rvalue) -> fmt::Result {
         match value {
-            Rvalue::Use(place) => write!(f, "{}", self.place(place)),
+            Rvalue::Place(place) => write!(f, "{}", self.place(place)),
             Rvalue::Ref { place, mutable } => {
                 let mutable = if *mutable { "mut " } else { "" };
                 write!(f, "&{mutable}{}", self.place(place))
             }
-            Rvalue::Call {
-                function,
-                arguments,
-            } => write!(
-                f,
-                "{}({})",
-                function.fn_scope_path(),
-                self.places(arguments)
-            ),
+            Rvalue::Call { callee, arguments } => {
+                match callee {
+                    Callee::Function(function) => {
+                        write!(f, "{}", scope_path(function.fn_scope_path()))?
+                    }
+                    Callee::Place(place) => write!(f, "({})", self.place(place))?,
+                }
+                write!(f, "({})", self.places(arguments))
+            }
             Rvalue::Cast { operand, to } => write!(f, "{} as {to}", self.place(operand)),
             Rvalue::Aggregate { kind, operands } => match kind {
                 AggregateKind::Tuple => write!(f, "({})", self.places(operands)),
@@ -292,10 +281,12 @@ impl BodyDisplay<'_> {
                 }
             },
             Rvalue::Literal(literal) => write!(f, "{}", literal.to_token_stream()),
-            Rvalue::FunctionPointer(function) => write!(f, "{}", function.fn_scope_path()),
+            Rvalue::FunctionPointer(function) => {
+                write!(f, "{}", scope_path(function.fn_scope_path()))
+            }
             Rvalue::Const(definition) => write!(f, "{}", definition.ident()),
             Rvalue::Macro { kind, arguments } => {
-                write!(f, "{kind:?}!({})", self.places(arguments))
+                write!(f, "{}!({})", kind.name(), self.places(arguments))
             }
         }
     }
@@ -331,15 +322,47 @@ impl BodyDisplay<'_> {
     }
 }
 
+/// A scope path with its unnamed components collapsed.
+///
+/// `ScopePath`'s own `Display` spells an `impl` block out as its source span, which is
+/// accurate and unreadable -- `core::ops::arith::Impl(core.rs:164006:8..164014:9)::add`. For a
+/// view meant to be read, `{impl}` carries the same meaning.
+fn scope_path(path: &ScopePath) -> String {
+    let mut output = path.package_id().display().to_owned();
+    for component in path.components() {
+        let component = match component {
+            ScopePathComponent::Module(ident)
+            | ScopePathComponent::Type(ident)
+            | ScopePathComponent::Function(ident)
+            | ScopePathComponent::Trait(ident) => ident.to_string(),
+            ScopePathComponent::Impl(_) => "{impl}".to_owned(),
+            ScopePathComponent::Closure(_) => "{closure}".to_owned(),
+            ScopePathComponent::Block(_) => "{block}".to_owned(),
+            ScopePathComponent::MatchArm(_) => "{match arm}".to_owned(),
+            ScopePathComponent::ForLoop(_) => "{for}".to_owned(),
+            ScopePathComponent::IfThen(_) => "{if}".to_owned(),
+            ScopePathComponent::WhileLoop(_) => "{while}".to_owned(),
+        };
+        write!(output, "::{component}").unwrap();
+    }
+    output
+}
+
 /// How an aggregate names itself: the struct's path, or `Enum::Variant`.
 fn aggregate_path(definition: &StructOrVariantDefinition) -> String {
     match definition {
-        StructOrVariantDefinition::Struct(definition) => definition.type_scope().to_string(),
+        StructOrVariantDefinition::Struct(definition) => scope_path(definition.type_scope()),
         StructOrVariantDefinition::Variant(definition) => {
             let path = definition.path();
-            format!("{}::{}", path.enum_scope, path.variant)
+            format!("{}::{}", scope_path(&path.enum_scope), path.variant)
         }
     }
+}
+
+/// Render syntax the way it was written, undoing the spacing `to_token_stream` inserts
+/// around path separators.
+fn syn_source(node: &impl ToTokens) -> String {
+    node.to_token_stream().to_string().replace(" :: ", "::")
 }
 
 fn indent(depth: usize) -> String {
@@ -446,7 +469,7 @@ mod tests {
             ret.clone(),
             vec![
                 assign(Place::local(temp.clone()), int("1u32")),
-                assign(Place::local(ret), Rvalue::Use(Place::local(temp.clone()))),
+                assign(Place::local(ret), Rvalue::Place(Place::local(temp.clone()))),
                 Statement::Drop(temp),
             ],
         );
@@ -485,15 +508,15 @@ mod tests {
             vec![
                 assign(
                     Place::local(out.clone()),
-                    Rvalue::Use(
+                    Rvalue::Place(
                         Place::local(pair.clone())
-                            .project(Projection::field(0))
+                            .project(Projection::unnamed_field(0))
                             .project(Projection::Deref),
                     ),
                 ),
                 assign(
                     Place::local(out.clone()),
-                    Rvalue::Use(
+                    Rvalue::Place(
                         Place::local(pair.clone()).project(Projection::Index(Place::local(index))),
                     ),
                 ),
@@ -542,18 +565,21 @@ mod tests {
                 Statement::Loop {
                     label: None,
                     body: Block::new(vec![
-                        assign(Place::local(ret), Rvalue::Use(Place::local(out.clone()))),
+                        assign(Place::local(ret), Rvalue::Place(Place::local(out.clone()))),
                         Statement::Break { label: None },
                     ]),
                 },
-                Statement::While {
+                // `while cond { continue; }` after lowering.
+                Statement::Loop {
                     label: None,
-                    condition_block: Block::new(vec![assign(
-                        Place::local(cond.clone()),
-                        int("0u32"),
-                    )]),
-                    condition: Place::local(cond),
-                    body: Block::new(vec![Statement::Continue { label: None }]),
+                    body: Block::new(vec![
+                        assign(Place::local(cond.clone()), int("0u32")),
+                        Statement::If {
+                            condition: Place::local(cond),
+                            then_block: Block::new(vec![Statement::Continue { label: None }]),
+                            else_block: Some(Block::new(vec![Statement::Break { label: None }])),
+                        },
+                    ]),
                 },
                 Statement::Return,
             ],
@@ -572,11 +598,13 @@ mod tests {
                 _return = out;
                 break;
             }
-            while {
+            loop {
                 cond = 0u32;
-                cond
-            } {
-                continue;
+                if cond {
+                    continue;
+                } else {
+                    break;
+                }
             }
             return;
         }
@@ -596,7 +624,7 @@ mod tests {
             // `left && right` after lowering: the right side only runs when the left side
             // did not already decide the answer.
             vec![
-                assign(Place::local(out.clone()), Rvalue::Use(Place::local(left))),
+                assign(Place::local(out.clone()), Rvalue::Place(Place::local(left))),
                 Statement::If {
                     condition: Place::local(out.clone()),
                     then_block: Block::new(vec![assign(

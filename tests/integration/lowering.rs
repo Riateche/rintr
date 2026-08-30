@@ -1,0 +1,438 @@
+//! Snapshot tests for the lowering pass, asserting on the Rust-like rendering of the
+//! executable representation.
+//!
+//! These are the review surface for the lowering: each one shows what a source construct
+//! becomes once operands are lifted, values have destinations, value-bearing exits are
+//! desugared, and drops are explicit.
+
+use crate::assert_body;
+
+#[test]
+fn lifts_operands_and_binds_locals() {
+    assert_body!(
+        r#"
+        fn add(a: u32, b: u32) -> u32 {
+            let sum = a + b;
+            sum
+        }
+
+        fn main() {}
+        "#,
+        "add",
+        @"
+    fn add(a: u32, b: u32) -> u32 {
+        let sum: u32;
+        let _return: u32;
+
+        sum = core::ops::arith::{impl}::add(a, b);
+        _return = sum;
+        drop sum;
+        drop b;
+        drop a;
+    }
+    "
+    );
+}
+
+#[test]
+fn nested_calls_become_one_statement_each() {
+    assert_body!(
+        r#"
+        fn add(a: u32, b: u32) -> u32 { a + b }
+
+        fn nested(a: u32) -> u32 {
+            add(add(a, a), add(a, a))
+        }
+
+        fn main() {}
+        "#,
+        "nested",
+        @"
+    fn nested(a: u32) -> u32 {
+        let _return: u32;
+        let _low1: u32;
+        let _low2: u32;
+
+        _low1 = crate::add(a, a);
+        _low2 = crate::add(a, a);
+        _return = crate::add(_low1, _low2);
+        drop _low2;
+        drop _low1;
+        drop a;
+    }
+    "
+    );
+}
+
+#[test]
+fn if_with_a_value_assigns_from_both_branches() {
+    assert_body!(
+        r#"
+        fn pick(c: bool) -> u32 {
+            if c { 1u32 } else { 2u32 }
+        }
+
+        fn main() {}
+        "#,
+        "pick",
+        @"
+    fn pick(c: bool) -> u32 {
+        let _return: u32;
+
+        if c {
+            _return = 1u32;
+        } else {
+            _return = 2u32;
+        }
+        drop c;
+    }
+    "
+    );
+}
+
+#[test]
+fn loop_with_break_value() {
+    assert_body!(
+        r#"
+        fn first() -> u32 {
+            loop {
+                break 7u32;
+            }
+        }
+
+        fn main() {}
+        "#,
+        "first",
+        @"
+    fn first() -> u32 {
+        let _return: u32;
+
+        loop {
+            _return = 7u32;
+            break;
+        }
+    }
+    "
+    );
+}
+
+#[test]
+fn early_return_assigns_then_jumps() {
+    assert_body!(
+        r#"
+        fn early(c: bool) -> u32 {
+            if c {
+                return 1u32;
+            }
+            2u32
+        }
+
+        fn main() {}
+        "#,
+        "early",
+        @"
+    fn early(c: bool) -> u32 {
+        let _return: u32;
+
+        if c {
+            _return = 1u32;
+            return;
+        }
+        _return = 2u32;
+        drop c;
+    }
+    "
+    );
+}
+
+#[test]
+fn while_loop_reevaluates_its_condition() {
+    assert_body!(
+        r#"
+        fn count(mut n: u32) -> u32 {
+            while n > 0u32 {
+                n = n - 1u32;
+            }
+            n
+        }
+
+        fn main() {}
+        "#,
+        "count",
+        @"
+    fn count(n: u32) -> u32 {
+        let _return: u32;
+        let _low1: &u32;
+        let _low2: u32;
+        let _low3: &u32;
+        let _low4: bool;
+        let _low5: u32;
+
+        loop {
+            _low1 = &n;
+            _low2 = 0u32;
+            _low3 = &_low2;
+            _low4 = core::cmp::impls::{impl}::gt(_low1, _low3);
+            if _low4 {
+                _low5 = 1u32;
+                n = core::ops::arith::{impl}::sub(n, _low5);
+                drop _low5;
+            } else {
+                break;
+            }
+            drop _low4;
+            drop _low3;
+            drop _low2;
+            drop _low1;
+        }
+        _return = n;
+        drop n;
+    }
+    "
+    );
+}
+
+#[test]
+fn short_circuit_becomes_an_if() {
+    assert_body!(
+        r#"
+        fn side_effect() -> bool { true }
+
+        fn both(a: bool) -> bool {
+            a && side_effect()
+        }
+
+        fn main() {}
+        "#,
+        "both",
+        @"
+    fn both(a: bool) -> bool {
+        let _return: bool;
+
+        _return = a;
+        if _return {
+            _return = crate::side_effect();
+        }
+        drop a;
+    }
+    "
+    );
+}
+
+#[test]
+fn nested_blocks_shadow_names() {
+    assert_body!(
+        r#"
+        fn shadow() -> u32 {
+            let x = 1u32;
+            {
+                let x = 2u32;
+                x
+            }
+        }
+
+        fn main() {}
+        "#,
+        "shadow",
+        @"
+    fn shadow() -> u32 {
+        let x_1: u32;
+        let x_2: u32;
+        let _return: u32;
+
+        x_1 = 1u32;
+        x_2 = 2u32;
+        _return = x_2;
+        drop x_2;
+        drop x_1;
+    }
+    "
+    );
+}
+
+#[test]
+fn struct_literal_reorders_fields_and_expands_rest() {
+    assert_body!(
+        r#"
+        struct S { a: u32, b: u32, c: u32 }
+
+        fn build(base: S) -> S {
+            S { b: 1u32, ..base }
+        }
+
+        fn main() {}
+        "#,
+        "build",
+        @"
+    fn build(base: crate::S) -> crate::S {
+        let _return: crate::S;
+        let _low1: u32;
+
+        _low1 = 1u32;
+        _return = crate::S { a: base.a, b: _low1, c: base.c };
+        drop _low1;
+        drop base;
+    }
+    "
+    );
+}
+
+#[test]
+fn field_access_is_a_projection() {
+    assert_body!(
+        r#"
+        struct S { a: u32, b: u32 }
+
+        fn read(s: S) -> u32 {
+            s.b
+        }
+
+        fn main() {}
+        "#,
+        "read",
+        @"
+    fn read(s: crate::S) -> u32 {
+        let _return: u32;
+
+        _return = s.b;
+        drop s;
+    }
+    "
+    );
+}
+
+#[test]
+fn match_with_a_guard() {
+    assert_body!(
+        r#"
+        enum E { A, B }
+
+        fn classify(e: E, flag: bool) -> u32 {
+            match e {
+                E::A if flag => 1u32,
+                E::A => 2u32,
+                E::B => 3u32,
+            }
+        }
+
+        fn main() {}
+        "#,
+        "classify",
+        @"
+    fn classify(e: crate::E, flag: bool) -> u32 {
+        let _return: u32;
+
+        match e {
+            E::A if { flag } => {
+                _return = 1u32;
+            },
+            E::A => {
+                _return = 2u32;
+            },
+            E::B => {
+                _return = 3u32;
+            },
+        }
+        drop flag;
+        drop e;
+    }
+    "
+    );
+}
+
+#[test]
+fn method_calls_and_references() {
+    assert_body!(
+        r#"
+        struct S { a: u32 }
+
+        impl S {
+            fn get(&self) -> u32 { self.a }
+        }
+
+        fn call(s: S) -> u32 {
+            s.get()
+        }
+
+        fn main() {}
+        "#,
+        "call",
+        @"
+    fn call(s: crate::S) -> u32 {
+        let _return: u32;
+        let _low1: &crate::S;
+
+        _low1 = &s;
+        _return = crate::{impl}::get(_low1);
+        drop _low1;
+        drop s;
+    }
+    "
+    );
+}
+
+#[test]
+fn destructuring_let_binds_a_pattern() {
+    assert_body!(
+        r#"
+        fn split() -> u32 {
+            // A tuple type cannot be written in a signature yet, so build one here.
+            let pair = (1u32, 2u32);
+            let (a, b) = pair;
+            a + b
+        }
+
+        fn main() {}
+        "#,
+        "split",
+        @"
+    fn split() -> u32 {
+        let pair: (u32, u32);
+        let a: u32;
+        let b: u32;
+        let _return: u32;
+        let _low1: u32;
+        let _low2: u32;
+
+        _low1 = 1u32;
+        _low2 = 2u32;
+        pair = (_low1, _low2);
+        drop _low2;
+        drop _low1;
+        let (a , b) = pair;
+        _return = core::ops::arith::{impl}::add(a, b);
+        drop b;
+        drop a;
+        drop pair;
+    }
+    "
+    );
+}
+
+#[test]
+fn macros_lift_their_arguments() {
+    assert_body!(
+        r#"
+        fn show(a: u32, b: u32) {
+            println!("{}", a + b);
+        }
+
+        fn main() {}
+        "#,
+        "show",
+        @"
+    fn show(a: u32, b: u32) -> () {
+        let _return: ();
+        let _low1: u32;
+        let _low2: ();
+
+        _low1 = core::ops::arith::{impl}::add(a, b);
+        _low2 = println!(_low1);
+        drop _low2;
+        drop _low1;
+        drop b;
+        drop a;
+    }
+    "
+    );
+}
