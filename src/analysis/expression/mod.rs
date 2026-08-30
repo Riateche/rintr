@@ -73,7 +73,7 @@ use {
             local::Local,
         },
         bail,
-        context::InterpreterContext,
+        context::Definitions,
         error::{ErrorLevel, Result, ResultCollector, unsupported},
         execution::{ContinueRequest, ExecutionContext, ExpressionOutput},
         type_::Type,
@@ -379,7 +379,6 @@ impl Expression {
     pub fn execute(&self, context: &mut ExecutionContext<'_, '_>) -> Result<ExpressionOutput> {
         let context = &mut ExecutionContext {
             interpreter: context.interpreter,
-            memory: context.memory,
             stdout: context.stdout,
             frame: context.frame,
             error_level: context.error_level,
@@ -426,7 +425,7 @@ impl Expression {
 
     pub fn substitute_params(
         &self,
-        context: &InterpreterContext,
+        context: Definitions<'_>,
         span: &Span,
         mapping: &IndexMap<Type, Type>,
         error_level: ErrorLevel,
@@ -698,7 +697,7 @@ impl Expression {
 impl ExpressionKind {
     pub fn substitute_params(
         &self,
-        context: &InterpreterContext,
+        context: Definitions<'_>,
         span: &Span,
         mapping: &IndexMap<Type, Type>,
         error_level: ErrorLevel,

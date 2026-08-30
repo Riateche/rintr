@@ -1,7 +1,7 @@
 use {
     crate::{
         bail,
-        context::InterpreterContext,
+        context::Definitions,
         ensure,
         error::{Error, ErrorId, Result, unsupported},
         namespace::{NamespaceKind, TypeNamespaceItemKind},
@@ -25,10 +25,7 @@ use {
 /// Inside trait declarations, `Self` is the trait's implicit type parameter.
 /// Inside `impl` blocks, `Self` is the type that owns the implementation.
 /// In other places, `Self` is not available.
-fn self_type(
-    context: &InterpreterContext,
-    original_scope_path: &ScopePath,
-) -> Result<Option<Type>> {
+fn self_type(context: Definitions<'_>, original_scope_path: &ScopePath) -> Result<Option<Type>> {
     let mut walker = context.scopes.walker(original_scope_path.clone());
     loop {
         let scope = walker.current()?;

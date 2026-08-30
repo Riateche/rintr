@@ -1,6 +1,6 @@
 use {
     crate::{
-        context::InterpreterContext,
+        context::Definitions,
         error::{ErrorLevel, Result},
         execution::MemoryRef,
         type_::Type,
@@ -36,7 +36,7 @@ impl FnType {
 
     pub fn substitute_params(
         &self,
-        context: &InterpreterContext,
+        context: Definitions<'_>,
         span: &Span,
         mapping: &IndexMap<Type, Type>,
         error_level: ErrorLevel,
@@ -71,7 +71,7 @@ impl FnType {
     pub fn display(
         &self,
         memory: &MemoryRef,
-        _context: &InterpreterContext,
+        _context: Definitions<'_>,
         _span: &Span,
     ) -> Result<String> {
         let addr = memory.load_value::<usize>()?;

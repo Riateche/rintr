@@ -1,7 +1,7 @@
 use {
     crate::{
         ErrorLevel, Result, ScopePath,
-        context::InterpreterContext,
+        context::Definitions,
         definitions::{Bounds, TypeParameter, TypeParameters},
         path_resolver::PathContext,
         type_::Type,
@@ -74,7 +74,7 @@ impl TypeAliasItem {
 
     pub fn definition(
         &self,
-        context: &InterpreterContext,
+        context: Definitions<'_>,
         error_level: ErrorLevel,
     ) -> Result<TypeAliasDefinition> {
         let mut lock = self.0.definition.lock();
@@ -135,7 +135,7 @@ impl Hash for TypeAliasDefinition {
 
 impl TypeAliasDefinition {
     pub fn parse(
-        context: &InterpreterContext,
+        context: Definitions<'_>,
         type_alias_scope_path: &ScopePath,
         item: &syn::ItemType,
         type_parameters: Vec<TypeParameter>,

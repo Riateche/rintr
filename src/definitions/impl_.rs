@@ -1,7 +1,7 @@
 use {
     crate::{
         ScopePath,
-        context::InterpreterContext,
+        context::Definitions,
         definitions::{
             Bounds, ConstDefinition, ImplItemDefinition, ImplItemDefinitionOrError,
             MethodDefinition, TypeParameter, TypeParameters, as_mut_unwrap,
@@ -136,7 +136,7 @@ pub struct InherentImpl(#[serde(with = "serde_rc")] Arc<InherentImplInner>);
 
 impl InherentImpl {
     pub fn parse(
-        context: &InterpreterContext,
+        context: Definitions<'_>,
         impl_scope_path: &ScopePath,
         item: Arc<syn::ItemImpl>,
         error_level: ErrorLevel,
@@ -195,7 +195,7 @@ impl InherentImpl {
 
     pub fn resolved(
         &self,
-        context: &InterpreterContext,
+        context: Definitions<'_>,
         error_level: ErrorLevel,
     ) -> Result<ResolvedInherentImpl> {
         let lock = self.resolved_mut(context, error_level)?;
@@ -204,7 +204,7 @@ impl InherentImpl {
 
     pub fn resolved_mut(
         &self,
-        context: &InterpreterContext,
+        context: Definitions<'_>,
         error_level: ErrorLevel,
     ) -> Result<MappedMutexGuard<'_, ResolvedInherentImpl>> {
         let mut lock = self.0.resolved.lock();
@@ -295,7 +295,7 @@ impl Hash for ResolvedInherentImpl {
 
 impl ResolvedInherentImpl {
     pub fn parse(
-        context: &InterpreterContext,
+        context: Definitions<'_>,
         impl_scope_path: &ScopePath,
         self_type: &Type,
         syn_item: Arc<syn::ItemImpl>,
@@ -391,7 +391,7 @@ impl ResolvedInherentImpl {
     #[expect(dead_code)]
     pub fn substitute_params(
         &self,
-        context: &InterpreterContext,
+        context: Definitions<'_>,
         span: &Span,
         mapping: &IndexMap<Type, Type>,
         error_level: ErrorLevel,

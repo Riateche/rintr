@@ -7,7 +7,7 @@ use {
             local::Local,
         },
         bail,
-        context::InterpreterContext,
+        context::Definitions,
         definitions::MethodDefinition,
         error::{Context, ErrorLevel, Result, ResultCollector, VecErrorDetailExt},
         execution::{ExecutionContext, ExpressionOutput},
@@ -195,7 +195,7 @@ impl MethodCallExpression {
 
     pub fn substitute_params(
         &self,
-        context: &InterpreterContext,
+        context: Definitions<'_>,
         span: &Span,
         mapping: &IndexMap<Type, Type>,
         error_level: ErrorLevel,

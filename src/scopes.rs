@@ -4,7 +4,7 @@ use {
         analysis::{insert_unknowns_mapping, type_substitutions},
         bail,
         binding::BindingFrames,
-        context::InterpreterContext,
+        context::Definitions,
         definitions::{
             Bounds, EnumItem, ImplItem, ImplItemDefinition, InherentImpl, MethodDefinition,
             ResolvedTraitImpl, StructItem, TraitImpl, TraitInstance, TraitItem, TraitItemItem,
@@ -52,7 +52,7 @@ impl AssociatedItem {
 
     fn resolved(
         &self,
-        context: &InterpreterContext,
+        context: Definitions<'_>,
         span: &Span,
         error_level: ErrorLevel,
     ) -> Result<ImplItemDefinition> {
@@ -728,7 +728,7 @@ impl Scopes {
 
     fn check_trait_impl(
         &self,
-        ctx: &InterpreterContext,
+        ctx: Definitions<'_>,
         type_: &Type,
         trait_: TraitRequest<'_>,
         trait_impl: &TraitImpl,
@@ -805,7 +805,7 @@ impl Scopes {
 
     pub fn trait_impls(
         &self,
-        ctx: &InterpreterContext,
+        ctx: Definitions<'_>,
         type_: &Type,
         trait_: TraitRequest<'_>,
         call_site: &Span,
@@ -869,7 +869,7 @@ impl Scopes {
 
     pub fn trait_impl(
         &self,
-        ctx: &InterpreterContext,
+        ctx: Definitions<'_>,
         type_: &Type,
         trait_: TraitRequest<'_>,
         call_site: &Span,
@@ -1030,7 +1030,7 @@ fn push_error_detail(
 }
 
 pub struct AssociatedItemQuery<'a> {
-    pub ctx: &'a InterpreterContext,
+    pub ctx: Definitions<'a>,
     pub self_type: &'a Type,
     pub ident: &'a Ident,
     pub only_methods_with_receiver: bool,
@@ -1096,7 +1096,7 @@ impl Display for TraitRequest<'_> {
 }
 
 pub fn find_matching_method(
-    context: &InterpreterContext,
+    context: Definitions<'_>,
     from_scope_path: &ScopePath,
     binding_frames: Option<&BindingFrames>,
     receiver_type: &Type,
@@ -1149,7 +1149,7 @@ pub fn find_matching_method(
 }
 
 fn find_matching_method_inner(
-    context: &InterpreterContext,
+    context: Definitions<'_>,
     from_scope_path: &ScopePath,
     binding_frames: Option<&BindingFrames>,
     receiver_type: &Type,

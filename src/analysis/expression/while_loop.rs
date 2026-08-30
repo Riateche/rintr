@@ -2,7 +2,7 @@ use {
     crate::{
         analysis::{block::Block, context::AnalysisContext, expression::Expression},
         bail,
-        context::InterpreterContext,
+        context::Definitions,
         error::{Error, ErrorId, ErrorLevel, Result, ResultCollector},
         execution::{ExecutionContext, ExpressionOutput, LoopOutcome, handle_loop_iteration},
         scope_path::ScopePathComponent,
@@ -98,7 +98,7 @@ impl WhileLoopExpression {
 
     pub fn substitute_params(
         &self,
-        context: &InterpreterContext,
+        context: Definitions<'_>,
         span: &Span,
         mapping: &IndexMap<Type, Type>,
         error_level: ErrorLevel,

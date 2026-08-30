@@ -3,7 +3,7 @@
 use {
     crate::{
         bail,
-        context::InterpreterContext,
+        context::Definitions,
         error::{Context, ErrorLevel, Result},
         execution::MemoryRef,
         path_resolver::PathContext,
@@ -31,7 +31,7 @@ pub enum FieldsDefinitionKind {
 
 impl FieldsDefinitionKind {
     pub fn parse(
-        context: &InterpreterContext,
+        context: Definitions<'_>,
         enum_scope_path: &ScopePath,
         item: &syn::Fields,
         error_level: ErrorLevel,
@@ -91,11 +91,7 @@ impl FieldsDefinitionKind {
         matches!(self, Self::Named { .. })
     }
 
-    pub fn try_byte_size(
-        &self,
-        context: &InterpreterContext,
-        span: &Span,
-    ) -> Result<Option<usize>> {
+    pub fn try_byte_size(&self, context: Definitions<'_>, span: &Span) -> Result<Option<usize>> {
         let mut sum = 0;
         match self {
             FieldsDefinitionKind::Named(fields) => {
@@ -121,7 +117,7 @@ impl FieldsDefinitionKind {
 
     pub fn substitute_params(
         &self,
-        context: &InterpreterContext,
+        context: Definitions<'_>,
         span: &Span,
         mapping: &IndexMap<Type, Type>,
         error_level: ErrorLevel,
@@ -148,11 +144,7 @@ impl FieldsDefinitionKind {
         }
     }
 
-    pub fn field_offset(
-        &self,
-        member: &syn::Member,
-        context: &InterpreterContext,
-    ) -> Result<usize> {
+    pub fn field_offset(&self, member: &syn::Member, context: Definitions<'_>) -> Result<usize> {
         match self {
             FieldsDefinitionKind::Named(fields) => {
                 let syn::Member::Named(ident) = member else {
@@ -194,7 +186,7 @@ impl FieldsDefinitionKind {
     pub fn display(
         &self,
         memory: &MemoryRef,
-        context: &InterpreterContext,
+        context: Definitions<'_>,
         span: &Span,
     ) -> Result<String> {
         match self {
@@ -246,7 +238,7 @@ pub struct FieldDefinition {
 
 impl FieldDefinition {
     pub fn parse(
-        context: &InterpreterContext,
+        context: Definitions<'_>,
         scope_path: &ScopePath,
         item: &syn::Field,
         index: usize,
@@ -284,7 +276,7 @@ impl FieldDefinition {
 
     pub fn substitute_params(
         &self,
-        context: &InterpreterContext,
+        context: Definitions<'_>,
         span: &Span,
         mapping: &IndexMap<Type, Type>,
         error_level: ErrorLevel,

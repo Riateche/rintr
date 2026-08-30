@@ -2,7 +2,7 @@ use {
     super::Bound,
     crate::{
         bail,
-        context::InterpreterContext,
+        context::Definitions,
         definitions::{
             ConstDefinition, ImplItemDefinition, MethodDefinition, TraitImplItemKind,
             TypeParameter, TypeParameters,
@@ -191,7 +191,7 @@ impl TraitInstance {
 
     pub fn substitute_params(
         &self,
-        context: &InterpreterContext,
+        context: Definitions<'_>,
         span: &Span,
         mapping: &IndexMap<Type, Type>,
         error_level: ErrorLevel,
@@ -208,7 +208,7 @@ impl TraitInstance {
 
     pub fn definition(
         &self,
-        context: &InterpreterContext,
+        context: Definitions<'_>,
         span: &Span,
         error_level: ErrorLevel,
     ) -> Result<TraitDefinition> {
@@ -317,7 +317,7 @@ impl TraitItem {
 
     pub fn definition(
         &self,
-        context: &InterpreterContext,
+        context: Definitions<'_>,
         error_level: ErrorLevel,
     ) -> Result<TraitDefinition> {
         TraitDefinition::parse(
@@ -329,7 +329,7 @@ impl TraitItem {
         )
     }
 
-    pub fn is_in_scope(&self, ctx: &InterpreterContext, scope_path: &ScopePath) -> Result<bool> {
+    pub fn is_in_scope(&self, ctx: Definitions<'_>, scope_path: &ScopePath) -> Result<bool> {
         let mut visited_scopes = HashSet::default();
         visited_scopes.insert(scope_path.clone());
         if self.is_available_from_scope(ctx, scope_path, scope_path, &mut visited_scopes)? {
@@ -342,7 +342,7 @@ impl TraitItem {
 
     fn is_available_from_scope(
         &self,
-        ctx: &InterpreterContext,
+        ctx: Definitions<'_>,
         base_scope_path: &ScopePath,
         from_scope_path: &ScopePath,
         visited_scopes: &mut HashSet<ScopePath>,
@@ -404,7 +404,7 @@ impl Display for TraitPath {
 /// Returns `None` while `Self` is still generic: until it is known, there is no single
 /// implementation the item could refer to.
 pub fn instantiated_trait(
-    context: &InterpreterContext,
+    context: Definitions<'_>,
     trait_generics: &TypeParameters,
 ) -> Result<Option<(Type, TraitInstance)>> {
     // `Self` is the first of a trait's generic parameters, and it is declared by the
@@ -476,7 +476,7 @@ impl Hash for TraitDefinition {
 impl TraitDefinition {
     pub fn parse(
         slot: &Arc<Mutex<Option<TraitDefinition>>>,
-        context: &InterpreterContext,
+        context: Definitions<'_>,
         trait_item: &TraitItem,
         syn_item: Arc<syn::ItemTrait>,
         error_level: ErrorLevel,
@@ -633,7 +633,7 @@ impl TraitDefinition {
 
     pub fn substitute_params(
         &self,
-        context: &InterpreterContext,
+        context: Definitions<'_>,
         span: &Span,
         mapping: &IndexMap<Type, Type>,
         error_level: ErrorLevel,

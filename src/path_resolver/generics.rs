@@ -1,7 +1,7 @@
 use {
     crate::{
         bail,
-        context::InterpreterContext,
+        context::Definitions,
         definitions::{
             EnumItem, ImplItemDefinition, StructItem, TraitInstance, TraitItem, TypeAliasItem,
             TypeParameter,
@@ -276,7 +276,7 @@ pub fn apply_generic_arguments(
 /// will be set to their default value. Other parameters are set
 /// to `Infer` (unknown type).
 pub fn enum_to_type(
-    ctx: &InterpreterContext,
+    ctx: Definitions<'_>,
     item: &EnumItem,
     evaluate_default: bool,
     error_level: ErrorLevel,
@@ -305,7 +305,7 @@ pub fn enum_to_type(
 /// will be set to their default value. Other parameters are set
 /// to `Infer` (unknown type).
 pub fn struct_to_type(
-    ctx: &InterpreterContext,
+    ctx: Definitions<'_>,
     item: &StructItem,
     evaluate_default: bool,
     error_level: ErrorLevel,
@@ -334,7 +334,7 @@ pub fn struct_to_type(
 /// will be set to their default value. Other parameters are set
 /// to `Infer` (unknown type).
 pub fn type_alias_to_type(
-    ctx: &InterpreterContext,
+    ctx: Definitions<'_>,
     item: &TypeAliasItem,
     evaluate_default: bool,
     error_level: ErrorLevel,
@@ -363,7 +363,7 @@ pub fn type_alias_to_type(
 // Convert current position of path resolver from `ScopePath` to `Type`
 // if possible.
 pub fn scope_to_type(
-    ctx: &InterpreterContext,
+    ctx: Definitions<'_>,
     scope_path: &ScopePath,
     error_level: ErrorLevel,
 ) -> Result<Option<Type>> {
@@ -439,7 +439,7 @@ pub fn scope_to_trait(
 /// will be set to their default value. Other parameters are set
 /// to the trait's type parameters.
 pub fn trait_to_instance(
-    context: &InterpreterContext,
+    context: Definitions<'_>,
     trait_: TraitItem,
     self_type: &Type,
     evaluate_default: bool,

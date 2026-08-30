@@ -4,7 +4,7 @@ use {
         analysis::{LocalBindingIdent, insert_unknowns_mapping, resolver::SynFnOrConst},
         bail,
         binding::{BindingFrameKind, BindingFrames},
-        context::InterpreterContext,
+        context::Definitions,
         definitions::{TypeParameter, TypeParameters},
         error::ErrorDetail,
         execution::Label,
@@ -23,7 +23,7 @@ use {
 pub const MAX_STRENGTH: u32 = 4;
 
 pub struct AnalysisContext<'a> {
-    pub interpreter: &'a InterpreterContext,
+    pub interpreter: Definitions<'a>,
     pub syn_repr: &'a SynFnOrConst,
     pub type_: &'a Type,
     pub known_params: &'a [TypeParameter],

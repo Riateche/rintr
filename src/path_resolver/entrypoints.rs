@@ -1,7 +1,7 @@
 use {
     crate::{
         bail,
-        context::InterpreterContext,
+        context::Definitions,
         definitions::{
             ConstDefinition, EnumVariantDefinition, FunctionDefinition, ImplItemDefinition,
             StructDefinition, StructVariantOrUnionDefinition, TraitInstance, TypeParameters,
@@ -31,7 +31,7 @@ use {
 ///
 /// Path is resolved relative to `original_scope_path`.
 pub fn resolve_path_as_type(
-    context: &InterpreterContext,
+    context: Definitions<'_>,
     original_scope_path: &ScopePath,
     qself: Option<&syn::QSelf>,
     path: &syn::Path,
@@ -73,7 +73,7 @@ pub fn resolve_path_as_type(
 ///
 /// Path is resolved relative to `original_scope_path`.
 pub fn resolve_path_as_module(
-    context: &InterpreterContext,
+    context: Definitions<'_>,
     original_scope_path: &ScopePath,
     path: &syn::Path,
     path_context: PathContext,
@@ -118,7 +118,7 @@ pub fn resolve_path_as_module(
 ///
 /// Path is resolved relative to `original_scope_path`.
 pub fn resolve_path_as_struct_variant_or_union(
-    context: &InterpreterContext,
+    context: Definitions<'_>,
     original_scope_path: &ScopePath,
     qself: Option<&syn::QSelf>,
     path: &syn::Path,
@@ -206,7 +206,7 @@ pub fn resolve_path_as_struct_variant_or_union(
 ///
 /// Path is resolved relative to `original_scope_path`.
 pub fn resolve_path_as_trait(
-    context: &InterpreterContext,
+    context: Definitions<'_>,
     original_scope_path: &ScopePath,
     path: &syn::Path,
     self_type: &Type,
@@ -270,7 +270,7 @@ impl ValueDefinition {
 
     pub fn substitute_params(
         &self,
-        context: &InterpreterContext,
+        context: Definitions<'_>,
         span: &Span,
         mapping: &IndexMap<Type, Type>,
         error_level: ErrorLevel,
@@ -297,7 +297,7 @@ impl ValueDefinition {
 ///
 /// Path is resolved relative to `original_scope_path`.
 pub fn resolve_path_as_value_definition(
-    context: &InterpreterContext,
+    context: Definitions<'_>,
     original_scope_path: &ScopePath,
     qself: Option<&syn::QSelf>,
     path: &syn::Path,
@@ -373,7 +373,7 @@ pub enum ResolvedImportPath {
 }
 
 pub fn resolve_path_as_import(
-    context: &InterpreterContext,
+    context: Definitions<'_>,
     original_scope_path: &ScopePath,
     path: &syn::Path,
     namespace: NamespaceKind,

@@ -2,7 +2,7 @@ use {
     crate::{
         analysis::{context::AnalysisContext, expression::unary::SynExprUnary},
         bail,
-        context::InterpreterContext,
+        context::Definitions,
         definitions::FunctionDefinition,
         error::{Error, ErrorId, ErrorLevel, Result},
         execution::{ExecutionContext, ExpressionOutput},
@@ -193,13 +193,13 @@ impl FunctionPointerExpression {
 
     pub fn execute(&self, context: &mut ExecutionContext<'_, '_>) -> Result<ExpressionOutput> {
         let memory = context.self_stack_memory()?;
-        memory.store_fn(&self.definition, context.memory)?;
+        memory.store_fn(&self.definition, context.memory())?;
         Ok(ExpressionOutput::Value(memory))
     }
 
     pub fn substitute_params(
         &self,
-        context: &InterpreterContext,
+        context: Definitions<'_>,
         span: &Span,
         mapping: &IndexMap<Type, Type>,
         error_level: ErrorLevel,

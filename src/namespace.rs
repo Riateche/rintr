@@ -1,7 +1,7 @@
 use {
     crate::{
         PackageId,
-        context::InterpreterContext,
+        context::Definitions,
         definitions::{
             ConstItem, EnumItem, EnumVariantItem, EnumVariantValueItem, FunctionItem, StaticItem,
             StructItem, StructValueItem, TraitItem, TypeAliasItem, TypeParameters,
@@ -195,7 +195,7 @@ impl ValueNamespaceItemKind {
         }
     }
 
-    pub fn type_params(&self, context: &InterpreterContext) -> Result<TypeParameters> {
+    pub fn type_params(&self, context: Definitions<'_>) -> Result<TypeParameters> {
         match self {
             ValueNamespaceItemKind::Function(item) => Ok(item
                 .definition(context, ErrorLevel::Detailed)?

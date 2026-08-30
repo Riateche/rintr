@@ -2,7 +2,7 @@
 
 use {
     crate::{
-        context::InterpreterContext,
+        context::Definitions,
         definitions::{
             FieldsDefinitionKind, FunctionDefinition, TypeParameter, TypeParameters, bounds::Bounds,
         },
@@ -76,7 +76,7 @@ impl StructItem {
 
     pub fn definition(
         &self,
-        context: &InterpreterContext,
+        context: Definitions<'_>,
         error_level: ErrorLevel,
     ) -> Result<StructDefinition> {
         let mut lock = self.0.definition.lock();
@@ -137,7 +137,7 @@ impl Hash for StructDefinition {
 
 impl StructDefinition {
     pub fn parse(
-        context: &InterpreterContext,
+        context: Definitions<'_>,
         struct_scope_path: &ScopePath,
         item: &syn::ItemStruct,
         type_parameters: Vec<TypeParameter>,
@@ -212,7 +212,7 @@ impl StructDefinition {
 
     pub fn substitute_params(
         &self,
-        context: &InterpreterContext,
+        context: Definitions<'_>,
         span: &Span,
         mapping: &IndexMap<Type, Type>,
         error_level: ErrorLevel,
@@ -238,7 +238,7 @@ impl StructDefinition {
         self.as_type().description_for_error()
     }
 
-    pub fn field_offset(&self, field: &syn::Member, context: &InterpreterContext) -> Result<usize> {
+    pub fn field_offset(&self, field: &syn::Member, context: Definitions<'_>) -> Result<usize> {
         self.fields().field_offset(field, context)
     }
 }
@@ -287,7 +287,7 @@ impl StructValueItem {
 
     pub fn definition(
         &self,
-        context: &InterpreterContext,
+        context: Definitions<'_>,
         error_level: ErrorLevel,
     ) -> Result<StructDefinition> {
         let mut lock = self.0.definition.lock();

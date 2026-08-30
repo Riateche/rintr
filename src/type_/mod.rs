@@ -19,7 +19,7 @@ pub use self::{
 use {
     crate::{
         Error, ErrorId, PackageId, bail,
-        context::InterpreterContext,
+        context::Definitions,
         definitions::TypeParameter,
         error::{ErrorLevel, Result, unsupported},
         execution::MemoryRef,
@@ -222,7 +222,7 @@ impl Type {
 
     pub fn substitute_params(
         &self,
-        context: &InterpreterContext,
+        context: Definitions<'_>,
         span: &Span,
         mapping: &IndexMap<Type, Type>,
         error_level: ErrorLevel,
@@ -351,11 +351,7 @@ impl Type {
         matches!(self, Self::Tuple(..))
     }
 
-    pub fn try_byte_size(
-        &self,
-        context: &InterpreterContext,
-        span: &Span,
-    ) -> Result<Option<usize>> {
+    pub fn try_byte_size(&self, context: Definitions<'_>, span: &Span) -> Result<Option<usize>> {
         match self {
             Type::Numeric(type_) => Ok(Some(type_.try_byte_size()?)),
             Type::Str => Ok(None),
@@ -375,7 +371,7 @@ impl Type {
         }
     }
 
-    pub fn byte_size(&self, context: &InterpreterContext, span: &Span) -> Result<usize> {
+    pub fn byte_size(&self, context: Definitions<'_>, span: &Span) -> Result<usize> {
         self.try_byte_size(context, span)?.ok_or_else(|| {
             Error::new(
                 ErrorId::UnsizedType,
@@ -500,7 +496,7 @@ impl Type {
     pub fn display(
         &self,
         memory: &MemoryRef,
-        context: &InterpreterContext,
+        context: Definitions<'_>,
         span: &Span,
     ) -> Result<String> {
         match self {

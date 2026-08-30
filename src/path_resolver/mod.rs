@@ -488,6 +488,8 @@ fn resolve_path_single_stage(
         path_context,
         error_level,
     } = args;
+    // `Definitions` is `Copy`; take it out of the `&mut` borrow of `args`.
+    let context = *context;
     let mut pos = ResolutionPos::Scope(original_scope_path.clone());
 
     // Allowed path forms with `super`:

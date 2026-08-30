@@ -1,5 +1,5 @@
 use {
-    crate::{ErrorLevel, Result, context::InterpreterContext, execution::MemoryRef, type_::Type},
+    crate::{ErrorLevel, Result, context::Definitions, execution::MemoryRef, type_::Type},
     indexmap::IndexMap,
     proc_macro2::Span,
     serde::{Deserialize, Serialize},
@@ -34,7 +34,7 @@ impl PointerType {
 
     pub fn substitute_params(
         &self,
-        context: &InterpreterContext,
+        context: Definitions<'_>,
         span: &Span,
         mapping: &IndexMap<Type, Type>,
         error_level: ErrorLevel,
@@ -46,11 +46,7 @@ impl PointerType {
         ))
     }
 
-    pub fn try_byte_size(
-        &self,
-        _context: &InterpreterContext,
-        _span: &Span,
-    ) -> Result<Option<usize>> {
+    pub fn try_byte_size(&self, _context: Definitions<'_>, _span: &Span) -> Result<Option<usize>> {
         // TODO: wide pointers?
         Ok(Some(size_of::<usize>()))
     }
@@ -58,7 +54,7 @@ impl PointerType {
     pub fn display(
         &self,
         memory: &MemoryRef,
-        _context: &InterpreterContext,
+        _context: Definitions<'_>,
         _span: &Span,
     ) -> Result<String> {
         let addr = memory.load_value::<usize>()?;

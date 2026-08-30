@@ -8,7 +8,7 @@ use {
             resolver::{AnalysisInput, FunctionOrConstBody, resolve_function_or_const},
         },
         bail,
-        context::InterpreterContext,
+        context::Definitions,
         definitions::TypeParameters,
         error::{ErrorLevel, Result},
         execution::{ExecutionContext, ExpressionOutput, MemoryRef},
@@ -186,7 +186,7 @@ impl FunctionBody {
         self.block.execute(context, output_memory)
     }
 
-    pub fn parse(context: &InterpreterContext, input: &FunctionAnalysisInput) -> Result<Self> {
+    pub fn parse(context: Definitions<'_>, input: &FunctionAnalysisInput) -> Result<Self> {
         let output = resolve_function_or_const(
             context,
             &AnalysisInput {
@@ -205,7 +205,7 @@ impl FunctionBody {
 
     pub fn substitute_params(
         &self,
-        context: &InterpreterContext,
+        context: Definitions<'_>,
         span: &Span,
         mapping: &IndexMap<Type, Type>,
         error_level: ErrorLevel,

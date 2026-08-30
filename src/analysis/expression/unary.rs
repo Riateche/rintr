@@ -6,7 +6,7 @@ use {
             local::Local,
         },
         bail,
-        context::InterpreterContext,
+        context::Definitions,
         definitions::TraitInstance,
         error::{Context, Error, ErrorId, ErrorLevel, Result, ResultCollector},
         execution::{ExecutionContext, ExpressionOutput},
@@ -194,13 +194,13 @@ impl UnaryExpression {
             .self_type
             .context(ErrorLevel::Detailed, "missing self_type")?
             .byte_size(context.interpreter, &self.syn_repr.span())?;
-        let output = context.memory.load_ref(addr, len)?;
+        let output = context.memory().load_ref(addr, len)?;
         Ok(ExpressionOutput::Value(output))
     }
 
     pub fn substitute_params(
         &self,
-        context: &InterpreterContext,
+        context: Definitions<'_>,
         span: &Span,
         mapping: &IndexMap<Type, Type>,
         error_level: ErrorLevel,

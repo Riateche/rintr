@@ -1,7 +1,7 @@
 use {
     crate::{
         analysis::{context::AnalysisContext, literal::Literal},
-        context::InterpreterContext,
+        context::Definitions,
         error::{ErrorLevel, Result, ResultCollector},
         execution::{ExecutionContext, ExpressionOutput},
         type_::{FloatType, IntegerType, NumericType, Type},
@@ -74,7 +74,7 @@ impl LiteralExpression {
 
     pub fn substitute_params(
         &self,
-        context: &InterpreterContext,
+        context: Definitions<'_>,
         span: &Span,
         mapping: &IndexMap<Type, Type>,
         error_level: ErrorLevel,

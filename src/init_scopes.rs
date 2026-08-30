@@ -1,7 +1,7 @@
 use {
     crate::{
         bail,
-        context::InterpreterContext,
+        context::{Definitions, InterpreterContext},
         definitions::{
             ConstItem, EnumItem, EnumVariantItem, EnumVariantValueItem, FunctionItem, StaticItem,
             StructItem, StructValueItem, TraitItem, TraitPath, TypeAliasItem, TypeParameter,
@@ -38,7 +38,7 @@ pub fn init_scopes_for_items(
 }
 
 pub fn parse_visibility(
-    context: &InterpreterContext,
+    context: Definitions<'_>,
     scope_path: &ScopePath,
     visibility: &syn::Visibility,
     error_level: ErrorLevel,
@@ -112,8 +112,12 @@ fn init_scopes_for_item(
     match item {
         syn::Item::Const(item) => {
             if item.ident != "_" {
-                let visibility =
-                    parse_visibility(context, scope_path, &item.vis, ErrorLevel::Detailed)?;
+                let visibility = parse_visibility(
+                    context.definitions(),
+                    scope_path,
+                    &item.vis,
+                    ErrorLevel::Detailed,
+                )?;
                 context.scopes.get_mut(scope_path)?.value_namespace.add(
                     &item.ident,
                     ValueNamespaceItem {
@@ -137,7 +141,12 @@ fn init_scopes_for_item(
             let generics = register_generic_params(enum_scope, &item.generics)?;
             let syn_generics = Arc::new(item.generics.clone());
             let namespace_item = TypeNamespaceItem {
-                visibility: parse_visibility(context, scope_path, &item.vis, ErrorLevel::Detailed)?,
+                visibility: parse_visibility(
+                    context.definitions(),
+                    scope_path,
+                    &item.vis,
+                    ErrorLevel::Detailed,
+                )?,
                 kind: TypeNamespaceItemKind::Enum(EnumItem::new(
                     enum_scope_path.clone(),
                     generics.clone(),
@@ -223,8 +232,12 @@ fn init_scopes_for_item(
                 ));
             };
 
-            let visibility =
-                parse_visibility(context, scope_path, &item.vis, ErrorLevel::Detailed)?;
+            let visibility = parse_visibility(
+                context.definitions(),
+                scope_path,
+                &item.vis,
+                ErrorLevel::Detailed,
+            )?;
             context.scopes.get_mut(scope_path)?.type_namespace.add(
                 &ident,
                 TypeNamespaceItem {
@@ -247,8 +260,12 @@ fn init_scopes_for_item(
             )?;
             let fn_scope = context.scopes.get_mut(&fn_scope_path)?;
             let generics = register_generic_params(fn_scope, &item.sig.generics)?;
-            let visibility =
-                parse_visibility(context, scope_path, &item.vis, ErrorLevel::Detailed)?;
+            let visibility = parse_visibility(
+                context.definitions(),
+                scope_path,
+                &item.vis,
+                ErrorLevel::Detailed,
+            )?;
             context.scopes.get_mut(scope_path)?.value_namespace.add(
                 &item.sig.ident,
                 ValueNamespaceItem {
@@ -325,8 +342,12 @@ fn init_scopes_for_item(
                 ScopePathComponent::Module(item.ident.clone()),
                 &item.ident,
             )?;
-            let visibility =
-                parse_visibility(context, scope_path, &item.vis, ErrorLevel::Detailed)?;
+            let visibility = parse_visibility(
+                context.definitions(),
+                scope_path,
+                &item.vis,
+                ErrorLevel::Detailed,
+            )?;
             context.scopes.get_mut(scope_path)?.type_namespace.add(
                 &item.ident,
                 TypeNamespaceItem {
@@ -340,8 +361,12 @@ fn init_scopes_for_item(
             }
         }
         syn::Item::Static(item) => {
-            let visibility =
-                parse_visibility(context, scope_path, &item.vis, ErrorLevel::Detailed)?;
+            let visibility = parse_visibility(
+                context.definitions(),
+                scope_path,
+                &item.vis,
+                ErrorLevel::Detailed,
+            )?;
             context.scopes.get_mut(scope_path)?.value_namespace.add(
                 &item.ident,
                 ValueNamespaceItem {
@@ -364,8 +389,12 @@ fn init_scopes_for_item(
                 context.scopes.get_mut(&struct_scope_path)?,
                 &item.generics,
             )?;
-            let visibility =
-                parse_visibility(context, scope_path, &item.vis, ErrorLevel::Detailed)?;
+            let visibility = parse_visibility(
+                context.definitions(),
+                scope_path,
+                &item.vis,
+                ErrorLevel::Detailed,
+            )?;
             let scope = context.scopes.get_mut(scope_path)?;
             let arc_item = Arc::new(item.clone());
             let definition_slot = Arc::new(Mutex::new(None));
@@ -405,8 +434,12 @@ fn init_scopes_for_item(
                 ScopePathComponent::Trait(item.ident.clone()),
                 &item.ident,
             )?;
-            let visibility =
-                parse_visibility(context, scope_path, &item.vis, ErrorLevel::Detailed)?;
+            let visibility = parse_visibility(
+                context.definitions(),
+                scope_path,
+                &item.vis,
+                ErrorLevel::Detailed,
+            )?;
             let generics = register_generic_params(
                 context.scopes.get_mut(&trait_scope_path)?,
                 &item.generics,
@@ -464,8 +497,12 @@ fn init_scopes_for_item(
         syn::Item::TraitAlias(item) => {
             // Nightly only.
             let trait_scope = scope_path.join(ScopePathComponent::Trait(item.ident.clone()));
-            let visibility =
-                parse_visibility(context, scope_path, &item.vis, ErrorLevel::Detailed)?;
+            let visibility = parse_visibility(
+                context.definitions(),
+                scope_path,
+                &item.vis,
+                ErrorLevel::Detailed,
+            )?;
             context.scopes.get_mut(scope_path)?.type_namespace.add(
                 &item.ident,
                 TypeNamespaceItem {
@@ -481,8 +518,12 @@ fn init_scopes_for_item(
                 ScopePathComponent::Type(item.ident.clone()),
                 &item.ident,
             )?;
-            let visibility =
-                parse_visibility(context, scope_path, &item.vis, ErrorLevel::Detailed)?;
+            let visibility = parse_visibility(
+                context.definitions(),
+                scope_path,
+                &item.vis,
+                ErrorLevel::Detailed,
+            )?;
             let type_params = register_generic_params(
                 context.scopes.get_mut(&type_alias_scope_path)?,
                 &item.generics,
@@ -506,8 +547,12 @@ fn init_scopes_for_item(
                 ScopePathComponent::Type(item.ident.clone()),
                 &item.ident,
             )?;
-            let visibility =
-                parse_visibility(context, scope_path, &item.vis, ErrorLevel::Detailed)?;
+            let visibility = parse_visibility(
+                context.definitions(),
+                scope_path,
+                &item.vis,
+                ErrorLevel::Detailed,
+            )?;
             let scope = context.scopes.get_mut(scope_path)?;
             scope.type_namespace.add(
                 &item.ident,
@@ -524,8 +569,12 @@ fn init_scopes_for_item(
                 segments: Vec::new(),
                 glob: None,
             };
-            let visibility =
-                parse_visibility(context, scope_path, &item.vis, ErrorLevel::Detailed)?;
+            let visibility = parse_visibility(
+                context.definitions(),
+                scope_path,
+                &item.vis,
+                ErrorLevel::Detailed,
+            )?;
             let parsed_imports = flatten_imports(&item.tree, false, &visibility, &prefix)?;
 
             let scope = context.scopes.get_mut(scope_path)?;
@@ -551,8 +600,12 @@ fn init_scopes_for_item(
         }
         syn::Item::Verbatim(tokens) => {
             if let Ok(macro_item) = syn::parse2::<NightlyMacroItem>(tokens.clone()) {
-                let visibility =
-                    parse_visibility(context, scope_path, &macro_item.vis, ErrorLevel::Detailed)?;
+                let visibility = parse_visibility(
+                    context.definitions(),
+                    scope_path,
+                    &macro_item.vis,
+                    ErrorLevel::Detailed,
+                )?;
                 tracing::trace!("registering macro {} in {}", macro_item.ident, scope_path);
                 context.scopes.get_mut(scope_path)?.macro_namespace.add(
                     &macro_item.ident,
@@ -573,8 +626,12 @@ fn init_scopes_for_item(
                     context.scopes.get_mut(&fn_scope_path)?,
                     &fn_no_body.sig.generics,
                 )?;
-                let visibility =
-                    parse_visibility(context, scope_path, &fn_no_body.vis, ErrorLevel::Detailed)?;
+                let visibility = parse_visibility(
+                    context.definitions(),
+                    scope_path,
+                    &fn_no_body.vis,
+                    ErrorLevel::Detailed,
+                )?;
                 context.scopes.get_mut(scope_path)?.value_namespace.add(
                     &fn_no_body.sig.ident,
                     ValueNamespaceItem {

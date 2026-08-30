@@ -3,7 +3,7 @@ use {
         analysis::{
             LocalBindingIdent, context::AnalysisContext, expression::Expression, local::Local,
         },
-        context::InterpreterContext,
+        context::Definitions,
         error::{ErrorLevel, Result},
         type_::Type,
     },
@@ -75,7 +75,7 @@ impl Statement {
 
     pub fn substitute_params(
         &self,
-        context: &InterpreterContext,
+        context: Definitions<'_>,
         span: &Span,
         mapping: &IndexMap<Type, Type>,
         error_level: ErrorLevel,

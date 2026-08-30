@@ -38,7 +38,7 @@ use {
     crate::{
         analysis::{LocalBindingIdent, PopulateStackSpaceContext, context::AnalysisContext},
         bail,
-        context::InterpreterContext,
+        context::Definitions,
         error::{Error, ErrorId, ErrorLevel, Result, unsupported},
         execution::{ExecutionContext, MemoryRef},
         type_::Type,
@@ -194,7 +194,6 @@ impl Pattern {
     ) -> Result<bool> {
         let context = &mut ExecutionContext {
             interpreter: context.interpreter,
-            memory: context.memory,
             stdout: context.stdout,
             frame: context.frame,
             error_level: context.error_level,
@@ -320,7 +319,7 @@ impl Pattern {
 
     pub fn substitute_params(
         &self,
-        context: &InterpreterContext,
+        context: Definitions<'_>,
         span: &Span,
         mapping: &IndexMap<Type, Type>,
         error_level: ErrorLevel,
@@ -372,7 +371,7 @@ impl Pattern {
 impl PatternKind {
     pub fn substitute_params(
         &self,
-        context: &InterpreterContext,
+        context: Definitions<'_>,
         span: &Span,
         mapping: &IndexMap<Type, Type>,
         error_level: ErrorLevel,

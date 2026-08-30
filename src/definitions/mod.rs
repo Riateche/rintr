@@ -41,7 +41,7 @@ pub use {
 use {
     crate::{
         Context, bail,
-        context::InterpreterContext,
+        context::Definitions,
         definitions::{impl_::InherentImplItem, trait_impl::AssociatedTypeDefinition},
         error::{ErrorLevel, Result},
         namespace::NamespaceKind,
@@ -79,7 +79,7 @@ impl ImplItem {
 
     pub fn resolved(
         &self,
-        context: &InterpreterContext,
+        context: Definitions<'_>,
         error_level: ErrorLevel,
     ) -> Result<ImplItemDefinition> {
         match self {
@@ -184,7 +184,7 @@ impl ImplItemDefinition {
 
     pub fn substitute_params(
         &self,
-        context: &InterpreterContext,
+        context: Definitions<'_>,
         span: &Span,
         mapping: &IndexMap<Type, Type>,
         known_impl: Option<&(Type, TraitInstance)>,
@@ -336,7 +336,7 @@ impl StructOrVariantDefinition {
 
     pub fn substitute_params(
         &self,
-        context: &InterpreterContext,
+        context: Definitions<'_>,
         span: &Span,
         mapping: &IndexMap<Type, Type>,
         error_level: ErrorLevel,
