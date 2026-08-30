@@ -38,10 +38,13 @@ use {
         analysis::LocalBindingIdent,
         bail,
         error::{ErrorLevel, Result},
+        scopes::Definitions,
         type_::Type,
     },
     indexmap::IndexMap,
+    proc_macro2::Span,
     serde::{Deserialize, Serialize},
+    std::ops::Range,
     syn::Ident,
 };
 
@@ -161,5 +164,89 @@ impl Block {
         for statement in &self.statements {
             statement.for_each_place(f);
         }
+    }
+}
+
+// Used once execution runs on this representation; the pass that will is the next stage.
+#[allow(dead_code)]
+/// Where each local lives in a call frame.
+///
+/// Computed from `locals` alone -- there is nothing else to lay out, because every value in
+/// the body has a local to live in. That is what retires the tree walk `populate_stack_space`
+/// had to do, and why the layout no longer has to be recomputed after substitution for any
+/// reason other than the types changing size.
+#[derive(Debug, Clone)]
+pub struct FrameLayout {
+    pub locals: IndexMap<LocalId, Range<usize>>,
+    pub size: usize,
+}
+
+#[allow(dead_code)]
+impl Body {
+    /// Lay the locals out end to end, in declaration order.
+    pub fn frame_layout(&self, context: Definitions<'_>, span: &Span) -> Result<FrameLayout> {
+        let mut offset = 0;
+        let mut locals = IndexMap::new();
+        for (local, type_) in &self.locals {
+            let size = type_.byte_size(context, span)?;
+            locals.insert(local.clone(), offset..offset + size);
+            offset += size;
+        }
+        Ok(FrameLayout {
+            locals,
+            size: offset,
+        })
+    }
+
+    /// Instantiate this body's generic parameters.
+    ///
+    /// Only three things mention a type: the `locals` map, the definitions an rvalue names,
+    /// and the patterns. Places do not -- a place is a `LocalId` and a list of positions --
+    /// which is what makes this a fraction of the size of the analysed IR's version.
+    pub fn substitute_params(
+        &self,
+        context: Definitions<'_>,
+        span: &Span,
+        mapping: &IndexMap<Type, Type>,
+        error_level: ErrorLevel,
+    ) -> Result<Self> {
+        if mapping.is_empty() {
+            return Ok(self.clone());
+        }
+        let mut locals = IndexMap::with_capacity(self.locals.len());
+        for (local, type_) in &self.locals {
+            locals.insert(
+                local.clone(),
+                type_.substitute_params(context, span, mapping, error_level)?,
+            );
+        }
+        Ok(Self {
+            name: self.name.clone(),
+            locals,
+            arguments: self.arguments.clone(),
+            return_place: self.return_place.clone(),
+            block: self
+                .block
+                .substitute_params(context, span, mapping, error_level)?,
+        })
+    }
+}
+
+#[allow(dead_code)]
+impl Block {
+    fn substitute_params(
+        &self,
+        context: Definitions<'_>,
+        span: &Span,
+        mapping: &IndexMap<Type, Type>,
+        error_level: ErrorLevel,
+    ) -> Result<Self> {
+        Ok(Self {
+            statements: self
+                .statements
+                .iter()
+                .map(|statement| statement.substitute_params(context, span, mapping, error_level))
+                .collect::<Result<_>>()?,
+        })
     }
 }
