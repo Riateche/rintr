@@ -310,9 +310,6 @@ pub fn type_substitutions(type1: &Type, type2: &Type) -> Option<Vec<(Type, Type)
         (Type::RefMut { target: target1 }, Type::RefMut { target: target2 }) => {
             type_substitutions(target1, target2)
         }
-        (Type::DeferredDeref { target: target1 }, Type::DeferredDeref { target: target2 }) => {
-            type_substitutions(target1, target2)
-        }
         (Type::AssociatedType(type1), Type::AssociatedType(type2)) => {
             if type1.ident() == type2.ident()
                 && type1.trait_().trait_() == type1.trait_().trait_()

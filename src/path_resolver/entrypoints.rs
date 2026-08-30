@@ -404,7 +404,6 @@ pub fn resolve_path_as_import(
             | Type::Ref { .. }
             | Type::RefMut { .. }
             | Type::Pointer(_)
-            | Type::DeferredDeref { .. }
             | Type::GenericParameter(..)
             | Type::AssociatedType(_)
             | Type::Unknown(_)
