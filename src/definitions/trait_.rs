@@ -4,12 +4,12 @@ use {
         bail,
         context::Definitions,
         definitions::{
-            ConstDefinition, ImplItemDefinition, MethodDefinition, TraitImplItemKind,
+            ConstDefinition, ImplItemDefinition, MethodDefinition, Partial, TraitImplItemKind,
             TypeParameter, TypeParameters,
             bounds::{Bounds, Requirement, parse_requirements},
             trait_impl::{AssociatedTypeDefinition, AssociatedTypeParseInput},
         },
-        error::{Context, ErrorLevel, Result},
+        error::{Context, Error, ErrorId, ErrorLevel, Result},
         namespace::NamespaceKind,
         scope::ScopeKind,
         scope_path::{ScopePath, ScopePathComponent},
@@ -20,7 +20,6 @@ use {
     foldhash::HashSet,
     indexmap::IndexMap,
     itertools::Itertools,
-    parking_lot::Mutex,
     proc_macro2::Span,
     serde::{Deserialize, Serialize},
     std::{
@@ -133,8 +132,6 @@ struct TraitItemInner {
     syn_item: syn::ItemTrait,
     items: Vec<TraitItemItem>,
     generics: Vec<TypeParameter>,
-    #[serde(with = "serde_rc")]
-    definition: Arc<Mutex<Option<TraitDefinition>>>,
 }
 
 /// Type namespace item corresponding to a trait.
@@ -281,7 +278,6 @@ impl TraitItem {
             generics,
             syn_item,
             items,
-            definition: Arc::new(Mutex::new(None)),
         }))
     }
 
@@ -320,13 +316,33 @@ impl TraitItem {
         context: Definitions<'_>,
         error_level: ErrorLevel,
     ) -> Result<TraitDefinition> {
-        TraitDefinition::parse(
-            &self.0.definition,
-            context,
-            self,
-            Arc::new(self.0.syn_item.clone()),
-            error_level,
-        )
+        let path: ScopePath = self.0.trait_path.clone().into();
+        context
+            .scopes
+            .package(path.package_id())?
+            .definitions()
+            .traits
+            .get_or_parse_partial(
+                &path,
+                || {
+                    Error::new(
+                        ErrorId::CyclicDefinition,
+                        &self.0.syn_item.ident,
+                        format!("cannot resolve trait `{path}` because it depends on itself"),
+                        "cyclic definition",
+                        error_level,
+                    )
+                },
+                |partial| {
+                    TraitDefinition::parse(
+                        partial,
+                        context,
+                        self,
+                        Arc::new(self.0.syn_item.clone()),
+                        error_level,
+                    )
+                },
+            )
     }
 
     pub fn is_in_scope(&self, ctx: Definitions<'_>, scope_path: &ScopePath) -> Result<bool> {
@@ -474,18 +490,13 @@ impl Hash for TraitDefinition {
 }
 
 impl TraitDefinition {
-    pub fn parse(
-        slot: &Arc<Mutex<Option<TraitDefinition>>>,
+    fn parse(
+        partial: Partial<'_, ScopePath, TraitDefinition>,
         context: Definitions<'_>,
         trait_item: &TraitItem,
         syn_item: Arc<syn::ItemTrait>,
         error_level: ErrorLevel,
     ) -> Result<Self> {
-        let mut lock = slot.lock();
-        if let Some(value) = &*lock {
-            return Ok(value.clone());
-        }
-
         let trait_scope_path = trait_item.trait_path().clone().into();
         let trait_instance = TraitInstance::new(
             trait_item.clone(),
@@ -497,13 +508,14 @@ impl TraitDefinition {
                 .collect(),
         );
 
-        *lock = Some(Self(Arc::new(TraitDefinitionInner {
+        // Resolving the trait's own items can lead back to the trait, so publish a
+        // skeleton first and fill it in as items are parsed.
+        partial.publish(Self(Arc::new(TraitDefinitionInner {
             trait_instance: trait_instance.clone(),
             syn_item: syn_item.clone(),
             items: Vec::new(),
             is_complete: false,
         })));
-        drop(lock);
 
         let params = trait_item.all_generics();
         let mut bounds =
@@ -552,16 +564,10 @@ impl TraitDefinition {
                         error_level,
                     },
                 )?);
-                lock = slot.lock();
-                Arc::make_mut(
-                    &mut lock
-                        .as_mut()
-                        .context(error_level, "missing trait definition in slot")?
-                        .0,
-                )
-                .items
-                .push(item);
-                drop(lock);
+                partial.update(error_level, |definition| {
+                    Arc::make_mut(&mut definition.0).items.push(item);
+                    Ok(())
+                })?;
             }
         }
         // Second pass: methods and consts.
@@ -595,24 +601,18 @@ impl TraitDefinition {
                 | _ => continue,
             };
 
-            lock = slot.lock();
-            Arc::make_mut(
-                &mut lock
-                    .as_mut()
-                    .context(error_level, "missing trait definition in slot")?
-                    .0,
-            )
-            .items
-            .push(item);
-            drop(lock);
+            partial.update(error_level, |definition| {
+                Arc::make_mut(&mut definition.0).items.push(item);
+                Ok(())
+            })?;
         }
-        lock = slot.lock();
-        let definition = lock
-            .as_mut()
-            .context(error_level, "missing trait definition in slot")?;
-        let definition_inner = Arc::make_mut(&mut definition.0);
-        definition_inner.is_complete = true;
-        Ok(definition.clone())
+        let mut complete = None;
+        partial.update(error_level, |definition| {
+            Arc::make_mut(&mut definition.0).is_complete = true;
+            complete = Some(definition.clone());
+            Ok(())
+        })?;
+        complete.context(error_level, "missing trait definition")
     }
 
     pub fn syn_item(&self) -> &Arc<syn::ItemTrait> {

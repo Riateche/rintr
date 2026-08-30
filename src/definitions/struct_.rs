@@ -6,7 +6,7 @@ use {
         definitions::{
             FieldsDefinitionKind, FunctionDefinition, TypeParameter, TypeParameters, bounds::Bounds,
         },
-        error::{ErrorLevel, Result},
+        error::{Error, ErrorId, ErrorLevel, Result},
         scope_path::ScopePath,
         type_::{FnType, StructType, Type},
     },
@@ -84,8 +84,15 @@ impl StructItem {
             .structs
             .get_or_parse(
                 path,
-                error_level,
-                || format!("struct `{path}`"),
+                || {
+                    Error::new(
+                        ErrorId::CyclicDefinition,
+                        &self.0.item.ident,
+                        format!("cannot resolve struct `{path}` because it depends on itself"),
+                        "cyclic definition",
+                        error_level,
+                    )
+                },
                 || {
                     StructDefinition::parse(
                         context,
@@ -300,8 +307,15 @@ impl StructValueItem {
             .structs
             .get_or_parse(
                 path,
-                error_level,
-                || format!("struct `{path}`"),
+                || {
+                    Error::new(
+                        ErrorId::CyclicDefinition,
+                        &self.0.item.ident,
+                        format!("cannot resolve struct `{path}` because it depends on itself"),
+                        "cyclic definition",
+                        error_level,
+                    )
+                },
                 || {
                     StructDefinition::parse(
                         context,

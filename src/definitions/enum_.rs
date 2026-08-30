@@ -88,8 +88,15 @@ impl EnumItem {
             .enums
             .get_or_parse(
                 path,
-                error_level,
-                || format!("enum `{path}`"),
+                || {
+                    Error::new(
+                        ErrorId::CyclicDefinition,
+                        &self.0.syn_item.ident,
+                        format!("cannot resolve enum `{path}` because it depends on itself"),
+                        "cyclic definition",
+                        error_level,
+                    )
+                },
                 || EnumDefinition::parse(context, path, self, error_level),
             )
     }

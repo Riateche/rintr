@@ -1,6 +1,6 @@
 use {
     crate::{
-        ErrorLevel, Result, ScopePath,
+        Error, ErrorId, ErrorLevel, Result, ScopePath,
         context::Definitions,
         definitions::{Bounds, TypeParameter, TypeParameters},
         path_resolver::PathContext,
@@ -81,8 +81,15 @@ impl TypeAliasItem {
             .type_aliases
             .get_or_parse(
                 path,
-                error_level,
-                || format!("type alias `{path}`"),
+                || {
+                    Error::new(
+                        ErrorId::CyclicDefinition,
+                        &self.0.item.ident,
+                        format!("cannot resolve type alias `{path}` because it depends on itself"),
+                        "cyclic definition",
+                        error_level,
+                    )
+                },
                 || {
                     TypeAliasDefinition::parse(
                         context,

@@ -84,3 +84,28 @@ fn type_alias_not_in_value_namespace2() {
     "
     );
 }
+
+#[test]
+fn type_alias_cycle() {
+    // Resolving `A` needs `B`, which needs `A`. This used to deadlock: the memoization
+    // slot's mutex was held across the recursive parse.
+    assert_error!(
+        r#"
+        type A = B;
+        type B = A;
+
+        fn main() {
+            let _x: A;
+        }
+        "#,
+        @"
+    Error: cannot resolve type alias `crate::A` because it depends on itself
+       ╭─[ main.rs:1:6 ]
+       │
+     1 │ type A = B;
+       │      ┬
+       │      ╰── cyclic definition
+    ───╯
+    "
+    );
+}

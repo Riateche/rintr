@@ -11,7 +11,7 @@
 use {
     crate::{
         bail,
-        error::{ErrorLevel, Result},
+        error::{Error, ErrorLevel, Result},
     },
     parking_lot::Mutex,
     std::{collections::HashMap, hash::Hash},
@@ -54,29 +54,38 @@ impl<K: Eq + Hash + Clone, V: Clone> DefinitionCache<K, V> {
     pub fn get_or_parse(
         &self,
         key: &K,
-        error_level: ErrorLevel,
-        describe: impl FnOnce() -> String,
+        on_cycle: impl FnOnce() -> Error,
         parse: impl FnOnce() -> Result<V>,
+    ) -> Result<V> {
+        self.get_or_parse_partial(key, on_cycle, |_partial| parse())
+    }
+
+    /// Like [`Self::get_or_parse`], but `parse` can publish an incomplete value part-way
+    /// through.
+    ///
+    /// Traits and trait impls need this: resolving a trait's items can lead back to the
+    /// trait itself, which is legal Rust, so they publish a skeleton and fill in items as
+    /// they are parsed. A re-entrant lookup sees whatever has been published so far --
+    /// a snapshot, not a live view, which is the behaviour the hand-rolled version had.
+    pub fn get_or_parse_partial(
+        &self,
+        key: &K,
+        on_cycle: impl FnOnce() -> Error,
+        parse: impl FnOnce(Partial<'_, K, V>) -> Result<V>,
     ) -> Result<V> {
         {
             let mut entries = self.entries.lock();
             match entries.get(key) {
                 Some(Slot::Done(value)) => return Ok(value.clone()),
                 Some(Slot::InProgress(Some(partial))) => return Ok(partial.clone()),
-                Some(Slot::InProgress(None)) => {
-                    bail!(
-                        error_level,
-                        "cannot resolve {} because it depends on itself",
-                        describe()
-                    );
-                }
+                Some(Slot::InProgress(None)) => bail!(on_cycle()),
                 None => {
                     entries.insert(key.clone(), Slot::InProgress(None));
                 }
             }
         }
 
-        let result = parse();
+        let result = parse(Partial { cache: self, key });
 
         let mut entries = self.entries.lock();
         match &result {
@@ -99,16 +108,58 @@ impl<K: Eq + Hash + Clone, V: Clone> DefinitionCache<K, V> {
     pub fn modify<R>(
         &self,
         key: &K,
-        error_level: ErrorLevel,
-        describe: impl FnOnce() -> String,
+        on_cycle: impl FnOnce() -> Error,
         parse: impl FnOnce() -> Result<V>,
         f: impl FnOnce(&mut V) -> Result<R>,
     ) -> Result<R> {
-        self.get_or_parse(key, error_level, describe, parse)?;
+        self.modify_partial(key, on_cycle, |_partial| parse(), f)
+    }
+
+    /// [`Self::modify`] for a cache whose parse publishes a partial value.
+    pub fn modify_partial<R>(
+        &self,
+        key: &K,
+        on_cycle: impl FnOnce() -> Error,
+        parse: impl FnOnce(Partial<'_, K, V>) -> Result<V>,
+        f: impl FnOnce(&mut V) -> Result<R>,
+    ) -> Result<R> {
+        self.get_or_parse_partial(key, on_cycle, parse)?;
         let mut entries = self.entries.lock();
         match entries.get_mut(key) {
             Some(Slot::Done(value)) => f(value),
-            _ => bail!(error_level, "definition vanished from the cache"),
+            // Just resolved above, and the cache is only mutated under this lock.
+            _ => bail!(ErrorLevel::Detailed, "definition vanished from the cache"),
+        }
+    }
+}
+
+/// Handle for publishing an incomplete definition while it is still being built.
+///
+/// Handed to the `parse` closure of [`DefinitionCache::get_or_parse_partial`].
+pub struct Partial<'a, K, V> {
+    cache: &'a DefinitionCache<K, V>,
+    key: &'a K,
+}
+
+impl<K: Eq + Hash + Clone, V> Partial<'_, K, V> {
+    /// Make `value` visible to lookups that re-enter this entry before the parse finishes.
+    pub fn publish(&self, value: V) {
+        self.cache
+            .entries
+            .lock()
+            .insert(self.key.clone(), Slot::InProgress(Some(value)));
+    }
+
+    /// Amend the published value -- typically to append an item that has just been parsed.
+    pub fn update(
+        &self,
+        error_level: ErrorLevel,
+        f: impl FnOnce(&mut V) -> Result<()>,
+    ) -> Result<()> {
+        let mut entries = self.cache.entries.lock();
+        match entries.get_mut(self.key) {
+            Some(Slot::InProgress(Some(value))) => f(value),
+            _ => bail!(error_level, "no partial definition published yet"),
         }
     }
 }

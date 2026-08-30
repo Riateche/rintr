@@ -4,7 +4,8 @@ use {
         context::Digest,
         definitions::{
             ConstDefinition, DefinitionCache, EnumDefinition, FunctionDefinition, InherentImpl,
-            StructDefinition, TraitImpl, TypeAliasDefinition,
+            ResolvedInherentImpl, ResolvedTraitImpl, StructDefinition, TraitDefinition, TraitImpl,
+            TypeAliasDefinition,
         },
         error::{ErrorLevel, Result},
         package_config::{PackageConfig, PackageDependencyConfig},
@@ -67,6 +68,9 @@ pub struct PackageDefinitions {
     pub functions: DefinitionCache<ScopePath, FunctionDefinition>,
     pub type_aliases: DefinitionCache<ScopePath, TypeAliasDefinition>,
     pub consts: DefinitionCache<(ScopePath, Ident), ConstDefinition>,
+    pub traits: DefinitionCache<ScopePath, TraitDefinition>,
+    pub inherent_impls: DefinitionCache<ScopePath, ResolvedInherentImpl>,
+    pub trait_impls: DefinitionCache<ScopePath, ResolvedTraitImpl>,
 }
 
 impl Package {
