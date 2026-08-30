@@ -53,17 +53,6 @@ impl FnType {
         })
     }
 
-    pub fn to_searchable(&self) -> Self {
-        Self {
-            arguments: self
-                .arguments
-                .iter()
-                .map(|arg| arg.to_searchable())
-                .collect(),
-            return_type: self.return_type.to_searchable(),
-        }
-    }
-
     pub fn try_byte_size(&self) -> Option<usize> {
         Some(size_of::<usize>())
     }

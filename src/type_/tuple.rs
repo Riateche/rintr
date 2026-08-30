@@ -49,10 +49,6 @@ impl TupleType {
         ))
     }
 
-    pub fn to_searchable(&self) -> Self {
-        TupleType(self.0.iter().map(|t| t.to_searchable()).collect())
-    }
-
     pub fn description_for_error(&self) -> String {
         format!("tuple `{}`", self)
     }

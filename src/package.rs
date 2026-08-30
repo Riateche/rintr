@@ -13,7 +13,7 @@ use {
         package_id::PackageId,
         scope::{Scope, ScopeKind},
         scope_path::ScopePath,
-        type_::Type,
+        type_::TypeKey,
     },
     indexmap::IndexMap,
     proc_macro2::Span,
@@ -37,10 +37,10 @@ pub struct Package {
     extern_prelude: IndexMap<Ident, PackageId>,
     /// Inherent impls declared within this package.
     /// Each impl is inserted once per each item inside it.
-    /// The key is `(receiver_type.to_searchable(), ident)`.
+    /// The key is `(TypeKey::of(receiver_type), ident)`.
     /// Methods can only be declared for a receiver type
     /// that belongs to the current package.
-    impls: IndexMap<(Type, String), Vec<InherentImpl>>,
+    impls: IndexMap<(TypeKey, String), Vec<InherentImpl>>,
     /// Trait implementations contained within this package.
     /// The key is the type that implements the trait.
     /// Trait implementations follow the orphan rule:
@@ -48,7 +48,7 @@ pub struct Package {
     /// in the implementation is defined in the current crate.
     /// See [docs](https://doc.rust-lang.org/reference/items/implementations.html)
     /// for more specific rules.
-    trait_impls: IndexMap<Type, Vec<TraitImpl>>,
+    trait_impls: IndexMap<TypeKey, Vec<TraitImpl>>,
     /// Every `impl` block in this package, by the scope path of the block itself.
     ///
     /// The two registries above are keyed by type, which answers "what implements this?".
@@ -145,11 +145,11 @@ impl Package {
         &mut self.extern_prelude
     }
 
-    pub fn impls(&self) -> &IndexMap<(Type, String), Vec<InherentImpl>> {
+    pub fn impls(&self) -> &IndexMap<(TypeKey, String), Vec<InherentImpl>> {
         &self.impls
     }
 
-    pub fn trait_impls(&self) -> &IndexMap<Type, Vec<TraitImpl>> {
+    pub fn trait_impls(&self) -> &IndexMap<TypeKey, Vec<TraitImpl>> {
         &self.trait_impls
     }
 
@@ -209,7 +209,7 @@ impl Package {
                 .insert(scope_path.clone(), impl_.clone().into());
         }
         for item in impl_.items_info() {
-            let key = (impl_.self_type().to_searchable(), item.ident().to_string());
+            let key = (TypeKey::of(impl_.self_type()), item.ident().to_string());
             self.impls.entry(key).or_default().push(impl_.clone());
         }
         Ok(())
@@ -222,7 +222,7 @@ impl Package {
         }
         // TODO: check impl conflicts
         self.trait_impls
-            .entry(trait_impl.self_type().to_searchable())
+            .entry(TypeKey::of(trait_impl.self_type()))
             .or_default()
             .push(trait_impl);
         Ok(())
