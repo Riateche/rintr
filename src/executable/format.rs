@@ -188,12 +188,23 @@ impl BodyDisplay<'_> {
                 self.write_rvalue(f, value)?;
                 writeln!(f, ";")
             }
-            Statement::Bind { pattern, source } => writeln!(
-                f,
-                "let {} = {};",
-                syn_source(&pattern.syn_repr),
-                self.place(source)
-            ),
+            Statement::Bind {
+                pattern,
+                source,
+                else_block,
+            } => {
+                write!(
+                    f,
+                    "let {} = {}",
+                    syn_source(&pattern.syn_repr),
+                    self.place(source)
+                )?;
+                if let Some(else_block) = else_block {
+                    write!(f, " else ")?;
+                    self.write_nested_block(f, else_block, depth)?;
+                }
+                writeln!(f, ";")
+            }
             Statement::Drop(local) => writeln!(f, "drop {};", self.name(local)),
             Statement::If {
                 condition,

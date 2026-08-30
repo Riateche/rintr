@@ -3,9 +3,13 @@
 use {
     crate::{
         analysis::Pattern,
+        error::{ErrorLevel, Result},
         executable::{Block, LocalId, Place, Rvalue},
         execution::Label,
+        scopes::Definitions,
+        type_::Type,
     },
+    indexmap::IndexMap,
     proc_macro2::Span,
     serde::{Deserialize, Serialize},
 };
@@ -24,13 +28,15 @@ pub enum Statement {
         #[serde(skip, default = "Span::call_site")]
         span: Span,
     },
-    /// Bind an irrefutable pattern to a place: `let (a, b) = _1;`.
+    /// Bind a pattern to a place: `let (a, b) = _1;`.
     ///
     /// A `let` whose pattern is a single binding lowers to an `Assign` instead, so this is
-    /// only for destructuring.
+    /// only for destructuring. `else_block` is `let ... else`: it runs when the pattern does
+    /// not match, and diverges.
     Bind {
         pattern: Box<Pattern>,
         source: Place,
+        else_block: Option<Block>,
     },
     /// Clear a local. Emitted at the end of the block that declared it, and at the end of the
     /// statement that created it when it is a temporary.
@@ -81,7 +87,14 @@ impl Statement {
                 place.for_each_place(f);
                 value.for_each_place(f);
             }
-            Statement::Bind { source, .. } => source.for_each_place(f),
+            Statement::Bind {
+                source, else_block, ..
+            } => {
+                source.for_each_place(f);
+                if let Some(else_block) = else_block {
+                    else_block.for_each_place(f);
+                }
+            }
             Statement::Drop(_) => {}
             Statement::If {
                 condition,
@@ -107,5 +120,87 @@ impl Statement {
             }
             Statement::Break { .. } | Statement::Continue { .. } | Statement::Return => {}
         }
+    }
+}
+
+impl Statement {
+    pub(super) fn substitute_params(
+        &self,
+        context: Definitions<'_>,
+        span: &Span,
+        mapping: &IndexMap<Type, Type>,
+        error_level: ErrorLevel,
+    ) -> Result<Self> {
+        let block = |block: &Block| block.substitute_params(context, span, mapping, error_level);
+        Ok(match self {
+            Statement::Assign {
+                place,
+                value,
+                span: assign_span,
+            } => Statement::Assign {
+                place: place.clone(),
+                value: value.substitute_params(context, span, mapping, error_level)?,
+                span: assign_span.clone(),
+            },
+            Statement::Bind {
+                pattern,
+                source,
+                else_block,
+            } => Statement::Bind {
+                pattern: Box::new(pattern.substitute_params(
+                    context,
+                    span,
+                    mapping,
+                    error_level,
+                )?),
+                source: source.clone(),
+                else_block: else_block.as_ref().map(block).transpose()?,
+            },
+            Statement::Drop(local) => Statement::Drop(local.clone()),
+            Statement::If {
+                condition,
+                then_block,
+                else_block,
+            } => Statement::If {
+                condition: condition.clone(),
+                then_block: block(then_block)?,
+                else_block: else_block.as_ref().map(block).transpose()?,
+            },
+            Statement::Loop { label, body } => Statement::Loop {
+                label: label.clone(),
+                body: block(body)?,
+            },
+            Statement::Match { scrutinee, arms } => Statement::Match {
+                scrutinee: scrutinee.clone(),
+                arms: arms
+                    .iter()
+                    .map(|arm| {
+                        Ok(Arm {
+                            pattern: arm.pattern.substitute_params(
+                                context,
+                                span,
+                                mapping,
+                                error_level,
+                            )?,
+                            guard: match &arm.guard {
+                                Some(guard) => Some(Guard {
+                                    block: block(&guard.block)?,
+                                    condition: guard.condition.clone(),
+                                }),
+                                None => None,
+                            },
+                            body: block(&arm.body)?,
+                        })
+                    })
+                    .collect::<Result<_>>()?,
+            },
+            Statement::Break { label } => Statement::Break {
+                label: label.clone(),
+            },
+            Statement::Continue { label } => Statement::Continue {
+                label: label.clone(),
+            },
+            Statement::Return => Statement::Return,
+        })
     }
 }

@@ -222,12 +222,6 @@ impl LoweringContext {
     }
 
     fn lower_local(&mut self, local: &Local, out: &mut Vec<executable::Statement>) -> Result<()> {
-        if local.diverge.is_some() {
-            bail!(
-                ErrorLevel::Detailed,
-                "`let ... else` is not supported by the executable representation yet"
-            );
-        }
         let Some(init) = &local.init_value else {
             // A `let x;` with no initializer binds nothing yet; the assignment that
             // initializes it is a separate statement.
@@ -235,15 +229,26 @@ impl LoweringContext {
         };
         let init = match init {
             LocalInitValue::Expression(expression) => expression,
-            LocalInitValue::Argument(_) => {
-                // Arguments are `Body::arguments`, not statements.
-                return Ok(());
+            // Arguments are `Body::arguments`, not statements.
+            LocalInitValue::Argument(_) => return Ok(()),
+        };
+
+        // `let ... else` is refutable, so it always needs a `Bind` -- Rust rejects it for a
+        // pattern that cannot fail.
+        let else_block = match &local.diverge {
+            Some(diverge) => {
+                let mut else_out = Vec::new();
+                diverge.lower_into(self, None, &mut else_out)?;
+                Some(executable::Block::new(else_out))
             }
+            None => None,
         };
 
         // A single binding is the common case and deserves the direct form: `x = ..` rather
         // than a temporary plus a destructuring bind.
-        if let PatternKind::NewBinding(binding) = local.pattern.kind() {
+        if else_block.is_none()
+            && let PatternKind::NewBinding(binding) = local.pattern.kind()
+        {
             let place = Place::local(binding.ident().clone());
             return init.lower_into(self, Some(&place), out);
         }
@@ -251,6 +256,7 @@ impl LoweringContext {
         out.push(executable::Statement::Bind {
             pattern: Box::new(local.pattern.clone()),
             source,
+            else_block,
         });
         Ok(())
     }

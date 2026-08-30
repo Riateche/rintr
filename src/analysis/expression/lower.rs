@@ -499,12 +499,14 @@ impl WhileLoopExpression {
     fn lower(&self, ctx: &mut LoweringContext, out: &mut Out) -> Result<Lowered> {
         let label: Option<Label> = self.syn_repr.label.clone().map(Into::into);
         let mut loop_body = Vec::new();
-        ctx.push_temp_scope();
-        let condition = self.condition.lower_operand(ctx, &mut loop_body)?;
-        let condition_temporaries = ctx.pop_temp_scope()?;
-
-        // A `while` never produces a value, so `break` inside it cannot carry one.
+        // The loop is in scope while its own condition is lowered -- `'a: while break 'a {}`
+        // targets the loop being built. A `while` never produces a value, so a `break`
+        // inside it cannot carry one.
         ctx.push_loop(label.clone(), None);
+        ctx.push_temp_scope();
+        let condition = self.condition.lower_operand(ctx, &mut loop_body);
+        let condition_temporaries = ctx.pop_temp_scope()?;
+        let condition = condition?;
         let body = ctx.lower_block(&self.body, None);
         ctx.pop_loop()?;
 

@@ -4,9 +4,13 @@ use {
     crate::{
         analysis::MacroKind,
         definitions::{ConstDefinition, FunctionDefinition, StructOrVariantDefinition},
+        error::{ErrorLevel, Result},
         executable::Place,
+        scopes::Definitions,
         type_::Type,
     },
+    indexmap::IndexMap,
+    proc_macro2::Span,
     serde::{Deserialize, Serialize},
 };
 
@@ -98,5 +102,65 @@ impl Rvalue {
             }
             Rvalue::Literal(_) | Rvalue::FunctionPointer(_) | Rvalue::Const(_) => {}
         }
+    }
+}
+
+impl Rvalue {
+    pub(super) fn substitute_params(
+        &self,
+        context: Definitions<'_>,
+        span: &Span,
+        mapping: &IndexMap<Type, Type>,
+        error_level: ErrorLevel,
+    ) -> Result<Self> {
+        Ok(match self {
+            // Places carry no types: a local id and a list of positions.
+            Rvalue::Place(place) => Rvalue::Place(place.clone()),
+            Rvalue::Ref { place, mutable } => Rvalue::Ref {
+                place: place.clone(),
+                mutable: *mutable,
+            },
+            Rvalue::Call { callee, arguments } => Rvalue::Call {
+                callee: match callee {
+                    Callee::Function(function) => Callee::Function(function.substitute_params(
+                        context,
+                        span,
+                        mapping,
+                        None,
+                        error_level,
+                    )?),
+                    Callee::Place(place) => Callee::Place(place.clone()),
+                },
+                arguments: arguments.clone(),
+            },
+            Rvalue::Cast { operand, to } => Rvalue::Cast {
+                operand: operand.clone(),
+                to: to.substitute_params(context, span, mapping, error_level)?,
+            },
+            Rvalue::Aggregate { kind, operands } => Rvalue::Aggregate {
+                kind: match kind {
+                    AggregateKind::Tuple => AggregateKind::Tuple,
+                    AggregateKind::StructOrVariant(definition) => AggregateKind::StructOrVariant(
+                        definition.substitute_params(context, span, mapping, error_level)?,
+                    ),
+                },
+                operands: operands.clone(),
+            },
+            Rvalue::Literal(literal) => Rvalue::Literal(literal.clone()),
+            Rvalue::FunctionPointer(function) => Rvalue::FunctionPointer(
+                function.substitute_params(context, span, mapping, None, error_level)?,
+            ),
+            Rvalue::Const(definition) => Rvalue::Const(definition.substitute_params(
+                context,
+                span,
+                mapping,
+                None,
+                error_level,
+            )?),
+            Rvalue::Macro { kind, arguments } => Rvalue::Macro {
+                kind: *kind,
+                arguments: arguments.clone(),
+            },
+        })
     }
 }
