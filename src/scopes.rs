@@ -6,9 +6,9 @@ use {
         binding::BindingFrames,
         context::Definitions,
         definitions::{
-            Bounds, EnumItem, ImplItem, ImplItemDefinition, InherentImpl, MethodDefinition,
-            ResolvedTraitImpl, StructItem, TraitImpl, TraitInstance, TraitItem, TraitItemItem,
-            TraitPath, TypeParameter,
+            Bounds, EnumItem, ImplItem, ImplItemDefinition, ImplRef, InherentImpl,
+            MethodDefinition, ResolvedTraitImpl, StructItem, TraitImpl, TraitInstance, TraitItem,
+            TraitItemItem, TraitPath, TypeParameter,
         },
         ensure,
         error::{Context, Error, ErrorDetail, ErrorId, ErrorLevel, Result, unsupported},
@@ -29,6 +29,7 @@ use {
         collections::{BTreeMap, HashSet},
         fmt::Display,
         iter::once,
+        sync::Arc,
     },
     syn::{Ident, spanned::Spanned},
 };
@@ -596,7 +597,7 @@ impl Scopes {
                     .bounds()
                     .clone()
             } else {
-                self.bounds(from_scope_path)?
+                self.bounds(ctx, from_scope_path, error_level)?
             };
 
             let items = bounds.trait_impls(self_type).into_iter().flat_map(|impl_| {
@@ -959,14 +960,19 @@ impl Scopes {
             .context(ErrorLevel::Detailed, "invalid enum path (not an enum)")
     }
 
-    pub fn bounds(&self, scope_path: &ScopePath) -> Result<Bounds> {
+    /// Bounds in effect at `scope_path`, including those inherited from an enclosing
+    /// `impl` or `trait` block.
+    pub fn bounds(
+        &self,
+        context: Definitions<'_>,
+        scope_path: &ScopePath,
+        error_level: ErrorLevel,
+    ) -> Result<Bounds> {
         let mut walker = self.walker(scope_path.clone());
         let mut bounds = Bounds::empty();
         loop {
             let scope = walker.current()?;
-            if let Some(new_bounds) = scope.bounds() {
-                bounds.append(&new_bounds);
-            }
+            bounds.append(&self.scope_bounds(context, &scope.path, error_level)?);
             match scope.kind {
                 ScopeKind::PackageRoot | ScopeKind::Module | ScopeKind::Impl | ScopeKind::Trait => {
                     break;
@@ -976,10 +982,9 @@ impl Scopes {
                         break;
                     }
                     let next_scope = walker.current()?;
-                    if matches!(next_scope.kind, ScopeKind::Trait | ScopeKind::Impl)
-                        && let Some(new_bounds) = next_scope.bounds()
-                    {
-                        bounds.append(&new_bounds);
+                    if matches!(next_scope.kind, ScopeKind::Trait | ScopeKind::Impl) {
+                        let next_path = next_scope.path.clone();
+                        bounds.append(&self.scope_bounds(context, &next_path, error_level)?);
                     }
                     break;
                 }
@@ -996,6 +1001,165 @@ impl Scopes {
             }
         }
         Ok(bounds)
+    }
+
+    /// Bounds declared directly by whatever owns `scope_path`, computed on first request.
+    ///
+    /// Bounds used to be a by-product: each `*Definition::parse` computed them and pushed
+    /// them into the scope, so asking a scope whose definition had not been resolved yet
+    /// silently produced none. That made the answer depend on resolution order -- an
+    /// associated type in a function signature resolved before the signature's own bounds
+    /// were stored, and so could not be found. Now the request itself does the work.
+    pub fn scope_bounds(
+        &self,
+        context: Definitions<'_>,
+        scope_path: &ScopePath,
+        error_level: ErrorLevel,
+    ) -> Result<Bounds> {
+        let Some(package) = self.0.get(scope_path.package_id()) else {
+            return Ok(Bounds::empty());
+        };
+        package.definitions().bounds.get_or_parse(
+            scope_path,
+            || {
+                Error::new_spanless(
+                    ErrorId::CyclicDefinition,
+                    format!(
+                        "cannot resolve bounds of `{scope_path}` because they depend on themselves"
+                    ),
+                    error_level,
+                )
+            },
+            || self.parse_scope_bounds(context, scope_path, error_level),
+        )
+    }
+
+    fn parse_scope_bounds(
+        &self,
+        context: Definitions<'_>,
+        scope_path: &ScopePath,
+        error_level: ErrorLevel,
+    ) -> Result<Bounds> {
+        let Some((parent_path, component)) = scope_path.split_last() else {
+            return Ok(Bounds::empty());
+        };
+        match component {
+            ScopePathComponent::Trait(ident) => {
+                let trait_item = self
+                    .get(&parent_path)?
+                    .type_namespace
+                    .get(&ident)
+                    .and_then(|item| item.kind.as_trait())
+                    .context(error_level, "trait item not found for trait scope")?;
+                trait_item.declared_bounds(context, scope_path, error_level)
+            }
+            ScopePathComponent::Impl(_) => {
+                let Some(impl_ref) = self.impl_by_scope(scope_path) else {
+                    // Impls inside function bodies are not registered yet, so there is
+                    // nothing to look up. See the TODO in `InterpreterContext::load_parsed_file`.
+                    return Ok(Bounds::empty());
+                };
+                let Some(syn_item) = impl_ref.syn_item() else {
+                    return Ok(Bounds::empty());
+                };
+                Bounds::parse(context, scope_path, &syn_item.generics, error_level)
+            }
+            ScopePathComponent::Function(ident) => {
+                let generics = match self.enclosing_item_syn(&parent_path) {
+                    Some(EnclosingItem::Impl(item)) => {
+                        item.items.iter().find_map(|item| match item {
+                            syn::ImplItem::Fn(item) if item.sig.ident == ident => {
+                                Some(item.sig.generics.clone())
+                            }
+                            _ => None,
+                        })
+                    }
+                    Some(EnclosingItem::Trait(item)) => {
+                        item.items.iter().find_map(|item| match item {
+                            syn::TraitItem::Fn(item) if item.sig.ident == ident => {
+                                Some(item.sig.generics.clone())
+                            }
+                            _ => None,
+                        })
+                    }
+                    None => self
+                        .get(&parent_path)?
+                        .value_namespace
+                        .get(&ident)
+                        .and_then(|item| item.kind.as_function())
+                        .map(|item| item.syn_generics().clone()),
+                };
+                match generics {
+                    Some(generics) => Bounds::parse(context, scope_path, &generics, error_level),
+                    None => Ok(Bounds::empty()),
+                }
+            }
+            ScopePathComponent::Type(ident) => {
+                let generics = match self.enclosing_item_syn(&parent_path) {
+                    Some(EnclosingItem::Impl(item)) => {
+                        item.items.iter().find_map(|item| match item {
+                            syn::ImplItem::Type(item) if item.ident == ident => {
+                                Some(item.generics.clone())
+                            }
+                            _ => None,
+                        })
+                    }
+                    Some(EnclosingItem::Trait(item)) => {
+                        item.items.iter().find_map(|item| match item {
+                            syn::TraitItem::Type(item) if item.ident == ident => {
+                                Some(item.generics.clone())
+                            }
+                            _ => None,
+                        })
+                    }
+                    None => self
+                        .get(&parent_path)?
+                        .type_namespace
+                        .get(&ident)
+                        .and_then(|item| item.kind.syn_generics()),
+                };
+                match generics {
+                    Some(generics) => Bounds::parse(context, scope_path, &generics, error_level),
+                    None => Ok(Bounds::empty()),
+                }
+            }
+            ScopePathComponent::Module(_)
+            | ScopePathComponent::Closure(_)
+            | ScopePathComponent::Block(_)
+            | ScopePathComponent::MatchArm(_)
+            | ScopePathComponent::ForLoop(_)
+            | ScopePathComponent::IfThen(_)
+            | ScopePathComponent::WhileLoop(_) => Ok(Bounds::empty()),
+        }
+    }
+
+    /// The `impl` or `trait` syntax directly enclosing `scope_path`, if any.
+    fn enclosing_item_syn(&self, scope_path: &ScopePath) -> Option<EnclosingItem> {
+        match scope_path.components().last()? {
+            ScopePathComponent::Impl(_) => Some(EnclosingItem::Impl(
+                self.impl_by_scope(scope_path)?.syn_item()?.clone(),
+            )),
+            ScopePathComponent::Trait(ident) => {
+                let parent = scope_path.parent()?;
+                let trait_item = self
+                    .get(&parent)
+                    .ok()?
+                    .type_namespace
+                    .get(ident)?
+                    .kind
+                    .as_trait()?;
+                Some(EnclosingItem::Trait(Box::new(
+                    trait_item.syn_item().clone(),
+                )))
+            }
+            _ => None,
+        }
+    }
+
+    pub fn impl_by_scope(&self, scope_path: &ScopePath) -> Option<&ImplRef> {
+        self.0
+            .get(scope_path.package_id())?
+            .impl_by_scope(scope_path)
     }
 }
 
@@ -1173,4 +1337,9 @@ fn find_matching_method_inner(
         ImplItemDefinition::Type(..) => bail!(error_level, "requested method, got type"),
     };
     Ok(method)
+}
+
+enum EnclosingItem {
+    Impl(Arc<syn::ItemImpl>),
+    Trait(Box<syn::ItemTrait>),
 }

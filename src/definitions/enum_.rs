@@ -5,9 +5,7 @@ use {
         analysis::{ConstAnalysisInput, ConstBody, SynConst},
         bail,
         context::Definitions,
-        definitions::{
-            FieldsDefinitionKind, FunctionDefinition, TypeParameter, TypeParameters, bounds::Bounds,
-        },
+        definitions::{FieldsDefinitionKind, FunctionDefinition, TypeParameter, TypeParameters},
         ensure,
         error::{Context, ErrorLevel, Result},
         execution::{MemoryRef, MemoryStore, execute_const_body},
@@ -69,6 +67,10 @@ impl EnumItem {
 
     pub fn enum_scope_path(&self) -> &ScopePath {
         &self.0.enum_scope_path
+    }
+
+    pub fn syn_generics(&self) -> &syn::Generics {
+        &self.0.syn_item.generics
     }
 
     pub fn type_params(&self) -> &[TypeParameter] {
@@ -189,16 +191,9 @@ impl EnumDefinition {
     ) -> Result<Self> {
         let repr_discriminant_type = parse_repr(&item.0.syn_item.attrs)?;
         let discriminant_type = repr_discriminant_type.unwrap_or(IntegerType::ISize);
-        let bounds = Bounds::parse(
-            context,
-            enum_scope_path,
-            &item.0.syn_item.generics,
-            error_level,
-        )?;
-        context
+        let bounds = context
             .scopes
-            .get(enum_scope_path)?
-            .set_bounds(bounds.clone());
+            .scope_bounds(context, enum_scope_path, error_level)?;
         let type_params = TypeParameters::new(item.type_params().to_vec(), bounds);
         let mut variants = IndexMap::<_, SerdeRc<Arc<EnumVariantDefinitionInfo>>>::default();
         let mut previous_discriminant_value = None;

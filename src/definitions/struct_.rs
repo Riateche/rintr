@@ -3,9 +3,7 @@
 use {
     crate::{
         context::Definitions,
-        definitions::{
-            FieldsDefinitionKind, FunctionDefinition, TypeParameter, TypeParameters, bounds::Bounds,
-        },
+        definitions::{FieldsDefinitionKind, FunctionDefinition, TypeParameter, TypeParameters},
         error::{Error, ErrorId, ErrorLevel, Result},
         scope_path::ScopePath,
         type_::{FnType, StructType, Type},
@@ -63,6 +61,10 @@ impl StructItem {
 
     pub fn struct_scope_path(&self) -> &ScopePath {
         &self.0.struct_scope_path
+    }
+
+    pub fn syn_generics(&self) -> &syn::Generics {
+        &self.0.item.generics
     }
 
     pub fn type_params(&self) -> &[TypeParameter] {
@@ -154,11 +156,9 @@ impl StructDefinition {
         type_parameters: Vec<TypeParameter>,
         error_level: ErrorLevel,
     ) -> Result<Self> {
-        let bounds = Bounds::parse(context, struct_scope_path, &item.generics, error_level)?;
-        context
+        let bounds = context
             .scopes
-            .get(struct_scope_path)?
-            .set_bounds(bounds.clone());
+            .scope_bounds(context, struct_scope_path, error_level)?;
         let fields =
             FieldsDefinitionKind::parse(context, struct_scope_path, &item.fields, error_level)?;
         Ok(Self(Arc::new(StructDefinitionInner {

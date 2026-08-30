@@ -219,7 +219,11 @@ impl BinaryExpression {
         let method = if context
             .interpreter
             .scopes
-            .bounds(&context.scope_path)?
+            .bounds(
+                context.interpreter,
+                &context.scope_path,
+                context.error_level,
+            )?
             .trait_impls(&self.left.type_)
             .contains(&trait_instance)
         {

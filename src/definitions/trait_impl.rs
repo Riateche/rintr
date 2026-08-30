@@ -5,7 +5,6 @@ use {
         definitions::{
             ConstDefinition, ImplItemDefinition, ImplItemDefinitionOrError, MethodDefinition,
             Partial, TraitDefinition, TraitInstance, TraitPath, TypeParameter, TypeParameters,
-            bounds::Bounds,
         },
         ensure,
         error::{Context, Error, ErrorId, ErrorLevel, Result},
@@ -16,12 +15,10 @@ use {
         type_inference::syn_type_to_type,
     },
     derivative::Derivative,
-    foldhash::HashSet,
     indexmap::IndexMap,
     proc_macro2::Span,
     serde::{Deserialize, Serialize},
     std::{
-        cell::RefCell,
         hash::{Hash, Hasher},
         iter::once,
         sync::Arc,
@@ -134,10 +131,6 @@ struct TraitImplInner {
 /// It can be used later at execution stage to obtain a `ResolvedTraitImpl`.
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct TraitImpl(#[serde(with = "serde_rc")] Arc<TraitImplInner>);
-
-thread_local! {
-    static CURRENTLY_RESOLVING_TRAIT_IMPLS: RefCell<HashSet<TraitImpl>> = RefCell::new(HashSet::default());
-}
 
 impl TraitImpl {
     pub fn parse(
@@ -376,6 +369,10 @@ impl TraitImpl {
         &self.0.self_type
     }
 
+    pub fn impl_scope_path(&self) -> Option<&ScopePath> {
+        self.0.impl_scope_path.as_ref()
+    }
+
     pub fn trait_instance(&self) -> &TraitInstance {
         &self.0.trait_instance
     }
@@ -414,7 +411,6 @@ impl TraitImpl {
         &self.0.type_params
     }
 
-    #[expect(dead_code)]
     pub fn syn_item(&self) -> Option<&Arc<syn::ItemImpl>> {
         self.0.syn_item.as_ref()
     }
@@ -465,7 +461,6 @@ pub struct AssociatedTypeParseInput<'a> {
     pub trait_: &'a TraitInstance,
     pub type_scope_path: &'a ScopePath,
     pub ident: &'a Ident,
-    pub syn_generics: &'a syn::Generics,
     pub syn_type: Option<&'a syn::Type>,
     pub error_level: ErrorLevel,
 }
@@ -478,7 +473,6 @@ impl AssociatedTypeDefinition {
             trait_,
             type_scope_path,
             ident,
-            syn_generics,
             syn_type,
             error_level,
         } = input;
@@ -495,11 +489,9 @@ impl AssociatedTypeDefinition {
             None
         };
         let params = &context.scopes.get(type_scope_path)?.type_params;
-        let bounds = Bounds::parse(context, type_scope_path, syn_generics, error_level)?;
-        context
+        let bounds = context
             .scopes
-            .get(type_scope_path)?
-            .set_bounds(bounds.clone());
+            .scope_bounds(context, type_scope_path, error_level)?;
         let type_params = TypeParameters::new(params.to_vec(), bounds.clone());
         Ok(Self(Arc::new(AssociatedTypeDefinitionInner {
             ident: ident.clone(),
@@ -607,11 +599,9 @@ impl ResolvedTraitImpl {
         error_level: ErrorLevel,
     ) -> Result<Self> {
         let type_params = context.scopes.get(impl_scope_path)?.type_params.clone();
-        let bounds = Bounds::parse(context, impl_scope_path, &syn_item.generics, error_level)?;
-        context
+        let bounds = context
             .scopes
-            .get(impl_scope_path)?
-            .set_bounds(bounds.clone());
+            .scope_bounds(context, impl_scope_path, error_level)?;
         let type_params = TypeParameters::new(type_params, bounds);
         let trait_parent_scope_path = trait_instance
             .trait_()
@@ -672,7 +662,6 @@ impl ResolvedTraitImpl {
                     trait_: trait_instance,
                     type_scope_path: &type_scope_path,
                     ident: &item.ident,
-                    syn_generics: &item.generics,
                     syn_type: Some(&item.ty),
                     error_level,
                 }) {

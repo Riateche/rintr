@@ -100,6 +100,16 @@ impl TypeNamespaceItemKind {
         }
     }
 
+    /// Generics declared by this item, for items that declare any.
+    pub fn syn_generics(&self) -> Option<syn::Generics> {
+        match self {
+            TypeNamespaceItemKind::Struct(item) => Some(item.syn_generics().clone()),
+            TypeNamespaceItemKind::Enum(item) => Some(item.syn_generics().clone()),
+            TypeNamespaceItemKind::TypeAlias(item) => Some(item.syn_generics().clone()),
+            _ => None,
+        }
+    }
+
     pub fn as_trait(&self) -> Option<&TraitItem> {
         if let Self::Trait(v) = self {
             Some(v)

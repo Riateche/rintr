@@ -53,8 +53,28 @@ use {
     indexmap::IndexMap,
     proc_macro2::Span,
     serde::{Deserialize, Serialize},
+    std::sync::Arc,
     syn::Ident,
 };
+
+/// An `impl` block, inherent or trait, as registered during impl registration.
+///
+/// Looked up by the scope path of the block itself, which is how a scope nested inside an
+/// `impl` -- a method, an associated type -- finds the syntax that declares its generics.
+#[derive(Debug, Clone, From, Serialize, Deserialize)]
+pub enum ImplRef {
+    Inherent(InherentImpl),
+    Trait(TraitImpl),
+}
+
+impl ImplRef {
+    pub fn syn_item(&self) -> Option<&Arc<syn::ItemImpl>> {
+        match self {
+            ImplRef::Inherent(impl_) => impl_.syn_item(),
+            ImplRef::Trait(impl_) => impl_.syn_item(),
+        }
+    }
+}
 
 /// Information about an impl item and its parent impl.
 #[derive(Debug, Clone, From)]

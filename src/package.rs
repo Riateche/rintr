@@ -4,9 +4,9 @@ use {
         bail,
         context::Digest,
         definitions::{
-            ConstDefinition, DefinitionCache, EnumDefinition, FunctionDefinition, InherentImpl,
-            ResolvedInherentImpl, ResolvedTraitImpl, StructDefinition, TraitDefinition, TraitImpl,
-            TypeAliasDefinition,
+            Bounds, ConstDefinition, DefinitionCache, EnumDefinition, FunctionDefinition, ImplRef,
+            InherentImpl, ResolvedInherentImpl, ResolvedTraitImpl, StructDefinition,
+            TraitDefinition, TraitImpl, TypeAliasDefinition,
         },
         error::{ErrorLevel, Result},
         package_config::{PackageConfig, PackageDependencyConfig},
@@ -49,6 +49,12 @@ pub struct Package {
     /// See [docs](https://doc.rust-lang.org/reference/items/implementations.html)
     /// for more specific rules.
     trait_impls: IndexMap<Type, Vec<TraitImpl>>,
+    /// Every `impl` block in this package, by the scope path of the block itself.
+    ///
+    /// The two registries above are keyed by type, which answers "what implements this?".
+    /// This one answers "what declares this scope?" -- needed to find the generics that a
+    /// method or associated type sits inside.
+    impls_by_scope: IndexMap<ScopePath, ImplRef>,
     /// Definitions resolved so far for this package's items.
     ///
     /// Not serialized: the package cache stores the result of the eager stages only, and a
@@ -76,6 +82,8 @@ pub struct PackageDefinitions {
     /// arguments into a clone.
     pub function_bodies: DefinitionCache<ScopePath, FunctionBody>,
     pub const_bodies: DefinitionCache<(ScopePath, Ident), ConstBody>,
+    /// Bounds declared by each scope's owner, computed on first request.
+    pub bounds: DefinitionCache<ScopePath, Bounds>,
 }
 
 impl Package {
@@ -104,6 +112,7 @@ impl Package {
             extern_prelude,
             impls: IndexMap::new(),
             trait_impls: IndexMap::new(),
+            impls_by_scope: IndexMap::new(),
             definitions: PackageDefinitions::default(),
         })
     }
@@ -190,7 +199,15 @@ impl Package {
         self.input_digest
     }
 
+    pub fn impl_by_scope(&self, scope_path: &ScopePath) -> Option<&ImplRef> {
+        self.impls_by_scope.get(scope_path)
+    }
+
     pub fn add_impl(&mut self, impl_: InherentImpl) -> Result<()> {
+        if let Some(scope_path) = impl_.impl_scope_path() {
+            self.impls_by_scope
+                .insert(scope_path.clone(), impl_.clone().into());
+        }
         for item in impl_.items_info() {
             let key = (impl_.self_type().to_searchable(), item.ident().to_string());
             self.impls.entry(key).or_default().push(impl_.clone());
@@ -199,6 +216,10 @@ impl Package {
     }
 
     pub fn add_trait_impl(&mut self, trait_impl: TraitImpl) -> Result<()> {
+        if let Some(scope_path) = trait_impl.impl_scope_path() {
+            self.impls_by_scope
+                .insert(scope_path.clone(), trait_impl.clone().into());
+        }
         // TODO: check impl conflicts
         self.trait_impls
             .entry(trait_impl.self_type().to_searchable())
