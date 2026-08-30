@@ -15,7 +15,6 @@ use {
     },
     derivative::Derivative,
     indexmap::IndexMap,
-    parking_lot::Mutex,
     proc_macro2::Span,
     serde::{Deserialize, Serialize},
     std::{
@@ -91,13 +90,6 @@ impl ConstItem {
     }
 }
 
-#[derive(Debug, Clone, Serialize, Deserialize)]
-pub struct ConstBodySlot {
-    input: ConstAnalysisInput,
-    #[serde(with = "serde_rc")]
-    body: Arc<Mutex<Option<ConstBody>>>,
-}
-
 #[derive(Derivative, Clone, Serialize, Deserialize)]
 #[derivative(Debug)]
 struct ConstDefinitionInner {
@@ -112,7 +104,7 @@ struct ConstDefinitionInner {
     #[serde(with = "serde_rc")]
     #[derivative(Debug = "ignore")]
     expr: Option<Arc<syn::Expr>>,
-    body: Option<ConstBodySlot>,
+    body: Option<ConstAnalysisInput>,
 }
 
 /// `const` item with resolved types.
@@ -157,15 +149,12 @@ impl ConstDefinition {
             is_trait_item: false,
             type_: type_.clone(),
             expr: Some(Arc::new((*item.expr).clone())),
-            body: Some(ConstBodySlot {
-                input: ConstAnalysisInput::new(
-                    Arc::new(item.clone().into()),
-                    None,
-                    type_,
-                    parent_scope_path.clone(),
-                ),
-                body: Arc::new(Mutex::new(None)),
-            }),
+            body: Some(ConstAnalysisInput::new(
+                Arc::new(item.clone().into()),
+                None,
+                type_,
+                parent_scope_path.clone(),
+            )),
         };
 
         Ok(Self(Arc::new(data)))
@@ -195,15 +184,12 @@ impl ConstDefinition {
             is_trait_item: false,
             type_: type_.clone(),
             expr: Some(Arc::new(item.expr.clone())),
-            body: Some(ConstBodySlot {
-                input: ConstAnalysisInput::new(
-                    Arc::new(item.clone().into()),
-                    Some(impl_params),
-                    type_,
-                    parent_scope_path.clone(),
-                ),
-                body: Arc::new(Mutex::new(None)),
-            }),
+            body: Some(ConstAnalysisInput::new(
+                Arc::new(item.clone().into()),
+                Some(impl_params),
+                type_,
+                parent_scope_path.clone(),
+            )),
         };
 
         Ok(Self(Arc::new(data)))
@@ -238,15 +224,12 @@ impl ConstDefinition {
                 .as_ref()
                 .map(|(_eq, expr)| Arc::new(expr.clone())),
             body: if item.default.is_some() {
-                Some(ConstBodySlot {
-                    input: ConstAnalysisInput::new(
-                        Arc::new(item.clone().into()),
-                        Some(trait_params),
-                        type_,
-                        parent_scope_path.clone(),
-                    ),
-                    body: Arc::new(Mutex::new(None)),
-                })
+                Some(ConstAnalysisInput::new(
+                    Arc::new(item.clone().into()),
+                    Some(trait_params),
+                    type_,
+                    parent_scope_path.clone(),
+                ))
             } else {
                 None
             },
@@ -351,7 +334,7 @@ impl ConstDefinition {
         context: Definitions<'_>,
         error_level: ErrorLevel,
     ) -> Result<ConstBody> {
-        let Some(ConstBodySlot { input, body }) = &self.0.body else {
+        let Some(input) = &self.0.body else {
             bail!(
                 ErrorLevel::Detailed,
                 "cannot analyze trait const without default"
@@ -367,14 +350,31 @@ impl ConstDefinition {
             );
         }
 
-        let mut lock = body.lock();
-        if let Some(value) = &*lock {
-            return value.substitute_params(context, self.0.ident.span(), &mapping, error_level);
-        }
-        let value = ConstBody::parse(context, input)?;
-
-        let output = value.substitute_params(context, self.0.ident.span(), &mapping, error_level);
-        *lock = Some(value);
-        output
+        // Only the generic body is cached; each use substitutes its own type arguments
+        // into a clone of it.
+        let parent = &self.0.parent_scope_path;
+        let ident = &self.0.ident;
+        let body = context
+            .scopes
+            .package(parent.package_id())?
+            .definitions()
+            .const_bodies
+            .get_or_parse(
+                &(parent.clone(), ident.clone()),
+                || {
+                    Error::new(
+                        ErrorId::CyclicDefinition,
+                        ident,
+                        format!(
+                            "cannot analyze body of const `{parent}::{ident}` \
+                             because it depends on itself"
+                        ),
+                        "cyclic definition",
+                        error_level,
+                    )
+                },
+                || ConstBody::parse(context, input),
+            )?;
+        body.substitute_params(context, self.0.ident.span(), &mapping, error_level)
     }
 }

@@ -61,7 +61,7 @@ pub fn call_function(
     let arguments = arguments.into_iter().map(|(_span, value)| value).collect();
 
     match function.implementation() {
-        FunctionImplementation::Regular(input, _) => {
+        FunctionImplementation::Regular(input) => {
             if !input.has_body() {
                 // Substitution replaces a trait item with the implementation's item as
                 // soon as `Self` is known, so anything left without a body here was

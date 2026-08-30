@@ -22,7 +22,6 @@ use {
     derivative::Derivative,
     derive_more::From,
     indexmap::IndexMap,
-    parking_lot::Mutex,
     proc_macro2::Span,
     serde::{Deserialize, Serialize},
     std::{
@@ -272,7 +271,7 @@ impl FunctionDefinition {
                     fn_type.clone(),
                     fn_scope_path.clone(),
                 );
-                FunctionImplementation::Regular(input, Arc::new(Mutex::new(None)))
+                FunctionImplementation::Regular(input)
             }
             FunctionItemKind::NoBody(item) => FunctionImplementation::NoBody(item.clone().into()),
         };
@@ -451,7 +450,7 @@ impl FunctionDefinition {
         context: Definitions<'_>,
         error_level: ErrorLevel,
     ) -> Result<FunctionBody> {
-        let FunctionImplementation::Regular(input, body) = &self.0.implementation else {
+        let FunctionImplementation::Regular(input) = &self.0.implementation else {
             bail!(ErrorLevel::Detailed, "not a regular function");
         };
 
@@ -469,15 +468,28 @@ impl FunctionDefinition {
             );
         }
 
-        let mut lock = body.lock();
-        if let Some(value) = &*lock {
-            return value.substitute_params(context, self.0.ident.span(), &mapping, error_level);
-        }
-        let value = FunctionBody::parse(context, input)?;
-
-        let output = value.substitute_params(context, self.0.ident.span(), &mapping, error_level);
-        *lock = Some(value);
-        output
+        // Only the generic body is cached; each call site substitutes its own type
+        // arguments into a clone of it.
+        let path = &self.0.fn_scope_path;
+        let body = context
+            .scopes
+            .package(path.package_id())?
+            .definitions()
+            .function_bodies
+            .get_or_parse(
+                path,
+                || {
+                    Error::new(
+                        ErrorId::CyclicDefinition,
+                        &self.0.ident,
+                        format!("cannot analyze body of `{path}` because it depends on itself"),
+                        "cyclic definition",
+                        error_level,
+                    )
+                },
+                || FunctionBody::parse(context, input),
+            )?;
+        body.substitute_params(context, self.0.ident.span(), &mapping, error_level)
     }
 
     pub fn has_receiver_argument(&self) -> bool {
@@ -492,10 +504,7 @@ impl FunctionDefinition {
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[allow(clippy::large_enum_variant)]
 pub enum FunctionImplementation {
-    Regular(
-        FunctionAnalysisInput,
-        #[serde(with = "serde_rc")] Arc<Mutex<Option<FunctionBody>>>,
-    ),
+    Regular(FunctionAnalysisInput),
     VariantConstructor(EnumVariantDefinition),
     StructConstructor(StructDefinition),
     NoBody(#[serde(with = "serde_rc")] Arc<ItemFnNoBody>),
@@ -510,7 +519,7 @@ impl FunctionImplementation {
         error_level: ErrorLevel,
     ) -> Result<Self> {
         match self {
-            Self::Regular(input, body) => Ok(Self::Regular(input.clone(), body.clone())),
+            Self::Regular(input) => Ok(Self::Regular(input.clone())),
             Self::VariantConstructor(definition) => Ok(Self::VariantConstructor(
                 definition.substitute_params(context, span, mapping, error_level)?,
             )),
@@ -522,7 +531,7 @@ impl FunctionImplementation {
     }
 
     pub fn is_trait_default(&self) -> bool {
-        if let Self::Regular(input, _) = self {
+        if let Self::Regular(input) = self {
             input.is_trait_default()
         } else {
             false
@@ -531,7 +540,7 @@ impl FunctionImplementation {
 
     pub fn return_type_span(&self) -> Cow<'_, Span> {
         match self {
-            FunctionImplementation::Regular(input, _) => input.return_type_span(),
+            FunctionImplementation::Regular(input) => input.return_type_span(),
             FunctionImplementation::VariantConstructor(definition) => {
                 Cow::Borrowed(definition.ident().span())
             }
@@ -544,7 +553,7 @@ impl FunctionImplementation {
 
     pub fn arguments_span(&self) -> Cow<'_, Span> {
         match self {
-            FunctionImplementation::Regular(input, _) => input.arguments_span(),
+            FunctionImplementation::Regular(input) => input.arguments_span(),
             FunctionImplementation::VariantConstructor(definition) => {
                 Cow::Borrowed(definition.ident().span())
             }

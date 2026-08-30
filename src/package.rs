@@ -1,5 +1,6 @@
 use {
     crate::{
+        analysis::{ConstBody, FunctionBody},
         bail,
         context::Digest,
         definitions::{
@@ -71,6 +72,10 @@ pub struct PackageDefinitions {
     pub traits: DefinitionCache<ScopePath, TraitDefinition>,
     pub inherent_impls: DefinitionCache<ScopePath, ResolvedInherentImpl>,
     pub trait_impls: DefinitionCache<ScopePath, ResolvedTraitImpl>,
+    /// Analysed bodies, in their generic form -- each call site substitutes its own type
+    /// arguments into a clone.
+    pub function_bodies: DefinitionCache<ScopePath, FunctionBody>,
+    pub const_bodies: DefinitionCache<(ScopePath, Ident), ConstBody>,
 }
 
 impl Package {
