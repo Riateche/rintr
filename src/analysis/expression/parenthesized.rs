@@ -1,8 +1,8 @@
 use {
     crate::{
         analysis::{context::AnalysisContext, expression::Expression, local::Local},
-        context::Definitions,
         error::{ErrorLevel, Result, ResultCollector},
+        scopes::Definitions,
         type_::Type,
     },
     indexmap::IndexMap,

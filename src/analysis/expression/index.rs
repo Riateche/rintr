@@ -1,10 +1,10 @@
 use {
     crate::{
         analysis::{context::AnalysisContext, expression::Expression, local::Local},
-        context::Definitions,
         error::{Context, ErrorLevel, Result, ResultCollector, unsupported},
         execution::{ExecutionContext, ExpressionOutput},
         operators::WELL_KNOWN_TRAITS,
+        scopes::Definitions,
         scopes::TraitRequest,
         type_::Type,
     },
@@ -37,8 +37,7 @@ impl IndexExpression {
         results.add(self.base.resolve(context));
         results.add(self.index.resolve(context));
         let trait_path = &WELL_KNOWN_TRAITS.index;
-        let impls = results.add_value(context.interpreter.scopes.trait_impls(
-            context.interpreter,
+        let impls = results.add_value(context.interpreter.trait_impls(
             &self.base.type_,
             TraitRequest::Path(trait_path),
             &self.syn_repr.span(),

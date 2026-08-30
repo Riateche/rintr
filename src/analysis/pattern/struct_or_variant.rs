@@ -2,13 +2,13 @@ use {
     crate::{
         analysis::{context::AnalysisContext, member_text, pattern::Pattern},
         bail,
-        context::Definitions,
         definitions::{
             EnumVariantDiscriminantValue, FieldDefinition, FieldsDefinitionKind,
             StructOrVariantDefinition,
         },
         error::{Error, ErrorId, ErrorLevel, Result},
         execution::{ExecutionContext, MemoryRef},
+        scopes::Definitions,
         type_::Type,
     },
     cadd::convert::IntoType,

@@ -3,10 +3,10 @@
 use {
     crate::{
         ScopePath, bail,
-        context::Definitions,
         definitions::{TraitInstance, bounds::Bounds},
         ensure,
         error::{Error, ErrorId, ErrorLevel, Result},
+        scopes::Definitions,
         type_::Type,
     },
     indexmap::IndexMap,

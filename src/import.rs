@@ -1,7 +1,7 @@
 use {
     crate::{
         bail,
-        context::{Definitions, InterpreterContext},
+        context::InterpreterContext,
         ensure,
         error::{Context, Error, ErrorId, ErrorLevel, Result},
         namespace::{
@@ -11,6 +11,7 @@ use {
         package_id::PackageId,
         path_resolver::{ResolvedImportPath, resolve_path_as_import},
         scope_path::ScopePath,
+        scopes::Definitions,
     },
     indexmap::IndexMap,
     itertools::Itertools,

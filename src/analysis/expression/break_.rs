@@ -1,10 +1,10 @@
 use {
     crate::{
         analysis::{context::AnalysisContext, expression::Expression, local::Local},
-        context::Definitions,
         error::{ErrorLevel, Result, ResultCollector},
         execution::{BreakRequest, ExecutionContext, ExpressionOutput},
         pass_control_flow,
+        scopes::Definitions,
         type_::Type,
     },
     indexmap::IndexMap,

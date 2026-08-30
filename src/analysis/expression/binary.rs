@@ -6,12 +6,12 @@ use {
             local::Local,
         },
         bail,
-        context::Definitions,
         definitions::TraitInstance,
         error::{Context, Error, ErrorId, ErrorLevel, Result, ResultCollector},
         execution::{ExecutionContext, ExpressionOutput},
         operators::binary_op_to_trait,
         pass_control_flow,
+        scopes::Definitions,
         scopes::TraitRequest,
         type_::Type,
     },
@@ -99,9 +99,7 @@ impl BinaryExpression {
                     }
                     let impls = context
                         .interpreter
-                        .scopes
                         .trait_impls(
-                            context.interpreter,
                             &self.left.type_,
                             TraitRequest::Path(trait_path),
                             &self.syn_repr.op.span(),
@@ -218,12 +216,7 @@ impl BinaryExpression {
 
         let method = if context
             .interpreter
-            .scopes
-            .bounds(
-                context.interpreter,
-                &context.scope_path,
-                context.error_level,
-            )?
+            .bounds(&context.scope_path, context.error_level)?
             .trait_impls(&self.left.type_)
             .contains(&trait_instance)
         {
@@ -240,9 +233,7 @@ impl BinaryExpression {
         } else {
             context
                 .interpreter
-                .scopes
                 .trait_impl(
-                    context.interpreter,
                     &self.left.type_,
                     TraitRequest::Instance(&trait_instance),
                     &self.syn_repr.op.span(),

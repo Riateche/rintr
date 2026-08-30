@@ -1,8 +1,6 @@
 use {
     crate::{
-        bail,
-        context::Definitions,
-        ensure,
+        bail, ensure,
         error::{Error, ErrorId, Result, unsupported},
         namespace::{NamespaceKind, TypeNamespaceItemKind},
         path_resolver::{
@@ -14,6 +12,7 @@ use {
         },
         scope::ScopeKind,
         scope_path::ScopePath,
+        scopes::Definitions,
         type_::Type,
     },
     syn::spanned::Spanned,

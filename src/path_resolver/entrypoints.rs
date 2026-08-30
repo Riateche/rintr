@@ -1,7 +1,6 @@
 use {
     crate::{
         bail,
-        context::Definitions,
         definitions::{
             ConstDefinition, EnumVariantDefinition, FunctionDefinition, ImplItemDefinition,
             StructDefinition, StructVariantOrUnionDefinition, TraitInstance, TypeParameters,
@@ -18,6 +17,7 @@ use {
             types::{ResolvePathArgs, ResolvedPath},
         },
         scope_path::ScopePath,
+        scopes::Definitions,
         type_::Type,
     },
     derive_more::From,

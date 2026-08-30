@@ -2,7 +2,6 @@ use {
     super::Bound,
     crate::{
         bail,
-        context::Definitions,
         definitions::{
             ConstDefinition, ImplItemDefinition, MethodDefinition, Partial, TraitImplItemKind,
             TypeParameter, TypeParameters,
@@ -13,6 +12,7 @@ use {
         namespace::NamespaceKind,
         scope::ScopeKind,
         scope_path::{ScopePath, ScopePathComponent},
+        scopes::Definitions,
         type_::Type,
     },
     derivative::Derivative,
@@ -359,9 +359,7 @@ impl TraitItem {
     ) -> Result<TraitDefinition> {
         let path: ScopePath = self.0.trait_path.clone().into();
         context
-            .scopes
-            .package(path.package_id())?
-            .definitions()
+            .package_definitions(path.package_id())?
             .traits
             .get_or_parse_partial(
                 &path,
@@ -559,9 +557,7 @@ impl TraitDefinition {
         })));
 
         let params = trait_item.all_generics();
-        let bounds = context
-            .scopes
-            .scope_bounds(context, &trait_scope_path, error_level)?;
+        let bounds = context.scope_bounds(&trait_scope_path, error_level)?;
         let type_params = TypeParameters::new(params.to_vec(), bounds.clone());
         let self_type = Type::GenericParameter(
             trait_item

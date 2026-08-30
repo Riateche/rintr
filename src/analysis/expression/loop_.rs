@@ -1,10 +1,10 @@
 use {
     crate::{
         analysis::{block::Block, context::AnalysisContext},
-        context::Definitions,
         error::{ErrorLevel, Result, ResultCollector},
         execution::{ExecutionContext, ExpressionOutput, LoopOutcome, handle_loop_iteration},
         scope_path::ScopePathComponent,
+        scopes::Definitions,
         type_::Type,
     },
     indexmap::IndexMap,

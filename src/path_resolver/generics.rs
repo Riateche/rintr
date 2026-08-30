@@ -1,7 +1,6 @@
 use {
     crate::{
         bail,
-        context::Definitions,
         definitions::{
             EnumItem, ImplItemDefinition, StructItem, TraitInstance, TraitItem, TypeAliasItem,
             TypeParameter,
@@ -14,6 +13,7 @@ use {
             types::{ResolvedPath, SegmentContext},
         },
         scope_path::{ScopePath, ScopePathComponent},
+        scopes::Definitions,
         type_::{EnumType, StructType, Type},
         type_inference::syn_type_to_type,
     },

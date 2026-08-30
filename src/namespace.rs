@@ -1,7 +1,6 @@
 use {
     crate::{
         PackageId,
-        context::Definitions,
         definitions::{
             ConstItem, EnumItem, EnumVariantItem, EnumVariantValueItem, FunctionItem, StaticItem,
             StructItem, StructValueItem, TraitItem, TypeAliasItem, TypeParameters,
@@ -9,6 +8,7 @@ use {
         ensure,
         error::{Error, ErrorId, ErrorLevel, Result},
         scope_path::ScopePath,
+        scopes::Definitions,
         type_::Type,
     },
     indexmap::IndexMap,

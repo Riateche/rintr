@@ -2,10 +2,10 @@ use {
     crate::{
         analysis::{context::AnalysisContext, expression::unary::SynExprUnary},
         bail,
-        context::Definitions,
         definitions::FunctionDefinition,
         error::{Error, ErrorId, ErrorLevel, Result},
         execution::{ExecutionContext, ExpressionOutput},
+        scopes::Definitions,
         type_::Type,
     },
     derive_more::From,

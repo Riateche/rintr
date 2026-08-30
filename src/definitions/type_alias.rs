@@ -1,9 +1,9 @@
 use {
     crate::{
         Error, ErrorId, ErrorLevel, Result, ScopePath,
-        context::Definitions,
         definitions::{TypeParameter, TypeParameters},
         path_resolver::PathContext,
+        scopes::Definitions,
         type_::Type,
         type_inference::syn_type_to_type,
     },
@@ -79,9 +79,7 @@ impl TypeAliasItem {
     ) -> Result<TypeAliasDefinition> {
         let path = &self.0.type_alias_scope_path;
         context
-            .scopes
-            .package(path.package_id())?
-            .definitions()
+            .package_definitions(path.package_id())?
             .type_aliases
             .get_or_parse(
                 path,
@@ -155,9 +153,7 @@ impl TypeAliasDefinition {
         type_parameters: Vec<TypeParameter>,
         error_level: ErrorLevel,
     ) -> Result<Self> {
-        let bounds = context
-            .scopes
-            .scope_bounds(context, type_alias_scope_path, error_level)?;
+        let bounds = context.scope_bounds(type_alias_scope_path, error_level)?;
         let type_ = syn_type_to_type(
             context,
             type_alias_scope_path,

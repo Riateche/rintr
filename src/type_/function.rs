@@ -1,8 +1,8 @@
 use {
     crate::{
-        context::Definitions,
         error::{ErrorLevel, Result},
         execution::MemoryRef,
+        scopes::Definitions,
         type_::Type,
     },
     indexmap::IndexMap,

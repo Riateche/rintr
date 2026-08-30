@@ -2,9 +2,9 @@ use {
     crate::{
         analysis::{LocalBindingIdent, context::AnalysisContext, pattern::Pattern},
         binding::Binding,
-        context::Definitions,
         error::{ErrorLevel, Result},
         execution::{ExecutionContext, MemoryRef},
+        scopes::Definitions,
         type_::Type,
     },
     derive_more::From,

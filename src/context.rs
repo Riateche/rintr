@@ -13,7 +13,7 @@ use {
         parser::parse_tokens,
         register_impls::register_impls,
         scope_path::ScopePath,
-        scopes::Scopes,
+        scopes::{Definitions, Scopes},
     },
     fs_err::PathExt,
     proc_macro2::Span,
@@ -75,31 +75,10 @@ impl StdoutSink {
     }
 }
 
-/// Everything a stage from item type resolution onward is allowed to see.
-///
-/// It carries the scope graph and the interpreter's [`Memory`] -- the latter because
-/// resolving an item can evaluate a const (enum discriminants today, const generics later),
-/// and const evaluation shares the interpreter's single memory so that values it produces
-/// stay addressable afterwards.
-///
-/// What it deliberately leaves out is as important as what it has: no [`StdoutSink`], so
-/// const evaluation cannot print; no `cache_dir` or `overflow_checks`, which are load-time
-/// configuration and have no business being reachable from name resolution or analysis.
-///
-/// It is `Copy`, so it passes like the `Definitions<'_>` it replaces.
-#[derive(Debug, Clone, Copy)]
-pub struct Definitions<'a> {
-    pub scopes: &'a Scopes,
-    pub memory: &'a Memory,
-}
-
 impl InterpreterContext {
     /// Narrow this context to what item resolution and later stages may use.
     pub fn definitions(&self) -> Definitions<'_> {
-        Definitions {
-            scopes: &self.scopes,
-            memory: &self.memory,
-        }
+        Definitions::new(&self.scopes, &self.memory)
     }
 }
 

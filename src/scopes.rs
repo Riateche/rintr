@@ -4,7 +4,6 @@ use {
         analysis::{insert_unknowns_mapping, type_substitutions},
         bail,
         binding::BindingFrames,
-        context::Definitions,
         definitions::{
             Bounds, EnumItem, ImplItem, ImplItemDefinition, ImplRef, InherentImpl,
             MethodDefinition, ResolvedTraitImpl, StructItem, TraitImpl, TraitInstance, TraitItem,
@@ -12,8 +11,9 @@ use {
         },
         ensure,
         error::{Context, Error, ErrorDetail, ErrorId, ErrorLevel, Result, unsupported},
+        execution::Memory,
         namespace::NamespaceKind,
-        package::Package,
+        package::{Package, PackageDefinitions},
         package_config::PackageDependencyConfig,
         package_id::{LANGUAGE_PRELUDE_PACKAGE_ID, PackageId},
         scope::{Scope, ScopeKind},
@@ -519,10 +519,7 @@ impl Scopes {
         }
     }
 
-    pub fn associated_item(
-        &self,
-        mut query: AssociatedItemQuery<'_>,
-    ) -> Result<ImplItemDefinition> {
+    fn associated_item(&self, mut query: AssociatedItemQuery<'_>) -> Result<ImplItemDefinition> {
         let AssociatedItemQuery {
             ctx,
             self_type,
@@ -804,7 +801,7 @@ impl Scopes {
         }
     }
 
-    pub fn trait_impls(
+    fn trait_impls(
         &self,
         ctx: Definitions<'_>,
         type_: &Type,
@@ -868,7 +865,7 @@ impl Scopes {
         }
     }
 
-    pub fn trait_impl(
+    fn trait_impl(
         &self,
         ctx: Definitions<'_>,
         type_: &Type,
@@ -902,7 +899,7 @@ impl Scopes {
             .context(error_level, "unexpected empty vec")
     }
 
-    pub fn trait_impls_for_type<'a>(
+    fn trait_impls_for_type<'a>(
         &'a self,
         package_id: &PackageId,
         type_: &Type,
@@ -921,7 +918,7 @@ impl Scopes {
             .iter())
     }
 
-    pub fn all_trait_impls<'a>(&'a self, type_: &Type) -> impl Iterator<Item = &'a TraitImpl> {
+    fn all_trait_impls<'a>(&'a self, type_: &Type) -> impl Iterator<Item = &'a TraitImpl> {
         self.0.values().flat_map(|package| {
             package
                 .trait_impls()
@@ -962,7 +959,7 @@ impl Scopes {
 
     /// Bounds in effect at `scope_path`, including those inherited from an enclosing
     /// `impl` or `trait` block.
-    pub fn bounds(
+    fn bounds(
         &self,
         context: Definitions<'_>,
         scope_path: &ScopePath,
@@ -1010,7 +1007,7 @@ impl Scopes {
     /// silently produced none. That made the answer depend on resolution order -- an
     /// associated type in a function signature resolved before the signature's own bounds
     /// were stored, and so could not be found. Now the request itself does the work.
-    pub fn scope_bounds(
+    fn scope_bounds(
         &self,
         context: Definitions<'_>,
         scope_path: &ScopePath,
@@ -1156,10 +1153,126 @@ impl Scopes {
         }
     }
 
-    pub fn impl_by_scope(&self, scope_path: &ScopePath) -> Option<&ImplRef> {
+    fn impl_by_scope(&self, scope_path: &ScopePath) -> Option<&ImplRef> {
         self.0
             .get(scope_path.package_id())?
             .impl_by_scope(scope_path)
+    }
+}
+
+/// A read-only view of the scope graph: scopes, namespaces, imports, type parameters.
+///
+/// It deliberately cannot reach the impl registries or any definition, so a stage holding
+/// one -- import resolution, visibility resolution -- cannot re-enter item type resolution.
+/// That used to be enforced only by a runtime `PathContext` check.
+#[derive(Debug, Clone, Copy)]
+pub struct ItemGraph<'a>(&'a Scopes);
+
+impl<'a> ItemGraph<'a> {
+    pub fn new(scopes: &'a Scopes) -> Self {
+        Self(scopes)
+    }
+
+    pub fn get(&self, path: &ScopePath) -> Result<&'a Scope> {
+        self.0.get(path)
+    }
+
+    pub fn walker(&self, start_path: ScopePath) -> ScopeWalker<'a> {
+        self.0.walker(start_path)
+    }
+
+    pub fn extern_prelude(&self, package_id: &PackageId) -> Result<&'a IndexMap<Ident, PackageId>> {
+        self.0.extern_prelude(package_id)
+    }
+
+    pub fn struct_item(&self, struct_scope_path: &ScopePath) -> Result<&'a StructItem> {
+        self.0.struct_item(struct_scope_path)
+    }
+
+    pub fn enum_item(&self, enum_scope_path: &ScopePath) -> Result<&'a EnumItem> {
+        self.0.enum_item(enum_scope_path)
+    }
+
+    pub fn trait_item(&self, trait_path: &TraitPath) -> Result<&'a TraitItem> {
+        self.0.trait_item(trait_path)
+    }
+}
+
+/// Everything a stage from item type resolution onward may use: the [`ItemGraph`], the impl
+/// registries, resolution of items to definitions, and the memory that const evaluation runs
+/// against.
+///
+/// `Copy`, so it passes like the `&InterpreterContext` it replaced.
+#[derive(Debug, Clone, Copy)]
+pub struct Definitions<'a> {
+    /// Named `scopes` because that is what the vast majority of uses are: scope lookups.
+    pub scopes: ItemGraph<'a>,
+    pub memory: &'a Memory,
+}
+
+impl<'a> Definitions<'a> {
+    pub fn new(scopes: &'a Scopes, memory: &'a Memory) -> Self {
+        Self {
+            scopes: ItemGraph::new(scopes),
+            memory,
+        }
+    }
+
+    fn all(&self) -> &'a Scopes {
+        self.scopes.0
+    }
+
+    /// Memoized definitions of one package's items.
+    pub fn package_definitions(&self, package_id: &PackageId) -> Result<&'a PackageDefinitions> {
+        Ok(self.all().package(package_id)?.definitions())
+    }
+
+    pub fn associated_item(&self, query: AssociatedItemQuery<'_>) -> Result<ImplItemDefinition> {
+        self.all().associated_item(query)
+    }
+
+    pub fn trait_impls(
+        &self,
+        type_: &Type,
+        trait_: TraitRequest<'_>,
+        call_site: &Span,
+        error_level: ErrorLevel,
+    ) -> Result<Vec<ResolvedTraitImpl>> {
+        self.all()
+            .trait_impls(*self, type_, trait_, call_site, error_level)
+    }
+
+    pub fn trait_impl(
+        &self,
+        type_: &Type,
+        trait_: TraitRequest<'_>,
+        call_site: &Span,
+        error_level: ErrorLevel,
+    ) -> Result<ResolvedTraitImpl> {
+        self.all()
+            .trait_impl(*self, type_, trait_, call_site, error_level)
+    }
+
+    pub fn trait_impls_for_type(
+        &self,
+        package_id: &PackageId,
+        type_: &Type,
+    ) -> Result<impl Iterator<Item = &'a TraitImpl>> {
+        self.all().trait_impls_for_type(package_id, type_)
+    }
+
+    pub fn all_trait_impls(&self, type_: &Type) -> impl Iterator<Item = &'a TraitImpl> {
+        self.all().all_trait_impls(type_)
+    }
+
+    /// Bounds in effect at `scope_path`, including those from an enclosing `impl` or `trait`.
+    pub fn bounds(&self, scope_path: &ScopePath, error_level: ErrorLevel) -> Result<Bounds> {
+        self.all().bounds(*self, scope_path, error_level)
+    }
+
+    /// Bounds declared directly by whatever owns `scope_path`.
+    pub fn scope_bounds(&self, scope_path: &ScopePath, error_level: ErrorLevel) -> Result<Bounds> {
+        self.all().scope_bounds(*self, scope_path, error_level)
     }
 }
 
@@ -1320,7 +1433,7 @@ fn find_matching_method_inner(
     method_name: &Ident,
     error_level: ErrorLevel,
 ) -> Result<MethodDefinition> {
-    let item = context.scopes.associated_item(AssociatedItemQuery {
+    let item = context.associated_item(AssociatedItemQuery {
         ctx: context,
         self_type: receiver_type,
         ident: method_name,

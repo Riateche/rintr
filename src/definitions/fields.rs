@@ -3,11 +3,11 @@
 use {
     crate::{
         bail,
-        context::Definitions,
         error::{Context, ErrorLevel, Result},
         execution::MemoryRef,
         path_resolver::PathContext,
         scope_path::ScopePath,
+        scopes::Definitions,
         type_::Type,
         type_inference::syn_type_to_type,
     },

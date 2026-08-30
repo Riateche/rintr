@@ -5,10 +5,10 @@ use {
         ScopePath,
         analysis::{ConstAnalysisInput, ConstBody},
         bail,
-        context::Definitions,
         definitions::{TraitInstance, TypeParameters, trait_::instantiated_trait},
         error::{Context, Error, ErrorId, ErrorLevel, Result},
         path_resolver::PathContext,
+        scopes::Definitions,
         scopes::TraitRequest,
         type_::Type,
         type_inference::syn_type_to_type,
@@ -68,9 +68,7 @@ impl ConstItem {
         let parent = &self.0.parent_scope_path;
         let ident = &self.0.item.ident;
         context
-            .scopes
-            .package(parent.package_id())?
-            .definitions()
+            .package_definitions(parent.package_id())?
             .consts
             .get_or_parse(
                 &(parent.clone(), ident.clone()),
@@ -313,8 +311,7 @@ impl ConstDefinition {
         let Some((self_type, trait_instance)) = instantiated_trait(context, trait_generics)? else {
             return Ok(self);
         };
-        let trait_impl = context.scopes.trait_impl(
-            context,
+        let trait_impl = context.trait_impl(
             &self_type,
             TraitRequest::Instance(&trait_instance),
             span,
@@ -355,9 +352,7 @@ impl ConstDefinition {
         let parent = &self.0.parent_scope_path;
         let ident = &self.0.ident;
         let body = context
-            .scopes
-            .package(parent.package_id())?
-            .definitions()
+            .package_definitions(parent.package_id())?
             .const_bodies
             .get_or_parse(
                 &(parent.clone(), ident.clone()),

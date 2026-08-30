@@ -1,10 +1,10 @@
 use {
     crate::{
         analysis::{context::AnalysisContext, expression::Expression, local::Local},
-        context::Definitions,
         error::{ErrorLevel, Result, ResultCollector},
         execution::{ExecutionContext, ExpressionOutput},
         pass_control_flow,
+        scopes::Definitions,
         type_::{TupleType, Type},
     },
     indexmap::IndexMap,

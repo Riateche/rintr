@@ -24,8 +24,9 @@ pub use self::{
 use {
     crate::{
         analysis::LocalBindingIdent,
-        context::{Definitions, StdoutSink},
+        context::StdoutSink,
         error::{Context, ErrorLevel, Result},
+        scopes::Definitions,
         type_::Type,
     },
     indexmap::IndexMap,

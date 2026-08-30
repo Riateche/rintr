@@ -1,7 +1,6 @@
 use {
     crate::{
         ScopePath,
-        context::Definitions,
         definitions::{
             ConstDefinition, ImplItemDefinition, ImplItemDefinitionOrError, MethodDefinition,
             TypeParameter, TypeParameters,
@@ -10,6 +9,7 @@ use {
         init_scopes::parse_visibility,
         namespace::Visibility,
         path_resolver::PathContext,
+        scopes::Definitions,
         type_::Type,
         type_inference::syn_type_to_type,
     },
@@ -196,9 +196,7 @@ impl InherentImpl {
     ) -> Result<ResolvedInherentImpl> {
         let path = self.scope_path(error_level)?;
         context
-            .scopes
-            .package(path.package_id())?
-            .definitions()
+            .package_definitions(path.package_id())?
             .inherent_impls
             .get_or_parse(
                 path,
@@ -330,9 +328,7 @@ impl ResolvedInherentImpl {
         error_level: ErrorLevel,
     ) -> Result<Self> {
         let type_params = context.scopes.get(impl_scope_path)?.type_params.clone();
-        let bounds = context
-            .scopes
-            .scope_bounds(context, impl_scope_path, error_level)?;
+        let bounds = context.scope_bounds(impl_scope_path, error_level)?;
         let type_params = TypeParameters::new(type_params, bounds);
 
         let mut inner = ResolvedInherentImplInner {

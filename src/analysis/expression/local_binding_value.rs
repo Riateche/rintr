@@ -1,9 +1,9 @@
 use {
     crate::{
         analysis::{LocalBindingIdent, context::AnalysisContext},
-        context::Definitions,
         error::{ErrorLevel, Result},
         execution::{ExecutionContext, ExpressionOutput},
+        scopes::Definitions,
         type_::Type,
     },
     derive_more::From,

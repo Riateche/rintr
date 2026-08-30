@@ -1,7 +1,7 @@
 use {
     crate::{
         bail,
-        context::{Definitions, InterpreterContext},
+        context::InterpreterContext,
         definitions::{
             ConstItem, EnumItem, EnumVariantItem, EnumVariantValueItem, FunctionItem, StaticItem,
             StructItem, StructValueItem, TraitItem, TraitPath, TypeAliasItem, TypeParameter,
@@ -17,6 +17,7 @@ use {
         path_resolver::{PathContext, resolve_path_as_module},
         scope::Scope,
         scope_path::{EnumVariantPath, ScopePath, ScopePathComponent},
+        scopes::Definitions,
         type_::Type,
     },
     std::sync::Arc,

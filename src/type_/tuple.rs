@@ -1,9 +1,9 @@
 use {
     crate::{
         Context, bail,
-        context::Definitions,
         error::{ErrorLevel, Result},
         execution::MemoryRef,
+        scopes::Definitions,
         type_::Type,
     },
     cadd::convert::IntoType,
