@@ -7,7 +7,7 @@ use {
         bail,
         context::Definitions,
         definitions::{TraitInstance, TypeParameters, trait_::instantiated_trait},
-        error::{Context, ErrorLevel, Result},
+        error::{Context, Error, ErrorId, ErrorLevel, Result},
         path_resolver::PathContext,
         scopes::TraitRequest,
         type_::Type,
@@ -75,8 +75,17 @@ impl ConstItem {
             .consts
             .get_or_parse(
                 &(parent.clone(), ident.clone()),
-                error_level,
-                || format!("const `{parent}::{ident}`"),
+                || {
+                    Error::new(
+                        ErrorId::CyclicDefinition,
+                        ident,
+                        format!(
+                            "cannot resolve const `{parent}::{ident}` because it depends on itself"
+                        ),
+                        "cyclic definition",
+                        error_level,
+                    )
+                },
                 || ConstDefinition::parse_non_impl(context, parent, &self.0.item, error_level),
             )
     }

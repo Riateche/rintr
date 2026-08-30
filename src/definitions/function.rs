@@ -11,7 +11,7 @@ use {
             TypeParameter, bounds::Bounds, generic_param::TypeParameters,
             trait_::instantiated_trait,
         },
-        error::{Context, ErrorLevel, Result},
+        error::{Context, Error, ErrorId, ErrorLevel, Result},
         parser::ItemFnNoBody,
         path_resolver::PathContext,
         scope_path::ScopePath,
@@ -128,8 +128,15 @@ impl FunctionItem {
             .functions
             .get_or_parse(
                 path,
-                error_level,
-                || format!("function `{path}`"),
+                || {
+                    Error::new(
+                        ErrorId::CyclicDefinition,
+                        self.ident(),
+                        format!("cannot resolve function `{path}` because it depends on itself"),
+                        "cyclic definition",
+                        error_level,
+                    )
+                },
                 || FunctionDefinition::parse(context, path, &self.0.item, error_level),
             )
     }
@@ -151,8 +158,15 @@ impl FunctionItem {
             .functions
             .modify(
                 path,
-                error_level,
-                || format!("function `{path}`"),
+                || {
+                    Error::new(
+                        ErrorId::CyclicDefinition,
+                        self.ident(),
+                        format!("cannot resolve function `{path}` because it depends on itself"),
+                        "cyclic definition",
+                        error_level,
+                    )
+                },
                 || FunctionDefinition::parse(context, path, &self.0.item, error_level),
                 f,
             )

@@ -778,14 +778,15 @@ pub fn override_builtins(context: &mut InterpreterContext, overflow_checks: bool
                 impl_.trait_path().clone(),
                 impl_.trait_instance().arguments().to_vec(),
             )) {
-                let mut resolved =
-                    impl_.resolved_mut(context.definitions(), ErrorLevel::Detailed)?;
-                for (name, f) in override_.methods {
-                    resolved
-                        .method_mut(name)?
-                        .as_function_mut()
-                        .set_builtin(Some(f));
-                }
+                impl_.modify_resolved(context.definitions(), ErrorLevel::Detailed, |resolved| {
+                    for (name, f) in override_.methods {
+                        resolved
+                            .method_mut(name)?
+                            .as_function_mut()
+                            .set_builtin(Some(f));
+                    }
+                    Ok(())
+                })?;
             }
         }
         if !overrides.is_empty() {

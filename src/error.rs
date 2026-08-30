@@ -283,6 +283,7 @@ pub enum ErrorId {
     DiscriminantConflict,
     UninitializedMemoryRead,
     ConstStdoutAccess,
+    CyclicDefinition,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]

@@ -18,7 +18,7 @@ mod type_alias;
 #[expect(unused_imports)]
 pub use {
     bounds::{Bound, Bounds},
-    cache::DefinitionCache,
+    cache::{DefinitionCache, Partial},
     const_::{ConstDefinition, ConstItem},
     enum_::{
         EnumDefinition, EnumItem, EnumVariantDefinition, EnumVariantDiscriminantValue,
@@ -291,10 +291,6 @@ impl ImplItemDefinition {
     pub fn is_type(&self) -> bool {
         matches!(self, Self::Type(..))
     }
-}
-
-fn as_mut_unwrap<T>(value: &mut Option<T>) -> &mut T {
-    value.as_mut().unwrap()
 }
 
 #[derive(Debug, Clone, From, Serialize, Deserialize)]

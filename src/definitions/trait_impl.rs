@@ -4,11 +4,11 @@ use {
         context::Definitions,
         definitions::{
             ConstDefinition, ImplItemDefinition, ImplItemDefinitionOrError, MethodDefinition,
-            TraitDefinition, TraitInstance, TraitPath, TypeParameter, TypeParameters,
-            as_mut_unwrap, bounds::Bounds,
+            Partial, TraitDefinition, TraitInstance, TraitPath, TypeParameter, TypeParameters,
+            bounds::Bounds,
         },
         ensure,
-        error::{Context, ErrorLevel, Result},
+        error::{Context, Error, ErrorId, ErrorLevel, Result},
         namespace::NamespaceKind,
         path_resolver::{PathContext, resolve_path_as_trait},
         scope_path::{ScopePath, ScopePathComponent},
@@ -18,7 +18,6 @@ use {
     derivative::Derivative,
     foldhash::HashSet,
     indexmap::IndexMap,
-    parking_lot::{MappedMutexGuard, Mutex, MutexGuard},
     proc_macro2::Span,
     serde::{Deserialize, Serialize},
     std::{
@@ -127,8 +126,6 @@ struct TraitImplInner {
     items: Vec<TraitImplItemInfo>,
     #[serde(with = "serde_rc")]
     syn_item: Option<Arc<syn::ItemImpl>>,
-    #[serde(with = "serde_rc")]
-    resolved: Arc<Mutex<Option<ResolvedTraitImpl>>>,
 }
 
 /// A trait implementation.
@@ -280,7 +277,6 @@ impl TraitImpl {
             trait_instance,
             syn_item: Some(item.clone()),
             items,
-            resolved: Arc::new(Mutex::new(None)),
         })))
     }
 
@@ -294,28 +290,77 @@ impl TraitImpl {
             &self.0.trait_instance,
             &self.0.self_type
         );
-        // if !CURRENTLY_RESOLVING_TRAIT_IMPLS
-        //     .with(|current| current.borrow_mut().insert(self.clone()))
-        // {
-        //     bail!(
-        //         error_level,
-        //         format!(
-        //             "already resolving `impl {} for {}`",
-        //             &self.0.trait_instance, &self.0.self_type
-        //         )
-        //     );
-        // }
-        // defer! {
-        //     CURRENTLY_RESOLVING_TRAIT_IMPLS
-        //         .with(|current| current.borrow_mut().remove(self));
-        // }
+        let path = self.scope_path(error_level)?;
+        context
+            .scopes
+            .package(path.package_id())?
+            .definitions()
+            .trait_impls
+            .get_or_parse_partial(
+                path,
+                || self.cyclic_definition_error(error_level),
+                |partial| self.parse_resolved(partial, context, path, error_level),
+            )
+    }
+
+    /// Resolve this impl and patch the memoized result in place.
+    ///
+    /// Used to install native implementations over `core`'s. `f` must not resolve anything.
+    pub fn modify_resolved<R>(
+        &self,
+        context: Definitions<'_>,
+        error_level: ErrorLevel,
+        f: impl FnOnce(&mut ResolvedTraitImpl) -> Result<R>,
+    ) -> Result<R> {
+        let path = self.scope_path(error_level)?;
+        context
+            .scopes
+            .package(path.package_id())?
+            .definitions()
+            .trait_impls
+            .modify_partial(
+                path,
+                || self.cyclic_definition_error(error_level),
+                |partial| self.parse_resolved(partial, context, path, error_level),
+                f,
+            )
+    }
+
+    fn cyclic_definition_error(&self, error_level: ErrorLevel) -> Error {
+        let message = format!(
+            "cannot resolve `impl {} for {}` because it depends on itself",
+            self.0.trait_instance, self.0.self_type
+        );
+        match &self.0.syn_item {
+            Some(item) => Error::new(
+                ErrorId::CyclicDefinition,
+                &item.impl_token,
+                message,
+                "cyclic definition",
+                error_level,
+            ),
+            None => Error::new_spanless(ErrorId::CyclicDefinition, message, error_level),
+        }
+    }
+
+    fn scope_path(&self, error_level: ErrorLevel) -> Result<&ScopePath> {
+        self.0
+            .impl_scope_path
+            .as_ref()
+            .context(error_level, "cannot resolve built-in trait impl")
+    }
+
+    fn parse_resolved(
+        &self,
+        partial: Partial<'_, ScopePath, ResolvedTraitImpl>,
+        context: Definitions<'_>,
+        impl_scope_path: &ScopePath,
+        error_level: ErrorLevel,
+    ) -> Result<ResolvedTraitImpl> {
         ResolvedTraitImpl::parse(
-            &self.0.resolved,
+            partial,
             context,
-            self.0
-                .impl_scope_path
-                .as_ref()
-                .context(error_level, "cannot resolve built-in trait impl")?,
+            impl_scope_path,
             &self.0.trait_instance,
             &self.0.self_type,
             self.0
@@ -325,15 +370,6 @@ impl TraitImpl {
                 .clone(),
             error_level,
         )
-    }
-
-    pub fn resolved_mut(
-        &self,
-        context: Definitions<'_>,
-        error_level: ErrorLevel,
-    ) -> Result<MappedMutexGuard<'_, ResolvedTraitImpl>> {
-        let _ = self.resolved(context, error_level)?;
-        Ok(MutexGuard::map(self.0.resolved.lock(), as_mut_unwrap))
     }
 
     pub fn self_type(&self) -> &Type {
@@ -561,8 +597,8 @@ impl Hash for ResolvedTraitImpl {
 }
 
 impl ResolvedTraitImpl {
-    pub fn parse(
-        slot: &Arc<Mutex<Option<ResolvedTraitImpl>>>,
+    fn parse(
+        partial: Partial<'_, ScopePath, ResolvedTraitImpl>,
         context: Definitions<'_>,
         impl_scope_path: &ScopePath,
         trait_instance: &TraitInstance,
@@ -570,11 +606,6 @@ impl ResolvedTraitImpl {
         syn_item: Arc<syn::ItemImpl>,
         error_level: ErrorLevel,
     ) -> Result<Self> {
-        let mut lock = slot.lock();
-        if let Some(value) = &*lock {
-            return Ok(value.clone());
-        }
-
         let type_params = context.scopes.get(impl_scope_path)?.type_params.clone();
         let bounds = Bounds::parse(context, impl_scope_path, &syn_item.generics, error_level)?;
         context
@@ -600,7 +631,9 @@ impl ResolvedTraitImpl {
 
         let trait_definition = resolved_trait.definition(context, error_level)?;
 
-        *lock = Some(Self(Arc::new(ResolvedTraitImplInner {
+        // Resolving this impl's items can lead back to the impl, so publish a skeleton
+        // first and fill it in as items are parsed.
+        partial.publish(Self(Arc::new(ResolvedTraitImplInner {
             type_: self_type.clone(),
             trait_instance: trait_instance.clone(),
             trait_: trait_definition.clone(),
@@ -609,8 +642,6 @@ impl ResolvedTraitImpl {
             syn_item: syn_item.clone(),
             is_complete: false,
         })));
-
-        drop(lock);
 
         let mut remaining_trait_items = trait_instance.trait_().items().to_vec();
 
@@ -651,16 +682,10 @@ impl ResolvedTraitImpl {
                         ImplItemDefinitionOrError::Error(item.ident.clone(), error)
                     }
                 };
-                lock = slot.lock();
-                Arc::make_mut(
-                    &mut lock
-                        .as_mut()
-                        .context(error_level, "missing trait impl in slot")?
-                        .0,
-                )
-                .items
-                .push(item);
-                drop(lock);
+                partial.update(error_level, |impl_| {
+                    Arc::make_mut(&mut impl_.0).items.push(item);
+                    Ok(())
+                })?;
             }
         }
 
@@ -699,16 +724,10 @@ impl ResolvedTraitImpl {
                         Err(err) => ImplItemDefinitionOrError::Error(item.ident().clone(), err),
                     };
 
-                    lock = slot.lock();
-                    Arc::make_mut(
-                        &mut lock
-                            .as_mut()
-                            .context(error_level, "missing trait impl in slot")?
-                            .0,
-                    )
-                    .items
-                    .push(item);
-                    drop(lock);
+                    partial.update(error_level, |impl_| {
+                        Arc::make_mut(&mut impl_.0).items.push(item);
+                        Ok(())
+                    })?;
                 } else {
                     missing_items.push(item.clone());
                 }
@@ -749,16 +768,10 @@ impl ResolvedTraitImpl {
                             ImplItemDefinitionOrError::Error(item.sig.ident.clone(), error)
                         }
                     };
-                    lock = slot.lock();
-                    Arc::make_mut(
-                        &mut lock
-                            .as_mut()
-                            .context(error_level, "missing trait impl in slot")?
-                            .0,
-                    )
-                    .items
-                    .push(item);
-                    drop(lock);
+                    partial.update(error_level, |impl_| {
+                        Arc::make_mut(&mut impl_.0).items.push(item);
+                        Ok(())
+                    })?;
                 }
                 syn::ImplItem::Const(item) => {
                     if let Some(pos) = remaining_trait_items
@@ -791,16 +804,10 @@ impl ResolvedTraitImpl {
                             ImplItemDefinitionOrError::Error(item.ident.clone(), error)
                         }
                     };
-                    lock = slot.lock();
-                    Arc::make_mut(
-                        &mut lock
-                            .as_mut()
-                            .context(error_level, "missing trait impl in slot")?
-                            .0,
-                    )
-                    .items
-                    .push(item);
-                    drop(lock);
+                    partial.update(error_level, |impl_| {
+                        Arc::make_mut(&mut impl_.0).items.push(item);
+                        Ok(())
+                    })?;
                 }
                 syn::ImplItem::Type(_) => {}
                 // Other items are not supported for trait impls yet
@@ -829,16 +836,10 @@ impl ResolvedTraitImpl {
                     if let ImplItemDefinitionOrError::Definition(item) = &mut item {
                         item.append_bounds(type_params.bounds())?;
                     }
-                    lock = slot.lock();
-                    Arc::make_mut(
-                        &mut lock
-                            .as_mut()
-                            .context(error_level, "missing trait impl in slot")?
-                            .0,
-                    )
-                    .items
-                    .push(item);
-                    drop(lock);
+                    partial.update(error_level, |impl_| {
+                        Arc::make_mut(&mut impl_.0).items.push(item);
+                        Ok(())
+                    })?;
                 } else {
                     missing_items.push(item);
                 }
@@ -854,13 +855,13 @@ impl ResolvedTraitImpl {
             );
         }
 
-        lock = slot.lock();
-        let impl_ = lock
-            .as_mut()
-            .context(error_level, "missing trait impl in slot")?;
-        let inner = Arc::make_mut(&mut impl_.0);
-        inner.is_complete = true;
-        Ok(impl_.clone())
+        let mut complete = None;
+        partial.update(error_level, |impl_| {
+            Arc::make_mut(&mut impl_.0).is_complete = true;
+            complete = Some(impl_.clone());
+            Ok(())
+        })?;
+        complete.context(error_level, "missing trait impl")
     }
 
     pub fn type_(&self) -> &Type {

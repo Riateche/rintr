@@ -34,7 +34,7 @@ fn trait_impl_not_in_scope() {
 
         mod mod1 {
             pub trait Print {
-                fn print(self, x: T);
+                fn print(self, x: u32);
             }
 
             pub enum X { A, B }

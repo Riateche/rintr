@@ -4,9 +4,9 @@ use {
         context::Definitions,
         definitions::{
             Bounds, ConstDefinition, ImplItemDefinition, ImplItemDefinitionOrError,
-            MethodDefinition, TypeParameter, TypeParameters, as_mut_unwrap,
+            MethodDefinition, TypeParameter, TypeParameters,
         },
-        error::{Context, Error, ErrorLevel, Result},
+        error::{Context, Error, ErrorId, ErrorLevel, Result},
         init_scopes::parse_visibility,
         namespace::Visibility,
         path_resolver::PathContext,
@@ -14,7 +14,6 @@ use {
         type_inference::syn_type_to_type,
     },
     indexmap::IndexMap,
-    parking_lot::{MappedMutexGuard, Mutex, MutexGuard},
     proc_macro2::Span,
     serde::{Deserialize, Serialize},
     std::{
@@ -123,8 +122,6 @@ struct InherentImplInner {
     items: Vec<InherentImplItemInfo>,
     #[serde(with = "serde_rc")]
     syn_item: Option<Arc<syn::ItemImpl>>,
-    #[serde(with = "serde_rc")]
-    resolved: Arc<Mutex<Option<ResolvedInherentImpl>>>,
 }
 
 /// Inherent `impl` block (i.e. not a trait impl).
@@ -189,7 +186,6 @@ impl InherentImpl {
             self_type,
             syn_item: Some(item.clone()),
             items,
-            resolved: Arc::new(Mutex::new(None)),
         })))
     }
 
@@ -198,25 +194,52 @@ impl InherentImpl {
         context: Definitions<'_>,
         error_level: ErrorLevel,
     ) -> Result<ResolvedInherentImpl> {
-        let lock = self.resolved_mut(context, error_level)?;
-        Ok(lock.clone())
+        let path = self.scope_path(error_level)?;
+        context
+            .scopes
+            .package(path.package_id())?
+            .definitions()
+            .inherent_impls
+            .get_or_parse(
+                path,
+                || self.cyclic_definition_error(error_level),
+                || self.parse_resolved(context, path, error_level),
+            )
     }
 
-    pub fn resolved_mut(
+    fn cyclic_definition_error(&self, error_level: ErrorLevel) -> Error {
+        let message = format!(
+            "cannot resolve `impl` block for `{}` because it depends on itself",
+            self.0.self_type
+        );
+        match &self.0.syn_item {
+            Some(item) => Error::new(
+                ErrorId::CyclicDefinition,
+                &item.impl_token,
+                message,
+                "cyclic definition",
+                error_level,
+            ),
+            None => Error::new_spanless(ErrorId::CyclicDefinition, message, error_level),
+        }
+    }
+
+    fn scope_path(&self, error_level: ErrorLevel) -> Result<&ScopePath> {
+        self.0
+            .impl_scope_path
+            .as_ref()
+            .context(error_level, "cannot resolve built-in impl")
+    }
+
+    fn parse_resolved(
         &self,
         context: Definitions<'_>,
+        impl_scope_path: &ScopePath,
         error_level: ErrorLevel,
-    ) -> Result<MappedMutexGuard<'_, ResolvedInherentImpl>> {
-        let mut lock = self.0.resolved.lock();
-        if lock.is_some() {
-            return Ok(MutexGuard::map(lock, as_mut_unwrap));
-        }
-        let resolved = ResolvedInherentImpl::parse(
+    ) -> Result<ResolvedInherentImpl> {
+        ResolvedInherentImpl::parse(
             context,
-            self.0
-                .impl_scope_path
-                .as_ref()
-                .context(error_level, "cannot resolve built-in impl")?,
+            impl_scope_path,
             &self.0.self_type,
             self.0
                 .syn_item
@@ -224,10 +247,7 @@ impl InherentImpl {
                 .context(error_level, "cannot resolve built-in impl")?
                 .clone(),
             error_level,
-        )?;
-
-        *lock = Some(resolved.clone());
-        Ok(MutexGuard::map(lock, as_mut_unwrap))
+        )
     }
 
     pub fn self_type(&self) -> &Type {
