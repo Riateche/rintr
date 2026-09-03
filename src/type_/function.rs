@@ -15,15 +15,19 @@ use {
 #[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize)]
 pub struct FnType {
     arguments: Vec<Type>,
-    return_type: Type,
+    return_type: Box<Type>,
 }
 
 impl FnType {
     pub fn new(arguments: Vec<Type>, return_type: Type) -> Self {
         Self {
             arguments,
-            return_type,
+            return_type: Box::new(return_type),
         }
+    }
+
+    pub fn description_for_error(&self) -> String {
+        format!("type `{}`", self)
     }
 
     pub fn arguments(&self) -> &[Type] {
@@ -41,16 +45,14 @@ impl FnType {
         mapping: &IndexMap<Type, Type>,
         error_level: ErrorLevel,
     ) -> Result<Self> {
-        Ok(Self {
-            arguments: self
-                .arguments
+        Ok(Self::new(
+            self.arguments
                 .iter()
                 .map(|arg| arg.substitute_params(context, span, mapping, error_level))
                 .collect::<Result<Vec<_>>>()?,
-            return_type: self
-                .return_type
+            self.return_type
                 .substitute_params(context, span, mapping, error_level)?,
-        })
+        ))
     }
 
     pub fn try_byte_size(&self) -> Option<usize> {
@@ -70,7 +72,7 @@ impl FnType {
 
 impl fmt::Display for FnType {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        if self.return_type == Type::UNIT {
+        if *self.return_type == Type::UNIT {
             write!(f, "fn({})", self.arguments.iter().format(", "))
         } else {
             write!(
@@ -89,16 +91,10 @@ mod tests {
 
     #[test]
     fn format_fn_type() {
-        let fn_type = FnType {
-            arguments: vec![Type::U32, Type::BOOL],
-            return_type: Type::UNIT,
-        };
+        let fn_type = FnType::new(vec![Type::U32, Type::BOOL], Type::UNIT);
         assert_eq!(fn_type.to_string(), "fn(u32, bool)");
 
-        let fn_type = FnType {
-            arguments: vec![Type::BOOL],
-            return_type: Type::U32,
-        };
+        let fn_type = FnType::new(vec![Type::BOOL], Type::U32);
         assert_eq!(fn_type.to_string(), "fn(bool) -> u32");
     }
 }

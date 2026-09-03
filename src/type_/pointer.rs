@@ -1,5 +1,7 @@
 use {
-    crate::{ErrorLevel, Result, execution::MemoryRef, scopes::Definitions, type_::Type},
+    crate::{
+        ErrorLevel, PackageId, Result, execution::MemoryRef, scopes::Definitions, type_::Type,
+    },
     indexmap::IndexMap,
     proc_macro2::Span,
     serde::{Deserialize, Serialize},
@@ -30,6 +32,10 @@ impl PointerType {
 
     pub fn is_mutable(&self) -> bool {
         self.is_mutable
+    }
+
+    pub fn owner_package(&self) -> &PackageId {
+        self.target.owner_package()
     }
 
     pub fn substitute_params(

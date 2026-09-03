@@ -1,12 +1,13 @@
 use {
     crate::{
-        ScopePath,
+        PackageId, ScopePath,
         definitions::StructDefinition,
         error::{ErrorLevel, Result},
         execution::MemoryRef,
         scopes::Definitions,
         type_::Type,
     },
+    indexmap::IndexMap,
     itertools::Itertools,
     proc_macro2::Span,
     serde::{Deserialize, Serialize},
@@ -33,6 +34,30 @@ impl StructType {
 
     pub fn generics(&self) -> &[Type] {
         &self.generics
+    }
+
+    pub fn type_scope_path(&self) -> ScopePath {
+        self.struct_scope_path.clone()
+    }
+
+    pub fn owner_package(&self) -> &PackageId {
+        self.struct_scope_path.package_id()
+    }
+
+    pub fn substitute_params(
+        &self,
+        context: Definitions<'_>,
+        span: &Span,
+        mapping: &IndexMap<Type, Type>,
+        error_level: ErrorLevel,
+    ) -> Result<Self> {
+        Ok(Self::new(
+            self.struct_scope_path.clone(),
+            self.generics
+                .iter()
+                .map(|g| g.substitute_params(context, span, mapping, error_level))
+                .collect::<Result<Vec<_>>>()?,
+        ))
     }
 
     pub fn struct_definition(

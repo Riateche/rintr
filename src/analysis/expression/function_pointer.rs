@@ -99,7 +99,7 @@ impl FunctionPointerExpression {
             })?;
 
         context.equalize_types(
-            &Type::Fn(Box::new(self.definition.fn_type().clone())),
+            &Type::Fn(self.definition.fn_type().clone()),
             &self.syn_repr.span(),
             self_type,
             None,

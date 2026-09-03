@@ -141,13 +141,12 @@ fn resolve_path_as_type_single_stage(
                 if let Some(type_) = item.type_() {
                     Ok(type_.clone())
                 } else {
-                    Ok(Type::AssociatedType(Box::new(
-                        UnresolvedAssociatedType::new(
-                            item.self_type().clone(),
-                            item.trait_().clone(),
-                            item.ident().clone(),
-                        ),
-                    )))
+                    Ok(UnresolvedAssociatedType::new(
+                        item.self_type().clone(),
+                        item.trait_().clone(),
+                        item.ident().clone(),
+                    )
+                    .into())
                 }
             }
         },

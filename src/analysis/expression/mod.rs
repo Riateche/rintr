@@ -73,7 +73,7 @@ use {
         bail,
         error::{ErrorLevel, Result, ResultCollector, unsupported},
         scopes::Definitions,
-        type_::Type,
+        type_::{RefType, Type},
     },
     derive_more::From,
     indexmap::IndexMap,
@@ -210,15 +210,7 @@ impl Expression {
 
     pub fn new_reference(target: Expression, is_mutable: bool) -> Self {
         Expression {
-            type_: if is_mutable {
-                Type::RefMut {
-                    target: Box::new(target.type_.clone()),
-                }
-            } else {
-                Type::Ref {
-                    target: Box::new(target.type_.clone()),
-                }
-            },
+            type_: RefType::new(target.type_.clone(), is_mutable).into(),
             syn_repr: target.syn_repr.clone(),
             kind: ExpressionKind::Reference(ReferenceExpression {
                 syn_repr: SynReference::MethodReceiver {

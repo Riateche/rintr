@@ -3,8 +3,9 @@ use {
         bail,
         error::{ErrorLevel, Result, unsupported},
         execution::MemoryRef,
+        scope_path::ScopePath,
         scopes::Definitions,
-        type_::UnknownType,
+        type_::{UnknownType, lang_type_scope},
     },
     core::fmt,
     derive_more::From,
@@ -41,6 +42,35 @@ impl NumericType {
             | NumericType::Float(_) => false,
             NumericType::UnknownInteger(_) | NumericType::UnknownFloat(_) => true,
         }
+    }
+
+    pub fn type_scope_path(&self) -> Option<ScopePath> {
+        let name = match self {
+            NumericType::Bool => "bool",
+            NumericType::Char => "char",
+            NumericType::Integer(type_) => match type_ {
+                IntegerType::I8 => "i8",
+                IntegerType::I16 => "i16",
+                IntegerType::I32 => "i32",
+                IntegerType::I64 => "i64",
+                IntegerType::I128 => "i128",
+                IntegerType::U8 => "u8",
+                IntegerType::U16 => "u16",
+                IntegerType::U32 => "u32",
+                IntegerType::U64 => "u64",
+                IntegerType::U128 => "u128",
+                IntegerType::ISize => "isize",
+                IntegerType::USize => "usize",
+            },
+            NumericType::Float(type_) => match type_ {
+                FloatType::F16 => "f16",
+                FloatType::F32 => "f32",
+                FloatType::F64 => "f64",
+                FloatType::F128 => "f128",
+            },
+            NumericType::UnknownInteger(_) | NumericType::UnknownFloat(_) => return None,
+        };
+        Some(lang_type_scope(name))
     }
 
     pub fn try_byte_size(&self) -> Result<usize> {
