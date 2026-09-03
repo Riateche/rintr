@@ -493,28 +493,28 @@ impl Type {
         matches!(self, Self::Infer)
     }
 
-    pub fn display(
+    pub fn display_value(
         &self,
         memory: &MemoryRef,
         context: Definitions<'_>,
         span: &Span,
     ) -> Result<String> {
         match self {
-            Type::Numeric(type_) => type_.display(memory, context, span),
+            Type::Numeric(type_) => type_.display_value(memory, context, span),
             Type::Str => bail!(unsupported(span, "str type", ErrorLevel::Detailed)),
             Type::Never => bail!(ErrorLevel::Detailed, "never type is unobtainable"),
             Type::Slice { .. } => bail!(unsupported(span, "slice type", ErrorLevel::Detailed)),
-            Type::Tuple(type_) => type_.display(memory, context, span),
-            Type::Enum(type_) => type_.display(memory, context, span),
-            Type::Struct(type_) => type_.display(memory, context, span),
-            Type::Fn(type_) => type_.display(memory, context, span),
+            Type::Tuple(type_) => type_.display_value(memory, context, span),
+            Type::Enum(type_) => type_.display_value(memory, context, span),
+            Type::Struct(type_) => type_.display_value(memory, context, span),
+            Type::Fn(type_) => type_.display_value(memory, context, span),
             Type::Ref { target } | Type::RefMut { target } => {
                 let addr = memory.load_value::<usize>()?;
                 let size = target.byte_size(context, span)?;
                 let target_memory = context.memory.load_ref(addr, size)?;
-                target.display(&target_memory, context, span)
+                target.display_value(&target_memory, context, span)
             }
-            Type::Pointer(type_) => type_.display(memory, context, span),
+            Type::Pointer(type_) => type_.display_value(memory, context, span),
             Type::GenericParameter(_)
             | Type::Infer
             | Type::Unknown(_)

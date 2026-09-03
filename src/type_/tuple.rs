@@ -79,7 +79,7 @@ impl TupleType {
         Ok(index)
     }
 
-    pub fn display(
+    pub fn display_value(
         &self,
         memory: &MemoryRef,
         context: Definitions<'_>,
@@ -89,7 +89,7 @@ impl TupleType {
         let mut strings = Vec::new();
         for type_ in &self.0 {
             let size = type_.byte_size(context, span)?;
-            strings.push(type_.display(&memory.slice(pos..pos + size)?, context, span)?);
+            strings.push(type_.display_value(&memory.slice(pos..pos + size)?, context, span)?);
             pos += size;
         }
         Ok(format!("({})", strings.iter().format(", ")))
