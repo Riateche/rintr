@@ -25,7 +25,7 @@ use {
         analysis::lower::LoweringContext,
         bail,
         error::{ErrorLevel, Result},
-        executable::{self, AggregateKind, Callee, Place, Projection, Rvalue},
+        executable::{self, AggregateKind, Callee, Operand, Place, Projection, Rvalue},
         execution::Label,
         type_::Type,
     },
@@ -193,7 +193,7 @@ impl Expression {
                 if let Some(destination) = destination {
                     out.push(executable::Statement::Assign {
                         place: destination.clone(),
-                        value: Rvalue::Place(source),
+                        value: Rvalue::Place(Operand::new(source, span.clone())),
                         span,
                     });
                 }
@@ -212,29 +212,33 @@ impl Expression {
         Ok(())
     }
 
-    /// Emit statements to execute this expression and make the output value available at a place.
+    /// Emit statements to execute this expression and make the output value available at a
+    /// place, paired with the span it came from.
+    ///
     /// If the expression isn't a place expression, this function introduces a temporary
-    /// binding and assignment.
-    pub fn lower_operand(&self, ctx: &mut LoweringContext, out: &mut Out) -> Result<Place> {
+    /// binding and assignment. The span travels with the place so that an error about the
+    /// value points at the source that produced it, not at the statement consuming it.
+    pub fn lower_operand(&self, ctx: &mut LoweringContext, out: &mut Out) -> Result<Operand> {
         let span = self.syn_repr.span().into_owned();
-        match self.lower(ctx, Destination::Anywhere, out)? {
-            Lowered::Place(place) => Ok(place),
+        let place = match self.lower(ctx, Destination::Anywhere, out)? {
+            Lowered::Place(place) => place,
             Lowered::Value(value) => {
                 let place = Place::local(ctx.new_temp(span.clone(), self.type_.clone()));
                 out.push(executable::Statement::Assign {
                     place: place.clone(),
                     value,
-                    span,
+                    span: span.clone(),
                 });
-                Ok(place)
+                place
             }
-            Lowered::Written(Some(place)) => Ok(place),
+            Lowered::Written(Some(place)) => place,
             // `Anywhere` always yields a place, so this is a diverging operand such as
             // `f(return 1)`. Nothing will read it.
             Lowered::Written(None) | Lowered::Diverges => {
-                Ok(Place::local(ctx.new_temp(span, self.type_.clone())))
+                Place::local(ctx.new_temp(span.clone(), self.type_.clone()))
             }
-        }
+        };
+        Ok(Operand::new(place, span))
     }
 
     /// Returns `Place` representation of this expression, or an error if it's not
@@ -255,7 +259,7 @@ fn lower_operands(
     expressions: &[Expression],
     ctx: &mut LoweringContext,
     out: &mut Out,
-) -> Result<Vec<Place>> {
+) -> Result<Vec<Operand>> {
     expressions
         .iter()
         .map(|expression| expression.lower_operand(ctx, out))
@@ -301,7 +305,7 @@ impl UnaryExpression {
         // Whatever produced the pointer, the pointee is owned elsewhere -- so this is a
         // place, and writing through it writes the pointee.
         let base = self.base.lower_operand(ctx, out)?;
-        Ok(Lowered::Place(base.project(Projection::Deref)))
+        Ok(Lowered::Place(base.place.project(Projection::Deref)))
     }
 }
 
@@ -472,7 +476,7 @@ impl BinaryExpression {
         // value is always used -- it is what the `if` tests -- so `Discard` still needs one.
         let place = match destination.place(ctx, &span, &Type::BOOL) {
             Some(place) => place,
-            None => Place::local(ctx.new_temp(span, Type::BOOL)),
+            None => Place::local(ctx.new_temp(span.clone(), Type::BOOL)),
         };
         self.left.lower_into(ctx, Some(&place), out)?;
 
@@ -486,7 +490,7 @@ impl BinaryExpression {
             (executable::Block::default(), Some(right))
         };
         out.push(executable::Statement::If {
-            condition: place.clone(),
+            condition: Operand::new(place.clone(), span),
             then_block,
             else_block,
         });
@@ -615,7 +619,7 @@ impl StructOrVariantExpression {
     fn lower(&self, ctx: &mut LoweringContext, out: &mut Out) -> Result<Lowered> {
         // Operands go in declaration order, whatever order the literal listed them in.
         let fields = self.definition.fields();
-        let mut operands: Vec<Option<Place>> = vec![None; fields.len()];
+        let mut operands: Vec<Option<Operand>> = vec![None; fields.len()];
         for field in &self.fields {
             let index = fields.field_index(&field.syn_repr.member)?;
             operands[index] = Some(field.value.lower_operand(ctx, out)?);
@@ -623,13 +627,17 @@ impl StructOrVariantExpression {
 
         // `..base` fills whatever the literal left out, by copying each missing field.
         if let Some(rest) = &self.rest {
-            let rest = rest.lower_place(ctx, out)?;
+            let rest = rest.lower_operand(ctx, out)?;
             for (index, operand) in operands.iter_mut().enumerate() {
                 if operand.is_none() {
-                    *operand = Some(rest.clone().project(match fields.field_name(index)? {
+                    let projection = match fields.field_name(index)? {
                         Some(name) => Projection::named_field(index, name.clone()),
                         None => Projection::unnamed_field(index),
-                    }));
+                    };
+                    *operand = Some(Operand::new(
+                        rest.place.clone().project(projection),
+                        rest.span.clone(),
+                    ));
                 }
             }
         }

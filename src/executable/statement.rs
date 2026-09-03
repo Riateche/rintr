@@ -4,14 +4,13 @@ use {
     crate::{
         analysis::Pattern,
         error::{ErrorLevel, Result},
-        executable::{Block, LocalId, Place, Rvalue},
+        executable::{Block, LocalId, Operand, Place, Rvalue},
         execution::Label,
         scopes::Definitions,
         type_::Type,
     },
     indexmap::IndexMap,
     proc_macro2::Span,
-    serde::{Deserialize, Serialize},
 };
 
 /// One step of execution.
@@ -20,12 +19,11 @@ use {
 /// carry the blocks they guard. What they do *not* carry is a value -- a value-producing `if`
 /// is two branches assigning to the same place, which is what makes every value's destination
 /// known statically.
-#[derive(Debug, Clone, Serialize, Deserialize)]
+#[derive(Debug, Clone)]
 pub enum Statement {
     Assign {
         place: Place,
         value: Rvalue,
-        #[serde(skip, default = "Span::call_site")]
         span: Span,
     },
     /// Bind a pattern to a place: `let (a, b) = _1;`.
@@ -35,14 +33,14 @@ pub enum Statement {
     /// not match, and diverges.
     Bind {
         pattern: Box<Pattern>,
-        source: Place,
+        source: Operand,
         else_block: Option<Block>,
     },
     /// Clear a local. Emitted at the end of the block that declared it, and at the end of the
     /// statement that created it when it is a temporary.
     Drop(LocalId),
     If {
-        condition: Place,
+        condition: Operand,
         then_block: Block,
         else_block: Option<Block>,
     },
@@ -51,7 +49,7 @@ pub enum Statement {
         body: Block,
     },
     Match {
-        scrutinee: Place,
+        scrutinee: Operand,
         arms: Vec<Arm>,
     },
     /// Never carries a value: lowering emits the assignment before it.
@@ -65,7 +63,7 @@ pub enum Statement {
     Return,
 }
 
-#[derive(Debug, Clone, Serialize, Deserialize)]
+#[derive(Debug, Clone)]
 pub struct Arm {
     pub pattern: Pattern,
     /// `if` guard, as a block assigning to `guard_condition`.
@@ -73,10 +71,10 @@ pub struct Arm {
     pub body: Block,
 }
 
-#[derive(Debug, Clone, Serialize, Deserialize)]
+#[derive(Debug, Clone)]
 pub struct Guard {
     pub block: Block,
-    pub condition: Place,
+    pub condition: Operand,
 }
 
 impl Statement {

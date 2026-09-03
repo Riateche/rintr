@@ -5,13 +5,12 @@ use {
         analysis::MacroKind,
         definitions::{ConstDefinition, FunctionDefinition, StructOrVariantDefinition},
         error::{ErrorLevel, Result},
-        executable::Place,
+        executable::{Operand, Place},
         scopes::Definitions,
         type_::Type,
     },
     indexmap::IndexMap,
     proc_macro2::Span,
-    serde::{Deserialize, Serialize},
 };
 
 /// A computation whose result is written into the place of the enclosing
@@ -23,21 +22,21 @@ use {
 /// they short-circuit, so lowering turns them into an
 /// [`If`](crate::executable::Statement::If) whose branches assign to the same place, which
 /// leaves no binary operator in the representation at all.
-#[derive(Debug, Clone, Serialize, Deserialize)]
+#[derive(Debug, Clone)]
 pub enum Rvalue {
     /// Copy a place.
-    Place(Place),
+    Place(Operand),
     /// Take the address of a place.
     Ref {
-        place: Place,
+        place: Operand,
         mutable: bool,
     },
     Call {
         callee: Callee,
-        arguments: Vec<Place>,
+        arguments: Vec<Operand>,
     },
     Cast {
-        operand: Place,
+        operand: Operand,
         to: Type,
     },
     /// Build a tuple, struct or enum variant.
@@ -49,7 +48,7 @@ pub enum Rvalue {
     /// copies from `base`, so nothing of it survives either.
     Aggregate {
         kind: AggregateKind,
-        operands: Vec<Place>,
+        operands: Vec<Operand>,
     },
     /// A literal. Its type is the type of the place being assigned.
     Literal(syn::Lit),
@@ -58,20 +57,20 @@ pub enum Rvalue {
     /// One of the handful of macros the interpreter implements natively.
     Macro {
         kind: MacroKind,
-        arguments: Vec<Place>,
+        arguments: Vec<Operand>,
     },
 }
 
 /// What a call calls.
-#[derive(Debug, Clone, Serialize, Deserialize)]
+#[derive(Debug, Clone)]
 pub enum Callee {
     /// A function named at the call site.
     Function(FunctionDefinition),
     /// A function value held in a place.
-    Place(Place),
+    Place(Operand),
 }
 
-#[derive(Debug, Clone, Serialize, Deserialize)]
+#[derive(Debug, Clone)]
 pub enum AggregateKind {
     Tuple,
     StructOrVariant(StructOrVariantDefinition),
@@ -81,11 +80,11 @@ impl Rvalue {
     /// Visit every place this rvalue mentions, including those in a short-circuit block.
     pub fn for_each_place(&self, f: &mut impl FnMut(&Place)) {
         match self {
-            Rvalue::Place(place) | Rvalue::Cast { operand: place, .. } => place.for_each_place(f),
+            Rvalue::Place(operand) | Rvalue::Cast { operand, .. } => operand.for_each_place(f),
             Rvalue::Ref { place, .. } => place.for_each_place(f),
             Rvalue::Call { callee, arguments } => {
-                if let Callee::Place(place) = callee {
-                    place.for_each_place(f);
+                if let Callee::Place(operand) = callee {
+                    operand.for_each_place(f);
                 }
                 for argument in arguments {
                     argument.for_each_place(f);
@@ -114,8 +113,8 @@ impl Rvalue {
         error_level: ErrorLevel,
     ) -> Result<Self> {
         Ok(match self {
-            // Places carry no types: a local id and a list of positions.
-            Rvalue::Place(place) => Rvalue::Place(place.clone()),
+            // Places carry no types: a local id, a list of positions, and a span.
+            Rvalue::Place(operand) => Rvalue::Place(operand.clone()),
             Rvalue::Ref { place, mutable } => Rvalue::Ref {
                 place: place.clone(),
                 mutable: *mutable,
@@ -129,7 +128,7 @@ impl Rvalue {
                         None,
                         error_level,
                     )?),
-                    Callee::Place(place) => Callee::Place(place.clone()),
+                    Callee::Place(operand) => Callee::Place(operand.clone()),
                 },
                 arguments: arguments.clone(),
             },

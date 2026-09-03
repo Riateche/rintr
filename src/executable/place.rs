@@ -1,15 +1,11 @@
 //! Where a value lives.
 
-use {
-    crate::executable::LocalId,
-    serde::{Deserialize, Serialize},
-    syn::Ident,
-};
+use {crate::executable::LocalId, proc_macro2::Span, syn::Ident};
 
 /// A local, optionally narrowed by projections (e.g. field accessors, deref).
 ///
 /// For every executble expression or block, a known output `Place` is provided.
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq)]
 pub struct Place {
     pub local: LocalId,
     pub projections: Vec<Projection>,
@@ -32,7 +28,7 @@ impl Place {
 }
 
 /// A transformation of a place.
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq)]
 pub enum Projection {
     /// Access to a field of a struct, struct-like variant, or tuple value.
     Field {
@@ -42,7 +38,10 @@ pub enum Projection {
     },
     /// Derefernce of a reference or pointer.
     Deref,
+    // Nothing constructs this yet: indexing is not lowerable until `Index` promotes to a
+    // call during analysis. The variant is here because the shape is settled.
     // TODO: impl slices
+    #[allow(dead_code)]
     Index(Place),
 }
 
@@ -68,5 +67,27 @@ impl Place {
                 index.for_each_place(f);
             }
         }
+    }
+}
+
+/// A place being read, and the source it was read from.
+///
+/// The span is what the analysed representation carried on every node. Only reads need one:
+/// an assignment's destination is described by its own statement, but "argument 2 of this
+/// call" has no other way to say where it came from, and an error about it should point at
+/// the argument rather than the whole call.
+#[derive(Debug, Clone)]
+pub struct Operand {
+    pub place: Place,
+    pub span: Span,
+}
+
+impl Operand {
+    pub fn new(place: Place, span: Span) -> Self {
+        Self { place, span }
+    }
+
+    pub fn for_each_place(&self, f: &mut impl FnMut(&Place)) {
+        self.place.for_each_place(f);
     }
 }
