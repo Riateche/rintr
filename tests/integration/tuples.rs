@@ -45,7 +45,7 @@ fn single_element_tuple() {
     assert_output(
         r#"
         fn main() {
-            let t = (1_u32,);
+            let t = (1,);
             println!("{}", t.0);
             println!("{}", t);
         }

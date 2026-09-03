@@ -96,7 +96,10 @@ enum BlockOrExpression {
 }
 
 fn missing_fields_error_text<T: Display>(missing: &[T]) -> String {
-    let quoted = missing.iter().map(|field| format!("`{field}`")).collect_vec();
+    let quoted = missing
+        .iter()
+        .map(|field| format!("`{field}`"))
+        .collect_vec();
     if quoted.len() > 3 {
         let rest = quoted.len() - 3;
         format!(

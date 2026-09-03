@@ -39,18 +39,18 @@ fn char_annotated() {
 fn char_in_aggregates() {
     assert_output(
         r#"
-        struct S { c: char, n: u32 }
+        struct S { c: char, n: i32 }
         enum E { A(char), B }
         fn main() {
-            let s = S { c: 'z', n: 4_u32 };
+            let s = S { c: 'z', n: 4 };
             println!("{}", s.c);
             println!("{}", s.n);
-            let t = ('a', 1_u32);
+            let t = ('a', 1);
             println!("{}", t.0);
             let e = E::A('q');
             match e {
                 E::A(c) => println!("{}", c),
-                E::B => println!("{}", 0_u32),
+                E::B => println!("{}", 0),
             }
         }
         "#,
@@ -147,9 +147,9 @@ fn float_annotated() {
 fn float_in_aggregates() {
     assert_output(
         r#"
-        struct S { f: f64, n: u32 }
+        struct S { f: f64, n: i32 }
         fn main() {
-            let s = S { f: 1.25_f64, n: 2_u32 };
+            let s = S { f: 1.25_f64, n: 2 };
             println!("{}", s.f);
             println!("{}", s.n);
             let t = (0.5_f32, 1_u8);
