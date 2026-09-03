@@ -29,7 +29,7 @@ mod statement;
 
 pub use self::{
     format::BodyDisplay,
-    place::{Place, Projection},
+    place::{Operand, Place, Projection},
     rvalue::{AggregateKind, Callee, Rvalue},
     statement::{Arm, Guard, Statement},
 };
@@ -44,7 +44,6 @@ use {
     },
     indexmap::IndexMap,
     proc_macro2::Span,
-    serde::{Deserialize, Serialize},
     std::ops::Range,
     syn::Ident,
 };
@@ -57,7 +56,7 @@ use {
 pub type LocalId = LocalBindingIdent;
 
 /// A lowered function or const body.
-#[derive(Debug, Clone, Serialize, Deserialize)]
+#[derive(Debug, Clone)]
 pub struct Body {
     name: Ident,
     locals: IndexMap<LocalId, Type>,
@@ -150,7 +149,7 @@ impl Body {
     }
 }
 
-#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+#[derive(Debug, Clone, Default)]
 pub struct Block {
     pub statements: Vec<Statement>,
 }

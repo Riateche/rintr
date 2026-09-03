@@ -12,8 +12,8 @@ use {
     crate::{
         definitions::{FieldsDefinitionKind, StructOrVariantDefinition},
         executable::{
-            AggregateKind, Arm, Block, Body, Callee, Guard, LocalId, Place, Projection, Rvalue,
-            Statement,
+            AggregateKind, Arm, Block, Body, Callee, Guard, LocalId, Operand, Place, Projection,
+            Rvalue, Statement,
         },
         scope_path::{ScopePath, ScopePathComponent},
         type_::Type,
@@ -160,17 +160,17 @@ impl BodyDisplay<'_> {
         f: &mut fmt::Formatter<'_>,
         block: &Block,
         depth: usize,
-        tail: Option<&Place>,
+        tail: Option<&Operand>,
     ) -> fmt::Result {
         match (block.statements.is_empty(), tail) {
             (true, None) => return write!(f, "{{}}"),
-            (true, Some(tail)) => return write!(f, "{{ {} }}", self.place(tail)),
+            (true, Some(tail)) => return write!(f, "{{ {} }}", self.operand(tail)),
             _ => {}
         }
         writeln!(f, "{{")?;
         self.write_block_body(f, block, depth + 1)?;
         if let Some(tail) = tail {
-            writeln!(f, "{}{}", indent(depth + 1), self.place(tail))?;
+            writeln!(f, "{}{}", indent(depth + 1), self.operand(tail))?;
         }
         write!(f, "{}}}", indent(depth))
     }
@@ -197,7 +197,7 @@ impl BodyDisplay<'_> {
                     f,
                     "let {} = {}",
                     syn_source(&pattern.syn_repr),
-                    self.place(source)
+                    self.operand(source)
                 )?;
                 if let Some(else_block) = else_block {
                     write!(f, " else ")?;
@@ -211,7 +211,7 @@ impl BodyDisplay<'_> {
                 then_block,
                 else_block,
             } => {
-                write!(f, "if {} ", self.place(condition))?;
+                write!(f, "if {} ", self.operand(condition))?;
                 self.write_nested_block(f, then_block, depth)?;
                 if let Some(else_block) = else_block {
                     write!(f, " else ")?;
@@ -225,7 +225,7 @@ impl BodyDisplay<'_> {
                 writeln!(f)
             }
             Statement::Match { scrutinee, arms } => {
-                writeln!(f, "match {} {{", self.place(scrutinee))?;
+                writeln!(f, "match {} {{", self.operand(scrutinee))?;
                 for arm in arms {
                     self.write_arm(f, arm, depth + 1)?;
                 }
@@ -264,23 +264,23 @@ impl BodyDisplay<'_> {
 
     fn write_rvalue(&self, f: &mut fmt::Formatter<'_>, value: &Rvalue) -> fmt::Result {
         match value {
-            Rvalue::Place(place) => write!(f, "{}", self.place(place)),
+            Rvalue::Place(operand) => write!(f, "{}", self.operand(operand)),
             Rvalue::Ref { place, mutable } => {
                 let mutable = if *mutable { "mut " } else { "" };
-                write!(f, "&{mutable}{}", self.place(place))
+                write!(f, "&{mutable}{}", self.operand(place))
             }
             Rvalue::Call { callee, arguments } => {
                 match callee {
                     Callee::Function(function) => {
                         write!(f, "{}", scope_path(function.fn_scope_path()))?
                     }
-                    Callee::Place(place) => write!(f, "({})", self.place(place))?,
+                    Callee::Place(operand) => write!(f, "({})", self.operand(operand))?,
                 }
-                write!(f, "({})", self.places(arguments))
+                write!(f, "({})", self.operands(arguments))
             }
-            Rvalue::Cast { operand, to } => write!(f, "{} as {to}", self.place(operand)),
+            Rvalue::Cast { operand, to } => write!(f, "{} as {to}", self.operand(operand)),
             Rvalue::Aggregate { kind, operands } => match kind {
-                AggregateKind::Tuple => write!(f, "({})", self.places(operands)),
+                AggregateKind::Tuple => write!(f, "({})", self.operands(operands)),
                 AggregateKind::StructOrVariant(definition) => {
                     // Operands are in declaration order, so they line up with the
                     // definition's fields and can be shown with their names.
@@ -290,14 +290,14 @@ impl BodyDisplay<'_> {
                             let fields = fields
                                 .keys()
                                 .map(|name| name.to_string())
-                                .zip(operands.iter().map(|place| self.place(place)))
+                                .zip(operands.iter().map(|operand| self.operand(operand)))
                                 .map(|(name, value)| format!("{name}: {value}"))
                                 .collect::<Vec<_>>()
                                 .join(", ");
                             write!(f, "{path} {{ {fields} }}")
                         }
                         FieldsDefinitionKind::Unnamed(_) => {
-                            write!(f, "{path}({})", self.places(operands))
+                            write!(f, "{path}({})", self.operands(operands))
                         }
                         FieldsDefinitionKind::Unit => write!(f, "{path}"),
                     }
@@ -309,17 +309,21 @@ impl BodyDisplay<'_> {
             }
             Rvalue::Const(definition) => write!(f, "{}", definition.ident()),
             Rvalue::Macro { kind, arguments } => {
-                write!(f, "{}!({})", kind.name(), self.places(arguments))
+                write!(f, "{}!({})", kind.name(), self.operands(arguments))
             }
         }
     }
 
-    fn places(&self, places: &[Place]) -> String {
-        places
+    fn operands(&self, operands: &[Operand]) -> String {
+        operands
             .iter()
-            .map(|place| self.place(place))
+            .map(|operand| self.place(&operand.place))
             .collect::<Vec<_>>()
             .join(", ")
+    }
+
+    fn operand(&self, operand: &Operand) -> String {
+        self.place(&operand.place)
     }
 
     /// Render a place, wrapping in parentheses only where a deref makes it ambiguous.
@@ -443,6 +447,11 @@ mod tests {
         LocalId::new(ident(name))
     }
 
+    /// An operand reading a place, with a placeholder span.
+    fn operand(place: Place) -> Operand {
+        Operand::new(place, Span::call_site())
+    }
+
     fn assign(place: Place, value: Rvalue) -> Statement {
         Statement::Assign {
             place,
@@ -492,7 +501,10 @@ mod tests {
             ret.clone(),
             vec![
                 assign(Place::local(temp.clone()), int("1u32")),
-                assign(Place::local(ret), Rvalue::Place(Place::local(temp.clone()))),
+                assign(
+                    Place::local(ret),
+                    Rvalue::Place(operand(Place::local(temp.clone()))),
+                ),
                 Statement::Drop(temp),
             ],
         );
@@ -531,23 +543,24 @@ mod tests {
             vec![
                 assign(
                     Place::local(out.clone()),
-                    Rvalue::Place(
+                    Rvalue::Place(operand(
                         Place::local(pair.clone())
                             .project(Projection::unnamed_field(0))
                             .project(Projection::Deref),
-                    ),
+                    )),
                 ),
                 assign(
                     Place::local(out.clone()),
-                    Rvalue::Place(
+                    Rvalue::Place(operand(
                         Place::local(pair.clone()).project(Projection::Index(Place::local(index))),
-                    ),
+                    )),
                 ),
                 assign(
                     Place::local(out),
                     Rvalue::Ref {
-                        place: Place::local(pair)
-                            .project(Projection::named_field(1, ident("count"))),
+                        place: operand(
+                            Place::local(pair).project(Projection::named_field(1, ident("count"))),
+                        ),
                         mutable: true,
                     },
                 ),
@@ -578,7 +591,7 @@ mod tests {
             ret.clone(),
             vec![
                 Statement::If {
-                    condition: Place::local(cond.clone()),
+                    condition: operand(Place::local(cond.clone())),
                     then_block: Block::new(vec![assign(Place::local(out.clone()), int("1u32"))]),
                     else_block: Some(Block::new(vec![assign(
                         Place::local(out.clone()),
@@ -588,7 +601,10 @@ mod tests {
                 Statement::Loop {
                     label: None,
                     body: Block::new(vec![
-                        assign(Place::local(ret), Rvalue::Place(Place::local(out.clone()))),
+                        assign(
+                            Place::local(ret),
+                            Rvalue::Place(operand(Place::local(out.clone()))),
+                        ),
                         Statement::Break { label: None },
                     ]),
                 },
@@ -598,7 +614,7 @@ mod tests {
                     body: Block::new(vec![
                         assign(Place::local(cond.clone()), int("0u32")),
                         Statement::If {
-                            condition: Place::local(cond),
+                            condition: operand(Place::local(cond)),
                             then_block: Block::new(vec![Statement::Continue { label: None }]),
                             else_block: Some(Block::new(vec![Statement::Break { label: None }])),
                         },
@@ -647,9 +663,12 @@ mod tests {
             // `left && right` after lowering: the right side only runs when the left side
             // did not already decide the answer.
             vec![
-                assign(Place::local(out.clone()), Rvalue::Place(Place::local(left))),
+                assign(
+                    Place::local(out.clone()),
+                    Rvalue::Place(operand(Place::local(left))),
+                ),
                 Statement::If {
-                    condition: Place::local(out.clone()),
+                    condition: operand(Place::local(out.clone())),
                     then_block: Block::new(vec![assign(
                         Place::local(out),
                         Rvalue::Literal(syn::Lit::Bool(syn::LitBool::new(true, Span::call_site()))),

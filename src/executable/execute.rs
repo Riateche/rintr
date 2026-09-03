@@ -12,7 +12,9 @@ use {
         definitions::StructOrVariantDefinition,
         ensure,
         error::{Context, Error, ErrorId, Result},
-        executable::{AggregateKind, Block, Body, Callee, Place, Projection, Rvalue, Statement},
+        executable::{
+            AggregateKind, Block, Body, Callee, Operand, Place, Projection, Rvalue, Statement,
+        },
         execution::{
             CallFrame, ExecutionContext, MemoryRef, call_function, cast_value, evaluate_const,
         },
@@ -105,7 +107,7 @@ impl Statement {
     fn execute(&self, body: &Body, context: &mut ExecutionContext<'_, '_>) -> Result<Flow> {
         match self {
             Statement::Assign { place, value, span } => {
-                let (memory, type_) = place.resolve(body, context)?;
+                let (memory, type_) = place.resolve(body, span, context)?;
                 // The statement's span is not attached here: an rvalue that fails already
                 // reports where, and adding the assignment on top buries it.
                 value.execute(body, &memory, &type_, span, context)?;
@@ -203,6 +205,20 @@ fn targets(
     }
 }
 
+impl Operand {
+    /// The memory this operand reads, and the type of what lives there.
+    ///
+    /// Errors are reported against the operand's own span -- the source that produced the
+    /// value -- rather than the statement consuming it.
+    fn resolve(
+        &self,
+        body: &Body,
+        context: &mut ExecutionContext<'_, '_>,
+    ) -> Result<(MemoryRef, Type)> {
+        self.place.resolve(body, &self.span, context)
+    }
+}
+
 impl Place {
     /// The memory this place designates, and the type of what lives there.
     ///
@@ -211,6 +227,7 @@ impl Place {
     fn resolve(
         &self,
         body: &Body,
+        span: &Span,
         context: &mut ExecutionContext<'_, '_>,
     ) -> Result<(MemoryRef, Type)> {
         let mut memory = context.frame.local_memory(&self.local)?;
@@ -222,8 +239,8 @@ impl Place {
         for projection in &self.projections {
             match projection {
                 Projection::Field { index, .. } => {
-                    let (offset, field_type) = field_at(&type_, *index, context)?;
-                    let size = field_type.byte_size(context.interpreter, &Span::call_site())?;
+                    let (offset, field_type) = field_at(&type_, *index, span, context)?;
+                    let size = field_type.byte_size(context.interpreter, span)?;
                     memory = memory.slice(offset..offset + size)?;
                     type_ = field_type;
                 }
@@ -233,7 +250,7 @@ impl Place {
                         Type::Pointer(pointer) => pointer.target().clone(),
                         _ => bail!(context.error_level, "cannot dereference `{type_}`"),
                     };
-                    let size = target.byte_size(context.interpreter, &Span::call_site())?;
+                    let size = target.byte_size(context.interpreter, span)?;
                     let address = memory.load_value::<usize>()?;
                     memory = context.memory().load_ref(address, size)?;
                     type_ = target;
@@ -251,13 +268,13 @@ impl Place {
 fn field_at(
     type_: &Type,
     index: usize,
+    span: &Span,
     context: &mut ExecutionContext<'_, '_>,
 ) -> Result<(usize, Type)> {
-    let span = Span::call_site();
     let field_types: Vec<Type> = match type_ {
         Type::Struct(struct_type) => {
             let definition =
-                struct_type.struct_definition(context.interpreter, &span, context.error_level)?;
+                struct_type.struct_definition(context.interpreter, span, context.error_level)?;
             let fields = definition.fields();
             (0..fields.len())
                 .map(|index| fields.field_type(index).cloned())
@@ -273,7 +290,7 @@ fn field_at(
     // A field's offset is the sum of the sizes of the fields declared before it.
     let mut offset = 0;
     for field in &field_types[..index] {
-        offset += field.byte_size(context.interpreter, &span)?;
+        offset += field.byte_size(context.interpreter, span)?;
     }
     Ok((offset, field_type))
 }
@@ -300,21 +317,29 @@ impl Rvalue {
             Rvalue::Call { callee, arguments } => {
                 let function = match callee {
                     Callee::Function(function) => function.clone(),
-                    Callee::Place(place) => {
-                        let (memory, _) = place.resolve(body, context)?;
+                    Callee::Place(operand) => {
+                        let (memory, _) = operand.resolve(body, context)?;
                         memory.load_fn(context.memory())?
                     }
                 };
                 let mut values = Vec::with_capacity(arguments.len());
                 for argument in arguments {
                     let (value, _) = argument.resolve(body, context)?;
-                    values.push((Cow::Borrowed(span), value));
+                    // Each argument reports against its own source, not the call's.
+                    values.push((Cow::Borrowed(&argument.span), value));
                 }
                 call_function(context, &function, values, memory, span)?;
             }
             Rvalue::Cast { operand, to } => {
                 let (value, from) = operand.resolve(body, context)?;
-                cast_value(&value, &from, memory, to, span, context.error_level)?;
+                cast_value(
+                    &value,
+                    &from,
+                    memory,
+                    to,
+                    &operand.span,
+                    context.error_level,
+                )?;
             }
             Rvalue::Aggregate { kind, operands } => {
                 let mut values = Vec::with_capacity(operands.len());
@@ -372,14 +397,14 @@ fn write_aggregate(kind: &AggregateKind, values: &[MemoryRef], memory: &MemoryRe
 fn execute_macro(
     body: &Body,
     kind: MacroKind,
-    arguments: &[Place],
+    arguments: &[Operand],
     span: &Span,
     context: &mut ExecutionContext<'_, '_>,
 ) -> Result<()> {
     let mut displayed = Vec::with_capacity(arguments.len());
     for argument in arguments {
         let (value, type_) = argument.resolve(body, context)?;
-        displayed.push(type_.display(&value, context.interpreter, span)?);
+        displayed.push(type_.display(&value, context.interpreter, &argument.span)?);
     }
     match kind {
         MacroKind::Println => {
