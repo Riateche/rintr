@@ -28,14 +28,15 @@ use {
             statement::Statement,
         },
         bail, ensure,
-        error::{ErrorLevel, Result},
+        error::{Error, ErrorId, ErrorLevel, Result},
         executable::{self, Place},
         execution::Label,
         type_::Type,
     },
     indexmap::IndexMap,
     proc_macro2::Span,
-    syn::Ident,
+    std::fmt::Display,
+    syn::{Ident, spanned::Spanned},
 };
 
 /// A loop that `break` / `continue` can target.
@@ -43,6 +44,10 @@ struct LoopFrame {
     label: Option<Label>,
     /// Where a `break` with a value writes it, if the loop produces one.
     output: Option<Place>,
+    /// True while this loop's own `while` condition is being lowered.
+    ///
+    /// An unlabelled `break` or `continue` is not permitted in `while` condition.
+    in_condition: bool,
 }
 
 pub struct LoweringContext {
@@ -55,6 +60,21 @@ pub struct LoweringContext {
     /// A temporary belongs to the statement that needed it, so nested statements get their
     /// own scope and a temporary is dropped once, at the right boundary.
     temp_scopes: Vec<Vec<LocalBindingIdent>>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub enum JumpKind {
+    Break,
+    Continue,
+}
+
+impl Display for JumpKind {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            JumpKind::Break => write!(f, "break"),
+            JumpKind::Continue => write!(f, "continue"),
+        }
+    }
 }
 
 impl LoweringContext {
@@ -102,8 +122,14 @@ impl LoweringContext {
             .context(ErrorLevel::Detailed, "no temporary scope to pop")
     }
 
-    /// Where a `break` targeting `label` writes its value, and whether that loop exists.
-    pub fn loop_output(&self, label: Option<&Label>) -> Result<Option<Place>> {
+    /// The loop a `break` or `continue` targets, and the error if there is not one.
+    fn jump_target(
+        &self,
+        label: Option<&Label>,
+        kind: JumpKind,
+        spanned: &impl Spanned,
+        error_level: ErrorLevel,
+    ) -> Result<&LoopFrame> {
         let frame = match label {
             Some(label) => self
                 .loops
@@ -113,17 +139,82 @@ impl LoweringContext {
             None => self.loops.last(),
         };
         let frame = frame.ok_or_else(|| {
-            crate::Error::new_spanless(
-                crate::ErrorId::BreakOutsideLoop,
-                "no enclosing loop for this `break`",
-                ErrorLevel::Detailed,
+            let id = match kind {
+                JumpKind::Break => ErrorId::BreakOutsideLoop,
+                JumpKind::Continue => ErrorId::ContinueOutsideLoop,
+            };
+            Error::new(
+                id,
+                spanned,
+                format!("`{kind}` outside of a loop or labeled block"),
+                format!("cannot `{kind}` outside of a loop or labeled block"),
+                error_level,
             )
         })?;
-        Ok(frame.output.clone())
+        if label.is_none() && frame.in_condition {
+            let id = match kind {
+                JumpKind::Break => ErrorId::BreakWithoutLabelInCondition,
+                JumpKind::Continue => ErrorId::ContinueWithoutLabelInCondition,
+            };
+            bail!(Error::new(
+                id,
+                spanned,
+                format!("`{kind}` with no label in the condition of a `while` loop"),
+                format!("unlabeled `{kind}` in the condition of a `while` loop"),
+                error_level,
+            ));
+        }
+        Ok(frame)
+    }
+
+    /// Where a `break` targeting `label` writes its value, if that loop produces one.
+    pub fn loop_output(
+        &self,
+        label: Option<&Label>,
+        spanned: &impl Spanned,
+        error_level: ErrorLevel,
+    ) -> Result<Option<Place>> {
+        Ok(self
+            .jump_target(label, JumpKind::Break, spanned, error_level)?
+            .output
+            .clone())
+    }
+
+    /// Check that a `continue` has a loop to go back to.
+    pub fn check_continue(
+        &self,
+        label: Option<&Label>,
+        spanned: &impl Spanned,
+        error_level: ErrorLevel,
+    ) -> Result<()> {
+        self.jump_target(label, JumpKind::Continue, spanned, error_level)?;
+        Ok(())
     }
 
     pub fn push_loop(&mut self, label: Option<Label>, output: Option<Place>) {
-        self.loops.push(LoopFrame { label, output });
+        self.loops.push(LoopFrame {
+            label,
+            output,
+            in_condition: false,
+        });
+    }
+
+    /// Push the loop a `while` is being built from, while its condition is lowered.
+    pub fn push_while_condition(&mut self, label: Option<Label>) {
+        self.loops.push(LoopFrame {
+            label,
+            output: None,
+            in_condition: true,
+        });
+    }
+
+    /// The condition is done; the loop is now an ordinary jump target.
+    pub fn end_while_condition(&mut self) -> Result<()> {
+        self.loops
+            .last_mut()
+            .context(ErrorLevel::Detailed, "no loop to leave the condition of")?
+            .in_condition = false;
+        Ok(())
     }
 
     pub fn pop_loop(&mut self) -> Result<()> {

@@ -59,6 +59,8 @@ impl CallFrame {
         }
     }
 
+    // The lowered body copies arguments into their locals instead.
+    #[allow(dead_code)]
     pub fn set_arguments(&mut self, arguments: Vec<MemoryRef>) {
         self.arguments = arguments;
     }

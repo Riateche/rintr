@@ -1,0 +1,425 @@
+//! Running a lowered [`Body`].
+//!
+//! Everything this stage needs was decided by lowering: every value has a place, every
+//! operand is a place, and control flow is structured. So execution is a walk that resolves
+//! places to memory and writes rvalues into them -- it never asks where to put a result,
+//! because the statement says.
+
+use {
+    crate::{
+        analysis::{Literal, MacroKind},
+        bail,
+        definitions::StructOrVariantDefinition,
+        ensure,
+        error::{Context, Error, ErrorId, Result},
+        executable::{AggregateKind, Block, Body, Callee, Place, Projection, Rvalue, Statement},
+        execution::{
+            CallFrame, ExecutionContext, MemoryRef, call_function, cast_value, evaluate_const,
+        },
+        type_::Type,
+    },
+    proc_macro2::Span,
+    std::borrow::Cow,
+};
+
+/// How a statement finished.
+///
+/// Much smaller than the analysed body's `ExpressionOutput`: no variant carries a value,
+/// because lowering already assigned it before emitting the jump.
+#[must_use]
+enum Flow {
+    Normal,
+    Break(Option<crate::execution::Label>),
+    Continue(Option<crate::execution::Label>),
+    Return,
+}
+
+/// Propagate anything that is not ordinary completion.
+macro_rules! pass_flow {
+    ($flow:expr) => {
+        match $flow {
+            Flow::Normal => {}
+            flow => return Ok(flow),
+        }
+    };
+}
+
+impl Body {
+    /// Run this body, leaving its result in `output_memory`.
+    ///
+    /// `arguments` are the caller's memory; the body's argument locals are initialized from
+    /// them, in declaration order.
+    pub fn execute(
+        &self,
+        context: &mut ExecutionContext<'_, '_>,
+        arguments: &[MemoryRef],
+        output_memory: &MemoryRef,
+        span: &Span,
+    ) -> Result<()> {
+        let layout = self.frame_layout(context.interpreter, span)?;
+        let stack_memory = context.memory().allocate(layout.size, 1)?;
+        let mut frame = CallFrame::new(stack_memory, layout.locals);
+
+        ensure!(
+            arguments.len() == self.arguments.len(),
+            context.error_level,
+            "expected {} argument(s), got {}",
+            self.arguments.len(),
+            arguments.len()
+        );
+        for (local, value) in self.arguments.iter().zip(arguments) {
+            frame.local_memory(local)?.set_from(value)?;
+        }
+
+        let mut context = ExecutionContext {
+            interpreter: context.interpreter,
+            stdout: context.stdout,
+            frame: &mut frame,
+            error_level: context.error_level,
+            self_stack_frame_slice: None,
+            self_type: None,
+        };
+        // `Return` is ordinary completion here: the return place was assigned before the
+        // jump, so there is nothing left to do but stop.
+        match self.block.execute(self, &mut context)? {
+            Flow::Normal | Flow::Return => {}
+            Flow::Break(_) => bail!(context.error_level, "`break` outside of a loop"),
+            Flow::Continue(_) => bail!(context.error_level, "`continue` outside of a loop"),
+        }
+        let result = context.frame.local_memory(&self.return_place)?;
+        output_memory.set_from(&result)?;
+        Ok(())
+    }
+}
+
+impl Block {
+    fn execute(&self, body: &Body, context: &mut ExecutionContext<'_, '_>) -> Result<Flow> {
+        for statement in &self.statements {
+            pass_flow!(statement.execute(body, context)?);
+        }
+        Ok(Flow::Normal)
+    }
+}
+
+impl Statement {
+    fn execute(&self, body: &Body, context: &mut ExecutionContext<'_, '_>) -> Result<Flow> {
+        match self {
+            Statement::Assign { place, value, span } => {
+                let (memory, type_) = place.resolve(body, context)?;
+                // The statement's span is not attached here: an rvalue that fails already
+                // reports where, and adding the assignment on top buries it.
+                value.execute(body, &memory, &type_, span, context)?;
+                Ok(Flow::Normal)
+            }
+            Statement::Bind {
+                pattern,
+                source,
+                else_block,
+            } => {
+                let (memory, _) = source.resolve(body, context)?;
+                if pattern.match_value(&memory, context)? {
+                    return Ok(Flow::Normal);
+                }
+                let Some(else_block) = else_block else {
+                    bail!(
+                        context.error_level,
+                        "irrefutable pattern did not match; this is a bug in analysis"
+                    );
+                };
+                match else_block.execute(body, context)? {
+                    // The `else` of a `let ... else` has to diverge.
+                    Flow::Normal => bail!(
+                        context.error_level,
+                        "`let ... else` block completed without diverging"
+                    ),
+                    flow => Ok(flow),
+                }
+            }
+            Statement::Drop(local) => {
+                context.frame.local_memory(local)?.unset()?;
+                Ok(Flow::Normal)
+            }
+            Statement::If {
+                condition,
+                then_block,
+                else_block,
+            } => {
+                let (memory, _) = condition.resolve(body, context)?;
+                if memory.load_value::<bool>()? {
+                    then_block.execute(body, context)
+                } else if let Some(else_block) = else_block {
+                    else_block.execute(body, context)
+                } else {
+                    Ok(Flow::Normal)
+                }
+            }
+            Statement::Loop { label, body: block } => loop {
+                match block.execute(body, context)? {
+                    Flow::Normal => {}
+                    Flow::Continue(target) if targets(&target, label) => {}
+                    Flow::Break(target) if targets(&target, label) => return Ok(Flow::Normal),
+                    // Aimed at an enclosing loop, or leaving the function.
+                    flow => return Ok(flow),
+                }
+            },
+            Statement::Match { scrutinee, arms } => {
+                let (memory, _) = scrutinee.resolve(body, context)?;
+                for arm in arms {
+                    if !arm.pattern.match_value(&memory, context)? {
+                        continue;
+                    }
+                    if let Some(guard) = &arm.guard {
+                        pass_flow!(guard.block.execute(body, context)?);
+                        let (memory, _) = guard.condition.resolve(body, context)?;
+                        if !memory.load_value::<bool>()? {
+                            continue;
+                        }
+                    }
+                    return arm.body.execute(body, context);
+                }
+                bail!(Error::new_spanless(
+                    ErrorId::NonExhaustivePatterns,
+                    "no match arm matched the value",
+                    context.error_level,
+                ))
+            }
+            Statement::Break { label } => Ok(Flow::Break(label.clone())),
+            Statement::Continue { label } => Ok(Flow::Continue(label.clone())),
+            Statement::Return => Ok(Flow::Return),
+        }
+    }
+}
+
+/// Whether a labelled jump aims at a loop carrying `label`.
+///
+/// An unlabelled jump takes the innermost loop, which is whichever one asks first.
+fn targets(
+    target: &Option<crate::execution::Label>,
+    label: &Option<crate::execution::Label>,
+) -> bool {
+    match target {
+        None => true,
+        Some(target) => label.as_ref() == Some(target),
+    }
+}
+
+impl Place {
+    /// The memory this place designates, and the type of what lives there.
+    ///
+    /// The type is carried along because each projection needs it: a field's offset is the
+    /// sum of the sizes of the fields before it, and a deref needs to know how much to read.
+    fn resolve(
+        &self,
+        body: &Body,
+        context: &mut ExecutionContext<'_, '_>,
+    ) -> Result<(MemoryRef, Type)> {
+        let mut memory = context.frame.local_memory(&self.local)?;
+        let mut type_ = body
+            .local_type(&self.local)
+            .context(context.error_level, "unknown local")?
+            .clone();
+
+        for projection in &self.projections {
+            match projection {
+                Projection::Field { index, .. } => {
+                    let (offset, field_type) = field_at(&type_, *index, context)?;
+                    let size = field_type.byte_size(context.interpreter, &Span::call_site())?;
+                    memory = memory.slice(offset..offset + size)?;
+                    type_ = field_type;
+                }
+                Projection::Deref => {
+                    let target = match &type_ {
+                        Type::Ref { target } | Type::RefMut { target } => (**target).clone(),
+                        Type::Pointer(pointer) => pointer.target().clone(),
+                        _ => bail!(context.error_level, "cannot dereference `{type_}`"),
+                    };
+                    let size = target.byte_size(context.interpreter, &Span::call_site())?;
+                    let address = memory.load_value::<usize>()?;
+                    memory = context.memory().load_ref(address, size)?;
+                    type_ = target;
+                }
+                Projection::Index(_) => {
+                    bail!(context.error_level, "indexing is not supported yet")
+                }
+            }
+        }
+        Ok((memory, type_))
+    }
+}
+
+/// The offset and type of the field at `index`, for a struct or a tuple.
+fn field_at(
+    type_: &Type,
+    index: usize,
+    context: &mut ExecutionContext<'_, '_>,
+) -> Result<(usize, Type)> {
+    let span = Span::call_site();
+    let field_types: Vec<Type> = match type_ {
+        Type::Struct(struct_type) => {
+            let definition =
+                struct_type.struct_definition(context.interpreter, &span, context.error_level)?;
+            let fields = definition.fields();
+            (0..fields.len())
+                .map(|index| fields.field_type(index).cloned())
+                .collect::<Result<_>>()?
+        }
+        Type::Tuple(tuple) => tuple.fields().to_vec(),
+        _ => bail!(context.error_level, "`{type_}` has no fields"),
+    };
+    let field_type = field_types
+        .get(index)
+        .context(context.error_level, "no such field")?
+        .clone();
+    // A field's offset is the sum of the sizes of the fields declared before it.
+    let mut offset = 0;
+    for field in &field_types[..index] {
+        offset += field.byte_size(context.interpreter, &span)?;
+    }
+    Ok((offset, field_type))
+}
+
+impl Rvalue {
+    /// Compute this value into `memory`, which is where the statement said it goes.
+    fn execute(
+        &self,
+        body: &Body,
+        memory: &MemoryRef,
+        type_: &Type,
+        span: &Span,
+        context: &mut ExecutionContext<'_, '_>,
+    ) -> Result<()> {
+        match self {
+            Rvalue::Place(place) => {
+                let (source, _) = place.resolve(body, context)?;
+                memory.set_from(&source)?;
+            }
+            Rvalue::Ref { place, .. } => {
+                let (target, _) = place.resolve(body, context)?;
+                memory.store_value(&target.addr())?;
+            }
+            Rvalue::Call { callee, arguments } => {
+                let function = match callee {
+                    Callee::Function(function) => function.clone(),
+                    Callee::Place(place) => {
+                        let (memory, _) = place.resolve(body, context)?;
+                        memory.load_fn(context.memory())?
+                    }
+                };
+                let mut values = Vec::with_capacity(arguments.len());
+                for argument in arguments {
+                    let (value, _) = argument.resolve(body, context)?;
+                    values.push((Cow::Borrowed(span), value));
+                }
+                call_function(context, &function, values, memory, span)?;
+            }
+            Rvalue::Cast { operand, to } => {
+                let (value, from) = operand.resolve(body, context)?;
+                cast_value(&value, &from, memory, to, span, context.error_level)?;
+            }
+            Rvalue::Aggregate { kind, operands } => {
+                let mut values = Vec::with_capacity(operands.len());
+                for operand in operands {
+                    let (value, _) = operand.resolve(body, context)?;
+                    values.push(value);
+                }
+                write_aggregate(kind, &values, memory)?;
+            }
+            Rvalue::Literal(literal) => {
+                // The literal's type is the type of the place it is going into.
+                let literal = Literal {
+                    type_: type_.clone(),
+                    syn_repr: literal.clone(),
+                };
+                literal.value(memory, context.error_level)?;
+            }
+            Rvalue::FunctionPointer(function) => {
+                memory.store_fn(function, context.memory())?;
+            }
+            Rvalue::Const(definition) => {
+                evaluate_const(context, definition, memory, span)?;
+            }
+            Rvalue::Macro { kind, arguments } => {
+                execute_macro(body, *kind, arguments, span, context)?;
+            }
+        }
+        Ok(())
+    }
+}
+
+/// Lay a tuple, struct or enum variant out: discriminant first, then fields end to end.
+fn write_aggregate(kind: &AggregateKind, values: &[MemoryRef], memory: &MemoryRef) -> Result<()> {
+    let mut offset = 0;
+    if let AggregateKind::StructOrVariant(StructOrVariantDefinition::Variant(definition)) = kind
+        && definition.enum_().has_discriminant_bytes()
+    {
+        let size = definition.discriminant().byte_size();
+        memory
+            .slice(offset..offset + size)?
+            .store_value(&definition.discriminant())?;
+        offset += size;
+    }
+    for value in values {
+        memory
+            .slice(offset..offset + value.len())?
+            .set_from(value)?;
+        offset += value.len();
+    }
+    // A variant smaller than the enum leaves padding, which must not read as stale bytes.
+    memory.slice(offset..)?.fill(0)?;
+    Ok(())
+}
+
+fn execute_macro(
+    body: &Body,
+    kind: MacroKind,
+    arguments: &[Place],
+    span: &Span,
+    context: &mut ExecutionContext<'_, '_>,
+) -> Result<()> {
+    let mut displayed = Vec::with_capacity(arguments.len());
+    for argument in arguments {
+        let (value, type_) = argument.resolve(body, context)?;
+        displayed.push(type_.display(&value, context.interpreter, span)?);
+    }
+    match kind {
+        MacroKind::Println => {
+            let mut output = displayed
+                .into_iter()
+                .next()
+                .context(context.error_level, "missing argument for `println!`")?;
+            output.push('\n');
+            let stdout = context.stdout.ok_or_else(|| {
+                Error::new(
+                    ErrorId::ConstStdoutAccess,
+                    span,
+                    "cannot print during const evaluation",
+                    "not allowed in a const context",
+                    context.error_level,
+                )
+            })?;
+            stdout.print(output)?;
+        }
+        MacroKind::Assert => {
+            let (value, _) = arguments
+                .first()
+                .context(context.error_level, "missing argument for `assert!`")?
+                .resolve(body, context)?;
+            ensure!(
+                value.load_value::<bool>()?,
+                context.error_level,
+                "assertion failed"
+            );
+        }
+        MacroKind::AssertEq => {
+            let [left, right] = displayed.as_slice() else {
+                bail!(context.error_level, "assert_eq! takes 2 arguments");
+            };
+            ensure!(
+                left == right,
+                context.error_level,
+                "assertion failed: `(left == right)`\n  left: `{left}`\n right: `{right}`"
+            );
+        }
+    }
+    Ok(())
+}

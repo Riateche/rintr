@@ -25,6 +25,7 @@ pub use self::{
     context::type_substitutions,
     expression::MacroKind,
     function::{FunctionAnalysisInput, FunctionBody, SynFn},
+    literal::Literal,
     pattern::Pattern,
 };
 

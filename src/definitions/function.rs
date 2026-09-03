@@ -10,6 +10,7 @@ use {
             TypeParameter, generic_param::TypeParameters, trait_::instantiated_trait,
         },
         error::{Context, Error, ErrorId, ErrorLevel, Result},
+        executable,
         parser::ItemFnNoBody,
         path_resolver::PathContext,
         scope_path::ScopePath,
@@ -448,6 +449,67 @@ impl FunctionDefinition {
             bail!(ErrorLevel::Detailed, "not a regular function");
         };
 
+        let mapping = self.instantiation_mapping();
+        let body = self.generic_body(context, input, error_level)?;
+        body.substitute_params(context, self.0.ident.span(), &mapping, error_level)
+    }
+
+    /// The body execution runs, instantiated for this call site.
+    pub fn lowered_body(
+        &self,
+        context: Definitions<'_>,
+        error_level: ErrorLevel,
+    ) -> Result<executable::Body> {
+        let FunctionImplementation::Regular(input) = &self.0.implementation else {
+            bail!(ErrorLevel::Detailed, "not a regular function");
+        };
+        let mapping = self.instantiation_mapping();
+        let path = &self.0.fn_scope_path;
+        // Lowering happens once per function; only the substitution is per call site.
+        let body = context
+            .package_definitions(path.package_id())?
+            .lowered_bodies
+            .get_or_parse(
+                path,
+                || self.cyclic_body_error(path, error_level),
+                || self.generic_body(context, input, error_level)?.lower(),
+            )?;
+        body.substitute_params(context, self.0.ident.span(), &mapping, error_level)
+    }
+
+    /// The analysed body before any type arguments are applied.
+    fn generic_body(
+        &self,
+        context: Definitions<'_>,
+        input: &FunctionAnalysisInput,
+        error_level: ErrorLevel,
+    ) -> Result<FunctionBody> {
+        // Only the generic body is cached; each call site substitutes its own type
+        // arguments into a clone of it.
+        let path = &self.0.fn_scope_path;
+        context
+            .package_definitions(path.package_id())?
+            .function_bodies
+            .get_or_parse(
+                path,
+                || self.cyclic_body_error(path, error_level),
+                || FunctionBody::parse(context, input),
+            )
+    }
+
+    fn cyclic_body_error(&self, path: &ScopePath, error_level: ErrorLevel) -> Error {
+        Error::new(
+            ErrorId::CyclicDefinition,
+            &self.0.ident,
+            format!("cannot analyze body of `{path}` because it depends on itself"),
+            "cyclic definition",
+            error_level,
+        )
+    }
+
+    /// The type arguments this call site supplies for the function's own parameters and,
+    /// for a method, its impl's.
+    fn instantiation_mapping(&self) -> IndexMap<Type, Type> {
         let mut mapping = self
             .0
             .type_params
@@ -461,27 +523,7 @@ impl FunctionDefinition {
                     .map(|(t, v)| (Type::GenericParameter(t), v)),
             );
         }
-
-        // Only the generic body is cached; each call site substitutes its own type
-        // arguments into a clone of it.
-        let path = &self.0.fn_scope_path;
-        let body = context
-            .package_definitions(path.package_id())?
-            .function_bodies
-            .get_or_parse(
-                path,
-                || {
-                    Error::new(
-                        ErrorId::CyclicDefinition,
-                        &self.0.ident,
-                        format!("cannot analyze body of `{path}` because it depends on itself"),
-                        "cyclic definition",
-                        error_level,
-                    )
-                },
-                || FunctionBody::parse(context, input),
-            )?;
-        body.substitute_params(context, self.0.ident.span(), &mapping, error_level)
+        mapping
     }
 
     pub fn has_receiver_argument(&self) -> bool {

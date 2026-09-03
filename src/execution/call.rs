@@ -58,7 +58,7 @@ pub fn call_function(
         return builtin(input);
     }
 
-    let arguments = arguments.into_iter().map(|(_span, value)| value).collect();
+    let arguments: Vec<MemoryRef> = arguments.into_iter().map(|(_span, value)| value).collect();
 
     match function.implementation() {
         FunctionImplementation::Regular(input) => {
@@ -77,37 +77,9 @@ pub fn call_function(
                     context.error_level,
                 ));
             }
-            let body = function.analyzed_body(context.interpreter, context.error_level)?;
-
-            // A call gets a frame of its own: analysis turned every argument into a
-            // local initialized from its position, so binding them is the body's job.
-            let stack_frame_size_info = body.stack_frame_size_info()?;
-            let stack_memory = context
-                .memory()
-                .allocate(stack_frame_size_info.stack_frame_size, 1)?;
-            let mut frame = CallFrame::new(stack_memory, stack_frame_size_info.locals.clone());
-            frame.set_arguments(arguments);
-            let mut context = ExecutionContext {
-                interpreter: context.interpreter,
-                stdout: context.stdout,
-                frame: &mut frame,
-                error_level: context.error_level,
-                self_stack_frame_slice: None,
-                self_type: None,
-            };
-
-            match body.execute(&mut context, output_memory)? {
-                ExpressionOutput::Value(value) => Ok(value),
-                ExpressionOutput::Break(request) => {
-                    bail!(request.break_outside_loop_error(context.error_level));
-                }
-                ExpressionOutput::Continue(request) => {
-                    bail!(request.continue_outside_loop_error(context.error_level));
-                }
-                ExpressionOutput::Return(request) => {
-                    Ok(request.value.unwrap_or_else(MemoryRef::empty))
-                }
-            }
+            let body = function.lowered_body(context.interpreter, context.error_level)?;
+            body.execute(context, &arguments, output_memory, span)?;
+            Ok(output_memory.clone())
         }
         FunctionImplementation::VariantConstructor(variant) => {
             variant.construct_fn_like_value(&arguments, output_memory)

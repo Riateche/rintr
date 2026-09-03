@@ -65,11 +65,11 @@ fn value_inaccessible_after_scope() {
         "#,
         @r#"
     Error: attempt to read uninitialized memory
-       ╭─[ main.rs:8:25 ]
+       ╭─[ main.rs:8:20 ]
        │
      8 │     println!("{}", 2.ne(b));
-       │                         ┬
-       │                         ╰── uninitialized
+       │                    ───┬───
+       │                       ╰───── uninitialized
     ───╯
     "#
     );

@@ -9,6 +9,7 @@ use {
             TraitDefinition, TraitImpl, TypeAliasDefinition,
         },
         error::{ErrorLevel, Result},
+        executable,
         package_config::{PackageConfig, PackageDependencyConfig},
         package_id::PackageId,
         scope::{Scope, ScopeKind},
@@ -81,6 +82,9 @@ pub struct PackageDefinitions {
     /// Analysed bodies, in their generic form -- each call site substitutes its own type
     /// arguments into a clone.
     pub function_bodies: DefinitionCache<ScopePath, FunctionBody>,
+    /// The same bodies, lowered. Lowering is per function, not per instantiation: a call
+    /// site substitutes its type arguments into a clone of the lowered form.
+    pub lowered_bodies: DefinitionCache<ScopePath, executable::Body>,
     pub const_bodies: DefinitionCache<(ScopePath, Ident), ConstBody>,
     /// Bounds declared by each scope's owner, computed on first request.
     pub bounds: DefinitionCache<ScopePath, Bounds>,
