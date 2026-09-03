@@ -2,7 +2,6 @@ use {
     crate::{
         analysis::{context::AnalysisContext, literal::Literal},
         error::{ErrorLevel, Result, ResultCollector},
-        execution::{ExecutionContext, ExpressionOutput},
         scopes::Definitions,
         type_::{FloatType, IntegerType, NumericType, Type},
     },
@@ -63,13 +62,6 @@ impl LiteralExpression {
             None,
         ));
         results.into()
-    }
-
-    pub fn execute(&self, context: &mut ExecutionContext<'_, '_>) -> Result<ExpressionOutput> {
-        Ok(ExpressionOutput::Value(self.literal.value(
-            &context.self_stack_memory()?,
-            context.error_level,
-        )?))
     }
 
     pub fn substitute_params(

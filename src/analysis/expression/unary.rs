@@ -3,14 +3,11 @@ use {
         analysis::{
             context::AnalysisContext,
             expression::{CallExpression, Expression},
-            local::Local,
         },
         bail,
         definitions::TraitInstance,
         error::{Context, Error, ErrorId, ErrorLevel, Result, ResultCollector},
-        execution::{ExecutionContext, ExpressionOutput},
         operators::unary_op_to_trait,
-        pass_control_flow,
         scopes::Definitions,
         type_::Type,
     },
@@ -176,27 +173,6 @@ impl UnaryExpression {
         )?))
     }
 
-    pub fn execute(&self, context: &mut ExecutionContext<'_, '_>) -> Result<ExpressionOutput> {
-        // `!` and `-` were promoted to trait method calls during analysis; `*` is not,
-        // because it is not dispatched through `Deref` yet.
-        if !matches!(self.syn_repr.op(), UnOp::Deref(_)) {
-            bail!(
-                context.error_level,
-                "unary operator was not resolved during analysis"
-            );
-        }
-        let source = pass_control_flow!(self.base.execute(context)?);
-        // The expression wasn't promoted to a trait method call, so
-        // we assume that source is a plain reference or pointer.
-        let addr = source.load_value::<usize>()?;
-        let len = context
-            .self_type
-            .context(ErrorLevel::Detailed, "missing self_type")?
-            .byte_size(context.interpreter, &self.syn_repr.span())?;
-        let output = context.memory().load_ref(addr, len)?;
-        Ok(ExpressionOutput::Value(output))
-    }
-
     pub fn substitute_params(
         &self,
         context: Definitions<'_>,
@@ -211,11 +187,5 @@ impl UnaryExpression {
             ),
             syn_repr: self.syn_repr.clone(),
         })
-    }
-
-    pub fn lift_temporaries(&mut self, context: &mut AnalysisContext<'_>) -> Vec<Local> {
-        // A dereference is a place, so `lift_temporaries` only lifts the operand when
-        // it produces the pointer as a value, as in `*f()`.
-        self.base.lift_temporaries(context).into_iter().collect()
     }
 }

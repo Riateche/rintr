@@ -1,9 +1,7 @@
 use {
     crate::{
-        analysis::{context::AnalysisContext, expression::Expression, local::Local},
+        analysis::{context::AnalysisContext, expression::Expression},
         error::{ErrorLevel, Result, ResultCollector},
-        execution::{ExecutionContext, ExpressionOutput},
-        pass_control_flow,
         scopes::Definitions,
         type_::Type,
     },
@@ -71,14 +69,6 @@ impl ReferenceExpression {
         results.into()
     }
 
-    pub fn execute(&self, context: &mut ExecutionContext<'_, '_>) -> Result<ExpressionOutput> {
-        let target = pass_control_flow!(self.base.execute(context)?);
-        let ref_memory = context
-            .self_stack_memory()?
-            .store_and_clone(&target.addr())?;
-        Ok(ExpressionOutput::Value(ref_memory))
-    }
-
     pub fn substitute_params(
         &self,
         context: Definitions<'_>,
@@ -93,11 +83,5 @@ impl ReferenceExpression {
             ),
             syn_repr: self.syn_repr.clone(),
         })
-    }
-
-    pub fn lift_temporaries(&mut self, context: &mut AnalysisContext<'_>) -> Vec<Local> {
-        // `lift_temporaries` declines places, so a borrow of an existing place still
-        // points at that place; only a borrowed value gets a temporary to live in.
-        self.base.lift_temporaries(context).into_iter().collect()
     }
 }

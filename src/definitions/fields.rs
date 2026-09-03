@@ -190,25 +190,6 @@ impl FieldsDefinitionKind {
     ///
     /// Lowering resolves field names to positions once, so nothing has to look an ident up
     /// again while the program runs.
-    pub fn field_index(&self, member: &syn::Member) -> Result<usize> {
-        match (self, member) {
-            (FieldsDefinitionKind::Named(fields), syn::Member::Named(ident)) => fields
-                .get_index_of(ident)
-                .context(ErrorLevel::Detailed, "no such field"),
-            (FieldsDefinitionKind::Unnamed(fields), syn::Member::Unnamed(index)) => {
-                let index = index
-                    .index
-                    .cinto_type::<usize>()
-                    .context(ErrorLevel::Detailed, "invalid index")?;
-                if index >= fields.len() {
-                    bail!(ErrorLevel::Detailed, "no such field");
-                }
-                Ok(index)
-            }
-            _ => bail!(ErrorLevel::Detailed, "field kind mismatch"),
-        }
-    }
-
     pub fn field_offset(&self, member: &syn::Member, context: Definitions<'_>) -> Result<usize> {
         match self {
             FieldsDefinitionKind::Named(fields) => {
@@ -245,6 +226,25 @@ impl FieldsDefinitionKind {
                 Ok(pos)
             }
             FieldsDefinitionKind::Unit => bail!(ErrorLevel::Detailed, "no such field"),
+        }
+    }
+
+    pub fn field_index(&self, member: &syn::Member) -> Result<usize> {
+        match (self, member) {
+            (FieldsDefinitionKind::Named(fields), syn::Member::Named(ident)) => fields
+                .get_index_of(ident)
+                .context(ErrorLevel::Detailed, "no such field"),
+            (FieldsDefinitionKind::Unnamed(fields), syn::Member::Unnamed(index)) => {
+                let index = index
+                    .index
+                    .cinto_type::<usize>()
+                    .context(ErrorLevel::Detailed, "invalid index")?;
+                if index >= fields.len() {
+                    bail!(ErrorLevel::Detailed, "no such field");
+                }
+                Ok(index)
+            }
+            _ => bail!(ErrorLevel::Detailed, "field kind mismatch"),
         }
     }
 

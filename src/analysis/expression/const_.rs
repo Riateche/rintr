@@ -3,7 +3,6 @@ use {
         analysis::context::AnalysisContext,
         definitions::ConstDefinition,
         error::{ErrorLevel, Result},
-        execution::{ExecutionContext, ExpressionOutput, evaluate_const},
         scopes::Definitions,
         type_::Type,
     },
@@ -42,16 +41,6 @@ impl ConstExpression {
             self_type,
             None,
         )
-    }
-
-    pub fn execute(&self, context: &mut ExecutionContext<'_, '_>) -> Result<ExpressionOutput> {
-        let value = evaluate_const(
-            context,
-            &self.definition,
-            &context.self_stack_memory()?,
-            &self.syn_repr.span(),
-        )?;
-        Ok(ExpressionOutput::Value(value))
     }
 
     pub fn substitute_params(

@@ -37,7 +37,7 @@ use {
         tuple_struct::parse_tuple_struct_pattern,
     },
     crate::{
-        analysis::{LocalBindingIdent, PopulateStackSpaceContext, context::AnalysisContext},
+        analysis::{LocalBindingIdent, context::AnalysisContext},
         bail,
         error::{Error, ErrorId, ErrorLevel, Result, unsupported},
         execution::{ExecutionContext, MemoryRef},
@@ -48,7 +48,7 @@ use {
     indexmap::IndexMap,
     proc_macro2::Span,
     serde::{Deserialize, Serialize},
-    std::{borrow::Cow, ops::Range},
+    std::borrow::Cow,
     syn::spanned::Spanned,
 };
 
@@ -98,7 +98,6 @@ pub struct Pattern {
     kind: PatternKind,
     pub type_: Type,
     pub syn_repr: SynPat,
-    pub stack_frame_slice: Option<Range<usize>>,
 }
 
 impl Pattern {
@@ -109,7 +108,6 @@ impl Pattern {
             kind: NewBindingPattern::new(ident, None, syn_repr.clone()).into(),
             type_,
             syn_repr: SynPat::Pat(syn::Pat::Ident(syn_repr)),
-            stack_frame_slice: None,
         }
     }
 
@@ -151,21 +149,7 @@ impl Pattern {
             },
             type_: Type::Unknown(context.create_unknown_type()),
             syn_repr: syn_repr.into(),
-            stack_frame_slice: None,
         })
-    }
-
-    pub fn new_temporary_binding(
-        ident: LocalBindingIdent,
-        type_: Type,
-        syn_expr: syn::Expr,
-    ) -> Self {
-        Self {
-            kind: PatternKind::NewBinding(NewBindingPattern::new(ident, None, syn_expr.clone())),
-            type_,
-            syn_repr: SynPat::Temporary(syn_expr),
-            stack_frame_slice: None,
-        }
     }
 
     pub fn resolve(&mut self, context: &mut AnalysisContext<'_>) -> Result<()> {
@@ -202,14 +186,6 @@ impl Pattern {
         value: &MemoryRef,
         context: &mut ExecutionContext<'_, '_>,
     ) -> Result<bool> {
-        let context = &mut ExecutionContext {
-            interpreter: context.interpreter,
-            stdout: context.stdout,
-            frame: context.frame,
-            error_level: context.error_level,
-            self_stack_frame_slice: self.stack_frame_slice.clone(),
-            self_type: Some(&self.type_),
-        };
         match &self.kind {
             PatternKind::Const(pattern) => pattern.match_value(value, context),
             PatternKind::StructOrVariant(pattern) => pattern.match_value(value, context),
@@ -342,34 +318,6 @@ impl Pattern {
                 .type_
                 .substitute_params(context, span, mapping, error_level)?,
             syn_repr: self.syn_repr.clone(),
-            stack_frame_slice: None,
-        })
-    }
-
-    pub fn populate_stack_space(
-        &mut self,
-        context: &mut PopulateStackSpaceContext<'_>,
-    ) -> Result<()> {
-        self.try_for_each_pattern_mut(&mut |pattern| {
-            match &pattern.kind {
-                PatternKind::Const(_) | PatternKind::Literal(_) => {
-                    let size = pattern
-                        .type_
-                        .byte_size(context.interpreter, &pattern.syn_repr.span())?;
-                    pattern.stack_frame_slice = Some(context.reserve(size));
-                }
-                PatternKind::StructOrVariant(_)
-                | PatternKind::NewBinding(_)
-                | PatternKind::Or(_)
-                | PatternKind::Parenthesized(_)
-                | PatternKind::Range(_)
-                | PatternKind::Reference(_)
-                | PatternKind::Rest(_)
-                | PatternKind::Slice(_)
-                | PatternKind::Tuple(_)
-                | PatternKind::Wild(_) => {}
-            }
-            Ok(())
         })
     }
 
@@ -420,13 +368,5 @@ impl PatternKind {
                 .into(),
             PatternKind::Wild(pattern) => PatternKind::Wild(pattern.clone()),
         })
-    }
-
-    pub fn as_new_binding(&self) -> Option<&NewBindingPattern> {
-        if let Self::NewBinding(v) = self {
-            Some(v)
-        } else {
-            None
-        }
     }
 }

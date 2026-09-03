@@ -3,7 +3,6 @@ use {
         analysis::context::AnalysisContext,
         definitions::StructOrVariantDefinition,
         error::{ErrorLevel, Result},
-        execution::{ExecutionContext, ExpressionOutput, MemoryRef},
         scopes::Definitions,
         type_::Type,
     },
@@ -34,26 +33,6 @@ impl UnitStructOrVariantValueExpression {
             &self.definition.as_type(),
             None,
         )
-    }
-
-    pub fn execute(&self, context: &mut ExecutionContext<'_, '_>) -> Result<ExpressionOutput> {
-        let value = match &self.definition {
-            StructOrVariantDefinition::Struct(_) => MemoryRef::empty(),
-            StructOrVariantDefinition::Variant(definition) => {
-                if definition.enum_().has_discriminant_bytes() {
-                    let output = context.self_stack_memory()?;
-                    let size = definition.enum_().discriminant_type().byte_size();
-                    output
-                        .slice(..size)?
-                        .store_value(&definition.discriminant())?;
-                    output.slice(size..)?.fill(0)?;
-                    output
-                } else {
-                    MemoryRef::empty()
-                }
-            }
-        };
-        Ok(ExpressionOutput::Value(value))
     }
 
     pub fn substitute_params(

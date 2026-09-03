@@ -8,7 +8,6 @@ use {
             expression::Expression,
             local::{Local, LocalInitValue},
             pattern::Pattern,
-            populate_stack_space,
             statement::Statement,
         },
         bail,
@@ -119,7 +118,6 @@ pub fn resolve_function_or_const(
         .chain(input.generics.params())
         .cloned()
         .collect_vec();
-    let mut output_bindings = Vec::new();
 
     let mut context = AnalysisContext {
         interpreter: context,
@@ -142,7 +140,6 @@ pub fn resolve_function_or_const(
         // directly, so it needs full detail. The resolution loop lowers this to
         // `Minimal` for its iterations.
         error_level: ErrorLevel::Detailed,
-        output_bindings: &mut output_bindings,
     };
 
     let mut arg_locals = Vec::new();
@@ -287,13 +284,6 @@ pub fn resolve_function_or_const(
         }
     }
 
-    let stack_frame_size_info = populate_stack_space(
-        context.interpreter,
-        context.locals,
-        block_or_expr.as_mut(),
-        context.error_level,
-    );
-
     let return_type = match &input.syn_repr {
         SynFnOrConst::Fn(_) => context
             .type_
@@ -304,25 +294,12 @@ pub fn resolve_function_or_const(
         SynFnOrConst::Const(_) => context.type_.clone(),
     };
     let return_local = context.create_temporary(input.syn_repr.ident().span().clone(), return_type);
-    context.output_bindings.push((None, return_local.clone()));
     match &mut block_or_expr {
-        BlockOrExpression::Block(_block) => {
-            //*block = block.with_temps_and_drops(&mut context)?;
-        }
+        BlockOrExpression::Block(_block) => {}
         BlockOrExpression::Expression(_expression) => {
             // TODO
         }
     }
-
-    context
-        .output_bindings
-        .pop()
-        .context(ErrorLevel::Detailed, "output_bindings item missing")?;
-    ensure!(
-        context.output_bindings.is_empty(),
-        ErrorLevel::Detailed,
-        "output_bindings extra item"
-    );
 
     drop(context);
     binding_frames.close()?;
@@ -334,27 +311,13 @@ pub fn resolve_function_or_const(
             let BlockOrExpression::Block(block) = block_or_expr else {
                 bail!(ErrorLevel::Detailed, "block_or_expr kind mismatch");
             };
-            Ok(FunctionBody::new(
-                locals,
-                return_local,
-                block,
-                syn_repr.clone(),
-                stack_frame_size_info,
-            )
-            .into())
+            Ok(FunctionBody::new(locals, return_local, block, syn_repr.clone()).into())
         }
         SynFnOrConst::Const(syn_repr) => {
             let BlockOrExpression::Expression(expression) = block_or_expr else {
                 bail!(ErrorLevel::Detailed, "block_or_expr kind mismatch");
             };
-            Ok(ConstBody::new(
-                locals,
-                return_local,
-                expression,
-                syn_repr.clone(),
-                stack_frame_size_info,
-            )
-            .into())
+            Ok(ConstBody::new(locals, return_local, expression, syn_repr.clone()).into())
         }
     }
 }

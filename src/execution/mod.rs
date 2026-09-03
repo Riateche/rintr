@@ -1,10 +1,9 @@
-//! Executing analyzed bodies.
+//! Runtime support for executing lowered bodies.
 //!
-//! Everything this stage needs was decided during analysis: paths are resolved, method
-//! and operator calls are bound to concrete functions, and every expression carries its
-//! type. Execution walks [`FunctionBody`](crate::analysis::FunctionBody) /
-//! [`ConstBody`](crate::analysis::ConstBody) and produces values; it never resolves a
-//! name, searches for a method, or infers a type.
+//! The walk itself lives in [`crate::executable`]; this module is what it runs against --
+//! memory, call frames, and casts. Everything a body needs was decided by analysis and
+//! lowering: paths are resolved, calls are bound to concrete functions, every value has a
+//! place, and drops are explicit. Nothing here resolves a name or infers a type.
 
 mod call;
 mod cast;
@@ -14,10 +13,7 @@ mod memory;
 pub use self::{
     call::{call_function, evaluate_const, execute_const_body},
     cast::cast_value,
-    control_flow::{
-        BreakRequest, ContinueRequest, ExpressionOutput, Label, LoopOutcome, ReturnRequest,
-        handle_loop_iteration,
-    },
+    control_flow::Label,
     memory::{Memory, MemoryLoad, MemoryRef, MemoryStore},
 };
 
@@ -27,7 +23,6 @@ use {
         context::StdoutSink,
         error::{Context, ErrorLevel, Result},
         scopes::Definitions,
-        type_::Type,
     },
     indexmap::IndexMap,
     std::ops::Range,
@@ -36,9 +31,6 @@ use {
 /// Locals of a single function or const invocation.
 #[derive(Debug)]
 pub struct CallFrame {
-    /// Argument values of this invocation, in declaration order. Analysis turns every
-    /// argument into a local initialized from its position.
-    arguments: Vec<MemoryRef>,
     stack_memory: MemoryRef,
     // TODO: reference
     /// `LocalBindingIdent` has identity semantics, so every binding site in the body
@@ -53,22 +45,9 @@ impl CallFrame {
         locals_stack_memory: IndexMap<LocalBindingIdent, Range<usize>>,
     ) -> Self {
         Self {
-            arguments: Vec::new(),
             stack_memory,
             locals_stack_memory,
         }
-    }
-
-    // The lowered body copies arguments into their locals instead.
-    #[allow(dead_code)]
-    pub fn set_arguments(&mut self, arguments: Vec<MemoryRef>) {
-        self.arguments = arguments;
-    }
-
-    pub fn argument(&self, position: usize) -> Result<&MemoryRef> {
-        self.arguments
-            .get(position)
-            .context(ErrorLevel::Detailed, "invalid argument position")
     }
 
     pub fn local_memory(&self, ident: &LocalBindingIdent) -> Result<MemoryRef> {
@@ -91,8 +70,6 @@ pub struct ExecutionContext<'a, 'b> {
     pub stdout: Option<&'a StdoutSink>,
     pub frame: &'b mut CallFrame,
     pub error_level: ErrorLevel,
-    pub self_stack_frame_slice: Option<Range<usize>>,
-    pub self_type: Option<&'a Type>,
 }
 
 impl<'a> ExecutionContext<'a, '_> {
@@ -102,8 +79,6 @@ impl<'a> ExecutionContext<'a, '_> {
             stdout: self.stdout,
             frame: self.frame,
             error_level: self.error_level,
-            self_stack_frame_slice: self.self_stack_frame_slice.clone(),
-            self_type: self.self_type,
         }
     }
 
@@ -116,13 +91,5 @@ impl<'a> ExecutionContext<'a, '_> {
     /// what that handle grants.
     pub fn memory(&self) -> &'a Memory {
         self.interpreter.memory
-    }
-
-    pub fn self_stack_memory(&self) -> Result<MemoryRef> {
-        let range = self
-            .self_stack_frame_slice
-            .clone()
-            .context(ErrorLevel::Detailed, "self_stack_space is not provided")?;
-        self.frame.stack_memory.slice(range)
     }
 }

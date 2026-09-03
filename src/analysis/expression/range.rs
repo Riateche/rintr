@@ -1,9 +1,8 @@
 use {
     crate::{
-        analysis::{context::AnalysisContext, expression::Expression, local::Local},
+        analysis::{context::AnalysisContext, expression::Expression},
         bail,
         error::{ErrorLevel, Result, unsupported},
-        execution::{ExecutionContext, ExpressionOutput},
         scopes::Definitions,
         type_::Type,
     },
@@ -47,14 +46,6 @@ impl RangeExpression {
         ));
     }
 
-    pub fn execute(&self, context: &mut ExecutionContext<'_, '_>) -> Result<ExpressionOutput> {
-        bail!(unsupported(
-            &self.syn_repr,
-            "range expression",
-            context.error_level
-        ));
-    }
-
     pub fn substitute_params(
         &self,
         context: Definitions<'_>,
@@ -77,16 +68,5 @@ impl RangeExpression {
                 .map(Box::new),
             syn_repr: self.syn_repr.clone(),
         })
-    }
-
-    pub fn lift_temporaries(&mut self, context: &mut AnalysisContext<'_>) -> Vec<Local> {
-        let mut temporaries = Vec::new();
-        for bound in [self.start.as_mut(), self.end.as_mut()]
-            .into_iter()
-            .flatten()
-        {
-            temporaries.extend(bound.lift_temporaries(context));
-        }
-        temporaries
     }
 }

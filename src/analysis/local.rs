@@ -1,13 +1,7 @@
 use {
     crate::{
-        analysis::{
-            LocalBindingIdent, PopulateStackSpaceContext, context::AnalysisContext,
-            expression::Expression, pattern::Pattern,
-        },
-        bail,
-        error::{Error, ErrorId, ErrorLevel, Result, unsupported},
-        execution::{ExecutionContext, ExpressionOutput},
-        pass_control_flow,
+        analysis::{context::AnalysisContext, expression::Expression, pattern::Pattern},
+        error::{ErrorLevel, Result},
         scopes::Definitions,
         type_::Type,
     },
@@ -80,20 +74,6 @@ impl Local {
         })
     }
 
-    pub fn new_temporary(ident: LocalBindingIdent, expression: Expression) -> Self {
-        Self {
-            pattern: Pattern::new_temporary_binding(
-                ident,
-                expression.type_.clone(),
-                expression.syn_repr.clone(),
-            ),
-            type_ascription: Some(expression.type_.clone()),
-            syn_repr: SynLocalOrArg::Temporary(expression.syn_repr.clone()),
-            init_value: Some(LocalInitValue::Expression(expression)),
-            diverge: None,
-        }
-    }
-
     pub fn resolve(&mut self, context: &mut AnalysisContext<'_>) -> Result<()> {
         if let Some(type_ascription) = &mut self.type_ascription {
             *type_ascription = type_ascription.substitute_params(
@@ -131,43 +111,6 @@ impl Local {
         Ok(())
     }
 
-    pub fn execute(&self, context: &mut ExecutionContext<'_, '_>) -> Result<ExpressionOutput> {
-        let value = match &self.init_value {
-            Some(LocalInitValue::Expression(expression)) => {
-                pass_control_flow!(expression.execute(context)?)
-            }
-            // Arguments are bound by position; `call_function` put them in the frame.
-            Some(LocalInitValue::Argument(position)) => context.frame.argument(*position)?.clone(),
-            None => bail!(unsupported(
-                &*self.syn_repr.span(),
-                "non-initialized binding",
-                context.error_level
-            )),
-        };
-
-        if self.pattern.match_value(&value, context)? {
-            return Ok(ExpressionOutput::unit());
-        }
-
-        let Some(diverge) = &self.diverge else {
-            bail!(Error::new(
-                ErrorId::NonExhaustivePatterns,
-                &self.pattern.syn_repr.span(),
-                "refutable pattern in local binding",
-                "provided value did not match the pattern",
-                context.error_level,
-            ));
-        };
-        pass_control_flow!(diverge.execute(context)?);
-        bail!(Error::new(
-            ErrorId::NonDivergingElse,
-            &self.pattern.syn_repr.span(),
-            "`else` clause of `let...else` does not diverge",
-            "expected this block to diverge",
-            context.error_level,
-        ));
-    }
-
     pub fn substitute_params(
         &self,
         context: Definitions<'_>,
@@ -201,46 +144,5 @@ impl Local {
                 .transpose()?,
             syn_repr: self.syn_repr.clone(),
         })
-    }
-
-    pub fn try_for_each_expression<F>(&mut self, f: &mut F) -> Result<()>
-    where
-        F: FnMut(&mut Expression) -> Result<()>,
-    {
-        if let Some(init_value) = &mut self.init_value {
-            match init_value {
-                LocalInitValue::Expression(expression) => {
-                    f(expression)?;
-                }
-                LocalInitValue::Argument(_) => {}
-            }
-        }
-        if let Some(diverge) = &mut self.diverge {
-            f(diverge)?;
-        }
-        Ok(())
-    }
-
-    pub fn populate_stack_space(
-        &mut self,
-        context: &mut PopulateStackSpaceContext<'_>,
-    ) -> Result<()> {
-        self.pattern.populate_stack_space(context)?;
-        if let Some(init_value) = &mut self.init_value {
-            match init_value {
-                LocalInitValue::Expression(expression) => {
-                    expression.populate_stack_space(context)?;
-                }
-                LocalInitValue::Argument(_) => {}
-            }
-        }
-        if let Some(diverge) = &mut self.diverge {
-            diverge.populate_stack_space(context)?;
-        }
-        Ok(())
-    }
-
-    pub fn pattern(&self) -> &Pattern {
-        &self.pattern
     }
 }

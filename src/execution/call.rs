@@ -148,8 +148,6 @@ pub fn execute_const_body(
         stdout: None,
         frame: &mut frame,
         error_level,
-        self_stack_frame_slice: None,
-        self_type: None,
     };
     body.execute_const(&mut context, output_memory, span)?;
     Ok(output_memory.clone())

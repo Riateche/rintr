@@ -1,9 +1,7 @@
 use {
     crate::{
-        analysis::{context::AnalysisContext, expression::Expression, local::Local},
+        analysis::{context::AnalysisContext, expression::Expression},
         error::{ErrorLevel, Result, ResultCollector},
-        execution::{ExecutionContext, ExpressionOutput},
-        pass_control_flow,
         scopes::Definitions,
         type_::{TupleType, Type},
     },
@@ -61,16 +59,6 @@ impl TupleExpression {
         results.into()
     }
 
-    pub fn execute(&self, context: &mut ExecutionContext<'_, '_>) -> Result<ExpressionOutput> {
-        let mut fields = Vec::with_capacity(self.fields.len());
-        for field in &self.fields {
-            fields.push(pass_control_flow!(field.execute(context)?));
-        }
-        let output = context.self_stack_memory()?;
-        output.set_from_multiple(&fields)?;
-        Ok(ExpressionOutput::Value(output))
-    }
-
     pub fn substitute_params(
         &self,
         context: Definitions<'_>,
@@ -86,13 +74,5 @@ impl TupleExpression {
                 .collect::<Result<Vec<_>>>()?,
             syn_repr: self.syn_repr.clone(),
         })
-    }
-
-    pub fn lift_temporaries(&mut self, context: &mut AnalysisContext<'_>) -> Vec<Local> {
-        let mut temporaries = Vec::new();
-        for field in &mut self.fields {
-            temporaries.extend(field.lift_temporaries(context));
-        }
-        temporaries
     }
 }

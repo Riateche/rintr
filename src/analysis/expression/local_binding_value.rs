@@ -2,7 +2,6 @@ use {
     crate::{
         analysis::{LocalBindingIdent, context::AnalysisContext},
         error::{ErrorLevel, Result},
-        execution::{ExecutionContext, ExpressionOutput},
         scopes::Definitions,
         type_::Type,
     },
@@ -39,13 +38,6 @@ impl LocalBindingValueExpression {
     pub fn resolve(&mut self, context: &mut AnalysisContext<'_>, self_type: &Type) -> Result<()> {
         let type_ = context.local_type(&self.binding_ident)?;
         context.equalize_types(&type_, &self.syn_repr.span(), self_type, None)
-    }
-
-    pub fn execute(&self, context: &mut ExecutionContext<'_, '_>) -> Result<ExpressionOutput> {
-        context
-            .frame
-            .local_memory(&self.binding_ident)
-            .map(ExpressionOutput::Value)
     }
 
     pub fn substitute_params(

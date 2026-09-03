@@ -5,8 +5,11 @@
 //! * Resolve all paths, including functions, struct/variant constructors, impl items, etc.
 //! * Resolve method calls.
 //! * Resolve all type parameters.
-//! * (later) Resolve value semantics.
-//! * (later) Resolve drops.
+//! * (later) Resolve move semantics.
+//!
+//! Temporaries, output places and drops are not analysis's job: they are decided by
+//! [lowering](crate::analysis::lower), which turns the result of this stage into the
+//! representation execution runs on.
 
 mod block;
 mod const_;
@@ -33,23 +36,18 @@ use {
     crate::{
         analysis::{block::Block, expression::Expression},
         definitions::{TypeParameter, TypeParameters},
-        error::{ErrorLevel, Result},
-        scopes::Definitions,
         type_::{Type, UnknownType},
     },
     derive_more::From,
     indexmap::IndexMap,
     itertools::Itertools,
-    proc_macro2::Span,
     serde::{Deserialize, Serialize},
     std::{
-        borrow::Cow,
         fmt::Display,
         hash::{Hash, Hasher},
-        ops::Range,
         sync::Arc,
     },
-    syn::{Ident, spanned::Spanned},
+    syn::Ident,
 };
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -74,10 +72,6 @@ impl LocalBindingIdent {
         Self(Arc::new(ident))
     }
 
-    pub fn span(&self) -> Cow<'_, Span> {
-        self.0.span()
-    }
-
     // Used by the executable representation's formatter, which nothing calls yet.
     #[allow(dead_code)]
     /// The source name this binding was introduced under.
@@ -99,37 +93,6 @@ impl PartialEq<Ident> for LocalBindingIdent {
 enum BlockOrExpression {
     Block(Block),
     Expression(Expression),
-}
-
-impl BlockOrExpression {
-    pub fn as_mut(&mut self) -> BlockOrExpressionRefMut<'_> {
-        match self {
-            BlockOrExpression::Block(block) => BlockOrExpressionRefMut::Block(block),
-            BlockOrExpression::Expression(expression) => {
-                BlockOrExpressionRefMut::Expression(expression)
-            }
-        }
-    }
-}
-
-#[derive(Debug, From)]
-enum BlockOrExpressionRefMut<'a> {
-    Block(&'a mut Block),
-    Expression(&'a mut Expression),
-}
-
-impl<'a> BlockOrExpressionRefMut<'a> {
-    pub fn populate_stack_space(
-        &mut self,
-        context: &mut PopulateStackSpaceContext<'_>,
-    ) -> Result<()> {
-        match self {
-            BlockOrExpressionRefMut::Block(block) => block.populate_stack_space(context),
-            BlockOrExpressionRefMut::Expression(expression) => {
-                expression.populate_stack_space(context)
-            }
-        }
-    }
 }
 
 fn missing_fields_error_text<T: Display>(missing: &[T]) -> String {
@@ -195,50 +158,4 @@ pub fn insert_unknowns_mapping(
         mapping.insert(key, new_unknown_type.into());
     }
     mapping
-}
-
-#[derive(Debug, Clone, Serialize, Deserialize)]
-pub struct StackFrameSizeInfo {
-    pub locals: IndexMap<LocalBindingIdent, Range<usize>>,
-    pub stack_frame_size: usize,
-}
-
-pub struct PopulateStackSpaceContext<'a> {
-    pub interpreter: Definitions<'a>,
-    #[allow(dead_code)]
-    pub error_level: ErrorLevel,
-    pub current_index: usize,
-}
-
-impl<'a> PopulateStackSpaceContext<'a> {
-    pub fn reserve(&mut self, size: usize) -> Range<usize> {
-        let range = self.current_index..self.current_index + size;
-        self.current_index = range.end;
-        range
-    }
-}
-
-fn populate_stack_space<'a>(
-    context: Definitions<'_>,
-    locals: &IndexMap<LocalBindingIdent, Type>,
-    body: impl Into<BlockOrExpressionRefMut<'a>>,
-    error_level: ErrorLevel,
-) -> Result<StackFrameSizeInfo> {
-    let mut body = body.into();
-    let mut local_sizes = IndexMap::new();
-    let mut context = PopulateStackSpaceContext {
-        interpreter: context,
-        error_level,
-        current_index: 0,
-    };
-    for (ident, type_) in locals {
-        let size = type_.byte_size(context.interpreter, &ident.span())?;
-        local_sizes.insert(ident.clone(), context.reserve(size));
-    }
-    body.populate_stack_space(&mut context)?;
-
-    Ok(StackFrameSizeInfo {
-        locals: local_sizes,
-        stack_frame_size: context.current_index,
-    })
 }

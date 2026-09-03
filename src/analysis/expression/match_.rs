@@ -1,11 +1,7 @@
 use {
     crate::{
-        analysis::{
-            context::AnalysisContext, expression::Expression, local::Local, pattern::Pattern,
-        },
-        error::{Error, ErrorId, ErrorLevel, Result, ResultCollector},
-        execution::{ExecutionContext, ExpressionOutput},
-        pass_control_flow,
+        analysis::{context::AnalysisContext, expression::Expression, pattern::Pattern},
+        error::{ErrorLevel, Result, ResultCollector},
         scope_path::ScopePathComponent,
         scopes::Definitions,
         type_::Type,
@@ -122,29 +118,6 @@ impl MatchExpression {
         results.into()
     }
 
-    pub fn execute(&self, context: &mut ExecutionContext<'_, '_>) -> Result<ExpressionOutput> {
-        let value = pass_control_flow!(self.base.execute(context)?);
-        for arm in &self.arms {
-            if !arm.pattern.match_value(&value, context)? {
-                continue;
-            }
-            if let Some(guard) = &arm.guard {
-                let guard_value = pass_control_flow!(guard.execute(context)?);
-                if !guard_value.load_value()? {
-                    continue;
-                }
-            }
-            return arm.body.execute(context);
-        }
-        Err(Error::new(
-            ErrorId::NonExhaustivePatterns,
-            &self.syn_repr,
-            "non-exhaustive patterns",
-            "value did not match any match arm",
-            context.error_level,
-        ))
-    }
-
     pub fn substitute_params(
         &self,
         context: Definitions<'_>,
@@ -164,11 +137,5 @@ impl MatchExpression {
                 .collect::<Result<Vec<_>>>()?,
             syn_repr: self.syn_repr.clone(),
         })
-    }
-
-    pub fn lift_temporaries(&mut self, context: &mut AnalysisContext<'_>) -> Vec<Local> {
-        // Only the scrutinee is evaluated unconditionally; arm guards and arm bodies run
-        // for at most one arm, so they keep their temporaries to themselves.
-        self.base.lift_temporaries(context).into_iter().collect()
     }
 }

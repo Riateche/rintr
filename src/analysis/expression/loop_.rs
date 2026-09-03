@@ -2,7 +2,6 @@ use {
     crate::{
         analysis::{block::Block, context::AnalysisContext},
         error::{ErrorLevel, Result, ResultCollector},
-        execution::{ExecutionContext, ExpressionOutput, LoopOutcome, handle_loop_iteration},
         scope_path::ScopePathComponent,
         scopes::Definitions,
         type_::Type,
@@ -35,18 +34,6 @@ impl LoopExpression {
         results.add(context.equalize_types(&last_expr_type, &last_expr_span, &Type::UNIT, None));
         // TODO: look for matching breaks inside body and equalize break value types.
         results.into()
-    }
-
-    pub fn execute(&self, context: &mut ExecutionContext<'_, '_>) -> Result<ExpressionOutput> {
-        let label = self.syn_repr.label.clone().map(Into::into);
-        let output_memory = context.self_stack_memory()?;
-        loop {
-            match handle_loop_iteration(self.body.execute(context, &output_memory)?, label.as_ref())
-            {
-                LoopOutcome::Continue => {}
-                LoopOutcome::Finished(output) => return Ok(output),
-            }
-        }
     }
 
     pub fn substitute_params(
