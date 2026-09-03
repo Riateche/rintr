@@ -110,8 +110,6 @@ impl Body {
             stdout: context.stdout,
             frame: &mut frame,
             error_level: context.error_level,
-            self_stack_frame_slice: None,
-            self_type: None,
         };
         // In a function, `Return` is ordinary completion: the return place was assigned
         // before the jump, so there is nothing left to do but stop. A const has no function

@@ -1,12 +1,7 @@
 use {
     crate::{
-        analysis::{
-            PopulateStackSpaceContext, context::AnalysisContext, expression::Expression,
-            pattern::PatternKind, statement::Statement,
-        },
+        analysis::{context::AnalysisContext, statement::Statement},
         error::{ErrorLevel, Result},
-        execution::{BreakRequest, ExecutionContext, ExpressionOutput, MemoryRef, ReturnRequest},
-        pass_control_flow,
         scopes::Definitions,
         type_::Type,
     },
@@ -87,86 +82,6 @@ impl Block {
         once(self.last_expr_type())
     }
 
-    pub fn execute(
-        &self,
-        context: &mut ExecutionContext<'_, '_>,
-        output_memory: &MemoryRef,
-    ) -> Result<ExpressionOutput> {
-        let mut result = self.execute_statements2(context);
-        // Note: `value` is likely stored within the block's stack space
-        // that will be erased. Thus, we have to move it to the output memory.
-        match &mut result {
-            Ok(ExpressionOutput::Value(value)) => {
-                output_memory.set_from(value)?;
-                *value = output_memory.clone();
-            }
-            Ok(ExpressionOutput::Break(BreakRequest {
-                value: Some(value), ..
-            })) => {
-                output_memory.set_from(value)?;
-                *value = output_memory.clone();
-            }
-            Ok(ExpressionOutput::Return(ReturnRequest {
-                value: Some(value), ..
-            })) => {
-                output_memory.set_from(value)?;
-                *value = output_memory.clone();
-            }
-            _ => (),
-        }
-
-        // Locals go out of scope with the block. Dropping the frame's handles is what
-        // releases the borrows they hold, so a `&mut` taken inside a block does not
-        // outlive it, and a loop body starts each iteration with its locals unset.
-        // TODO: mark memory as unset
-        for statement in &self.statements {
-            if let Statement::Local(local) = statement {
-                local.pattern().try_for_each_pattern(&mut |pattern| {
-                    if let PatternKind::NewBinding(pattern) = pattern.kind() {
-                        context.frame.local_memory(pattern.ident())?.unset()?;
-                    }
-                    Ok(())
-                })?;
-            }
-        }
-        result
-    }
-
-    pub fn execute_statements2(
-        &self,
-        context: &mut ExecutionContext<'_, '_>,
-    ) -> Result<ExpressionOutput> {
-        let mut result = MemoryRef::empty();
-        let last_index = self.statements.len().saturating_sub(1);
-        for (index, statement) in self.statements.iter().enumerate() {
-            let value = match statement {
-                Statement::Local(local) => {
-                    pass_control_flow!(local.execute(context)?);
-                    MemoryRef::empty()
-                }
-                Statement::Expr(expression, semi) => {
-                    let value = pass_control_flow!(expression.execute(context)?);
-                    if semi.is_none() {
-                        value
-                    } else {
-                        MemoryRef::empty()
-                    }
-                }
-                Statement::Drop(local) => {
-                    context.frame.local_memory(local)?.unset()?;
-                    MemoryRef::empty()
-                }
-            };
-            // TODO: mark memory as unset
-            // Exiting early skips this, but then the whole frame is about to go away.
-            // context.frame.on_end_of_statement();
-            if index == last_index {
-                result = value;
-            }
-        }
-        Ok(ExpressionOutput::Value(result))
-    }
-
     pub fn substitute_params(
         &self,
         context: Definitions<'_>,
@@ -186,60 +101,5 @@ impl Block {
                 .collect::<Result<Vec<_>>>()?,
             syn_repr: self.syn_repr.clone(),
         })
-    }
-
-    pub fn try_for_each_expression<F>(&mut self, f: &mut F) -> Result<()>
-    where
-        F: FnMut(&mut Expression) -> Result<()>,
-    {
-        for statement in &mut self.statements {
-            match statement {
-                Statement::Local(local) => local.try_for_each_expression(f)?,
-                Statement::Expr(expression, _) => expression.try_for_each_expression(f)?,
-                Statement::Drop(_) => {}
-            }
-        }
-        Ok(())
-    }
-
-    pub fn populate_stack_space(
-        &mut self,
-        context: &mut PopulateStackSpaceContext<'_>,
-    ) -> Result<()> {
-        for statement in &mut self.statements {
-            match statement {
-                Statement::Local(local) => local.populate_stack_space(context)?,
-                Statement::Expr(expression, _) => expression.populate_stack_space(context)?,
-                Statement::Drop(_) => {}
-            }
-        }
-        Ok(())
-    }
-
-    #[allow(dead_code)]
-    pub fn with_temps_and_drops(&self, context: &mut AnalysisContext<'_>) -> Result<Self> {
-        let mut output = Block {
-            statements: Vec::new(),
-            syn_repr: self.syn_repr.clone(),
-        };
-        for (i, statement) in self.statements.iter().enumerate() {
-            output
-                .statements
-                .extend(statement.with_temps_and_drops(context, i == self.statements.len() - 1)?);
-        }
-        // All locals declared within the block are dropped at the end of the block.
-        let mut drops = Vec::new();
-        for statement in &output.statements {
-            if let Statement::Local(local) = statement {
-                local.pattern.for_each_pattern(&mut |pattern| {
-                    if let PatternKind::NewBinding(pattern) = pattern.kind() {
-                        drops.push(Statement::Drop(pattern.ident().clone()));
-                    }
-                });
-            }
-        }
-        output.statements.extend(drops);
-
-        Ok(output)
     }
 }

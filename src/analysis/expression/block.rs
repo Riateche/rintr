@@ -2,7 +2,6 @@ use {
     crate::{
         analysis::{block::Block, context::AnalysisContext},
         error::{ErrorLevel, Result, ResultCollector},
-        execution::{ExecutionContext, ExpressionOutput},
         scope_path::ScopePathComponent,
         scopes::Definitions,
         type_::Type,
@@ -42,11 +41,6 @@ impl BlockExpression {
             results.add(context.equalize_types(&type_, &span, self_type, None));
         }
         results.into()
-    }
-
-    pub fn execute(&self, context: &mut ExecutionContext<'_, '_>) -> Result<ExpressionOutput> {
-        let output_memory = context.self_stack_memory()?;
-        self.block.execute(context, &output_memory)
     }
 
     pub fn substitute_params(

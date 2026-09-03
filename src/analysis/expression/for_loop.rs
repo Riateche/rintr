@@ -1,12 +1,9 @@
 use {
     crate::{
         analysis::{
-            block::Block, context::AnalysisContext, expression::Expression, local::Local,
-            pattern::Pattern,
+            block::Block, context::AnalysisContext, expression::Expression, pattern::Pattern,
         },
-        bail,
-        error::{ErrorLevel, Result, ResultCollector, unsupported},
-        execution::{ExecutionContext, ExpressionOutput},
+        error::{ErrorLevel, Result, ResultCollector},
         scope_path::ScopePathComponent,
         scopes::Definitions,
         type_::Type,
@@ -51,11 +48,6 @@ impl ForLoopExpression {
         results.into()
     }
 
-    pub fn execute(&self, context: &mut ExecutionContext<'_, '_>) -> Result<ExpressionOutput> {
-        // Needs `IntoIterator`, which is not resolved during analysis yet.
-        bail!(unsupported(&self.syn_repr, "for loop", context.error_level));
-    }
-
     pub fn substitute_params(
         &self,
         context: Definitions<'_>,
@@ -78,14 +70,5 @@ impl ForLoopExpression {
                 .substitute_params(context, span, mapping, error_level)?,
             syn_repr: self.syn_repr.clone(),
         })
-    }
-
-    pub fn lift_temporaries(&mut self, context: &mut AnalysisContext<'_>) -> Vec<Local> {
-        // The iterator is evaluated once, before the loop starts. The body is a block, and
-        // its temporaries have to live and die inside a single iteration.
-        self.iterator
-            .lift_temporaries(context)
-            .into_iter()
-            .collect()
     }
 }

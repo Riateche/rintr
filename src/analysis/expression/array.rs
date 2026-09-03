@@ -1,9 +1,7 @@
 use {
     crate::{
-        analysis::{context::AnalysisContext, expression::Expression, local::Local},
-        bail,
-        error::{ErrorLevel, Result, ResultCollector, unsupported},
-        execution::{ExecutionContext, ExpressionOutput},
+        analysis::{context::AnalysisContext, expression::Expression},
+        error::{ErrorLevel, Result, ResultCollector},
         scopes::Definitions,
         type_::Type,
     },
@@ -45,14 +43,6 @@ impl ArrayExpression {
         results.into()
     }
 
-    pub fn execute(&self, context: &mut ExecutionContext<'_, '_>) -> Result<ExpressionOutput> {
-        bail!(unsupported(
-            &self.syn_repr,
-            "array expression",
-            context.error_level
-        ));
-    }
-
     pub fn substitute_params(
         &self,
         context: Definitions<'_>,
@@ -68,14 +58,5 @@ impl ArrayExpression {
                 .collect::<Result<Vec<_>>>()?,
             syn_repr: self.syn_repr.clone(),
         })
-    }
-
-    pub fn lift_temporaries(&mut self, context: &mut AnalysisContext<'_>) -> Vec<Local> {
-        let mut temporaries = Vec::new();
-        for element in &mut self.elements {
-            temporaries.extend(element.lift_temporaries(context));
-        }
-
-        temporaries
     }
 }

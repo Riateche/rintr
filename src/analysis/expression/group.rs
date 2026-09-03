@@ -1,6 +1,6 @@
 use {
     crate::{
-        analysis::{context::AnalysisContext, expression::Expression, local::Local},
+        analysis::{context::AnalysisContext, expression::Expression},
         error::{ErrorLevel, Result, ResultCollector},
         scopes::Definitions,
         type_::Type,
@@ -51,9 +51,5 @@ impl GroupExpression {
             ),
             syn_repr: self.syn_repr.clone(),
         })
-    }
-
-    pub fn lift_temporaries(&mut self, context: &mut AnalysisContext<'_>) -> Vec<Local> {
-        self.inner.lift_temporaries(context).into_iter().collect()
     }
 }

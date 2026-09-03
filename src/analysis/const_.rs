@@ -1,16 +1,14 @@
 use {
     super::resolver::AnalysisInput,
     crate::{
-        Error, ErrorLevel, Result, ScopePath,
+        ErrorLevel, Result, ScopePath,
         analysis::{
-            LocalBindingIdent, StackFrameSizeInfo,
+            LocalBindingIdent,
             expression::Expression,
-            populate_stack_space,
             resolver::{FunctionOrConstBody, resolve_function_or_const},
         },
         bail,
         definitions::TypeParameters,
-        execution::{ExecutionContext, ExpressionOutput},
         scopes::Definitions,
         type_::Type,
     },
@@ -30,7 +28,6 @@ pub struct ConstBody {
     expression: Expression,
     #[serde(with = "serde_rc")]
     syn_repr: Arc<SynConst>,
-    stack_frame_size_info: Result<StackFrameSizeInfo>,
 }
 
 impl ConstBody {
@@ -39,22 +36,13 @@ impl ConstBody {
         return_local: LocalBindingIdent,
         expression: Expression,
         syn_repr: Arc<SynConst>,
-        stack_frame_size_info: Result<StackFrameSizeInfo>,
     ) -> Self {
         Self {
             locals,
             return_local,
             expression,
             syn_repr,
-            stack_frame_size_info,
         }
-    }
-
-    /// Evaluate the body.
-    // Superseded by the executable representation; removed with the rest of the old path.
-    #[allow(dead_code)]
-    pub fn execute(&self, context: &mut ExecutionContext<'_, '_>) -> Result<ExpressionOutput> {
-        self.expression.execute(context)
     }
 
     pub fn parse(context: Definitions<'_>, input: &ConstAnalysisInput) -> Result<ConstBody> {
@@ -106,24 +94,15 @@ impl ConstBody {
                 type_.substitute_params(context, span, mapping, error_level)?,
             );
         }
-        let mut new_expression =
+        let new_expression =
             self.expression
                 .substitute_params(context, span, mapping, error_level)?;
-        let stack_frame_size_info =
-            populate_stack_space(context, &new_locals, &mut new_expression, error_level);
         Ok(Self {
             locals: new_locals,
             return_local: self.return_local.clone(),
             expression: new_expression,
             syn_repr: self.syn_repr.clone(),
-            stack_frame_size_info,
         })
-    }
-
-    // Superseded by the executable representation; removed with the rest of the old path.
-    #[allow(dead_code)]
-    pub fn stack_frame_size_info(&self) -> Result<&StackFrameSizeInfo, Error> {
-        self.stack_frame_size_info.as_ref().map_err(Clone::clone)
     }
 }
 

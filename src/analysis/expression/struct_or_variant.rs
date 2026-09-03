@@ -1,14 +1,12 @@
 use {
     crate::{
         analysis::{
-            context::AnalysisContext, expression::Expression, local::Local, member_text,
+            context::AnalysisContext, expression::Expression, member_text,
             missing_fields_error_text,
         },
         bail,
         definitions::{FieldDefinition, FieldsDefinitionKind, StructOrVariantDefinition},
-        error::{Context, Error, ErrorId, ErrorLevel, Result, ResultCollector},
-        execution::{ExecutionContext, ExpressionOutput},
-        pass_control_flow,
+        error::{Error, ErrorId, ErrorLevel, Result, ResultCollector},
         path_resolver::{PathContext, resolve_path_as_struct_variant_or_union},
         scopes::Definitions,
         type_::Type,
@@ -268,35 +266,6 @@ impl StructOrVariantExpression {
         }
     }
 
-    pub fn execute(&self, context: &mut ExecutionContext<'_, '_>) -> Result<ExpressionOutput> {
-        let mut field_values = IndexMap::new();
-        for field in &self.fields {
-            let definition = field_definition(self.definition.fields(), &field.syn_repr.member)
-                .context(context.error_level, "unknown field in struct expression")?;
-            let index = definition.index();
-            let value = pass_control_flow!(field.value.execute(context)?);
-            field_values.insert(index, value);
-        }
-        let output = context.self_stack_memory()?;
-        let mut pos = 0;
-        match &self.definition {
-            StructOrVariantDefinition::Struct(_) => {}
-            StructOrVariantDefinition::Variant(definition) => {
-                let byte_size = definition.discriminant().byte_size();
-                output
-                    .slice(pos..pos + byte_size)?
-                    .store_value(&definition.discriminant())?;
-                pos += byte_size;
-            }
-        }
-        for value in field_values.values() {
-            output.slice(pos..pos + value.len())?.set_from(value)?;
-            pos += value.len();
-        }
-        output.slice(pos..)?.fill(0)?;
-        Ok(ExpressionOutput::Value(output))
-    }
-
     pub fn substitute_params(
         &self,
         context: Definitions<'_>,
@@ -321,16 +290,5 @@ impl StructOrVariantExpression {
                 .map(Box::new),
             syn_repr: self.syn_repr.clone(),
         })
-    }
-
-    pub fn lift_temporaries(&mut self, context: &mut AnalysisContext<'_>) -> Vec<Local> {
-        let mut temporaries = Vec::new();
-        for field in &mut self.fields {
-            temporaries.extend(field.value.lift_temporaries(context));
-        }
-        if let Some(rest) = &mut self.rest {
-            temporaries.extend(rest.lift_temporaries(context));
-        }
-        temporaries
     }
 }

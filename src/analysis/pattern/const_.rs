@@ -2,8 +2,8 @@ use {
     crate::{
         analysis::{LocalBindingIdent, context::AnalysisContext},
         definitions::ConstDefinition,
-        error::{ErrorLevel, Result},
-        execution::{ExecutionContext, MemoryRef, evaluate_const},
+        error::{Context, ErrorLevel, Result},
+        execution::{ExecutionContext, MemoryRef},
         scopes::Definitions,
         type_::Type,
     },
@@ -64,15 +64,11 @@ impl ConstPattern {
         value: &MemoryRef,
         context: &mut ExecutionContext<'_, '_>,
     ) -> Result<bool> {
-        let expected = match &self.value {
-            Some(local) => context.frame.local_memory(local)?,
-            // The analysed body has nowhere to put it, so evaluate into scratch space.
-            None => {
-                let span = self.syn_repr.span();
-                let memory = context.self_stack_memory()?;
-                evaluate_const(context, &self.const_definition, &memory, &span)?
-            }
-        };
+        let local = self
+            .value
+            .as_ref()
+            .context(context.error_level, "const pattern was not lowered")?;
+        let expected = context.frame.local_memory(local)?;
         expected.data_equals(value)
     }
 

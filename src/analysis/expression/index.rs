@@ -1,8 +1,7 @@
 use {
     crate::{
-        analysis::{context::AnalysisContext, expression::Expression, local::Local},
-        error::{Context, ErrorLevel, Result, ResultCollector, unsupported},
-        execution::{ExecutionContext, ExpressionOutput},
+        analysis::{context::AnalysisContext, expression::Expression},
+        error::{Context, ErrorLevel, Result, ResultCollector},
         operators::WELL_KNOWN_TRAITS,
         scopes::Definitions,
         scopes::TraitRequest,
@@ -93,15 +92,6 @@ impl IndexExpression {
         results.into()
     }
 
-    pub fn execute(&self, context: &mut ExecutionContext<'_, '_>) -> Result<ExpressionOutput> {
-        // `Index` is never promoted to a call, so there is nothing to execute.
-        crate::bail!(unsupported(
-            &self.syn_repr,
-            "index expression",
-            context.error_level
-        ));
-    }
-
     pub fn substitute_params(
         &self,
         context: Definitions<'_>,
@@ -120,13 +110,5 @@ impl IndexExpression {
             ),
             syn_repr: self.syn_repr.clone(),
         })
-    }
-
-    pub fn lift_temporaries(&mut self, context: &mut AnalysisContext<'_>) -> Vec<Local> {
-        let mut temporaries = Vec::new();
-        // A base that is already a place is left alone by `lift_temporaries`.
-        temporaries.extend(self.base.lift_temporaries(context));
-        temporaries.extend(self.index.lift_temporaries(context));
-        temporaries
     }
 }

@@ -4,7 +4,6 @@ use {
         bail,
         definitions::FunctionDefinition,
         error::{Error, ErrorId, ErrorLevel, Result},
-        execution::{ExecutionContext, ExpressionOutput},
         scopes::Definitions,
         type_::Type,
     },
@@ -189,12 +188,6 @@ impl FunctionPointerExpression {
         }
 
         Ok(())
-    }
-
-    pub fn execute(&self, context: &mut ExecutionContext<'_, '_>) -> Result<ExpressionOutput> {
-        let memory = context.self_stack_memory()?;
-        memory.store_fn(&self.definition, context.memory())?;
-        Ok(ExpressionOutput::Value(memory))
     }
 
     pub fn substitute_params(

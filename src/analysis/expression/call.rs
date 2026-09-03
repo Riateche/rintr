@@ -6,13 +6,10 @@ use {
                 Expression, ExpressionKind, FunctionPointerExpression, SynExprFunctionPointer,
                 unary::SynExprUnary,
             },
-            local::Local,
         },
         bail,
         definitions::MethodDefinition,
         error::{Error, ErrorId, ErrorLevel, Result, ResultCollector},
-        execution::{ExecutionContext, ExpressionOutput, call_function},
-        pass_control_flow,
         scopes::Definitions,
         type_::Type,
     },
@@ -145,7 +142,6 @@ impl CallExpression {
                 kind: callable.into(),
                 type_: method.as_function().fn_type().clone().into(),
                 syn_repr: callable_syn_expr,
-                stack_frame_slice: None,
             }),
             arguments,
             syn_repr,
@@ -224,35 +220,6 @@ impl CallExpression {
         results.into()
     }
 
-    pub fn execute(&self, context: &mut ExecutionContext<'_, '_>) -> Result<ExpressionOutput> {
-        // A resolved function pointer names its definition directly; anything else has
-        // to produce one as a value first.
-        let definition = match &self.callable.kind {
-            ExpressionKind::FunctionPointer(callable) => callable.definition.clone(),
-            _ => {
-                let callable = pass_control_flow!(self.callable.execute(context)?);
-                callable.load_fn(context.memory())?
-            }
-        };
-
-        let mut arguments = Vec::with_capacity(self.arguments.len());
-        for argument in &self.arguments {
-            let value = pass_control_flow!(argument.execute(context)?);
-            arguments.push((argument.syn_repr.span(), value));
-        }
-
-        let stack_memory = context.self_stack_memory()?;
-
-        let value = call_function(
-            context,
-            &definition,
-            arguments,
-            &stack_memory,
-            &self.syn_repr.span(),
-        )?;
-        Ok(ExpressionOutput::Value(value))
-    }
-
     pub fn substitute_params(
         &self,
         context: Definitions<'_>,
@@ -274,14 +241,5 @@ impl CallExpression {
                 .collect::<Result<Vec<_>>>()?,
             syn_repr: self.syn_repr.clone(),
         })
-    }
-
-    pub fn lift_temporaries(&mut self, context: &mut AnalysisContext<'_>) -> Vec<Local> {
-        let mut temporaries = Vec::new();
-        temporaries.extend(self.callable.lift_temporaries(context));
-        for argument in &mut self.arguments {
-            temporaries.extend(argument.lift_temporaries(context));
-        }
-        temporaries
     }
 }

@@ -1,16 +1,14 @@
 use {
     crate::{
-        Error, ScopePath,
+        ScopePath,
         analysis::{
-            LocalBindingIdent, StackFrameSizeInfo,
+            LocalBindingIdent,
             block::Block,
-            populate_stack_space,
             resolver::{AnalysisInput, FunctionOrConstBody, resolve_function_or_const},
         },
         bail,
         definitions::TypeParameters,
         error::{ErrorLevel, Result},
-        execution::{ExecutionContext, ExpressionOutput, MemoryRef},
         scopes::Definitions,
         type_::{FnType, Type},
     },
@@ -158,7 +156,6 @@ pub struct FunctionBody {
     block: Block,
     #[serde(with = "serde_rc")]
     syn_repr: Arc<SynFn>,
-    stack_frame_size_info: Result<StackFrameSizeInfo>,
 }
 
 impl FunctionBody {
@@ -167,25 +164,13 @@ impl FunctionBody {
         return_local: LocalBindingIdent,
         block: Block,
         syn_repr: Arc<SynFn>,
-        stack_frame_size_info: Result<StackFrameSizeInfo>,
     ) -> Self {
         Self {
             locals,
             return_local,
             block,
             syn_repr,
-            stack_frame_size_info,
         }
-    }
-
-    // Superseded by `executable::Body::execute`; removed with the rest of the old path.
-    #[allow(dead_code)]
-    pub fn execute(
-        &self,
-        context: &mut ExecutionContext<'_, '_>,
-        output_memory: &MemoryRef,
-    ) -> Result<ExpressionOutput> {
-        self.block.execute(context, output_memory)
     }
 
     pub fn parse(context: Definitions<'_>, input: &FunctionAnalysisInput) -> Result<Self> {
@@ -221,17 +206,14 @@ impl FunctionBody {
                 type_.substitute_params(context, span, mapping, error_level)?,
             );
         }
-        let mut new_block = self
+        let new_block = self
             .block
             .substitute_params(context, span, mapping, error_level)?;
-        let stack_frame_size_info =
-            populate_stack_space(context, &new_locals, &mut new_block, error_level);
         Ok(Self {
             locals: new_locals,
             return_local: self.return_local.clone(),
             block: new_block,
             syn_repr: self.syn_repr.clone(),
-            stack_frame_size_info,
         })
     }
 
@@ -249,10 +231,5 @@ impl FunctionBody {
 
     pub(super) fn syn_repr(&self) -> &SynFn {
         &self.syn_repr
-    }
-
-    #[allow(dead_code)]
-    pub fn stack_frame_size_info(&self) -> Result<&StackFrameSizeInfo, Error> {
-        self.stack_frame_size_info.as_ref().map_err(Clone::clone)
     }
 }

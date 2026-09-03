@@ -3,14 +3,10 @@ use {
         analysis::{
             context::AnalysisContext,
             expression::{CallExpression, Expression},
-            local::Local,
         },
-        bail,
         definitions::TraitInstance,
         error::{Context, Error, ErrorId, ErrorLevel, Result, ResultCollector},
-        execution::{ExecutionContext, ExpressionOutput},
         operators::binary_op_to_trait,
-        pass_control_flow,
         scopes::Definitions,
         scopes::TraitRequest,
         type_::Type,
@@ -273,25 +269,6 @@ impl BinaryExpression {
         )?))
     }
 
-    pub fn execute(&self, context: &mut ExecutionContext<'_, '_>) -> Result<ExpressionOutput> {
-        // Every other operator was promoted to a trait method call during analysis.
-        // `&&` and `||` stay here because they short-circuit and cannot be overloaded.
-        let is_and = match self.syn_repr.op {
-            BinOp::And(_) => true,
-            BinOp::Or(_) => false,
-            _ => bail!(
-                context.error_level,
-                "binary operator was not resolved during analysis"
-            ),
-        };
-        let left = pass_control_flow!(self.left.execute(context)?);
-        let left_bool = left.load_value::<bool>()?;
-        if left_bool != is_and {
-            return Ok(ExpressionOutput::Value(left));
-        }
-        self.right.execute(context)
-    }
-
     pub fn substitute_params(
         &self,
         context: Definitions<'_>,
@@ -310,16 +287,5 @@ impl BinaryExpression {
             ),
             syn_repr: self.syn_repr.clone(),
         })
-    }
-
-    pub fn lift_temporaries(&mut self, context: &mut AnalysisContext<'_>) -> Vec<Local> {
-        let mut temporaries = Vec::new();
-        temporaries.extend(self.left.lift_temporaries(context));
-        // `&&` and `||` only evaluate the right side when the left side didn't already
-        // decide the result, so lifting it would turn a skipped evaluation into a real one.
-        if !matches!(&self.syn_repr.op, syn::BinOp::And(_) | syn::BinOp::Or(_)) {
-            temporaries.extend(self.right.lift_temporaries(context));
-        }
-        temporaries
     }
 }

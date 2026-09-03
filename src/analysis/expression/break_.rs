@@ -1,9 +1,7 @@
 use {
     crate::{
-        analysis::{context::AnalysisContext, expression::Expression, local::Local},
+        analysis::{context::AnalysisContext, expression::Expression},
         error::{ErrorLevel, Result, ResultCollector},
-        execution::{BreakRequest, ExecutionContext, ExpressionOutput},
-        pass_control_flow,
         scopes::Definitions,
         type_::Type,
     },
@@ -41,18 +39,6 @@ impl BreakExpression {
         results.into()
     }
 
-    pub fn execute(&self, context: &mut ExecutionContext<'_, '_>) -> Result<ExpressionOutput> {
-        let value = match &self.value {
-            Some(value) => Some(pass_control_flow!(value.execute(context)?)),
-            None => None,
-        };
-        Ok(ExpressionOutput::Break(BreakRequest {
-            span: self.syn_repr.span().into_owned(),
-            label: self.syn_repr.label.clone().map(Into::into),
-            value,
-        }))
-    }
-
     pub fn substitute_params(
         &self,
         context: Definitions<'_>,
@@ -69,12 +55,5 @@ impl BreakExpression {
                 .map(Box::new),
             syn_repr: self.syn_repr.clone(),
         })
-    }
-
-    pub fn lift_temporaries(&mut self, context: &mut AnalysisContext<'_>) -> Vec<Local> {
-        self.value
-            .iter_mut()
-            .flat_map(|value| value.lift_temporaries(context))
-            .collect()
     }
 }

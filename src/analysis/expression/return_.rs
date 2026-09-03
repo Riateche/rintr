@@ -1,9 +1,7 @@
 use {
     crate::{
-        analysis::{context::AnalysisContext, expression::Expression, local::Local},
+        analysis::{context::AnalysisContext, expression::Expression},
         error::{ErrorLevel, Result, ResultCollector},
-        execution::{ExecutionContext, ExpressionOutput, ReturnRequest},
-        pass_control_flow,
         scopes::Definitions,
         type_::Type,
     },
@@ -50,22 +48,6 @@ impl ReturnExpression {
         results.into()
     }
 
-    pub fn execute(&self, context: &mut ExecutionContext<'_, '_>) -> Result<ExpressionOutput> {
-        let value = match &self.value {
-            Some(value) => Some(pass_control_flow!(value.execute(context)?)),
-            None => None,
-        };
-        Ok(ExpressionOutput::Return(ReturnRequest {
-            // Point at the returned value when there is one: that's what a type
-            // mismatch would be about.
-            span: match &self.syn_repr.expr {
-                Some(value) => value.span().into_owned(),
-                None => self.syn_repr.span().into_owned(),
-            },
-            value,
-        }))
-    }
-
     pub fn substitute_params(
         &self,
         context: Definitions<'_>,
@@ -82,12 +64,5 @@ impl ReturnExpression {
                 .map(Box::new),
             syn_repr: self.syn_repr.clone(),
         })
-    }
-
-    pub fn lift_temporaries(&mut self, context: &mut AnalysisContext<'_>) -> Vec<Local> {
-        self.value
-            .iter_mut()
-            .flat_map(|value| value.lift_temporaries(context))
-            .collect()
     }
 }

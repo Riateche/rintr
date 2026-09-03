@@ -1,10 +1,8 @@
 use {
     crate::{
-        analysis::{context::AnalysisContext, expression::Expression, local::Local, member_text},
+        analysis::{context::AnalysisContext, expression::Expression, member_text},
         definitions::{FieldsDefinitionKind, StructDefinition},
-        error::{Context, Error, ErrorId, ErrorLevel, Result, ResultCollector},
-        execution::{ExecutionContext, ExpressionOutput},
-        pass_control_flow,
+        error::{Error, ErrorId, ErrorLevel, Result, ResultCollector},
         scopes::Definitions,
         type_::{TupleType, Type},
     },
@@ -144,30 +142,6 @@ impl FieldAccessExpression {
         results.into()
     }
 
-    pub fn execute(&self, context: &mut ExecutionContext<'_, '_>) -> Result<ExpressionOutput> {
-        let base = pass_control_flow!(self.base.execute(context)?);
-        let kind = self
-            .kind
-            .as_ref()
-            .context(ErrorLevel::Detailed, "unresolved field access kind")?;
-        let field_size = context
-            .self_type
-            .context(context.error_level, "missing self_type")?
-            .byte_size(context.interpreter, &self.syn_repr.span())?;
-        let offset = match kind {
-            FieldAccessKind::Struct(definition) => {
-                definition.field_offset(&self.syn_repr.member, context.interpreter)?
-            }
-            FieldAccessKind::Tuple(type_) => {
-                type_.field_offset(&self.syn_repr.member, context.interpreter)?
-            }
-        };
-        let value = base
-            .slice(offset..offset + field_size)
-            .map_err(|err| err.with_span(&self.syn_repr))?;
-        Ok(ExpressionOutput::Value(value))
-    }
-
     pub fn substitute_params(
         &self,
         context: Definitions<'_>,
@@ -187,11 +161,5 @@ impl FieldAccessExpression {
             ),
             syn_repr: self.syn_repr.clone(),
         })
-    }
-
-    pub fn lift_temporaries(&mut self, context: &mut AnalysisContext<'_>) -> Vec<Local> {
-        // A base that is already a place is left alone by `lift_temporaries`, so
-        // this only materializes bases that produce a value, such as `f().field`.
-        self.base.lift_temporaries(context).into_iter().collect()
     }
 }

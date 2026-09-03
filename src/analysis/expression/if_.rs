@@ -1,9 +1,7 @@
 use {
     crate::{
-        analysis::{block::Block, context::AnalysisContext, expression::Expression, local::Local},
+        analysis::{block::Block, context::AnalysisContext, expression::Expression},
         error::{ErrorLevel, Result, ResultCollector},
-        execution::{ExecutionContext, ExpressionOutput},
-        pass_control_flow,
         scope_path::ScopePathComponent,
         scopes::Definitions,
         type_::Type,
@@ -92,18 +90,6 @@ impl IfExpression {
         results.into()
     }
 
-    pub fn execute(&self, context: &mut ExecutionContext<'_, '_>) -> Result<ExpressionOutput> {
-        let condition = pass_control_flow!(self.condition.execute(context)?);
-        if condition.load_value()? {
-            let output_memory = context.self_stack_memory()?;
-            self.then.execute(context, &output_memory)
-        } else if let Some(else_) = &self.else_ {
-            else_.execute(context)
-        } else {
-            Ok(ExpressionOutput::unit())
-        }
-    }
-
     pub fn substitute_params(
         &self,
         context: Definitions<'_>,
@@ -129,14 +115,5 @@ impl IfExpression {
                 .map(Box::new),
             syn_repr: self.syn_repr.clone(),
         })
-    }
-
-    pub fn lift_temporaries(&mut self, context: &mut AnalysisContext<'_>) -> Vec<Local> {
-        // `then` is a block, and `else_` only runs when the condition is false; neither can
-        // be hoisted to a point where it would always be evaluated.
-        self.condition
-            .lift_temporaries(context)
-            .into_iter()
-            .collect()
     }
 }

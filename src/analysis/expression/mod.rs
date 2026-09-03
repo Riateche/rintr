@@ -69,15 +69,9 @@ use {
     },
     crate::{
         Context,
-        analysis::{
-            LocalBindingIdent, PopulateStackSpaceContext,
-            context::AnalysisContext,
-            expression::{assign::SynExprAssign, unary::SynExprUnary},
-            local::Local,
-        },
+        analysis::{context::AnalysisContext, expression::unary::SynExprUnary},
         bail,
         error::{ErrorLevel, Result, ResultCollector, unsupported},
-        execution::{ContinueRequest, ExecutionContext, ExpressionOutput},
         scopes::Definitions,
         type_::Type,
     },
@@ -85,7 +79,6 @@ use {
     indexmap::IndexMap,
     proc_macro2::Span,
     serde::{Deserialize, Serialize},
-    std::{mem, ops::Range},
     syn::spanned::Spanned,
 };
 
@@ -132,7 +125,6 @@ pub struct Expression {
     kind: ExpressionKind,
     pub type_: Type,
     pub syn_repr: syn::Expr,
-    pub stack_frame_slice: Option<Range<usize>>,
 }
 
 impl Expression {
@@ -212,7 +204,6 @@ impl Expression {
             },
             type_: Type::Unknown(context.create_unknown_type()),
             syn_repr,
-            stack_frame_slice: None,
         };
         Ok(expr)
     }
@@ -236,7 +227,6 @@ impl Expression {
                 },
                 base: Box::new(target),
             }),
-            stack_frame_slice: None,
         }
     }
 
@@ -252,38 +242,7 @@ impl Expression {
                 syn_repr: SynExprUnary::AutoDeref(target.syn_repr.clone()),
                 base: Box::new(target),
             }),
-            stack_frame_slice: None,
         })
-    }
-
-    pub fn new_local_value(ident: LocalBindingIdent, type_: Type, syn_expr: syn::Expr) -> Self {
-        Self {
-            kind: ExpressionKind::LocalBindingValue(LocalBindingValueExpression {
-                binding_ident: ident.clone(),
-                syn_repr: syn_expr.clone().into(),
-            }),
-            type_,
-            syn_repr: syn_expr,
-            stack_frame_slice: None,
-        }
-    }
-
-    pub fn new_assign(ident: LocalBindingIdent, expression: Expression) -> Self {
-        let left = Expression::new_local_value(
-            ident,
-            expression.type_.clone(),
-            expression.syn_repr.clone(),
-        );
-        Self {
-            type_: Type::UNIT,
-            syn_repr: expression.syn_repr.clone(),
-            stack_frame_slice: None,
-            kind: ExpressionKind::Assign(AssignExpression {
-                syn_repr: SynExprAssign::Generated(expression.syn_repr.clone()),
-                left: Box::new(left),
-                right: Box::new(expression),
-            }),
-        }
     }
 
     pub fn type_(&self) -> &Type {
@@ -379,53 +338,6 @@ impl Expression {
         results.into()
     }
 
-    pub fn execute(&self, context: &mut ExecutionContext<'_, '_>) -> Result<ExpressionOutput> {
-        let context = &mut ExecutionContext {
-            interpreter: context.interpreter,
-            stdout: context.stdout,
-            frame: context.frame,
-            error_level: context.error_level,
-            self_stack_frame_slice: self.stack_frame_slice.clone(),
-            self_type: Some(&self.type_),
-        };
-        let output = match &self.kind {
-            ExpressionKind::Array(e) => e.execute(context),
-            ExpressionKind::Assign(e) => e.execute(context),
-            ExpressionKind::Block(e) => e.execute(context),
-            ExpressionKind::Break(e) => e.execute(context),
-            ExpressionKind::Call(e) => e.execute(context),
-            ExpressionKind::Cast(e) => e.execute(context),
-            ExpressionKind::Continue(e) => Ok(ExpressionOutput::Continue(ContinueRequest {
-                span: e.span().into_owned(),
-                label: e.label.clone().map(Into::into),
-            })),
-            ExpressionKind::FieldAccess(e) => e.execute(context),
-            ExpressionKind::ForLoop(e) => e.execute(context),
-            ExpressionKind::Group(e) => e.inner.execute(context),
-            ExpressionKind::Parenthesized(e) => e.inner.execute(context),
-            ExpressionKind::Loop(e) => e.execute(context),
-            ExpressionKind::If(e) => e.execute(context),
-            ExpressionKind::Literal(e) => e.execute(context),
-            ExpressionKind::Macro(e) => e.execute(context),
-            ExpressionKind::Match(e) => e.execute(context),
-            ExpressionKind::FunctionPointer(e) => e.execute(context),
-            ExpressionKind::LocalBindingValue(e) => e.execute(context),
-            ExpressionKind::UnitStructOrVariantValue(e) => e.execute(context),
-            ExpressionKind::Const(e) => e.execute(context),
-            ExpressionKind::Range(e) => e.execute(context),
-            ExpressionKind::Reference(e) => e.execute(context),
-            ExpressionKind::Return(e) => e.execute(context),
-            ExpressionKind::StructOrVariant(e) => e.execute(context),
-            ExpressionKind::Tuple(e) => e.execute(context),
-            ExpressionKind::WhileLoop(e) => e.execute(context),
-            ExpressionKind::Binary(e) => e.execute(context),
-            ExpressionKind::Unary(e) => e.execute(context),
-            ExpressionKind::Index(e) => e.execute(context),
-            ExpressionKind::MethodCall(e) => e.execute(context),
-        }?;
-        Ok(output)
-    }
-
     pub fn substitute_params(
         &self,
         context: Definitions<'_>,
@@ -443,257 +355,7 @@ impl Expression {
             syn_repr: self.syn_repr.clone(),
             // Old stack frame indexes no longer apply because type sizes change
             // during type substitution.
-            stack_frame_slice: None,
         })
-    }
-
-    pub fn try_for_each_expression<F>(&mut self, f: &mut F) -> Result<()>
-    where
-        F: FnMut(&mut Expression) -> Result<()>,
-    {
-        f(self)?;
-        match &mut self.kind {
-            ExpressionKind::Array(expression) => {
-                for expression in &mut expression.elements {
-                    expression.try_for_each_expression(f)?;
-                }
-            }
-            ExpressionKind::Assign(expression) => {
-                expression.left.try_for_each_expression(f)?;
-                expression.right.try_for_each_expression(f)?;
-            }
-            ExpressionKind::Block(expression) => {
-                expression.block.try_for_each_expression(f)?;
-            }
-            ExpressionKind::Break(expression) => {
-                if let Some(expression) = &mut expression.value {
-                    expression.try_for_each_expression(f)?;
-                }
-            }
-            ExpressionKind::Call(expression) => {
-                expression.callable.try_for_each_expression(f)?;
-                for expression in &mut expression.arguments {
-                    expression.try_for_each_expression(f)?;
-                }
-            }
-            ExpressionKind::Cast(expression) => {
-                expression.base.try_for_each_expression(f)?;
-            }
-            ExpressionKind::Continue(_) => {}
-            ExpressionKind::FieldAccess(expression) => {
-                expression.base.try_for_each_expression(f)?;
-            }
-            ExpressionKind::ForLoop(expression) => {
-                expression.iterator.try_for_each_expression(f)?;
-                expression.body.try_for_each_expression(f)?;
-            }
-            ExpressionKind::Group(expression) => expression.inner.try_for_each_expression(f)?,
-            ExpressionKind::Parenthesized(expression) => {
-                expression.inner.try_for_each_expression(f)?
-            }
-            ExpressionKind::Loop(expression) => {
-                expression.body.try_for_each_expression(f)?;
-            }
-            ExpressionKind::If(expression) => {
-                expression.condition.try_for_each_expression(f)?;
-                expression.then.try_for_each_expression(f)?;
-                if let Some(expression) = &mut expression.else_ {
-                    expression.try_for_each_expression(f)?;
-                }
-            }
-            ExpressionKind::Literal(_) => {}
-            ExpressionKind::Macro(expression) => {
-                for expression in &mut expression.arguments {
-                    expression.try_for_each_expression(f)?;
-                }
-            }
-            ExpressionKind::Match(expression) => {
-                expression.base.try_for_each_expression(f)?;
-                for arm in &mut expression.arms {
-                    if let Some(expression) = &mut arm.guard {
-                        expression.try_for_each_expression(f)?;
-                    }
-                    arm.body.try_for_each_expression(f)?;
-                }
-            }
-            ExpressionKind::Range(expression) => {
-                if let Some(expression) = &mut expression.start {
-                    expression.try_for_each_expression(f)?;
-                }
-                if let Some(expression) = &mut expression.end {
-                    expression.try_for_each_expression(f)?;
-                }
-            }
-            ExpressionKind::Reference(expression) => {
-                expression.base.try_for_each_expression(f)?;
-            }
-            ExpressionKind::Return(expression) => {
-                if let Some(expression) = &mut expression.value {
-                    expression.try_for_each_expression(f)?;
-                }
-            }
-            ExpressionKind::StructOrVariant(expression) => {
-                for field in &mut expression.fields {
-                    field.value.try_for_each_expression(f)?;
-                }
-                if let Some(expression) = &mut expression.rest {
-                    expression.try_for_each_expression(f)?;
-                }
-            }
-            ExpressionKind::Tuple(expression) => {
-                for expression in &mut expression.fields {
-                    expression.try_for_each_expression(f)?;
-                }
-            }
-            ExpressionKind::WhileLoop(expression) => {
-                expression.condition.try_for_each_expression(f)?;
-                expression.body.try_for_each_expression(f)?;
-            }
-            ExpressionKind::Binary(expression) => {
-                expression.left.try_for_each_expression(f)?;
-                expression.right.try_for_each_expression(f)?;
-            }
-            ExpressionKind::Unary(expression) => {
-                expression.base.try_for_each_expression(f)?;
-            }
-            ExpressionKind::Index(expression) => {
-                expression.base.try_for_each_expression(f)?;
-                expression.index.try_for_each_expression(f)?;
-            }
-            ExpressionKind::MethodCall(expression) => {
-                expression.receiver.try_for_each_expression(f)?;
-                for expression in &mut expression.arguments {
-                    expression.try_for_each_expression(f)?;
-                }
-            }
-            ExpressionKind::FunctionPointer(_)
-            | ExpressionKind::LocalBindingValue(_)
-            | ExpressionKind::UnitStructOrVariantValue(_)
-            | ExpressionKind::Const(_) => {}
-        }
-        Ok(())
-    }
-
-    pub fn populate_stack_space(
-        &mut self,
-        context: &mut PopulateStackSpaceContext<'_>,
-    ) -> Result<()> {
-        self.try_for_each_expression(&mut |expr| {
-            expr.stack_frame_slice = None;
-            match &mut expr.kind {
-                ExpressionKind::Array(_) => {
-                    bail!(unsupported(&expr.syn_repr, "array", ErrorLevel::Detailed))
-                }
-                ExpressionKind::Range(_) => {
-                    bail!(unsupported(&expr.syn_repr, "range", ErrorLevel::Detailed))
-                }
-
-                ExpressionKind::ForLoop(expr) => {
-                    expr.pattern.populate_stack_space(context)?;
-                }
-                ExpressionKind::Match(expr) => {
-                    for arm in &mut expr.arms {
-                        arm.pattern.populate_stack_space(context)?;
-                    }
-                }
-                ExpressionKind::Assign(_)
-                | ExpressionKind::Break(_)
-                | ExpressionKind::Continue(_)
-                | ExpressionKind::FieldAccess(_)
-                | ExpressionKind::Group(_)
-                | ExpressionKind::Parenthesized(_)
-                | ExpressionKind::Macro(_)
-                | ExpressionKind::Return(_)
-                | ExpressionKind::LocalBindingValue(_)
-                | ExpressionKind::Index(_)
-                | ExpressionKind::MethodCall(_)
-                | ExpressionKind::Binary(_) => {}
-
-                ExpressionKind::Call(_)
-                | ExpressionKind::Cast(_)
-                | ExpressionKind::Literal(_)
-                | ExpressionKind::FunctionPointer(_)
-                | ExpressionKind::UnitStructOrVariantValue(_)
-                | ExpressionKind::Const(_)
-                | ExpressionKind::Reference(_)
-                | ExpressionKind::StructOrVariant(_)
-                | ExpressionKind::Tuple(_)
-                | ExpressionKind::Unary(_)
-                | ExpressionKind::Block(_)
-                | ExpressionKind::Loop(_)
-                | ExpressionKind::If(_)
-                | ExpressionKind::WhileLoop(_) => {
-                    let size = expr
-                        .type_
-                        .byte_size(context.interpreter, &expr.syn_repr.span())?;
-                    expr.stack_frame_slice = Some(context.reserve(size));
-                }
-            }
-            Ok(())
-        })
-    }
-
-    /// Extract every temporary sub-expression that this expression evaluates on its way
-    /// to producing a value, replacing each with a read of a fresh local. The returned
-    /// locals are meant to be bound, in order, right before this expression runs.
-    ///
-    /// Sub-expressions that live inside a block are left alone: a block's temporaries
-    /// belong to that block, and hoisting them out would give them the wrong lifetime,
-    /// or evaluate them when the block never runs. The same goes for anything else the
-    /// expression only conditionally or repeatedly evaluates.
-    #[allow(unused)]
-    pub fn lift_temporaries(&mut self, context: &mut AnalysisContext<'_>) -> Vec<Local> {
-        let mut locals = match &mut self.kind {
-            ExpressionKind::Array(expression) => expression.lift_temporaries(context),
-            ExpressionKind::Assign(expression) => expression.lift_temporaries(context),
-            ExpressionKind::Break(expression) => expression.lift_temporaries(context),
-            ExpressionKind::Call(expression) => expression.lift_temporaries(context),
-            ExpressionKind::Cast(expression) => expression.lift_temporaries(context),
-            ExpressionKind::FieldAccess(expression) => expression.lift_temporaries(context),
-            ExpressionKind::ForLoop(expression) => expression.lift_temporaries(context),
-            ExpressionKind::Group(expression) => expression.lift_temporaries(context),
-            ExpressionKind::Parenthesized(expression) => expression.lift_temporaries(context),
-            ExpressionKind::If(expression) => expression.lift_temporaries(context),
-            ExpressionKind::Macro(expression) => expression.lift_temporaries(context),
-            ExpressionKind::Match(expression) => expression.lift_temporaries(context),
-            ExpressionKind::Range(expression) => expression.lift_temporaries(context),
-            ExpressionKind::Reference(expression) => expression.lift_temporaries(context),
-            ExpressionKind::Return(expression) => expression.lift_temporaries(context),
-            ExpressionKind::StructOrVariant(expression) => expression.lift_temporaries(context),
-            ExpressionKind::Tuple(expression) => expression.lift_temporaries(context),
-            ExpressionKind::Binary(expression) => expression.lift_temporaries(context),
-            ExpressionKind::Unary(expression) => expression.lift_temporaries(context),
-            ExpressionKind::Index(expression) => expression.lift_temporaries(context),
-            ExpressionKind::MethodCall(expression) => expression.lift_temporaries(context),
-
-            // Everything these evaluate is inside a block, so their temporaries are
-            // created when that block is processed. A `while` condition is re-checked
-            // before every iteration, which makes it part of the loop just as much.
-            ExpressionKind::Block(_) | ExpressionKind::Loop(_) | ExpressionKind::WhileLoop(_) => {
-                Vec::new()
-            }
-
-            // No sub-expressions to lift.
-            ExpressionKind::Continue(_)
-            | ExpressionKind::Literal(_)
-            | ExpressionKind::FunctionPointer(_)
-            | ExpressionKind::LocalBindingValue(_)
-            | ExpressionKind::UnitStructOrVariantValue(_)
-            | ExpressionKind::Const(_) => Vec::new(),
-        };
-
-        if !self.kind.is_place() {
-            let ident =
-                context.create_temporary(self.syn_repr.span().into_owned(), self.type_.clone());
-            let replacement = Expression::new_local_value(
-                ident.clone(),
-                self.type_.clone(),
-                self.syn_repr.clone(),
-            );
-            let original_expr = mem::replace(self, replacement);
-            locals.push(Local::new_temporary(ident.clone(), original_expr));
-        }
-        locals
     }
 }
 
@@ -795,25 +457,5 @@ impl ExpressionKind {
                 .substitute_params(context, span, mapping, error_level)?
                 .into(),
         })
-    }
-
-    /// Returns `true` if the expression designates memory that a binding already owns:
-    /// a local, or a chain of projections rooted at one. Such an expression is not a
-    /// temporary — extracting it would copy the value out of its home, which quietly
-    /// breaks assignment targets and `&mut` borrows.
-    #[must_use]
-    fn is_place(&self) -> bool {
-        match self {
-            ExpressionKind::LocalBindingValue(_) => true,
-            ExpressionKind::FieldAccess(expression) => expression.base.kind.is_place(),
-            ExpressionKind::Index(expression) => expression.base.kind.is_place(),
-            // Whatever produced the pointer, the pointee is owned somewhere else.
-            ExpressionKind::Unary(expression) => {
-                matches!(expression.syn_repr.op(), syn::UnOp::Deref(_))
-            }
-            ExpressionKind::Group(expression) => expression.inner.kind.is_place(),
-            ExpressionKind::Parenthesized(expression) => expression.inner.kind.is_place(),
-            _ => false,
-        }
     }
 }

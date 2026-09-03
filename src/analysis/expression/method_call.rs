@@ -4,12 +4,10 @@ use {
         analysis::{
             context::AnalysisContext,
             expression::{CallExpression, Expression},
-            local::Local,
         },
         bail,
         definitions::MethodDefinition,
         error::{Context, ErrorLevel, Result, ResultCollector, VecErrorDetailExt},
-        execution::{ExecutionContext, ExpressionOutput},
         scopes::Definitions,
         scopes::find_matching_method,
         type_::Type,
@@ -184,15 +182,6 @@ impl MethodCallExpression {
         .map(Some)
     }
 
-    pub fn execute(&self, context: &mut ExecutionContext<'_, '_>) -> Result<ExpressionOutput> {
-        // Analysis promotes every method call to a `CallExpression`; reaching this means
-        // the body was executed without being fully resolved.
-        crate::bail!(
-            context.error_level,
-            "method call was not resolved during analysis"
-        );
-    }
-
     pub fn substitute_params(
         &self,
         context: Definitions<'_>,
@@ -219,16 +208,5 @@ impl MethodCallExpression {
                 .collect::<Result<Vec<_>>>()?,
             syn_repr: self.syn_repr.clone(),
         })
-    }
-
-    pub fn lift_temporaries(&mut self, context: &mut AnalysisContext<'_>) -> Vec<Local> {
-        let mut temporaries = Vec::new();
-        // The receiver is auto-referenced, so a receiver that is already a place is left
-        // alone by `lift_temporaries` rather than borrowed from a copy.
-        temporaries.extend(self.receiver.lift_temporaries(context));
-        for argument in &mut self.arguments {
-            temporaries.extend(argument.lift_temporaries(context));
-        }
-        temporaries
     }
 }

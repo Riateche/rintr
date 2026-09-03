@@ -6,13 +6,9 @@
 
 use {
     crate::{
-        analysis::{context::AnalysisContext, expression::Expression, local::Local},
-        bail, ensure,
-        error::{
-            Context, Error, ErrorId, ErrorLevel, Result, ResultCollector, WithErrSpan, unsupported,
-        },
-        execution::{ExecutionContext, ExpressionOutput},
-        pass_control_flow,
+        analysis::{context::AnalysisContext, expression::Expression},
+        bail,
+        error::{Error, ErrorId, ErrorLevel, Result, ResultCollector, unsupported},
         scopes::Definitions,
         type_::Type,
     },
@@ -169,60 +165,6 @@ impl MacroExpression {
         results.into()
     }
 
-    pub fn execute(&self, context: &mut ExecutionContext<'_, '_>) -> Result<ExpressionOutput> {
-        let mut values = Vec::with_capacity(self.arguments.len());
-        for argument in &self.arguments {
-            values.push(pass_control_flow!(argument.execute(context)?));
-        }
-        let displayed = values
-            .iter()
-            .zip(&self.arguments)
-            .map(|(value, arg)| {
-                arg.type_
-                    .display(value, context.interpreter, &arg.syn_repr.span())
-            })
-            .collect::<Result<Vec<_>>>()
-            .with_err_span(&self.syn_repr)?;
-
-        match self.kind {
-            MacroKind::Println => {
-                let mut output = displayed
-                    .into_iter()
-                    .next()
-                    .context(context.error_level, "missing argument for `println!`")?;
-                output.push('\n');
-                let stdout = context.stdout.ok_or_else(|| {
-                    Error::new(
-                        ErrorId::ConstStdoutAccess,
-                        &self.syn_repr,
-                        "cannot print during const evaluation",
-                        "not allowed in a const context",
-                        context.error_level,
-                    )
-                })?;
-                stdout.print(output)?;
-            }
-            MacroKind::Assert => {
-                let value = values
-                    .first()
-                    .context(context.error_level, "missing argument for `assert!`")?;
-                let value = value.load_value::<bool>()?;
-                ensure!(value, context.error_level, "assertion failed");
-            }
-            MacroKind::AssertEq => {
-                let [left, right] = displayed.as_slice() else {
-                    crate::bail!(context.error_level, "assert_eq! takes 2 arguments");
-                };
-                ensure!(
-                    left == right,
-                    context.error_level,
-                    "assertion failed: `(left == right)`\n  left: `{left}`\n right: `{right}`"
-                );
-            }
-        }
-        Ok(ExpressionOutput::unit())
-    }
-
     pub fn substitute_params(
         &self,
         context: Definitions<'_>,
@@ -239,13 +181,5 @@ impl MacroExpression {
                 .collect::<Result<Vec<_>>>()?,
             syn_repr: self.syn_repr.clone(),
         })
-    }
-
-    pub fn lift_temporaries(&mut self, context: &mut AnalysisContext<'_>) -> Vec<Local> {
-        let mut temporaries = Vec::new();
-        for argument in &mut self.arguments {
-            temporaries.extend(argument.lift_temporaries(context));
-        }
-        temporaries
     }
 }

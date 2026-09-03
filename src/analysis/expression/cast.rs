@@ -1,9 +1,7 @@
 use {
     crate::{
-        analysis::{context::AnalysisContext, expression::Expression, local::Local},
+        analysis::{context::AnalysisContext, expression::Expression},
         error::{ErrorLevel, Result, ResultCollector},
-        execution::{ExecutionContext, ExpressionOutput, cast_value},
-        pass_control_flow,
         scopes::Definitions,
         type_::Type,
     },
@@ -51,19 +49,6 @@ impl CastExpression {
         results.into()
     }
 
-    pub fn execute(&self, context: &mut ExecutionContext<'_, '_>) -> Result<ExpressionOutput> {
-        let source = pass_control_flow!(self.base.execute(context)?);
-        let value = cast_value(
-            &source,
-            &self.base.type_,
-            &context.self_stack_memory()?,
-            &self.destination_type,
-            &self.syn_repr,
-            context.error_level,
-        )?;
-        Ok(ExpressionOutput::Value(value))
-    }
-
     pub fn substitute_params(
         &self,
         context: Definitions<'_>,
@@ -84,9 +69,5 @@ impl CastExpression {
             )?,
             syn_repr: self.syn_repr.clone(),
         })
-    }
-
-    pub fn lift_temporaries(&mut self, context: &mut AnalysisContext<'_>) -> Vec<Local> {
-        self.base.lift_temporaries(context).into_iter().collect()
     }
 }

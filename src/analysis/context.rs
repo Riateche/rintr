@@ -6,7 +6,6 @@ use {
         binding::{BindingFrameKind, BindingFrames},
         definitions::{TypeParameter, TypeParameters},
         error::ErrorDetail,
-        execution::Label,
         path_resolver::PathContext,
         scope_path::ScopePathComponent,
         scopes::Definitions,
@@ -51,7 +50,6 @@ pub struct AnalysisContext<'a> {
     pub error_level: ErrorLevel,
 
     pub scope_path: ScopePath,
-    pub output_bindings: &'a mut Vec<(Option<Label>, LocalBindingIdent)>,
 }
 
 impl<'a> AnalysisContext<'a> {
@@ -74,7 +72,6 @@ impl<'a> AnalysisContext<'a> {
             pop_frame_on_drop: false,
             ensure_full_resolution: false,
             error_level: self.error_level,
-            output_bindings: self.output_bindings,
         }
     }
 
@@ -207,13 +204,6 @@ impl<'a> AnalysisContext<'a> {
     /// so that they can be inferred at this use site.
     pub fn insert_unknowns_mapping(&mut self, params: &TypeParameters) -> IndexMap<Type, Type> {
         insert_unknowns_mapping(params, self.known_params, self.next_unknown_type_id)
-    }
-
-    pub fn current_block_output(&self) -> Result<&LocalBindingIdent> {
-        self.output_bindings
-            .last()
-            .map(|(_label, ident)| ident)
-            .context(ErrorLevel::Detailed, "output_bindings is empty")
     }
 }
 

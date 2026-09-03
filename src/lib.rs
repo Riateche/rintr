@@ -16,7 +16,12 @@
 //!    into a fully typed representation: paths are resolved, method
 //!    and operator calls are bound to concrete functions, and every expression has a
 //!    known type.
-//! 7. **Execution**: the analyzed bodies are evaluated. Nothing is
+//! 7. **Lowering**: the analyzed body is turned into the executable representation
+//!    (`executable::Body`): sub-expressions are lifted into locals, every value gets a
+//!    place to live, value-bearing `break`/`return` become an assignment plus a jump, and
+//!    drops become explicit statements. The result cannot represent an unresolved type or
+//!    an unpromoted operator.
+//! 8. **Execution**: the lowered bodies are evaluated. Nothing is
 //!    resolved or inferred at this point.
 
 #![recursion_limit = "256"]
@@ -258,8 +263,6 @@ impl Interpreter {
             stdout: Some(&self.context.stdout),
             frame: &mut CallFrame::new(self.context.memory.allocate(0, 1)?, IndexMap::new()),
             error_level: ErrorLevel::Detailed,
-            self_stack_frame_slice: None,
-            self_type: None,
         };
         call_function(
             &mut execution_context,
@@ -323,8 +326,6 @@ impl Interpreter {
                 stdout: Some(&self.context.stdout),
                 frame: &mut CallFrame::new(self.context.memory.allocate(0, 1)?, IndexMap::new()),
                 error_level: ErrorLevel::Detailed,
-                self_stack_frame_slice: None,
-                self_type: None,
             };
             match call_function(
                 &mut execution_context,
