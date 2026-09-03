@@ -51,7 +51,7 @@ impl PointerType {
         Ok(Some(size_of::<usize>()))
     }
 
-    pub fn display(
+    pub fn display_value(
         &self,
         memory: &MemoryRef,
         _context: Definitions<'_>,

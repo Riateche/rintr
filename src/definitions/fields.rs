@@ -263,10 +263,11 @@ impl FieldsDefinitionKind {
                 let mut strings = Vec::new();
                 for (ident, field) in fields {
                     let size = field.type_().byte_size(context, span)?;
-                    let value_string =
-                        field
-                            .type_()
-                            .display(&memory.slice(pos..pos + size)?, context, span)?;
+                    let value_string = field.type_().display_value(
+                        &memory.slice(pos..pos + size)?,
+                        context,
+                        span,
+                    )?;
                     strings.push(format!("{}: {}", ident, value_string));
                     pos += size;
                 }
@@ -277,7 +278,7 @@ impl FieldsDefinitionKind {
                 let mut strings = Vec::new();
                 for field in fields {
                     let size = field.type_().byte_size(context, span)?;
-                    strings.push(field.type_().display(
+                    strings.push(field.type_().display_value(
                         &memory.slice(pos..pos + size)?,
                         context,
                         span,

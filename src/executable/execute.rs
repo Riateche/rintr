@@ -455,7 +455,7 @@ fn execute_macro(
     let mut displayed = Vec::with_capacity(arguments.len());
     for argument in arguments {
         let (value, type_) = argument.resolve(body, context)?;
-        displayed.push(type_.display(&value, context.interpreter, &argument.span)?);
+        displayed.push(type_.display_value(&value, context.interpreter, &argument.span)?);
     }
     match kind {
         MacroKind::Println => {

@@ -58,7 +58,7 @@ impl EnumType {
         format!("enum `{}`", self)
     }
 
-    pub fn display(
+    pub fn display_value(
         &self,
         memory: &MemoryRef,
         context: Definitions<'_>,

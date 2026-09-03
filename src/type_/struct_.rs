@@ -59,7 +59,7 @@ impl StructType {
         format!("struct `{}`", self)
     }
 
-    pub fn display(
+    pub fn display_value(
         &self,
         memory: &MemoryRef,
         context: Definitions<'_>,
