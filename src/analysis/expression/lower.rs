@@ -117,9 +117,9 @@ impl Expression {
             ExpressionKind::Break(expression) => expression.lower(ctx, out),
             ExpressionKind::Return(expression) => expression.lower(ctx, out),
             ExpressionKind::Continue(expression) => {
-                out.push(executable::Statement::Continue {
-                    label: expression.label.clone().map(Into::into),
-                });
+                let label: Option<Label> = expression.label.clone().map(Into::into);
+                ctx.check_continue(label.as_ref(), expression, ErrorLevel::Detailed)?;
+                out.push(executable::Statement::Continue { label });
                 Ok(Lowered::Diverges)
             }
 
@@ -357,23 +357,26 @@ impl AssignExpression {
 impl BreakExpression {
     fn lower(&self, ctx: &mut LoweringContext, out: &mut Out) -> Result<Lowered> {
         let label: Option<Label> = self.syn_repr.label.clone().map(Into::into);
+        let error_level = ErrorLevel::Detailed;
         match &self.value {
             // `break x` is an assignment to the loop's output, then a plain jump.
             Some(value) => {
-                let output = ctx.loop_output(label.as_ref())?.ok_or_else(|| {
-                    crate::Error::new(
-                        crate::ErrorId::BreakOutsideLoop,
-                        &self.syn_repr,
-                        "this loop cannot produce a value",
-                        "unexpected value",
-                        ErrorLevel::Detailed,
-                    )
-                })?;
+                let output = ctx
+                    .loop_output(label.as_ref(), &self.syn_repr, error_level)?
+                    .ok_or_else(|| {
+                        crate::Error::new(
+                            crate::ErrorId::BreakOutsideLoop,
+                            &self.syn_repr,
+                            "this loop cannot produce a value",
+                            "unexpected value",
+                            ErrorLevel::Detailed,
+                        )
+                    })?;
                 value.lower_into(ctx, Some(&output), out)?;
             }
             // Check the loop exists even when there is no value to place.
             None => {
-                ctx.loop_output(label.as_ref())?;
+                ctx.loop_output(label.as_ref(), &self.syn_repr, error_level)?;
             }
         }
         out.push(executable::Statement::Break { label });
@@ -500,13 +503,15 @@ impl WhileLoopExpression {
         let label: Option<Label> = self.syn_repr.label.clone().map(Into::into);
         let mut loop_body = Vec::new();
         // The loop is in scope while its own condition is lowered -- `'a: while break 'a {}`
-        // targets the loop being built. A `while` never produces a value, so a `break`
-        // inside it cannot carry one.
-        ctx.push_loop(label.clone(), None);
+        // targets the loop being built -- but an *unlabelled* jump there is rejected, since
+        // this loop's body has not run. A `while` never produces a value, so a `break`
+        // inside it cannot carry one either.
+        ctx.push_while_condition(label.clone());
         ctx.push_temp_scope();
         let condition = self.condition.lower_operand(ctx, &mut loop_body);
         let condition_temporaries = ctx.pop_temp_scope()?;
         let condition = condition?;
+        ctx.end_while_condition()?;
         let body = ctx.lower_block(&self.body, None);
         ctx.pop_loop()?;
 

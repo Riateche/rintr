@@ -178,6 +178,8 @@ impl FunctionBody {
         }
     }
 
+    // Superseded by `executable::Body::execute`; removed with the rest of the old path.
+    #[allow(dead_code)]
     pub fn execute(
         &self,
         context: &mut ExecutionContext<'_, '_>,
@@ -247,6 +249,7 @@ impl FunctionBody {
         &self.syn_repr
     }
 
+    #[allow(dead_code)]
     pub fn stack_frame_size_info(&self) -> Result<&StackFrameSizeInfo, Error> {
         self.stack_frame_size_info.as_ref().map_err(Clone::clone)
     }

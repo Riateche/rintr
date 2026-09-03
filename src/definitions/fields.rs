@@ -152,6 +152,21 @@ impl FieldsDefinitionKind {
         }
     }
 
+    /// The type of the field at `index`, in declaration order.
+    pub fn field_at_index(&self, index: usize) -> Result<&FieldDefinition> {
+        match self {
+            FieldsDefinitionKind::Named(fields) => fields.get_index(index).map(|(_, field)| field),
+            FieldsDefinitionKind::Unnamed(fields) => fields.get(index),
+            FieldsDefinitionKind::Unit => None,
+        }
+        .context(ErrorLevel::Detailed, "no such field")
+    }
+
+    /// The type of the field at `index`, in declaration order.
+    pub fn field_type(&self, index: usize) -> Result<&Type> {
+        self.field_at_index(index).map(|f| f.type_())
+    }
+
     /// The name of the field at `index`, or `None` when the fields are unnamed.
     ///
     /// An index past the end is an error, not an unnamed field.

@@ -21,6 +21,7 @@
 //!   separate pass stamping byte ranges onto nodes.
 //! * Drops are explicit [`Statement::Drop`]s rather than an implicit epilogue.
 
+mod execute;
 mod format;
 mod place;
 mod rvalue;
