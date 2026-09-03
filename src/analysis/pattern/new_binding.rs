@@ -70,7 +70,20 @@ impl NewBindingPattern {
         let frame = context.binding_frames.last_mut()?;
         frame.add_binding(Binding::new(self.ident.clone()));
         let type_ = context.local_type(&self.ident)?;
-        context.equalize_types(&type_, &self.syn_repr.span(), self_type, None)
+        context.equalize_types(&type_, &self.syn_repr.span(), self_type, None)?;
+        // `n @ subpattern` matches the same value the binding takes, so the subpattern has
+        // the same type. Without this, a literal in the subpattern never gets one and an
+        // unsuffixed `n @ 2` fails lowering with an unresolved inference variable.
+        if let Some(subpattern) = &mut self.subpattern {
+            subpattern.resolve(context)?;
+            context.equalize_types(
+                &subpattern.type_,
+                &subpattern.syn_repr.span(),
+                self_type,
+                None,
+            )?;
+        }
+        Ok(())
     }
 
     pub fn match_value(

@@ -90,17 +90,17 @@ fn let_else_on_enum() {
 fn literal_pattern() {
     assert_output(
         r#"
-        fn f(x: u32) {
+        fn f(x: i32) {
             match x {
-                1_u32 => println!("{}", 10_u32),
-                2_u32 => println!("{}", 20_u32),
-                _ => println!("{}", 30_u32),
+                1 => println!("{}", 10),
+                2 => println!("{}", 20),
+                _ => println!("{}", 30),
             }
         }
         fn main() {
-            f(1_u32);
-            f(2_u32);
-            f(3_u32);
+            f(1);
+            f(2);
+            f(3);
         }
         "#,
         "
@@ -117,8 +117,8 @@ fn bool_pattern() {
         r#"
         fn f(b: bool) {
             match b {
-                true => println!("{}", 1_u32),
-                false => println!("{}", 2_u32),
+                true => println!("{}", 1),
+                false => println!("{}", 2),
             }
         }
         fn main() {
@@ -139,9 +139,9 @@ fn char_pattern() {
         r#"
         fn f(c: char) {
             match c {
-                'a' => println!("{}", 1_u32),
-                'b' => println!("{}", 2_u32),
-                _ => println!("{}", 3_u32),
+                'a' => println!("{}", 1),
+                'b' => println!("{}", 2),
+                _ => println!("{}", 3),
             }
         }
         fn main() {
@@ -162,19 +162,19 @@ fn char_pattern() {
 fn const_pattern() {
     assert_output(
         r#"
-        const A: u32 = 1;
-        const B: u32 = 2;
-        fn f(x: u32) {
+        const A: i32 = 1;
+        const B: i32 = 2;
+        fn f(x: i32) {
             match x {
-                A => println!("{}", 10_u32),
-                B => println!("{}", 20_u32),
-                _ => println!("{}", 30_u32),
+                A => println!("{}", 10),
+                B => println!("{}", 20),
+                _ => println!("{}", 30),
             }
         }
         fn main() {
-            f(1_u32);
-            f(2_u32);
-            f(3_u32);
+            f(1);
+            f(2);
+            f(3);
         }
         "#,
         "
@@ -189,16 +189,16 @@ fn const_pattern() {
 fn or_pattern_literals() {
     assert_output(
         r#"
-        fn f(x: u32) {
+        fn f(x: i32) {
             match x {
-                1_u32 | 2_u32 => println!("{}", 10_u32),
-                _ => println!("{}", 20_u32),
+                1 | 2 => println!("{}", 10),
+                _ => println!("{}", 20),
             }
         }
         fn main() {
-            f(1_u32);
-            f(2_u32);
-            f(3_u32);
+            f(1);
+            f(2);
+            f(3);
         }
         "#,
         "
@@ -216,8 +216,8 @@ fn or_pattern_variants() {
         enum E { A, B, C }
         fn f(e: E) {
             match e {
-                E::A | E::B => println!("{}", 1_u32),
-                E::C => println!("{}", 2_u32),
+                E::A | E::B => println!("{}", 1),
+                E::C => println!("{}", 2),
             }
         }
         fn main() {
@@ -238,15 +238,15 @@ fn or_pattern_variants() {
 fn binding_with_subpattern() {
     assert_output(
         r#"
-        fn f(x: u32) {
+        fn f(x: i32) {
             match x {
-                n @ 2_u32 => println!("{}", n),
-                _ => println!("{}", 0_u32),
+                n @ 2 => println!("{}", n),
+                _ => println!("{}", 0),
             }
         }
         fn main() {
-            f(2_u32);
-            f(3_u32);
+            f(2);
+            f(3);
         }
         "#,
         "
@@ -261,11 +261,11 @@ fn parenthesized_pattern() {
     assert_output(
         r#"
         fn main() {
-            let (x) = 1_u32;
+            let (x) = 1;
             println!("{}", x);
             match x {
-                (1_u32) => println!("{}", 10_u32),
-                _ => println!("{}", 20_u32),
+                (1) => println!("{}", 10),
+                _ => println!("{}", 20),
             }
         }
         "#,
@@ -281,7 +281,7 @@ fn wildcard_pattern() {
     assert_output(
         r#"
         fn main() {
-            let x = 3_u32;
+            let x = 3;
             match x {
                 _ => println!("{}", x),
             }
@@ -295,15 +295,15 @@ fn wildcard_pattern() {
 fn match_guard() {
     assert_output(
         r#"
-        fn f(x: u32) {
+        fn f(x: i32) {
             match x {
-                n if n > 3_u32 => println!("{}", 1_u32),
-                _ => println!("{}", 2_u32),
+                n if n > 3 => println!("{}", 1),
+                _ => println!("{}", 2),
             }
         }
         fn main() {
-            f(5_u32);
-            f(1_u32);
+            f(5);
+            f(1);
         }
         "#,
         "
@@ -317,17 +317,17 @@ fn match_guard() {
 fn match_guard_falls_through_to_later_arm() {
     assert_output(
         r#"
-        fn f(x: u32) {
+        fn f(x: i32) {
             match x {
-                n if n > 3_u32 => println!("{}", 1_u32),
-                n if n > 0_u32 => println!("{}", 2_u32),
-                _ => println!("{}", 3_u32),
+                n if n > 3 => println!("{}", 1),
+                n if n > 0 => println!("{}", 2),
+                _ => println!("{}", 3),
             }
         }
         fn main() {
-            f(5_u32);
-            f(1_u32);
-            f(0_u32);
+            f(5);
+            f(1);
+            f(0);
         }
         "#,
         "
@@ -342,17 +342,17 @@ fn match_guard_falls_through_to_later_arm() {
 fn match_guard_reads_binding_from_pattern() {
     assert_output(
         r#"
-        enum E { A(u32), B }
+        enum E { A(i32), B }
         fn f(e: E) {
             match e {
-                E::A(v) if v > 10_u32 => println!("{}", v),
-                E::A(v) => println!("{}", 0_u32),
-                E::B => println!("{}", 1_u32),
+                E::A(v) if v > 10 => println!("{}", v),
+                E::A(v) => println!("{}", 0),
+                E::B => println!("{}", 1),
             }
         }
         fn main() {
-            f(E::A(20_u32));
-            f(E::A(5_u32));
+            f(E::A(20));
+            f(E::A(5));
             f(E::B);
         }
         "#,
@@ -435,7 +435,7 @@ fn tuple_variant_pattern_binds_field_at_nonzero_offset() {
                     println!("{}", b);
                     println!("{}", c);
                 }
-                E::W => println!("{}", 0_u32),
+                E::W => println!("{}", 0),
             }
         }
         fn main() {
@@ -463,7 +463,7 @@ fn struct_variant_pattern_binds_field_at_nonzero_offset() {
                     println!("{}", a);
                     println!("{}", b);
                 }
-                E::W => println!("{}", 0_u32),
+                E::W => println!("{}", 0),
             }
         }
         fn main() {
@@ -502,7 +502,7 @@ fn single_variant_enum_pattern() {
             println!("{}", b);
             let u = Unit::V;
             match u {
-                Unit::V => println!("{}", 5_u32),
+                Unit::V => println!("{}", 5),
             }
         }
         "#,
@@ -544,16 +544,16 @@ fn refutable_tuple_pattern_compares_every_field() {
         fn f(t: u32) {
             let pair = (1_u8, t);
             match pair {
-                (1_u8, 3_u32) => println!("{}", 10_u32),
-                (1_u8, 2_u32) => println!("{}", 20_u32),
-                (2_u8, 2_u32) => println!("{}", 30_u32),
-                _ => println!("{}", 40_u32),
+                (1_u8, 3_u32) => println!("{}", 10),
+                (1_u8, 2_u32) => println!("{}", 20),
+                (2_u8, 2_u32) => println!("{}", 30),
+                _ => println!("{}", 40),
             }
         }
         fn main() {
-            f(3_u32);
-            f(2_u32);
-            f(9_u32);
+            f(3);
+            f(2);
+            f(9);
         }
         "#,
         "
@@ -568,8 +568,8 @@ fn refutable_tuple_pattern_compares_every_field() {
 fn nested_pattern() {
     assert_output(
         r#"
-        enum E { A(u32), B }
-        struct S { e: E, n: u32 }
+        enum E { A(i32), B }
+        struct S { e: E, n: i32 }
         fn f(s: S) {
             match s {
                 S { e: E::A(v), n } => {
@@ -580,8 +580,8 @@ fn nested_pattern() {
             }
         }
         fn main() {
-            f(S { e: E::A(5_u32), n: 9_u32 });
-            f(S { e: E::B, n: 7_u32 });
+            f(S { e: E::A(5), n: 9 });
+            f(S { e: E::B, n: 7 });
         }
         "#,
         "
@@ -596,9 +596,9 @@ fn nested_pattern() {
 fn field_bound_twice_in_pattern() {
     assert_error!(
         r#"
-        struct S { a: u32, b: u32 }
+        struct S { a: i32, b: i32 }
         fn main() {
-            let s = S { a: 1_u32, b: 2_u32 };
+            let s = S { a: 1, b: 2 };
             let S { a, a } = s;
             println!("{}", a);
         }
@@ -619,11 +619,11 @@ fn field_bound_twice_in_pattern() {
 fn tuple_variant_used_as_unit_pattern() {
     assert_error!(
         r#"
-        enum E { A(u32) }
+        enum E { A(i32) }
         fn main() {
-            let e = E::A(1_u32);
+            let e = E::A(1);
             match e {
-                E::A => println!("{}", 1_u32),
+                E::A => println!("{}", 1),
             }
         }
         "#,
@@ -631,7 +631,7 @@ fn tuple_variant_used_as_unit_pattern() {
     Error: expected unit struct, unit variant or constant, found enum variant `A`
        ╭─[ main.rs:5:9 ]
        │
-     5 │         E::A => println!("{}", 1_u32),
+     5 │         E::A => println!("{}", 1),
        │         ──┬─
        │           ╰─── not a valid pattern
     ───╯
@@ -644,20 +644,20 @@ fn or_pattern_alternatives_must_have_one_type() {
     assert_error!(
         r#"
         fn main() {
-            let x = 1_u32;
+            let x = 1;
             match x {
-                1_u32 | true => println!("{}", 10_u32),
-                _ => println!("{}", 20_u32),
+                1 | true => println!("{}", 10),
+                _ => println!("{}", 20),
             }
         }
         "#,
         @"
-    Error: type mismatch: expected `bool`, provided `u32`
+    Error: type mismatch: expected `bool`, provided `i32`
        ╭─[ main.rs:2:13 ]
        │
-     2 │     let x = 1_u32;
-       │             ──┬──
-       │               ╰──── type mismatch
+     2 │     let x = 1;
+       │             ┬
+       │             ╰── type mismatch
     ───╯
     "
     );
@@ -671,8 +671,8 @@ fn const_pattern_type_mismatch() {
         fn main() {
             let x = 1_u64;
             match x {
-                A => println!("{}", 10_u32),
-                _ => println!("{}", 20_u32),
+                A => println!("{}", 10),
+                _ => println!("{}", 20),
             }
         }
         "#,

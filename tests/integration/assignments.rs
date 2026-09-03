@@ -11,11 +11,11 @@ fn simple_assignment() {
     assert_output(
         r#"
         fn main() {
-            let mut x = 1_u32;
+            let mut x = 1;
             println!("{}", x);
-            x = 2_u32;
+            x = 2;
             println!("{}", x);
-            x = 3_u32;
+            x = 3;
             println!("{}", x);
         }
         "#,
@@ -135,11 +135,11 @@ fn assign_field_through_mutable_reference() {
 fn assign_enum_value() {
     assert_output(
         r#"
-        enum E { A(u32), B }
+        enum E { A(i32), B }
         fn main() {
             let mut e = E::B;
             println!("{}", e);
-            e = E::A(7_u32);
+            e = E::A(7);
             println!("{}", e);
         }
         "#,

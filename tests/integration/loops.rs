@@ -563,10 +563,10 @@ fn while_loop() {
     assert_output(
         r#"
         fn main() {
-            let mut i = 0_u32;
-            while i < 3_u32 {
+            let mut i = 0;
+            while i < 3 {
                 println!("{}", i);
-                i = i + 1_u32;
+                i = i + 1;
             }
         }
         "#,
@@ -583,9 +583,9 @@ fn while_loop_condition_false_at_entry() {
     assert_output(
         r#"
         fn main() {
-            let mut n = 0_u32;
+            let mut n = 0;
             while false {
-                n = n + 1_u32;
+                n = n + 1;
             }
             println!("{}", n);
         }
@@ -599,12 +599,12 @@ fn while_break() {
     assert_output(
         r#"
         fn main() {
-            let mut i = 0_u32;
-            while i < 10_u32 {
-                if i == 3_u32 {
+            let mut i = 0;
+            while i < 10 {
+                if i == 3 {
                     break;
                 }
-                i = i + 1_u32;
+                i = i + 1;
             }
             println!("{}", i);
         }
@@ -618,11 +618,11 @@ fn while_continue() {
     assert_output(
         r#"
         fn main() {
-            let mut i = 0_u32;
-            let mut n = 0_u32;
-            while i < 5_u32 {
-                i = i + 1_u32;
-                if i == 3_u32 {
+            let mut i = 0;
+            let mut n = 0;
+            while i < 5 {
+                i = i + 1;
+                if i == 3 {
                     continue;
                 }
                 n = n + i;
@@ -638,15 +638,15 @@ fn while_continue() {
 fn while_return() {
     assert_output(
         r#"
-        fn f() -> u32 {
-            let mut i = 0_u32;
-            while i < 10_u32 {
-                if i == 4_u32 {
+        fn f() -> i32 {
+            let mut i = 0;
+            while i < 10 {
+                if i == 4 {
                     return i;
                 }
-                i = i + 1_u32;
+                i = i + 1;
             }
-            99_u32
+            99
         }
         fn main() {
             println!("{}", f());
@@ -661,18 +661,18 @@ fn double_while_break_outer_label() {
     assert_output(
         r#"
         fn main() {
-            let mut i = 0_u32;
-            let mut n = 0_u32;
-            'outer: while i < 10_u32 {
-                let mut j = 0_u32;
-                while j < 10_u32 {
-                    if j > 1_u32 {
+            let mut i = 0;
+            let mut n = 0;
+            'outer: while i < 10 {
+                let mut j = 0;
+                while j < 10 {
+                    if j > 1 {
                         break 'outer;
                     }
-                    n = n + 1_u32;
-                    j = j + 1_u32;
+                    n = n + 1;
+                    j = j + 1;
                 }
-                i = i + 1_u32;
+                i = i + 1;
             }
             println!("{}", i);
             println!("{}", n);
@@ -690,18 +690,18 @@ fn double_while_break_inner() {
     assert_output(
         r#"
         fn main() {
-            let mut i = 0_u32;
-            let mut n = 0_u32;
-            while i < 3_u32 {
-                let mut j = 0_u32;
-                while j < 10_u32 {
-                    if j > 1_u32 {
+            let mut i = 0;
+            let mut n = 0;
+            while i < 3 {
+                let mut j = 0;
+                while j < 10 {
+                    if j > 1 {
                         break;
                     }
-                    n = n + 1_u32;
-                    j = j + 1_u32;
+                    n = n + 1;
+                    j = j + 1;
                 }
-                i = i + 1_u32;
+                i = i + 1;
             }
             println!("{}", i);
             println!("{}", n);
@@ -719,15 +719,15 @@ fn while_inside_loop_with_labels() {
     assert_output(
         r#"
         fn main() {
-            let mut n = 0_u32;
+            let mut n = 0;
             'outer: loop {
-                let mut j = 0_u32;
-                while j < 10_u32 {
-                    n = n + 1_u32;
-                    if n > 4_u32 {
+                let mut j = 0;
+                while j < 10 {
+                    n = n + 1;
+                    if n > 4 {
                         break 'outer;
                     }
-                    j = j + 1_u32;
+                    j = j + 1;
                 }
             }
             println!("{}", n);
@@ -742,18 +742,18 @@ fn while_condition_type_mismatch() {
     assert_error!(
         r#"
         fn main() {
-            while 1_u32 {
-                println!("{}", 1_u32);
+            while 1 {
+                println!("{}", 1);
             }
         }
         "#,
         @"
-    Error: type mismatch: expected `bool`, provided `u32`
+    Error: type mismatch: expected `bool`, provided `i32`
        ╭─[ main.rs:2:11 ]
        │
-     2 │     while 1_u32 {
-       │           ──┬──
-       │             ╰──── type mismatch
+     2 │     while 1 {
+       │           ┬
+       │           ╰── type mismatch
     ───╯
     "
     );
@@ -764,20 +764,20 @@ fn while_body_disallows_non_unit_value() {
     assert_error!(
         r#"
         fn main() {
-            let mut i = 0_u32;
-            while i < 1_u32 {
-                i = i + 1_u32;
-                5_u32
+            let mut i = 0;
+            while i < 1 {
+                i = i + 1;
+                5
             }
         }
         "#,
         @"
-    Error: type mismatch: expected `()`, provided `u32`
+    Error: type mismatch: expected `()`, provided `i32`
        ╭─[ main.rs:5:9 ]
        │
-     5 │         5_u32
-       │         ──┬──
-       │           ╰──── type mismatch
+     5 │         5
+       │         ┬
+       │         ╰── type mismatch
     ───╯
     "
     );
@@ -788,9 +788,9 @@ fn while_break_with_value_not_allowed() {
     assert_error!(
         r#"
         fn main() {
-            let mut i = 0_u32;
-            while i < 1_u32 {
-                break 5_u32;
+            let mut i = 0;
+            while i < 1 {
+                break 5;
             }
         }
         "#,
@@ -798,9 +798,9 @@ fn while_break_with_value_not_allowed() {
     Error: this loop cannot produce a value
        ╭─[ main.rs:4:9 ]
        │
-     4 │         break 5_u32;
-       │         ─────┬─────
-       │              ╰─────── unexpected value
+     4 │         break 5;
+       │         ───┬───
+       │            ╰───── unexpected value
     ───╯
     "
     );
