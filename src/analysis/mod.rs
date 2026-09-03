@@ -96,19 +96,23 @@ enum BlockOrExpression {
 }
 
 fn missing_fields_error_text<T: Display>(missing: &[T]) -> String {
-    if missing.len() > 3 {
-        let first_three = format!("`{}`", missing[..3].iter().format(", "));
+    let quoted = missing.iter().map(|field| format!("`{field}`")).collect_vec();
+    if quoted.len() > 3 {
+        let rest = quoted.len() - 3;
         format!(
             "fields {} and {} other field{}",
-            first_three,
-            missing.len() - 3,
-            (missing.len() - 3) > 1
+            quoted[..3].iter().format(", "),
+            rest,
+            if rest > 1 { "s" } else { "" },
         )
-    } else if missing.len() > 1 {
-        let except_last = format!("`{}`", missing[..missing.len() - 1].iter().format(", "));
-        format!("fields {} and {}", except_last, missing.last().unwrap())
+    } else if quoted.len() > 1 {
+        format!(
+            "fields {} and {}",
+            quoted[..quoted.len() - 1].iter().format(", "),
+            quoted.last().unwrap(),
+        )
     } else {
-        format!("field `{}`", missing[0])
+        format!("field {}", quoted[0])
     }
 }
 
