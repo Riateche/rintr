@@ -231,11 +231,13 @@ impl BodyDisplay<'_> {
                 }
                 writeln!(f, "{}}}", indent(depth))
             }
-            Statement::Break { label } => writeln!(f, "break{};", LabelSuffix(label.as_ref())),
-            Statement::Continue { label } => {
+            Statement::Break { label, .. } => {
+                writeln!(f, "break{};", LabelSuffix(label.as_ref()))
+            }
+            Statement::Continue { label, .. } => {
                 writeln!(f, "continue{};", LabelSuffix(label.as_ref()))
             }
-            Statement::Return => writeln!(f, "return;"),
+            Statement::Return { .. } => writeln!(f, "return;"),
         }
     }
 
@@ -605,7 +607,10 @@ mod tests {
                             Place::local(ret),
                             Rvalue::Place(operand(Place::local(out.clone()))),
                         ),
-                        Statement::Break { label: None },
+                        Statement::Break {
+                            label: None,
+                            span: Span::call_site(),
+                        },
                     ]),
                 },
                 // `while cond { continue; }` after lowering.
@@ -615,12 +620,20 @@ mod tests {
                         assign(Place::local(cond.clone()), int("0u32")),
                         Statement::If {
                             condition: operand(Place::local(cond)),
-                            then_block: Block::new(vec![Statement::Continue { label: None }]),
-                            else_block: Some(Block::new(vec![Statement::Break { label: None }])),
+                            then_block: Block::new(vec![Statement::Continue {
+                                label: None,
+                                span: Span::call_site(),
+                            }]),
+                            else_block: Some(Block::new(vec![Statement::Break {
+                                label: None,
+                                span: Span::call_site(),
+                            }])),
                         },
                     ]),
                 },
-                Statement::Return,
+                Statement::Return {
+                    span: Span::call_site(),
+                },
             ],
         );
         insta::assert_snapshot!(body.display(), @"

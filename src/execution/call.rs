@@ -2,14 +2,15 @@
 
 use {
     crate::{
-        analysis::ConstBody,
         bail,
         builtins::{BuiltinFunctionArgument, BuiltinFunctionInput},
         definitions::{ConstDefinition, FunctionDefinition, FunctionImplementation},
         error::{Error, ErrorId, ErrorLevel, Result},
-        execution::{CallFrame, ExecutionContext, ExpressionOutput, MemoryRef},
+        executable,
+        execution::{CallFrame, ExecutionContext, MemoryRef},
         scopes::Definitions,
     },
+    indexmap::IndexMap,
     proc_macro2::Span,
     std::borrow::Cow,
 };
@@ -103,6 +104,10 @@ pub fn call_function(
     }
 }
 
+/// Evaluate a const into `output_memory`.
+///
+/// Const evaluation gets a frame of its own and no stdout: a const must not have side
+/// effects, and it can run during item type resolution, long before the program does.
 pub fn evaluate_const(
     context: &mut ExecutionContext<'_, '_>,
     definition: &ConstDefinition,
@@ -112,31 +117,31 @@ pub fn evaluate_const(
     if let Some(generics) = definition.impl_or_trait_params() {
         generics.ensure_all_set(span, context.error_level)?;
     }
-    let body = definition.analyzed_body(context.interpreter, context.error_level)?;
+    let body = definition.lowered_body(context.interpreter, context.error_level)?;
     execute_const_body(
         context.interpreter,
         &body,
         output_memory,
         context.error_level,
+        span,
     )
 }
 
-/// Evaluate an analyzed const body in a frame of its own.
+/// Evaluate a lowered const body in a frame of its own.
 ///
-/// Allocates from the interpreter's single [`Memory`], reached through `interpreter` --
-/// const evaluation and execution share one, so a const evaluated during item resolution
-/// leaves its values addressable later.
+/// Allocates from the interpreter's single [`Memory`](crate::execution::Memory), reached
+/// through `interpreter` -- const evaluation and execution share one, so a const evaluated
+/// during item resolution leaves its values addressable later.
 pub fn execute_const_body(
     interpreter: Definitions<'_>,
-    body: &ConstBody,
+    body: &executable::Body,
     output_memory: &MemoryRef,
     error_level: ErrorLevel,
+    span: &Span,
 ) -> Result<MemoryRef> {
-    let stack_frame_size_info = body.stack_frame_size_info()?;
-    let stack_memory = interpreter
-        .memory
-        .allocate(stack_frame_size_info.stack_frame_size, 1)?;
-    let mut frame = CallFrame::new(stack_memory, stack_frame_size_info.locals.clone());
+    // The frame is a placeholder: `Body::execute` builds the real one from the body's own
+    // locals. This one exists only because `ExecutionContext` needs a frame to borrow.
+    let mut frame = CallFrame::new(MemoryRef::empty(), IndexMap::new());
     let mut context = ExecutionContext {
         interpreter,
         // Const evaluation never prints -- see `ExecutionContext::stdout`.
@@ -146,15 +151,6 @@ pub fn execute_const_body(
         self_stack_frame_slice: None,
         self_type: None,
     };
-    match body.execute(&mut context)? {
-        ExpressionOutput::Value(value) => {
-            output_memory.set_from(&value)?;
-            Ok(output_memory.clone())
-        }
-        ExpressionOutput::Break(request) => Err(request.break_outside_loop_error(error_level)),
-        ExpressionOutput::Continue(request) => {
-            Err(request.continue_outside_loop_error(error_level))
-        }
-        ExpressionOutput::Return(request) => Err(request.return_outside_fn_error(error_level)),
-    }
+    body.execute_const(&mut context, output_memory, span)?;
+    Ok(output_memory.clone())
 }

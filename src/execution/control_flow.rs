@@ -35,6 +35,8 @@ pub struct ContinueRequest {
 }
 
 impl ContinueRequest {
+    // Superseded by the executable representation; removed with the rest of the old path.
+    #[allow(dead_code)]
     pub fn continue_outside_loop_error(&self, error_level: ErrorLevel) -> Error {
         Error::new(
             ErrorId::ContinueOutsideLoop,
@@ -53,6 +55,8 @@ pub struct BreakRequest {
 }
 
 impl BreakRequest {
+    // Superseded by the executable representation; removed with the rest of the old path.
+    #[allow(dead_code)]
     pub fn break_outside_loop_error(&self, error_level: ErrorLevel) -> Error {
         Error::new(
             ErrorId::BreakOutsideLoop,
@@ -65,11 +69,15 @@ impl BreakRequest {
 }
 
 pub struct ReturnRequest {
+    // Superseded by `executable::Statement::Return`, which carries its own span.
+    #[allow(dead_code)]
     pub span: Span,
     pub value: Option<MemoryRef>,
 }
 
 impl ReturnRequest {
+    // Superseded by the executable representation; removed with the rest of the old path.
+    #[allow(dead_code)]
     pub fn return_outside_fn_error(&self, error_level: ErrorLevel) -> Error {
         Error::new(
             ErrorId::ReturnOutsideFn,

@@ -85,6 +85,7 @@ pub struct PackageDefinitions {
     /// The same bodies, lowered. Lowering is per function, not per instantiation: a call
     /// site substitutes its type arguments into a clone of the lowered form.
     pub lowered_bodies: DefinitionCache<ScopePath, executable::Body>,
+    pub lowered_const_bodies: DefinitionCache<(ScopePath, Ident), executable::Body>,
     pub const_bodies: DefinitionCache<(ScopePath, Ident), ConstBody>,
     /// Bounds declared by each scope's owner, computed on first request.
     pub bounds: DefinitionCache<ScopePath, Bounds>,

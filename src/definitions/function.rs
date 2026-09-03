@@ -440,6 +440,8 @@ impl FunctionDefinition {
         }
     }
 
+    // Superseded by the executable representation; removed with the rest of the old path.
+    #[allow(dead_code)]
     pub fn analyzed_body(
         &self,
         context: Definitions<'_>,

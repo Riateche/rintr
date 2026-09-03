@@ -24,6 +24,13 @@ use {
     std::borrow::Cow,
 };
 
+/// Whether a body may `return`.
+#[derive(Debug, Clone, Copy, PartialEq)]
+enum BodyKind {
+    Function,
+    Const,
+}
+
 /// How a statement finished.
 ///
 /// Much smaller than the analysed body's `ExpressionOutput`: no variant carries a value,
@@ -31,9 +38,10 @@ use {
 #[must_use]
 enum Flow {
     Normal,
-    Break(Option<crate::execution::Label>),
-    Continue(Option<crate::execution::Label>),
-    Return,
+    /// The span is the jump's own, for an error if it reaches the top of a body.
+    Break(Option<crate::execution::Label>, Span),
+    Continue(Option<crate::execution::Label>, Span),
+    Return(Span),
 }
 
 /// Propagate anything that is not ordinary completion.
@@ -58,6 +66,30 @@ impl Body {
         output_memory: &MemoryRef,
         span: &Span,
     ) -> Result<()> {
+        self.execute_inner(context, arguments, output_memory, span, BodyKind::Function)
+    }
+
+    /// Run this body as a const initializer.
+    ///
+    /// A const has no function to return from, so a `return` that reaches the top is an
+    /// error rather than ordinary completion.
+    pub fn execute_const(
+        &self,
+        context: &mut ExecutionContext<'_, '_>,
+        output_memory: &MemoryRef,
+        span: &Span,
+    ) -> Result<()> {
+        self.execute_inner(context, &[], output_memory, span, BodyKind::Const)
+    }
+
+    fn execute_inner(
+        &self,
+        context: &mut ExecutionContext<'_, '_>,
+        arguments: &[MemoryRef],
+        output_memory: &MemoryRef,
+        span: &Span,
+        kind: BodyKind,
+    ) -> Result<()> {
         let layout = self.frame_layout(context.interpreter, span)?;
         let stack_memory = context.memory().allocate(layout.size, 1)?;
         let mut frame = CallFrame::new(stack_memory, layout.locals);
@@ -81,12 +113,33 @@ impl Body {
             self_stack_frame_slice: None,
             self_type: None,
         };
-        // `Return` is ordinary completion here: the return place was assigned before the
-        // jump, so there is nothing left to do but stop.
+        // In a function, `Return` is ordinary completion: the return place was assigned
+        // before the jump, so there is nothing left to do but stop. A const has no function
+        // to return from.
         match self.block.execute(self, &mut context)? {
-            Flow::Normal | Flow::Return => {}
-            Flow::Break(_) => bail!(context.error_level, "`break` outside of a loop"),
-            Flow::Continue(_) => bail!(context.error_level, "`continue` outside of a loop"),
+            Flow::Normal => {}
+            Flow::Return(_) if kind == BodyKind::Function => {}
+            Flow::Return(span) => bail!(Error::new(
+                ErrorId::ReturnOutsideFn,
+                &span,
+                "`return` statement outside of function body",
+                "cannot `return` outside of a function",
+                context.error_level,
+            )),
+            Flow::Break(_, span) => bail!(Error::new(
+                ErrorId::BreakOutsideLoop,
+                &span,
+                "`break` outside of a loop or labeled block",
+                "cannot `break` outside of a loop or labeled block",
+                context.error_level,
+            )),
+            Flow::Continue(_, span) => bail!(Error::new(
+                ErrorId::ContinueOutsideLoop,
+                &span,
+                "`continue` outside of a loop or labeled block",
+                "cannot `continue` outside of a loop or labeled block",
+                context.error_level,
+            )),
         }
         let result = context.frame.local_memory(&self.return_place)?;
         output_memory.set_from(&result)?;
@@ -158,8 +211,8 @@ impl Statement {
             Statement::Loop { label, body: block } => loop {
                 match block.execute(body, context)? {
                     Flow::Normal => {}
-                    Flow::Continue(target) if targets(&target, label) => {}
-                    Flow::Break(target) if targets(&target, label) => return Ok(Flow::Normal),
+                    Flow::Continue(target, _) if targets(&target, label) => {}
+                    Flow::Break(target, _) if targets(&target, label) => return Ok(Flow::Normal),
                     // Aimed at an enclosing loop, or leaving the function.
                     flow => return Ok(flow),
                 }
@@ -185,9 +238,9 @@ impl Statement {
                     context.error_level,
                 ))
             }
-            Statement::Break { label } => Ok(Flow::Break(label.clone())),
-            Statement::Continue { label } => Ok(Flow::Continue(label.clone())),
-            Statement::Return => Ok(Flow::Return),
+            Statement::Break { label, span } => Ok(Flow::Break(label.clone(), span.clone())),
+            Statement::Continue { label, span } => Ok(Flow::Continue(label.clone(), span.clone())),
+            Statement::Return { span } => Ok(Flow::Return(span.clone())),
         }
     }
 }

@@ -21,7 +21,7 @@ use {
     crate::{
         Context,
         analysis::{
-            FunctionBody, LocalBindingIdent,
+            ConstBody, FunctionBody, LocalBindingIdent,
             block::Block,
             local::{Local, LocalInitValue},
             pattern::{Pattern, PatternKind},
@@ -399,6 +399,39 @@ impl FunctionBody {
             arguments,
             return_local,
             block,
+        )
+    }
+}
+
+impl ConstBody {
+    /// Lower this const to the representation execution runs on.
+    ///
+    /// A const is a body with no arguments whose whole content is one expression, assigned
+    /// to the return place. Temporaries the expression needs are dropped after it, like any
+    /// other statement's.
+    pub fn lower(&self) -> Result<executable::Body> {
+        let mut ctx = LoweringContext::new(self.locals().clone(), self.return_local().clone());
+        let return_place = ctx.return_place().clone();
+
+        let mut statements = Vec::new();
+        ctx.push_temp_scope();
+        let result = self
+            .expression()
+            .lower_into(&mut ctx, Some(&return_place), &mut statements);
+        let temporaries = ctx.pop_temp_scope()?;
+        result?;
+        for local in temporaries.into_iter().rev() {
+            statements.push(executable::Statement::Drop(local));
+        }
+
+        ctx.ensure_balanced()?;
+        let return_local = self.return_local().clone();
+        executable::Body::new(
+            self.syn_repr().ident().clone(),
+            ctx.locals(),
+            Vec::new(),
+            return_local,
+            executable::Block::new(statements),
         )
     }
 }
