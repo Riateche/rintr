@@ -396,13 +396,12 @@ pub fn resolve_path_as_import(
             Type::Numeric(_) | Type::Str | Type::Never => Ok(
                 ResolvedImportPath::TypeNamespaceItem(TypeNamespaceItemKind::PrimitiveType(type_)),
             ),
-            Type::Slice { .. }
+            Type::Slice(_)
             | Type::Tuple(_)
             | Type::Enum(..)
             | Type::Struct(..)
             | Type::Fn(..)
-            | Type::Ref { .. }
-            | Type::RefMut { .. }
+            | Type::Ref(_)
             | Type::Pointer(_)
             | Type::GenericParameter(..)
             | Type::AssociatedType(_)

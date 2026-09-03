@@ -51,7 +51,7 @@ impl TypeKey {
             Type::Numeric(type_) => TypeKey::Numeric(*type_),
             Type::Str => TypeKey::Str,
             Type::Never => TypeKey::Never,
-            Type::Slice { item } => TypeKey::Slice(Box::new(TypeKey::of(item))),
+            Type::Slice(type_) => TypeKey::Slice(Box::new(TypeKey::of(type_.item()))),
             Type::Tuple(type_) => TypeKey::Tuple(type_.fields().iter().map(TypeKey::of).collect()),
             Type::Enum(type_) => TypeKey::Enum(type_.enum_scope_path().clone()),
             Type::Struct(type_) => TypeKey::Struct(type_.struct_scope_path().clone()),
@@ -59,8 +59,14 @@ impl TypeKey {
                 arguments: type_.arguments().iter().map(TypeKey::of).collect(),
                 return_type: Box::new(TypeKey::of(type_.return_type())),
             },
-            Type::Ref { target } => TypeKey::Ref(Box::new(TypeKey::of(target))),
-            Type::RefMut { target } => TypeKey::RefMut(Box::new(TypeKey::of(target))),
+            Type::Ref(type_) => {
+                let target = Box::new(TypeKey::of(type_.target()));
+                if type_.is_mutable() {
+                    TypeKey::RefMut(target)
+                } else {
+                    TypeKey::Ref(target)
+                }
+            }
             Type::Pointer(type_) => TypeKey::Pointer {
                 target: Box::new(TypeKey::of(type_.target())),
                 is_mutable: type_.is_mutable(),

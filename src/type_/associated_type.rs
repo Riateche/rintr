@@ -1,5 +1,6 @@
 use {
     crate::{
+        PackageId,
         definitions::TraitInstance,
         error::{Context, ErrorLevel, Result},
         scopes::Definitions,
@@ -16,7 +17,7 @@ use {
 // TODO: remove
 #[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize)]
 pub struct UnresolvedAssociatedType {
-    self_type: Type,
+    self_type: Box<Type>,
     trait_: TraitInstance,
     ident: Ident,
 }
@@ -24,10 +25,18 @@ pub struct UnresolvedAssociatedType {
 impl UnresolvedAssociatedType {
     pub fn new(self_type: Type, trait_: TraitInstance, ident: Ident) -> Self {
         Self {
-            self_type,
+            self_type: Box::new(self_type),
             trait_,
             ident,
         }
+    }
+
+    pub fn description_for_error(&self) -> String {
+        format!("associated type `{}`", self)
+    }
+
+    pub fn owner_package(&self) -> &PackageId {
+        self.self_type.owner_package()
     }
 
     pub fn substitute_params(
@@ -70,12 +79,7 @@ impl UnresolvedAssociatedType {
             return Ok(resolved);
         }
 
-        Ok(Self {
-            self_type: new_self_type,
-            trait_: new_trait,
-            ident: self.ident.clone(),
-        }
-        .into())
+        Ok(Self::new(new_self_type, new_trait, self.ident.clone()).into())
     }
 
     pub fn self_type(&self) -> &Type {

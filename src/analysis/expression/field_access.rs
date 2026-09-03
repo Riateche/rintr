@@ -66,7 +66,7 @@ impl FieldAccessExpression {
         // Field access auto-dereferences, so look past any references the base is
         // wrapped in and remember how many, so that execution can unwrap the same
         // number of them.
-        while self.base.type_().is_ref_or_ref_mut() {
+        while self.base.type_().is_ref() {
             *self.base = Expression::new_dereference((*self.base).clone())?;
         }
         let field_type = match self.base.type_() {

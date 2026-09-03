@@ -28,10 +28,6 @@ impl TupleType {
         &self.0
     }
 
-    pub fn has_type_params(&self) -> bool {
-        self.0.iter().any(|t| t.has_type_params())
-    }
-
     pub fn substitute_params(
         &self,
         context: Definitions<'_>,

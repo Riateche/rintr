@@ -3,7 +3,7 @@ use {
         analysis::{context::AnalysisContext, expression::Expression},
         error::{ErrorLevel, Result, ResultCollector},
         scopes::Definitions,
-        type_::Type,
+        type_::{RefType, Type},
     },
     derive_more::From,
     indexmap::IndexMap,
@@ -59,12 +59,7 @@ impl ReferenceExpression {
     pub fn resolve(&mut self, context: &mut AnalysisContext<'_>, self_type: &Type) -> Result<()> {
         let mut results = ResultCollector::new(context.error_level, &self.syn_repr.span());
         results.add(self.base.resolve(context));
-        let target = Box::new(self.base.type_.clone());
-        let type_ = if self.syn_repr.is_mutable() {
-            Type::RefMut { target }
-        } else {
-            Type::Ref { target }
-        };
+        let type_: Type = RefType::new(self.base.type_.clone(), self.syn_repr.is_mutable()).into();
         results.add(context.equalize_types(&type_, &self.syn_repr.span(), self_type, None));
         results.into()
     }

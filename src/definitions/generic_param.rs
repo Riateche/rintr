@@ -2,7 +2,7 @@
 
 use {
     crate::{
-        ScopePath, bail,
+        PackageId, ScopePath, bail,
         definitions::{TraitInstance, bounds::Bounds},
         ensure,
         error::{Error, ErrorId, ErrorLevel, Result},
@@ -63,6 +63,14 @@ impl TypeParameter {
 
     pub fn default(&self) -> Option<&Arc<syn::Type>> {
         self.0.default.as_ref()
+    }
+
+    pub fn description_for_error(&self) -> String {
+        format!("type parameter `{}`", self.ident())
+    }
+
+    pub fn owner_package(&self) -> &PackageId {
+        self.declaration_scope_path().package_id()
     }
 }
 

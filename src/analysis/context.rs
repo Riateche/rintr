@@ -278,9 +278,7 @@ pub fn type_substitutions(type1: &Type, type2: &Type) -> Option<Vec<(Type, Type)
                 None
             }
         }
-        (Type::Slice { item: item1 }, Type::Slice { item: item2 }) => {
-            type_substitutions(item1, item2)
-        }
+        (Type::Slice(type1), Type::Slice(type2)) => type_substitutions(type1.item(), type2.item()),
         (Type::Tuple(type1), Type::Tuple(type2)) => {
             type_substitutions_multi(type1.fields(), type2.fields())
         }
@@ -294,11 +292,8 @@ pub fn type_substitutions(type1: &Type, type2: &Type) -> Option<Vec<(Type, Type)
             once(type1.return_type()).chain(type1.arguments()),
             once(type2.return_type()).chain(type2.arguments()),
         ),
-        (Type::Ref { target: target1 }, Type::Ref { target: target2 }) => {
-            type_substitutions(target1, target2)
-        }
-        (Type::RefMut { target: target1 }, Type::RefMut { target: target2 }) => {
-            type_substitutions(target1, target2)
+        (Type::Ref(type1), Type::Ref(type2)) if type1.is_mutable() == type2.is_mutable() => {
+            type_substitutions(type1.target(), type2.target())
         }
         (Type::AssociatedType(type1), Type::AssociatedType(type2)) => {
             if type1.ident() == type2.ident()

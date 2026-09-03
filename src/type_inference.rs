@@ -5,7 +5,7 @@ use {
         error::{Error, ErrorId, ErrorLevel, Result, unsupported},
         path_resolver::{PathContext, resolve_path_as_type},
         scopes::Definitions,
-        type_::{PointerType, Type},
+        type_::{PointerType, RefType, Type},
     },
     indexmap::IndexMap,
     proc_macro2::Span,
@@ -30,9 +30,7 @@ pub fn syn_type_to_type(
         syn::Type::Slice(slice) => {
             let item =
                 syn_type_to_type(context, scope_path, &slice.elem, path_context, error_level)?;
-            Ok(Type::Slice {
-                item: Box::new(item),
-            })
+            Ok(Type::new_slice(item))
         }
         syn::Type::Tuple(tuple) if tuple.elems.is_empty() => Ok(Type::UNIT),
         syn::Type::Reference(reference) => {
@@ -43,15 +41,7 @@ pub fn syn_type_to_type(
                 path_context,
                 error_level,
             )?;
-            if reference.mutability.is_some() {
-                Ok(Type::RefMut {
-                    target: Box::new(target),
-                })
-            } else {
-                Ok(Type::Ref {
-                    target: Box::new(target),
-                })
-            }
+            Ok(RefType::new(target, reference.mutability.is_some()).into())
         }
         syn::Type::Ptr(type_) => {
             let target =

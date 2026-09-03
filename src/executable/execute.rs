@@ -297,7 +297,7 @@ impl Place {
                 }
                 Projection::Deref => {
                     let target = match &type_ {
-                        Type::Ref { target } | Type::RefMut { target } => (**target).clone(),
+                        Type::Ref(reference) => reference.target().clone(),
                         Type::Pointer(pointer) => pointer.target().clone(),
                         _ => bail!(context.error_level, "cannot dereference `{type_}`"),
                     };

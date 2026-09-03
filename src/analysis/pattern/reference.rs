@@ -4,7 +4,7 @@ use {
         error::{ErrorLevel, Result},
         execution::{ExecutionContext, MemoryRef},
         scopes::Definitions,
-        type_::Type,
+        type_::{RefType, Type},
     },
     indexmap::IndexMap,
     proc_macro2::Span,
@@ -29,12 +29,8 @@ impl ReferencePattern {
 
     pub fn resolve(&mut self, context: &mut AnalysisContext<'_>, self_type: &Type) -> Result<()> {
         self.inner.resolve(context)?;
-        let target = Box::new(self.inner.type_.clone());
-        let expected_type = if self.syn_repr.mutability.is_some() {
-            Type::RefMut { target }
-        } else {
-            Type::Ref { target }
-        };
+        let expected_type: Type =
+            RefType::new(self.inner.type_.clone(), self.syn_repr.mutability.is_some()).into();
         context.equalize_types(&expected_type, &self.syn_repr.span(), self_type, None)
     }
 

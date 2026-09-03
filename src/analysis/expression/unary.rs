@@ -9,7 +9,7 @@ use {
         error::{Context, Error, ErrorId, ErrorLevel, Result, ResultCollector},
         operators::unary_op_to_trait,
         scopes::Definitions,
-        type_::Type,
+        type_::{RefType, Type},
     },
     derive_more::From,
     indexmap::IndexMap,
@@ -61,19 +61,11 @@ impl UnaryExpression {
         //let (trait_path, _method_name) = unary_op_to_trait(&self.syn_repr.op)?;
         match self.syn_repr.op() {
             syn::UnOp::Deref(_) => {
-                if self.base.type_.is_ref_or_ref_mut() {
+                if self.base.type_.is_ref() {
                     results.add(context.equalize_types(
                         &self.base.type_,
                         &self.base.syn_repr.span(),
-                        &if self.base.type_.is_ref_mut() {
-                            Type::RefMut {
-                                target: Box::new(self_type.clone()),
-                            }
-                        } else {
-                            Type::Ref {
-                                target: Box::new(self_type.clone()),
-                            }
-                        },
+                        &RefType::new(self_type.clone(), self.base.type_.is_ref_mut()).into(),
                         Some(&self.syn_repr.span()),
                     ));
                 } else if !self.base.type_.is_unknown() || context.ensure_full_resolution {
