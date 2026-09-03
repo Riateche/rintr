@@ -51,6 +51,8 @@ impl ConstBody {
     }
 
     /// Evaluate the body.
+    // Superseded by the executable representation; removed with the rest of the old path.
+    #[allow(dead_code)]
     pub fn execute(&self, context: &mut ExecutionContext<'_, '_>) -> Result<ExpressionOutput> {
         self.expression.execute(context)
     }
@@ -72,6 +74,24 @@ impl ConstBody {
         Ok(output)
     }
 
+    pub(super) fn locals(&self) -> &IndexMap<LocalBindingIdent, Type> {
+        &self.locals
+    }
+
+    pub(super) fn return_local(&self) -> &LocalBindingIdent {
+        &self.return_local
+    }
+
+    pub(super) fn expression(&self) -> &Expression {
+        &self.expression
+    }
+
+    pub(super) fn syn_repr(&self) -> &SynConst {
+        &self.syn_repr
+    }
+
+    // Superseded by the executable representation; removed with the rest of the old path.
+    #[allow(dead_code)]
     pub fn substitute_params(
         &self,
         context: Definitions<'_>,
@@ -100,6 +120,8 @@ impl ConstBody {
         })
     }
 
+    // Superseded by the executable representation; removed with the rest of the old path.
+    #[allow(dead_code)]
     pub fn stack_frame_size_info(&self) -> Result<&StackFrameSizeInfo, Error> {
         self.stack_frame_size_info.as_ref().map_err(Clone::clone)
     }

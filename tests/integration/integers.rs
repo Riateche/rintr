@@ -365,11 +365,11 @@ fn const_return() {
         "#,
         @"
     Error: `return` statement outside of function body
-       ╭─[ main.rs:1:29 ]
+       ╭─[ main.rs:1:22 ]
        │
      1 │ const VALUE: u32 = { return 1_u32; };
-       │                             ──┬──
-       │                               ╰──── cannot `return` outside of a function
+       │                      ──────┬─────
+       │                            ╰─────── cannot `return` outside of a function
     ───╯
     "
     );

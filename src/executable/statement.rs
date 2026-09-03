@@ -53,14 +53,21 @@ pub enum Statement {
         arms: Vec<Arm>,
     },
     /// Never carries a value: lowering emits the assignment before it.
+    ///
+    /// The span is the jump's own, so an error about it -- a `break` that reaches the top of
+    /// a body, say -- points at the `break` rather than at whatever ran the body.
     Break {
         label: Option<Label>,
+        span: Span,
     },
     Continue {
         label: Option<Label>,
+        span: Span,
     },
     /// Never carries a value: the return place has already been assigned.
-    Return,
+    Return {
+        span: Span,
+    },
 }
 
 #[derive(Debug, Clone)]
@@ -116,7 +123,7 @@ impl Statement {
                     arm.body.for_each_place(f);
                 }
             }
-            Statement::Break { .. } | Statement::Continue { .. } | Statement::Return => {}
+            Statement::Break { .. } | Statement::Continue { .. } | Statement::Return { .. } => {}
         }
     }
 }
@@ -192,13 +199,15 @@ impl Statement {
                     })
                     .collect::<Result<_>>()?,
             },
-            Statement::Break { label } => Statement::Break {
+            Statement::Break { label, span } => Statement::Break {
                 label: label.clone(),
+                span: span.clone(),
             },
-            Statement::Continue { label } => Statement::Continue {
+            Statement::Continue { label, span } => Statement::Continue {
                 label: label.clone(),
+                span: span.clone(),
             },
-            Statement::Return => Statement::Return,
+            Statement::Return { span } => Statement::Return { span: span.clone() },
         })
     }
 }

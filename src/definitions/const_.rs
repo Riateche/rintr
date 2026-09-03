@@ -7,6 +7,7 @@ use {
         bail,
         definitions::{TraitInstance, TypeParameters, trait_::instantiated_trait},
         error::{Context, Error, ErrorId, ErrorLevel, Result},
+        executable,
         path_resolver::PathContext,
         scopes::Definitions,
         scopes::TraitRequest,
@@ -326,18 +327,86 @@ impl ConstDefinition {
         }
     }
 
+    // Superseded by the executable representation; removed with the rest of the old path.
+    #[allow(dead_code)]
     pub fn analyzed_body(
         &self,
         context: Definitions<'_>,
         error_level: ErrorLevel,
     ) -> Result<ConstBody> {
+        let body = self.generic_body(context, error_level)?;
+        body.substitute_params(
+            context,
+            self.0.ident.span(),
+            &self.instantiation_mapping(),
+            error_level,
+        )
+    }
+
+    /// The body evaluation runs, instantiated for this use site.
+    pub fn lowered_body(
+        &self,
+        context: Definitions<'_>,
+        error_level: ErrorLevel,
+    ) -> Result<executable::Body> {
+        let parent = &self.0.parent_scope_path;
+        let ident = &self.0.ident;
+        // Lowering happens once per const; only the substitution is per use site.
+        let body = context
+            .package_definitions(parent.package_id())?
+            .lowered_const_bodies
+            .get_or_parse(
+                &(parent.clone(), ident.clone()),
+                || self.cyclic_body_error(error_level),
+                || self.generic_body(context, error_level)?.lower(),
+            )?;
+        body.substitute_params(
+            context,
+            self.0.ident.span(),
+            &self.instantiation_mapping(),
+            error_level,
+        )
+    }
+
+    /// The analysed body before any type arguments are applied.
+    fn generic_body(&self, context: Definitions<'_>, error_level: ErrorLevel) -> Result<ConstBody> {
         let Some(input) = &self.0.body else {
             bail!(
                 ErrorLevel::Detailed,
                 "cannot analyze trait const without default"
             );
         };
+        // Only the generic body is cached; each use substitutes its own type arguments
+        // into a clone of it.
+        let parent = &self.0.parent_scope_path;
+        let ident = &self.0.ident;
+        context
+            .package_definitions(parent.package_id())?
+            .const_bodies
+            .get_or_parse(
+                &(parent.clone(), ident.clone()),
+                || self.cyclic_body_error(error_level),
+                || ConstBody::parse(context, input),
+            )
+    }
 
+    fn cyclic_body_error(&self, error_level: ErrorLevel) -> Error {
+        let parent = &self.0.parent_scope_path;
+        let ident = &self.0.ident;
+        Error::new(
+            ErrorId::CyclicDefinition,
+            ident,
+            format!(
+                "cannot analyze body of const `{parent}::{ident}` \
+                 because it depends on itself"
+            ),
+            "cyclic definition",
+            error_level,
+        )
+    }
+
+    /// The type arguments this use site supplies for the enclosing impl's parameters.
+    fn instantiation_mapping(&self) -> IndexMap<Type, Type> {
         let mut mapping = IndexMap::new();
         if let Some(impl_generics) = &self.0.impl_or_trait_params {
             mapping.extend(
@@ -346,30 +415,6 @@ impl ConstDefinition {
                     .map(|(t, v)| (Type::GenericParameter(t), v)),
             );
         }
-
-        // Only the generic body is cached; each use substitutes its own type arguments
-        // into a clone of it.
-        let parent = &self.0.parent_scope_path;
-        let ident = &self.0.ident;
-        let body = context
-            .package_definitions(parent.package_id())?
-            .const_bodies
-            .get_or_parse(
-                &(parent.clone(), ident.clone()),
-                || {
-                    Error::new(
-                        ErrorId::CyclicDefinition,
-                        ident,
-                        format!(
-                            "cannot analyze body of const `{parent}::{ident}` \
-                             because it depends on itself"
-                        ),
-                        "cyclic definition",
-                        error_level,
-                    )
-                },
-                || ConstBody::parse(context, input),
-            )?;
-        body.substitute_params(context, self.0.ident.span(), &mapping, error_level)
+        mapping
     }
 }

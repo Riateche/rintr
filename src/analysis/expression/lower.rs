@@ -119,7 +119,10 @@ impl Expression {
             ExpressionKind::Continue(expression) => {
                 let label: Option<Label> = expression.label.clone().map(Into::into);
                 ctx.check_continue(label.as_ref(), expression, ErrorLevel::Detailed)?;
-                out.push(executable::Statement::Continue { label });
+                out.push(executable::Statement::Continue {
+                    label,
+                    span: expression.span().into_owned(),
+                });
                 Ok(Lowered::Diverges)
             }
 
@@ -383,7 +386,10 @@ impl BreakExpression {
                 ctx.loop_output(label.as_ref(), &self.syn_repr, error_level)?;
             }
         }
-        out.push(executable::Statement::Break { label });
+        out.push(executable::Statement::Break {
+            label,
+            span: self.syn_repr.span().into_owned(),
+        });
         Ok(Lowered::Diverges)
     }
 }
@@ -394,7 +400,9 @@ impl ReturnExpression {
             let return_place = ctx.return_place().clone();
             value.lower_into(ctx, Some(&return_place), out)?;
         }
-        out.push(executable::Statement::Return);
+        out.push(executable::Statement::Return {
+            span: self.syn_repr.span().into_owned(),
+        });
         Ok(Lowered::Diverges)
     }
 }
@@ -524,6 +532,7 @@ impl WhileLoopExpression {
             then_block: body?,
             else_block: Some(executable::Block::new(vec![executable::Statement::Break {
                 label: label.clone(),
+                span: self.syn_repr.while_token.span.clone(),
             }])),
         });
         for local in condition_temporaries.into_iter().rev() {

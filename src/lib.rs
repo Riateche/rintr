@@ -193,8 +193,8 @@ impl Interpreter {
             bail!(ErrorLevel::Detailed, "`{name}` is not a function");
         };
         let definition = item.definition(self.context.definitions(), ErrorLevel::Detailed)?;
-        let body = definition.analyzed_body(self.context.definitions(), ErrorLevel::Detailed)?;
-        Ok(body.lower()?.display().to_string())
+        let body = definition.lowered_body(self.context.definitions(), ErrorLevel::Detailed)?;
+        Ok(body.display().to_string())
     }
 
     pub fn execute_entry_point(&mut self) -> Result<()> {
