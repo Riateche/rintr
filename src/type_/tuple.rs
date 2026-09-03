@@ -88,7 +88,13 @@ impl TupleType {
             strings.push(type_.display_value(&memory.slice(pos..pos + size)?, context, span)?);
             pos += size;
         }
-        Ok(format!("({})", strings.iter().format(", ")))
+        // A one-element tuple keeps its trailing comma, matching the `Display` impl
+        // above: `(1)` would read as a parenthesized value rather than a tuple.
+        Ok(format!(
+            "({}{})",
+            strings.iter().format(", "),
+            if strings.len() == 1 { "," } else { "" },
+        ))
     }
 }
 

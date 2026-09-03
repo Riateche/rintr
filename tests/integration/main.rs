@@ -16,6 +16,7 @@ mod functions;
 mod generics;
 mod imports;
 mod integers;
+mod literals;
 mod loops;
 mod lowering;
 mod macros;

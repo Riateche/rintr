@@ -73,15 +73,22 @@ impl StructOrVariantPattern {
         let fields_value = match &self.definition {
             StructOrVariantDefinition::Struct(_) => value.clone(),
             StructOrVariantDefinition::Variant(definition) => {
-                let byte_size = definition.discriminant().byte_size();
-                let discriminant_value = EnumVariantDiscriminantValue::load_from_memory(
-                    &value.slice(..byte_size)?,
-                    definition.enum_().discriminant_type(),
-                )?;
-                if discriminant_value != definition.discriminant() {
-                    return Ok(false);
+                if definition.enum_().has_discriminant_bytes() {
+                    let byte_size = definition.discriminant().byte_size();
+                    let discriminant_value = EnumVariantDiscriminantValue::load_from_memory(
+                        &value.slice(..byte_size)?,
+                        definition.enum_().discriminant_type(),
+                    )?;
+                    if discriminant_value != definition.discriminant() {
+                        return Ok(false);
+                    }
+                    value.slice(byte_size..)?
+                } else {
+                    // A single-variant enum with no `#[repr]` stores no discriminant, so there is
+                    // nothing to check and the fields start at offset 0. This mirrors the layout
+                    // `write_aggregate` produces.
+                    value.clone()
                 }
-                value.slice(byte_size..)?
             }
         };
         let fields_definition = self.definition.fields();
