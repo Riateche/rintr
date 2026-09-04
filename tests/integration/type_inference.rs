@@ -42,3 +42,30 @@ fn infer_int_return_type() {
         "1",
     );
 }
+
+#[test]
+fn inferred_type_placeholder() {
+    assert_output(
+        r#"
+        fn main() {
+            let x: _ = 1;
+            println!("{}", x);
+        }
+        "#,
+        "1",
+    );
+}
+
+#[test]
+fn inferred_generic_argument_placeholder() {
+    assert_output(
+        r#"
+        struct S<T>(T);
+        fn main() {
+            let x: S<_> = S(1_u32);
+            println!("{}", x.0);
+        }
+        "#,
+        "1",
+    );
+}

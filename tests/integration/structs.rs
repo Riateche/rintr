@@ -262,3 +262,251 @@ fn struct_field_access_by_ref() {
         ",
     );
 }
+
+// The missing-fields wording has four branches, chosen by how many fields are missing.
+#[test]
+fn struct_initializer_missing_two_fields() {
+    assert_error!(
+        r#"
+        struct S {
+            a: u32,
+            b: u32,
+            c: u32,
+        }
+
+        fn main() {
+            let s = S { a: 1 };
+        }
+        "#,
+        @"
+    Error: missing fields `b` and `c` in initializer of struct `S`
+       ╭─[ main.rs:8:13 ]
+       │
+     8 │     let s = S { a: 1 };
+       │             ┬
+       │             ╰── missing fields
+    ───╯
+    "
+    );
+}
+
+#[test]
+fn struct_initializer_missing_three_fields() {
+    assert_error!(
+        r#"
+        struct S {
+            a: u32,
+            b: u32,
+            c: u32,
+            d: u32,
+        }
+
+        fn main() {
+            let s = S { a: 1 };
+        }
+        "#,
+        @"
+    Error: missing fields `b`, `c` and `d` in initializer of struct `S`
+       ╭─[ main.rs:9:13 ]
+       │
+     9 │     let s = S { a: 1 };
+       │             ┬
+       │             ╰── missing fields
+    ───╯
+    "
+    );
+}
+
+#[test]
+fn struct_initializer_missing_four_fields() {
+    assert_error!(
+        r#"
+        struct S {
+            a: u32,
+            b: u32,
+            c: u32,
+            d: u32,
+            e: u32,
+        }
+
+        fn main() {
+            let s = S { a: 1 };
+        }
+        "#,
+        @"
+    Error: missing fields `b`, `c`, `d` and 1 other field in initializer of struct `S`
+        ╭─[ main.rs:10:13 ]
+        │
+     10 │     let s = S { a: 1 };
+        │             ┬
+        │             ╰── missing fields
+    ────╯
+    "
+    );
+}
+
+#[test]
+fn struct_initializer_missing_five_fields() {
+    assert_error!(
+        r#"
+        struct S {
+            a: u32,
+            b: u32,
+            c: u32,
+            d: u32,
+            e: u32,
+            f: u32,
+        }
+
+        fn main() {
+            let s = S { a: 1 };
+        }
+        "#,
+        @"
+    Error: missing fields `b`, `c`, `d` and 2 other fields in initializer of struct `S`
+        ╭─[ main.rs:11:13 ]
+        │
+     11 │     let s = S { a: 1 };
+        │             ┬
+        │             ╰── missing fields
+    ────╯
+    "
+    );
+}
+
+#[test]
+fn struct_initializer_duplicate_field() {
+    assert_error!(
+        r#"
+        struct S {
+            a: u32,
+            b: u32,
+        }
+
+        fn main() {
+            let s = S { a: 1, a: 2, b: 3 };
+        }
+        "#,
+        @"
+    Error: field `a` specified more than once
+       ╭─[ main.rs:7:23 ]
+       │
+     7 │     let s = S { a: 1, a: 2, b: 3 };
+       │                       ┬
+       │                       ╰── used more than once
+    ───╯
+    "
+    );
+}
+
+#[test]
+fn struct_initializer_duplicate_field_by_index() {
+    assert_error!(
+        r#"
+        struct S(u32, u32);
+        fn main() {
+            let s = S { 0: 1, 0: 2, 1: 3 };
+        }
+        "#,
+        @"
+    Error: field `0` specified more than once
+       ╭─[ main.rs:3:23 ]
+       │
+     3 │     let s = S { 0: 1, 0: 2, 1: 3 };
+       │                       ┬
+       │                       ╰── used more than once
+    ───╯
+    "
+    );
+}
+
+#[test]
+fn tuple_struct_initialized_by_index() {
+    assert_output(
+        r#"
+        struct S(u32, u64);
+        fn main() {
+            let s = S { 0: 1, 1: 2 };
+            println!("{}", s.0);
+            println!("{}", s.1);
+        }
+        "#,
+        "
+        1
+        2
+        ",
+    );
+}
+
+#[test]
+fn struct_initializer_named_field_on_tuple_struct() {
+    assert_error!(
+        r#"
+        struct S(u32);
+        fn main() {
+            let s = S { x: 1 };
+        }
+        "#,
+        @"
+    Error: expected unnamed fields for struct `S`, provided `x`
+       ╭─[ main.rs:3:17 ]
+       │
+     3 │     let s = S { x: 1 };
+       │                 ┬
+       │                 ╰── unexpected named field
+    ───╯
+    "
+    );
+}
+
+#[test]
+fn self_value_requires_unit_or_tuple_struct() {
+    assert_error!(
+        r#"
+        struct S {
+            a: u32,
+        }
+        impl S {
+            fn f() -> S { Self }
+        }
+        fn main() {
+            let s = S::f();
+            println!("{}", s.a);
+        }
+        "#,
+        @"
+    Error: expected value, provided struct `crate::S`
+       ╭─[ main.rs:5:19 ]
+       │
+     5 │     fn f() -> S { Self }
+       │                   ──┬─
+       │                     ╰─── not a value
+    ───╯
+    "
+    );
+}
+
+// A `u128` field forces the allocation to be padded up to its alignment.
+#[test]
+fn struct_with_overaligned_field() {
+    assert_output(
+        r#"
+        struct S {
+            a: u8,
+            b: u128,
+            c: u64,
+        }
+        fn main() {
+            let s = S { a: 1, b: 2, c: 3 };
+            println!("{}", s.a);
+            println!("{}", s.b);
+            println!("{}", s.c);
+        }
+        "#,
+        "
+        1
+        2
+        3
+        ",
+    );
+}

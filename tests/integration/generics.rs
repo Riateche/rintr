@@ -1305,3 +1305,84 @@ fn struct_missing_generics() {
     "
     );
 }
+
+#[test]
+fn associated_const_in_generic_inherent_impl() {
+    assert_output(
+        r#"
+        struct S<T>(T);
+        impl<T> S<T> {
+            const N: u32 = 5;
+        }
+        fn main() {
+            println!("{}", S::<u32>::N);
+            println!("{}", S::<bool>::N);
+        }
+        "#,
+        "
+        5
+        5
+        ",
+    );
+}
+
+#[test]
+fn associated_const_in_generic_trait_impl() {
+    assert_output(
+        r#"
+        trait Tr {
+            const N: u32;
+        }
+        struct S<T>(T);
+        impl<T> Tr for S<T> {
+            const N: u32 = 7;
+        }
+        fn main() {
+            println!("{}", <S<u32> as Tr>::N);
+        }
+        "#,
+        "7",
+    );
+}
+
+// Two generic associated functions in one impl block: resolving either one's bounds has to
+// pick the matching item rather than the first.
+#[test]
+fn two_generic_functions_in_one_impl() {
+    assert_output(
+        r#"
+        struct S;
+        impl S {
+            fn a<T>(x: T) -> T { x }
+            fn b<U>(x: U) -> U { x }
+        }
+        fn main() {
+            println!("{}", S::a(1));
+            println!("{}", S::b(2_u64));
+        }
+        "#,
+        "
+        1
+        2
+        ",
+    );
+}
+
+#[test]
+fn copy_bound_satisfied_by_unit() {
+    assert_output(
+        r#"
+        fn f<T: Copy>(x: T) -> T { x }
+        fn main() {
+            println!("{}", f(()));
+            // A bare literal cannot satisfy the bound: it is checked before the integer
+            // type falls back to `i32`.
+            println!("{}", f(1_u32));
+        }
+        "#,
+        "
+        ()
+        1
+        ",
+    );
+}

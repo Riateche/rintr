@@ -26,7 +26,10 @@ fn enum_fields_print() {
             Add,
             Sub(u32),
             Mul(i32, i32),
-            Div { a: u64, b: bool },
+            Div {
+                a: u64,
+                b: bool,
+            },
         }
 
         fn main() {
@@ -214,6 +217,337 @@ fn enum_discriminant_conflict() {
      6 │     D = 2 + 3,
        │     ────┬────
        │         ╰────── discriminants must be unique
+    ───╯
+    "
+    );
+}
+
+// `#[repr]` sets the discriminant's integer type, which decides the enum's size. Layout
+// alone is not enough to pin this down -- reading and writing stay self-consistent whatever
+// the discriminant width -- so these assert on `size_of` instead. The default discriminant
+// is 8 bytes wide, hence `#[repr(u8)]` shrinks the enum and `#[repr(u64)]` does not.
+#[test]
+fn enum_repr_changes_size() {
+    assert_output(
+        r#"
+        enum Untagged {
+            A(u8),
+            B(u8),
+        }
+        #[repr(u8)]
+        enum Narrow {
+            A(u8),
+            B(u8),
+        }
+        #[repr(u64)]
+        enum Wide {
+            A(u8),
+            B(u8),
+        }
+
+        fn main() {
+            println!("{}", core::mem::size_of::<Untagged>());
+            println!("{}", core::mem::size_of::<Narrow>());
+            println!("{}", core::mem::size_of::<Wide>());
+        }
+        "#,
+        "
+        9
+        2
+        9
+        ",
+    );
+}
+
+// A single-variant enum with no `#[repr]` carries no discriminant at all, so it is exactly
+// as big as its payload; `#[repr]` puts one back.
+#[test]
+fn single_variant_enum_has_no_discriminant() {
+    assert_output(
+        r#"
+        enum Bare {
+            A(u8),
+        }
+        #[repr(u8)]
+        enum Tagged {
+            A(u8),
+        }
+        enum Empty {
+            A,
+        }
+
+        fn main() {
+            println!("{}", core::mem::size_of::<Bare>());
+            println!("{}", core::mem::size_of::<Tagged>());
+            println!("{}", core::mem::size_of::<Empty>());
+        }
+        "#,
+        "
+        1
+        2
+        0
+        ",
+    );
+}
+
+// `#[repr]` sets the discriminant's integer type, which decides the enum's size and the
+// offset of every payload field, so it is observable through construction and matching
+// even though `E::A as u8` is not supported.
+#[test]
+fn enum_repr_u8() {
+    assert_output(
+        r#"
+        #[repr(u8)]
+        enum E {
+            A(u32),
+            B(u64),
+        }
+
+        fn main() {
+            let a = E::A(7);
+            let b = E::B(8);
+            println!("{}", a);
+            println!("{}", b);
+            match a {
+                E::A(v) => println!("{}", v),
+                E::B(w) => println!("{}", w),
+            }
+            match b {
+                E::A(v) => println!("{}", v),
+                E::B(w) => println!("{}", w),
+            }
+        }
+        "#,
+        "
+        A(7)
+        B(8)
+        7
+        8
+        ",
+    );
+}
+
+#[test]
+fn enum_repr_u64_widens_the_discriminant() {
+    assert_output(
+        r#"
+        #[repr(u64)]
+        enum E {
+            A(u8),
+            B(u8),
+        }
+
+        fn main() {
+            let a = E::A(1);
+            let b = E::B(2);
+            match a {
+                E::A(v) => println!("{}", v),
+                E::B(v) => println!("{}", v),
+            }
+            match b {
+                E::A(v) => println!("{}", v),
+                E::B(v) => println!("{}", v),
+            }
+        }
+        "#,
+        "
+        1
+        2
+        ",
+    );
+}
+
+#[test]
+fn enum_repr_i32_with_explicit_discriminants() {
+    assert_output(
+        r#"
+        #[repr(i32)]
+        enum E {
+            A = 5,
+            B = 6,
+        }
+
+        fn main() {
+            let e = E::B;
+            println!("{}", E::A);
+            println!("{}", e);
+            match e {
+                E::A => println!("{}", 1),
+                E::B => println!("{}", 2),
+            }
+        }
+        "#,
+        "
+        A
+        B
+        2
+        ",
+    );
+}
+
+// A single-variant enum normally stores no discriminant; `#[repr]` forces one back in.
+#[test]
+fn enum_repr_on_single_variant() {
+    assert_output(
+        r#"
+        #[repr(u8)]
+        enum E {
+            V(u32),
+        }
+
+        fn main() {
+            let e = E::V(9);
+            println!("{}", e);
+            match e {
+                E::V(v) => println!("{}", v),
+            }
+        }
+        "#,
+        "
+        V(9)
+        9
+        ",
+    );
+}
+
+#[test]
+fn generic_enum() {
+    assert_output(
+        r#"
+        enum E<T> {
+            A(T),
+            B,
+        }
+
+        fn f(e: E<u32>) {
+            match e {
+                E::A(v) => println!("{}", v),
+                E::B => println!("{}", 0),
+            }
+        }
+        fn main() {
+            let a = E::A(7);
+            println!("{}", a);
+            f(E::A(1));
+            f(E::B);
+        }
+        "#,
+        "
+        A(7)
+        1
+        0
+        ",
+    );
+}
+
+// Selecting `impl<T: Tr> Tr2 for E<T>` for a concrete `E<S>` has to infer `T` by walking
+// the enum's generic arguments. The struct form of this is covered by
+// `generics::generic_trait_impl_uses_impl_bound`; the enum arm has its own code path.
+#[test]
+fn generic_enum_trait_impl_uses_impl_bound() {
+    assert_output(
+        r#"
+        trait Tr {
+            fn f(self);
+        }
+
+        trait Tr2 {
+            fn f2(self);
+        }
+
+        enum E<T> {
+            A(T),
+        }
+
+        impl<T: Tr> Tr2 for E<T> {
+            fn f2(self) {
+                match self {
+                    E::A(v) => v.f(),
+                }
+            }
+        }
+
+        struct S;
+        impl Tr for S {
+            fn f(self) {
+                println!("{}", 1);
+            }
+        }
+
+        fn main() {
+            E::A(S).f2();
+        }
+        "#,
+        "1",
+    );
+}
+
+#[test]
+fn tuple_variant_wrong_field_count() {
+    assert_error!(
+        r#"
+        enum E {
+            V(u32, u32),
+        }
+        fn main() {
+            let e = E::V(1);
+        }
+        "#,
+        @"
+    Error: invalid number of arguments: expected 2, provided 1
+       ╭─[ main.rs:5:13 ]
+       │
+     5 │     let e = E::V(1);
+       │             ───┬───
+       │                ╰───── invalid number of arguments
+    ───╯
+    "
+    );
+}
+
+#[test]
+fn named_field_on_tuple_variant() {
+    assert_error!(
+        r#"
+        enum E {
+            V(u32),
+        }
+
+        fn main() {
+            let e = E::V { x: 1 };
+        }
+        "#,
+        @"
+    Error: expected unnamed fields for enum variant `Type(E)::V`, provided `x`
+       ╭─[ main.rs:6:20 ]
+       │
+     6 │     let e = E::V { x: 1 };
+       │                    ┬
+       │                    ╰── unexpected named field
+    ───╯
+    "
+    );
+}
+
+#[test]
+fn unit_variant_with_field() {
+    assert_error!(
+        r#"
+        enum E {
+            V,
+        }
+
+        fn main() {
+            let e = E::V { x: 1 };
+        }
+        "#,
+        @"
+    Error: enum variant `Type(E)::V` has no field named `x`
+       ╭─[ main.rs:6:20 ]
+       │
+     6 │     let e = E::V { x: 1 };
+       │                    ┬
+       │                    ╰── no such field
     ───╯
     "
     );

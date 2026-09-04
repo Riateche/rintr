@@ -186,3 +186,30 @@ fn incorrect_early_return_type_from_a_function() {
     "
     );
 }
+
+#[test]
+fn generic_function_parameter_not_inferrable_from_call() {
+    assert_error!(
+        r#"
+        fn f<T>() {}
+        fn main() {
+            f();
+        }
+        "#,
+        @"
+    Error: cannot infer type parameter `T` of this associated function
+       ╭─[ main.rs:3:5 ]
+       │
+     3 │     f();
+       │     ┬
+       │     ╰── unknown type
+       │
+       ├─[ main.rs:3:5 ]
+       │
+     1 │ fn f<T>() {}
+       │      ┬
+       │      ╰── type parameter defined here
+    ───╯
+    "
+    );
+}
