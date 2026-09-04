@@ -1255,3 +1255,51 @@ fn blanket_impl_const() {
         ",
     );
 }
+
+#[test]
+fn trait_with_two_associated_types() {
+    assert_output(
+        r#"
+        trait Tr {
+            type A;
+            type B;
+            fn f(&self) -> Self::B;
+        }
+        struct S;
+        impl Tr for S {
+            type A = u32;
+            type B = u64;
+            fn f(&self) -> u64 { 7 }
+        }
+        fn main() {
+            println!("{}", S.f());
+        }
+        "#,
+        "7",
+    );
+}
+
+#[test]
+fn trait_with_two_generic_functions() {
+    assert_output(
+        r#"
+        trait Tr {
+            fn a<T>(x: T) -> T;
+            fn b<U>(x: U) -> U;
+        }
+        struct S;
+        impl Tr for S {
+            fn a<T>(x: T) -> T { x }
+            fn b<U>(x: U) -> U { x }
+        }
+        fn main() {
+            println!("{}", S::a(1));
+            println!("{}", S::b(2_u64));
+        }
+        "#,
+        "
+        1
+        2
+        ",
+    );
+}

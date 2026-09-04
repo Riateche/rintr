@@ -235,3 +235,120 @@ fn const_assertions_not_evaluated_in_impl() {
         "1",
     );
 }
+
+#[test]
+fn dereference_of_non_reference() {
+    assert_error!(
+        r#"
+        fn main() {
+            let x = 1;
+            let _y = *x;
+        }
+        "#,
+        @"
+    Error: primitive type `i32` cannot be dereferenced
+       ╭─[ main.rs:3:14 ]
+       │
+     3 │     let _y = *x;
+       │              ─┬
+       │               ╰── not a reference
+    ───╯
+    "
+    );
+}
+
+#[test]
+fn shared_reference_where_mutable_expected() {
+    assert_error!(
+        r#"
+        fn f(x: &mut u32) {}
+        fn main() {
+            let a = 1_u32;
+            f(&a);
+        }
+        "#,
+        @"
+    Error: type mismatch: expected `&mut u32`, provided `&u32`
+       ╭─[ main.rs:4:7 ]
+       │
+     4 │     f(&a);
+       │       ─┬
+       │        ╰── type mismatch
+    ───╯
+    "
+    );
+}
+
+#[test]
+fn mutable_reference_where_shared_expected() {
+    assert_error!(
+        r#"
+        fn f(x: &u32) {}
+        fn main() {
+            let mut a = 1_u32;
+            f(&mut a);
+        }
+        "#,
+        @"
+    Error: type mismatch: expected `&u32`, provided `&mut u32`
+       ╭─[ main.rs:4:7 ]
+       │
+     4 │     f(&mut a);
+       │       ───┬──
+       │          ╰──── type mismatch
+    ───╯
+    "
+    );
+}
+
+// A branch that diverges has type `!`, which must unify with whatever the other branch
+// produces rather than forcing the `let` to be `()`.
+#[test]
+fn diverging_if_branch_unifies_with_the_other() {
+    assert_output(
+        r#"
+        fn f(c: bool) -> u32 {
+            let x = if c {
+                1_u32
+            } else {
+                return 0;
+            };
+            x
+        }
+        fn main() {
+            println!("{}", f(true));
+            println!("{}", f(false));
+        }
+        "#,
+        "
+        1
+        0
+        ",
+    );
+}
+
+#[test]
+fn diverging_loop_body_unifies_with_break_value() {
+    assert_output(
+        r#"
+        fn f(c: bool) -> u32 {
+            let x = loop {
+                if c {
+                    break 1_u32;
+                } else {
+                    return 9;
+                }
+            };
+            x
+        }
+        fn main() {
+            println!("{}", f(true));
+            println!("{}", f(false));
+        }
+        "#,
+        "
+        1
+        9
+        ",
+    );
+}
