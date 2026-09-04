@@ -376,7 +376,6 @@ fn destructuring_let_binds_a_pattern() {
     assert_body!(
         r#"
         fn split() -> u32 {
-            // A tuple type cannot be written in a signature yet, so build one here.
             let pair = (1u32, 2u32);
             let (a, b) = pair;
             a + b

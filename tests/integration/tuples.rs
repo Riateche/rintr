@@ -1,7 +1,6 @@
-//! Tuple values: construction, field access, destructuring and printing.
-//!
-//! Tuple *types* can only be written as `()`; a non-unit tuple type annotation such as
-//! `let t: (u32, u64)` is not supported yet, so every tuple here is inferred.
+//! Tuple values and tuple types: construction, field access, destructuring, printing,
+//! and writing a tuple in type position -- `let t: (u32, u64)`, a parameter, a return
+//! type, a struct field, a generic argument.
 
 use crate::{assert_error, runner::assert_output};
 
@@ -225,6 +224,257 @@ fn tuple_cannot_be_dereferenced() {
      3 │     let _x = *t;
        │              ─┬
        │               ╰── not a reference
+    ───╯
+    "
+    );
+}
+
+// A tuple type annotation is what gives the literals their widths: without it the two
+// fields would both fall back to `i32`.
+#[test]
+fn tuple_type_annotation() {
+    assert_output(
+        r#"
+        fn main() {
+            let t: (u8, u64) = (1, 2);
+            println!("{}", t.0);
+            println!("{}", t.1);
+            println!("{}", t);
+        }
+        "#,
+        "
+        1
+        2
+        (1, 2)
+        ",
+    );
+}
+
+#[test]
+fn tuple_type_in_function_signature() {
+    assert_output(
+        r#"
+        fn swap(t: (u32, u64)) -> (u64, u32) {
+            (t.1, t.0)
+        }
+        fn main() {
+            println!("{}", swap((1, 2)));
+        }
+        "#,
+        "(2, 1)",
+    );
+}
+
+// `(T,)` is a one-element tuple; `(T)` is just `T` in parentheses.
+#[test]
+fn single_element_tuple_type_versus_parenthesized_type() {
+    assert_output(
+        r#"
+        fn main() {
+            let single: (u32,) = (7,);
+            println!("{}", single);
+            let parenthesized: (u32) = 7;
+            println!("{}", parenthesized);
+        }
+        "#,
+        "
+        (7,)
+        7
+        ",
+    );
+}
+
+#[test]
+fn nested_tuple_type() {
+    assert_output(
+        r#"
+        fn main() {
+            let t: ((u8, u8), u32) = ((1, 2), 3);
+            println!("{}", t.0.1);
+            println!("{}", t);
+        }
+        "#,
+        "
+        2
+        ((1, 2), 3)
+        ",
+    );
+}
+
+#[test]
+fn unit_inside_tuple_type() {
+    assert_output(
+        r#"
+        fn main() {
+            let t: ((), u8) = ((), 4);
+            println!("{}", t);
+        }
+        "#,
+        "((), 4)",
+    );
+}
+
+#[test]
+fn tuple_type_as_struct_field() {
+    assert_output(
+        r#"
+        struct Wrapper {
+            pair: (u8, u32),
+        }
+        fn main() {
+            let w = Wrapper { pair: (9, 10) };
+            println!("{}", w.pair);
+            println!("{}", w.pair.1);
+        }
+        "#,
+        "
+        (9, 10)
+        10
+        ",
+    );
+}
+
+#[test]
+fn reference_to_tuple_type() {
+    assert_output(
+        r#"
+        fn main() {
+            let t = (6_u8, 7_u32);
+            let r: &(u8, u32) = &t;
+            println!("{}", *r);
+            println!("{}", r.1);
+        }
+        "#,
+        "
+        (6, 7)
+        7
+        ",
+    );
+}
+
+#[test]
+fn tuple_type_as_generic_argument() {
+    assert_output(
+        r#"
+        fn main() {
+            let o: Option<(u8, u32)> = Some((1, 2));
+            match o {
+                Some(p) => println!("{}", p),
+                None => println!("{}", 0),
+            }
+        }
+        "#,
+        "(1, 2)",
+    );
+}
+
+// The generic parameter is only mentioned inside the tuple, so it has to be inferred
+// through the tuple's fields.
+#[test]
+fn generic_parameter_inferred_through_tuple_type() {
+    assert_output(
+        r#"
+        fn first<T>(t: ((T, u8), u32)) -> T {
+            t.0.0
+        }
+        fn pair<T>(a: T, b: T) -> (T, T) {
+            (a, b)
+        }
+        fn main() {
+            println!("{}", first(((9_u64, 1), 2)));
+            println!("{}", pair(1_u8, 2_u8));
+        }
+        "#,
+        "
+        9
+        (1, 2)
+        ",
+    );
+}
+
+#[test]
+fn trait_impl_for_tuple_type() {
+    assert_output(
+        r#"
+        trait Sum {
+            fn sum(self) -> u32;
+        }
+        impl Sum for (u32, u32) {
+            fn sum(self) -> u32 {
+                self.0 + self.1
+            }
+        }
+        fn main() {
+            let t: (u32, u32) = (1, 2);
+            println!("{}", t.sum());
+        }
+        "#,
+        "3",
+    );
+}
+
+// Matching the qualified path against the impl means inferring `T` by walking the two
+// tuples in the trait argument side by side.
+#[test]
+fn qualified_trait_path_with_tuple_generic_argument() {
+    assert_output(
+        r#"
+        trait Extract<T> {
+            fn extract(value: T) -> u32;
+        }
+        struct S;
+        impl<T> Extract<(T, u8)> for S {
+            fn extract(value: (T, u8)) -> u32 {
+                value.1 as u32
+            }
+        }
+        fn main() {
+            println!("{}", <S as Extract<(u64, u8)>>::extract((7, 3)));
+        }
+        "#,
+        "3",
+    );
+}
+
+#[test]
+fn tuple_type_field_count_mismatch() {
+    assert_error!(
+        r#"
+        fn main() {
+            let t: (u32, u64) = (1, 2, 3);
+            println!("{}", t.0);
+        }
+        "#,
+        @"
+    Error: type mismatch: expected `(u32, u64)`, provided `(i32, i32, i32)`
+       ╭─[ main.rs:2:25 ]
+       │
+     2 │     let t: (u32, u64) = (1, 2, 3);
+       │                         ────┬────
+       │                             ╰────── type mismatch
+    ───╯
+    "
+    );
+}
+
+#[test]
+fn tuple_type_field_type_mismatch() {
+    assert_error!(
+        r#"
+        fn main() {
+            let t: (u32, bool) = (1, 2);
+            println!("{}", t.0);
+        }
+        "#,
+        @"
+    Error: type mismatch: expected `bool`, provided `i32`
+       ╭─[ main.rs:2:30 ]
+       │
+     2 │     let t: (u32, bool) = (1, 2);
+       │                          ───┬┬─
+       │                             │╰─── type mismatch
+       │                             │
+       │                             ╰──── expected type `bool` based on this
     ───╯
     "
     );

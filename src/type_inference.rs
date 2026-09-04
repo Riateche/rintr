@@ -5,7 +5,7 @@ use {
         error::{Error, ErrorId, ErrorLevel, Result, unsupported},
         path_resolver::{PathContext, resolve_path_as_type},
         scopes::Definitions,
-        type_::{PointerType, RefType, Type},
+        type_::{PointerType, RefType, TupleType, Type},
     },
     indexmap::IndexMap,
     proc_macro2::Span,
@@ -32,7 +32,19 @@ pub fn syn_type_to_type(
                 syn_type_to_type(context, scope_path, &slice.elem, path_context, error_level)?;
             Ok(Type::new_slice(item))
         }
-        syn::Type::Tuple(tuple) if tuple.elems.is_empty() => Ok(Type::UNIT),
+        syn::Type::Tuple(tuple) => {
+            let fields = tuple
+                .elems
+                .iter()
+                .map(|elem| syn_type_to_type(context, scope_path, elem, path_context, error_level))
+                .collect::<Result<Vec<_>>>()?;
+            Ok(TupleType::new(fields).into())
+        }
+        // `(T)` is a parenthesized type rather than a one-element tuple -- which is
+        // `(T,)` -- so it is just the inner type.
+        syn::Type::Paren(paren) => {
+            syn_type_to_type(context, scope_path, &paren.elem, path_context, error_level)
+        }
         syn::Type::Reference(reference) => {
             let target = syn_type_to_type(
                 context,
@@ -153,6 +165,19 @@ fn infer_generic_params_from_item(
                 out,
                 error_level,
             )?;
+        }
+        (Type::Tuple(expected), Type::Tuple(provided)) => {
+            if expected.fields().len() == provided.fields().len() {
+                for (expected, provided) in expected.fields().iter().zip(provided.fields()) {
+                    infer_generic_params_from_item(
+                        expected,
+                        provided_span,
+                        provided,
+                        out,
+                        error_level,
+                    )?;
+                }
+            }
         }
         (Type::Enum(expected), Type::Enum(provided)) => {
             if expected.enum_scope_path() == provided.enum_scope_path()
