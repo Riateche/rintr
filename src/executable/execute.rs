@@ -103,6 +103,7 @@ impl Body {
         );
         for (local, value) in self.arguments.iter().zip(arguments) {
             frame.local_memory(local)?.set_from(value)?;
+            frame.set_initialized(local.clone());
         }
 
         let mut context = ExecutionContext {

@@ -190,33 +190,6 @@ impl FunctionBody {
         Ok(output)
     }
 
-    // Superseded by the executable representation; removed with the rest of the old path.
-    #[allow(dead_code)]
-    pub fn substitute_params(
-        &self,
-        context: Definitions<'_>,
-        span: &Span,
-        mapping: &IndexMap<Type, Type>,
-        error_level: ErrorLevel,
-    ) -> Result<Self> {
-        let mut new_locals = IndexMap::new();
-        for (ident, type_) in &self.locals {
-            new_locals.insert(
-                ident.clone(),
-                type_.substitute_params(context, span, mapping, error_level)?,
-            );
-        }
-        let new_block = self
-            .block
-            .substitute_params(context, span, mapping, error_level)?;
-        Ok(Self {
-            locals: new_locals,
-            return_local: self.return_local.clone(),
-            block: new_block,
-            syn_repr: self.syn_repr.clone(),
-        })
-    }
-
     pub(super) fn locals(&self) -> &IndexMap<LocalBindingIdent, Type> {
         &self.locals
     }

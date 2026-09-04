@@ -440,22 +440,6 @@ impl FunctionDefinition {
         }
     }
 
-    // Superseded by the executable representation; removed with the rest of the old path.
-    #[allow(dead_code)]
-    pub fn analyzed_body(
-        &self,
-        context: Definitions<'_>,
-        error_level: ErrorLevel,
-    ) -> Result<FunctionBody> {
-        let FunctionImplementation::Regular(input) = &self.0.implementation else {
-            bail!(ErrorLevel::Detailed, "not a regular function");
-        };
-
-        let mapping = self.instantiation_mapping();
-        let body = self.generic_body(context, input, error_level)?;
-        body.substitute_params(context, self.0.ident.span(), &mapping, error_level)
-    }
-
     /// The body execution runs, instantiated for this call site.
     pub fn lowered_body(
         &self,

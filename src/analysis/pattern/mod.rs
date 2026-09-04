@@ -212,7 +212,6 @@ impl Pattern {
         }
     }
 
-    #[allow(dead_code)]
     pub fn try_for_each_pattern(&self, f: &mut impl FnMut(&Pattern) -> Result<()>) -> Result<()> {
         f(self)?;
         match &self.kind {
@@ -294,7 +293,6 @@ impl Pattern {
         Ok(())
     }
 
-    #[allow(dead_code)]
     pub fn for_each_pattern(&self, f: &mut impl FnMut(&Pattern)) {
         self.try_for_each_pattern(&mut |pattern| {
             f(pattern);

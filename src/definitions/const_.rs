@@ -327,22 +327,6 @@ impl ConstDefinition {
         }
     }
 
-    // Superseded by the executable representation; removed with the rest of the old path.
-    #[allow(dead_code)]
-    pub fn analyzed_body(
-        &self,
-        context: Definitions<'_>,
-        error_level: ErrorLevel,
-    ) -> Result<ConstBody> {
-        let body = self.generic_body(context, error_level)?;
-        body.substitute_params(
-            context,
-            self.0.ident.span(),
-            &self.instantiation_mapping(),
-            error_level,
-        )
-    }
-
     /// The body evaluation runs, instantiated for this use site.
     pub fn lowered_body(
         &self,

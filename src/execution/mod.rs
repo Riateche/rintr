@@ -22,11 +22,49 @@ use {
         analysis::LocalBindingIdent,
         context::StdoutSink,
         error::{Context, ErrorLevel, Result},
+        executable::Projection,
         scopes::Definitions,
     },
     indexmap::IndexMap,
     std::ops::Range,
 };
+
+#[derive(Debug, Clone)]
+#[allow(dead_code)]
+pub enum LocalState {
+    Uninitialized,
+    Initialized,
+    Partial {
+        states: IndexMap<Projection, LocalState>,
+    },
+}
+
+#[allow(dead_code)]
+impl LocalState {
+    /// Returns `true` if the local state is [`Uninitialized`].
+    ///
+    /// [`Uninitialized`]: LocalState::Uninitialized
+    #[must_use]
+    pub fn is_uninitialized(&self) -> bool {
+        matches!(self, Self::Uninitialized)
+    }
+
+    /// Returns `true` if the local state is [`Initialized`].
+    ///
+    /// [`Initialized`]: LocalState::Initialized
+    #[must_use]
+    pub fn is_initialized(&self) -> bool {
+        matches!(self, Self::Initialized)
+    }
+
+    /// Returns `true` if the local state is [`Partial`].
+    ///
+    /// [`Partial`]: LocalState::Partial
+    #[must_use]
+    pub fn is_partial(&self) -> bool {
+        matches!(self, Self::Partial { .. })
+    }
+}
 
 /// Locals of a single function or const invocation.
 #[derive(Debug)]
@@ -36,6 +74,8 @@ pub struct CallFrame<'a> {
     /// gets an entry of its own: shadowed bindings and bindings in sibling blocks never
     /// collide, and a recursive call gets a fresh frame.
     locals_stack_memory: &'a IndexMap<LocalBindingIdent, Range<usize>>,
+
+    local_states: IndexMap<LocalBindingIdent, LocalState>,
 }
 
 impl<'a> CallFrame<'a> {
@@ -46,6 +86,7 @@ impl<'a> CallFrame<'a> {
         Self {
             stack_memory,
             locals_stack_memory,
+            local_states: IndexMap::new(),
         }
     }
 
@@ -55,6 +96,22 @@ impl<'a> CallFrame<'a> {
             .get(ident)
             .context(ErrorLevel::Detailed, "unknown local binding")?;
         self.stack_memory.slice(range.clone())
+    }
+
+    pub fn set_initialized(&mut self, ident: LocalBindingIdent) {
+        self.local_states.insert(ident, LocalState::Initialized);
+    }
+
+    #[allow(dead_code)]
+    pub fn set_uninitialized(&mut self, ident: LocalBindingIdent) {
+        self.local_states.insert(ident, LocalState::Uninitialized);
+    }
+
+    #[allow(dead_code)]
+    pub fn is_fully_initialized(&self, ident: &LocalBindingIdent) -> bool {
+        self.local_states
+            .get(ident)
+            .is_some_and(|s| s.is_initialized())
     }
 }
 
