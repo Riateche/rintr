@@ -51,7 +51,6 @@ impl NewBindingPattern {
         }
     }
 
-    #[allow(dead_code)]
     pub fn ident(&self) -> &LocalBindingIdent {
         &self.ident
     }

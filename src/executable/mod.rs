@@ -167,8 +167,6 @@ impl Block {
     }
 }
 
-// Used once execution runs on this representation; the pass that will is the next stage.
-#[allow(dead_code)]
 /// Where each local lives in a call frame.
 ///
 /// Computed from `locals` alone -- there is nothing else to lay out, because every value in
@@ -181,7 +179,6 @@ pub struct FrameLayout {
     pub size: usize,
 }
 
-#[allow(dead_code)]
 impl Body {
     /// Lay the locals out end to end, in declaration order.
     pub fn frame_layout(&self, context: Definitions<'_>, span: &Span) -> Result<FrameLayout> {
@@ -232,7 +229,6 @@ impl Body {
     }
 }
 
-#[allow(dead_code)]
 impl Block {
     fn substitute_params(
         &self,

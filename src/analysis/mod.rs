@@ -72,8 +72,6 @@ impl LocalBindingIdent {
         Self(Arc::new(ident))
     }
 
-    // Used by the executable representation's formatter, which nothing calls yet.
-    #[allow(dead_code)]
     /// The source name this binding was introduced under.
     ///
     /// Not unique within a body -- shadowing and separate blocks reuse names freely -- so it

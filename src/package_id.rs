@@ -43,7 +43,6 @@ pub static STD_PACKAGE_ID: LazyLock<PackageId> = LazyLock::new(|| PackageId {
 });
 
 impl PackageId {
-    #[allow(dead_code)]
     pub fn new(id: String, display: String) -> Self {
         Self { id, display }
     }
