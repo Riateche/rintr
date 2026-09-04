@@ -92,7 +92,7 @@ impl Body {
     ) -> Result<()> {
         let layout = self.frame_layout(context.interpreter, span)?;
         let stack_memory = context.memory().allocate(layout.size, 1)?;
-        let mut frame = CallFrame::new(stack_memory, layout.locals);
+        let mut frame = CallFrame::new(stack_memory, &layout.locals);
 
         ensure!(
             arguments.len() == self.arguments.len(),

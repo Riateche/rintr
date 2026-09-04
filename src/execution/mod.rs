@@ -30,19 +30,18 @@ use {
 
 /// Locals of a single function or const invocation.
 #[derive(Debug)]
-pub struct CallFrame {
+pub struct CallFrame<'a> {
     stack_memory: MemoryRef,
-    // TODO: reference
     /// `LocalBindingIdent` has identity semantics, so every binding site in the body
     /// gets an entry of its own: shadowed bindings and bindings in sibling blocks never
     /// collide, and a recursive call gets a fresh frame.
-    locals_stack_memory: IndexMap<LocalBindingIdent, Range<usize>>,
+    locals_stack_memory: &'a IndexMap<LocalBindingIdent, Range<usize>>,
 }
 
-impl CallFrame {
+impl<'a> CallFrame<'a> {
     pub fn new(
         stack_memory: MemoryRef,
-        locals_stack_memory: IndexMap<LocalBindingIdent, Range<usize>>,
+        locals_stack_memory: &'a IndexMap<LocalBindingIdent, Range<usize>>,
     ) -> Self {
         Self {
             stack_memory,
@@ -68,20 +67,11 @@ pub struct ExecutionContext<'a, 'b> {
     /// during item type resolution, long before the program does. Calls propagate the
     /// field, so a function reached from a const body cannot print either.
     pub stdout: Option<&'a StdoutSink>,
-    pub frame: &'b mut CallFrame,
+    pub frame: &'b mut CallFrame<'a>,
     pub error_level: ErrorLevel,
 }
 
-impl<'a> ExecutionContext<'a, '_> {
-    pub fn reborrow(&mut self) -> ExecutionContext<'_, '_> {
-        ExecutionContext {
-            interpreter: self.interpreter,
-            stdout: self.stdout,
-            frame: self.frame,
-            error_level: self.error_level,
-        }
-    }
-
+impl<'a, 'b> ExecutionContext<'a, 'b> {
     /// Memory this execution allocates from and loads references through.
     ///
     /// There is one [`Memory`] per interpreter and every execution shares it, including

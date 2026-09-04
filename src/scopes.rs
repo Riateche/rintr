@@ -519,7 +519,7 @@ impl Scopes {
         }
     }
 
-    fn associated_item(&self, mut query: AssociatedItemQuery<'_>) -> Result<ImplItemDefinition> {
+    fn associated_item(&self, query: AssociatedItemQuery<'_>) -> Result<ImplItemDefinition> {
         let AssociatedItemQuery {
             ctx,
             self_type,
@@ -554,10 +554,7 @@ impl Scopes {
                 .flat_map(|impl_| impl_.item(ident));
 
             for item in items {
-                match self.check_associated_item(
-                    query.reborrow(),
-                    ImplItem::Inherent(item.clone()).into(),
-                ) {
+                match self.check_associated_item(query, ImplItem::Inherent(item.clone()).into()) {
                     Ok(item) => {
                         candidates.push(item);
                     }
@@ -605,7 +602,7 @@ impl Scopes {
                     continue;
                 }
                 match self.check_associated_item(
-                    query.reborrow(),
+                    query,
                     AssociatedItem::Trait(trait_.clone(), item.clone()),
                 ) {
                     Ok(found_item) => {
@@ -648,10 +645,7 @@ impl Scopes {
                     if !found_trait_impls.insert(item.trait_impl().trait_instance().clone()) {
                         continue;
                     }
-                    match self.check_associated_item(
-                        query.reborrow(),
-                        ImplItem::Trait(item.clone()).into(),
-                    ) {
+                    match self.check_associated_item(query, ImplItem::Trait(item.clone()).into()) {
                         Ok(found_item) => {
                             if only_in_scope
                                 && !item
@@ -1354,6 +1348,7 @@ fn push_error_detail(
     }
 }
 
+#[derive(Debug, Clone, Copy)]
 pub struct AssociatedItemQuery<'a> {
     pub ctx: Definitions<'a>,
     pub self_type: &'a Type,
@@ -1364,22 +1359,6 @@ pub struct AssociatedItemQuery<'a> {
     pub binding_frames: Option<&'a BindingFrames>,
     pub namespace: Option<NamespaceKind>,
     pub error_level: ErrorLevel,
-}
-
-impl<'a> AssociatedItemQuery<'a> {
-    fn reborrow(&mut self) -> AssociatedItemQuery<'_> {
-        AssociatedItemQuery {
-            ctx: self.ctx,
-            self_type: self.self_type,
-            ident: self.ident,
-            only_methods_with_receiver: self.only_methods_with_receiver,
-            only_in_scope: self.only_in_scope,
-            from_scope_path: self.from_scope_path,
-            binding_frames: self.binding_frames,
-            namespace: self.namespace,
-            error_level: self.error_level,
-        }
-    }
 }
 
 #[derive(Debug, Clone, Copy, From)]

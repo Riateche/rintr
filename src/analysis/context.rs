@@ -53,28 +53,6 @@ pub struct AnalysisContext<'a> {
 }
 
 impl<'a> AnalysisContext<'a> {
-    fn reborrow(&mut self) -> AnalysisContext<'_> {
-        AnalysisContext {
-            interpreter: self.interpreter,
-            syn_repr: self.syn_repr,
-            type_: self.type_,
-            binding_frames: self.binding_frames,
-            known_params: self.known_params,
-            strength: self.strength,
-            current_type_substitutions: self.current_type_substitutions,
-            new_type_substitutions: self.new_type_substitutions,
-            details: self.details,
-            locals: self.locals,
-            had_progress: self.had_progress,
-            next_unknown_type_id: self.next_unknown_type_id,
-            next_temporary_id: self.next_temporary_id,
-            scope_path: self.scope_path.clone(),
-            pop_frame_on_drop: false,
-            ensure_full_resolution: false,
-            error_level: self.error_level,
-        }
-    }
-
     pub fn create_unknown_type(&mut self) -> UnknownType {
         let value = UnknownType::new(*self.next_unknown_type_id);
         *self.next_unknown_type_id += 1;
@@ -194,10 +172,26 @@ impl<'a> AnalysisContext<'a> {
         let new_scope_path = self.scope_path.join(component);
         self.binding_frames
             .push_frame(BindingFrameKind::Block, new_scope_path.clone());
-        let mut scope = self.reborrow();
-        scope.scope_path = new_scope_path;
-        scope.pop_frame_on_drop = true;
-        scope
+        AnalysisContext {
+            scope_path: new_scope_path,
+            pop_frame_on_drop: true,
+
+            interpreter: self.interpreter,
+            syn_repr: self.syn_repr,
+            type_: self.type_,
+            known_params: self.known_params,
+            binding_frames: self.binding_frames,
+            strength: self.strength,
+            had_progress: self.had_progress,
+            next_unknown_type_id: self.next_unknown_type_id,
+            next_temporary_id: self.next_temporary_id,
+            current_type_substitutions: self.current_type_substitutions,
+            new_type_substitutions: self.new_type_substitutions,
+            details: self.details,
+            locals: self.locals,
+            ensure_full_resolution: self.ensure_full_resolution,
+            error_level: self.error_level,
+        }
     }
 
     /// Turn the placeholder type parameters of a referenced item into fresh unknowns,
