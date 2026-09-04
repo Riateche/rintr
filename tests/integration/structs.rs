@@ -9,7 +9,7 @@ fn struct_initializer() {
             price: u64,
         }
         fn main() {
-            let car = Car { speed: 1_u32, price: 2_u64 };
+            let car = Car { speed: 1, price: 2_u64 };
             println!("{}", car);
         }
         "#,
@@ -23,7 +23,7 @@ fn struct_initializer_tuple() {
         r#"
         struct Car(u32, u64);
         fn main() {
-            let car = Car(1_u32, 2_u64);
+            let car = Car(1, 2_u64);
             println!("{}", car);
         }
         "#,
@@ -54,17 +54,17 @@ fn struct_initializer_unknown_field() {
             price: u64,
         }
         fn main() {
-            let car = Car { speed: 1_u32, price: 2_u64, wheels: 5 };
+            let car = Car { speed: 1, price: 2_u64, wheels: 5 };
             println!("{}", car);
         }
         "#,
         @"
     Error: struct `Car` has no field named `wheels`
-       ╭─[ main.rs:6:49 ]
+       ╭─[ main.rs:6:45 ]
        │
-     6 │     let car = Car { speed: 1_u32, price: 2_u64, wheels: 5 };
-       │                                                 ───┬──
-       │                                                    ╰──── no such field
+     6 │     let car = Car { speed: 1, price: 2_u64, wheels: 5 };
+       │                                             ───┬──
+       │                                                ╰──── no such field
     ───╯
     "
     );
@@ -79,7 +79,7 @@ fn struct_initializer_missing_field() {
             price: u64,
         }
         fn main() {
-            let car = Car { speed: 1_u32 };
+            let car = Car { speed: 1 };
             println!("{}", car);
         }
         "#,
@@ -87,7 +87,7 @@ fn struct_initializer_missing_field() {
     Error: missing field `price` in initializer of struct `Car`
        ╭─[ main.rs:6:15 ]
        │
-     6 │     let car = Car { speed: 1_u32 };
+     6 │     let car = Car { speed: 1 };
        │               ─┬─
        │                ╰─── missing fields
     ───╯
@@ -104,17 +104,17 @@ fn struct_initializer_unexpected_number_field() {
             price: u64,
         }
         fn main() {
-            let car = Car { speed: 1_u32, 1: 2_u64 };
+            let car = Car { speed: 1, 1: 2_u64 };
             println!("{}", car);
         }
         "#,
         @"
     Error: expected named fields for struct `Car`, provided number `1`
-       ╭─[ main.rs:6:35 ]
+       ╭─[ main.rs:6:31 ]
        │
-     6 │     let car = Car { speed: 1_u32, 1: 2_u64 };
-       │                                   ┬
-       │                                   ╰── unexpected number field
+     6 │     let car = Car { speed: 1, 1: 2_u64 };
+       │                               ┬
+       │                               ╰── unexpected number field
     ───╯
     "
     );
@@ -129,17 +129,17 @@ fn struct_initializer_type_mismatch() {
             price: u64,
         }
         fn main() {
-            let car = Car { speed: 1_u32, price: true };
+            let car = Car { speed: 1, price: true };
             println!("{}", car);
         }
         "#,
         @"
     Error: type mismatch: expected `u64`, provided `bool`
-       ╭─[ main.rs:6:42 ]
+       ╭─[ main.rs:6:38 ]
        │
-     6 │     let car = Car { speed: 1_u32, price: true };
-       │                                          ──┬─
-       │                                            ╰─── type mismatch
+     6 │     let car = Car { speed: 1, price: true };
+       │                                      ──┬─
+       │                                        ╰─── type mismatch
     ───╯
     "
     );
@@ -225,7 +225,7 @@ fn struct_field_access() {
             price: u64,
         }
         fn main() {
-            let car = Car { speed: 1_u32, price: 2_u64 };
+            let car = Car { speed: 1, price: 2_u64 };
             println!("{}", car.speed);
             println!("{}", car.price);
         }
@@ -252,7 +252,7 @@ fn struct_field_access_by_ref() {
             }
         }
         fn main() {
-            let car = Car { speed: 1_u32, price: 2_u64 };
+            let car = Car { speed: 1, price: 2_u64 };
             car.f();
         }
         "#,

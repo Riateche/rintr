@@ -7,12 +7,12 @@ fn normal_method_call() {
         struct S;
         impl S {
             fn foo(self, a: u32) -> u32 {
-                a + 3_u32
+                a + 3
             }
         }
 
         fn main() {
-            println!("{}", S.foo(2_u32));
+            println!("{}", S.foo(2));
         }
         "#,
         "5",
@@ -31,7 +31,7 @@ fn fully_qualified_method_with_self() {
         }
 
         fn main() {
-            println!("{}", S::foo(S(1), 2_u32));
+            println!("{}", S::foo(S(1), 2));
         }
         "#,
         "3",
@@ -45,23 +45,23 @@ fn method_call_without_receiver() {
         struct S(u32);
         impl S {
             fn foo(a: u32) -> u32 {
-                3_u32 + a
+                3 + a
             }
         }
 
         fn main() {
-            println!("{}", S(1_u32).foo(2_u32));
+            println!("{}", S(1).foo(2));
         }
         "#,
         @r#"
     Error: no method `foo` found for struct `crate::S` in the current scope
-       ╭─[ main.rs:9:29 ]
+       ╭─[ main.rs:9:25 ]
        │
-     9 │     println!("{}", S(1_u32).foo(2_u32));
-       │                             ─┬─
-       │                              ╰─── unresolved name
+     9 │     println!("{}", S(1).foo(2));
+       │                         ─┬─
+       │                          ╰─── unresolved name
        │
-       ├─[ main.rs:9:29 ]
+       ├─[ main.rs:9:25 ]
        │
      3 │     fn foo(a: u32) -> u32 {
        │        ─┬─
@@ -78,7 +78,7 @@ fn not_enough_arguments() {
         enum A { B }
         impl A {
             fn foo(self, a: u32) -> u32 {
-                self + 3_u32 + a
+                self + 3 + a
             }
         }
 
@@ -110,16 +110,16 @@ fn fully_qualified_method_with_self_missing_arg() {
         }
 
         fn main() {
-            println!("{}", S::foo(2_u32));
+            println!("{}", S::foo(2));
         }
         "#,
         @r#"
     Error: invalid number of arguments: expected 2, provided 1
        ╭─[ main.rs:9:20 ]
        │
-     9 │     println!("{}", S::foo(2_u32));
-       │                    ──────┬──────
-       │                          ╰──────── invalid number of arguments
+     9 │     println!("{}", S::foo(2));
+       │                    ────┬────
+       │                        ╰────── invalid number of arguments
     ───╯
     "#
     );

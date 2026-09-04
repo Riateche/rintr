@@ -287,7 +287,7 @@ fn integer_clone() {
     assert_output(
         r#"
         fn main() {
-            let a = 1_u32;
+            let a = 1;
             let b = a.clone();
             println!("{}", a);
         }
@@ -358,7 +358,7 @@ fn const_wrong_type() {
 fn const_return() {
     assert_error!(
         r#"
-        const VALUE: u32 = { return 1_u32; };
+        const VALUE: u32 = { return 1; };
         fn main() {
             println!("{}", VALUE);
         }
@@ -367,9 +367,9 @@ fn const_return() {
     Error: `return` statement outside of function body
        ╭─[ main.rs:1:22 ]
        │
-     1 │ const VALUE: u32 = { return 1_u32; };
-       │                      ──────┬─────
-       │                            ╰─────── cannot `return` outside of a function
+     1 │ const VALUE: u32 = { return 1; };
+       │                      ────┬───
+       │                          ╰───── cannot `return` outside of a function
     ───╯
     "
     );

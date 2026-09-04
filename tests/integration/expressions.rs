@@ -10,9 +10,9 @@ fn if_expression() {
         fn main() {
             let a = true;
             let r = if a {
-                1_u32
+                1
             } else {
-                2_u32
+                2
             };
             println!("{}", r);
         }
@@ -28,9 +28,9 @@ fn if_expression2() {
         fn main() {
             let a = false;
             let r = if a {
-                1_u32
+                1
             } else {
-                2_u32
+                2
             };
             println!("{}", r);
         }
@@ -44,17 +44,17 @@ fn if_expression_condition_type_mismatch() {
     assert_error!(
         r#"
         fn main() {
-            let a = 2_u32;
+            let a = 2;
             let r = if a {
-                1_u32
+                1
             } else {
-                2_u32
+                2
             };
             println!("{}", r);
         }
         "#,
         @"
-    Error: type mismatch: expected `bool`, provided `u32`
+    Error: type mismatch: expected `bool`, provided `i32`
        ╭─[ main.rs:3:16 ]
        │
      3 │     let r = if a {
@@ -71,18 +71,18 @@ fn if_expression_disallows_non_unit_value_without_else() {
         fn main() {
             let a = true;
             let r = if a {
-                1_u32
+                1
             };
             println!("{}", r);
         }
         "#,
         @"
-    Error: type mismatch: expected `()`, provided `u32`
+    Error: type mismatch: expected `()`, provided `i32`
        ╭─[ main.rs:4:9 ]
        │
-     4 │         1_u32
-       │         ──┬──
-       │           ╰──── type mismatch
+     4 │         1
+       │         ┬
+       │         ╰── type mismatch
     ───╯
     ");
 }
@@ -95,11 +95,11 @@ fn if_else_if_else() {
             let a = false;
             let b = false;
             let r = if a {
-                1_u32
+                1
             } else if b {
-                2_u32
+                2
             } else {
-                3_u32
+                3
             };
             println!("{}", r);
         }

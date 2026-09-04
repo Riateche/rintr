@@ -44,7 +44,7 @@ fn main_with_arguments() {
     assert_error!(
         r#"
         fn main(x: u32) {
-            println!("{}", 1_u32);
+            println!("{}", 1);
         }
         "#,
         @"
@@ -64,7 +64,7 @@ fn no_main() {
     assert_error!(
         r#"
         fn not_main(x: u32) {
-            println!("{}", 1_u32);
+            println!("{}", 1);
         }
         "#,
         @"Error: no main function"

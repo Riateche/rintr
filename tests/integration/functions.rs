@@ -13,8 +13,8 @@ fn function_call() {
         }
 
         fn main() {
-            println!("{}", alu(10_u32, 5_u32, true));
-            println!("{}", alu(10_u32, 5_u32, false));
+            println!("{}", alu(10, 5, true));
+            println!("{}", alu(10, 5, false));
         }
         "#,
         "
@@ -29,15 +29,15 @@ fn expected_function() {
     assert_error!(
         r#"
         fn main() {
-            let foo = 42_u32;
-            println!("{}", foo(10_u32));
+            let foo = 42;
+            println!("{}", foo(10));
         }
         "#,
         @r#"
-    Error: expected function, found u32
+    Error: expected function, found i32
        ╭─[ main.rs:3:20 ]
        │
-     3 │     println!("{}", foo(10_u32));
+     3 │     println!("{}", foo(10));
        │                    ─┬─
        │                     ╰─── not a function
     ───╯
@@ -54,16 +54,16 @@ fn incorrect_number_of_function_parameters() {
         }
 
         fn main() {
-            println!("{}", foo(10_u32));
+            println!("{}", foo(10));
         }
         "#,
         @r#"
     Error: invalid number of arguments: expected 2, provided 1
        ╭─[ main.rs:6:20 ]
        │
-     6 │     println!("{}", foo(10_u32));
-       │                    ─────┬─────
-       │                         ╰─────── invalid number of arguments
+     6 │     println!("{}", foo(10));
+       │                    ───┬───
+       │                       ╰───── invalid number of arguments
     ───╯
     "#
     );
@@ -78,7 +78,7 @@ fn incorrect_return_type_from_a_function() {
         }
 
         fn main() {
-            println!("{}", foo(10_u32, 20_u32));
+            println!("{}", foo(10, 20));
         }
         "#,
         @"
@@ -98,10 +98,10 @@ fn function_return() {
     assert_output(
         r#"
         fn x() -> u32 {
-            println!("{}", 1_u32);
-            return 42_u32;
-            println!("{}", 2_u32);
-            43_u32
+            println!("{}", 1);
+            return 42;
+            println!("{}", 2);
+            43
         }
 
         fn main() {
@@ -120,9 +120,9 @@ fn function_empty_return() {
     assert_output(
         r#"
         fn x() {
-            println!("{}", 1_u32);
+            println!("{}", 1);
             return;
-            println!("{}", 2_u32);
+            println!("{}", 2);
         }
 
         fn main() {
@@ -141,7 +141,7 @@ fn incorrect_empty_early_return_from_a_function() {
             if a == b {
                 return;
             }
-            1_u32
+            1
         }
 
         fn main() {
@@ -168,7 +168,7 @@ fn incorrect_early_return_type_from_a_function() {
             if a == b {
                 return true;
             }
-            1_u32
+            1
         }
 
         fn main() {

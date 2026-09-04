@@ -17,7 +17,7 @@ fn simple_import() {
         }
 
         fn main() {
-            bar(1_u32);
+            bar(1);
         }
         "#,
         "1",
@@ -36,7 +36,7 @@ fn import_disallows_private() {
         }
 
         fn main() {
-            bar(1_u32);
+            bar(1);
         }
         "#,
         @"
@@ -62,7 +62,7 @@ fn import_as() {
             }
 
             fn main() {
-                bar(1_u32);
+                bar(1);
             }
             "#,
         ),
@@ -78,7 +78,7 @@ fn import_as() {
             }
 
             fn main() {
-                bar(1_u32);
+                bar(1);
             }
             "#,
         ),
@@ -164,7 +164,7 @@ fn underscore_import_brings_trait_into_scope() {
                 }
                 impl B for super::A {
                     fn foo(self) {
-                        println!("{}", 1_u32);
+                        println!("{}", 1);
                     }
                 }
             }
@@ -189,7 +189,7 @@ fn underscore_import_brings_trait_into_scope() {
                 }
                 impl B for super::A {
                     fn foo(self) {
-                        println!("{}", 1_u32);
+                        println!("{}", 1);
                     }
                 }
             }
@@ -219,7 +219,7 @@ fn complex_import() {
         pub use bar::foo::baz;
 
         fn main() {
-            baz(1_u32);
+            baz(1);
         }
         "#,
         "1",
@@ -354,8 +354,8 @@ fn import_final_self() {
         use foo::foo2::{self, bar};
 
         fn main() {
-            bar(1_u32);
-            foo2::bar(2_u32);
+            bar(1);
+            foo2::bar(2);
         }
         "#,
         "
@@ -380,8 +380,8 @@ fn import_final_self_rename() {
         use foo::foo2::{self as foo3, bar};
 
         fn main() {
-            bar(1_u32);
-            foo3::bar(2_u32);
+            bar(1);
+            foo3::bar(2);
         }
         "#,
         "

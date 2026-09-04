@@ -983,7 +983,7 @@ fn trait_const_read_through_default_method() {
     assert_output(
         r#"
         trait Tr {
-            const N: u32 = 1_u32;
+            const N: u32 = 1;
             fn get(&self) -> u32 {
                 Self::N
             }
@@ -992,7 +992,7 @@ fn trait_const_read_through_default_method() {
         struct B;
         impl Tr for A {}
         impl Tr for B {
-            const N: u32 = 2_u32;
+            const N: u32 = 2;
         }
         fn main() {
             println!("{}", A.get());

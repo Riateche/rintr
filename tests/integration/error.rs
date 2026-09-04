@@ -21,7 +21,7 @@ fn error_debug_display() {
         fn main() {
             let a = true;
             let r = if a {
-                1_u32
+                1
             };
             println!("{}", r);
         }
@@ -33,12 +33,12 @@ fn error_debug_display() {
     let error_text = with_thread_local_config_for_test(|| error.to_string());
 
     assert_snapshot!(error_text, @"
-    Error: type mismatch: expected `()`, provided `u32`
+    Error: type mismatch: expected `()`, provided `i32`
        ╭─[ main.rs:4:9 ]
        │
-     4 │         1_u32
-       │         ──┬──
-       │           ╰──── type mismatch
+     4 │         1
+       │         ┬
+       │         ╰── type mismatch
     ───╯
     ");
     assert_eq!(
