@@ -258,10 +258,11 @@ impl Interpreter {
                 ErrorLevel::Detailed
             ));
         }
+        let locals_stack_memory = IndexMap::new();
         let mut execution_context = ExecutionContext {
             interpreter: self.context.definitions(),
             stdout: Some(&self.context.stdout),
-            frame: &mut CallFrame::new(self.context.memory.allocate(0, 1)?, IndexMap::new()),
+            frame: &mut CallFrame::new(self.context.memory.allocate(0, 1)?, &locals_stack_memory),
             error_level: ErrorLevel::Detailed,
         };
         call_function(
@@ -321,10 +322,14 @@ impl Interpreter {
                 .flush()
                 .context(ErrorLevel::Detailed, "failed to flush stdout")?;
 
+            let locals_stack_memory = IndexMap::new();
             let mut execution_context = ExecutionContext {
                 interpreter: self.context.definitions(),
                 stdout: Some(&self.context.stdout),
-                frame: &mut CallFrame::new(self.context.memory.allocate(0, 1)?, IndexMap::new()),
+                frame: &mut CallFrame::new(
+                    self.context.memory.allocate(0, 1)?,
+                    &locals_stack_memory,
+                ),
                 error_level: ErrorLevel::Detailed,
             };
             match call_function(

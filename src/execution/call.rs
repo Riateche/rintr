@@ -54,7 +54,7 @@ pub fn call_function(
                 .collect(),
             output_memory,
             call_span: span,
-            context: context.reborrow(),
+            context,
         };
         return builtin(input);
     }
@@ -139,9 +139,10 @@ pub fn execute_const_body(
     error_level: ErrorLevel,
     span: &Span,
 ) -> Result<MemoryRef> {
+    let locals_stack_memory = IndexMap::new();
     // The frame is a placeholder: `Body::execute` builds the real one from the body's own
     // locals. This one exists only because `ExecutionContext` needs a frame to borrow.
-    let mut frame = CallFrame::new(MemoryRef::empty(), IndexMap::new());
+    let mut frame = CallFrame::new(MemoryRef::empty(), &locals_stack_memory);
     let mut context = ExecutionContext {
         interpreter,
         // Const evaluation never prints -- see `ExecutionContext::stdout`.

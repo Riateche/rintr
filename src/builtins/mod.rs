@@ -39,15 +39,15 @@ pub struct BuiltinFunctionArgument<'a> {
 }
 
 #[derive(Debug)]
-pub struct BuiltinFunctionInput<'a, 'b> {
+pub struct BuiltinFunctionInput<'a, 'b, 'c> {
     pub generic_arguments: &'a [Type],
     pub arguments: Vec<BuiltinFunctionArgument<'a>>,
     pub output_memory: &'a MemoryRef,
     pub call_span: &'a Span,
-    pub context: ExecutionContext<'a, 'b>,
+    pub context: &'a mut ExecutionContext<'b, 'c>,
 }
 
-impl<'a, 'b> BuiltinFunctionInput<'a, 'b> {
+impl<'a, 'b, 'c> BuiltinFunctionInput<'a, 'b, 'c> {
     pub fn ensure_arg_count(&self, generics: usize, args: usize) -> Result<()> {
         // Function call normally checks for argument count before the function's
         // implementation is called, so failing here is an internal error.
@@ -69,7 +69,8 @@ impl<'a, 'b> BuiltinFunctionInput<'a, 'b> {
     }
 }
 
-pub type BuiltinFn = Arc<dyn Fn(BuiltinFunctionInput<'_, '_>) -> Result<MemoryRef> + Send + Sync>;
+pub type BuiltinFn =
+    Arc<dyn Fn(BuiltinFunctionInput<'_, '_, '_>) -> Result<MemoryRef> + Send + Sync>;
 
 /// Create a built-in function with signature `fn(T1) -> T2`.
 fn builtin_unary_fn<T1, T2, F>(f: F) -> BuiltinFn
@@ -578,7 +579,7 @@ impl TraitImplOverride {
 fn override_fn(
     context: &mut InterpreterContext,
     path: &str,
-    f: impl Fn(BuiltinFunctionInput<'_, '_>) -> Result<MemoryRef> + Send + Sync + 'static,
+    f: impl Fn(BuiltinFunctionInput<'_, '_, '_>) -> Result<MemoryRef> + Send + Sync + 'static,
 ) -> Result<()> {
     let mut syn_path =
         syn::parse_str::<syn::Path>(path).context(ErrorLevel::Detailed, "invalid built-in path")?;
@@ -827,7 +828,7 @@ pub fn override_builtins(context: &mut InterpreterContext, overflow_checks: bool
     Ok(())
 }
 
-fn ctpop(input: BuiltinFunctionInput<'_, '_>) -> Result<MemoryRef> {
+fn ctpop(input: BuiltinFunctionInput<'_, '_, '_>) -> Result<MemoryRef> {
     input.ensure_arg_count(1, 1)?;
     let type_ = &input.generic_arguments[0];
     let type_ = type_
@@ -867,7 +868,7 @@ fn ctpop(input: BuiltinFunctionInput<'_, '_>) -> Result<MemoryRef> {
     input.output_memory.store_and_clone(&output)
 }
 
-fn const_eval_select(input: BuiltinFunctionInput<'_, '_>) -> Result<MemoryRef> {
+fn const_eval_select(input: BuiltinFunctionInput<'_, '_, '_>) -> Result<MemoryRef> {
     input.ensure_arg_count(4, 3)?;
     let args_type = input.generic_arguments[0].as_tuple().context(
         ErrorLevel::Detailed,
@@ -894,7 +895,7 @@ fn const_eval_select(input: BuiltinFunctionInput<'_, '_>) -> Result<MemoryRef> {
 
     let args_span = input.arguments[0].span.clone();
     call_function(
-        &mut { input.context },
+        input.context,
         &called_at_rt,
         split_args
             .into_iter()
@@ -905,7 +906,7 @@ fn const_eval_select(input: BuiltinFunctionInput<'_, '_>) -> Result<MemoryRef> {
     )
 }
 
-fn transmute(input: BuiltinFunctionInput<'_, '_>) -> Result<MemoryRef> {
+fn transmute(input: BuiltinFunctionInput<'_, '_, '_>) -> Result<MemoryRef> {
     input.ensure_arg_count(2, 1)?;
     let src_type = &input.generic_arguments[0];
     let dst_type = &input.generic_arguments[1];
@@ -922,7 +923,7 @@ fn transmute(input: BuiltinFunctionInput<'_, '_>) -> Result<MemoryRef> {
     Ok(input.output_memory.clone())
 }
 
-fn unchecked_sub(input: BuiltinFunctionInput<'_, '_>) -> Result<MemoryRef> {
+fn unchecked_sub(input: BuiltinFunctionInput<'_, '_, '_>) -> Result<MemoryRef> {
     input.ensure_arg_count(1, 2)?;
     let type_ = &input.generic_arguments[0];
     let type_ = type_
