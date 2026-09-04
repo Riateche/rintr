@@ -352,3 +352,54 @@ fn diverging_loop_body_unifies_with_break_value() {
         ",
     );
 }
+
+#[test]
+fn read_of_uninitialized_binding() {
+    assert_error!(
+        r#"
+        fn main() {
+            let x: u32;
+            println!("{}", x);
+        }
+        "#,
+        @"Error: attempt to read uninitialized memory"
+    );
+}
+
+#[test]
+fn read_of_conditionally_initialized_binding() {
+    assert_error!(
+        r#"
+        fn main() {
+            let x: u32;
+            if false {
+                x = 1;
+            }
+            println!("{}", x);
+        }
+        "#,
+        @"Error: attempt to read uninitialized memory"
+    );
+}
+
+#[test]
+fn binding_with_no_type_constraint() {
+    assert_error!(
+        r#"
+        fn f<T>(x: T) {}
+        fn main() {
+            let x;
+            f(x);
+        }
+        "#,
+        @"
+    Error: cannot infer type of this expression
+       ╭─[ main.rs:3:9 ]
+       │
+     3 │     let x;
+       │         ┬
+       │         ╰── unknown type
+    ───╯
+    "
+    );
+}

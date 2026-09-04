@@ -533,3 +533,128 @@ fn lang_prelude_fallback() {
         ",
     );
 }
+
+// Associated items on a primitive resolve through the language prelude, which only kicks
+// in for a multi-segment path in the value namespace.
+#[test]
+fn primitive_associated_consts() {
+    assert_output(
+        r#"
+        fn main() {
+            println!("{}", u8::MAX);
+            println!("{}", u32::MAX);
+            println!("{}", i8::MIN);
+            println!("{}", i64::MAX);
+        }
+        "#,
+        "
+        255
+        4294967295
+        -128
+        9223372036854775807
+        ",
+    );
+}
+
+#[test]
+fn primitive_type_is_not_a_value() {
+    assert_error!(
+        r#"
+        fn main() {
+            let x = u32;
+        }
+        "#,
+        @"
+    Error: cannot find `u32` in current scope
+       ╭─[ main.rs:2:13 ]
+       │
+     2 │     let x = u32;
+       │             ─┬─
+       │              ╰─── not found
+    ───╯
+    "
+    );
+}
+
+#[test]
+fn lifetime_arguments_not_allowed() {
+    assert_error!(
+        r#"
+        fn main() {
+            let x: u32<'a> = 1;
+        }
+        "#,
+        @"
+    Error: lifetime arguments are not allowed on primitive type `u32`
+       ╭─[ main.rs:2:15 ]
+       │
+     2 │     let x: u32<'a> = 1;
+       │               ──┬─
+       │                 ╰─── not allowed
+    ───╯
+    "
+    );
+}
+
+#[test]
+fn const_arguments_not_allowed() {
+    assert_error!(
+        r#"
+        fn main() {
+            let x: u32<3> = 1;
+        }
+        "#,
+        @"
+    Error: const arguments are not allowed on primitive type `u32`
+       ╭─[ main.rs:2:15 ]
+       │
+     2 │     let x: u32<3> = 1;
+       │               ─┬─
+       │                ╰─── not allowed
+    ───╯
+    "
+    );
+}
+
+#[test]
+fn associated_item_constraints_not_allowed() {
+    assert_error!(
+        r#"
+        fn main() {
+            let x: u32<Item = u32> = 1;
+        }
+        "#,
+        @"
+    Error: associated item constraints are not allowed on primitive type `u32`
+       ╭─[ main.rs:2:15 ]
+       │
+     2 │     let x: u32<Item = u32> = 1;
+       │               ──────┬─────
+       │                     ╰─────── not allowed
+    ───╯
+    "
+    );
+}
+
+#[test]
+fn lifetime_arguments_not_allowed_on_module() {
+    assert_error!(
+        r#"
+        mod m {
+            pub struct X;
+        }
+        fn main() {
+            let x: m::<'a>::X = m::X;
+        }
+        "#,
+        @"
+    Error: lifetime arguments are not allowed on module `crate::m`
+       ╭─[ main.rs:5:13 ]
+       │
+     5 │     let x: m::<'a>::X = m::X;
+       │             ───┬──
+       │                ╰──── not allowed
+    ───╯
+    "
+    );
+}

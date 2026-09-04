@@ -1303,3 +1303,69 @@ fn trait_with_two_generic_functions() {
         ",
     );
 }
+
+#[test]
+fn associated_const_used_as_type() {
+    assert_error!(
+        r#"
+        trait Tr {
+            const N: u32;
+        }
+        struct S;
+        impl Tr for S {
+            const N: u32 = 1;
+        }
+        fn main() {
+            let x: <S as Tr>::N = 1;
+        }
+        "#,
+        @"
+    Error: cannot find `N` in trait `crate::Tr`
+       ╭─[ main.rs:9:23 ]
+       │
+     9 │     let x: <S as Tr>::N = 1;
+       │                       ┬
+       │                       ╰── not found
+       │
+       ├─[ main.rs:9:23 ]
+       │
+     6 │     const N: u32 = 1;
+       │           ┬
+       │           ╰── expected type namespace item, provided const `N`
+    ───╯
+    "
+    );
+}
+
+#[test]
+fn associated_type_used_as_value() {
+    assert_error!(
+        r#"
+        trait Tr {
+            type A;
+        }
+        struct S;
+        impl Tr for S {
+            type A = u32;
+        }
+        fn main() {
+            let x = <S as Tr>::A;
+        }
+        "#,
+        @"
+    Error: cannot find `A` in trait `crate::Tr`
+       ╭─[ main.rs:9:24 ]
+       │
+     9 │     let x = <S as Tr>::A;
+       │                        ┬
+       │                        ╰── not found
+       │
+       ├─[ main.rs:9:24 ]
+       │
+     6 │     type A = u32;
+       │          ┬
+       │          ╰── expected value namespace item, provided associated type `A`
+    ───╯
+    "
+    );
+}

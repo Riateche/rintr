@@ -1386,3 +1386,47 @@ fn copy_bound_satisfied_by_unit() {
         ",
     );
 }
+
+// `impl<T> Tr<T> for S<T>` forces one parameter to be inferred twice from the same query;
+// asking for `S<u32>: Tr<bool>` makes the two answers disagree.
+#[test]
+fn generic_impl_conflicting_inference() {
+    assert_error!(
+        r#"
+        trait Tr<X> {
+            fn f(&self);
+        }
+        struct S<T>(T);
+        impl<T> Tr<T> for S<T> {
+            fn f(&self) {}
+        }
+        fn g<A: Tr<bool>>(a: A) {
+            a.f();
+        }
+        fn main() {
+            g(S(1_u32));
+        }
+        "#,
+        @"
+    Error: the trait bound `crate::S<u32>: crate::Tr<bool>` is not satisfied
+        ╭─[ main.rs:12:5 ]
+        │
+     12 │     g(S(1_u32));
+        │     ┬
+        │     ╰── unsatisfied trait bound
+        │
+        ├─[ main.rs:12:5 ]
+        │
+      8 │ fn g<A: Tr<bool>>(a: A) {
+        │      ─────┬─────
+        │           ╰─────── trait bound introduced here
+        │
+     12 │     g(S(1_u32));
+        │     ┬
+        │     ╰── trait `crate::Tr<bool>` is not implemented for struct `crate::S<u32>`
+        │
+        │ Note: this `impl` is not applicable (cannot infer generic params)
+    ────╯
+    "
+    );
+}
