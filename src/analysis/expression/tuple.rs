@@ -49,10 +49,12 @@ impl TupleExpression {
             let new_self_type = Type::Tuple(TupleType::new(
                 self.fields.iter().map(|e| e.type_.clone()).collect(),
             ));
+            // The expression's own type goes first and the expected type second, so a
+            // mismatch reports the annotation as expected and the literal as provided.
             results.add(context.equalize_types(
-                self_type,
-                &self.syn_repr.span(),
                 &new_self_type,
+                &self.syn_repr.span(),
+                self_type,
                 None,
             ));
         }
