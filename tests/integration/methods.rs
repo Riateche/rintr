@@ -206,3 +206,57 @@ fn associated_function() {
         "S { value: 1 }",
     );
 }
+
+#[test]
+fn method_called_on_wrong_self_type() {
+    assert_error!(
+        r#"
+        struct S;
+        struct T;
+        impl S {
+            fn f(&self) {
+                println!("{}", 1);
+            }
+        }
+        fn main() {
+            T.f();
+        }
+        "#,
+        @"
+    Error: no method `f` found for struct `crate::T` in the current scope
+       ╭─[ main.rs:9:7 ]
+       │
+     9 │     T.f();
+       │       ┬
+       │       ╰── unresolved name
+    ───╯
+    "
+    );
+}
+
+#[test]
+fn method_called_via_qself_on_wrong_self_type() {
+    assert_error!(
+        r#"
+        struct S;
+        struct T;
+        impl S {
+            fn f(&self) {
+                println!("{}", 1);
+            }
+        }
+        fn main() {
+            S::f(&T);
+        }
+        "#,
+        @"
+    Error: type mismatch: expected `&crate::S`, provided `&crate::T`
+       ╭─[ main.rs:9:10 ]
+       │
+     9 │     S::f(&T);
+       │          ─┬
+       │           ╰── type mismatch
+    ───╯
+    "
+    );
+}
