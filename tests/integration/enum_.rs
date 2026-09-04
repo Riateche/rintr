@@ -31,7 +31,7 @@ fn enum_fields_print() {
 
         fn main() {
             println!("{}", Operator::Add);
-            println!("{}", Operator::Sub(1_u32));
+            println!("{}", Operator::Sub(1));
             println!("{}", Operator::Mul(1_i32, 2_i32));
             println!("{}", Operator::Div { a: 13_u64, b: true });
         }
@@ -56,8 +56,8 @@ fn enum_pattern_matching() {
 
         fn main() {
             let operator = Operator::Add;
-            let one = 1_u32;
-            let two = 2_u32;
+            let one = 1;
+            let two = 2;
 
             // Picking the right branch?
             match operator {

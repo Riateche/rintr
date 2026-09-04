@@ -69,7 +69,7 @@ fn resolves_value_ignoring_type() {
         r#"
         enum X { A, B }
         fn main() {
-            let X = 1_u32;
+            let X = 1;
             println!("{}", X);
         }
         "#,
@@ -82,11 +82,11 @@ fn resolves_function_ignoring_module() {
     assert_output(
         r#"
         fn name1() -> u32 {
-            3_u32
+            3
         }
         mod name1 {
             pub fn name1() -> u32 {
-                4_u32
+                4
             }
         }
 
@@ -110,7 +110,7 @@ fn resolves_type_ignoring_value() {
         r#"
         enum X { A, B }
         fn main() {
-            let X = 1_u32;
+            let X = 1;
 
             fn f() -> X {
                 X::B

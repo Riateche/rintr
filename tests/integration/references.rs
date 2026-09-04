@@ -5,7 +5,7 @@ fn double_immutable_reference() {
     assert_output(
         r#"
         fn main() {
-            let x = 1_u32;
+            let x = 1;
             let x_ref = &x;
             let x_ref2 = &x;
             println!("{}", x_ref);
@@ -24,7 +24,7 @@ fn double_mutable_reference() {
     assert_error!(
         r#"
         fn main() {
-            let x = 1_u32;
+            let x = 1;
             let x_ref = &mut x;
             let x_ref2 = &mut x;
             println!("{}", x_ref);
@@ -49,7 +49,7 @@ fn immutable_and_mutable_reference() {
     assert_error!(
         r#"
         fn main() {
-            let x = 1_u32;
+            let x = 1;
             let x_ref = &x;
             let x_ref2 = &mut x;
             println!("{}", x_ref);
@@ -74,7 +74,7 @@ fn mutable_and_immutable_reference() {
     assert_error!(
         r#"
         fn main() {
-            let x = 1_u32;
+            let x = 1;
             let x_ref = &mut x;
             let x_ref2 = &x;
             println!("{}", x_ref);
@@ -99,7 +99,7 @@ fn double_mutable_reference_in_scopes() {
     assert_output(
         r#"
         fn main() {
-            let mut x = 1_u32;
+            let mut x = 1;
             {
                 let x_ref = &mut x;
                 println!("{}", x_ref);
@@ -122,9 +122,9 @@ fn assign_after_mut_ref() {
     assert_error!(
         r#"
         fn main() {
-            let mut x = 1_u32;
+            let mut x = 1;
             let x_ref = &mut x;
-            x = 2_u32;
+            x = 2;
             x_ref;
         }
         "#,
@@ -132,7 +132,7 @@ fn assign_after_mut_ref() {
     Error: cannot borrow value as mutable more than once at a time
        ╭─[ main.rs:4:5 ]
        │
-     4 │     x = 2_u32;
+     4 │     x = 2;
        │     ┬
        │     ╰── second borrow occurs here
     ───╯
@@ -146,9 +146,9 @@ fn assign_after_ref() {
     assert_error!(
         r#"
         fn main() {
-            let mut x = 1_u32;
+            let mut x = 1;
             let x_ref = &x;
-            x = 2_u32;
+            x = 2;
             x_ref;
         }
         "#,
@@ -156,7 +156,7 @@ fn assign_after_ref() {
     Error: cannot borrow value as mutable because it is also borrowed as immutable
        ╭─[ main.rs:4:5 ]
        │
-     4 │     x = 2_u32;
+     4 │     x = 2;
        │     ┬
        │     ╰── second borrow occurs here
     ───╯
@@ -169,11 +169,11 @@ fn double_mutable_reference_in_scopes_with_assign() {
     assert_output(
         r#"
         fn main() {
-            let mut x = 1_u32;
+            let mut x = 1;
             {
                 let x_ref = &mut x;
                 println!("{}", x_ref);
-                *x_ref = 2_u32;
+                *x_ref = 2;
             }
             {
                 let x_ref2 = &mut x;
@@ -192,10 +192,10 @@ fn single_deref_assign() {
     assert_output(
         r#"
         fn main() {
-            let mut x = 1_u32;
+            let mut x = 1;
             {
                 let mut x_ref = &mut x;
-                *x_ref = 2_u32;
+                *x_ref = 2;
             }
             println!("{}", x);
         }
@@ -209,11 +209,11 @@ fn double_deref_assign() {
     assert_output(
         r#"
         fn main() {
-            let mut x = 1_u32;
+            let mut x = 1;
             {
                 let mut x_ref = &mut x;
                 let x_ref_ref = &mut x_ref;
-                **x_ref_ref = 2_u32;
+                **x_ref_ref = 2;
             }
             println!("{}", x);
         }
@@ -227,12 +227,12 @@ fn triple_deref_assign() {
     assert_output(
         r#"
         fn main() {
-            let mut x = 1_u32;
+            let mut x = 1;
             {
                 let mut x_ref = &mut x;
                 let mut x_ref_ref = &mut x_ref;
                 let mut x_ref_ref_ref = &mut x_ref_ref;
-                ***x_ref_ref_ref = 2_u32;
+                ***x_ref_ref_ref = 2;
             }
             println!("{}", x);
         }

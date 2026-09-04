@@ -5,10 +5,10 @@ fn basic_loop() {
     assert_output(
         r#"
         fn main() {
-            let mut i = 0_u32;
-            while i < 5_u32 {
+            let mut i = 0;
+            while i < 5 {
                 println!("{}", i);
-                i = i + 1_u32;
+                i = i + 1;
             }
         }
         "#,
@@ -27,13 +27,13 @@ fn loop_break_no_labels() {
     assert_output(
         r#"
         fn main() {
-            let mut i = 0_u32;
-            while i < 5_u32 {
-                if i == 3_u32 {
+            let mut i = 0;
+            while i < 5 {
+                if i == 3 {
                     break;
                 }
                 println!("{}", i);
-                i = i + 1_u32;
+                i = i + 1;
             }
         }
         "#,
@@ -50,13 +50,13 @@ fn loop_break_same_label() {
     assert_output(
         r#"
         fn main() {
-            let mut i = 0_u32;
-            'a: while i < 5_u32 {
-                if i == 3_u32 {
+            let mut i = 0;
+            'a: while i < 5 {
+                if i == 3 {
                     break 'a;
                 }
                 println!("{}", i);
-                i = i + 1_u32;
+                i = i + 1;
             }
         }
         "#,
@@ -73,13 +73,13 @@ fn loop_break_loop_label() {
     assert_output(
         r#"
         fn main() {
-            let mut i = 0_u32;
-            'a: while i < 5_u32 {
-                if i == 3_u32 {
+            let mut i = 0;
+            'a: while i < 5 {
+                if i == 3 {
                     break;
                 }
                 println!("{}", i);
-                i = i + 1_u32;
+                i = i + 1;
             }
         }
         "#,
@@ -96,11 +96,11 @@ fn loop_break_in_condition() {
     assert_output(
         r#"
         fn main() {
-            println!("{}", 1_u32);
+            println!("{}", 1);
             'a: while break 'a {
-                println!("{}", 2_u32);
+                println!("{}", 2);
             }
-            println!("{}", 3_u32);
+            println!("{}", 3);
         }
         "#,
         "
@@ -114,11 +114,11 @@ fn loop_break_in_condition_no_label() {
     assert_error!(
         r#"
         fn main() {
-            println!("{}", 1_u32);
+            println!("{}", 1);
             while break {
-                println!("{}", 2_u32);
+                println!("{}", 2);
             }
-            println!("{}", 3_u32);
+            println!("{}", 3);
         }
         "#,
         @"
@@ -138,10 +138,10 @@ fn loop_continue_no_labels() {
     assert_output(
         r#"
         fn main() {
-            let mut i = 0_u32;
-            while i < 5_u32 {
-                i = i + 1_u32;
-                if i == 3_u32 {
+            let mut i = 0;
+            while i < 5 {
+                i = i + 1;
+                if i == 3 {
                     continue;
                 }
                 println!("{}", i);
@@ -162,10 +162,10 @@ fn loop_continue_same_label() {
     assert_output(
         r#"
         fn main() {
-            let mut i = 0_u32;
-            'a: while i < 5_u32 {
-                i = i + 1_u32;
-                if i == 3_u32 {
+            let mut i = 0;
+            'a: while i < 5 {
+                i = i + 1;
+                if i == 3 {
                     continue 'a;
                 }
                 println!("{}", i);
@@ -186,10 +186,10 @@ fn loop_continue_loop_label() {
     assert_output(
         r#"
         fn main() {
-            let mut i = 0_u32;
-            'a: while i < 5_u32 {
-                i = i + 1_u32;
-                if i == 3_u32 {
+            let mut i = 0;
+            'a: while i < 5 {
+                i = i + 1;
+                if i == 3 {
                     continue;
                 }
                 println!("{}", i);
@@ -210,11 +210,11 @@ fn loop_continue_in_condition_no_label() {
     assert_error!(
         r#"
         fn main() {
-            println!("{}", 1_u32);
+            println!("{}", 1);
             while continue {
-                println!("{}", 2_u32);
+                println!("{}", 2);
             }
-            println!("{}", 3_u32);
+            println!("{}", 3);
         }
         "#,
         @"
@@ -234,10 +234,10 @@ fn loop_return() {
     assert_output(
         r#"
         fn main() {
-            let mut i = 0_u32;
-            while i < 5_u32 {
-                i = i + 1_u32;
-                if i == 3_u32 {
+            let mut i = 0;
+            while i < 5 {
+                i = i + 1;
+                if i == 3 {
                     return;
                 }
                 println!("{}", i);
@@ -296,13 +296,13 @@ fn loop_break_wrong_label_in_labeled_loop() {
     assert_error!(
         r#"
         fn main() {
-            let mut i = 0_u32;
-            'a: while i < 5_u32 {
-                if i == 3_u32 {
+            let mut i = 0;
+            'a: while i < 5 {
+                if i == 3 {
                     break 'b;
                 }
                 println!("{}", i);
-                i = i + 1_u32;
+                i = i + 1;
             }
         }
         "#,
@@ -323,13 +323,13 @@ fn loop_break_wrong_label() {
     assert_error!(
         r#"
         fn main() {
-            let mut i = 0_u32;
-            while i < 5_u32 {
-                if i == 3_u32 {
+            let mut i = 0;
+            while i < 5 {
+                if i == 3 {
                     break 'b;
                 }
                 println!("{}", i);
-                i = i + 1_u32;
+                i = i + 1;
             }
         }
         "#,
@@ -350,15 +350,15 @@ fn double_loop() {
     assert_output(
         r#"
         fn main() {
-            let mut i = 0_u32;
-            while i < 2_u32 {
+            let mut i = 0;
+            while i < 2 {
                 let mut j = 0_u64;
                 while j < 3_u64 {
                     println!("{}", i);
                     println!("{}", j);
                     j = j + 1_u64;
                 }
-                i = i + 1_u32;
+                i = i + 1;
             }
         }
         "#,
@@ -384,18 +384,18 @@ fn double_loop_break_one() {
     assert_output(
         r#"
         fn main() {
-            let mut i = 0_u32;
-            while i < 2_u32 {
+            let mut i = 0;
+            while i < 2 {
                 let mut j = 0_u64;
                 while j < 3_u64 {
-                    if i == 0_u32 && j == 1_u64 {
+                    if i == 0 && j == 1_u64 {
                         break;
                     }
                     println!("{}", i);
                     println!("{}", j);
                     j = j + 1_u64;
                 }
-                i = i + 1_u32;
+                i = i + 1;
             }
         }
         "#,
@@ -417,18 +417,18 @@ fn double_loop_break_one_all_labelled() {
     assert_output(
         r#"
         fn main() {
-            let mut i = 0_u32;
-            'a: while i < 2_u32 {
+            let mut i = 0;
+            'a: while i < 2 {
                 let mut j = 0_u64;
                 'b: while j < 3_u64 {
-                    if i == 0_u32 && j == 1_u64 {
+                    if i == 0 && j == 1_u64 {
                         break 'b;
                     }
                     println!("{}", i);
                     println!("{}", j);
                     j = j + 1_u64;
                 }
-                i = i + 1_u32;
+                i = i + 1;
             }
         }
         "#,
@@ -450,18 +450,18 @@ fn double_loop_break_both_all_labelled() {
     assert_output(
         r#"
         fn main() {
-            let mut i = 0_u32;
-            'a: while i < 2_u32 {
+            let mut i = 0;
+            'a: while i < 2 {
                 let mut j = 0_u64;
                 'b: while j < 3_u64 {
-                    if i == 0_u32 && j == 1_u64 {
+                    if i == 0 && j == 1_u64 {
                         break 'a;
                     }
                     println!("{}", i);
                     println!("{}", j);
                     j = j + 1_u64;
                 }
-                i = i + 1_u32;
+                i = i + 1;
             }
         }
         "#,
@@ -477,18 +477,18 @@ fn double_loop_break_both_one_labelled() {
     assert_output(
         r#"
         fn main() {
-            let mut i = 0_u32;
-            'a: while i < 2_u32 {
+            let mut i = 0;
+            'a: while i < 2 {
                 let mut j = 0_u64;
                 while j < 3_u64 {
-                    if i == 0_u32 && j == 1_u64 {
+                    if i == 0 && j == 1_u64 {
                         break 'a;
                     }
                     println!("{}", i);
                     println!("{}", j);
                     j = j + 1_u64;
                 }
-                i = i + 1_u32;
+                i = i + 1;
             }
         }
         "#,
@@ -504,18 +504,18 @@ fn double_loop_return() {
     assert_output(
         r#"
         fn main() {
-            let mut i = 0_u32;
-            while i < 2_u32 {
+            let mut i = 0;
+            while i < 2 {
                 let mut j = 0_u64;
                 while j < 3_u64 {
-                    if i == 0_u32 && j == 1_u64 {
+                    if i == 0 && j == 1_u64 {
                         return;
                     }
                     println!("{}", i);
                     println!("{}", j);
                     j = j + 1_u64;
                 }
-                i = i + 1_u32;
+                i = i + 1;
             }
         }
         "#,
@@ -531,18 +531,18 @@ fn double_loop_break_wrong_label() {
     assert_error!(
         r#"
         fn main() {
-            let mut i = 0_u32;
-            'a: while i < 2_u32 {
+            let mut i = 0;
+            'a: while i < 2 {
                 let mut j = 0_u64;
                 'b: while j < 3_u64 {
-                    if i == 0_u32 && j == 1_u64 {
+                    if i == 0 && j == 1_u64 {
                         break 'c;
                     }
                     println!("{}", i);
                     println!("{}", j);
                     j = j + 1_u64;
                 }
-                i = i + 1_u32;
+                i = i + 1;
             }
         }
         "#,

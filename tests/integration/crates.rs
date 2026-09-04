@@ -115,7 +115,7 @@ fn dependency_by_path() {
     expect_output_with_dependency(
         r#"
         pub fn fn1() {
-            println!("{}", 42_u32);
+            println!("{}", 42);
         }
         "#,
         r#"
@@ -132,7 +132,7 @@ fn dependency_by_path_with_leading_colon() {
     expect_output_with_dependency(
         r#"
         pub fn fn1() {
-            println!("{}", 42_u32);
+            println!("{}", 42);
         }
         "#,
         r#"
@@ -149,7 +149,7 @@ fn use_dependency() {
     expect_output_with_dependency(
         r#"
         pub fn fn1() {
-            println!("{}", 42_u32);
+            println!("{}", 42);
         }
         "#,
         r#"
@@ -169,7 +169,7 @@ fn leading_colon_unknown_crate() {
         execute_with_dependency_expecting_error(
             r#"
             pub fn fn1() {
-                println!("{}", 42_u32);
+                println!("{}", 42);
             }
             "#,
             r#"
@@ -195,7 +195,7 @@ fn dependency_has_separate_scope() {
         execute_with_dependency_expecting_error(
             r#"
             pub fn fn1() {
-                println!("{}", 42_u32);
+                println!("{}", 42);
             }
             "#,
             r#"
@@ -225,7 +225,7 @@ fn extern_crate_rename_at_root_visible_in_all_modules() {
     expect_output_with_dependency(
         r#"
         pub fn fn1() {
-            println!("{}", 42_u32);
+            println!("{}", 42);
         }
         "#,
         r#"
@@ -263,7 +263,7 @@ fn extern_crate_rename_at_root_importable_via_use_from_another_module() {
     expect_output_with_dependency(
         r#"
         pub fn fn1() {
-            println!("{}", 42_u32);
+            println!("{}", 42);
         }
         "#,
         r#"
@@ -292,7 +292,7 @@ fn extern_crate_at_root_visible_in_all_modules() {
     expect_output_with_dependency(
         r#"
         pub fn fn1() {
-            println!("{}", 42_u32);
+            println!("{}", 42);
         }
         "#,
         r#"
@@ -330,7 +330,7 @@ fn extern_crate_at_root_importable_via_use_from_another_module() {
     expect_output_with_dependency(
         r#"
         pub fn fn1() {
-            println!("{}", 42_u32);
+            println!("{}", 42);
         }
         "#,
         r#"
@@ -360,7 +360,7 @@ fn extern_crate_rename_in_module_visible_only_in_that_module() {
     expect_output_with_dependency(
         r#"
         pub fn fn1() {
-            println!("{}", 42_u32);
+            println!("{}", 42);
         }
         "#,
         r#"
@@ -385,7 +385,7 @@ fn extern_crate_rename_in_module_not_visible_outside() {
         execute_with_dependency_expecting_error(
             r#"
             pub fn fn1() {
-                println!("{}", 42_u32);
+                println!("{}", 42);
             }
             "#,
             r#"
@@ -419,7 +419,7 @@ fn extern_crate_in_module_visible_only_in_that_module() {
     expect_output_with_dependency(
         r#"
         pub fn fn1() {
-            println!("{}", 42_u32);
+            println!("{}", 42);
         }
         "#,
         r#"
@@ -448,7 +448,7 @@ fn extern_crate_in_module_dep_still_visible_outside_via_extern_prelude() {
     expect_output_with_dependency(
         r#"
         pub fn fn1() {
-            println!("{}", 42_u32);
+            println!("{}", 42);
         }
         "#,
         r#"
@@ -687,7 +687,7 @@ fn extern_crate_self_as_alias() {
         extern crate self as me;
 
         fn helper() {
-            println!("{}", 7_u32);
+            println!("{}", 7);
         }
 
         fn main() {

@@ -5,10 +5,10 @@ fn scopes() {
     assert_output(
         r#"
         fn main() {
-            let a = 1_u32;
+            let a = 1;
             println!("{}", a);
             {
-                let a = 2_u32;
+                let a = 2;
                 println!("{}", a);
             }
             println!("{}", a);
@@ -27,10 +27,10 @@ fn scope_inaccessible_after_block() {
     assert_error!(
         r#"
         fn main() {
-            let a = 1_u32;
+            let a = 1;
             println!("{}", a);
             {
-                let b = 2_u32;
+                let b = 2;
                 println!("{}", a);
             }
             println!("{}", b);
@@ -153,7 +153,7 @@ fn scope_inaccessible_in_const() {
         r#"
         const X: u32 = a + 1u32;
         fn main() {
-            let a = 1_u32;
+            let a = 1;
             println!("{}", X);
         }
         "#,
