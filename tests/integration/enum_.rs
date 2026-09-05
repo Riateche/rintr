@@ -306,8 +306,8 @@ fn enum_repr_u8() {
         fn main() {
             let a = E::A(7);
             let b = E::B(8);
-            println!("{}", a);
-            println!("{}", b);
+            println!("{}", &a);
+            println!("{}", &b);
             match a {
                 E::A(v) => println!("{}", v),
                 E::B(w) => println!("{}", w),
@@ -370,7 +370,7 @@ fn enum_repr_i32_with_explicit_discriminants() {
         fn main() {
             let e = E::B;
             println!("{}", E::A);
-            println!("{}", e);
+            println!("{}", &e);
             match e {
                 E::A => println!("{}", 1),
                 E::B => println!("{}", 2),
@@ -397,7 +397,7 @@ fn enum_repr_on_single_variant() {
 
         fn main() {
             let e = E::V(9);
-            println!("{}", e);
+            println!("{}", &e);
             match e {
                 E::V(v) => println!("{}", v),
             }

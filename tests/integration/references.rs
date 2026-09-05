@@ -172,7 +172,7 @@ fn double_mutable_reference_in_scopes_with_assign() {
             let mut x = 1;
             {
                 let x_ref = &mut x;
-                println!("{}", x_ref);
+                println!("{}", &x_ref);
                 *x_ref = 2;
             }
             {
@@ -183,7 +183,8 @@ fn double_mutable_reference_in_scopes_with_assign() {
         "#,
         "
         1
-        2",
+        2
+        ",
     );
 }
 

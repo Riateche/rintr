@@ -163,7 +163,7 @@ impl Statement {
                     mapping,
                     error_level,
                 )?),
-                source: source.clone(),
+                source: source.substitute_params(context, span, mapping, error_level)?,
                 else_block: else_block.as_ref().map(block).transpose()?,
             },
             Statement::If {
@@ -171,7 +171,7 @@ impl Statement {
                 then_block,
                 else_block,
             } => Statement::If {
-                condition: condition.clone(),
+                condition: condition.substitute_params(context, span, mapping, error_level)?,
                 then_block: block(then_block)?,
                 else_block: else_block.as_ref().map(block).transpose()?,
             },
@@ -180,7 +180,7 @@ impl Statement {
                 body: block(body)?,
             },
             Statement::Match { scrutinee, arms } => Statement::Match {
-                scrutinee: scrutinee.clone(),
+                scrutinee: scrutinee.substitute_params(context, span, mapping, error_level)?,
                 arms: arms
                     .iter()
                     .map(|arm| {

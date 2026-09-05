@@ -405,6 +405,7 @@ impl FunctionBody {
             arguments,
             return_local,
             block,
+            self.bounds().clone(),
         )
     }
 }
@@ -438,6 +439,7 @@ impl ConstBody {
             Vec::new(),
             return_local,
             executable::Block::new(statements, temporaries),
+            self.bounds().clone(),
         )
     }
 }

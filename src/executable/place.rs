@@ -1,7 +1,8 @@
 //! Where a value lives.
 
 use {
-    crate::executable::LocalId,
+    crate::{ErrorLevel, Result, executable::LocalId, scopes::Definitions, type_::Type},
+    indexmap::IndexMap,
     proc_macro2::Span,
     std::fmt::{Display, Write},
     syn::Ident,
@@ -25,11 +26,11 @@ impl Display for Place {
                     if let Some(name) = name {
                         write!(string, ".{name}")?;
                     } else {
-                        write!(f, ".{index}")?;
+                        write!(string, ".{index}")?;
                     }
                 }
                 Projection::Deref => string = format!("*{string}"),
-                Projection::Index(place) => write!(f, "[{place}]")?,
+                Projection::Index(place) => write!(string, "[{place}]")?,
             }
         }
 
@@ -106,14 +107,31 @@ impl Place {
 pub struct Operand {
     pub place: Place,
     pub span: Span,
+    pub type_: Type,
 }
 
 impl Operand {
-    pub fn new(place: Place, span: Span) -> Self {
-        Self { place, span }
+    pub fn new(place: Place, span: Span, type_: Type) -> Self {
+        Self { place, span, type_ }
     }
 
     pub fn for_each_place(&self, f: &mut impl FnMut(&Place)) {
         self.place.for_each_place(f);
+    }
+
+    pub fn substitute_params(
+        &self,
+        context: Definitions<'_>,
+        span: &Span,
+        mapping: &IndexMap<Type, Type>,
+        error_level: ErrorLevel,
+    ) -> Result<Self> {
+        Ok(Self {
+            place: self.place.clone(),
+            span: self.span.clone(),
+            type_: self
+                .type_
+                .substitute_params(context, span, mapping, error_level)?,
+        })
     }
 }

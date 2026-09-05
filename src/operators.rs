@@ -92,7 +92,7 @@ impl WellKnownTraits {
             deref_mut: trait_("core::ops::DerefMut"),
             div: trait_("core::ops::arith::Div"),
             div_assign: trait_("core::ops::DivAssign"),
-            drop: trait_("core::ops::Drop"),
+            drop: trait_("core::ops::drop::Drop"),
             fn_: trait_("core::ops::function::Fn"),
             fn_mut: trait_("core::ops::function::FnMut"),
             fn_once: trait_("core::ops::function::FnOnce"),

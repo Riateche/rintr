@@ -200,7 +200,11 @@ impl Expression {
                 if let Some(destination) = destination {
                     out.push(executable::Statement::Assign {
                         place: destination.clone(),
-                        value: Rvalue::Place(Operand::new(source, span.clone())),
+                        value: Rvalue::Place(Operand::new(
+                            source,
+                            span.clone(),
+                            self.type_().clone(),
+                        )),
                         span,
                     });
                 }
@@ -245,7 +249,7 @@ impl Expression {
                 Place::local(ctx.new_temp(span.clone(), self.type_.clone()))
             }
         };
-        Ok(Operand::new(place, span))
+        Ok(Operand::new(place, span, self.type_().clone()))
     }
 
     /// Returns `Place` representation of this expression, or an error if it's not
@@ -509,7 +513,7 @@ impl BinaryExpression {
             (executable::Block::default(), Some(right))
         };
         out.push(executable::Statement::If {
-            condition: Operand::new(place.clone(), span),
+            condition: Operand::new(place.clone(), span, Type::BOOL),
             then_block,
             else_block,
         });
@@ -733,6 +737,7 @@ impl StructOrVariantExpression {
                     *operand = Some(Operand::new(
                         rest.place.clone().project(projection),
                         rest.span.clone(),
+                        fields.field_at_index(index)?.type_().clone(),
                     ));
                 }
             }

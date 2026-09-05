@@ -38,6 +38,7 @@ use {
     crate::{
         analysis::LocalId,
         bail,
+        definitions::Bounds,
         error::{ErrorLevel, Result},
         scopes::Definitions,
         type_::Type,
@@ -56,6 +57,7 @@ pub struct Body {
     arguments: Vec<LocalId>,
     return_place: LocalId,
     block: Block,
+    bounds: Bounds,
 }
 
 impl Body {
@@ -66,6 +68,7 @@ impl Body {
         arguments: Vec<LocalId>,
         return_place: LocalId,
         block: Block,
+        bounds: Bounds,
     ) -> Result<Self> {
         for (local, type_) in &locals {
             if type_.has_inference_variables() {
@@ -108,6 +111,7 @@ impl Body {
             arguments,
             return_place,
             block,
+            bounds,
         })
     }
 
@@ -139,6 +143,10 @@ impl Body {
     /// Render as Rust-like source. For debugging and for snapshot tests.
     pub fn display(&self) -> BodyDisplay<'_> {
         BodyDisplay::new(self)
+    }
+
+    pub fn bounds(&self) -> &Bounds {
+        &self.bounds
     }
 }
 
@@ -177,10 +185,14 @@ pub struct FrameLayout {
     pub size: usize,
 }
 
+// Memory reserved in each call frame for storing `&self`
+// argument for drop calls.
+pub const DROP_REF_MEMORY: Range<usize> = 0..size_of::<usize>();
+
 impl Body {
     /// Lay the locals out end to end, in declaration order.
     pub fn frame_layout(&self, context: Definitions<'_>, span: &Span) -> Result<FrameLayout> {
-        let mut offset = 0;
+        let mut offset = DROP_REF_MEMORY.end;
         let mut locals = IndexMap::new();
         for (local, type_) in &self.locals {
             let size = type_.byte_size(context, span)?;
@@ -223,6 +235,9 @@ impl Body {
             block: self
                 .block
                 .substitute_params(context, span, mapping, error_level)?,
+            bounds: self
+                .bounds
+                .substitute_params(mapping, None, context, span, error_level)?,
         })
     }
 }

@@ -471,7 +471,10 @@ impl Display for LabelSuffix<'_> {
 mod tests {
     use {
         super::*,
-        crate::executable::{Block, Statement},
+        crate::{
+            definitions::Bounds,
+            executable::{Block, Statement},
+        },
         proc_macro2::Span,
         syn::Ident,
     };
@@ -486,7 +489,7 @@ mod tests {
 
     /// An operand reading a place, with a placeholder span.
     fn operand(place: Place) -> Operand {
-        Operand::new(place, Span::call_site())
+        Operand::new(place, Span::call_site(), Type::UNIT)
     }
 
     fn assign(place: Place, value: Rvalue) -> Statement {
@@ -522,6 +525,7 @@ mod tests {
             arguments.into_iter().map(|(local, _)| local).collect(),
             return_place,
             Block::new(statements, block_own_bindings),
+            Bounds::empty(),
         )
         .expect("invalid body")
     }
@@ -807,8 +811,15 @@ mod tests {
         locals.insert(x.clone(), Type::Unknown(crate::type_::UnknownType::new(7)));
         let return_place = local("_ret");
         locals.insert(return_place.clone(), Type::UNIT);
-        let error = Body::new(ident("bad"), locals, vec![], return_place, Block::default())
-            .expect_err("a body with an inference variable must be rejected");
+        let error = Body::new(
+            ident("bad"),
+            locals,
+            vec![],
+            return_place,
+            Block::default(),
+            Bounds::empty(),
+        )
+        .expect_err("a body with an inference variable must be rejected");
         assert!(
             error.message().contains("inference variable"),
             "unexpected error: {error}"
@@ -827,6 +838,7 @@ mod tests {
             vec![stray],
             return_place,
             Block::default(),
+            Bounds::empty(),
         )
         .expect_err("an argument that is not a local must be rejected");
         assert!(

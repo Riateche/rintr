@@ -114,7 +114,9 @@ impl Rvalue {
     ) -> Result<Self> {
         Ok(match self {
             // Places carry no types: a local id, a list of positions, and a span.
-            Rvalue::Place(operand) => Rvalue::Place(operand.clone()),
+            Rvalue::Place(operand) => {
+                Rvalue::Place(operand.substitute_params(context, span, mapping, error_level)?)
+            }
             Rvalue::Ref { place, mutable } => Rvalue::Ref {
                 place: place.clone(),
                 mutable: *mutable,
@@ -128,12 +130,20 @@ impl Rvalue {
                         None,
                         error_level,
                     )?),
-                    Callee::Place(operand) => Callee::Place(operand.clone()),
+                    Callee::Place(operand) => Callee::Place(operand.substitute_params(
+                        context,
+                        span,
+                        mapping,
+                        error_level,
+                    )?),
                 },
-                arguments: arguments.clone(),
+                arguments: arguments
+                    .iter()
+                    .map(|v| v.substitute_params(context, span, mapping, error_level))
+                    .collect::<Result<Vec<_>>>()?,
             },
             Rvalue::Cast { operand, to } => Rvalue::Cast {
-                operand: operand.clone(),
+                operand: operand.substitute_params(context, span, mapping, error_level)?,
                 to: to.substitute_params(context, span, mapping, error_level)?,
             },
             Rvalue::Aggregate { kind, operands } => Rvalue::Aggregate {
@@ -143,7 +153,10 @@ impl Rvalue {
                         definition.substitute_params(context, span, mapping, error_level)?,
                     ),
                 },
-                operands: operands.clone(),
+                operands: operands
+                    .iter()
+                    .map(|v| v.substitute_params(context, span, mapping, error_level))
+                    .collect::<Result<Vec<_>>>()?,
             },
             Rvalue::Literal(literal) => Rvalue::Literal(literal.clone()),
             Rvalue::FunctionPointer(function) => Rvalue::FunctionPointer(
@@ -158,7 +171,10 @@ impl Rvalue {
             )?),
             Rvalue::Macro { kind, arguments } => Rvalue::Macro {
                 kind: *kind,
-                arguments: arguments.clone(),
+                arguments: arguments
+                    .iter()
+                    .map(|v| v.substitute_params(context, span, mapping, error_level))
+                    .collect::<Result<Vec<_>>>()?,
             },
         })
     }

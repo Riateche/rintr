@@ -9,6 +9,7 @@ mod assignments;
 mod bool;
 mod core_tests;
 mod crates;
+mod drop;
 mod enum_;
 mod error;
 mod expressions;

@@ -11,7 +11,7 @@ use {
         bail,
         definitions::StructOrVariantDefinition,
         ensure,
-        error::{Context, Error, ErrorId, Result},
+        error::{Context, Error, ErrorId, Result, WithErrSpan},
         executable::{
             AggregateKind, Arm, Block, Body, Callee, Operand, Place, Projection, Rvalue, Statement,
         },
@@ -92,7 +92,7 @@ impl Body {
     ) -> Result<()> {
         let layout = self.frame_layout(context.interpreter, span)?;
         let stack_memory = context.memory().allocate(layout.size, 1)?;
-        let mut frame = CallFrame::new(stack_memory, &layout.locals);
+        let mut frame = CallFrame::new(stack_memory, &layout.locals, &self.locals);
 
         ensure!(
             arguments.len() == self.arguments.len(),
@@ -109,6 +109,7 @@ impl Body {
         let mut context = ExecutionContext {
             interpreter: context.interpreter,
             stdout: context.stdout,
+            bounds: &self.bounds,
             frame: &mut frame,
             error_level: context.error_level,
         };
@@ -183,7 +184,7 @@ impl Statement {
                 source,
                 else_block,
             } => {
-                context.frame.ensure_operand_fully_initialized(source)?;
+                context.frame.ensure_operand_initialized(source)?;
                 let (memory, _) = source.resolve(body, context)?;
                 if pattern.match_value(&memory, context)? {
                     return Ok(Flow::Normal);
@@ -208,9 +209,11 @@ impl Statement {
                 then_block,
                 else_block,
             } => {
-                context.frame.ensure_operand_fully_initialized(condition)?;
+                context.frame.ensure_operand_initialized(condition)?;
                 let (memory, _) = condition.resolve(body, context)?;
-                if memory.load_value::<bool>()? {
+                let condition_value = memory.load_value::<bool>()?;
+                context.consume_operand(condition, &memory)?;
+                if condition_value {
                     then_block.execute(body, context)
                 } else if let Some(else_block) = else_block {
                     else_block.execute(body, context)
@@ -228,7 +231,7 @@ impl Statement {
                 }
             },
             Statement::Match { scrutinee, arms } => {
-                context.frame.ensure_operand_fully_initialized(scrutinee)?;
+                context.frame.ensure_operand_initialized(scrutinee)?;
                 let (memory, _) = scrutinee.resolve(body, context)?;
                 let mut output = None;
                 for arm in arms {
@@ -357,7 +360,7 @@ impl Place {
                         _ => bail!(context.error_level, "cannot dereference `{type_}`"),
                     };
                     let size = target.byte_size(context.interpreter, span)?;
-                    let address = memory.load_value::<usize>()?;
+                    let address = memory.load_value::<usize>().with_err_span(span)?;
                     memory = context.memory().load_ref(address, size)?;
                     type_ = target;
                 }
@@ -413,15 +416,13 @@ impl Rvalue {
     ) -> Result<()> {
         match self {
             Rvalue::Place(place) => {
-                context.frame.ensure_operand_fully_initialized(place)?;
+                context.frame.ensure_operand_initialized(place)?;
                 let (source, _) = place.resolve(body, context)?;
                 memory.set_from(&source)?;
-                if !context.interpreter.is_copy(type_, span) {
-                    context.frame.set_place_initialized(&place.place, false);
-                }
+                context.consume_operand(place, memory)?;
             }
             Rvalue::Ref { place, .. } => {
-                context.frame.ensure_operand_fully_initialized(place)?;
+                context.frame.ensure_operand_initialized(place)?;
                 let (target, _) = place.resolve(body, context)?;
                 memory.store_value(&target.addr())?;
             }
@@ -435,15 +436,19 @@ impl Rvalue {
                 };
                 let mut values = Vec::with_capacity(arguments.len());
                 for argument in arguments {
-                    context.frame.ensure_operand_fully_initialized(argument)?;
+                    context.frame.ensure_operand_initialized(argument)?;
                     let (value, _) = argument.resolve(body, context)?;
                     // Each argument reports against its own source, not the call's.
                     values.push((Cow::Borrowed(&argument.span), value));
                 }
                 call_function(context, &function, values, memory, span)?;
+                for argument in arguments {
+                    let (value, _) = argument.resolve(body, context)?;
+                    context.consume_operand(argument, &value)?;
+                }
             }
             Rvalue::Cast { operand, to } => {
-                context.frame.ensure_operand_fully_initialized(operand)?;
+                context.frame.ensure_operand_initialized(operand)?;
                 let (value, from) = operand.resolve(body, context)?;
                 cast_value(
                     &value,
@@ -453,15 +458,20 @@ impl Rvalue {
                     &operand.span,
                     context.error_level,
                 )?;
+                context.consume_operand(operand, &value)?;
             }
             Rvalue::Aggregate { kind, operands } => {
                 let mut values = Vec::with_capacity(operands.len());
                 for operand in operands {
-                    context.frame.ensure_operand_fully_initialized(operand)?;
+                    context.frame.ensure_operand_initialized(operand)?;
                     let (value, _) = operand.resolve(body, context)?;
                     values.push(value);
                 }
                 write_aggregate(kind, &values, memory)?;
+                for operand in operands {
+                    let (value, _) = operand.resolve(body, context)?;
+                    context.consume_operand(operand, &value)?;
+                }
             }
             Rvalue::Literal(literal) => {
                 // The literal's type is the type of the place it is going into.
@@ -517,7 +527,7 @@ fn execute_macro(
 ) -> Result<()> {
     let mut displayed = Vec::with_capacity(arguments.len());
     for argument in arguments {
-        context.frame.ensure_operand_fully_initialized(argument)?;
+        context.frame.ensure_operand_initialized(argument)?;
         let (value, type_) = argument.resolve(body, context)?;
         displayed.push(type_.display_value(&value, context.interpreter, &argument.span)?);
     }
@@ -560,6 +570,10 @@ fn execute_macro(
                 "assertion failed: `(left == right)`\n  left: `{left}`\n right: `{right}`"
             );
         }
+    }
+    for argument in arguments {
+        let (value, _) = argument.resolve(body, context)?;
+        context.consume_operand(argument, &value)?;
     }
     Ok(())
 }

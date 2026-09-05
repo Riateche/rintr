@@ -11,7 +11,7 @@ mod control_flow;
 mod memory;
 
 pub use self::{
-    call::{call_function, evaluate_const, execute_const_body},
+    call::{call_function, call_main_function, evaluate_const, execute_const_body},
     cast::cast_value,
     control_flow::Label,
     memory::{Memory, MemoryLoad, MemoryRef, MemoryStore},
@@ -23,12 +23,16 @@ use {
         analysis::LocalId,
         bail,
         context::StdoutSink,
+        definitions::{Bounds, EnumVariantDiscriminantValue},
         error::{Context, ErrorLevel, Result},
-        executable::{Operand, Place, Projection},
-        scopes::Definitions,
+        executable::{DROP_REF_MEMORY, Operand, Place, Projection},
+        operators::WELL_KNOWN_TRAITS,
+        scopes::{Definitions, TraitRequest},
+        type_::Type,
     },
     indexmap::IndexMap,
-    std::ops::Range,
+    std::{borrow::Cow, ops::Range},
+    syn::Ident,
 };
 
 #[derive(Debug, Clone)]
@@ -89,6 +93,22 @@ impl LocalState {
     pub fn is_partial(&self) -> bool {
         matches!(self, Self::Partial { .. })
     }
+
+    pub fn project(&self, projection: &Projection) -> Cow<'_, LocalState> {
+        match self {
+            LocalState::Uninitialized | LocalState::Initialized => Cow::Borrowed(self),
+            LocalState::Partial {
+                states,
+                other_initialized,
+            } => {
+                if let Some(state) = states.get(projection) {
+                    Cow::Borrowed(state)
+                } else {
+                    Cow::Owned(LocalState::new(*other_initialized))
+                }
+            }
+        }
+    }
 }
 
 /// Locals of a single function or const invocation.
@@ -99,7 +119,7 @@ pub struct CallFrame<'a> {
     /// gets an entry of its own: shadowed bindings and bindings in sibling blocks never
     /// collide, and a recursive call gets a fresh frame.
     locals_stack_memory: &'a IndexMap<LocalId, Range<usize>>,
-
+    local_types: &'a IndexMap<LocalId, Type>,
     local_states: IndexMap<LocalId, LocalState>,
 }
 
@@ -107,10 +127,12 @@ impl<'a> CallFrame<'a> {
     pub fn new(
         stack_memory: MemoryRef,
         locals_stack_memory: &'a IndexMap<LocalId, Range<usize>>,
+        local_types: &'a IndexMap<LocalId, Type>,
     ) -> Self {
         Self {
             stack_memory,
             locals_stack_memory,
+            local_types,
             local_states: IndexMap::new(),
         }
     }
@@ -207,7 +229,7 @@ impl<'a> CallFrame<'a> {
         state.is_fully_initialized()
     }
 
-    pub fn ensure_operand_fully_initialized(&self, operand: &Operand) -> Result<()> {
+    pub fn ensure_operand_initialized(&mut self, operand: &Operand) -> Result<()> {
         if !self.is_place_fully_initialized(&operand.place) {
             bail!(Error::new(
                 ErrorId::UninitializedPlace,
@@ -238,6 +260,7 @@ pub struct ExecutionContext<'a, 'b> {
     /// during item type resolution, long before the program does. Calls propagate the
     /// field, so a function reached from a const body cannot print either.
     pub stdout: Option<&'a StdoutSink>,
+    pub bounds: &'a Bounds,
     pub frame: &'b mut CallFrame<'a>,
     pub error_level: ErrorLevel,
 }
@@ -254,10 +277,159 @@ impl<'a, 'b> ExecutionContext<'a, 'b> {
         self.interpreter.memory
     }
 
-    pub fn execute_drop(&mut self, binding: &LocalId) -> Result<()> {
-        self.frame.set_uninitialized(binding);
-        self.frame.local_memory(binding)?.unset()?;
-        // TODO: drop
+    pub fn consume_operand(&mut self, operand: &Operand, memory: &MemoryRef) -> Result<()> {
+        let is_copy = self.interpreter.is_copy(&operand.type_, &operand.span)
+            || self
+                .bounds
+                .trait_impls(&operand.type_)
+                .iter()
+                .any(|impl_| impl_.trait_().trait_path() == &WELL_KNOWN_TRAITS.copy);
+        if !is_copy {
+            self.frame.set_place_initialized(&operand.place, false);
+            memory.unset()?;
+        }
+        Ok(())
+    }
+
+    pub fn execute_drop(&mut self, local: &LocalId) -> Result<()> {
+        let type_ = self
+            .frame
+            .local_types
+            .get(local)
+            .context(self.error_level, "unknown local")?;
+        let memory = self.frame.local_memory(local)?;
+        let Some(state) = self.frame.local_states.swap_remove(local) else {
+            // Fully uninitialized, nothing to do.
+            return Ok(());
+        };
+        self.drop_value(&Place::local(local.clone()), &state, &memory, type_)?;
+        memory.unset()?;
+        Ok(())
+    }
+
+    fn drop_value(
+        &mut self,
+        place: &Place,
+        state: &LocalState,
+        memory: &MemoryRef,
+        type_: &Type,
+    ) -> Result<()> {
+        if state.is_uninitialized() {
+            return Ok(());
+        }
+        let span = place.local.ident().span();
+        match type_ {
+            Type::Numeric(_)
+            | Type::Str
+            | Type::Never
+            | Type::Slice(_)
+            | Type::Fn(_)
+            | Type::Ref(_)
+            | Type::Pointer(_) => {
+                // No drop needed.
+            }
+            Type::Tuple(type_) => {
+                let mut pos = 0;
+                for (index, field) in type_.fields().iter().enumerate() {
+                    let size = field.byte_size(self.interpreter, span)?;
+                    let projection = Projection::Field { index, name: None };
+                    let field_state = state.project(&projection);
+                    let field_place = place.clone().project(projection);
+                    let field_memory = memory.slice(pos..pos + size)?;
+                    self.drop_value(&field_place, &field_state, &field_memory, field)?;
+                    pos += size;
+                }
+            }
+            Type::Enum(_) | Type::Struct(_) => {
+                // TODO: how to detect no impl or error?
+                let drop_impl = self.interpreter.trait_impl(
+                    type_,
+                    TraitRequest::Path(&WELL_KNOWN_TRAITS.drop),
+                    span,
+                    self.error_level,
+                );
+
+                let drop_impl = drop_impl.ok();
+                if let Some(drop_impl) = drop_impl {
+                    if !state.is_fully_initialized() {
+                        bail!(Error::new(
+                            ErrorId::MoveOutOfTypeImplementingDrop,
+                            span,
+                            format!(
+                                "cannot partially move out of {} that implements `Drop`",
+                                type_.description_for_error()
+                            ),
+                            "partially uninitialized",
+                            self.error_level
+                        ));
+                    }
+                    let drop_fn = drop_impl.method(&Ident::new("drop", span.clone()))?;
+                    let drop_arg_memory = self.frame.stack_memory.slice(DROP_REF_MEMORY)?;
+                    drop_arg_memory.store_value(&memory.addr())?;
+                    call_function(
+                        self,
+                        drop_fn.as_function(),
+                        vec![(Cow::Borrowed(span), drop_arg_memory.clone())],
+                        &MemoryRef::empty(),
+                        span,
+                    )?;
+                }
+                let (fields_memory, fields_definition) = match type_ {
+                    Type::Enum(type_) => {
+                        let definition =
+                            type_.enum_definition(self.interpreter, span, self.error_level)?;
+                        if definition.has_discriminant_bytes() {
+                            let byte_size = definition.discriminant_type().byte_size();
+                            let discriminant_value =
+                                EnumVariantDiscriminantValue::load_from_memory(
+                                    &memory.slice(..byte_size)?,
+                                    definition.discriminant_type(),
+                                )?;
+                            let variant =
+                                definition.variant_by_discriminant(&discriminant_value)?;
+                            let fields_memory =
+                                memory.slice(definition.discriminant_type().byte_size()..)?;
+                            (fields_memory, variant.fields().clone())
+                        } else {
+                            let fields = definition
+                                .variants()
+                                .first()
+                                .context(self.error_level, "empty enum cannot have values")?
+                                .fields()
+                                .clone();
+                            (memory.clone(), fields)
+                        }
+                    }
+                    Type::Struct(type_) => {
+                        let definition =
+                            type_.struct_definition(self.interpreter, span, self.error_level)?;
+                        (memory.clone(), definition.fields().clone())
+                    }
+                    _ => unreachable!(),
+                };
+
+                let mut pos = 0;
+                for field in fields_definition.fields() {
+                    let size = field.type_().byte_size(self.interpreter, span)?;
+                    let projection = Projection::Field {
+                        index: field.index(),
+                        name: field.ident().cloned(),
+                    };
+                    let field_state = state.project(&projection);
+                    let field_place = place.clone().project(projection);
+                    let field_memory = fields_memory.slice(pos..pos + size)?;
+                    self.drop_value(&field_place, &field_state, &field_memory, field.type_())?;
+                    pos += size;
+                }
+            }
+            Type::GenericParameter(_)
+            | Type::Infer
+            | Type::Unknown(_)
+            | Type::AssociatedType(_) => bail!(
+                self.error_level,
+                "unresolved type {type_:?} during execution"
+            ),
+        }
         Ok(())
     }
 }

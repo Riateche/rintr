@@ -4,7 +4,8 @@ use {
     crate::{
         bail,
         builtins::{BuiltinFunctionArgument, BuiltinFunctionInput},
-        definitions::{ConstDefinition, FunctionDefinition, FunctionImplementation},
+        context::InterpreterContext,
+        definitions::{Bounds, ConstDefinition, FunctionDefinition, FunctionImplementation},
         error::{Error, ErrorId, ErrorLevel, Result},
         executable,
         execution::{CallFrame, ExecutionContext, MemoryRef},
@@ -14,6 +15,34 @@ use {
     proc_macro2::Span,
     std::borrow::Cow,
 };
+
+pub fn call_main_function(
+    context: &InterpreterContext,
+    function: &FunctionDefinition,
+) -> Result<()> {
+    let locals_stack_memory = IndexMap::new();
+    let local_types = IndexMap::new();
+    let bounds = Bounds::empty();
+    let mut execution_context = ExecutionContext {
+        interpreter: context.definitions(),
+        stdout: Some(&context.stdout),
+        bounds: &bounds,
+        frame: &mut CallFrame::new(
+            context.memory.allocate(0, 1)?,
+            &locals_stack_memory,
+            &local_types,
+        ),
+        error_level: ErrorLevel::Detailed,
+    };
+    call_function(
+        &mut execution_context,
+        function,
+        Vec::new(),
+        &MemoryRef::empty(),
+        function.ident().span(),
+    )?;
+    Ok(())
+}
 
 pub fn call_function(
     context: &mut ExecutionContext<'_, '_>,
@@ -140,13 +169,15 @@ pub fn execute_const_body(
     span: &Span,
 ) -> Result<MemoryRef> {
     let locals_stack_memory = IndexMap::new();
+    let local_types = IndexMap::new();
     // The frame is a placeholder: `Body::execute` builds the real one from the body's own
     // locals. This one exists only because `ExecutionContext` needs a frame to borrow.
-    let mut frame = CallFrame::new(MemoryRef::empty(), &locals_stack_memory);
+    let mut frame = CallFrame::new(MemoryRef::empty(), &locals_stack_memory, &local_types);
     let mut context = ExecutionContext {
         interpreter,
         // Const evaluation never prints -- see `ExecutionContext::stdout`.
         stdout: None,
+        bounds: body.bounds(),
         frame: &mut frame,
         error_level,
     };

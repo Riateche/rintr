@@ -8,7 +8,7 @@ use {
             resolver::{FunctionOrConstBody, resolve_function_or_const},
         },
         bail,
-        definitions::TypeParameters,
+        definitions::{Bounds, TypeParameters},
         scopes::Definitions,
         type_::Type,
     },
@@ -25,6 +25,7 @@ use {
 pub struct ConstBody {
     locals: IndexMap<LocalId, Type>,
     expression: Expression,
+    bounds: Bounds,
     #[serde(with = "serde_rc")]
     syn_repr: Arc<SynConst>,
 }
@@ -33,11 +34,13 @@ impl ConstBody {
     pub fn new(
         locals: IndexMap<LocalId, Type>,
         expression: Expression,
+        bounds: Bounds,
         syn_repr: Arc<SynConst>,
     ) -> Self {
         Self {
             locals,
             expression,
+            bounds,
             syn_repr,
         }
     }
@@ -69,6 +72,10 @@ impl ConstBody {
 
     pub(super) fn syn_repr(&self) -> &SynConst {
         &self.syn_repr
+    }
+
+    pub fn bounds(&self) -> &Bounds {
+        &self.bounds
     }
 }
 

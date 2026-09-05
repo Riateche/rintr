@@ -16,7 +16,7 @@ use {
     itertools::Itertools,
     proc_macro2::Span,
     serde::{Deserialize, Serialize},
-    std::fmt::Debug,
+    std::{fmt::Debug, iter},
     syn::{Ident, spanned::Spanned},
 };
 
@@ -62,6 +62,14 @@ impl FieldsDefinitionKind {
                     .collect::<Result<Vec<_>>>()?,
             )),
             syn::Fields::Unit => Ok(Self::Unit),
+        }
+    }
+
+    pub fn fields<'a>(&'a self) -> Box<dyn Iterator<Item = &'a FieldDefinition> + 'a> {
+        match self {
+            FieldsDefinitionKind::Named(fields) => Box::new(fields.values()),
+            FieldsDefinitionKind::Unnamed(fields) => Box::new(fields.iter()),
+            FieldsDefinitionKind::Unit => Box::new(iter::empty()),
         }
     }
 

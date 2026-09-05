@@ -189,7 +189,7 @@ impl Pattern {
         match &self.kind {
             PatternKind::Const(pattern) => pattern.match_value(value, context),
             PatternKind::StructOrVariant(pattern) => pattern.match_value(value, context),
-            PatternKind::NewBinding(pattern) => pattern.match_value(value, context),
+            PatternKind::NewBinding(pattern) => pattern.match_value(&self.type_, value, context),
             PatternKind::Literal(pattern) => pattern.match_value(value, context),
             PatternKind::Or(pattern) => pattern.match_value(value, context),
             PatternKind::Parenthesized(pattern) => pattern.inner.match_value(value, context),
