@@ -152,15 +152,15 @@ impl Body {
 #[derive(Debug, Clone, Default)]
 pub struct Block {
     pub statements: Vec<Statement>,
-    pub own_bindings: Vec<LocalBindingIdent>,
+    pub temporaries: Vec<LocalBindingIdent>,
 }
 
 impl Block {
     // TODO: pass real own_bindings
-    pub fn new(statements: Vec<Statement>) -> Self {
+    pub fn new(statements: Vec<Statement>, temporaries: Vec<LocalBindingIdent>) -> Self {
         Self {
             statements,
-            own_bindings: Vec::new(),
+            temporaries,
         }
     }
 
@@ -248,7 +248,7 @@ impl Block {
                 .iter()
                 .map(|statement| statement.substitute_params(context, span, mapping, error_level))
                 .collect::<Result<_>>()?,
-            own_bindings: self.own_bindings.clone(),
+            temporaries: self.temporaries.clone(),
         })
     }
 }

@@ -68,6 +68,10 @@ pub enum Statement {
     Return {
         span: Span,
     },
+    TemporaryFrame {
+        statements: Vec<Statement>,
+        temporaries: Vec<LocalId>,
+    },
 }
 
 #[derive(Debug, Clone)]
@@ -124,6 +128,11 @@ impl Statement {
                 }
             }
             Statement::Break { .. } | Statement::Continue { .. } | Statement::Return { .. } => {}
+            Statement::TemporaryFrame { statements, .. } => {
+                for statement in statements {
+                    statement.for_each_place(f);
+                }
+            }
         }
     }
 }
@@ -208,6 +217,16 @@ impl Statement {
                 span: span.clone(),
             },
             Statement::Return { span } => Statement::Return { span: span.clone() },
+            Statement::TemporaryFrame {
+                statements,
+                temporaries,
+            } => Statement::TemporaryFrame {
+                statements: statements
+                    .iter()
+                    .map(|s| s.substitute_params(context, span, mapping, error_level))
+                    .collect::<Result<Vec<_>>>()?,
+                temporaries: temporaries.clone(),
+            },
         })
     }
 }

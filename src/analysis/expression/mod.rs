@@ -83,7 +83,7 @@ use {
 };
 
 #[derive(Debug, Clone, From, Serialize, Deserialize)]
-enum ExpressionKind {
+pub enum ExpressionKind {
     Array(ArrayExpression),
     Assign(AssignExpression),
     Block(BlockExpression),
@@ -122,7 +122,7 @@ enum ExpressionKind {
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct Expression {
-    kind: ExpressionKind,
+    pub kind: ExpressionKind,
     pub type_: Type,
     pub syn_repr: syn::Expr,
 }
@@ -449,5 +449,21 @@ impl ExpressionKind {
                 .substitute_params(context, span, mapping, error_level)?
                 .into(),
         })
+    }
+
+    /// Returns `true` if the expression kind is [`Block`].
+    ///
+    /// [`Block`]: ExpressionKind::Block
+    #[must_use]
+    pub fn is_block(&self) -> bool {
+        matches!(self, Self::Block(..))
+    }
+
+    /// Returns `true` if the expression kind is [`If`].
+    ///
+    /// [`If`]: ExpressionKind::If
+    #[must_use]
+    pub fn is_if(&self) -> bool {
+        matches!(self, Self::If(..))
     }
 }

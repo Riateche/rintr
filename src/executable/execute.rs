@@ -148,20 +148,25 @@ impl Body {
 
 impl Block {
     fn execute(&self, body: &Body, context: &mut ExecutionContext<'_, '_>) -> Result<Flow> {
-        let result = self.execute_inner(body, context);
-        for binding in &self.own_bindings {
+        let result = execute_statements(&self.statements, body, context);
+        for binding in &self.temporaries {
             context.frame.set_uninitialized(binding);
             context.frame.local_memory(binding)?.unset()?;
             // TODO: drop
         }
         result
     }
-    fn execute_inner(&self, body: &Body, context: &mut ExecutionContext<'_, '_>) -> Result<Flow> {
-        for statement in &self.statements {
-            pass_flow!(statement.execute(body, context)?);
-        }
-        Ok(Flow::Normal)
+}
+
+fn execute_statements(
+    statements: &[Statement],
+    body: &Body,
+    context: &mut ExecutionContext<'_, '_>,
+) -> Result<Flow> {
+    for statement in statements {
+        pass_flow!(statement.execute(body, context)?);
     }
+    Ok(Flow::Normal)
 }
 
 impl Statement {
@@ -236,12 +241,11 @@ impl Statement {
                 let mut output = None;
                 for arm in arms {
                     let result = arm.execute(body, context, &memory);
-                    arm.pattern.try_for_each_binding(&mut |binding| {
+                    for binding in &arm.body.temporaries {
                         context.frame.set_uninitialized(binding);
                         context.frame.local_memory(binding)?.unset()?;
-                        Ok(())
                         // TODO: drop
-                    })?;
+                    }
                     match result? {
                         ArmOutput::Matched(flow) => {
                             output = Some(flow);
@@ -261,6 +265,18 @@ impl Statement {
             Statement::Break { label, span } => Ok(Flow::Break(label.clone(), span.clone())),
             Statement::Continue { label, span } => Ok(Flow::Continue(label.clone(), span.clone())),
             Statement::Return { span } => Ok(Flow::Return(span.clone())),
+            Statement::TemporaryFrame {
+                statements,
+                temporaries,
+            } => {
+                let result = execute_statements(statements, body, context);
+                for binding in temporaries {
+                    context.frame.set_uninitialized(binding);
+                    context.frame.local_memory(binding)?.unset()?;
+                    // TODO: drop
+                }
+                result
+            }
         }
     }
 }
