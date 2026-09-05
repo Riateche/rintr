@@ -7,7 +7,7 @@ use {
             resolver::{AnalysisInput, FunctionOrConstBody, resolve_function_or_const},
         },
         bail,
-        definitions::TypeParameters,
+        definitions::{Bounds, TypeParameters},
         error::{ErrorLevel, Result},
         scopes::Definitions,
         type_::{FnType, Type},
@@ -154,6 +154,7 @@ pub struct FunctionBody {
     locals: IndexMap<LocalId, Type>,
     block: Block,
     return_type: Type,
+    bounds: Bounds,
     #[serde(with = "serde_rc")]
     syn_repr: Arc<SynFn>,
 }
@@ -163,12 +164,14 @@ impl FunctionBody {
         locals: IndexMap<LocalId, Type>,
         return_type: Type,
         block: Block,
+        bounds: Bounds,
         syn_repr: Arc<SynFn>,
     ) -> Self {
         Self {
             locals,
             return_type,
             block,
+            bounds,
             syn_repr,
         }
     }
@@ -204,5 +207,9 @@ impl FunctionBody {
 
     pub fn return_type(&self) -> &Type {
         &self.return_type
+    }
+
+    pub fn bounds(&self) -> &Bounds {
+        &self.bounds
     }
 }

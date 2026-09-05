@@ -105,6 +105,7 @@ pub fn resolve_function_or_const(
         }
         frame.add_bounds(impl_generics.bounds());
     }
+    let bounds = frame.bounds().clone();
     let mut current_type_substitutions = IndexMap::new();
     let mut new_type_substitutions = IndexMap::new();
     let mut locals = IndexMap::new();
@@ -298,13 +299,13 @@ pub fn resolve_function_or_const(
                 .context(ErrorLevel::Detailed, "function type must be fn")?
                 .return_type()
                 .clone();
-            Ok(FunctionBody::new(locals, return_type, block, syn_repr.clone()).into())
+            Ok(FunctionBody::new(locals, return_type, block, bounds, syn_repr.clone()).into())
         }
         SynFnOrConst::Const(syn_repr) => {
             let BlockOrExpression::Expression(expression) = block_or_expr else {
                 bail!(ErrorLevel::Detailed, "block_or_expr kind mismatch");
             };
-            Ok(ConstBody::new(locals, expression, syn_repr.clone()).into())
+            Ok(ConstBody::new(locals, expression, bounds, syn_repr.clone()).into())
         }
     }
 }

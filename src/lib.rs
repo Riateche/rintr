@@ -69,14 +69,9 @@ pub use crate::{
 
 use {
     crate::{
-        builtins::override_builtins,
-        error::unsupported,
-        execution::{CallFrame, ExecutionContext, MemoryRef, call_function},
-        namespace::ValueNamespaceItemKind,
-        package::Package,
-        type_::Type,
+        builtins::override_builtins, error::unsupported, execution::call_main_function,
+        namespace::ValueNamespaceItemKind, package::Package, type_::Type,
     },
-    indexmap::IndexMap,
     proc_macro2::Span,
     std::sync::mpsc,
     syn::Ident,
@@ -258,20 +253,7 @@ impl Interpreter {
                 ErrorLevel::Detailed
             ));
         }
-        let locals_stack_memory = IndexMap::new();
-        let mut execution_context = ExecutionContext {
-            interpreter: self.context.definitions(),
-            stdout: Some(&self.context.stdout),
-            frame: &mut CallFrame::new(self.context.memory.allocate(0, 1)?, &locals_stack_memory),
-            error_level: ErrorLevel::Detailed,
-        };
-        call_function(
-            &mut execution_context,
-            &main_function,
-            Vec::new(),
-            &MemoryRef::empty(),
-            main_function.ident().span(),
-        )?;
+        call_main_function(&self.context, &main_function)?;
         Ok(())
     }
 
@@ -322,23 +304,7 @@ impl Interpreter {
                 .flush()
                 .context(ErrorLevel::Detailed, "failed to flush stdout")?;
 
-            let locals_stack_memory = IndexMap::new();
-            let mut execution_context = ExecutionContext {
-                interpreter: self.context.definitions(),
-                stdout: Some(&self.context.stdout),
-                frame: &mut CallFrame::new(
-                    self.context.memory.allocate(0, 1)?,
-                    &locals_stack_memory,
-                ),
-                error_level: ErrorLevel::Detailed,
-            };
-            match call_function(
-                &mut execution_context,
-                test_fn,
-                Vec::new(),
-                &MemoryRef::empty(),
-                test_fn.ident().span(),
-            ) {
+            match call_main_function(&self.context, test_fn) {
                 Ok(_return_value) => {
                     self.context.print_to_stdout("ok\n")?;
                     passed += 1;

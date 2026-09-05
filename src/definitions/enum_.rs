@@ -306,10 +306,31 @@ impl EnumDefinition {
         &self.0.type_params
     }
 
-    // #[expect(dead_code)]
-    // pub fn variants(&self) -> &IndexMap<Ident, EnumVariantDefinition> {
-    //     &self.0.variants
-    // }
+    pub fn variants(&self) -> Vec<EnumVariantDefinition> {
+        self.0
+            .variants
+            .values()
+            .map(|v| EnumVariantDefinition {
+                info: (**v).clone(),
+                enum_: self.clone(),
+            })
+            .collect()
+    }
+
+    pub fn variant_by_discriminant(
+        &self,
+        value: &EnumVariantDiscriminantValue,
+    ) -> Result<EnumVariantDefinition> {
+        self.0
+            .variants
+            .values()
+            .find(|v| &v.discriminant == value)
+            .context(ErrorLevel::Detailed, "invalid enum discriminant")
+            .map(|v| EnumVariantDefinition {
+                info: (**v).clone(),
+                enum_: self.clone(),
+            })
+    }
 
     pub fn enum_scope_path(&self) -> &ScopePath {
         &self.0.enum_scope_path

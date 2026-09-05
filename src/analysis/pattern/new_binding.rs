@@ -87,6 +87,7 @@ impl NewBindingPattern {
 
     pub fn match_value(
         &self,
+        self_type: &Type,
         value: &MemoryRef,
         context: &mut ExecutionContext<'_, '_>,
     ) -> Result<bool> {
@@ -99,6 +100,13 @@ impl NewBindingPattern {
         let memory = context.frame.local_memory(&self.ident)?;
         memory.set_from(value)?;
         context.frame.set_initialized(self.ident.clone());
+        if !context
+            .interpreter
+            .is_copy(self_type, &self.syn_repr.span())
+        {
+            // TODO: fetch source Place and record is as uninitialized in context
+            memory.unset()?;
+        }
         Ok(true)
     }
 

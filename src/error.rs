@@ -285,6 +285,7 @@ pub enum ErrorId {
     ConstStdoutAccess,
     CyclicDefinition,
     UninitializedPlace,
+    MoveOutOfTypeImplementingDrop,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
