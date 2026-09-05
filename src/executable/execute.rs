@@ -149,10 +149,8 @@ impl Body {
 impl Block {
     fn execute(&self, body: &Body, context: &mut ExecutionContext<'_, '_>) -> Result<Flow> {
         let result = execute_statements(&self.statements, body, context);
-        for binding in &self.temporaries {
-            context.frame.set_uninitialized(binding);
-            context.frame.local_memory(binding)?.unset()?;
-            // TODO: drop
+        for binding in self.temporaries.iter().rev() {
+            context.execute_drop(binding)?;
         }
         result
     }
@@ -205,12 +203,6 @@ impl Statement {
                     flow => Ok(flow),
                 }
             }
-            Statement::Drop(local) => {
-                context.frame.set_uninitialized(local);
-                context.frame.local_memory(local)?.unset()?;
-                // TODO: drop
-                Ok(Flow::Normal)
-            }
             Statement::If {
                 condition,
                 then_block,
@@ -241,10 +233,8 @@ impl Statement {
                 let mut output = None;
                 for arm in arms {
                     let result = arm.execute(body, context, &memory);
-                    for binding in &arm.body.temporaries {
-                        context.frame.set_uninitialized(binding);
-                        context.frame.local_memory(binding)?.unset()?;
-                        // TODO: drop
+                    for binding in arm.body.temporaries.iter().rev() {
+                        context.execute_drop(binding)?;
                     }
                     match result? {
                         ArmOutput::Matched(flow) => {
@@ -270,10 +260,8 @@ impl Statement {
                 temporaries,
             } => {
                 let result = execute_statements(statements, body, context);
-                for binding in temporaries {
-                    context.frame.set_uninitialized(binding);
-                    context.frame.local_memory(binding)?.unset()?;
-                    // TODO: drop
+                for binding in temporaries.iter().rev() {
+                    context.execute_drop(binding)?;
                 }
                 result
             }

@@ -1,6 +1,6 @@
 use {
     crate::{
-        analysis::{LocalBindingIdent, context::AnalysisContext, literal::Literal},
+        analysis::{LocalId, context::AnalysisContext, literal::Literal},
         error::{Context, ErrorLevel, Result},
         execution::{ExecutionContext, MemoryRef},
         scopes::Definitions,
@@ -21,7 +21,7 @@ pub struct LiteralPattern {
     /// Filled in by lowering, which emits the assignment that materializes it -- so matching
     /// is a comparison, and needs no scratch memory of its own. `None` only between
     /// construction and lowering.
-    pub value: Option<LocalBindingIdent>,
+    pub value: Option<LocalId>,
 }
 
 impl LiteralPattern {

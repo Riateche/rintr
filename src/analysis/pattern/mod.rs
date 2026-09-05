@@ -37,7 +37,7 @@ use {
         tuple_struct::parse_tuple_struct_pattern,
     },
     crate::{
-        analysis::{LocalBindingIdent, context::AnalysisContext},
+        analysis::{LocalId, context::AnalysisContext},
         bail,
         error::{Error, ErrorId, ErrorLevel, Result, unsupported},
         execution::{ExecutionContext, MemoryRef},
@@ -103,7 +103,7 @@ pub struct Pattern {
 impl Pattern {
     /// A pattern introducing one binding of a known type, for an argument the source
     /// doesn't spell out as a pattern (the `self` receiver).
-    pub fn new_binding(ident: LocalBindingIdent, type_: Type, syn_repr: syn::PatIdent) -> Self {
+    pub fn new_binding(ident: LocalId, type_: Type, syn_repr: syn::PatIdent) -> Self {
         Self {
             kind: NewBindingPattern::new(ident, None, syn_repr.clone()).into(),
             type_,
@@ -294,10 +294,7 @@ impl Pattern {
     }
 
     #[allow(dead_code)]
-    pub fn try_for_each_binding(
-        &self,
-        f: &mut impl FnMut(&LocalBindingIdent) -> Result<()>,
-    ) -> Result<()> {
+    pub fn try_for_each_binding(&self, f: &mut impl FnMut(&LocalId) -> Result<()>) -> Result<()> {
         self.try_for_each_pattern(&mut |pattern| match pattern.kind() {
             PatternKind::NewBinding(pattern) => f(pattern.ident()),
             _ => Ok(()),
@@ -305,7 +302,7 @@ impl Pattern {
     }
 
     #[allow(dead_code)]
-    pub fn for_each_binding(&self, f: &mut impl FnMut(&LocalBindingIdent)) {
+    pub fn for_each_binding(&self, f: &mut impl FnMut(&LocalId)) {
         self.for_each_pattern(&mut |pattern| {
             if let PatternKind::NewBinding(pattern) = pattern.kind() {
                 f(pattern.ident())

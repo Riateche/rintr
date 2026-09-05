@@ -1,6 +1,6 @@
 use {
     crate::{
-        analysis::{LocalBindingIdent, context::AnalysisContext, pattern::Pattern},
+        analysis::{LocalId, context::AnalysisContext, pattern::Pattern},
         binding::Binding,
         error::{ErrorLevel, Result},
         execution::{ExecutionContext, MemoryRef},
@@ -32,7 +32,7 @@ impl SynPatIdent {
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct NewBindingPattern {
-    ident: LocalBindingIdent,
+    ident: LocalId,
     // from syn_repr: by_ref, mutability
     subpattern: Option<Box<Pattern>>,
     syn_repr: SynPatIdent,
@@ -40,7 +40,7 @@ pub struct NewBindingPattern {
 
 impl NewBindingPattern {
     pub fn new(
-        ident: LocalBindingIdent,
+        ident: LocalId,
         subpattern: Option<Box<Pattern>>,
         syn_repr: impl Into<SynPatIdent>,
     ) -> Self {
@@ -51,7 +51,7 @@ impl NewBindingPattern {
         }
     }
 
-    pub fn ident(&self) -> &LocalBindingIdent {
+    pub fn ident(&self) -> &LocalId {
         &self.ident
     }
 

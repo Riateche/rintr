@@ -1,8 +1,6 @@
 use {
     crate::{
-        analysis::{
-            LocalBindingIdent, context::AnalysisContext, expression::Expression, local::Local,
-        },
+        analysis::{context::AnalysisContext, expression::Expression, local::Local},
         error::{ErrorLevel, Result},
         scopes::Definitions,
         type_::Type,
@@ -17,7 +15,6 @@ use {
 pub enum Statement {
     Local(Box<Local>),
     Expr(Box<Expression>, Option<Token![;]>),
-    Drop(LocalBindingIdent),
 }
 
 impl Statement {
@@ -67,7 +64,7 @@ impl Statement {
 
     pub fn as_expr(&self) -> Option<(&Expression, Option<&Token![;]>)> {
         match self {
-            Statement::Local(_) | Statement::Drop(_) => None,
+            Statement::Local(_) => None,
             Statement::Expr(expression, semi) => Some((expression, semi.as_ref())),
         }
     }
@@ -90,7 +87,6 @@ impl Statement {
                 Box::new(expression.substitute_params(context, span, mapping, error_level)?),
                 semi.clone(),
             ),
-            Statement::Drop(local) => Statement::Drop(local.clone()),
         })
     }
 }

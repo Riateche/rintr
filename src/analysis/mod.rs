@@ -50,24 +50,29 @@ use {
     syn::Ident,
 };
 
+/// Unique identifier of an explicit or generated binding.
+///
+/// Compared by pointer identity, so shadowed bindings and generated temporaries never
+/// collide, and -- unlike a byte range -- it survives substitution unchanged. That is what
+/// lets a place mean the same thing in the generic body and in every instantiation of it.
 #[derive(Debug, Clone, Serialize, Deserialize)]
-pub struct LocalBindingIdent(#[serde(with = "serde_rc")] Arc<Ident>);
+pub struct LocalId(#[serde(with = "serde_rc")] Arc<Ident>);
 
-impl PartialEq for LocalBindingIdent {
+impl PartialEq for LocalId {
     fn eq(&self, other: &Self) -> bool {
         Arc::ptr_eq(&self.0, &other.0)
     }
 }
 
-impl Eq for LocalBindingIdent {}
+impl Eq for LocalId {}
 
-impl Hash for LocalBindingIdent {
+impl Hash for LocalId {
     fn hash<H: Hasher>(&self, state: &mut H) {
         Arc::as_ptr(&self.0).hash(state);
     }
 }
 
-impl LocalBindingIdent {
+impl LocalId {
     pub fn new(ident: Ident) -> Self {
         Self(Arc::new(ident))
     }
@@ -81,7 +86,7 @@ impl LocalBindingIdent {
     }
 }
 
-impl PartialEq<Ident> for LocalBindingIdent {
+impl PartialEq<Ident> for LocalId {
     fn eq(&self, other: &Ident) -> bool {
         &*self.0 == other
     }

@@ -21,7 +21,7 @@ use {
     crate::{
         Context,
         analysis::{
-            ConstBody, FunctionBody, LocalBindingIdent,
+            ConstBody, FunctionBody, LocalId,
             block::Block,
             local::{Local, LocalInitValue},
             pattern::{Pattern, PatternKind},
@@ -51,15 +51,16 @@ struct LoopFrame {
 }
 
 pub struct LoweringContext {
-    locals: IndexMap<LocalBindingIdent, Type>,
+    locals: IndexMap<LocalId, Type>,
     next_temp_id: u64,
     loops: Vec<LoopFrame>,
+    return_local: LocalId,
     return_place: Place,
     /// Temporaries created by the statement currently being lowered, innermost last.
     ///
     /// A temporary belongs to the statement that needed it, so nested statements get their
     /// own scope and a temporary is dropped once, at the right boundary.
-    temp_scopes: Vec<Vec<LocalBindingIdent>>,
+    temp_scopes: Vec<Vec<LocalId>>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -78,17 +79,20 @@ impl Display for JumpKind {
 }
 
 impl LoweringContext {
-    pub fn new(locals: IndexMap<LocalBindingIdent, Type>, return_place: LocalBindingIdent) -> Self {
+    pub fn new(mut locals: IndexMap<LocalId, Type>, return_type: Type, span: Span) -> Self {
+        let return_local = LocalId::new(Ident::new("_return", span));
+        locals.insert(return_local.clone(), return_type);
         Self {
             locals,
             next_temp_id: 0,
             loops: Vec::new(),
-            return_place: Place::local(return_place),
+            return_place: Place::local(return_local.clone()),
+            return_local,
             temp_scopes: Vec::new(),
         }
     }
 
-    pub fn locals(self) -> IndexMap<LocalBindingIdent, Type> {
+    pub fn locals(self) -> IndexMap<LocalId, Type> {
         self.locals
     }
 
@@ -97,9 +101,9 @@ impl LoweringContext {
     }
 
     /// A fresh local to hold one intermediate value.
-    pub fn new_temp(&mut self, span: Span, type_: Type) -> LocalBindingIdent {
+    pub fn new_temp(&mut self, span: Span, type_: Type) -> LocalId {
         self.next_temp_id += 1;
-        let local = LocalBindingIdent::new(Ident::new(&format!("_low{}", self.next_temp_id), span));
+        let local = LocalId::new(Ident::new(&format!("_low{}", self.next_temp_id), span));
         self.locals.insert(local.clone(), type_);
         if let Some(scope) = self.temp_scopes.last_mut() {
             scope.push(local.clone());
@@ -112,7 +116,7 @@ impl LoweringContext {
     }
 
     /// The temporaries the current statement created, in creation order.
-    pub fn pop_temp_scope(&mut self) -> Result<Vec<LocalBindingIdent>> {
+    pub fn pop_temp_scope(&mut self) -> Result<Vec<LocalId>> {
         self.temp_scopes
             .pop()
             .context(ErrorLevel::Detailed, "no temporary scope to pop")
@@ -304,11 +308,6 @@ impl LoweringContext {
                 let destination = if is_tail { destination } else { None };
                 expression.lower_into(self, destination, out)
             }
-            // Analysis never produces these; they exist for the disabled temp/drop pass.
-            Statement::Drop(local) => {
-                out.push(executable::Statement::Drop(local.clone()));
-                Ok(())
-            }
         }
     }
 
@@ -359,7 +358,7 @@ impl LoweringContext {
     }
 }
 
-fn collect_bindings(pattern: &Pattern, out: &mut Vec<LocalBindingIdent>) {
+fn collect_bindings(pattern: &Pattern, out: &mut Vec<LocalId>) {
     pattern.for_each_binding(&mut |ident| {
         out.push(ident.clone());
     });
@@ -372,7 +371,11 @@ impl FunctionBody {
     /// return local becomes the body's return place -- so `return x` and the trailing
     /// expression both resolve to an assignment to it.
     pub fn lower(&self) -> Result<executable::Body> {
-        let mut ctx = LoweringContext::new(self.locals().clone(), self.return_local().clone());
+        let mut ctx = LoweringContext::new(
+            self.locals().clone(),
+            self.return_type().clone(),
+            self.syn_repr().ident().span().clone(),
+        );
 
         // The resolver prepends one `Local` per argument, in declaration order.
         let mut arguments = Vec::new();
@@ -395,7 +398,7 @@ impl FunctionBody {
         let return_place = ctx.return_place().clone();
         let block = ctx.lower_block(self.block(), Some(&return_place))?;
         ctx.ensure_balanced()?;
-        let return_local = self.return_local().clone();
+        let return_local = ctx.return_local.clone();
         executable::Body::new(
             self.syn_repr().ident().clone(),
             ctx.locals(),
@@ -413,7 +416,11 @@ impl ConstBody {
     /// to the return place. Temporaries the expression needs are dropped after it, like any
     /// other statement's.
     pub fn lower(&self) -> Result<executable::Body> {
-        let mut ctx = LoweringContext::new(self.locals().clone(), self.return_local().clone());
+        let mut ctx = LoweringContext::new(
+            self.locals().clone(),
+            self.expression().type_().clone(),
+            self.syn_repr().ident().span().clone(),
+        );
         let return_place = ctx.return_place().clone();
 
         let mut statements = Vec::new();
@@ -424,7 +431,7 @@ impl ConstBody {
         let temporaries = ctx.pop_temp_scope()?;
         result?;
         ctx.ensure_balanced()?;
-        let return_local = self.return_local().clone();
+        let return_local = ctx.return_local.clone();
         executable::Body::new(
             self.syn_repr().ident().clone(),
             ctx.locals(),

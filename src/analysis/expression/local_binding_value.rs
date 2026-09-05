@@ -1,6 +1,6 @@
 use {
     crate::{
-        analysis::{LocalBindingIdent, context::AnalysisContext},
+        analysis::{LocalId, context::AnalysisContext},
         error::{ErrorLevel, Result},
         scopes::Definitions,
         type_::Type,
@@ -30,7 +30,7 @@ impl SynLocalBindingValue {
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct LocalBindingValueExpression {
-    pub binding_ident: LocalBindingIdent,
+    pub binding_ident: LocalId,
     pub syn_repr: SynLocalBindingValue,
 }
 

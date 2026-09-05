@@ -45,7 +45,6 @@ impl Block {
                 Statement::Expr(expression, _semi) => {
                     expression.resolve(context)?;
                 }
-                Statement::Drop(_) => {}
             }
         }
         if let Some((return_type, return_type_span)) = require_return_type {

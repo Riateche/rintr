@@ -1,7 +1,7 @@
 use {
     crate::{
         Context, Error, ErrorId, ErrorLevel, Result, ScopePath,
-        analysis::{LocalBindingIdent, insert_unknowns_mapping, resolver::SynFnOrConst},
+        analysis::{LocalId, insert_unknowns_mapping, resolver::SynFnOrConst},
         bail,
         binding::{BindingFrameKind, BindingFrames},
         definitions::{TypeParameter, TypeParameters},
@@ -16,7 +16,6 @@ use {
     itertools::{EitherOrBoth, Itertools},
     proc_macro2::Span,
     std::iter::once,
-    syn::Ident,
 };
 
 pub const MAX_STRENGTH: u32 = 4;
@@ -40,11 +39,10 @@ pub struct AnalysisContext<'a> {
     pub strength: u32,
     pub had_progress: &'a mut bool,
     pub next_unknown_type_id: &'a mut u64,
-    pub next_temporary_id: &'a mut u64,
     pub current_type_substitutions: &'a mut IndexMap<Type, Type>,
     pub new_type_substitutions: &'a mut IndexMap<Type, Type>,
     pub details: &'a mut Vec<ErrorDetail>,
-    pub locals: &'a mut IndexMap<LocalBindingIdent, Type>,
+    pub locals: &'a mut IndexMap<LocalId, Type>,
     pub pop_frame_on_drop: bool,
     pub ensure_full_resolution: bool,
     pub error_level: ErrorLevel,
@@ -59,16 +57,6 @@ impl<'a> AnalysisContext<'a> {
         value
     }
 
-    pub fn create_temporary(&mut self, span: Span, type_: Type) -> LocalBindingIdent {
-        let value = LocalBindingIdent::new(Ident::new(
-            &format!("_temp{}", self.next_temporary_id),
-            span,
-        ));
-        *self.next_temporary_id += 1;
-        self.locals.insert(value.clone(), type_);
-        value
-    }
-
     pub fn parse_type(&self, type_: &syn::Type) -> Result<Type> {
         syn_type_to_type(
             self.interpreter,
@@ -79,7 +67,7 @@ impl<'a> AnalysisContext<'a> {
         )
     }
 
-    pub fn local_type(&mut self, ident: &LocalBindingIdent) -> Result<Type> {
+    pub fn local_type(&mut self, ident: &LocalId) -> Result<Type> {
         self.locals
             .get(ident)
             .cloned()
@@ -184,7 +172,6 @@ impl<'a> AnalysisContext<'a> {
             strength: self.strength,
             had_progress: self.had_progress,
             next_unknown_type_id: self.next_unknown_type_id,
-            next_temporary_id: self.next_temporary_id,
             current_type_substitutions: self.current_type_substitutions,
             new_type_substitutions: self.new_type_substitutions,
             details: self.details,

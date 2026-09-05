@@ -3,7 +3,7 @@
 use {
     super::{Pattern, PatternKind},
     crate::{
-        analysis::{LocalBindingIdent, lower::LoweringContext},
+        analysis::{LocalId, lower::LoweringContext},
         error::Result,
         executable::{self, Place, Rvalue},
     },
@@ -61,7 +61,7 @@ impl Pattern {
     ///
     /// Empty before lowering. Used to show the connection between a pattern and the
     /// assignments that precede it, which is otherwise invisible in the rendered body.
-    pub fn compared_values(&self) -> Vec<LocalBindingIdent> {
+    pub fn compared_values(&self) -> Vec<LocalId> {
         let mut locals = Vec::new();
         self.for_each_pattern(&mut |pattern| match &pattern.kind {
             PatternKind::Literal(pattern) => locals.extend(pattern.value.clone()),

@@ -20,7 +20,7 @@ pub use self::{
 use {
     crate::{
         Error, ErrorId,
-        analysis::LocalBindingIdent,
+        analysis::LocalId,
         bail,
         context::StdoutSink,
         error::{Context, ErrorLevel, Result},
@@ -98,15 +98,15 @@ pub struct CallFrame<'a> {
     /// `LocalBindingIdent` has identity semantics, so every binding site in the body
     /// gets an entry of its own: shadowed bindings and bindings in sibling blocks never
     /// collide, and a recursive call gets a fresh frame.
-    locals_stack_memory: &'a IndexMap<LocalBindingIdent, Range<usize>>,
+    locals_stack_memory: &'a IndexMap<LocalId, Range<usize>>,
 
-    local_states: IndexMap<LocalBindingIdent, LocalState>,
+    local_states: IndexMap<LocalId, LocalState>,
 }
 
 impl<'a> CallFrame<'a> {
     pub fn new(
         stack_memory: MemoryRef,
-        locals_stack_memory: &'a IndexMap<LocalBindingIdent, Range<usize>>,
+        locals_stack_memory: &'a IndexMap<LocalId, Range<usize>>,
     ) -> Self {
         Self {
             stack_memory,
@@ -115,7 +115,7 @@ impl<'a> CallFrame<'a> {
         }
     }
 
-    pub fn local_memory(&self, ident: &LocalBindingIdent) -> Result<MemoryRef> {
+    pub fn local_memory(&self, ident: &LocalId) -> Result<MemoryRef> {
         let range = self
             .locals_stack_memory
             .get(ident)
@@ -123,17 +123,17 @@ impl<'a> CallFrame<'a> {
         self.stack_memory.slice(range.clone())
     }
 
-    pub fn set_initialized(&mut self, ident: LocalBindingIdent) {
+    pub fn set_initialized(&mut self, ident: LocalId) {
         self.local_states.insert(ident, LocalState::Initialized);
     }
 
     #[allow(dead_code)]
-    pub fn set_uninitialized(&mut self, ident: &LocalBindingIdent) {
+    pub fn set_uninitialized(&mut self, ident: &LocalId) {
         self.local_states.swap_remove(ident);
     }
 
     #[allow(dead_code)]
-    pub fn is_fully_initialized(&self, ident: &LocalBindingIdent) -> bool {
+    pub fn is_fully_initialized(&self, ident: &LocalId) -> bool {
         self.local_states
             .get(ident)
             .is_some_and(|s| s.is_fully_initialized())
@@ -252,5 +252,12 @@ impl<'a, 'b> ExecutionContext<'a, 'b> {
     /// what that handle grants.
     pub fn memory(&self) -> &'a Memory {
         self.interpreter.memory
+    }
+
+    pub fn execute_drop(&mut self, binding: &LocalId) -> Result<()> {
+        self.frame.set_uninitialized(binding);
+        self.frame.local_memory(binding)?.unset()?;
+        // TODO: drop
+        Ok(())
     }
 }

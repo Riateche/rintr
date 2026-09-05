@@ -36,9 +36,6 @@ pub enum Statement {
         source: Operand,
         else_block: Option<Block>,
     },
-    /// Clear a local. Emitted at the end of the block that declared it, and at the end of the
-    /// statement that created it when it is a temporary.
-    Drop(LocalId),
     If {
         condition: Operand,
         then_block: Block,
@@ -104,7 +101,6 @@ impl Statement {
                     else_block.for_each_place(f);
                 }
             }
-            Statement::Drop(_) => {}
             Statement::If {
                 condition,
                 then_block,
@@ -170,7 +166,6 @@ impl Statement {
                 source: source.clone(),
                 else_block: else_block.as_ref().map(block).transpose()?,
             },
-            Statement::Drop(local) => Statement::Drop(local.clone()),
             Statement::If {
                 condition,
                 then_block,
