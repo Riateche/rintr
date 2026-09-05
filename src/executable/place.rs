@@ -1,14 +1,40 @@
 //! Where a value lives.
 
-use {crate::executable::LocalId, proc_macro2::Span, syn::Ident};
+use {
+    crate::executable::LocalId,
+    proc_macro2::Span,
+    std::fmt::{Display, Write},
+    syn::Ident,
+};
 
 /// A local, optionally narrowed by projections (e.g. field accessors, deref).
 ///
 /// For every executble expression or block, a known output `Place` is provided.
-#[derive(Debug, Clone, PartialEq)]
+#[derive(Debug, Clone, PartialEq, Eq, Hash)]
 pub struct Place {
     pub local: LocalId,
     pub projections: Vec<Projection>,
+}
+
+impl Display for Place {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        let mut string = format!("{}", self.local.ident());
+        for projection in &self.projections {
+            match projection {
+                Projection::Field { index, name } => {
+                    if let Some(name) = name {
+                        write!(string, ".{name}")?;
+                    } else {
+                        write!(f, ".{index}")?;
+                    }
+                }
+                Projection::Deref => string = format!("*{string}"),
+                Projection::Index(place) => write!(f, "[{place}]")?,
+            }
+        }
+
+        write!(f, "{string}")
+    }
 }
 
 impl Place {
@@ -28,7 +54,7 @@ impl Place {
 }
 
 /// A transformation of a place.
-#[derive(Debug, Clone, PartialEq)]
+#[derive(Debug, Clone, PartialEq, Eq, Hash)]
 pub enum Projection {
     /// Access to a field of a struct, struct-like variant, or tuple value.
     Field {

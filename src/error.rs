@@ -284,6 +284,7 @@ pub enum ErrorId {
     UninitializedMemoryRead,
     ConstStdoutAccess,
     CyclicDefinition,
+    UninitializedPlace,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]

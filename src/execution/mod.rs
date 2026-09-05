@@ -19,10 +19,12 @@ pub use self::{
 
 use {
     crate::{
+        Error, ErrorId,
         analysis::LocalBindingIdent,
+        bail,
         context::StdoutSink,
         error::{Context, ErrorLevel, Result},
-        executable::Projection,
+        executable::{Operand, Place, Projection},
         scopes::Definitions,
     },
     indexmap::IndexMap,
@@ -36,11 +38,34 @@ pub enum LocalState {
     Initialized,
     Partial {
         states: IndexMap<Projection, LocalState>,
+        other_initialized: bool,
     },
 }
 
 #[allow(dead_code)]
 impl LocalState {
+    pub fn new(initialized: bool) -> Self {
+        if initialized {
+            LocalState::Initialized
+        } else {
+            LocalState::Uninitialized
+        }
+    }
+
+    pub fn is_fully_initialized(&self) -> bool {
+        match self {
+            LocalState::Uninitialized => false,
+            LocalState::Initialized => true,
+            LocalState::Partial {
+                states,
+                other_initialized,
+            } => {
+                // TODO: what if all sub-places are initialized but `other_initialized` is false?
+                *other_initialized && states.values().all(|s| s.is_fully_initialized())
+            }
+        }
+    }
+
     /// Returns `true` if the local state is [`Uninitialized`].
     ///
     /// [`Uninitialized`]: LocalState::Uninitialized
@@ -103,15 +128,104 @@ impl<'a> CallFrame<'a> {
     }
 
     #[allow(dead_code)]
-    pub fn set_uninitialized(&mut self, ident: LocalBindingIdent) {
-        self.local_states.insert(ident, LocalState::Uninitialized);
+    pub fn set_uninitialized(&mut self, ident: &LocalBindingIdent) {
+        self.local_states.swap_remove(ident);
     }
 
     #[allow(dead_code)]
     pub fn is_fully_initialized(&self, ident: &LocalBindingIdent) -> bool {
         self.local_states
             .get(ident)
-            .is_some_and(|s| s.is_initialized())
+            .is_some_and(|s| s.is_fully_initialized())
+    }
+
+    pub fn set_place_initialized(&mut self, place: &Place, initialized: bool) {
+        let mut state = self
+            .local_states
+            .entry(place.local.clone())
+            .or_insert(LocalState::Uninitialized);
+        for projection in &place.projections {
+            match state {
+                LocalState::Uninitialized => {
+                    *state = LocalState::Partial {
+                        other_initialized: false,
+                        states: IndexMap::new(),
+                    };
+                }
+                LocalState::Initialized => {
+                    *state = LocalState::Partial {
+                        other_initialized: true,
+                        states: IndexMap::new(),
+                    };
+                }
+                LocalState::Partial { .. } => {}
+            }
+
+            let LocalState::Partial {
+                states,
+                other_initialized,
+            } = state
+            else {
+                unreachable!()
+            };
+            state = states
+                .entry(projection.clone())
+                .or_insert_with(|| LocalState::new(*other_initialized));
+        }
+        *state = if initialized {
+            LocalState::Initialized
+        } else {
+            LocalState::Uninitialized
+        };
+    }
+
+    pub fn is_place_fully_initialized(&self, place: &Place) -> bool {
+        let Some(mut state) = self.local_states.get(&place.local) else {
+            return false;
+        };
+        for projection in &place.projections {
+            match state {
+                LocalState::Uninitialized => {
+                    return false;
+                }
+                LocalState::Initialized => {
+                    return true;
+                }
+                LocalState::Partial {
+                    states,
+                    other_initialized,
+                } => {
+                    if let Some(next_state) = states.get(projection) {
+                        state = next_state;
+                    } else {
+                        return *other_initialized;
+                    };
+                }
+            }
+        }
+
+        state.is_fully_initialized()
+    }
+
+    pub fn ensure_operand_fully_initialized(&self, operand: &Operand) -> Result<()> {
+        if !self.is_place_fully_initialized(&operand.place) {
+            bail!(Error::new(
+                ErrorId::UninitializedPlace,
+                &operand.span,
+                format!(
+                    "attempt to use {}`{}` without initializing it",
+                    if operand.place.projections.is_empty() {
+                        "binding "
+                    } else {
+                        ""
+                    },
+                    operand.place
+                ),
+                "uninitialized",
+                ErrorLevel::Detailed
+            ));
+        }
+        Ok(())
     }
 }
 

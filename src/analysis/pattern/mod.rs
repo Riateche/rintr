@@ -293,6 +293,25 @@ impl Pattern {
         Ok(())
     }
 
+    pub fn try_for_each_binding(
+        &self,
+        f: &mut impl FnMut(&LocalBindingIdent) -> Result<()>,
+    ) -> Result<()> {
+        self.try_for_each_pattern(&mut |pattern| match pattern.kind() {
+            PatternKind::NewBinding(pattern) => f(pattern.ident()),
+            _ => Ok(()),
+        })
+    }
+
+    #[allow(dead_code)]
+    pub fn for_each_binding(&self, f: &mut impl FnMut(&LocalBindingIdent)) {
+        self.for_each_pattern(&mut |pattern| {
+            if let PatternKind::NewBinding(pattern) = pattern.kind() {
+                f(pattern.ident())
+            }
+        })
+    }
+
     pub fn for_each_pattern(&self, f: &mut impl FnMut(&Pattern)) {
         self.try_for_each_pattern(&mut |pattern| {
             f(pattern);

@@ -13,7 +13,7 @@ use {
         ensure,
         error::{Context, Error, ErrorId, Result},
         executable::{
-            AggregateKind, Block, Body, Callee, Operand, Place, Projection, Rvalue, Statement,
+            AggregateKind, Arm, Block, Body, Callee, Operand, Place, Projection, Rvalue, Statement,
         },
         execution::{
             CallFrame, ExecutionContext, MemoryRef, call_function, cast_value, evaluate_const,
@@ -148,6 +148,15 @@ impl Body {
 
 impl Block {
     fn execute(&self, body: &Body, context: &mut ExecutionContext<'_, '_>) -> Result<Flow> {
+        let result = self.execute_inner(body, context);
+        for binding in &self.own_bindings {
+            context.frame.set_uninitialized(binding);
+            context.frame.local_memory(binding)?.unset()?;
+            // TODO: drop
+        }
+        result
+    }
+    fn execute_inner(&self, body: &Body, context: &mut ExecutionContext<'_, '_>) -> Result<Flow> {
         for statement in &self.statements {
             pass_flow!(statement.execute(body, context)?);
         }
@@ -163,6 +172,7 @@ impl Statement {
                 // The statement's span is not attached here: an rvalue that fails already
                 // reports where, and adding the assignment on top buries it.
                 value.execute(body, &memory, &type_, span, context)?;
+                context.frame.set_place_initialized(place, true);
                 Ok(Flow::Normal)
             }
             Statement::Bind {
@@ -170,6 +180,7 @@ impl Statement {
                 source,
                 else_block,
             } => {
+                context.frame.ensure_operand_fully_initialized(source)?;
                 let (memory, _) = source.resolve(body, context)?;
                 if pattern.match_value(&memory, context)? {
                     return Ok(Flow::Normal);
@@ -190,7 +201,9 @@ impl Statement {
                 }
             }
             Statement::Drop(local) => {
+                context.frame.set_uninitialized(local);
                 context.frame.local_memory(local)?.unset()?;
+                // TODO: drop
                 Ok(Flow::Normal)
             }
             Statement::If {
@@ -198,6 +211,7 @@ impl Statement {
                 then_block,
                 else_block,
             } => {
+                context.frame.ensure_operand_fully_initialized(condition)?;
                 let (memory, _) = condition.resolve(body, context)?;
                 if memory.load_value::<bool>()? {
                     then_block.execute(body, context)
@@ -217,30 +231,66 @@ impl Statement {
                 }
             },
             Statement::Match { scrutinee, arms } => {
+                context.frame.ensure_operand_fully_initialized(scrutinee)?;
                 let (memory, _) = scrutinee.resolve(body, context)?;
+                let mut output = None;
                 for arm in arms {
-                    if !arm.pattern.match_value(&memory, context)? {
-                        continue;
-                    }
-                    if let Some(guard) = &arm.guard {
-                        pass_flow!(guard.block.execute(body, context)?);
-                        let (memory, _) = guard.condition.resolve(body, context)?;
-                        if !memory.load_value::<bool>()? {
-                            continue;
+                    let result = arm.execute(body, context, &memory);
+                    arm.pattern.try_for_each_binding(&mut |binding| {
+                        context.frame.set_uninitialized(binding);
+                        context.frame.local_memory(binding)?.unset()?;
+                        Ok(())
+                        // TODO: drop
+                    })?;
+                    match result? {
+                        ArmOutput::Matched(flow) => {
+                            output = Some(flow);
+                            break;
                         }
+                        ArmOutput::NotMatched => {}
                     }
-                    return arm.body.execute(body, context);
                 }
-                bail!(Error::new_spanless(
-                    ErrorId::NonExhaustivePatterns,
-                    "no match arm matched the value",
-                    context.error_level,
-                ))
+                output.ok_or_else(|| {
+                    Error::new_spanless(
+                        ErrorId::NonExhaustivePatterns,
+                        "no match arm matched the value",
+                        context.error_level,
+                    )
+                })
             }
             Statement::Break { label, span } => Ok(Flow::Break(label.clone(), span.clone())),
             Statement::Continue { label, span } => Ok(Flow::Continue(label.clone(), span.clone())),
             Statement::Return { span } => Ok(Flow::Return(span.clone())),
         }
+    }
+}
+
+enum ArmOutput {
+    Matched(Flow),
+    NotMatched,
+}
+
+impl Arm {
+    fn execute(
+        &self,
+        body: &Body,
+        context: &mut ExecutionContext<'_, '_>,
+        operand_memory: &MemoryRef,
+    ) -> Result<ArmOutput> {
+        if !self.pattern.match_value(operand_memory, context)? {
+            return Ok(ArmOutput::NotMatched);
+        }
+        if let Some(guard) = &self.guard {
+            match guard.block.execute(body, context)? {
+                Flow::Normal => {}
+                flow => return Ok(ArmOutput::Matched(flow)),
+            }
+            let (memory, _) = guard.condition.resolve(body, context)?;
+            if !memory.load_value::<bool>()? {
+                return Ok(ArmOutput::NotMatched);
+            }
+        }
+        self.body.execute(body, context).map(ArmOutput::Matched)
     }
 }
 
@@ -359,10 +409,15 @@ impl Rvalue {
     ) -> Result<()> {
         match self {
             Rvalue::Place(place) => {
+                context.frame.ensure_operand_fully_initialized(place)?;
                 let (source, _) = place.resolve(body, context)?;
                 memory.set_from(&source)?;
+                if !context.interpreter.is_copy(type_, span) {
+                    context.frame.set_place_initialized(&place.place, false);
+                }
             }
             Rvalue::Ref { place, .. } => {
+                context.frame.ensure_operand_fully_initialized(place)?;
                 let (target, _) = place.resolve(body, context)?;
                 memory.store_value(&target.addr())?;
             }
@@ -376,6 +431,7 @@ impl Rvalue {
                 };
                 let mut values = Vec::with_capacity(arguments.len());
                 for argument in arguments {
+                    context.frame.ensure_operand_fully_initialized(argument)?;
                     let (value, _) = argument.resolve(body, context)?;
                     // Each argument reports against its own source, not the call's.
                     values.push((Cow::Borrowed(&argument.span), value));
@@ -383,6 +439,7 @@ impl Rvalue {
                 call_function(context, &function, values, memory, span)?;
             }
             Rvalue::Cast { operand, to } => {
+                context.frame.ensure_operand_fully_initialized(operand)?;
                 let (value, from) = operand.resolve(body, context)?;
                 cast_value(
                     &value,
@@ -396,6 +453,7 @@ impl Rvalue {
             Rvalue::Aggregate { kind, operands } => {
                 let mut values = Vec::with_capacity(operands.len());
                 for operand in operands {
+                    context.frame.ensure_operand_fully_initialized(operand)?;
                     let (value, _) = operand.resolve(body, context)?;
                     values.push(value);
                 }
@@ -455,6 +513,7 @@ fn execute_macro(
 ) -> Result<()> {
     let mut displayed = Vec::with_capacity(arguments.len());
     for argument in arguments {
+        context.frame.ensure_operand_fully_initialized(argument)?;
         let (value, type_) = argument.resolve(body, context)?;
         displayed.push(type_.display_value(&value, context.interpreter, &argument.span)?);
     }
