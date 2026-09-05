@@ -362,7 +362,15 @@ fn read_of_uninitialized_binding() {
             println!("{}", x);
         }
         "#,
-        @"Error: attempt to read uninitialized memory"
+        @r#"
+    Error: attempt to use binding `x` without initializing it
+       ╭─[ main.rs:3:20 ]
+       │
+     3 │     println!("{}", x);
+       │                    ┬
+       │                    ╰── uninitialized
+    ───╯
+    "#
     );
 }
 
@@ -378,7 +386,15 @@ fn read_of_conditionally_initialized_binding() {
             println!("{}", x);
         }
         "#,
-        @"Error: attempt to read uninitialized memory"
+        @r#"
+    Error: attempt to use binding `x` without initializing it
+       ╭─[ main.rs:6:20 ]
+       │
+     6 │     println!("{}", x);
+       │                    ┬
+       │                    ╰── uninitialized
+    ───╯
+    "#
     );
 }
 

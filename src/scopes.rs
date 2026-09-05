@@ -13,6 +13,7 @@ use {
         error::{Context, Error, ErrorDetail, ErrorId, ErrorLevel, Result, unsupported},
         execution::Memory,
         namespace::NamespaceKind,
+        operators::WELL_KNOWN_TRAITS,
         package::{Package, PackageDefinitions},
         package_config::PackageDependencyConfig,
         package_id::{LANGUAGE_PRELUDE_PACKAGE_ID, PackageId},
@@ -1305,6 +1306,17 @@ impl<'a> Definitions<'a> {
 
     pub fn all_trait_impls(&self, type_: &Type) -> impl Iterator<Item = &'a TraitImpl> {
         self.all().all_trait_impls(type_)
+    }
+
+    pub fn is_copy(&self, type_: &Type, call_site: &Span) -> bool {
+        // TODO: how to report errors?
+        self.trait_impl(
+            type_,
+            TraitRequest::Path(&WELL_KNOWN_TRAITS.copy),
+            call_site,
+            ErrorLevel::Detailed,
+        )
+        .is_ok()
     }
 
     /// Bounds in effect at `scope_path`, including those from an enclosing `impl` or `trait`.
