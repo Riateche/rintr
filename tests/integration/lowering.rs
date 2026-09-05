@@ -26,9 +26,7 @@ fn lifts_operands_and_binds_locals() {
 
         sum = core::ops::arith::{impl}::add(a, b);
         _return = sum;
-        drop sum;
-        drop b;
-        drop a;
+        drop sum, b, a;
     }
     "
     );
@@ -53,11 +51,12 @@ fn nested_calls_become_one_statement_each() {
         let _low1: u32;
         let _low2: u32;
 
-        _low1 = crate::add(a, a);
-        _low2 = crate::add(a, a);
-        _return = crate::add(_low1, _low2);
-        drop _low2;
-        drop _low1;
+        {
+            _low1 = crate::add(a, a);
+            _low2 = crate::add(a, a);
+            _return = crate::add(_low1, _low2);
+            drop _low2, _low1;
+        }
         drop a;
     }
     "
@@ -169,21 +168,23 @@ fn while_loop_reevaluates_its_condition() {
         let _low5: u32;
 
         loop {
-            _low1 = &n;
-            _low2 = 0u32;
-            _low3 = &_low2;
-            _low4 = core::cmp::impls::{impl}::gt(_low1, _low3);
+            {
+                _low1 = &n;
+                _low2 = 0u32;
+                _low3 = &_low2;
+                _low4 = core::cmp::impls::{impl}::gt(_low1, _low3);
+                drop _low3, _low2, _low1;
+            }
             if _low4 {
-                _low5 = 1u32;
-                n = core::ops::arith::{impl}::sub(n, _low5);
-                drop _low5;
+                {
+                    _low5 = 1u32;
+                    n = core::ops::arith::{impl}::sub(n, _low5);
+                    drop _low5;
+                }
             } else {
                 break;
             }
             drop _low4;
-            drop _low3;
-            drop _low2;
-            drop _low1;
         }
         _return = n;
         drop n;
@@ -241,9 +242,11 @@ fn nested_blocks_shadow_names() {
         let _return: u32;
 
         x_1 = 1u32;
-        x_2 = 2u32;
-        _return = x_2;
-        drop x_2;
+        {
+            x_2 = 2u32;
+            _return = x_2;
+            drop x_2;
+        }
         drop x_1;
     }
     "
@@ -268,9 +271,11 @@ fn struct_literal_reorders_fields_and_expands_rest() {
         let _return: crate::S;
         let _low1: u32;
 
-        _low1 = 1u32;
-        _return = crate::S { a: base.a, b: _low1, c: base.c };
-        drop _low1;
+        {
+            _low1 = 1u32;
+            _return = crate::S { a: base.a, b: _low1, c: base.c };
+            drop _low1;
+        }
         drop base;
     }
     "
@@ -333,8 +338,7 @@ fn match_with_a_guard() {
                 _return = 3u32;
             },
         }
-        drop flag;
-        drop e;
+        drop flag, e;
     }
     "
     );
@@ -362,9 +366,11 @@ fn method_calls_and_references() {
         let _return: u32;
         let _low1: &crate::S;
 
-        _low1 = &s;
-        _return = crate::{impl}::get(_low1);
-        drop _low1;
+        {
+            _low1 = &s;
+            _return = crate::{impl}::get(_low1);
+            drop _low1;
+        }
         drop s;
     }
     "
@@ -393,16 +399,15 @@ fn destructuring_let_binds_a_pattern() {
         let _low1: u32;
         let _low2: u32;
 
-        _low1 = 1u32;
-        _low2 = 2u32;
-        pair = (_low1, _low2);
-        drop _low2;
-        drop _low1;
+        {
+            _low1 = 1u32;
+            _low2 = 2u32;
+            pair = (_low1, _low2);
+            drop _low2, _low1;
+        }
         let (a , b) = pair;
         _return = core::ops::arith::{impl}::add(a, b);
-        drop b;
-        drop a;
-        drop pair;
+        drop b, a, pair;
     }
     "
     );
@@ -425,12 +430,12 @@ fn macros_lift_their_arguments() {
         let _low1: u32;
         let _low2: ();
 
-        _low1 = core::ops::arith::{impl}::add(a, b);
-        _low2 = println!(_low1);
-        drop _low2;
-        drop _low1;
-        drop b;
-        drop a;
+        {
+            _low1 = core::ops::arith::{impl}::add(a, b);
+            _low2 = println!(_low1);
+            drop _low2, _low1;
+        }
+        drop b, a;
     }
     "
     );
@@ -459,21 +464,22 @@ fn literal_and_const_patterns_materialize_their_values() {
         let _low1: u32;
         let _low2: u32;
 
-        _low1 = 0u32;
-        _low2 = LIMIT;
-        match n {
-            0u32 [_low1] => {
-                _return = 1u32;
-            },
-            LIMIT [_low2] => {
-                _return = 2u32;
-            },
-            _ => {
-                _return = 3u32;
-            },
+        {
+            _low1 = 0u32;
+            _low2 = LIMIT;
+            match n {
+                0u32 [_low1] => {
+                    _return = 1u32;
+                },
+                LIMIT [_low2] => {
+                    _return = 2u32;
+                },
+                _ => {
+                    _return = 3u32;
+                },
+            }
+            drop _low2, _low1;
         }
-        drop _low2;
-        drop _low1;
         drop n;
     }
     "

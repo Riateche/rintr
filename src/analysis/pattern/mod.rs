@@ -293,6 +293,7 @@ impl Pattern {
         Ok(())
     }
 
+    #[allow(dead_code)]
     pub fn try_for_each_binding(
         &self,
         f: &mut impl FnMut(&LocalBindingIdent) -> Result<()>,

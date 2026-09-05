@@ -19,6 +19,7 @@ use {
         type_::Type,
     },
     indexmap::IndexMap,
+    itertools::Itertools,
     quote::ToTokens,
     std::{
         collections::HashSet,
@@ -140,6 +141,19 @@ impl BodyDisplay<'_> {
         for statement in &block.statements {
             self.write_statement(f, statement, depth)?;
         }
+        if !block.temporaries.is_empty() {
+            writeln!(
+                f,
+                "{}drop {};",
+                indent(depth),
+                block
+                    .temporaries
+                    .iter()
+                    .rev()
+                    .map(|ident| self.name(ident))
+                    .format(", "),
+            )?;
+        }
         Ok(())
     }
 
@@ -238,6 +252,28 @@ impl BodyDisplay<'_> {
                 writeln!(f, "continue{};", LabelSuffix(label.as_ref()))
             }
             Statement::Return { .. } => writeln!(f, "return;"),
+            Statement::TemporaryFrame {
+                statements,
+                temporaries,
+            } => {
+                writeln!(f, "{{")?;
+                for statement in statements {
+                    self.write_statement(f, statement, depth + 1)?;
+                }
+                if !temporaries.is_empty() {
+                    writeln!(
+                        f,
+                        "{}drop {};",
+                        indent(depth + 1),
+                        temporaries
+                            .iter()
+                            .rev()
+                            .map(|ident| self.name(ident))
+                            .format(", "),
+                    )?;
+                }
+                writeln!(f, "{}}}", indent(depth))
+            }
         }
     }
 
@@ -474,6 +510,7 @@ mod tests {
         return_type: Type,
         return_place: LocalId,
         statements: Vec<Statement>,
+        block_own_bindings: Vec<LocalId>,
     ) -> Body {
         let mut locals: IndexMap<LocalId, Type> = IndexMap::new();
         for (local, type_) in arguments.iter().chain(&extra) {
@@ -482,10 +519,10 @@ mod tests {
         locals.insert(return_place.clone(), return_type);
         Body::new(
             ident(name),
-            locals,
+            locals.clone(),
             arguments.into_iter().map(|(local, _)| local).collect(),
             return_place,
-            Block::new(statements),
+            Block::new(statements, block_own_bindings),
         )
         .expect("invalid body")
     }
@@ -507,8 +544,8 @@ mod tests {
                     Place::local(ret),
                     Rvalue::Place(operand(Place::local(temp.clone()))),
                 ),
-                Statement::Drop(temp),
             ],
+            vec![temp],
         );
         insta::assert_snapshot!(body.display(), @"
         fn sum(x: u32) -> u32 {
@@ -567,6 +604,7 @@ mod tests {
                     },
                 ),
             ],
+            vec![],
         );
         insta::assert_snapshot!(body.display(), @"
         fn project(pair: (&u32, u32), i: usize) -> () {
@@ -594,47 +632,63 @@ mod tests {
             vec![
                 Statement::If {
                     condition: operand(Place::local(cond.clone())),
-                    then_block: Block::new(vec![assign(Place::local(out.clone()), int("1u32"))]),
-                    else_block: Some(Block::new(vec![assign(
-                        Place::local(out.clone()),
-                        int("2u32"),
-                    )])),
+                    then_block: Block::new(
+                        vec![assign(Place::local(out.clone()), int("1u32"))],
+                        vec![],
+                    ),
+                    else_block: Some(Block::new(
+                        vec![assign(Place::local(out.clone()), int("2u32"))],
+                        vec![],
+                    )),
                 },
                 Statement::Loop {
                     label: None,
-                    body: Block::new(vec![
-                        assign(
-                            Place::local(ret),
-                            Rvalue::Place(operand(Place::local(out.clone()))),
-                        ),
-                        Statement::Break {
-                            label: None,
-                            span: Span::call_site(),
-                        },
-                    ]),
+                    body: Block::new(
+                        vec![
+                            assign(
+                                Place::local(ret),
+                                Rvalue::Place(operand(Place::local(out.clone()))),
+                            ),
+                            Statement::Break {
+                                label: None,
+                                span: Span::call_site(),
+                            },
+                        ],
+                        vec![],
+                    ),
                 },
                 // `while cond { continue; }` after lowering.
                 Statement::Loop {
                     label: None,
-                    body: Block::new(vec![
-                        assign(Place::local(cond.clone()), int("0u32")),
-                        Statement::If {
-                            condition: operand(Place::local(cond)),
-                            then_block: Block::new(vec![Statement::Continue {
-                                label: None,
-                                span: Span::call_site(),
-                            }]),
-                            else_block: Some(Block::new(vec![Statement::Break {
-                                label: None,
-                                span: Span::call_site(),
-                            }])),
-                        },
-                    ]),
+                    body: Block::new(
+                        vec![
+                            assign(Place::local(cond.clone()), int("0u32")),
+                            Statement::If {
+                                condition: operand(Place::local(cond)),
+                                then_block: Block::new(
+                                    vec![Statement::Continue {
+                                        label: None,
+                                        span: Span::call_site(),
+                                    }],
+                                    vec![],
+                                ),
+                                else_block: Some(Block::new(
+                                    vec![Statement::Break {
+                                        label: None,
+                                        span: Span::call_site(),
+                                    }],
+                                    vec![],
+                                )),
+                            },
+                        ],
+                        vec![],
+                    ),
                 },
                 Statement::Return {
                     span: Span::call_site(),
                 },
             ],
+            vec![],
         );
         insta::assert_snapshot!(body.display(), @"
         fn control(cond: bool) -> u32 {
@@ -682,13 +736,20 @@ mod tests {
                 ),
                 Statement::If {
                     condition: operand(Place::local(out.clone())),
-                    then_block: Block::new(vec![assign(
-                        Place::local(out),
-                        Rvalue::Literal(syn::Lit::Bool(syn::LitBool::new(true, Span::call_site()))),
-                    )]),
+                    then_block: Block::new(
+                        vec![assign(
+                            Place::local(out),
+                            Rvalue::Literal(syn::Lit::Bool(syn::LitBool::new(
+                                true,
+                                Span::call_site(),
+                            ))),
+                        )],
+                        vec![],
+                    ),
                     else_block: None,
                 },
             ],
+            vec![],
         );
         insta::assert_snapshot!(body.display(), @"
         fn logical(left: bool) -> bool {
@@ -724,6 +785,7 @@ mod tests {
                 assign(Place::local(inner), int("2u32")),
                 assign(Place::local(collides), int("3u32")),
             ],
+            vec![],
         );
         insta::assert_snapshot!(body.display(), @"
         fn shadow() -> () {

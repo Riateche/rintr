@@ -96,11 +96,7 @@ impl LoweringContext {
         &self.return_place
     }
 
-    // TODO: rename to _temp, remove temp creation from analysis context
     /// A fresh local to hold one intermediate value.
-    ///
-    /// Named `_lowN` so it cannot be confused with the `_tempN` locals the analysis fixpoint
-    /// creates, which are a different mechanism.
     pub fn new_temp(&mut self, span: Span, type_: Type) -> LocalBindingIdent {
         self.next_temp_id += 1;
         let local = LocalBindingIdent::new(Ident::new(&format!("_low{}", self.next_temp_id), span));
@@ -263,10 +259,7 @@ impl LoweringContext {
                 collect_bindings(&local.pattern, &mut declared);
             }
         }
-        for local in declared.into_iter().rev() {
-            out.push(executable::Statement::Drop(local));
-        }
-        Ok(executable::Block::new(out))
+        Ok(executable::Block::new(out, declared))
     }
 
     fn lower_statement(
@@ -278,12 +271,19 @@ impl LoweringContext {
     ) -> Result<()> {
         // Temporaries live until the end of the statement that created them.
         self.push_temp_scope();
-        let result = self.lower_statement_inner(statement, is_last, destination, out);
+        let mut out_statements = Vec::new();
+        let result =
+            self.lower_statement_inner(statement, is_last, destination, &mut out_statements);
         let temporaries = self.pop_temp_scope();
         result?;
         let temporaries = temporaries?;
-        for local in temporaries.into_iter().rev() {
-            out.push(executable::Statement::Drop(local));
+        if temporaries.is_empty() {
+            out.extend(out_statements);
+        } else {
+            out.push(executable::Statement::TemporaryFrame {
+                statements: out_statements,
+                temporaries,
+            });
         }
         Ok(())
     }
@@ -328,9 +328,14 @@ impl LoweringContext {
         // pattern that cannot fail.
         let else_block = match &local.diverge {
             Some(diverge) => {
+                ensure!(
+                    diverge.kind.is_block(),
+                    ErrorLevel::Detailed,
+                    "diverge is not block"
+                );
                 let mut else_out = Vec::new();
                 diverge.lower_into(self, None, &mut else_out)?;
-                Some(executable::Block::new(else_out))
+                Some(executable::Block::new(else_out, vec![]))
             }
             None => None,
         };
@@ -355,10 +360,8 @@ impl LoweringContext {
 }
 
 fn collect_bindings(pattern: &Pattern, out: &mut Vec<LocalBindingIdent>) {
-    pattern.for_each_pattern(&mut |pattern| {
-        if let PatternKind::NewBinding(binding) = pattern.kind() {
-            out.push(binding.ident().clone());
-        }
+    pattern.for_each_binding(&mut |ident| {
+        out.push(ident.clone());
     });
 }
 
@@ -420,10 +423,6 @@ impl ConstBody {
             .lower_into(&mut ctx, Some(&return_place), &mut statements);
         let temporaries = ctx.pop_temp_scope()?;
         result?;
-        for local in temporaries.into_iter().rev() {
-            statements.push(executable::Statement::Drop(local));
-        }
-
         ctx.ensure_balanced()?;
         let return_local = self.return_local().clone();
         executable::Body::new(
@@ -431,7 +430,7 @@ impl ConstBody {
             ctx.locals(),
             Vec::new(),
             return_local,
-            executable::Block::new(statements),
+            executable::Block::new(statements, temporaries),
         )
     }
 }

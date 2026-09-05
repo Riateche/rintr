@@ -22,14 +22,18 @@ use {
         while_loop::WhileLoopExpression,
     },
     crate::{
-        analysis::lower::LoweringContext,
-        bail,
+        analysis::{Pattern, expression::match_::MatchArm, lower::LoweringContext},
+        bail, ensure,
         error::{ErrorLevel, Result},
-        executable::{self, AggregateKind, Callee, Operand, Place, Projection, Rvalue},
+        executable::{
+            self, AggregateKind, Callee, Guard, Operand, Place, Projection, Rvalue, Statement,
+        },
         execution::Label,
         type_::Type,
     },
+    itertools::Itertools,
     proc_macro2::Span,
+    std::iter::once,
     syn::spanned::Spanned,
 };
 
@@ -325,7 +329,14 @@ impl BlockExpression {
         // drops at its end, so inlining the statements keeps them there.
         let place = destination.place(ctx, span, type_);
         let block = ctx.lower_block(&self.block, place.as_ref())?;
-        out.extend(block.statements);
+        if block.temporaries.is_empty() {
+            out.extend(block.statements);
+        } else {
+            out.push(Statement::TemporaryFrame {
+                statements: block.statements,
+                temporaries: block.temporaries,
+            });
+        }
         Ok(Lowered::Written(place))
     }
 }
@@ -490,7 +501,7 @@ impl BinaryExpression {
 
         let mut right_out = Vec::new();
         self.right.lower_into(ctx, Some(&place), &mut right_out)?;
-        let right = executable::Block::new(right_out);
+        let right = executable::Block::new(right_out, vec![]);
 
         let (then_block, else_block) = if is_and {
             (right, None)
@@ -514,33 +525,55 @@ impl WhileLoopExpression {
     fn lower(&self, ctx: &mut LoweringContext, out: &mut Out) -> Result<Lowered> {
         let label: Option<Label> = self.syn_repr.label.clone().map(Into::into);
         let mut loop_body = Vec::new();
+        let mut loop_body_temporaries = Vec::new();
         // The loop is in scope while its own condition is lowered -- `'a: while break 'a {}`
         // targets the loop being built -- but an *unlabelled* jump there is rejected, since
         // this loop's body has not run. A `while` never produces a value, so a `break`
         // inside it cannot carry one either.
         ctx.push_while_condition(label.clone());
         ctx.push_temp_scope();
-        let condition = self.condition.lower_operand(ctx, &mut loop_body);
-        let condition_temporaries = ctx.pop_temp_scope()?;
+        let mut condition_statements = Vec::new();
+        let condition = self.condition.lower_operand(ctx, &mut condition_statements);
+        let mut condition_temporaries = ctx.pop_temp_scope()?;
         let condition = condition?;
+        if condition.place.projections.is_empty()
+            && let Some(index) = condition_temporaries
+                .iter()
+                .position(|t| t == &condition.place.local)
+        {
+            // Don't immediately drop the temporary containing the condition value.
+            // Drop it at the end of the iteration.
+            condition_temporaries.remove(index);
+            loop_body_temporaries.push(condition.place.local.clone());
+        }
         ctx.end_while_condition()?;
+        if condition_temporaries.is_empty() {
+            loop_body.extend(condition_statements);
+        } else {
+            loop_body.push(executable::Statement::TemporaryFrame {
+                statements: condition_statements,
+                temporaries: condition_temporaries,
+            });
+        }
+
         let body = ctx.lower_block(&self.body, None);
         ctx.pop_loop()?;
 
         loop_body.push(executable::Statement::If {
             condition,
             then_block: body?,
-            else_block: Some(executable::Block::new(vec![executable::Statement::Break {
-                label: label.clone(),
-                span: self.syn_repr.while_token.span.clone(),
-            }])),
+            else_block: Some(executable::Block::new(
+                vec![executable::Statement::Break {
+                    label: label.clone(),
+                    span: self.syn_repr.while_token.span.clone(),
+                }],
+                vec![],
+            )),
         });
-        for local in condition_temporaries.into_iter().rev() {
-            loop_body.push(executable::Statement::Drop(local));
-        }
+        // There are no temporaries or locals in the outer loop.
         out.push(executable::Statement::Loop {
             label,
-            body: executable::Block::new(loop_body),
+            body: executable::Block::new(loop_body, loop_body_temporaries),
         });
         Ok(Lowered::Written(None))
     }
@@ -559,9 +592,15 @@ impl IfExpression {
         let then_block = ctx.lower_block(&self.then, place.as_ref())?;
         let else_block = match &self.else_ {
             Some(else_) => {
+                ensure!(
+                    else_.kind.is_block() || else_.kind.is_if(),
+                    ErrorLevel::Detailed,
+                    "else is not block or if"
+                );
                 let mut else_out = Vec::new();
                 else_.lower_into(ctx, place.as_ref(), &mut else_out)?;
-                Some(executable::Block::new(else_out))
+                // Locals are in the inner block.
+                Some(executable::Block::new(else_out, vec![]))
             }
             None => None,
         };
@@ -596,31 +635,79 @@ impl MatchExpression {
             .map_or(Type::UNIT, |arm| arm.body.type_.clone());
         let place = destination.place(ctx, &span, &arm_type);
 
+        ctx.push_temp_scope();
+        let mut pattern_statements = Vec::new();
+        let patterns = self.lower_arm_patterns(ctx, &mut pattern_statements);
+        let pattern_temporaries = ctx.pop_temp_scope()?;
+
         let mut arms = Vec::new();
-        for arm in &self.arms {
-            let guard = match &arm.guard {
-                Some(guard) => {
-                    let mut guard_out = Vec::new();
-                    let condition = guard.lower_operand(ctx, &mut guard_out)?;
-                    Some(executable::Guard {
-                        block: executable::Block::new(guard_out),
-                        condition,
-                    })
-                }
-                None => None,
-            };
-            // The values the pattern compares against are materialized before the match.
-            let pattern = arm.pattern.lower(ctx, out)?;
-            let mut body_out = Vec::new();
-            arm.body.lower_into(ctx, place.as_ref(), &mut body_out)?;
+        for (arm, lowered_pattern) in self.arms.iter().zip(patterns?) {
+            ctx.push_temp_scope();
+
+            let mut arm_temporaries = Vec::new();
+            arm.pattern
+                .for_each_binding(&mut |ident| arm_temporaries.push(ident.clone()));
+
+            let result = self.lower_arm(arm, ctx, place.as_ref());
+            let arm_temporaries = ctx.pop_temp_scope()?;
+
+            let (guard, arm_statements) = result?;
+
             arms.push(executable::Arm {
-                pattern,
+                pattern: lowered_pattern,
                 guard,
-                body: executable::Block::new(body_out),
+                body: executable::Block::new(arm_statements, arm_temporaries),
             });
         }
-        out.push(executable::Statement::Match { scrutinee, arms });
+        let statements = pattern_statements
+            .into_iter()
+            .chain(once(executable::Statement::Match { scrutinee, arms }))
+            .collect_vec();
+        if pattern_temporaries.is_empty() {
+            out.extend(statements);
+        } else {
+            out.push(executable::Statement::TemporaryFrame {
+                statements,
+                temporaries: pattern_temporaries,
+            });
+        }
         Ok(Lowered::Written(place))
+    }
+
+    fn lower_arm_patterns(
+        &self,
+        ctx: &mut LoweringContext,
+        pattern_statements: &mut Out,
+    ) -> Result<Vec<Pattern>> {
+        // The values the pattern compares against are materialized before the match.
+        let mut patterns = Vec::new();
+        for arm in &self.arms {
+            patterns.push(arm.pattern.lower(ctx, pattern_statements)?);
+        }
+        Ok(patterns)
+    }
+
+    fn lower_arm(
+        &self,
+        arm: &MatchArm,
+        ctx: &mut LoweringContext,
+        place: Option<&Place>,
+    ) -> Result<(Option<Guard>, Vec<Statement>)> {
+        let guard = match &arm.guard {
+            Some(guard) => {
+                let mut guard_out = Vec::new();
+                let condition = guard.lower_operand(ctx, &mut guard_out)?;
+                // Guard cannot introduce locals.
+                Some(executable::Guard {
+                    block: executable::Block::new(guard_out, vec![]),
+                    condition,
+                })
+            }
+            None => None,
+        };
+        let mut arm_statements = Vec::new();
+        arm.body.lower_into(ctx, place, &mut arm_statements)?;
+        Ok((guard, arm_statements))
     }
 }
 
