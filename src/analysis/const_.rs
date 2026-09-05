@@ -3,7 +3,7 @@ use {
     crate::{
         ErrorLevel, Result, ScopePath,
         analysis::{
-            LocalBindingIdent,
+            LocalId,
             expression::Expression,
             resolver::{FunctionOrConstBody, resolve_function_or_const},
         },
@@ -23,8 +23,7 @@ use {
 /// A const body with every path resolved and every expression typed.
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct ConstBody {
-    locals: IndexMap<LocalBindingIdent, Type>,
-    return_local: LocalBindingIdent,
+    locals: IndexMap<LocalId, Type>,
     expression: Expression,
     #[serde(with = "serde_rc")]
     syn_repr: Arc<SynConst>,
@@ -32,14 +31,12 @@ pub struct ConstBody {
 
 impl ConstBody {
     pub fn new(
-        locals: IndexMap<LocalBindingIdent, Type>,
-        return_local: LocalBindingIdent,
+        locals: IndexMap<LocalId, Type>,
         expression: Expression,
         syn_repr: Arc<SynConst>,
     ) -> Self {
         Self {
             locals,
-            return_local,
             expression,
             syn_repr,
         }
@@ -62,12 +59,8 @@ impl ConstBody {
         Ok(output)
     }
 
-    pub(super) fn locals(&self) -> &IndexMap<LocalBindingIdent, Type> {
+    pub(super) fn locals(&self) -> &IndexMap<LocalId, Type> {
         &self.locals
-    }
-
-    pub(super) fn return_local(&self) -> &LocalBindingIdent {
-        &self.return_local
     }
 
     pub(super) fn expression(&self) -> &Expression {

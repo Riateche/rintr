@@ -2,7 +2,7 @@ use {
     crate::{
         ScopePath,
         analysis::{
-            LocalBindingIdent,
+            LocalId,
             block::Block,
             resolver::{AnalysisInput, FunctionOrConstBody, resolve_function_or_const},
         },
@@ -151,23 +151,23 @@ impl SynFn {
 /// A function body with every path resolved and every expression typed.
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct FunctionBody {
-    locals: IndexMap<LocalBindingIdent, Type>,
-    return_local: LocalBindingIdent,
+    locals: IndexMap<LocalId, Type>,
     block: Block,
+    return_type: Type,
     #[serde(with = "serde_rc")]
     syn_repr: Arc<SynFn>,
 }
 
 impl FunctionBody {
     pub(super) fn new(
-        locals: IndexMap<LocalBindingIdent, Type>,
-        return_local: LocalBindingIdent,
+        locals: IndexMap<LocalId, Type>,
+        return_type: Type,
         block: Block,
         syn_repr: Arc<SynFn>,
     ) -> Self {
         Self {
             locals,
-            return_local,
+            return_type,
             block,
             syn_repr,
         }
@@ -190,12 +190,8 @@ impl FunctionBody {
         Ok(output)
     }
 
-    pub(super) fn locals(&self) -> &IndexMap<LocalBindingIdent, Type> {
+    pub(super) fn locals(&self) -> &IndexMap<LocalId, Type> {
         &self.locals
-    }
-
-    pub(super) fn return_local(&self) -> &LocalBindingIdent {
-        &self.return_local
     }
 
     pub(super) fn block(&self) -> &Block {
@@ -204,5 +200,9 @@ impl FunctionBody {
 
     pub(super) fn syn_repr(&self) -> &SynFn {
         &self.syn_repr
+    }
+
+    pub fn return_type(&self) -> &Type {
+        &self.return_type
     }
 }

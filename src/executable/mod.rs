@@ -36,7 +36,7 @@ pub use self::{
 
 use {
     crate::{
-        analysis::LocalBindingIdent,
+        analysis::LocalId,
         bail,
         error::{ErrorLevel, Result},
         scopes::Definitions,
@@ -47,13 +47,6 @@ use {
     std::ops::Range,
     syn::Ident,
 };
-
-/// Identifies a local within one [`Body`].
-///
-/// Compared by pointer identity, so shadowed bindings and generated temporaries never
-/// collide, and -- unlike a byte range -- it survives substitution unchanged. That is what
-/// lets a place mean the same thing in the generic body and in every instantiation of it.
-pub type LocalId = LocalBindingIdent;
 
 /// A lowered function or const body.
 #[derive(Debug, Clone)]
@@ -152,12 +145,12 @@ impl Body {
 #[derive(Debug, Clone, Default)]
 pub struct Block {
     pub statements: Vec<Statement>,
-    pub temporaries: Vec<LocalBindingIdent>,
+    pub temporaries: Vec<LocalId>,
 }
 
 impl Block {
     // TODO: pass real own_bindings
-    pub fn new(statements: Vec<Statement>, temporaries: Vec<LocalBindingIdent>) -> Self {
+    pub fn new(statements: Vec<Statement>, temporaries: Vec<LocalId>) -> Self {
         Self {
             statements,
             temporaries,

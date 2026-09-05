@@ -1,5 +1,5 @@
 use crate::{
-    analysis::LocalBindingIdent,
+    analysis::LocalId,
     bail,
     definitions::Bounds,
     error::{Context, ErrorLevel, Result},
@@ -11,15 +11,15 @@ use crate::{
 /// Only the name matters: values live in the execution frame, keyed by binding site.
 #[derive(Debug)]
 pub struct Binding {
-    ident: LocalBindingIdent,
+    ident: LocalId,
 }
 
 impl Binding {
-    pub fn new(ident: LocalBindingIdent) -> Self {
+    pub fn new(ident: LocalId) -> Self {
         Self { ident }
     }
 
-    pub fn ident(&self) -> &LocalBindingIdent {
+    pub fn ident(&self) -> &LocalId {
         &self.ident
     }
 }

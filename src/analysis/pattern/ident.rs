@@ -4,7 +4,7 @@
 use {
     crate::{
         analysis::{
-            LocalBindingIdent,
+            LocalId,
             context::AnalysisContext,
             pattern::{
                 ConstPattern, NewBindingPattern, Pattern, PatternFields, PatternKind,
@@ -112,7 +112,7 @@ pub fn parse_ident_pattern(
     } else {
         let type_ = Type::Unknown(context.create_unknown_type());
         let frame = context.binding_frames.last_mut()?;
-        let binding_ident = LocalBindingIdent::new(syn_repr.ident.clone());
+        let binding_ident = LocalId::new(syn_repr.ident.clone());
         context.locals.insert(binding_ident.clone(), type_.clone());
         frame.add_binding(Binding::new(binding_ident.clone()));
         let subpattern = syn_repr

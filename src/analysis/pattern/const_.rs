@@ -1,6 +1,6 @@
 use {
     crate::{
-        analysis::{LocalBindingIdent, context::AnalysisContext},
+        analysis::{LocalId, context::AnalysisContext},
         definitions::ConstDefinition,
         error::{Context, ErrorLevel, Result},
         execution::{ExecutionContext, MemoryRef},
@@ -39,7 +39,7 @@ pub struct ConstPattern {
     pub syn_repr: SynPatIdentOrPath,
     /// The local holding the value to compare against, once lowering has materialized it.
     /// See [`LiteralPattern::value`](super::literal::LiteralPattern::value).
-    pub value: Option<LocalBindingIdent>,
+    pub value: Option<LocalId>,
 }
 
 impl ConstPattern {

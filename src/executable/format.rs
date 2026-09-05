@@ -219,7 +219,6 @@ impl BodyDisplay<'_> {
                 }
                 writeln!(f, ";")
             }
-            Statement::Drop(local) => writeln!(f, "drop {};", self.name(local)),
             Statement::If {
                 condition,
                 then_block,
