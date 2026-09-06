@@ -1,4 +1,10 @@
-use crate::runner::assert_output;
+//! Dropping values: when a value goes out of scope, and what runs when it does.
+//!
+//! Every droppable value in these tests prints an identifying number from its `Drop` impl,
+//! so the expected output is the drop schedule written out in order. Values that are never
+//! dropped -- moved away, or never initialized -- simply never print.
+
+use crate::{assert_error, runner::assert_output};
 
 #[test]
 fn struct_drop_at_the_end() {
@@ -71,6 +77,1781 @@ fn struct_drop_in_fn() {
         S(55)
         1
         2
+        ",
+    );
+}
+
+#[test]
+fn drop_order_is_reverse_of_declaration() {
+    assert_output(
+        r#"
+        struct S(u32);
+
+        impl Drop for S {
+            fn drop(&mut self) {
+                println!("{}", self.0);
+            }
+        }
+
+        fn main() {
+            let a = S(1);
+            let b = S(2);
+            let c = S(3);
+            println!("{}", 100);
+        }
+        "#,
+        "
+        100
+        3
+        2
+        1
+        ",
+    );
+}
+
+#[test]
+fn drop_at_end_of_nested_block() {
+    assert_output(
+        r#"
+        struct S(u32);
+
+        impl Drop for S {
+            fn drop(&mut self) {
+                println!("{}", self.0);
+            }
+        }
+
+        fn main() {
+            let a = S(1);
+            {
+                let b = S(2);
+                println!("{}", 50);
+            }
+            println!("{}", 100);
+        }
+        "#,
+        "
+        50
+        2
+        100
+        1
+        ",
+    );
+}
+
+#[test]
+fn shadowed_binding_is_dropped_separately() {
+    assert_output(
+        r#"
+        struct S(u32);
+
+        impl Drop for S {
+            fn drop(&mut self) {
+                println!("{}", self.0);
+            }
+        }
+
+        fn main() {
+            let s = S(1);
+            let s = S(2);
+            println!("{}", 100);
+        }
+        "#,
+        "
+        100
+        2
+        1
+        ",
+    );
+}
+
+#[test]
+fn temporary_is_dropped_at_end_of_statement() {
+    assert_output(
+        r#"
+        struct S(u32);
+
+        impl Drop for S {
+            fn drop(&mut self) {
+                println!("{}", self.0);
+            }
+        }
+
+        fn f(s: &S) -> u32 {
+            s.0 * 2
+        }
+
+        fn main() {
+            println!("{}", f(&S(1)));
+            println!("{}", 100);
+        }
+        "#,
+        "
+        2
+        1
+        100
+        ",
+    );
+}
+
+#[test]
+fn multiple_temporaries_are_dropped_in_reverse_order() {
+    assert_output(
+        r#"
+        struct S(u32);
+
+        impl Drop for S {
+            fn drop(&mut self) {
+                println!("{}", self.0);
+            }
+        }
+
+        fn f(a: &S, b: &S) -> u32 {
+            a.0 + b.0
+        }
+
+        fn main() {
+            println!("{}", f(&S(1), &S(2)));
+            println!("{}", 100);
+        }
+        "#,
+        "
+        3
+        2
+        1
+        100
+        ",
+    );
+}
+
+#[test]
+fn value_of_expression_statement_is_dropped() {
+    assert_output(
+        r#"
+        struct S(u32);
+
+        impl Drop for S {
+            fn drop(&mut self) {
+                println!("{}", self.0);
+            }
+        }
+
+        fn main() {
+            S(1);
+            println!("{}", 100);
+        }
+        "#,
+        "
+        1
+        100
+        ",
+    );
+}
+
+#[test]
+fn let_underscore_drops_immediately() {
+    assert_output(
+        r#"
+        struct S(u32);
+
+        impl Drop for S {
+            fn drop(&mut self) {
+                println!("{}", self.0);
+            }
+        }
+
+        fn main() {
+            let _ = S(1);
+            let b = S(2);
+            println!("{}", 100);
+        }
+        "#,
+        "
+        1
+        100
+        2
+        ",
+    );
+}
+
+#[test]
+fn temporary_in_block_is_dropped_before_block_value_is_used() {
+    assert_output(
+        r#"
+        struct S(u32);
+
+        impl Drop for S {
+            fn drop(&mut self) {
+                println!("{}", self.0);
+            }
+        }
+
+        fn size(s: &S) -> u32 {
+            println!("{}", 50);
+            s.0 * 2
+        }
+
+        fn main() {
+            let x = { let s = S(1); size(&s) };
+            println!("{}", x);
+            println!("{}", 100);
+        }
+        "#,
+        "
+        50
+        1
+        2
+        100
+        ",
+    );
+}
+
+#[test]
+fn struct_fields_are_dropped_in_declaration_order() {
+    assert_output(
+        r#"
+        struct S(u32);
+
+        impl Drop for S {
+            fn drop(&mut self) {
+                println!("{}", self.0);
+            }
+        }
+
+        struct P {
+            a: S,
+            b: S,
+        }
+
+        fn main() {
+            let p = P { a: S(1), b: S(2) };
+            println!("{}", 100);
+        }
+        "#,
+        "
+        100
+        1
+        2
+        ",
+    );
+}
+
+#[test]
+fn drop_impl_runs_before_fields_are_dropped() {
+    assert_output(
+        r#"
+        struct S(u32);
+
+        impl Drop for S {
+            fn drop(&mut self) {
+                println!("{}", self.0);
+            }
+        }
+
+        struct P {
+            a: S,
+            b: S,
+        }
+
+        impl Drop for P {
+            fn drop(&mut self) {
+                println!("{}", 9);
+            }
+        }
+
+        fn main() {
+            let p = P { a: S(1), b: S(2) };
+            println!("{}", 100);
+        }
+        "#,
+        "
+        100
+        9
+        1
+        2
+        ",
+    );
+}
+
+#[test]
+fn nested_structs_are_dropped_outermost_first() {
+    assert_output(
+        r#"
+        struct S(u32);
+
+        impl Drop for S {
+            fn drop(&mut self) {
+                println!("{}", self.0);
+            }
+        }
+
+        struct Inner {
+            s: S,
+        }
+
+        struct Middle {
+            inner: Inner,
+        }
+
+        impl Drop for Middle {
+            fn drop(&mut self) {
+                println!("{}", 8);
+            }
+        }
+
+        struct Outer {
+            middle: Middle,
+        }
+
+        fn main() {
+            let o = Outer { middle: Middle { inner: Inner { s: S(1) } } };
+            println!("{}", 100);
+        }
+        "#,
+        "
+        100
+        8
+        1
+        ",
+    );
+}
+
+#[test]
+fn tuple_fields_are_dropped() {
+    assert_output(
+        r#"
+        struct S(u32);
+
+        impl Drop for S {
+            fn drop(&mut self) {
+                println!("{}", self.0);
+            }
+        }
+
+        fn main() {
+            let t = (S(1), S(2));
+            println!("{}", 100);
+        }
+        "#,
+        "
+        100
+        1
+        2
+        ",
+    );
+}
+
+#[test]
+fn drop_impl_can_read_fields() {
+    assert_output(
+        r#"
+        struct P {
+            a: u32,
+            b: u32,
+        }
+
+        impl Drop for P {
+            fn drop(&mut self) {
+                println!("{}", self.a);
+                println!("{}", self.b);
+            }
+        }
+
+        fn main() {
+            let p = P { a: 1, b: 2 };
+            println!("{}", 100);
+        }
+        "#,
+        "
+        100
+        1
+        2
+        ",
+    );
+}
+
+#[test]
+fn drop_impl_can_mutate_self() {
+    assert_output(
+        r#"
+        struct S(u32);
+
+        impl Drop for S {
+            fn drop(&mut self) {
+                self.0 = self.0 + 1;
+                println!("{}", self.0);
+            }
+        }
+
+        fn main() {
+            let s = S(1);
+        }
+        "#,
+        "
+        2
+        ",
+    );
+}
+
+#[test]
+fn drop_impl_can_create_and_drop_values() {
+    assert_output(
+        r#"
+        struct S(u32);
+
+        impl Drop for S {
+            fn drop(&mut self) {
+                println!("{}", self.0);
+            }
+        }
+
+        struct P(u32);
+
+        impl Drop for P {
+            fn drop(&mut self) {
+                let s = S(1);
+                println!("{}", 50);
+            }
+        }
+
+        fn main() {
+            let p = P(0);
+            println!("{}", 100);
+        }
+        "#,
+        "
+        100
+        50
+        1
+        ",
+    );
+}
+
+#[test]
+fn enum_drops_only_fields_of_the_active_variant() {
+    assert_output(
+        r#"
+        struct S(u32);
+
+        impl Drop for S {
+            fn drop(&mut self) {
+                println!("{}", self.0);
+            }
+        }
+
+        enum E {
+            A(S),
+            B(S),
+        }
+
+        fn main() {
+            let e = E::B(S(2));
+            println!("{}", 100);
+        }
+        "#,
+        "
+        100
+        2
+        ",
+    );
+}
+
+#[test]
+fn enum_unit_variant_has_nothing_to_drop() {
+    assert_output(
+        r#"
+        struct S(u32);
+
+        impl Drop for S {
+            fn drop(&mut self) {
+                println!("{}", self.0);
+            }
+        }
+
+        enum E {
+            A(S),
+            B,
+        }
+
+        fn main() {
+            let e = E::B;
+            println!("{}", 100);
+        }
+        "#,
+        "
+        100
+        ",
+    );
+}
+
+#[test]
+fn enum_drop_impl_runs_before_variant_fields() {
+    assert_output(
+        r#"
+        struct S(u32);
+
+        impl Drop for S {
+            fn drop(&mut self) {
+                println!("{}", self.0);
+            }
+        }
+
+        enum E {
+            A(S),
+            B,
+        }
+
+        impl Drop for E {
+            fn drop(&mut self) {
+                println!("{}", 9);
+            }
+        }
+
+        fn main() {
+            let e = E::A(S(1));
+            println!("{}", 100);
+        }
+        "#,
+        "
+        100
+        9
+        1
+        ",
+    );
+}
+
+#[test]
+fn option_drops_payload_of_some() {
+    assert_output(
+        r#"
+        struct S(u32);
+
+        impl Drop for S {
+            fn drop(&mut self) {
+                println!("{}", self.0);
+            }
+        }
+
+        fn main() {
+            let o: Option<S> = Some(S(1));
+            println!("{}", 100);
+        }
+        "#,
+        "
+        100
+        1
+        ",
+    );
+}
+
+#[test]
+fn option_none_has_nothing_to_drop() {
+    assert_output(
+        r#"
+        struct S(u32);
+
+        impl Drop for S {
+            fn drop(&mut self) {
+                println!("{}", self.0);
+            }
+        }
+
+        fn main() {
+            let o: Option<S> = None;
+            println!("{}", 100);
+        }
+        "#,
+        "
+        100
+        ",
+    );
+}
+
+#[test]
+fn generic_struct_drops_its_payload() {
+    assert_output(
+        r#"
+        struct S(u32);
+
+        impl Drop for S {
+            fn drop(&mut self) {
+                println!("{}", self.0);
+            }
+        }
+
+        struct G<T> {
+            v: T,
+        }
+
+        fn main() {
+            let g: G<S> = G { v: S(1) };
+            println!("{}", 100);
+        }
+        "#,
+        "
+        100
+        1
+        ",
+    );
+}
+
+#[test]
+fn generic_struct_drop_impl_runs_before_payload() {
+    assert_output(
+        r#"
+        struct S(u32);
+
+        impl Drop for S {
+            fn drop(&mut self) {
+                println!("{}", self.0);
+            }
+        }
+
+        struct G<T> {
+            v: T,
+        }
+
+        impl<T> Drop for G<T> {
+            fn drop(&mut self) {
+                println!("{}", 9);
+            }
+        }
+
+        fn main() {
+            let g: G<S> = G { v: S(1) };
+            println!("{}", 100);
+        }
+        "#,
+        "
+        100
+        9
+        1
+        ",
+    );
+}
+
+#[test]
+fn function_arguments_are_dropped_in_reverse_order() {
+    assert_output(
+        r#"
+        struct S(u32);
+
+        impl Drop for S {
+            fn drop(&mut self) {
+                println!("{}", self.0);
+            }
+        }
+
+        fn f(a: S, b: S) {
+            println!("{}", 50);
+        }
+
+        fn main() {
+            f(S(1), S(2));
+            println!("{}", 100);
+        }
+        "#,
+        "
+        50
+        2
+        1
+        100
+        ",
+    );
+}
+
+#[test]
+fn argument_is_dropped_before_call_result_is_used() {
+    assert_output(
+        r#"
+        struct S(u32);
+
+        impl Drop for S {
+            fn drop(&mut self) {
+                println!("{}", self.0);
+            }
+        }
+
+        fn f(s: S) -> u32 {
+            println!("{}", 50);
+            7
+        }
+
+        fn main() {
+            println!("{}", f(S(1)));
+            println!("{}", 100);
+        }
+        "#,
+        "
+        50
+        1
+        7
+        100
+        ",
+    );
+}
+
+#[test]
+fn generic_function_drops_its_argument() {
+    assert_output(
+        r#"
+        struct S(u32);
+
+        impl Drop for S {
+            fn drop(&mut self) {
+                println!("{}", self.0);
+            }
+        }
+
+        fn consume<T>(t: T) {
+            println!("{}", 50);
+        }
+
+        fn main() {
+            consume(S(1));
+            println!("{}", 100);
+        }
+        "#,
+        "
+        50
+        1
+        100
+        ",
+    );
+}
+
+#[test]
+fn method_taking_self_by_value_drops_the_receiver() {
+    assert_output(
+        r#"
+        struct S(u32);
+
+        impl Drop for S {
+            fn drop(&mut self) {
+                println!("{}", self.0);
+            }
+        }
+
+        impl S {
+            fn consume(self) {
+                println!("{}", 50);
+            }
+        }
+
+        fn main() {
+            let s = S(1);
+            s.consume();
+            println!("{}", 100);
+        }
+        "#,
+        "
+        50
+        1
+        100
+        ",
+    );
+}
+
+#[test]
+fn method_taking_self_by_reference_does_not_drop_the_receiver() {
+    assert_output(
+        r#"
+        struct S(u32);
+
+        impl Drop for S {
+            fn drop(&mut self) {
+                println!("{}", self.0);
+            }
+        }
+
+        impl S {
+            fn peek(&self) {
+                println!("{}", 50);
+            }
+        }
+
+        fn main() {
+            let s = S(1);
+            s.peek();
+            println!("{}", 100);
+        }
+        "#,
+        "
+        50
+        100
+        1
+        ",
+    );
+}
+
+#[test]
+fn reference_argument_does_not_move() {
+    assert_output(
+        r#"
+        struct S(u32);
+
+        impl Drop for S {
+            fn drop(&mut self) {
+                println!("{}", self.0);
+            }
+        }
+
+        fn f(s: &S) {
+            println!("{}", 50);
+        }
+
+        fn main() {
+            let s = S(1);
+            f(&s);
+            f(&s);
+            println!("{}", 100);
+        }
+        "#,
+        "
+        50
+        50
+        100
+        1
+        ",
+    );
+}
+
+#[test]
+fn copy_type_is_not_moved_by_a_call() {
+    assert_output(
+        r#"
+        fn f(x: u32) -> u32 {
+            x
+        }
+
+        fn main() {
+            let x = 5u32;
+            let y = f(x);
+            println!("{}", x);
+            println!("{}", y);
+        }
+        "#,
+        "
+        5
+        5
+        ",
+    );
+}
+
+#[test]
+fn struct_implementing_copy_is_not_moved_by_a_call() {
+    assert_output(
+        r#"
+        struct C(u32);
+
+        impl Clone for C {
+            fn clone(&self) -> C {
+                C(self.0)
+            }
+        }
+
+        impl Copy for C {}
+
+        fn f(c: C) -> u32 {
+            c.0
+        }
+
+        fn main() {
+            let c = C(1);
+            println!("{}", f(c));
+            println!("{}", f(c));
+        }
+        "#,
+        "
+        1
+        1
+        ",
+    );
+}
+
+#[test]
+fn moving_into_a_struct_literal_transfers_the_drop() {
+    assert_output(
+        r#"
+        struct S(u32);
+
+        impl Drop for S {
+            fn drop(&mut self) {
+                println!("{}", self.0);
+            }
+        }
+
+        struct P {
+            a: S,
+        }
+
+        fn main() {
+            let s = S(1);
+            let p = P { a: s };
+            println!("{}", 100);
+        }
+        "#,
+        "
+        100
+        1
+        ",
+    );
+}
+
+#[test]
+fn value_moved_in_a_taken_branch_is_dropped_by_the_callee() {
+    assert_output(
+        r#"
+        struct S(u32);
+
+        impl Drop for S {
+            fn drop(&mut self) {
+                println!("{}", self.0);
+            }
+        }
+
+        fn f(s: S) {
+            println!("{}", 50);
+        }
+
+        fn main() {
+            let s = S(1);
+            if true {
+                f(s);
+            }
+            println!("{}", 100);
+        }
+        "#,
+        "
+        50
+        1
+        100
+        ",
+    );
+}
+
+#[test]
+fn value_kept_by_an_untaken_branch_is_dropped_at_the_end_of_scope() {
+    assert_output(
+        r#"
+        struct S(u32);
+
+        impl Drop for S {
+            fn drop(&mut self) {
+                println!("{}", self.0);
+            }
+        }
+
+        fn f(s: S) {
+            println!("{}", 50);
+        }
+
+        fn main() {
+            let s = S(1);
+            if false {
+                f(s);
+            }
+            println!("{}", 100);
+        }
+        "#,
+        "
+        100
+        1
+        ",
+    );
+}
+
+#[test]
+fn binding_that_was_never_initialized_is_not_dropped() {
+    assert_output(
+        r#"
+        struct S(u32);
+
+        impl Drop for S {
+            fn drop(&mut self) {
+                println!("{}", self.0);
+            }
+        }
+
+        fn main() {
+            let s;
+            if false {
+                s = S(1);
+            }
+            println!("{}", 100);
+        }
+        "#,
+        "
+        100
+        ",
+    );
+}
+
+#[test]
+fn binding_initialized_in_a_nested_scope_is_dropped_by_its_own_scope() {
+    assert_output(
+        r#"
+        struct S(u32);
+
+        impl Drop for S {
+            fn drop(&mut self) {
+                println!("{}", self.0);
+            }
+        }
+
+        fn main() {
+            let s;
+            {
+                s = S(1);
+                println!("{}", 50);
+            }
+            println!("{}", 100);
+        }
+        "#,
+        "
+        50
+        100
+        1
+        ",
+    );
+}
+
+#[test]
+fn binding_reinitialized_after_a_move_is_dropped_again() {
+    assert_output(
+        r#"
+        struct S(u32);
+
+        impl Drop for S {
+            fn drop(&mut self) {
+                println!("{}", self.0);
+            }
+        }
+
+        fn f(s: S) {
+            println!("{}", 50);
+        }
+
+        fn main() {
+            let mut s = S(1);
+            f(s);
+            s = S(2);
+            println!("{}", 100);
+        }
+        "#,
+        "
+        50
+        1
+        100
+        2
+        ",
+    );
+}
+
+#[test]
+fn loop_body_drops_its_locals_on_every_iteration() {
+    assert_output(
+        r#"
+        struct S(u32);
+
+        impl Drop for S {
+            fn drop(&mut self) {
+                println!("{}", self.0);
+            }
+        }
+
+        fn main() {
+            let mut i = 0u32;
+            while i < 3 {
+                let s = S(i);
+                i = i + 1;
+            }
+            println!("{}", 100);
+        }
+        "#,
+        "
+        0
+        1
+        2
+        100
+        ",
+    );
+}
+
+#[test]
+fn continue_drops_the_locals_of_the_iteration() {
+    assert_output(
+        r#"
+        struct S(u32);
+
+        impl Drop for S {
+            fn drop(&mut self) {
+                println!("{}", self.0);
+            }
+        }
+
+        fn main() {
+            let mut i = 0u32;
+            while i < 2 {
+                let s = S(i);
+                i = i + 1;
+                continue;
+            }
+            println!("{}", 100);
+        }
+        "#,
+        "
+        0
+        1
+        100
+        ",
+    );
+}
+
+#[test]
+fn break_drops_the_locals_of_the_loop_body() {
+    assert_output(
+        r#"
+        struct S(u32);
+
+        impl Drop for S {
+            fn drop(&mut self) {
+                println!("{}", self.0);
+            }
+        }
+
+        fn main() {
+            loop {
+                let s = S(1);
+                println!("{}", 50);
+                break;
+            }
+            println!("{}", 100);
+        }
+        "#,
+        "
+        50
+        1
+        100
+        ",
+    );
+}
+
+#[test]
+fn labeled_break_drops_locals_of_every_loop_it_leaves() {
+    assert_output(
+        r#"
+        struct S(u32);
+
+        impl Drop for S {
+            fn drop(&mut self) {
+                println!("{}", self.0);
+            }
+        }
+
+        fn main() {
+            'outer: loop {
+                let a = S(1);
+                loop {
+                    let b = S(2);
+                    break 'outer;
+                }
+            }
+            println!("{}", 100);
+        }
+        "#,
+        "
+        2
+        1
+        100
+        ",
+    );
+}
+
+#[test]
+fn early_return_drops_only_initialized_locals() {
+    assert_output(
+        r#"
+        struct S(u32);
+
+        impl Drop for S {
+            fn drop(&mut self) {
+                println!("{}", self.0);
+            }
+        }
+
+        fn f() {
+            let a = S(1);
+            if true {
+                return;
+            }
+            let b = S(2);
+        }
+
+        fn main() {
+            f();
+            println!("{}", 100);
+        }
+        "#,
+        "
+        1
+        100
+        ",
+    );
+}
+
+#[test]
+fn matching_with_a_wildcard_does_not_move_the_scrutinee() {
+    assert_output(
+        r#"
+        struct S(u32);
+
+        impl Drop for S {
+            fn drop(&mut self) {
+                println!("{}", self.0);
+            }
+        }
+
+        enum E {
+            A(S),
+            B,
+        }
+
+        fn main() {
+            let e = E::A(S(1));
+            match e {
+                E::A(_) => println!("{}", 50),
+                E::B => println!("{}", 60),
+            }
+            println!("{}", 100);
+        }
+        "#,
+        "
+        50
+        100
+        1
+        ",
+    );
+}
+
+#[test]
+fn partially_moved_struct_drops_only_the_fields_it_still_owns() {
+    assert_output(
+        r#"
+        struct S(u32);
+
+        impl Drop for S {
+            fn drop(&mut self) {
+                println!("{}", self.0);
+            }
+        }
+
+        struct P {
+            a: S,
+            b: S,
+        }
+
+        fn f(s: S) {
+            println!("{}", 50);
+        }
+
+        fn main() {
+            let p = P { a: S(1), b: S(2) };
+            f(p.a);
+            println!("{}", 100);
+        }
+        "#,
+        "
+        50
+        1
+        100
+        2
+        ",
+    );
+}
+
+#[test]
+fn partially_moved_tuple_drops_only_the_fields_it_still_owns() {
+    assert_output(
+        r#"
+        struct S(u32);
+
+        impl Drop for S {
+            fn drop(&mut self) {
+                println!("{}", self.0);
+            }
+        }
+
+        fn f(s: S) {
+            println!("{}", 50);
+        }
+
+        fn main() {
+            let t = (S(1), S(2));
+            f(t.0);
+            println!("{}", 100);
+        }
+        "#,
+        "
+        50
+        1
+        100
+        2
+        ",
+    );
+}
+
+#[test]
+fn field_not_moved_out_is_still_readable() {
+    assert_output(
+        r#"
+        struct S(u32);
+
+        impl Drop for S {
+            fn drop(&mut self) {
+                println!("{}", self.0);
+            }
+        }
+
+        struct P {
+            a: S,
+            b: u32,
+        }
+
+        fn f(s: S) {
+            println!("{}", 50);
+        }
+
+        fn main() {
+            let p = P { a: S(1), b: 7 };
+            f(p.a);
+            println!("{}", p.b);
+        }
+        "#,
+        "
+        50
+        1
+        7
+        ",
+    );
+}
+
+#[test]
+fn field_reassigned_after_a_move_is_dropped_again() {
+    assert_output(
+        r#"
+        struct S(u32);
+
+        impl Drop for S {
+            fn drop(&mut self) {
+                println!("{}", self.0);
+            }
+        }
+
+        struct P {
+            a: S,
+            b: S,
+        }
+
+        fn f(s: S) {
+            println!("{}", 50);
+        }
+
+        fn main() {
+            let mut p = P { a: S(1), b: S(2) };
+            f(p.a);
+            p.a = S(3);
+            println!("{}", 100);
+        }
+        "#,
+        "
+        50
+        1
+        100
+        3
+        2
+        ",
+    );
+}
+
+#[test]
+fn partially_initialized_struct_drops_only_the_initialized_field() {
+    // NOTE: real Rust doesn't allow this.
+    assert_output(
+        r#"
+        struct S(u32);
+
+        impl Drop for S {
+            fn drop(&mut self) {
+                println!("{}", self.0);
+            }
+        }
+
+        struct P {
+            a: S,
+            b: u32,
+        }
+
+        fn main() {
+            let mut p: P;
+            p.a = S(1);
+            println!("{}", 100);
+        }
+        "#,
+        "
+        100
+        1
+        ",
+    );
+}
+
+#[test]
+fn field_by_field_initialization_drops_every_field() {
+    // NOTE: real Rust doesn't allow this.
+    assert_output(
+        r#"
+        struct S(u32);
+
+        impl Drop for S {
+            fn drop(&mut self) {
+                println!("{}", self.0);
+            }
+        }
+
+        struct P {
+            a: S,
+            b: S,
+        }
+
+        fn main() {
+            let mut p: P;
+            p.a = S(1);
+            p.b = S(2);
+            println!("{}", 100);
+        }
+        "#,
+        "
+        100
+        1
+        2
+        ",
+    );
+}
+
+#[test]
+fn use_of_moved_binding() {
+    assert_error!(
+        r#"
+        struct S(u32);
+
+        impl Drop for S {
+            fn drop(&mut self) {
+                println!("{}", self.0);
+            }
+        }
+
+        fn f(s: S) {}
+
+        fn main() {
+            let s = S(1);
+            f(s); // first
+            f(s); // second
+        }
+        "#,
+        @"
+    Error: attempt to use binding `s` without initializing it
+        ╭─[ main.rs:14:7 ]
+        │
+     14 │     f(s); // second
+        │       ┬
+        │       ╰── uninitialized
+    ────╯
+    "
+    );
+}
+
+#[test]
+fn read_of_moved_binding() {
+    assert_error!(
+        r#"
+        struct S(u32);
+
+        impl Drop for S {
+            fn drop(&mut self) {
+                println!("{}", self.0);
+            }
+        }
+
+        fn f(s: S) {}
+
+        fn main() {
+            let s = S(1);
+            f(s);
+            println!("{}", &s);
+        }
+        "#,
+        @r#"
+    Error: attempt to use binding `s` without initializing it
+        ╭─[ main.rs:14:21 ]
+        │
+     14 │     println!("{}", &s);
+        │                     ┬
+        │                     ╰── uninitialized
+    ────╯
+    "#
+    );
+}
+
+#[test]
+fn use_of_moved_field() {
+    assert_error!(
+        r#"
+        struct S(u32);
+
+        impl Drop for S {
+            fn drop(&mut self) {
+                println!("{}", self.0);
+            }
+        }
+
+        struct P {
+            a: S,
+            b: S,
+        }
+
+        fn f(s: S) {}
+
+        fn main() {
+            let p = P { a: S(1), b: S(2) };
+            f(p.a); // first
+            f(p.a); // second
+        }
+        "#,
+        @"
+    Error: attempt to use `p.a` without initializing it
+        ╭─[ main.rs:19:7 ]
+        │
+     19 │     f(p.a); // second
+        │       ─┬─
+        │        ╰─── uninitialized
+    ────╯
+    "
+    );
+}
+
+#[test]
+fn use_of_partially_moved_struct_as_a_whole() {
+    assert_error!(
+        r#"
+        struct S(u32);
+
+        impl Drop for S {
+            fn drop(&mut self) {
+                println!("{}", self.0);
+            }
+        }
+
+        struct P {
+            a: S,
+            b: S,
+        }
+
+        fn f(s: S) {}
+        fn g(p: P) {}
+
+        fn main() {
+            let p = P { a: S(1), b: S(2) };
+            f(p.a);
+            g(p);
+        }
+        "#,
+        @"
+    Error: attempt to use binding `p` without initializing it
+        ╭─[ main.rs:20:7 ]
+        │
+     20 │     g(p);
+        │       ┬
+        │       ╰── uninitialized
+    ────╯
+    "
+    );
+}
+
+#[test]
+fn move_out_of_type_implementing_drop() {
+    assert_error!(
+        r#"
+        struct S(u32);
+
+        struct P {
+            a: S,
+        }
+
+        impl Drop for P {
+            fn drop(&mut self) {
+                println!("{}", 9);
+            }
+        }
+
+        fn f(s: S) {}
+
+        fn main() {
+            let p = P { a: S(1) };
+            f(p.a);
+        }
+        "#,
+        @"
+    Error: cannot partially move out of struct `crate::P` that implements `Drop`
+        ╭─[ main.rs:16:9 ]
+        │
+     16 │     let p = P { a: S(1) };
+        │         ┬
+        │         ╰── partially uninitialized
+    ────╯
+    "
+    );
+}
+
+// TODO: improve error message: a move into another binding should report the second use
+// the way a move into a call does.
+#[test]
+fn move_of_moved_binding_into_another_binding() {
+    assert_error!(
+        r#"
+        struct S(u32);
+
+        impl Drop for S {
+            fn drop(&mut self) {
+                println!("{}", self.0);
+            }
+        }
+
+        fn main() {
+            let s = S(1);
+            let t = s;
+            let u = s;
+        }
+        "#,
+        @"Error: attempt to read uninitialized memory"
+    );
+}
+
+// Assignment over an initialized binding must drop the old value first.
+#[test]
+#[ignore]
+fn assignment_drops_the_previous_value() {
+    assert_output(
+        r#"
+        struct S(u32);
+
+        impl Drop for S {
+            fn drop(&mut self) {
+                println!("{}", self.0);
+            }
+        }
+
+        fn main() {
+            let mut s = S(1);
+            s = S(2);
+            println!("{}", 100);
+        }
+        "#,
+        "
+        1
+        100
+        2
+        ",
+    );
+}
+
+// A by-value binding in a match arm owns the value and drops it when the arm ends.
+#[test]
+#[ignore]
+fn match_arm_binding_is_dropped_at_the_end_of_the_arm() {
+    assert_output(
+        r#"
+        struct S(u32);
+
+        impl Drop for S {
+            fn drop(&mut self) {
+                println!("{}", self.0);
+            }
+        }
+
+        enum E {
+            A(S),
+        }
+
+        fn main() {
+            let e = E::A(S(1));
+            match e {
+                E::A(s) => println!("{}", 50),
+            }
+            println!("{}", 100);
+        }
+        "#,
+        "
+        50
+        1
+        100
+        ",
+    );
+}
+
+// Returning a local moves it out of the callee: it is dropped by the caller, not on return.
+#[test]
+#[ignore]
+fn returning_a_local_moves_it_to_the_caller() {
+    assert_output(
+        r#"
+        struct S(u32);
+
+        impl Drop for S {
+            fn drop(&mut self) {
+                println!("{}", self.0);
+            }
+        }
+
+        fn f() -> S {
+            let s = S(1);
+            s
+        }
+
+        fn main() {
+            let r = f();
+            println!("{}", 100);
+        }
+        "#,
+        "
+        100
+        1
+        ",
+    );
+}
+
+// Destructuring moves each field into its own binding; each is dropped at the end of scope.
+#[test]
+#[ignore]
+fn destructuring_let_moves_each_field() {
+    assert_output(
+        r#"
+        struct S(u32);
+
+        impl Drop for S {
+            fn drop(&mut self) {
+                println!("{}", self.0);
+            }
+        }
+
+        fn main() {
+            let (a, b) = (S(1), S(2));
+            println!("{}", 100);
+        }
+        "#,
+        "
+        100
+        2
+        1
         ",
     );
 }

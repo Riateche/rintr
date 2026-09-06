@@ -249,6 +249,17 @@ impl<'a> CallFrame<'a> {
         }
         Ok(())
     }
+
+    #[allow(dead_code)]
+    pub fn state_of_place(&self, place: &Place) -> LocalState {
+        let Some(mut state) = self.local_states.get(&place.local).cloned() else {
+            return LocalState::Uninitialized;
+        };
+        for projection in &place.projections {
+            state = state.project(projection).into_owned();
+        }
+        state
+    }
 }
 
 #[derive(Debug)]
@@ -288,6 +299,19 @@ impl<'a, 'b> ExecutionContext<'a, 'b> {
             self.frame.set_place_initialized(&operand.place, false);
             memory.unset()?;
         }
+        Ok(())
+    }
+
+    #[allow(dead_code)]
+    pub fn execute_drop_for_place(
+        &mut self,
+        place: &Place,
+        type_: &Type,
+        memory: &MemoryRef,
+    ) -> Result<()> {
+        let state = self.frame.state_of_place(place);
+        self.drop_value(place, &state, memory, type_)?;
+        self.frame.set_place_initialized(place, false);
         Ok(())
     }
 
