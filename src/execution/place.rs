@@ -1,7 +1,7 @@
 //! Where a value lives.
 
 use {
-    crate::{ErrorLevel, Result, executable::LocalId, scopes::Definitions, type_::Type},
+    crate::{ErrorLevel, Result, packages::Definitions, type_::Type, type_check::LocalId},
     indexmap::IndexMap,
     proc_macro2::Span,
     std::fmt::{Display, Write},

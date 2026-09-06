@@ -4,8 +4,8 @@ use {
     crate::{
         definitions::{ConstDefinition, FunctionDefinition, StructOrVariantDefinition},
         error::{ErrorLevel, Result},
-        executable::{Operand, Place},
-        scopes::Definitions,
+        execution::place::{Operand, Place},
+        packages::Definitions,
         type_::Type,
         type_check::MacroKind,
     },
@@ -14,13 +14,13 @@ use {
 };
 
 /// A computation whose result is written into the place of the enclosing
-/// [`Statement::Assign`](crate::executable::Statement::Assign).
+/// [`Statement::Assign`](crate::execution::Statement::Assign).
 ///
 /// Note what is absent. Method calls and indexing must have been promoted to `Call` during
 /// analysis; arithmetic and comparison operators likewise. Field access is a
-/// [`Projection`](crate::executable::Projection) on a place. `&&` and `||` are gone too:
+/// [`Projection`](crate::execution::Projection) on a place. `&&` and `||` are gone too:
 /// they short-circuit, so lowering turns them into an
-/// [`If`](crate::executable::Statement::If) whose branches assign to the same place, which
+/// [`If`](crate::execution::Statement::If) whose branches assign to the same place, which
 /// leaves no binary operator in the representation at all.
 #[derive(Debug, Clone)]
 pub enum Rvalue {

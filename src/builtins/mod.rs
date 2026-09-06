@@ -608,7 +608,7 @@ fn override_fn(
     )?;
     let fn_item = context
         .scopes
-        .get_mut(&parent_scope_path)?
+        .scope_mut(&parent_scope_path)?
         .value_namespace
         .get_mut(&last.value().ident)
         .context(ErrorLevel::Detailed, "invalid fn path: item not found")?
@@ -1039,7 +1039,7 @@ pub fn register_language_prelude(context: &mut InterpreterContext) -> Result<()>
         ("f16", Type::F16),
         ("str", Type::Str),
     ] {
-        context.scopes.get_mut(&scope_path)?.type_namespace.add(
+        context.scopes.scope_mut(&scope_path)?.type_namespace.add(
             &Ident::new(name, Span::call_site()),
             TypeNamespaceItem {
                 kind: TypeNamespaceItemKind::PrimitiveType(type_),

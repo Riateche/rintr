@@ -3,8 +3,8 @@ use {
         definitions::TraitInstance,
         error::{Context, Error, ErrorId, ErrorLevel, Result, ResultCollector},
         operators::binary_op_to_trait,
-        scopes::Definitions,
-        scopes::TraitRequest,
+        packages::Definitions,
+        packages::TraitRequest,
         type_::Type,
         type_check::{
             context::AnalysisContext,

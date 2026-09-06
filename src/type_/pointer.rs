@@ -1,6 +1,6 @@
 use {
     crate::{
-        ErrorLevel, PackageId, Result, execution::MemoryRef, scopes::Definitions, type_::Type,
+        ErrorLevel, PackageId, Result, execution::MemoryRef, packages::Definitions, type_::Type,
     },
     indexmap::IndexMap,
     proc_macro2::Span,

@@ -2,8 +2,8 @@ use {
     crate::{
         error::{Context, ErrorLevel, Result, ResultCollector},
         operators::WELL_KNOWN_TRAITS,
-        scopes::Definitions,
-        scopes::TraitRequest,
+        packages::Definitions,
+        packages::TraitRequest,
         type_::Type,
         type_check::{context::AnalysisContext, expression::Expression},
     },

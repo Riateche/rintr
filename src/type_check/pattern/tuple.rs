@@ -3,7 +3,7 @@ use {
         ensure,
         error::{ErrorLevel, Result},
         execution::{ExecutionContext, MemoryRef},
-        scopes::Definitions,
+        packages::Definitions,
         type_::{TupleType, Type},
         type_check::{context::AnalysisContext, pattern::Pattern},
     },

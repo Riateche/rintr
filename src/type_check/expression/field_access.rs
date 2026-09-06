@@ -2,7 +2,7 @@ use {
     crate::{
         definitions::{FieldsDefinitionKind, StructDefinition},
         error::{Error, ErrorId, ErrorLevel, Result, ResultCollector},
-        scopes::Definitions,
+        packages::Definitions,
         type_::{TupleType, Type},
         type_check::{context::AnalysisContext, expression::Expression, member_text},
     },

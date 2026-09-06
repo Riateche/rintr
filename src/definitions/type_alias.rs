@@ -2,10 +2,9 @@ use {
     crate::{
         Error, ErrorId, ErrorLevel, Result, ScopePath,
         definitions::{TypeParameter, TypeParameters},
+        packages::Definitions,
         path_resolver::PathContext,
-        scopes::Definitions,
-        type_::Type,
-        type_inference::syn_type_to_type,
+        type_::{Type, syn_type_to_type},
     },
     serde::{Deserialize, Serialize},
     std::{

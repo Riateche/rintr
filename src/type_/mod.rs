@@ -3,6 +3,7 @@ mod enum_;
 mod function;
 mod key;
 mod numeric;
+mod parse;
 mod pointer;
 mod ref_;
 mod slice;
@@ -15,6 +16,7 @@ pub use self::{
     function::FnType,
     key::TypeKey,
     numeric::{FloatType, IntegerType, NumericType},
+    parse::{syn_return_type_to_type, syn_type_to_type},
     pointer::PointerType,
     ref_::RefType,
     slice::SliceType,
@@ -29,8 +31,8 @@ use {
         error::{ErrorLevel, Result, unsupported},
         execution::MemoryRef,
         package_id::LANGUAGE_PRELUDE_PACKAGE_ID,
+        packages::Definitions,
         scope_path::{ScopePath, ScopePathComponent},
-        scopes::Definitions,
     },
     derive_more::From,
     indexmap::IndexMap,

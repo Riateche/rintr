@@ -1,11 +1,10 @@
 use {
     crate::{
-        binding::Binding,
         error::{ErrorLevel, Result},
         execution::{ExecutionContext, MemoryRef},
-        scopes::Definitions,
+        packages::Definitions,
         type_::Type,
-        type_check::{LocalId, context::AnalysisContext, pattern::Pattern},
+        type_check::{Binding, LocalId, context::AnalysisContext, pattern::Pattern},
     },
     derive_more::From,
     indexmap::IndexMap,

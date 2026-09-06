@@ -9,6 +9,7 @@ use {
         namespace::{
             MacroNamespaceItem, NamespaceKind, TypeNamespaceItemKind, ValueNamespaceItemKind,
         },
+        packages::{Definitions, ItemGraph, ResolverEnv},
         path_resolver::{
             PathContext,
             errors::expected_x_got_y_error,
@@ -17,7 +18,6 @@ use {
             types::{ResolvePathArgs, ResolvedPath},
         },
         scope_path::ScopePath,
-        scopes::{Definitions, ItemGraph, ResolverEnv},
         type_::Type,
     },
     derive_more::From,

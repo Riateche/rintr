@@ -3,6 +3,7 @@ use {
         bail, ensure,
         error::{Error, ErrorId, Result, unsupported},
         namespace::{NamespaceKind, TypeNamespaceItemKind},
+        packages::Definitions,
         path_resolver::{
             PathContext,
             errors::{
@@ -12,7 +13,6 @@ use {
         },
         scope::ScopeKind,
         scope_path::ScopePath,
-        scopes::Definitions,
         type_::Type,
     },
     syn::spanned::Spanned,

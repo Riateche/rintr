@@ -3,7 +3,7 @@ use {
         bail,
         error::{Error, ErrorId, ErrorLevel, Result, unsupported},
         execution::{MemoryRef, MemoryStore},
-        scopes::Definitions,
+        packages::Definitions,
         type_::{FloatType, IntegerType, NumericType, Type},
         type_check::context::AnalysisContext,
     },

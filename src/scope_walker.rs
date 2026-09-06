@@ -1,12 +1,12 @@
-use crate::{error::Result, scope::Scope, scope_path::ScopePath, scopes::Scopes};
+use crate::{error::Result, packages::Packages, scope::Scope, scope_path::ScopePath};
 
 pub struct ScopeWalker<'a> {
     current_path: ScopePath,
-    scopes: &'a Scopes,
+    scopes: &'a Packages,
 }
 
 impl<'a> ScopeWalker<'a> {
-    pub fn new(scopes: &'a Scopes, start_path: ScopePath) -> Self {
+    pub fn new(scopes: &'a Packages, start_path: ScopePath) -> Self {
         Self {
             current_path: start_path,
             scopes,
@@ -14,7 +14,7 @@ impl<'a> ScopeWalker<'a> {
     }
 
     pub fn current(&self) -> Result<&Scope> {
-        self.scopes.get(&self.current_path)
+        self.scopes.scope(&self.current_path)
     }
 
     pub fn go_to_parent(&mut self) -> bool {

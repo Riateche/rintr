@@ -3,11 +3,13 @@
 use {
     crate::{
         error::{ErrorLevel, Result},
-        executable::{Block, LocalId, Operand, Place, Rvalue},
-        execution::Label,
-        scopes::Definitions,
+        execution::{
+            Block, Rvalue,
+            place::{Operand, Place},
+        },
+        packages::Definitions,
         type_::Type,
-        type_check::Pattern,
+        type_check::{Label, LocalId, Pattern},
     },
     indexmap::IndexMap,
     proc_macro2::Span,

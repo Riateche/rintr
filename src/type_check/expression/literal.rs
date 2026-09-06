@@ -1,7 +1,7 @@
 use {
     crate::{
         error::{ErrorLevel, Result, ResultCollector},
-        scopes::Definitions,
+        packages::Definitions,
         type_::{FloatType, IntegerType, NumericType, Type},
         type_check::{context::AnalysisContext, literal::Literal},
     },

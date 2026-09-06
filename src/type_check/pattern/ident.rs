@@ -4,13 +4,12 @@
 use {
     crate::{
         bail,
-        binding::Binding,
         definitions::StructOrVariantDefinition,
         error::{Error, ErrorId, Result},
         path_resolver::{ValueDefinition, resolve_path_as_value_definition},
         type_::Type,
         type_check::{
-            LocalId,
+            Binding, LocalId,
             context::AnalysisContext,
             pattern::{
                 ConstPattern, NewBindingPattern, Pattern, PatternFields, PatternKind,

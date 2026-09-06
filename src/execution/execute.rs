@@ -11,14 +11,15 @@ use {
         definitions::StructOrVariantDefinition,
         ensure,
         error::{Context, Error, ErrorId, Result, WithErrSpan},
-        executable::{
-            AggregateKind, Arm, Block, Body, Callee, Operand, Place, Projection, Rvalue, Statement,
-        },
         execution::{
-            CallFrame, ExecutionContext, MemoryRef, call_function, cast_value, evaluate_const,
+            Block, Body, CallFrame, ExecutionContext, MemoryRef, Statement, call_function,
+            cast_value, evaluate_const,
+            place::{Operand, Place, Projection},
+            rvalue::{AggregateKind, Callee, Rvalue},
+            statement::Arm,
         },
         type_::Type,
-        type_check::{Literal, MacroKind},
+        type_check::{Label, Literal, MacroKind},
     },
     proc_macro2::Span,
     std::borrow::Cow,
@@ -39,8 +40,8 @@ enum BodyKind {
 enum Flow {
     Normal,
     /// The span is the jump's own, for an error if it reaches the top of a body.
-    Break(Option<crate::execution::Label>, Span),
-    Continue(Option<crate::execution::Label>, Span),
+    Break(Option<Label>, Span),
+    Continue(Option<Label>, Span),
     Return(Span),
 }
 
@@ -92,16 +93,16 @@ impl Body {
     ) -> Result<()> {
         let layout = self.frame_layout(context.interpreter, span)?;
         let stack_memory = context.memory().allocate(layout.size, 1)?;
-        let mut frame = CallFrame::new(stack_memory, &layout.locals, &self.locals);
+        let mut frame = CallFrame::new(stack_memory, &layout.locals, self.locals());
 
         ensure!(
-            arguments.len() == self.arguments.len(),
+            arguments.len() == self.arguments().len(),
             context.error_level,
             "expected {} argument(s), got {}",
-            self.arguments.len(),
+            self.arguments().len(),
             arguments.len()
         );
-        for (local, value) in self.arguments.iter().zip(arguments) {
+        for (local, value) in self.arguments().iter().zip(arguments) {
             frame.local_memory(local)?.set_from(value)?;
             frame.set_initialized(local.clone());
         }
@@ -109,14 +110,14 @@ impl Body {
         let mut context = ExecutionContext {
             interpreter: context.interpreter,
             stdout: context.stdout,
-            bounds: &self.bounds,
+            bounds: self.bounds(),
             frame: &mut frame,
             error_level: context.error_level,
         };
         // In a function, `Return` is ordinary completion: the return place was assigned
         // before the jump, so there is nothing left to do but stop. A const has no function
         // to return from.
-        match self.block.execute(self, &mut context)? {
+        match self.block().execute(self, &mut context)? {
             Flow::Normal => {}
             Flow::Return(_) if kind == BodyKind::Function => {}
             Flow::Return(span) => bail!(Error::new(
@@ -141,7 +142,7 @@ impl Body {
                 context.error_level,
             )),
         }
-        let result = context.frame.local_memory(&self.return_place)?;
+        let result = context.frame.local_memory(self.return_place())?;
         output_memory.set_from(&result)?;
         Ok(())
     }
@@ -304,10 +305,7 @@ impl Arm {
 /// Whether a labelled jump aims at a loop carrying `label`.
 ///
 /// An unlabelled jump takes the innermost loop, which is whichever one asks first.
-fn targets(
-    target: &Option<crate::execution::Label>,
-    label: &Option<crate::execution::Label>,
-) -> bool {
+fn targets(target: &Option<Label>, label: &Option<Label>) -> bool {
     match target {
         None => true,
         Some(target) => label.as_ref() == Some(target),

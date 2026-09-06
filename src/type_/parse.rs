@@ -1,0 +1,76 @@
+use crate::{
+    ScopePath,
+    error::{ErrorLevel, Result, unsupported},
+    packages::Definitions,
+    path_resolver::{PathContext, resolve_path_as_type},
+    type_::{PointerType, RefType, TupleType, Type},
+};
+
+pub fn syn_type_to_type(
+    context: Definitions<'_>,
+    scope_path: &ScopePath,
+    type_: &syn::Type,
+    path_context: PathContext,
+    error_level: ErrorLevel,
+) -> Result<Type> {
+    match type_ {
+        syn::Type::Path(path) => resolve_path_as_type(
+            context,
+            scope_path,
+            path.qself.as_ref(),
+            &path.path,
+            path_context,
+            error_level,
+        ),
+        syn::Type::Slice(slice) => {
+            let item =
+                syn_type_to_type(context, scope_path, &slice.elem, path_context, error_level)?;
+            Ok(Type::new_slice(item))
+        }
+        syn::Type::Tuple(tuple) => {
+            let fields = tuple
+                .elems
+                .iter()
+                .map(|elem| syn_type_to_type(context, scope_path, elem, path_context, error_level))
+                .collect::<Result<Vec<_>>>()?;
+            Ok(TupleType::new(fields).into())
+        }
+        // `(T)` is a parenthesized type rather than a one-element tuple -- which is
+        // `(T,)` -- so it is just the inner type.
+        syn::Type::Paren(paren) => {
+            syn_type_to_type(context, scope_path, &paren.elem, path_context, error_level)
+        }
+        syn::Type::Reference(reference) => {
+            let target = syn_type_to_type(
+                context,
+                scope_path,
+                &reference.elem,
+                path_context,
+                error_level,
+            )?;
+            Ok(RefType::new(target, reference.mutability.is_some()).into())
+        }
+        syn::Type::Ptr(type_) => {
+            let target =
+                syn_type_to_type(context, scope_path, &type_.elem, path_context, error_level)?;
+            Ok(PointerType::new(target, type_.mutability.is_some()).into())
+        }
+        syn::Type::Never(_) => Ok(Type::Never),
+        syn::Type::Infer(_) => Ok(Type::Infer),
+        _ => Err(unsupported(type_, format!("type {type_:?}"), error_level)),
+    }
+}
+
+pub fn syn_return_type_to_type(
+    context: Definitions<'_>,
+    scope_path: &ScopePath,
+    output: &syn::ReturnType,
+    error_level: ErrorLevel,
+) -> Result<Type> {
+    match output {
+        syn::ReturnType::Default => Ok(Type::UNIT),
+        syn::ReturnType::Type(_, ty) => {
+            syn_type_to_type(context, scope_path, ty, PathContext::Regular, error_level)
+        }
+    }
+}

@@ -3,7 +3,7 @@ use {
         bail,
         definitions::FunctionDefinition,
         error::{Error, ErrorId, ErrorLevel, Result},
-        scopes::Definitions,
+        packages::Definitions,
         type_::Type,
         type_check::{context::AnalysisContext, expression::unary::SynExprUnary},
     },

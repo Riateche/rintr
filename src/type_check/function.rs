@@ -3,7 +3,7 @@ use {
         ScopePath, bail,
         definitions::{Bounds, TypeParameters},
         error::{ErrorLevel, Result},
-        scopes::Definitions,
+        packages::Definitions,
         type_::{FnType, Type},
         type_check::{
             LocalId,

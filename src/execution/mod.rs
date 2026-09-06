@@ -1,22 +1,57 @@
-//! Runtime support for executing lowered bodies.
+//! The representation execution runs on, and runtime support for executing lowered bodies.
 //!
-//! The walk itself lives in [`crate::executable`]; this module is what it runs against --
-//! memory, call frames, and casts. Everything a body needs was decided by analysis and
+//! Analysis produces a tree that is still shaped like its own input: the same
+//! [`Expression`](crate::analysis) nodes it started from, mutated in place until they happen
+//! to be resolved. Nothing in that type says analysis finished, so execution is full of
+//! "this should have been resolved" guards.
+//!
+//! This module is what analysis is lowered *to*. The narrowing is the point:
+//!
+//! * No inference variables. [`Body::new`] rejects them, so `Type::Unknown`, `Type::Infer`
+//!   and the unknown numeric types cannot appear. Generic parameters still can -- a generic
+//!   body is fully analysed while mentioning its own parameters, which are substituted per
+//!   call site.
+//! * No unresolved sugar. Method calls, indexing, arithmetic and comparison operators must
+//!   have been promoted to calls during analysis; there is nothing here to represent them.
+//!   Field access became a [`Projection`], so it has no "which kind of field?" question left.
+//! * No sub-expressions in eagerly evaluated position. Every operand is a [`Place`].
+//!   Conditionally evaluated positions -- `if` branches, the right side of `&&`, match arm
+//!   bodies -- stay nested, because lifting them would evaluate what should have been skipped.
+//! * Every value has a destination. [`Statement::Assign`] names it; nothing depends on a
+//!   separate pass stamping byte ranges onto nodes.
+//! * Drops are explicit [`Statement::Drop`]s rather than an implicit epilogue.//!
+//!
+//! This module also contains runtime implementation: memory, call frames, and casts.
+//! Everything a body needs was decided by analysis and
 //! lowering: paths are resolved, calls are bound to concrete functions, every value has a
 //! place, and drops are explicit. Nothing here resolves a name or infers a type.
 
+mod block;
+mod body;
 mod call;
 mod call_frame;
 mod cast;
+mod const_;
 mod context;
-mod control_flow;
+mod execute;
+mod format;
+mod frame_layout;
 mod memory;
+mod place;
+mod rvalue;
+mod statement;
 
 pub use self::{
-    call::{call_function, call_main_function, evaluate_const, execute_const_body},
+    block::Block,
+    body::Body,
+    call::{call_function, call_main_function},
     call_frame::{CallFrame, LocalState},
     cast::cast_value,
+    const_::{evaluate_const, execute_const_body},
     context::ExecutionContext,
-    control_flow::Label,
+    frame_layout::FrameLayout,
     memory::{Memory, MemoryLoad, MemoryRef, MemoryStore},
+    place::{Operand, Place, Projection},
+    rvalue::{AggregateKind, Callee, Rvalue},
+    statement::{Arm, Guard, Statement},
 };

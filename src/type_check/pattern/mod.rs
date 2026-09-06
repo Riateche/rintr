@@ -40,7 +40,7 @@ use {
         bail,
         error::{Error, ErrorId, ErrorLevel, Result, unsupported},
         execution::{ExecutionContext, MemoryRef},
-        scopes::Definitions,
+        packages::Definitions,
         type_::Type,
         type_check::{LocalId, context::AnalysisContext},
     },

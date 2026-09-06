@@ -5,7 +5,6 @@ mod const_;
 mod enum_;
 mod fields;
 mod function;
-mod generic_param;
 mod impl_;
 mod method;
 mod static_;
@@ -13,6 +12,7 @@ mod struct_;
 mod trait_;
 mod trait_impl;
 mod type_alias;
+mod type_parameter;
 
 #[expect(unused_imports)]
 pub use {
@@ -24,7 +24,6 @@ pub use {
     },
     fields::{FieldDefinition, FieldsDefinitionKind},
     function::{FunctionDefinition, FunctionImplementation, FunctionItem},
-    generic_param::{TypeParameter, TypeParameters},
     impl_::{InherentImpl, ResolvedInherentImpl},
     method::MethodDefinition,
     static_::StaticItem,
@@ -36,6 +35,7 @@ pub use {
         ResolvedTraitImpl, TraitImpl, TraitImplItem, TraitImplItemInfo, TraitImplItemKind,
     },
     type_alias::{TypeAliasDefinition, TypeAliasItem},
+    type_parameter::{TypeParameter, TypeParameters},
 };
 
 use {
@@ -44,7 +44,7 @@ use {
         definitions::{impl_::InherentImplItem, trait_impl::AssociatedTypeDefinition},
         error::{ErrorLevel, Result},
         namespace::NamespaceKind,
-        scopes::Definitions,
+        packages::Definitions,
         type_::Type,
     },
     derive_more::From,

@@ -1,8 +1,8 @@
 use {
     crate::{
         error::{ErrorLevel, Result, ResultCollector},
+        packages::Definitions,
         scope_path::ScopePathComponent,
-        scopes::Definitions,
         type_::Type,
         type_check::{block::Block, context::AnalysisContext},
     },

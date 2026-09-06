@@ -2,8 +2,11 @@ use {
     crate::{
         Error, ErrorId, bail,
         error::{Context, ErrorLevel, Result},
-        executable::{DROP_ARG_MEMORY, Operand, Place, Projection},
-        execution::MemoryRef,
+        execution::{
+            MemoryRef,
+            frame_layout::DROP_ARG_MEMORY,
+            place::{Operand, Place, Projection},
+        },
         type_::Type,
         type_check::LocalId,
     },

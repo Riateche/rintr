@@ -4,7 +4,7 @@ use {
     super::{Pattern, PatternKind},
     crate::{
         error::Result,
-        executable::{self, Place, Rvalue},
+        execution::{self, Place, Rvalue},
         type_check::{LocalId, lower::LoweringContext},
     },
 };
@@ -22,7 +22,7 @@ impl Pattern {
     pub fn lower(
         &self,
         ctx: &mut LoweringContext,
-        out: &mut Vec<executable::Statement>,
+        out: &mut Vec<execution::Statement>,
     ) -> Result<Self> {
         let mut pattern = self.clone();
         pattern.try_for_each_pattern_mut(&mut |pattern| {
@@ -40,7 +40,7 @@ impl Pattern {
             };
 
             let local = ctx.new_temp(span.clone(), type_);
-            out.push(executable::Statement::Assign {
+            out.push(execution::Statement::Assign {
                 place: Place::local(local.clone()),
                 value,
                 span,
