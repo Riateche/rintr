@@ -7,7 +7,7 @@ use {
         },
         error::{Error, ErrorId, ErrorLevel, Result},
         execution::{ExecutionContext, MemoryRef},
-        scopes::Definitions,
+        packages::Definitions,
         type_::Type,
         type_check::{context::AnalysisContext, member_text, pattern::Pattern},
     },

@@ -6,7 +6,7 @@ use {
         definitions::{TraitInstance, bounds::Bounds},
         ensure,
         error::{Error, ErrorId, ErrorLevel, Result},
-        scopes::Definitions,
+        packages::Definitions,
         type_::Type,
     },
     indexmap::IndexMap,

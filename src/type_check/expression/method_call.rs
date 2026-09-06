@@ -3,8 +3,8 @@ use {
         Error, ErrorId, bail,
         definitions::MethodDefinition,
         error::{Context, ErrorLevel, Result, ResultCollector, VecErrorDetailExt},
-        scopes::Definitions,
-        scopes::find_matching_method,
+        packages::Definitions,
+        packages::find_matching_method,
         type_::Type,
         type_check::{
             context::AnalysisContext,

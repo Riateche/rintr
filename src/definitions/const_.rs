@@ -5,13 +5,12 @@ use {
         ScopePath, bail,
         definitions::{TraitInstance, TypeParameters, trait_::instantiated_trait},
         error::{Context, Error, ErrorId, ErrorLevel, Result},
-        executable,
+        execution,
+        packages::Definitions,
+        packages::TraitRequest,
         path_resolver::PathContext,
-        scopes::Definitions,
-        scopes::TraitRequest,
-        type_::Type,
+        type_::{Type, syn_type_to_type},
         type_check::{ConstAnalysisInput, ConstBody},
-        type_inference::syn_type_to_type,
     },
     derivative::Derivative,
     indexmap::IndexMap,
@@ -331,7 +330,7 @@ impl ConstDefinition {
         &self,
         context: Definitions<'_>,
         error_level: ErrorLevel,
-    ) -> Result<executable::Body> {
+    ) -> Result<execution::Body> {
         let parent = &self.0.parent_scope_path;
         let ident = &self.0.ident;
         // Lowering happens once per const; only the substitution is per use site.

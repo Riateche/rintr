@@ -3,7 +3,7 @@ use {
         bail,
         error::{ErrorLevel, Result, unsupported},
         execution::MemoryRef,
-        scopes::Definitions,
+        packages::Definitions,
         type_::Type,
     },
     indexmap::IndexMap,

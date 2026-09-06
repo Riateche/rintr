@@ -7,15 +7,14 @@ use {
         },
         error::{Context, Error, ErrorId, ErrorLevel, Result, unsupported},
         namespace::{TypeNamespaceItemKind, ValueNamespaceItemKind},
+        packages::Definitions,
         path_resolver::{
             PathContext,
             errors::generics_not_allowed_err,
             types::{ResolvedPath, SegmentContext},
         },
         scope_path::{ScopePath, ScopePathComponent},
-        scopes::Definitions,
-        type_::{EnumType, StructType, Type},
-        type_inference::syn_type_to_type,
+        type_::{EnumType, StructType, Type, syn_type_to_type},
     },
     indexmap::IndexMap,
     itertools::{EitherOrBoth, Itertools},
@@ -488,10 +487,7 @@ pub fn trait_to_instance(
     // ```
     // In the impl block, `Tr` will become `Tr<i32, (i32, i32)>`.
     let mut mapping = IndexMap::new();
-    mapping.insert(
-        Type::Parameter(self_param.clone()),
-        self_type.clone(),
-    );
+    mapping.insert(Type::Parameter(self_param.clone()), self_type.clone());
 
     for param in trait_.explicit_generics() {
         let arg = if evaluate_default && let Some(default) = param.default() {

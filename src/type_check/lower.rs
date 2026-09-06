@@ -1,7 +1,7 @@
 //! Lowering an analysed body to the representation execution runs on.
 //!
 //! Analysis leaves a tree that still looks like its own input. This turns it into
-//! [`executable::Body`]: every eagerly evaluated operand becomes a place, every value gets a
+//! [`execution::Body`]: every eagerly evaluated operand becomes a place, every value gets a
 //! destination, value-bearing exits become an assignment followed by a plain jump, and
 //! drop statements are inserted where needed.
 //!
@@ -21,11 +21,10 @@ use {
     crate::{
         Context, bail, ensure,
         error::{Error, ErrorId, ErrorLevel, Result},
-        executable::{self, Place},
-        execution::Label,
+        execution::{self, Place},
         type_::Type,
         type_check::{
-            ConstBody, FunctionBody, LocalId,
+            ConstBody, FunctionBody, Label, LocalId,
             block::Block,
             local::{Local, LocalInitValue},
             pattern::{Pattern, PatternKind},
@@ -246,7 +245,7 @@ impl LoweringContext {
         &mut self,
         block: &Block,
         destination: Option<&Place>,
-    ) -> Result<executable::Block> {
+    ) -> Result<execution::Block> {
         let mut out = Vec::new();
         let last_index = block.statements.len().checked_sub(1);
         for (index, statement) in block.statements.iter().enumerate() {
@@ -262,7 +261,7 @@ impl LoweringContext {
                 collect_bindings(&local.pattern, &mut declared);
             }
         }
-        Ok(executable::Block::new(out, declared))
+        Ok(execution::Block::new(out, declared))
     }
 
     fn lower_statement(
@@ -270,7 +269,7 @@ impl LoweringContext {
         statement: &Statement,
         is_last: bool,
         destination: Option<&Place>,
-        out: &mut Vec<executable::Statement>,
+        out: &mut Vec<execution::Statement>,
     ) -> Result<()> {
         // Temporaries live until the end of the statement that created them.
         self.push_temp_scope();
@@ -283,7 +282,7 @@ impl LoweringContext {
         if temporaries.is_empty() {
             out.extend(out_statements);
         } else {
-            out.push(executable::Statement::TemporaryFrame {
+            out.push(execution::Statement::TemporaryFrame {
                 statements: out_statements,
                 temporaries,
             });
@@ -296,7 +295,7 @@ impl LoweringContext {
         statement: &Statement,
         is_last: bool,
         destination: Option<&Place>,
-        out: &mut Vec<executable::Statement>,
+        out: &mut Vec<execution::Statement>,
     ) -> Result<()> {
         match statement {
             Statement::Local(local) => self.lower_local(local, out),
@@ -310,7 +309,7 @@ impl LoweringContext {
         }
     }
 
-    fn lower_local(&mut self, local: &Local, out: &mut Vec<executable::Statement>) -> Result<()> {
+    fn lower_local(&mut self, local: &Local, out: &mut Vec<execution::Statement>) -> Result<()> {
         let Some(init) = &local.init_value else {
             // A `let x;` with no initializer binds nothing yet; the assignment that
             // initializes it is a separate statement.
@@ -333,7 +332,7 @@ impl LoweringContext {
                 );
                 let mut else_out = Vec::new();
                 diverge.lower_into(self, None, &mut else_out)?;
-                Some(executable::Block::new(else_out, vec![]))
+                Some(execution::Block::new(else_out, vec![]))
             }
             None => None,
         };
@@ -348,7 +347,7 @@ impl LoweringContext {
         }
         let source = init.lower_operand(self, out)?;
         let pattern = local.pattern.lower(self, out)?;
-        out.push(executable::Statement::Bind {
+        out.push(execution::Statement::Bind {
             pattern: Box::new(pattern),
             source,
             else_block,
@@ -366,10 +365,10 @@ fn collect_bindings(pattern: &Pattern, out: &mut Vec<LocalId>) {
 impl FunctionBody {
     /// Lower this body to the representation execution runs on.
     ///
-    /// Arguments become [`executable::Body::arguments`] rather than statements, and the
+    /// Arguments become [`execution::Body::arguments`] rather than statements, and the
     /// return local becomes the body's return place -- so `return x` and the trailing
     /// expression both resolve to an assignment to it.
-    pub fn lower(&self) -> Result<executable::Body> {
+    pub fn lower(&self) -> Result<execution::Body> {
         let mut ctx = LoweringContext::new(
             self.locals().clone(),
             self.return_type().clone(),
@@ -398,7 +397,7 @@ impl FunctionBody {
         let block = ctx.lower_block(self.block(), Some(&return_place))?;
         ctx.ensure_balanced()?;
         let return_local = ctx.return_local.clone();
-        executable::Body::new(
+        execution::Body::new(
             self.syn_repr().ident().clone(),
             ctx.locals(),
             arguments,
@@ -415,7 +414,7 @@ impl ConstBody {
     /// A const is a body with no arguments whose whole content is one expression, assigned
     /// to the return place. Temporaries the expression needs are dropped after it, like any
     /// other statement's.
-    pub fn lower(&self) -> Result<executable::Body> {
+    pub fn lower(&self) -> Result<execution::Body> {
         let mut ctx = LoweringContext::new(
             self.locals().clone(),
             self.expression().type_().clone(),
@@ -432,12 +431,12 @@ impl ConstBody {
         result?;
         ctx.ensure_balanced()?;
         let return_local = ctx.return_local.clone();
-        executable::Body::new(
+        execution::Body::new(
             self.syn_repr().ident().clone(),
             ctx.locals(),
             Vec::new(),
             return_local,
-            executable::Block::new(statements, temporaries),
+            execution::Block::new(statements, temporaries),
             self.bounds().clone(),
         )
     }

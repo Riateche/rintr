@@ -17,7 +17,7 @@
 //!    and operator calls are bound to concrete functions, and every expression has a
 //!    known type.
 //! 7. **Lowering**: the analyzed body is turned into the executable representation
-//!    (`executable::Body`): sub-expressions are lifted into locals, every value gets a
+//!    (`execution::Body`): sub-expressions are lifted into locals, every value gets a
 //!    place to live, value-bearing `break`/`return` become an assignment plus a jump, and
 //!    drops become explicit statements. The result cannot represent an unresolved type or
 //!    an unpromoted operator.
@@ -26,14 +26,12 @@
 
 #![recursion_limit = "256"]
 
-mod binding;
 mod builder;
 mod builtins;
 mod cache;
 mod context;
 mod definitions;
 mod error;
-mod executable;
 mod execution;
 mod import;
 mod init_scopes;
@@ -42,18 +40,17 @@ mod operators;
 mod package;
 mod package_config;
 mod package_id;
+mod packages;
 mod parser;
 mod path_resolver;
 mod register_impls;
 mod scope;
 mod scope_path;
 mod scope_walker;
-mod scopes;
 #[doc(hidden)]
 pub mod tracing;
 mod type_;
 mod type_check;
-mod type_inference;
 
 #[doc(hidden)]
 pub use crate::error::with_thread_local_config;
@@ -186,7 +183,7 @@ impl Interpreter {
         let item = self
             .context
             .scopes
-            .get(&scope_path)?
+            .scope(&scope_path)?
             .value_namespace
             .get(&Ident::new(name, Span::call_site()))
             .context(ErrorLevel::Detailed, "no such function")?;
@@ -214,7 +211,7 @@ impl Interpreter {
 
     fn run_main(&mut self) -> Result<()> {
         let scope_path = DEFAULT_PACKAGE_ID.root_scope_path();
-        let scope = self.context.scopes.get(&scope_path)?;
+        let scope = self.context.scopes.scope(&scope_path)?;
         let main = scope
             .value_namespace
             .get(&Ident::new("main", Span::call_site()))
@@ -260,7 +257,7 @@ impl Interpreter {
 
     fn run_tests(&mut self) -> Result<()> {
         let scope_path = DEFAULT_PACKAGE_ID.root_scope_path();
-        let scope = self.context.scopes.get(&scope_path)?;
+        let scope = self.context.scopes.scope(&scope_path)?;
 
         // TODO: find in all namespaces
         let test_fns = scope

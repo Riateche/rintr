@@ -1,14 +1,14 @@
 use {
     crate::{
         Context, Error, ErrorId, ErrorLevel, Result, ScopePath, bail,
-        binding::{Binding, BindingFrameKind, BindingFrames},
         definitions::TypeParameters,
         ensure,
         error::ResultCollector,
-        scopes::Definitions,
+        packages::Definitions,
         type_::Type,
         type_check::{
-            Block, BlockOrExpression, FunctionBody, LocalId, SynFn,
+            Binding, BindingFrameKind, BindingFrames, Block, BlockOrExpression, FunctionBody,
+            LocalId, SynFn,
             const_::{ConstBody, SynConst},
             context::{AnalysisContext, MAX_STRENGTH},
             expression::Expression,

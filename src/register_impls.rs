@@ -6,7 +6,7 @@ use {
         error::{ErrorLevel, Result, unsupported},
         path_resolver::PathContext,
         scope_path::ScopePathComponent,
-        type_inference::syn_type_to_type,
+        type_::syn_type_to_type,
     },
     quote::ToTokens,
     std::sync::Arc,
@@ -43,7 +43,7 @@ pub fn register_impls<'a>(
                         continue;
                     }
                 };
-                context.scopes.get_mut(&impl_scope_path)?.self_type = Some(self_type.clone());
+                context.scopes.scope_mut(&impl_scope_path)?.self_type = Some(self_type.clone());
 
                 if let Some((negative, trait_path, _for)) = &item_impl.trait_ {
                     if negative.is_some() {

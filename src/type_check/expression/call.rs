@@ -3,7 +3,7 @@ use {
         bail,
         definitions::MethodDefinition,
         error::{Error, ErrorId, ErrorLevel, Result, ResultCollector},
-        scopes::Definitions,
+        packages::Definitions,
         type_::Type,
         type_check::{
             context::AnalysisContext,

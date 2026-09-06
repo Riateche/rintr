@@ -9,9 +9,9 @@ use {
             ValueNamespaceItem, Visibility,
         },
         package_id::PackageId,
+        packages::ItemGraph,
         path_resolver::{ResolvedImportPath, resolve_path_as_import},
         scope_path::ScopePath,
-        scopes::ItemGraph,
     },
     indexmap::IndexMap,
     itertools::Itertools,
@@ -305,7 +305,7 @@ fn resolve_imports_once_in_scope(
     return_resolve_errors: bool,
     errors: &mut Vec<Error>,
 ) -> Result<Vec<(ScopePath, Vec<ImportResolveResult>)>> {
-    let scope = context.scopes.get(scope_path)?;
+    let scope = context.scopes.scope(scope_path)?;
     let mut resolved_in_scope = Vec::new();
     for (import_index, import) in scope.imports.imports.iter().enumerate() {
         let mut any_resolved = false;
@@ -398,7 +398,7 @@ pub fn resolve_imports(context: &mut InterpreterContext, package_id: &PackageId)
             break;
         }
         for (scope_path, resolved_imports) in resolved {
-            let scope = context.scopes.get_mut(&scope_path)?;
+            let scope = context.scopes.scope_mut(&scope_path)?;
             for resolved_import in resolved_imports {
                 let import = &mut scope.imports.imports[resolved_import.import_index];
                 if let Some(glob) = import.target.glob.clone() {

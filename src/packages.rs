@@ -1,7 +1,6 @@
 use {
     crate::{
         CORE_PACKAGE_ID, bail,
-        binding::BindingFrames,
         definitions::{
             Bounds, EnumItem, ImplItem, ImplItemDefinition, ImplRef, InherentImpl,
             MethodDefinition, ResolvedTraitImpl, StructItem, TraitImpl, TraitInstance, TraitItem,
@@ -19,8 +18,7 @@ use {
         scope_path::{ScopePath, ScopePathComponent},
         scope_walker::ScopeWalker,
         type_::{Type, TypeKey},
-        type_check::{insert_unknowns_mapping, type_substitutions},
-        type_inference::{InferencePoint, infer_generic_params},
+        type_check::{BindingFrames, insert_unknowns_mapping, type_substitutions},
     },
     derive_more::From,
     indexmap::IndexMap,
@@ -35,7 +33,7 @@ use {
 };
 
 #[derive(Debug, Default)]
-pub struct Scopes(IndexMap<PackageId, Package>);
+pub struct Packages(IndexMap<PackageId, Package>);
 
 #[derive(Debug, Clone, From)]
 enum AssociatedItem {
@@ -75,12 +73,12 @@ impl AssociatedItem {
     }
 }
 
-impl Scopes {
+impl Packages {
     pub fn new() -> Self {
         Self::default()
     }
 
-    pub fn get(&self, path: &ScopePath) -> Result<&Scope> {
+    pub fn scope(&self, path: &ScopePath) -> Result<&Scope> {
         let mut scope = self
             .0
             .get(path.package_id())
@@ -99,7 +97,7 @@ impl Scopes {
         Ok(scope)
     }
 
-    pub fn get_mut(&mut self, path: &ScopePath) -> Result<&mut Scope> {
+    pub fn scope_mut(&mut self, path: &ScopePath) -> Result<&mut Scope> {
         let mut scope = self
             .0
             .get_mut(path.package_id())
@@ -233,7 +231,7 @@ impl Scopes {
         };
         let new_scope_path = parent_scope_path.join(path_component.clone());
         let entry = self
-            .get_mut(parent_scope_path)?
+            .scope_mut(parent_scope_path)?
             .child_scopes
             .entry(path_component.clone());
         let entry = match entry {
@@ -327,7 +325,7 @@ impl Scopes {
     }
 
     pub fn trait_item(&self, trait_path: &TraitPath) -> Result<&TraitItem> {
-        self.get(&trait_path.parent_scope_path)?
+        self.scope(&trait_path.parent_scope_path)?
             .type_namespace
             .get(&trait_path.ident)
             .context(ErrorLevel::Detailed, "invalid trait path: item not found")?
@@ -416,9 +414,7 @@ impl Scopes {
             return Ok(resolved_item);
         }
 
-        if let (Type::Parameter(_), Type::Parameter(_)) =
-            (self_type, &item_self_or_receiver_type)
-        {
+        if let (Type::Parameter(_), Type::Parameter(_)) = (self_type, &item_self_or_receiver_type) {
             let m = resolved_item.substitute_params(
                 ctx,
                 resolved_item.ident().span(),
@@ -921,7 +917,7 @@ impl Scopes {
         else {
             bail!(ErrorLevel::Detailed, "invalid struct path");
         };
-        self.get(&parent_path)?
+        self.scope(&parent_path)?
             .type_namespace
             .get(&ident)
             .context(ErrorLevel::Detailed, "invalid struct path (not found)")?
@@ -935,7 +931,7 @@ impl Scopes {
         else {
             bail!(ErrorLevel::Detailed, "invalid enum path");
         };
-        self.get(&parent_path)?
+        self.scope(&parent_path)?
             .type_namespace
             .get(&ident)
             .context(ErrorLevel::Detailed, "invalid enum path (not found)")?
@@ -1030,7 +1026,7 @@ impl Scopes {
         match component {
             ScopePathComponent::Trait(ident) => {
                 let trait_item = self
-                    .get(&parent_path)?
+                    .scope(&parent_path)?
                     .type_namespace
                     .get(&ident)
                     .and_then(|item| item.kind.as_trait())
@@ -1067,7 +1063,7 @@ impl Scopes {
                         })
                     }
                     None => self
-                        .get(&parent_path)?
+                        .scope(&parent_path)?
                         .value_namespace
                         .get(&ident)
                         .and_then(|item| item.kind.as_function())
@@ -1097,7 +1093,7 @@ impl Scopes {
                         })
                     }
                     None => self
-                        .get(&parent_path)?
+                        .scope(&parent_path)?
                         .type_namespace
                         .get(&ident)
                         .and_then(|item| item.kind.syn_generics()),
@@ -1126,7 +1122,7 @@ impl Scopes {
             ScopePathComponent::Trait(ident) => {
                 let parent = scope_path.parent()?;
                 let trait_item = self
-                    .get(&parent)
+                    .scope(&parent)
                     .ok()?
                     .type_namespace
                     .get(ident)?
@@ -1153,15 +1149,15 @@ impl Scopes {
 /// one -- import resolution, visibility resolution -- cannot re-enter item type resolution.
 /// That used to be enforced only by a runtime `PathContext` check.
 #[derive(Debug, Clone, Copy)]
-pub struct ItemGraph<'a>(&'a Scopes);
+pub struct ItemGraph<'a>(&'a Packages);
 
 impl<'a> ItemGraph<'a> {
-    pub fn new(scopes: &'a Scopes) -> Self {
+    pub fn new(scopes: &'a Packages) -> Self {
         Self(scopes)
     }
 
     pub fn get(&self, path: &ScopePath) -> Result<&'a Scope> {
-        self.0.get(path)
+        self.0.scope(path)
     }
 
     pub fn walker(&self, start_path: ScopePath) -> ScopeWalker<'a> {
@@ -1253,14 +1249,14 @@ pub struct Definitions<'a> {
 }
 
 impl<'a> Definitions<'a> {
-    pub fn new(scopes: &'a Scopes, memory: &'a Memory) -> Self {
+    pub fn new(scopes: &'a Packages, memory: &'a Memory) -> Self {
         Self {
             scopes: ItemGraph::new(scopes),
             memory,
         }
     }
 
-    fn all(&self) -> &'a Scopes {
+    fn all(&self) -> &'a Packages {
         self.scopes.0
     }
 
@@ -1496,4 +1492,139 @@ fn find_matching_method_inner(
 enum EnclosingItem {
     Impl(Arc<syn::ItemImpl>),
     Trait(Box<syn::ItemTrait>),
+}
+
+#[derive(Debug, Clone)]
+pub struct InferencePoint {
+    pub expected_type: Type,
+    pub provided_type: Type,
+    pub span: Span,
+}
+
+pub fn infer_generic_params(
+    points: &[InferencePoint],
+    error_level: ErrorLevel,
+) -> Result<IndexMap<Type, Type>> {
+    tracing::trace!("infer_generic_params: {points:?}");
+    let mut inferred = IndexMap::<Type, Type>::new();
+    for point in points {
+        infer_generic_params_from_item(
+            &point.expected_type,
+            &point.span,
+            &point.provided_type,
+            &mut inferred,
+            error_level,
+        )?;
+    }
+    tracing::trace!("infer_generic_params inferred: {inferred:?}");
+    Ok(inferred)
+}
+
+fn infer_generic_params_from_item(
+    expected: &Type,
+    provided_span: &Span,
+    provided: &Type,
+    out: &mut IndexMap<Type, Type>,
+    error_level: ErrorLevel,
+) -> Result<()> {
+    if expected == provided {
+        return Ok(());
+    }
+
+    match (expected, provided) {
+        (expected, Type::Parameter(provided_param)) => {
+            infer_generic_params_from_param_and_other(
+                provided_span,
+                provided_param,
+                expected,
+                out,
+                error_level,
+            )?;
+        }
+        (Type::Parameter(expected_param), provided) => {
+            infer_generic_params_from_param_and_other(
+                provided_span,
+                expected_param,
+                provided,
+                out,
+                error_level,
+            )?;
+        }
+        (Type::Tuple(expected), Type::Tuple(provided)) => {
+            if expected.fields().len() == provided.fields().len() {
+                for (expected, provided) in expected.fields().iter().zip(provided.fields()) {
+                    infer_generic_params_from_item(
+                        expected,
+                        provided_span,
+                        provided,
+                        out,
+                        error_level,
+                    )?;
+                }
+            }
+        }
+        (Type::Enum(expected), Type::Enum(provided)) => {
+            if expected.enum_scope_path() == provided.enum_scope_path()
+                && expected.generics().len() == provided.generics().len()
+            {
+                for (expected, provided) in expected.generics().iter().zip(provided.generics()) {
+                    infer_generic_params_from_item(
+                        expected,
+                        provided_span,
+                        provided,
+                        out,
+                        error_level,
+                    )?;
+                }
+            }
+        }
+        (Type::Struct(expected), Type::Struct(provided)) => {
+            if expected.struct_scope_path() == provided.struct_scope_path()
+                && expected.generics().len() == provided.generics().len()
+            {
+                for (expected, provided) in expected.generics().iter().zip(provided.generics()) {
+                    infer_generic_params_from_item(
+                        expected,
+                        provided_span,
+                        provided,
+                        out,
+                        error_level,
+                    )?;
+                }
+            }
+        }
+        _ => {}
+    }
+    Ok(())
+}
+
+fn infer_generic_params_from_param_and_other(
+    provided_span: &Span,
+    param: &TypeParameter,
+    other: &Type,
+    out: &mut IndexMap<Type, Type>,
+    error_level: ErrorLevel,
+) -> Result<()> {
+    match out.entry(Type::Parameter(param.clone())) {
+        indexmap::map::Entry::Vacant(entry) => {
+            entry.insert(other.clone());
+        }
+        indexmap::map::Entry::Occupied(entry) => {
+            if entry.get() != other {
+                bail!(Error::new(
+                    ErrorId::TypeMismatch,
+                    provided_span,
+                    format!(
+                        "type mismatch: expected `{}`, provided `{}`",
+                        entry.get(),
+                        other
+                    ),
+                    "type mismatch",
+                    error_level,
+                ));
+            }
+        }
+    }
+
+    Ok(())
 }

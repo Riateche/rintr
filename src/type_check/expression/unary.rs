@@ -4,7 +4,7 @@ use {
         definitions::TraitInstance,
         error::{Context, Error, ErrorId, ErrorLevel, Result, ResultCollector},
         operators::unary_op_to_trait,
-        scopes::Definitions,
+        packages::Definitions,
         type_::{RefType, Type},
         type_check::{
             context::AnalysisContext,

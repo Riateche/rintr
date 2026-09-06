@@ -3,7 +3,7 @@ use {
         bail,
         error::{ErrorLevel, Result},
         execution::MemoryRef,
-        scopes::Definitions,
+        packages::Definitions,
         type_::Type,
     },
     derive_more::From,

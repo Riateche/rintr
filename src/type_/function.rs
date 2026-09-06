@@ -2,7 +2,7 @@ use {
     crate::{
         error::{ErrorLevel, Result},
         execution::MemoryRef,
-        scopes::Definitions,
+        packages::Definitions,
         type_::Type,
     },
     indexmap::IndexMap,

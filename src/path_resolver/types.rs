@@ -8,12 +8,12 @@ use {
         namespace::{
             MacroNamespaceItem, NamespaceKind, TypeNamespaceItemKind, ValueNamespaceItemKind,
         },
+        packages::ResolverEnv,
         path_resolver::{
             errors::cannot_descend_into_enum_variant,
             generics::{scope_to_trait, scope_to_type, type_alias_to_type},
         },
         scope_path::ScopePath,
-        scopes::ResolverEnv,
         type_::Type,
     },
     proc_macro2::Span,

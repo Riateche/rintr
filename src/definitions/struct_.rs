@@ -4,8 +4,8 @@ use {
     crate::{
         definitions::{FieldsDefinitionKind, FunctionDefinition, TypeParameter, TypeParameters},
         error::{Error, ErrorId, ErrorLevel, Result},
+        packages::Definitions,
         scope_path::ScopePath,
-        scopes::Definitions,
         type_::{FnType, StructType, Type},
     },
     indexmap::IndexMap,

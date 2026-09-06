@@ -24,12 +24,11 @@ use {
     crate::{
         bail, ensure,
         error::{ErrorLevel, Result},
-        executable::{
+        execution::{
             self, AggregateKind, Callee, Guard, Operand, Place, Projection, Rvalue, Statement,
         },
-        execution::Label,
         type_::Type,
-        type_check::{Pattern, expression::match_::MatchArm, lower::LoweringContext},
+        type_check::{Label, Pattern, expression::match_::MatchArm, lower::LoweringContext},
     },
     itertools::Itertools,
     proc_macro2::Span,
@@ -37,7 +36,7 @@ use {
     syn::spanned::Spanned,
 };
 
-type Out = Vec<executable::Statement>;
+type Out = Vec<execution::Statement>;
 
 /// Where an expression's value should go.
 ///
@@ -123,7 +122,7 @@ impl Expression {
             ExpressionKind::Continue(expression) => {
                 let label: Option<Label> = expression.label.clone().map(Into::into);
                 ctx.check_continue(label.as_ref(), expression, ErrorLevel::Detailed)?;
-                out.push(executable::Statement::Continue {
+                out.push(execution::Statement::Continue {
                     label,
                     span: expression.span().into_owned(),
                 });
@@ -198,7 +197,7 @@ impl Expression {
                 // Reading a place has no effect, so with nowhere to put it there is nothing
                 // to do.
                 if let Some(destination) = destination {
-                    out.push(executable::Statement::Assign {
+                    out.push(execution::Statement::Assign {
                         place: destination.clone(),
                         value: Rvalue::Place(Operand::new(
                             source,
@@ -216,7 +215,7 @@ impl Expression {
                     Some(destination) => destination.clone(),
                     None => Place::local(ctx.new_temp(span.clone(), self.type_.clone())),
                 };
-                out.push(executable::Statement::Assign { place, value, span });
+                out.push(execution::Statement::Assign { place, value, span });
             }
             Lowered::Written(_) | Lowered::Diverges => {}
         }
@@ -235,7 +234,7 @@ impl Expression {
             Lowered::Place(place) => place,
             Lowered::Value(value) => {
                 let place = Place::local(ctx.new_temp(span.clone(), self.type_.clone()));
-                out.push(executable::Statement::Assign {
+                out.push(execution::Statement::Assign {
                     place: place.clone(),
                     value,
                     span: span.clone(),
@@ -361,7 +360,7 @@ impl LoopExpression {
         ctx.push_loop(label.clone(), place.clone());
         let body = ctx.lower_block(&self.body, None);
         ctx.pop_loop()?;
-        out.push(executable::Statement::Loop { label, body: body? });
+        out.push(execution::Statement::Loop { label, body: body? });
         Ok(Lowered::Written(place))
     }
 }
@@ -401,7 +400,7 @@ impl BreakExpression {
                 ctx.loop_output(label.as_ref(), &self.syn_repr, error_level)?;
             }
         }
-        out.push(executable::Statement::Break {
+        out.push(execution::Statement::Break {
             label,
             span: self.syn_repr.span().into_owned(),
         });
@@ -415,7 +414,7 @@ impl ReturnExpression {
             let return_place = ctx.return_place().clone();
             value.lower_into(ctx, Some(&return_place), out)?;
         }
-        out.push(executable::Statement::Return {
+        out.push(execution::Statement::Return {
             span: self.syn_repr.span().into_owned(),
         });
         Ok(Lowered::Diverges)
@@ -505,14 +504,14 @@ impl BinaryExpression {
 
         let mut right_out = Vec::new();
         self.right.lower_into(ctx, Some(&place), &mut right_out)?;
-        let right = executable::Block::new(right_out, vec![]);
+        let right = execution::Block::new(right_out, vec![]);
 
         let (then_block, else_block) = if is_and {
             (right, None)
         } else {
-            (executable::Block::default(), Some(right))
+            (execution::Block::default(), Some(right))
         };
-        out.push(executable::Statement::If {
+        out.push(execution::Statement::If {
             condition: Operand::new(place.clone(), span, Type::BOOL),
             then_block,
             else_block,
@@ -554,7 +553,7 @@ impl WhileLoopExpression {
         if condition_temporaries.is_empty() {
             loop_body.extend(condition_statements);
         } else {
-            loop_body.push(executable::Statement::TemporaryFrame {
+            loop_body.push(execution::Statement::TemporaryFrame {
                 statements: condition_statements,
                 temporaries: condition_temporaries,
             });
@@ -563,11 +562,11 @@ impl WhileLoopExpression {
         let body = ctx.lower_block(&self.body, None);
         ctx.pop_loop()?;
 
-        loop_body.push(executable::Statement::If {
+        loop_body.push(execution::Statement::If {
             condition,
             then_block: body?,
-            else_block: Some(executable::Block::new(
-                vec![executable::Statement::Break {
+            else_block: Some(execution::Block::new(
+                vec![execution::Statement::Break {
                     label: label.clone(),
                     span: self.syn_repr.while_token.span.clone(),
                 }],
@@ -575,9 +574,9 @@ impl WhileLoopExpression {
             )),
         });
         // There are no temporaries or locals in the outer loop.
-        out.push(executable::Statement::Loop {
+        out.push(execution::Statement::Loop {
             label,
-            body: executable::Block::new(loop_body, loop_body_temporaries),
+            body: execution::Block::new(loop_body, loop_body_temporaries),
         });
         Ok(Lowered::Written(None))
     }
@@ -604,11 +603,11 @@ impl IfExpression {
                 let mut else_out = Vec::new();
                 else_.lower_into(ctx, place.as_ref(), &mut else_out)?;
                 // Locals are in the inner block.
-                Some(executable::Block::new(else_out, vec![]))
+                Some(execution::Block::new(else_out, vec![]))
             }
             None => None,
         };
-        out.push(executable::Statement::If {
+        out.push(execution::Statement::If {
             condition,
             then_block,
             else_block,
@@ -657,20 +656,20 @@ impl MatchExpression {
 
             let (guard, arm_statements) = result?;
 
-            arms.push(executable::Arm {
+            arms.push(execution::Arm {
                 pattern: lowered_pattern,
                 guard,
-                body: executable::Block::new(arm_statements, arm_temporaries),
+                body: execution::Block::new(arm_statements, arm_temporaries),
             });
         }
         let statements = pattern_statements
             .into_iter()
-            .chain(once(executable::Statement::Match { scrutinee, arms }))
+            .chain(once(execution::Statement::Match { scrutinee, arms }))
             .collect_vec();
         if pattern_temporaries.is_empty() {
             out.extend(statements);
         } else {
-            out.push(executable::Statement::TemporaryFrame {
+            out.push(execution::Statement::TemporaryFrame {
                 statements,
                 temporaries: pattern_temporaries,
             });
@@ -702,8 +701,8 @@ impl MatchExpression {
                 let mut guard_out = Vec::new();
                 let condition = guard.lower_operand(ctx, &mut guard_out)?;
                 // Guard cannot introduce locals.
-                Some(executable::Guard {
-                    block: executable::Block::new(guard_out, vec![]),
+                Some(execution::Guard {
+                    block: execution::Block::new(guard_out, vec![]),
                     condition,
                 })
             }

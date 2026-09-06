@@ -2,7 +2,7 @@ use {
     crate::{
         error::{ErrorLevel, Result},
         execution::{ExecutionContext, MemoryRef},
-        scopes::Definitions,
+        packages::Definitions,
         type_::{RefType, Type},
         type_check::{context::AnalysisContext, pattern::Pattern},
     },

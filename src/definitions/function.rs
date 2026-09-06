@@ -6,18 +6,17 @@ use {
         builtins::BuiltinFn,
         definitions::{
             EnumVariantDefinition, StructDefinition, StructOrVariantDefinition, TraitInstance,
-            TypeParameter, generic_param::TypeParameters, trait_::instantiated_trait,
+            TypeParameter, trait_::instantiated_trait, type_parameter::TypeParameters,
         },
         error::{Context, Error, ErrorId, ErrorLevel, Result},
-        executable,
+        execution,
+        packages::Definitions,
+        packages::TraitRequest,
         parser::ItemFnNoBody,
         path_resolver::PathContext,
         scope_path::ScopePath,
-        scopes::Definitions,
-        scopes::TraitRequest,
-        type_::{FnType, Type},
+        type_::{FnType, Type, syn_return_type_to_type, syn_type_to_type},
         type_check::{FunctionAnalysisInput, FunctionBody, SynFn},
-        type_inference::{syn_return_type_to_type, syn_type_to_type},
     },
     derivative::Derivative,
     derive_more::From,
@@ -445,7 +444,7 @@ impl FunctionDefinition {
         &self,
         context: Definitions<'_>,
         error_level: ErrorLevel,
-    ) -> Result<executable::Body> {
+    ) -> Result<execution::Body> {
         let FunctionImplementation::Regular(input) = &self.0.implementation else {
             bail!(ErrorLevel::Detailed, "not a regular function");
         };

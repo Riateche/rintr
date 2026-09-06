@@ -3,7 +3,7 @@ use {
         definitions::ConstDefinition,
         error::{Context, ErrorLevel, Result},
         execution::{ExecutionContext, MemoryRef},
-        scopes::Definitions,
+        packages::Definitions,
         type_::Type,
         type_check::{LocalId, context::AnalysisContext},
     },

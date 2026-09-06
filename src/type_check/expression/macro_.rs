@@ -8,7 +8,7 @@ use {
     crate::{
         bail,
         error::{Error, ErrorId, ErrorLevel, Result, ResultCollector, unsupported},
-        scopes::Definitions,
+        packages::Definitions,
         type_::Type,
         type_check::{context::AnalysisContext, expression::Expression},
     },

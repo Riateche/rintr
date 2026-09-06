@@ -11,11 +11,13 @@
 //! [lowering](crate::analysis::lower), which turns the result of this stage into the
 //! representation execution runs on.
 
+mod binding;
 mod block;
 mod const_;
 mod context;
 mod expression;
 mod function;
+mod label;
 mod literal;
 mod local;
 mod lower;
@@ -24,10 +26,12 @@ mod resolver;
 mod statement;
 
 pub use self::{
+    binding::{Binding, BindingFrameKind, BindingFrames},
     const_::{ConstAnalysisInput, ConstBody, SynConst},
     context::type_substitutions,
     expression::MacroKind,
     function::{FunctionAnalysisInput, FunctionBody, SynFn},
+    label::Label,
     literal::Literal,
     pattern::Pattern,
 };

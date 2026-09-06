@@ -2,7 +2,7 @@ use {
     crate::{
         definitions::StructOrVariantDefinition,
         error::{ErrorLevel, Result},
-        scopes::Definitions,
+        packages::Definitions,
         type_::Type,
         type_check::context::AnalysisContext,
     },

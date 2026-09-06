@@ -11,12 +11,15 @@
 use {
     crate::{
         definitions::{FieldsDefinitionKind, StructOrVariantDefinition},
-        executable::{
-            AggregateKind, Arm, Block, Body, Callee, Guard, LocalId, Operand, Place, Projection,
-            Rvalue, Statement,
+        execution::{
+            Block, Body, Statement,
+            place::{Operand, Place, Projection},
+            rvalue::{AggregateKind, Callee, Rvalue},
+            statement::{Arm, Guard},
         },
         scope_path::{ScopePath, ScopePathComponent},
         type_::Type,
+        type_check::{Label, LocalId},
     },
     indexmap::IndexMap,
     itertools::Itertools,
@@ -445,7 +448,7 @@ impl Display for TypeOf<'_> {
     }
 }
 
-struct LabelPrefix<'a>(Option<&'a crate::execution::Label>);
+struct LabelPrefix<'a>(Option<&'a Label>);
 
 impl Display for LabelPrefix<'_> {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
@@ -456,7 +459,7 @@ impl Display for LabelPrefix<'_> {
     }
 }
 
-struct LabelSuffix<'a>(Option<&'a crate::execution::Label>);
+struct LabelSuffix<'a>(Option<&'a Label>);
 
 impl Display for LabelSuffix<'_> {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
@@ -473,7 +476,7 @@ mod tests {
         super::*,
         crate::{
             definitions::Bounds,
-            executable::{Block, Statement},
+            execution::{Block, Statement},
         },
         proc_macro2::Span,
         syn::Ident,

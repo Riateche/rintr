@@ -5,11 +5,11 @@ use {
             Context, Error, ErrorDetail, ErrorId, ErrorLevel, Result, VecErrorDetailExt,
             unsupported,
         },
+        packages::AssociatedItemQuery,
         path_resolver::{
             errors::unresolved_name_error,
             types::{ResolutionPos, ResolvedPath, SegmentContext},
         },
-        scopes::AssociatedItemQuery,
     },
     syn::spanned::Spanned,
 };

@@ -10,10 +10,10 @@ use {
         package::Package,
         package_config::PackageConfig,
         package_id::{DEFAULT_PACKAGE_ID, PackageId},
+        packages::{Definitions, Packages},
         parser::parse_tokens,
         register_impls::register_impls,
         scope_path::ScopePath,
-        scopes::{Definitions, Scopes},
     },
     fs_err::PathExt,
     proc_macro2::Span,
@@ -31,7 +31,7 @@ use {
 };
 
 pub struct InterpreterContext {
-    pub scopes: Scopes,
+    pub scopes: Packages,
     #[expect(dead_code, reason = "may be useful later")]
     pub package_id: PackageId,
 
@@ -115,7 +115,7 @@ impl InterpreterContext {
         };
 
         let mut context = InterpreterContext {
-            scopes: Scopes::new(),
+            scopes: Packages::new(),
             memory: Memory::new(),
             package_id: DEFAULT_PACKAGE_ID.clone(),
             overflow_checks: config.overflow_checks,

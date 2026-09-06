@@ -1,51 +1,14 @@
-//! The representation execution runs on.
-//!
-//! Analysis produces a tree that is still shaped like its own input: the same
-//! [`Expression`](crate::analysis) nodes it started from, mutated in place until they happen
-//! to be resolved. Nothing in that type says analysis finished, so execution is full of
-//! "this should have been resolved" guards.
-//!
-//! This module is what analysis is lowered *to*. The narrowing is the point:
-//!
-//! * No inference variables. [`Body::new`] rejects them, so `Type::Unknown`, `Type::Infer`
-//!   and the unknown numeric types cannot appear. Generic parameters still can -- a generic
-//!   body is fully analysed while mentioning its own parameters, which are substituted per
-//!   call site.
-//! * No unresolved sugar. Method calls, indexing, arithmetic and comparison operators must
-//!   have been promoted to calls during analysis; there is nothing here to represent them.
-//!   Field access became a [`Projection`], so it has no "which kind of field?" question left.
-//! * No sub-expressions in eagerly evaluated position. Every operand is a [`Place`].
-//!   Conditionally evaluated positions -- `if` branches, the right side of `&&`, match arm
-//!   bodies -- stay nested, because lifting them would evaluate what should have been skipped.
-//! * Every value has a destination. [`Statement::Assign`] names it; nothing depends on a
-//!   separate pass stamping byte ranges onto nodes.
-//! * Drops are explicit [`Statement::Drop`]s rather than an implicit epilogue.
-
-mod execute;
-mod format;
-mod place;
-mod rvalue;
-mod statement;
-
-pub use self::{
-    format::BodyDisplay,
-    place::{Operand, Place, Projection},
-    rvalue::{AggregateKind, Callee, Rvalue},
-    statement::{Arm, Guard, Statement},
-};
-
 use {
     crate::{
-        bail,
+        ErrorLevel, Result, bail,
         definitions::Bounds,
-        error::{ErrorLevel, Result},
-        scopes::Definitions,
+        execution::{Block, FrameLayout, format::BodyDisplay, frame_layout::DROP_ARG_MEMORY},
+        packages::Definitions,
         type_::Type,
         type_check::LocalId,
     },
     indexmap::IndexMap,
     proc_macro2::Span,
-    std::ops::Range,
     syn::Ident,
 };
 
@@ -148,48 +111,7 @@ impl Body {
     pub fn bounds(&self) -> &Bounds {
         &self.bounds
     }
-}
 
-#[derive(Debug, Clone, Default)]
-pub struct Block {
-    pub statements: Vec<Statement>,
-    pub temporaries: Vec<LocalId>,
-}
-
-impl Block {
-    // TODO: pass real own_bindings
-    pub fn new(statements: Vec<Statement>, temporaries: Vec<LocalId>) -> Self {
-        Self {
-            statements,
-            temporaries,
-        }
-    }
-
-    /// Visit every place mentioned anywhere in this block, including nested blocks.
-    pub fn for_each_place(&self, f: &mut impl FnMut(&Place)) {
-        for statement in &self.statements {
-            statement.for_each_place(f);
-        }
-    }
-}
-
-/// Where each local lives in a call frame.
-///
-/// Computed from `locals` alone -- there is nothing else to lay out, because every value in
-/// the body has a local to live in. That is what retires the tree walk `populate_stack_space`
-/// had to do, and why the layout no longer has to be recomputed after substitution for any
-/// reason other than the types changing size.
-#[derive(Debug, Clone)]
-pub struct FrameLayout {
-    pub locals: IndexMap<LocalId, Range<usize>>,
-    pub size: usize,
-}
-
-// Memory reserved in each call frame for storing `&self`
-// argument for drop calls.
-pub const DROP_ARG_MEMORY: Range<usize> = 0..size_of::<usize>();
-
-impl Body {
     /// Lay the locals out end to end, in declaration order.
     pub fn frame_layout(&self, context: Definitions<'_>, span: &Span) -> Result<FrameLayout> {
         let mut offset = DROP_ARG_MEMORY.end;
@@ -238,25 +160,6 @@ impl Body {
             bounds: self
                 .bounds
                 .substitute_params(mapping, None, context, span, error_level)?,
-        })
-    }
-}
-
-impl Block {
-    fn substitute_params(
-        &self,
-        context: Definitions<'_>,
-        span: &Span,
-        mapping: &IndexMap<Type, Type>,
-        error_level: ErrorLevel,
-    ) -> Result<Self> {
-        Ok(Self {
-            statements: self
-                .statements
-                .iter()
-                .map(|statement| statement.substitute_params(context, span, mapping, error_level))
-                .collect::<Result<_>>()?,
-            temporaries: self.temporaries.clone(),
         })
     }
 }

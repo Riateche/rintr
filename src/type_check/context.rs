@@ -1,15 +1,16 @@
 use {
     crate::{
         Context, Error, ErrorId, ErrorLevel, Result, ScopePath, bail,
-        binding::{BindingFrameKind, BindingFrames},
         definitions::{TypeParameter, TypeParameters},
         error::ErrorDetail,
+        packages::Definitions,
         path_resolver::PathContext,
         scope_path::ScopePathComponent,
-        scopes::Definitions,
-        type_::{Type, UnknownType},
-        type_check::{LocalId, insert_unknowns_mapping, resolver::SynFnOrConst},
-        type_inference::syn_type_to_type,
+        type_::{Type, UnknownType, syn_type_to_type},
+        type_check::{
+            BindingFrameKind, BindingFrames, LocalId, insert_unknowns_mapping,
+            resolver::SynFnOrConst,
+        },
     },
     indexmap::IndexMap,
     itertools::{EitherOrBoth, Itertools},

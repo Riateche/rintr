@@ -70,7 +70,7 @@ use {
     crate::{
         Context, bail,
         error::{ErrorLevel, Result, ResultCollector, unsupported},
-        scopes::Definitions,
+        packages::Definitions,
         type_::{RefType, Type},
         type_check::{context::AnalysisContext, expression::unary::SynExprUnary},
     },

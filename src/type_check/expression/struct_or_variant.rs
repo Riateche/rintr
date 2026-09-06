@@ -3,8 +3,8 @@ use {
         bail,
         definitions::{FieldDefinition, FieldsDefinitionKind, StructOrVariantDefinition},
         error::{Error, ErrorId, ErrorLevel, Result, ResultCollector},
+        packages::Definitions,
         path_resolver::{PathContext, resolve_path_as_struct_variant_or_union},
-        scopes::Definitions,
         type_::Type,
         type_check::{
             context::AnalysisContext, expression::Expression, member_text,
