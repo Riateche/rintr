@@ -1,9 +1,10 @@
 use {
     crate::{
         bail,
+        cache::Partial,
         definitions::{
             ConstDefinition, ImplItemDefinition, ImplItemDefinitionOrError, MethodDefinition,
-            Partial, TraitDefinition, TraitInstance, TraitPath, TypeParameter, TypeParameters,
+            TraitDefinition, TraitInstance, TraitPath, TypeParameter, TypeParameters,
         },
         ensure,
         error::{Context, Error, ErrorId, ErrorLevel, Result},
@@ -683,7 +684,7 @@ impl ResolvedTraitImpl {
             .iter()
             .zip(once(self_type).chain(trait_instance.arguments()))
         {
-            mapping.insert(Type::GenericParameter(from.clone()), to.clone());
+            mapping.insert(Type::Parameter(from.clone()), to.clone());
         }
 
         for item in &remaining_trait_items {

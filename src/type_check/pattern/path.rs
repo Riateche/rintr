@@ -1,0 +1,96 @@
+//! Parsing of `syn::Pat::Path`, which must resolve to a unit struct/variant or a const.
+
+use {
+    crate::{
+        bail,
+        error::{Error, ErrorId, Result},
+        path_resolver::{ValueDefinition, resolve_path_as_value_definition},
+        type_check::{
+            context::AnalysisContext,
+            pattern::{ConstPattern, PatternFields, PatternKind, StructOrVariantPattern},
+        },
+    },
+    syn::spanned::Spanned,
+};
+
+pub fn parse_path_pattern(
+    syn_repr: syn::PatPath,
+    context: &mut AnalysisContext<'_>,
+) -> Result<PatternKind> {
+    let mut resolved = resolve_path_as_value_definition(
+        context.interpreter,
+        &context.scope_path,
+        syn_repr.qself.as_ref(),
+        &syn_repr.path,
+        context.error_level,
+    )?;
+    if let Some(type_params) = resolved.type_params() {
+        let mapping = context.insert_unknowns_mapping(type_params);
+        resolved = resolved.substitute_params(
+            context.interpreter,
+            &syn_repr.span(),
+            &mapping,
+            context.error_level,
+        )?;
+    }
+    match resolved {
+        // Functions cannot be used in patterns, but they can shadow another
+        // struct/variant/const that would be used otherwise, so we can't ignore them
+        // during path resolution.
+        ValueDefinition::Function(definition) => bail!(Error::new(
+            ErrorId::InvalidPattern,
+            &syn_repr,
+            format!(
+                "expected unit struct, unit variant or constant, found function `{}`",
+                definition.ident()
+            ),
+            "not a valid pattern",
+            context.error_level,
+        )),
+        ValueDefinition::Struct(definition) => {
+            if definition.fields().is_unit() {
+                Ok(PatternKind::StructOrVariant(StructOrVariantPattern {
+                    definition: definition.clone().into(),
+                    fields: PatternFields::Unit,
+                    syn_repr: syn_repr.clone().into(),
+                }))
+            } else {
+                bail!(Error::new(
+                    ErrorId::InvalidPattern,
+                    &syn_repr,
+                    format!(
+                        "expected unit struct, unit variant or constant, found struct `{}`",
+                        definition.ident()
+                    ),
+                    "not a valid pattern",
+                    context.error_level,
+                ));
+            }
+        }
+        ValueDefinition::Variant(definition) => {
+            if definition.fields().is_unit() {
+                Ok(PatternKind::StructOrVariant(StructOrVariantPattern {
+                    definition: definition.clone().into(),
+                    fields: PatternFields::Unit,
+                    syn_repr: syn_repr.clone().into(),
+                }))
+            } else {
+                bail!(Error::new(
+                    ErrorId::InvalidPattern,
+                    &syn_repr,
+                    format!(
+                        "expected unit struct, unit variant or constant, found enum variant `{}`",
+                        definition.ident()
+                    ),
+                    "not a valid pattern",
+                    context.error_level,
+                ));
+            }
+        }
+        ValueDefinition::Const(definition) => Ok(PatternKind::Const(ConstPattern {
+            const_definition: definition.clone(),
+            syn_repr: syn_repr.clone().into(),
+            value: None,
+        })),
+    }
+}

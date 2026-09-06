@@ -1,0 +1,55 @@
+use {
+    crate::{
+        error::{ErrorLevel, Result, ResultCollector},
+        scopes::Definitions,
+        type_::Type,
+        type_check::{context::AnalysisContext, expression::Expression},
+    },
+    indexmap::IndexMap,
+    proc_macro2::Span,
+    serde::{Deserialize, Serialize},
+    syn::spanned::Spanned,
+};
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct GroupExpression {
+    pub inner: Box<Expression>,
+    pub syn_repr: syn::ExprGroup,
+}
+
+impl GroupExpression {
+    pub fn new(syn_repr: syn::ExprGroup, context: &mut AnalysisContext<'_>) -> Result<Self> {
+        Ok(Self {
+            inner: Box::new(Expression::new((*syn_repr.expr).clone(), context)?),
+            syn_repr,
+        })
+    }
+
+    pub fn resolve(&mut self, context: &mut AnalysisContext<'_>, self_type: &Type) -> Result<()> {
+        let mut results = ResultCollector::new(context.error_level, &self.syn_repr.span());
+        results.add(self.inner.resolve(context));
+        results.add(context.equalize_types(
+            self_type,
+            &self.syn_repr.span(),
+            &self.inner.type_,
+            None,
+        ));
+        results.into()
+    }
+
+    pub fn substitute_params(
+        &self,
+        context: Definitions<'_>,
+        span: &Span,
+        mapping: &IndexMap<Type, Type>,
+        error_level: ErrorLevel,
+    ) -> Result<Self> {
+        Ok(Self {
+            inner: Box::new(
+                self.inner
+                    .substitute_params(context, span, mapping, error_level)?,
+            ),
+            syn_repr: self.syn_repr.clone(),
+        })
+    }
+}

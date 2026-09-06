@@ -1,0 +1,205 @@
+use {
+    crate::{
+        Error, ErrorId, bail,
+        context::StdoutSink,
+        definitions::{Bounds, EnumVariantDiscriminantValue},
+        error::{Context, ErrorLevel, Result},
+        executable::{Operand, Place, Projection},
+        execution::{CallFrame, LocalState, Memory, MemoryRef, call_function},
+        operators::WELL_KNOWN_TRAITS,
+        scopes::{Definitions, TraitRequest},
+        type_::Type,
+        type_check::LocalId,
+    },
+    std::borrow::Cow,
+    syn::Ident,
+};
+
+#[derive(Debug)]
+pub struct ExecutionContext<'a, 'b> {
+    pub interpreter: Definitions<'a>,
+    /// Where `println!` writes, or `None` if this execution may not print.
+    ///
+    /// Const evaluation gets `None`: a const must not have side effects, and it can run
+    /// during item type resolution, long before the program does. Calls propagate the
+    /// field, so a function reached from a const body cannot print either.
+    pub stdout: Option<&'a StdoutSink>,
+    pub bounds: &'a Bounds,
+    pub frame: &'b mut CallFrame<'a>,
+    pub error_level: ErrorLevel,
+}
+
+impl<'a, 'b> ExecutionContext<'a, 'b> {
+    /// Memory this execution allocates from and loads references through.
+    ///
+    /// There is one [`Memory`] per interpreter and every execution shares it, including
+    /// const evaluation that runs before the program does (enum discriminants today,
+    /// const generics later) -- a value produced by one stage stays addressable in the
+    /// next. It comes from [`Definitions`] because being able to run code is exactly
+    /// what that handle grants.
+    pub fn memory(&self) -> &'a Memory {
+        self.interpreter.memory
+    }
+
+    pub fn consume_operand(&mut self, operand: &Operand, memory: &MemoryRef) -> Result<()> {
+        let is_copy = self.interpreter.is_copy(&operand.type_, &operand.span)
+            || self
+                .bounds
+                .trait_impls(&operand.type_)
+                .iter()
+                .any(|impl_| impl_.trait_().trait_path() == &WELL_KNOWN_TRAITS.copy);
+        if !is_copy {
+            self.frame.set_place_initialized(&operand.place, false);
+            memory.unset()?;
+        }
+        Ok(())
+    }
+
+    #[allow(dead_code)]
+    pub fn execute_drop_for_place(
+        &mut self,
+        place: &Place,
+        type_: &Type,
+        memory: &MemoryRef,
+    ) -> Result<()> {
+        let state = self.frame.state_of_place(place);
+        self.drop_value(place, &state, memory, type_)?;
+        self.frame.set_place_initialized(place, false);
+        Ok(())
+    }
+
+    pub fn execute_drop(&mut self, local: &LocalId) -> Result<()> {
+        let type_ = self.frame.local_type(local)?.clone();
+        let memory = self.frame.local_memory(local)?;
+        let Some(state) = self.frame.set_uninitialized(local) else {
+            // Fully uninitialized, nothing to do.
+            return Ok(());
+        };
+        self.drop_value(&Place::local(local.clone()), &state, &memory, &type_)?;
+        memory.unset()?;
+        Ok(())
+    }
+
+    fn drop_value(
+        &mut self,
+        place: &Place,
+        state: &LocalState,
+        memory: &MemoryRef,
+        type_: &Type,
+    ) -> Result<()> {
+        if state.is_uninitialized() {
+            return Ok(());
+        }
+        let span = place.local.ident().span();
+        match type_ {
+            Type::Numeric(_)
+            | Type::Str
+            | Type::Never
+            | Type::Slice(_)
+            | Type::Fn(_)
+            | Type::Ref(_)
+            | Type::Pointer(_) => {
+                // No drop needed.
+            }
+            Type::Tuple(type_) => {
+                let mut pos = 0;
+                for (index, field) in type_.fields().iter().enumerate() {
+                    let size = field.byte_size(self.interpreter, span)?;
+                    let projection = Projection::Field { index, name: None };
+                    let field_state = state.project(&projection);
+                    let field_place = place.clone().project(projection);
+                    let field_memory = memory.slice(pos..pos + size)?;
+                    self.drop_value(&field_place, &field_state, &field_memory, field)?;
+                    pos += size;
+                }
+            }
+            Type::Enum(_) | Type::Struct(_) => {
+                // TODO: how to detect no impl or error?
+                let drop_impl = self.interpreter.trait_impl(
+                    type_,
+                    TraitRequest::Path(&WELL_KNOWN_TRAITS.drop),
+                    span,
+                    self.error_level,
+                );
+
+                let drop_impl = drop_impl.ok();
+                if let Some(drop_impl) = drop_impl {
+                    if !state.is_fully_initialized() {
+                        bail!(Error::new(
+                            ErrorId::MoveOutOfTypeImplementingDrop,
+                            span,
+                            format!(
+                                "cannot partially move out of {} that implements `Drop`",
+                                type_.description_for_error()
+                            ),
+                            "partially uninitialized",
+                            self.error_level
+                        ));
+                    }
+                    let drop_fn = drop_impl.method(&Ident::new("drop", span.clone()))?;
+                    let drop_arg_memory = self.frame.drop_arg_memory()?;
+                    drop_arg_memory.store_value(&memory.addr())?;
+                    call_function(
+                        self,
+                        drop_fn.as_function(),
+                        vec![(Cow::Borrowed(span), drop_arg_memory.clone())],
+                        &MemoryRef::empty(),
+                        span,
+                    )?;
+                }
+                let (fields_memory, fields_definition) = match type_ {
+                    Type::Enum(type_) => {
+                        let definition =
+                            type_.enum_definition(self.interpreter, span, self.error_level)?;
+                        if definition.has_discriminant_bytes() {
+                            let byte_size = definition.discriminant_type().byte_size();
+                            let discriminant_value =
+                                EnumVariantDiscriminantValue::load_from_memory(
+                                    &memory.slice(..byte_size)?,
+                                    definition.discriminant_type(),
+                                )?;
+                            let variant =
+                                definition.variant_by_discriminant(&discriminant_value)?;
+                            let fields_memory =
+                                memory.slice(definition.discriminant_type().byte_size()..)?;
+                            (fields_memory, variant.fields().clone())
+                        } else {
+                            let fields = definition
+                                .variants()
+                                .first()
+                                .context(self.error_level, "empty enum cannot have values")?
+                                .fields()
+                                .clone();
+                            (memory.clone(), fields)
+                        }
+                    }
+                    Type::Struct(type_) => {
+                        let definition =
+                            type_.struct_definition(self.interpreter, span, self.error_level)?;
+                        (memory.clone(), definition.fields().clone())
+                    }
+                    _ => unreachable!(),
+                };
+
+                let mut pos = 0;
+                for field in fields_definition.fields() {
+                    let size = field.type_().byte_size(self.interpreter, span)?;
+                    let projection = Projection::Field {
+                        index: field.index(),
+                        name: field.ident().cloned(),
+                    };
+                    let field_state = state.project(&projection);
+                    let field_place = place.clone().project(projection);
+                    let field_memory = fields_memory.slice(pos..pos + size)?;
+                    self.drop_value(&field_place, &field_state, &field_memory, field.type_())?;
+                    pos += size;
+                }
+            }
+            Type::Parameter(_) | Type::Infer | Type::Unknown(_) | Type::AssociatedType(_) => bail!(
+                self.error_level,
+                "unresolved type {type_:?} during execution"
+            ),
+        }
+        Ok(())
+    }
+}

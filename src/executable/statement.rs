@@ -2,12 +2,12 @@
 
 use {
     crate::{
-        analysis::Pattern,
         error::{ErrorLevel, Result},
         executable::{Block, LocalId, Operand, Place, Rvalue},
         execution::Label,
         scopes::Definitions,
         type_::Type,
+        type_check::Pattern,
     },
     indexmap::IndexMap,
     proc_macro2::Span,

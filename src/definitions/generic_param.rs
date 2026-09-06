@@ -109,7 +109,7 @@ impl TypeParameters {
     /// Create a new set of parameters with unset values.
     pub fn new(params: Vec<TypeParameter>, bounds: Bounds) -> Self {
         Self {
-            values: params.iter().cloned().map(Type::GenericParameter).collect(),
+            values: params.iter().cloned().map(Type::Parameter).collect(),
             params,
             bounds,
         }
@@ -176,12 +176,12 @@ impl TypeParameters {
                 .substitute_params(mapping, known_impl, context, span, error_level)?;
         let mut values = Vec::new();
         for (i, param) in self.params.iter().enumerate() {
-            let value = if let Some(value) = mapping.get(&Type::GenericParameter(param.clone())) {
+            let value = if let Some(value) = mapping.get(&Type::Parameter(param.clone())) {
                 value.clone()
             } else if let Some(old_value) = self.values.get(i) {
                 old_value.substitute_params(context, span, mapping, error_level)?
             } else {
-                Type::GenericParameter(param.clone())
+                Type::Parameter(param.clone())
             };
             values.push(value);
         }
@@ -214,7 +214,7 @@ impl TypeParameters {
             .params
             .iter()
             .cloned()
-            .map(Type::GenericParameter)
+            .map(Type::Parameter)
             .zip(new_values.iter().cloned())
             .collect())
     }

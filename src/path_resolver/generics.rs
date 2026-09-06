@@ -375,7 +375,7 @@ pub fn type_alias_to_type(
         } else {
             Type::Infer
         };
-        mapping.insert(Type::GenericParameter(param.clone()), arg);
+        mapping.insert(Type::Parameter(param.clone()), arg);
     }
     item.definition(ctx, error_level)?
         .type_()
@@ -489,7 +489,7 @@ pub fn trait_to_instance(
     // In the impl block, `Tr` will become `Tr<i32, (i32, i32)>`.
     let mut mapping = IndexMap::new();
     mapping.insert(
-        Type::GenericParameter(self_param.clone()),
+        Type::Parameter(self_param.clone()),
         self_type.clone(),
     );
 
@@ -504,10 +504,10 @@ pub fn trait_to_instance(
             )?
             .substitute_params(context, &default.span(), &mapping, error_level)?
         } else {
-            Type::GenericParameter(param.clone())
+            Type::Parameter(param.clone())
         };
         arguments.push(arg.clone());
-        mapping.insert(Type::GenericParameter(param.clone()), arg);
+        mapping.insert(Type::Parameter(param.clone()), arg);
     }
 
     Ok(TraitInstance::new(trait_, arguments))

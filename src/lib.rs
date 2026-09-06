@@ -26,10 +26,10 @@
 
 #![recursion_limit = "256"]
 
-mod analysis;
 mod binding;
 mod builder;
 mod builtins;
+mod cache;
 mod context;
 mod definitions;
 mod error;
@@ -52,6 +52,7 @@ mod scopes;
 #[doc(hidden)]
 pub mod tracing;
 mod type_;
+mod type_check;
 mod type_inference;
 
 #[doc(hidden)]

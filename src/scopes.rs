@@ -1,8 +1,6 @@
 use {
     crate::{
-        CORE_PACKAGE_ID,
-        analysis::{insert_unknowns_mapping, type_substitutions},
-        bail,
+        CORE_PACKAGE_ID, bail,
         binding::BindingFrames,
         definitions::{
             Bounds, EnumItem, ImplItem, ImplItemDefinition, ImplRef, InherentImpl,
@@ -21,6 +19,7 @@ use {
         scope_path::{ScopePath, ScopePathComponent},
         scope_walker::ScopeWalker,
         type_::{Type, TypeKey},
+        type_check::{insert_unknowns_mapping, type_substitutions},
         type_inference::{InferencePoint, infer_generic_params},
     },
     derive_more::From,
@@ -417,7 +416,7 @@ impl Scopes {
             return Ok(resolved_item);
         }
 
-        if let (Type::GenericParameter(_), Type::GenericParameter(_)) =
+        if let (Type::Parameter(_), Type::Parameter(_)) =
             (self_type, &item_self_or_receiver_type)
         {
             let m = resolved_item.substitute_params(

@@ -36,12 +36,12 @@ pub use self::{
 
 use {
     crate::{
-        analysis::LocalId,
         bail,
         definitions::Bounds,
         error::{ErrorLevel, Result},
         scopes::Definitions,
         type_::Type,
+        type_check::LocalId,
     },
     indexmap::IndexMap,
     proc_macro2::Span,
@@ -187,12 +187,12 @@ pub struct FrameLayout {
 
 // Memory reserved in each call frame for storing `&self`
 // argument for drop calls.
-pub const DROP_REF_MEMORY: Range<usize> = 0..size_of::<usize>();
+pub const DROP_ARG_MEMORY: Range<usize> = 0..size_of::<usize>();
 
 impl Body {
     /// Lay the locals out end to end, in declaration order.
     pub fn frame_layout(&self, context: Definitions<'_>, span: &Span) -> Result<FrameLayout> {
-        let mut offset = DROP_REF_MEMORY.end;
+        let mut offset = DROP_ARG_MEMORY.end;
         let mut locals = IndexMap::new();
         for (local, type_) in &self.locals {
             let size = type_.byte_size(context, span)?;

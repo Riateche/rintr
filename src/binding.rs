@@ -1,9 +1,9 @@
 use crate::{
-    analysis::LocalId,
     bail,
     definitions::Bounds,
     error::{Context, ErrorLevel, Result},
     scope_path::ScopePath,
+    type_check::LocalId,
 };
 
 /// A name introduced in a scope during analysis.

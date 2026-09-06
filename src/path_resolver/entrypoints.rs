@@ -403,7 +403,7 @@ pub fn resolve_path_as_import(
             | Type::Fn(..)
             | Type::Ref(_)
             | Type::Pointer(_)
-            | Type::GenericParameter(..)
+            | Type::Parameter(..)
             | Type::AssociatedType(_)
             | Type::Unknown(_)
             | Type::Infer => {
