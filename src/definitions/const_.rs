@@ -2,9 +2,7 @@
 
 use {
     crate::{
-        ScopePath,
-        analysis::{ConstAnalysisInput, ConstBody},
-        bail,
+        ScopePath, bail,
         definitions::{TraitInstance, TypeParameters, trait_::instantiated_trait},
         error::{Context, Error, ErrorId, ErrorLevel, Result},
         executable,
@@ -12,6 +10,7 @@ use {
         scopes::Definitions,
         scopes::TraitRequest,
         type_::Type,
+        type_check::{ConstAnalysisInput, ConstBody},
         type_inference::syn_type_to_type,
     },
     derivative::Derivative,
@@ -396,7 +395,7 @@ impl ConstDefinition {
             mapping.extend(
                 impl_generics
                     .current_mapping()
-                    .map(|(t, v)| (Type::GenericParameter(t), v)),
+                    .map(|(t, v)| (Type::Parameter(t), v)),
             );
         }
         mapping

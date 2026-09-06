@@ -1,12 +1,12 @@
 use {
     crate::{
-        analysis::{ConstBody, FunctionBody},
         bail,
+        cache::Cache,
         context::Digest,
         definitions::{
-            Bounds, ConstDefinition, DefinitionCache, EnumDefinition, FunctionDefinition, ImplRef,
-            InherentImpl, ResolvedInherentImpl, ResolvedTraitImpl, StructDefinition,
-            TraitDefinition, TraitImpl, TypeAliasDefinition,
+            Bounds, ConstDefinition, EnumDefinition, FunctionDefinition, ImplRef, InherentImpl,
+            ResolvedInherentImpl, ResolvedTraitImpl, StructDefinition, TraitDefinition, TraitImpl,
+            TypeAliasDefinition,
         },
         error::{ErrorLevel, Result},
         executable,
@@ -15,6 +15,7 @@ use {
         scope::{Scope, ScopeKind},
         scope_path::ScopePath,
         type_::TypeKey,
+        type_check::{ConstBody, FunctionBody},
     },
     indexmap::IndexMap,
     proc_macro2::Span,
@@ -71,24 +72,24 @@ pub struct Package {
 /// introduces no scope of its own.
 #[derive(Debug, Default)]
 pub struct PackageDefinitions {
-    pub structs: DefinitionCache<ScopePath, StructDefinition>,
-    pub enums: DefinitionCache<ScopePath, EnumDefinition>,
-    pub functions: DefinitionCache<ScopePath, FunctionDefinition>,
-    pub type_aliases: DefinitionCache<ScopePath, TypeAliasDefinition>,
-    pub consts: DefinitionCache<(ScopePath, Ident), ConstDefinition>,
-    pub traits: DefinitionCache<ScopePath, TraitDefinition>,
-    pub inherent_impls: DefinitionCache<ScopePath, ResolvedInherentImpl>,
-    pub trait_impls: DefinitionCache<ScopePath, ResolvedTraitImpl>,
+    pub structs: Cache<ScopePath, StructDefinition>,
+    pub enums: Cache<ScopePath, EnumDefinition>,
+    pub functions: Cache<ScopePath, FunctionDefinition>,
+    pub type_aliases: Cache<ScopePath, TypeAliasDefinition>,
+    pub consts: Cache<(ScopePath, Ident), ConstDefinition>,
+    pub traits: Cache<ScopePath, TraitDefinition>,
+    pub inherent_impls: Cache<ScopePath, ResolvedInherentImpl>,
+    pub trait_impls: Cache<ScopePath, ResolvedTraitImpl>,
     /// Analysed bodies, in their generic form -- each call site substitutes its own type
     /// arguments into a clone.
-    pub function_bodies: DefinitionCache<ScopePath, FunctionBody>,
+    pub function_bodies: Cache<ScopePath, FunctionBody>,
     /// The same bodies, lowered. Lowering is per function, not per instantiation: a call
     /// site substitutes its type arguments into a clone of the lowered form.
-    pub lowered_bodies: DefinitionCache<ScopePath, executable::Body>,
-    pub lowered_const_bodies: DefinitionCache<(ScopePath, Ident), executable::Body>,
-    pub const_bodies: DefinitionCache<(ScopePath, Ident), ConstBody>,
+    pub lowered_bodies: Cache<ScopePath, executable::Body>,
+    pub lowered_const_bodies: Cache<(ScopePath, Ident), executable::Body>,
+    pub const_bodies: Cache<(ScopePath, Ident), ConstBody>,
     /// Bounds declared by each scope's owner, computed on first request.
-    pub bounds: DefinitionCache<ScopePath, Bounds>,
+    pub bounds: Cache<ScopePath, Bounds>,
 }
 
 impl Package {

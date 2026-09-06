@@ -921,7 +921,7 @@ fn register_generic_params(
             None,
         );
         output.push(param.clone());
-        scope.self_type = Some(Type::GenericParameter(param));
+        scope.self_type = Some(Type::Parameter(param));
     }
     for param in &generics.params {
         match param {

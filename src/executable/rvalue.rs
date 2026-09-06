@@ -2,12 +2,12 @@
 
 use {
     crate::{
-        analysis::MacroKind,
         definitions::{ConstDefinition, FunctionDefinition, StructOrVariantDefinition},
         error::{ErrorLevel, Result},
         executable::{Operand, Place},
         scopes::Definitions,
         type_::Type,
+        type_check::MacroKind,
     },
     indexmap::IndexMap,
     proc_macro2::Span,

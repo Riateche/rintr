@@ -2,8 +2,9 @@ use {
     super::Bound,
     crate::{
         bail,
+        cache::Partial,
         definitions::{
-            ConstDefinition, ImplItemDefinition, MethodDefinition, Partial, TraitImplItemKind,
+            ConstDefinition, ImplItemDefinition, MethodDefinition, TraitImplItemKind,
             TypeParameter, TypeParameters,
             bounds::{Bounds, Requirement, parse_requirements},
             trait_impl::{AssociatedTypeDefinition, AssociatedTypeParseInput},
@@ -214,7 +215,7 @@ impl TraitInstance {
             .explicit_generics()
             .iter()
             .cloned()
-            .map(Type::GenericParameter)
+            .map(Type::Parameter)
             .zip(self.arguments.iter().cloned())
             .collect();
         self.trait_
@@ -332,7 +333,7 @@ impl TraitItem {
         let mut self_requirements = parse_requirements(
             context,
             trait_scope_path,
-            &Type::GenericParameter(self_param.clone()),
+            &Type::Parameter(self_param.clone()),
             &syn_item.supertraits,
             error_level,
         )?;
@@ -341,11 +342,11 @@ impl TraitItem {
             self.explicit_generics()
                 .iter()
                 .cloned()
-                .map(Type::GenericParameter)
+                .map(Type::Parameter)
                 .collect(),
         )));
         bounds.add(Bound::Type {
-            type_: Type::GenericParameter(self_param.clone()),
+            type_: Type::Parameter(self_param.clone()),
             requirements: self_requirements,
             span: syn_item.ident.span().clone(),
         });
@@ -543,7 +544,7 @@ impl TraitDefinition {
                 .explicit_generics()
                 .iter()
                 .cloned()
-                .map(Type::GenericParameter)
+                .map(Type::Parameter)
                 .collect(),
         );
 
@@ -559,7 +560,7 @@ impl TraitDefinition {
         let params = trait_item.all_generics();
         let bounds = context.scope_bounds(&trait_scope_path, error_level)?;
         let type_params = TypeParameters::new(params.to_vec(), bounds.clone());
-        let self_type = Type::GenericParameter(
+        let self_type = Type::Parameter(
             trait_item
                 .all_generics()
                 .first()

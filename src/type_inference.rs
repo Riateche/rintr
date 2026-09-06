@@ -118,7 +118,7 @@ fn infer_generic_params_from_item(
     }
 
     match (expected, provided) {
-        (expected, Type::GenericParameter(provided_param)) => {
+        (expected, Type::Parameter(provided_param)) => {
             infer_generic_params_from_param_and_other(
                 provided_span,
                 provided_param,
@@ -127,7 +127,7 @@ fn infer_generic_params_from_item(
                 error_level,
             )?;
         }
-        (Type::GenericParameter(expected_param), provided) => {
+        (Type::Parameter(expected_param), provided) => {
             infer_generic_params_from_param_and_other(
                 provided_span,
                 expected_param,
@@ -191,7 +191,7 @@ fn infer_generic_params_from_param_and_other(
     out: &mut IndexMap<Type, Type>,
     error_level: ErrorLevel,
 ) -> Result<()> {
-    match out.entry(Type::GenericParameter(param.clone())) {
+    match out.entry(Type::Parameter(param.clone())) {
         indexmap::map::Entry::Vacant(entry) => {
             entry.insert(other.clone());
         }

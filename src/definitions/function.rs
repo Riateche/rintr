@@ -2,7 +2,6 @@
 
 use {
     crate::{
-        analysis::{FunctionAnalysisInput, FunctionBody, SynFn},
         bail,
         builtins::BuiltinFn,
         definitions::{
@@ -17,6 +16,7 @@ use {
         scopes::Definitions,
         scopes::TraitRequest,
         type_::{FnType, Type},
+        type_check::{FunctionAnalysisInput, FunctionBody, SynFn},
         type_inference::{syn_return_type_to_type, syn_type_to_type},
     },
     derivative::Derivative,
@@ -500,13 +500,13 @@ impl FunctionDefinition {
             .0
             .type_params
             .current_mapping()
-            .map(|(t, v)| (Type::GenericParameter(t), v))
+            .map(|(t, v)| (Type::Parameter(t), v))
             .collect::<IndexMap<_, _>>();
         if let Some(impl_generics) = &self.0.impl_or_trait_params {
             mapping.extend(
                 impl_generics
                     .current_mapping()
-                    .map(|(t, v)| (Type::GenericParameter(t), v)),
+                    .map(|(t, v)| (Type::Parameter(t), v)),
             );
         }
         mapping

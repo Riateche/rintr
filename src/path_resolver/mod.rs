@@ -198,7 +198,7 @@ fn lookup_explicit_segment_in_type_params_and_namespace(
                 if ctx.is_first_segment
                     && let Some(param) = scope.find_generic_param(&ctx.segment.ident)
                 {
-                    return Ok(ResolvedPath::Type(Type::GenericParameter(param.clone())));
+                    return Ok(ResolvedPath::Type(Type::Parameter(param.clone())));
                 } else if let Some((item_ident, item)) =
                     scope.type_namespace.get_key_value(&ctx.segment.ident)
                     && ensure_visible(

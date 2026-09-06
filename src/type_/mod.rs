@@ -52,7 +52,7 @@ pub enum Type {
     Fn(FnType),
     Ref(RefType),
     Pointer(PointerType),
-    GenericParameter(TypeParameter),
+    Parameter(TypeParameter),
     // No type information provided.
     Infer,
     // Temporart type ID assigned during type inference.
@@ -121,7 +121,7 @@ impl Type {
             Type::Numeric(_)
             | Type::Str
             | Type::Never
-            | Type::GenericParameter(_)
+            | Type::Parameter(_)
             | Type::Infer
             | Type::Unknown(_) => (&[], &[]),
             Type::Slice(type_) => (std_slice::from_ref(type_.item()), &[]),
@@ -149,7 +149,7 @@ impl Type {
             Type::Enum(type_) => Some(type_.type_scope_path()),
             Type::Struct(type_) => Some(type_.type_scope_path()),
             Type::Str => Some(lang_type_scope("str")),
-            Type::GenericParameter(_)
+            Type::Parameter(_)
             | Type::Infer
             | Type::Unknown(_)
             | Type::AssociatedType(_)
@@ -176,7 +176,7 @@ impl Type {
             Type::Struct(type_) => type_.owner_package(),
             Type::Ref(type_) => type_.owner_package(),
             Type::Pointer(type_) => type_.owner_package(),
-            Type::GenericParameter(param) => param.owner_package(),
+            Type::Parameter(param) => param.owner_package(),
             Type::AssociatedType(type_) => type_.owner_package(),
         }
     }
@@ -185,10 +185,7 @@ impl Type {
         self.all_inner_types().any(|type_| {
             matches!(
                 type_,
-                Type::GenericParameter(_)
-                    | Type::AssociatedType(_)
-                    | Type::Unknown(_)
-                    | Type::Infer
+                Type::Parameter(_) | Type::AssociatedType(_) | Type::Unknown(_) | Type::Infer
             )
         })
     }
@@ -208,7 +205,7 @@ impl Type {
             | Type::Str
             | Type::Never
             | Type::Unknown(_)
-            | Type::GenericParameter(_)
+            | Type::Parameter(_)
             | Type::Infer => self.clone(),
             Type::Slice(type_) => type_
                 .substitute_params(context, span, mapping, error_level)?
@@ -252,7 +249,7 @@ impl Type {
             Type::Fn(type_) => type_.description_for_error(),
             Type::Ref(type_) => type_.description_for_error(),
             Type::Pointer(type_) => type_.description_for_error(),
-            Type::GenericParameter(param) => param.description_for_error(),
+            Type::Parameter(param) => param.description_for_error(),
             Type::AssociatedType(type_) => type_.description_for_error(),
             Type::Unknown(_) | Type::Infer => "unknown type".into(),
         }
@@ -294,10 +291,9 @@ impl Type {
             Type::Fn(type_) => Ok(type_.try_byte_size()),
             Type::Ref(type_) => type_.try_byte_size(context, span),
             Type::Pointer(type_) => type_.try_byte_size(context, span),
-            Type::GenericParameter(_)
-            | Type::AssociatedType(_)
-            | Type::Unknown(_)
-            | Type::Infer => Ok(None),
+            Type::Parameter(_) | Type::AssociatedType(_) | Type::Unknown(_) | Type::Infer => {
+                Ok(None)
+            }
         }
     }
 
@@ -314,7 +310,7 @@ impl Type {
     }
 
     pub fn as_generic_parameter(&self) -> Option<&TypeParameter> {
-        if let Self::GenericParameter(v) = self {
+        if let Self::Parameter(v) = self {
             Some(v)
         } else {
             None
@@ -347,7 +343,7 @@ impl Type {
         self.all_inner_types().any(|type_| match type_ {
             Type::Numeric(type_) => type_.is_unknown(),
             Type::Unknown(_) | Type::Infer => true,
-            Type::GenericParameter(param) => !known_params.contains(param),
+            Type::Parameter(param) => !known_params.contains(param),
             _ => false,
         })
     }
@@ -389,7 +385,7 @@ impl Type {
     /// [`GenericParameter`]: Type::GenericParameter
     #[must_use]
     pub fn is_generic_parameter(&self) -> bool {
-        matches!(self, Self::GenericParameter(..))
+        matches!(self, Self::Parameter(..))
     }
 
     pub fn as_fn(&self) -> Option<&FnType> {
@@ -425,10 +421,7 @@ impl Type {
             Type::Fn(type_) => type_.display_value(memory, context, span),
             Type::Ref(type_) => type_.display_value(memory, context, span),
             Type::Pointer(type_) => type_.display_value(memory, context, span),
-            Type::GenericParameter(_)
-            | Type::Infer
-            | Type::Unknown(_)
-            | Type::AssociatedType(_) => {
+            Type::Parameter(_) | Type::Infer | Type::Unknown(_) | Type::AssociatedType(_) => {
                 bail!(ErrorLevel::Detailed, "invalid runtime type: {:?}", self)
             }
         }
@@ -472,7 +465,7 @@ impl fmt::Display for Type {
             Type::Fn(type_) => write!(f, "{type_}"),
             Type::Ref(type_) => write!(f, "{type_}"),
             Type::Pointer(type_) => write!(f, "{type_}"),
-            Type::GenericParameter(param) => write!(f, "{}", param.ident()),
+            Type::Parameter(param) => write!(f, "{}", param.ident()),
             Type::AssociatedType(type_) => write!(f, "{type_}"),
             Type::Unknown(type_) => write!(f, "_unknown{}_", type_.id()),
             Type::Infer => write!(f, "_"),

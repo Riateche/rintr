@@ -7,7 +7,6 @@
 
 use {
     crate::{
-        analysis::{Literal, MacroKind},
         bail,
         definitions::StructOrVariantDefinition,
         ensure,
@@ -19,6 +18,7 @@ use {
             CallFrame, ExecutionContext, MemoryRef, call_function, cast_value, evaluate_const,
         },
         type_::Type,
+        type_check::{Literal, MacroKind},
     },
     proc_macro2::Span,
     std::borrow::Cow,

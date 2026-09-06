@@ -1,9 +1,7 @@
 //! `enum` types.
 use {
     crate::{
-        Error, ErrorId,
-        analysis::{ConstAnalysisInput, ConstBody, SynConst},
-        bail,
+        Error, ErrorId, bail,
         definitions::{FieldsDefinitionKind, FunctionDefinition, TypeParameter, TypeParameters},
         ensure,
         error::{Context, ErrorLevel, Result},
@@ -11,6 +9,7 @@ use {
         scope_path::{EnumVariantPath, ScopePath},
         scopes::Definitions,
         type_::{EnumType, FnType, IntegerType, Type},
+        type_check::{ConstAnalysisInput, ConstBody, SynConst},
     },
     cadd::ops::Cadd,
     derive_more::{Deref, From},
