@@ -43,7 +43,6 @@ impl LocalBindingValueExpression {
     pub fn substitute_params(
         &self,
         _context: Definitions<'_>,
-        _span: &Span,
         _mapping: &IndexMap<Type, Type>,
         _error_level: ErrorLevel,
     ) -> Result<Self> {

@@ -408,9 +408,9 @@ impl ExpressionKind {
             ExpressionKind::FunctionPointer(e) => e
                 .substitute_params(context, span, mapping, error_level)?
                 .into(),
-            ExpressionKind::LocalBindingValue(e) => e
-                .substitute_params(context, span, mapping, error_level)?
-                .into(),
+            ExpressionKind::LocalBindingValue(e) => {
+                e.substitute_params(context, mapping, error_level)?.into()
+            }
             ExpressionKind::UnitStructOrVariantValue(e) => e
                 .substitute_params(context, span, mapping, error_level)?
                 .into(),

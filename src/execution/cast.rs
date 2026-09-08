@@ -5,7 +5,6 @@ use {
         execution::MemoryRef,
         type_::{IntegerType, Type},
     },
-    proc_macro2::Span,
     syn::spanned::Spanned,
 };
 
@@ -18,7 +17,7 @@ pub fn cast_value(
     span: &impl Spanned,
     error_level: ErrorLevel,
 ) -> Result<MemoryRef> {
-    if let Some(source_value) = CastSourceValue::load(source, source_type, &span.span())? {
+    if let Some(source_value) = CastSourceValue::load(source, source_type)? {
         if let Some(destination_int_type) =
             destination_type.as_numeric().and_then(|t| t.as_integer())
         {
@@ -56,7 +55,7 @@ enum CastSourceValue {
 }
 
 impl CastSourceValue {
-    fn load(source: &MemoryRef, source_type: &Type, _span: &Span) -> Result<Option<Self>> {
+    fn load(source: &MemoryRef, source_type: &Type) -> Result<Option<Self>> {
         let Some(type_) = source_type.as_numeric().and_then(|t| t.as_integer()) else {
             // Only integers are supported for now.
             return Ok(None);

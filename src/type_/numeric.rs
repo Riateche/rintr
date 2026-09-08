@@ -155,7 +155,7 @@ impl NumericType {
         match self {
             NumericType::Bool => Ok(format!("{:?}", memory.load_value::<bool>()?)),
             NumericType::Char => Ok(format!("{:?}", memory.load_value::<char>()?)),
-            NumericType::Integer(type_) => type_.display(memory, context, span),
+            NumericType::Integer(type_) => type_.display(memory, context),
             NumericType::Float(type_) => type_.display(memory, context, span),
             NumericType::UnknownInteger(_) | NumericType::UnknownFloat(_) => {
                 bail!(ErrorLevel::Detailed, "invalid runtime type: {:?}", self)
@@ -229,12 +229,7 @@ impl IntegerType {
         }
     }
 
-    pub fn display(
-        &self,
-        memory: &MemoryRef,
-        _context: Definitions<'_>,
-        _span: &Span,
-    ) -> Result<String> {
+    pub fn display(&self, memory: &MemoryRef, _context: Definitions<'_>) -> Result<String> {
         match self {
             IntegerType::I8 => Ok(format!("{:?}", memory.load_value::<i8>()?)),
             IntegerType::I16 => Ok(format!("{:?}", memory.load_value::<i16>()?)),
