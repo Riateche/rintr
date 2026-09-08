@@ -166,6 +166,7 @@ fn while_loop_reevaluates_its_condition() {
         let _low3: &u32;
         let _low4: bool;
         let _low5: u32;
+        let _low6: u32;
 
         loop {
             {
@@ -177,9 +178,10 @@ fn while_loop_reevaluates_its_condition() {
             }
             if _low4 {
                 {
-                    _low5 = 1u32;
-                    n = core::ops::arith::{impl}::sub(n, _low5);
-                    drop _low5;
+                    _low6 = 1u32;
+                    _low5 = core::ops::arith::{impl}::sub(n, _low6);
+                    n = _low5;
+                    drop _low6, _low5;
                 }
             } else {
                 break;

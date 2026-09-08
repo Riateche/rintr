@@ -3,7 +3,7 @@ use {
         Error, ErrorId, bail,
         context::StdoutSink,
         definitions::{Bounds, EnumVariantDiscriminantValue},
-        error::{Context, ErrorLevel, Result},
+        error::{Context, ErrorLevel, Result, WithErrSpan},
         execution::{
             CallFrame, LocalState, Memory, MemoryRef, call_function,
             place::{Operand, Place, Projection},
@@ -51,13 +51,14 @@ impl<'a, 'b> ExecutionContext<'a, 'b> {
                 .iter()
                 .any(|impl_| impl_.trait_().trait_path() == &WELL_KNOWN_TRAITS.copy);
         if !is_copy {
+            println!("consume_operand: unset place {:?}", operand.place);
             self.frame.set_place_initialized(&operand.place, false);
             memory.unset()?;
+            println!("states: {:?}", self.frame.local_states());
         }
         Ok(())
     }
 
-    #[allow(dead_code)]
     pub fn execute_drop_for_place(
         &mut self,
         place: &Place,
@@ -73,10 +74,16 @@ impl<'a, 'b> ExecutionContext<'a, 'b> {
     pub fn execute_drop(&mut self, local: &LocalId) -> Result<()> {
         let type_ = self.frame.local_type(local)?.clone();
         let memory = self.frame.local_memory(local)?;
+        println!(
+            "execute_drop {:?}: states: {:?}",
+            local,
+            self.frame.local_states()
+        );
         let Some(state) = self.frame.set_uninitialized(local) else {
             // Fully uninitialized, nothing to do.
             return Ok(());
         };
+        println!("got state of {local:?}: {state:?}");
         self.drop_value(&Place::local(local.clone()), &state, &memory, &type_)?;
         memory.unset()?;
         Ok(())
@@ -157,9 +164,12 @@ impl<'a, 'b> ExecutionContext<'a, 'b> {
                             let byte_size = definition.discriminant_type().byte_size();
                             let discriminant_value =
                                 EnumVariantDiscriminantValue::load_from_memory(
-                                    &memory.slice(..byte_size)?,
+                                    &memory
+                                        .slice(..byte_size)
+                                        .with_err_span(place.local.ident().span())?,
                                     definition.discriminant_type(),
-                                )?;
+                                )
+                                .with_err_span(place.local.ident().span())?;
                             let variant =
                                 definition.variant_by_discriminant(&discriminant_value)?;
                             let fields_memory =
