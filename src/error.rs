@@ -158,12 +158,20 @@ where
 }
 
 pub trait WithErrSpan: Sized {
+    /// See [`Error::with_span`].
     fn with_err_span(self, spanned: &impl Spanned) -> Self;
+
+    /// See [`Error::or_span`].
+    fn or_err_span(self, spanned: &impl Spanned) -> Self;
 }
 
 impl<T> WithErrSpan for Result<T, Error> {
     fn with_err_span(self, spanned: &impl Spanned) -> Self {
         self.map_err(|err| err.with_span(spanned))
+    }
+
+    fn or_err_span(self, spanned: &impl Spanned) -> Self {
+        self.map_err(|err| err.or_span(spanned))
     }
 }
 
@@ -542,15 +550,51 @@ impl Error {
         self
     }
 
+    /// Attach a span, adding an "at this location" detail if there already is one.
+    ///
+    /// Use this when the extra label is the point. To fill in a span that a deeper call
+    /// could not know, without burying the location it did report, use [`Error::or_span`].
+    #[must_use]
     pub fn with_span(mut self, spanned: &impl Spanned) -> Self {
         if self.details[0].span.is_none() {
-            self.details[0].span = Some(spanned.span().into_owned());
-            self.details[0].show_snippet = true;
+            self.set_main_span(spanned);
         } else {
             self.add_new_detail(spanned, "at this location");
         }
         self
     }
+
+    /// Fill in the main detail's span if it does not have one.
+    ///
+    /// Unlike [`Error::with_span`], this never adds a detail. It is the retrofit tool for
+    /// errors built spanless deep in a call chain and handed the caller's span at the
+    /// boundary: an error that already reported a location keeps it, so a precise span is
+    /// never buried under the coarser one of an outer frame.
+    #[must_use]
+    pub fn or_span(mut self, spanned: &impl Spanned) -> Self {
+        if self.details[0].span.is_none() {
+            self.set_main_span(spanned);
+        }
+        self
+    }
+
+    fn set_main_span(&mut self, spanned: &impl Spanned) {
+        let span = spanned.span().into_owned();
+        // A span with no source behind it would render as an empty `ariadne` snippet,
+        // which reads worse than having no snippet at all.
+        if is_renderable(&span) {
+            self.details[0].span = Some(span);
+            self.details[0].show_snippet = true;
+        }
+    }
+}
+
+/// Whether a span points into real source code.
+///
+/// `Span::call_site()` -- which is also what a node that produced no tokens degrades to --
+/// carries an empty source, so there is nothing to show for it.
+fn is_renderable(span: &Span) -> bool {
+    !span.file_content().is_empty()
 }
 
 impl Display for Error {
@@ -841,6 +885,64 @@ mod tests {
             err.span().map(|s| s.byte_range()),
             original_span.map(|s| s.byte_range())
         );
+    }
+
+    /// A span pointing into real source, as opposed to `Span::call_site()`.
+    fn real_span() -> Span {
+        crate::parser::parse_tokens("test.rs", "fn a() {}")
+            .unwrap()
+            .into_iter()
+            .next()
+            .unwrap()
+            .span()
+            .clone()
+    }
+
+    #[test]
+    fn or_span_fills_a_missing_span() {
+        let span = real_span();
+        let err =
+            Error::new_spanless(ErrorId::Internal, "boom", ErrorLevel::Detailed).or_span(&span);
+        assert_eq!(err.span().map(|s| s.byte_range()), Some(span.byte_range()));
+        assert_eq!(err.details().len(), 1);
+    }
+
+    #[test]
+    fn or_span_keeps_an_existing_span_where_with_span_would_add_a_detail() {
+        let inner = real_span();
+        let outer = real_span();
+        let spanned = || {
+            Error::new(
+                ErrorId::UnresolvedName,
+                &inner,
+                "cannot find `foo`",
+                "not found",
+                ErrorLevel::Detailed,
+            )
+        };
+
+        // `or_span` leaves the reported location alone...
+        let kept = spanned().or_span(&outer);
+        assert_eq!(kept.details().len(), 1);
+        assert_eq!(
+            kept.span().map(|s| s.byte_range()),
+            Some(inner.byte_range())
+        );
+
+        // ...where `with_span` labels the outer location too.
+        let labelled = spanned().with_span(&outer);
+        assert_eq!(labelled.details().len(), 2);
+        assert_eq!(labelled.details()[1].message(), "at this location");
+    }
+
+    #[test]
+    fn or_span_ignores_a_span_with_no_source() {
+        // An empty snippet reads worse than none, so a source-less span is not attached.
+        let err = Error::new_spanless(ErrorId::Internal, "boom", ErrorLevel::Detailed)
+            .or_span(&Span::call_site());
+        assert!(err.span().is_none());
+        assert_eq!(err.details().len(), 1);
+        insta::assert_snapshot!(suppressed(|| err.to_string()), @"Error: boom");
     }
 
     fn message(result: Result<()>) -> String {

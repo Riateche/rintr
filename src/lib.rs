@@ -57,7 +57,7 @@ pub use crate::error::with_thread_local_config;
 
 pub use crate::{
     builder::InterpreterBuilder,
-    error::{Context, Error, ErrorId, ErrorLevel, Result, ThreadLocalConfig},
+    error::{Context, Error, ErrorId, ErrorLevel, Result, ThreadLocalConfig, WithErrSpan},
     package_config::{PackageConfig, PackageDependencyConfig},
     package_id::{
         ALLOC_PACKAGE_ID, CORE_PACKAGE_ID, DEFAULT_PACKAGE_ID, PackageId, STD_PACKAGE_ID,
