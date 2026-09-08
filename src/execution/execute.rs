@@ -67,6 +67,7 @@ impl Body {
         output_memory: &MemoryRef,
         span: &Span,
     ) -> Result<()> {
+        println!("executing block: {}", self.display());
         self.execute_inner(context, arguments, output_memory, span, BodyKind::Function)
     }
 
@@ -152,7 +153,13 @@ impl Block {
     fn execute(&self, body: &Body, context: &mut ExecutionContext<'_, '_>) -> Result<Flow> {
         let result = execute_statements(&self.statements, body, context);
         for binding in self.temporaries.iter().rev() {
-            context.execute_drop(binding)?;
+            if let Err(drop_err) = context.execute_drop(binding) {
+                if let Err(first_err) = result {
+                    return Err(first_err);
+                } else {
+                    return Err(drop_err);
+                }
+            }
         }
         result
     }
@@ -164,7 +171,9 @@ fn execute_statements(
     context: &mut ExecutionContext<'_, '_>,
 ) -> Result<Flow> {
     for statement in statements {
+        println!("ok1 statement: {statement:?}");
         pass_flow!(statement.execute(body, context)?);
+        println!("ok2 states: {:?}", context.frame.local_states());
     }
     Ok(Flow::Normal)
 }
@@ -174,6 +183,7 @@ impl Statement {
         match self {
             Statement::Assign { place, value, span } => {
                 let (memory, type_) = place.resolve(body, span, context)?;
+                context.execute_drop_for_place(place, &type_, &memory)?;
                 // The statement's span is not attached here: an rvalue that fails already
                 // reports where, and adding the assignment on top buries it.
                 value.execute(body, &memory, &type_, span, context)?;
@@ -417,7 +427,7 @@ impl Rvalue {
                 context.frame.ensure_operand_initialized(place)?;
                 let (source, _) = place.resolve(body, context)?;
                 memory.set_from(&source)?;
-                context.consume_operand(place, memory)?;
+                context.consume_operand(place, &source)?;
             }
             Rvalue::Ref { place, .. } => {
                 context.frame.ensure_operand_initialized(place)?;
@@ -527,7 +537,11 @@ fn execute_macro(
     for argument in arguments {
         context.frame.ensure_operand_initialized(argument)?;
         let (value, type_) = argument.resolve(body, context)?;
-        displayed.push(type_.display_value(&value, context.interpreter, &argument.span)?);
+        displayed.push(
+            type_
+                .display_value(&value, context.interpreter, &argument.span)
+                .with_err_span(&argument.span)?,
+        );
     }
     match kind {
         MacroKind::Println => {

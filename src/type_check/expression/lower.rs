@@ -369,7 +369,26 @@ impl AssignExpression {
     fn lower(&self, ctx: &mut LoweringContext, out: &mut Out) -> Result<Lowered> {
         // The left side must stay a place: writing through a copy of it would be a no-op.
         let place = self.left.lower_place(ctx, out)?;
-        self.right.lower_into(ctx, Some(&place), out)?;
+        // Parts of `self.right` may depend on `self.left` (e.g. `x = x + 1`).
+        // We want to drop the previous value of the left side before assigning new value.
+        // Computing `self.right` into a separate local ensures that dropping previous value
+        // of the left side will not invalidate the right side.
+        //
+        // Note: auto-generated assignments are never self-referential.
+        let temp = Place::local(ctx.new_temp(
+            self.right.syn_repr.span().into_owned(),
+            self.right.type_.clone(),
+        ));
+        self.right.lower_into(ctx, Some(&temp), out)?;
+        out.push(Statement::Assign {
+            place,
+            value: Rvalue::Place(Operand {
+                place: temp,
+                span: self.right.syn_repr.span().into_owned(),
+                type_: self.right.type_.clone(),
+            }),
+            span: self.syn_repr.span().into_owned(),
+        });
         // An assignment's own value is `()`, which is zero-sized.
         Ok(Lowered::Written(None))
     }

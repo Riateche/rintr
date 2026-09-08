@@ -1732,13 +1732,20 @@ fn move_of_moved_binding_into_another_binding() {
             let u = s;
         }
         "#,
-        @"Error: attempt to read uninitialized memory"
+        @"
+    Error: attempt to use binding `s` without initializing it
+        ╭─[ main.rs:12:13 ]
+        │
+     12 │     let u = s;
+        │             ┬
+        │             ╰── uninitialized
+    ────╯
+    "
     );
 }
 
 // Assignment over an initialized binding must drop the old value first.
 #[test]
-#[ignore]
 fn assignment_drops_the_previous_value() {
     assert_output(
         r#"
@@ -1800,7 +1807,6 @@ fn match_arm_binding_is_dropped_at_the_end_of_the_arm() {
 
 // Returning a local moves it out of the callee: it is dropped by the caller, not on return.
 #[test]
-#[ignore]
 fn returning_a_local_moves_it_to_the_caller() {
     assert_output(
         r#"
@@ -1845,10 +1851,14 @@ fn destructuring_let_moves_each_field() {
 
         fn main() {
             let (a, b) = (S(1), S(2));
+            println!("{}", a);
+            println!("{}", b);
             println!("{}", 100);
         }
         "#,
         "
+        S(1)
+        S(2)
         100
         2
         1

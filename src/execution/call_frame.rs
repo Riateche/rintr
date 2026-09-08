@@ -249,4 +249,8 @@ impl<'a> CallFrame<'a> {
     pub fn drop_arg_memory(&self) -> Result<MemoryRef> {
         self.stack_memory.slice(DROP_ARG_MEMORY)
     }
+
+    pub fn local_states(&self) -> &IndexMap<LocalId, LocalState> {
+        &self.local_states
+    }
 }

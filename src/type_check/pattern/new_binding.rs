@@ -104,7 +104,7 @@ impl NewBindingPattern {
             .is_copy(self_type, &self.syn_repr.span())
         {
             // TODO: fetch source Place and record is as uninitialized in context
-            memory.unset()?;
+            value.unset()?;
         }
         Ok(true)
     }
