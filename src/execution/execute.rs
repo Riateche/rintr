@@ -67,7 +67,7 @@ impl Body {
         output_memory: &MemoryRef,
         span: &Span,
     ) -> Result<()> {
-        println!("executing block: {}", self.display());
+        tracing::trace!("executing block: {}", self.display());
         self.execute_inner(context, arguments, output_memory, span, BodyKind::Function)
     }
 
@@ -171,9 +171,7 @@ fn execute_statements(
     context: &mut ExecutionContext<'_, '_>,
 ) -> Result<Flow> {
     for statement in statements {
-        println!("ok1 statement: {statement:?}");
         pass_flow!(statement.execute(body, context)?);
-        println!("ok2 states: {:?}", context.frame.local_states());
     }
     Ok(Flow::Normal)
 }
@@ -197,7 +195,7 @@ impl Statement {
             } => {
                 context.frame.ensure_operand_initialized(source)?;
                 let (memory, _) = source.resolve(body, context)?;
-                if pattern.match_value(&memory, context)? {
+                if pattern.match_value(&source.place, &memory, context)? {
                     return Ok(Flow::Normal);
                 }
                 let Some(else_block) = else_block else {
@@ -246,7 +244,7 @@ impl Statement {
                 let (memory, _) = scrutinee.resolve(body, context)?;
                 let mut output = None;
                 for arm in arms {
-                    let result = arm.execute(body, context, &memory);
+                    let result = arm.execute(body, context, &scrutinee.place, &memory);
                     for binding in arm.body.temporaries.iter().rev() {
                         context.execute_drop(binding)?;
                     }
@@ -293,9 +291,10 @@ impl Arm {
         &self,
         body: &Body,
         context: &mut ExecutionContext<'_, '_>,
+        place: &Place,
         operand_memory: &MemoryRef,
     ) -> Result<ArmOutput> {
-        if !self.pattern.match_value(operand_memory, context)? {
+        if !self.pattern.match_value(place, operand_memory, context)? {
             return Ok(ArmOutput::NotMatched);
         }
         if let Some(guard) = &self.guard {
@@ -308,7 +307,18 @@ impl Arm {
                 return Ok(ArmOutput::NotMatched);
             }
         }
-        self.body.execute(body, context).map(ArmOutput::Matched)
+        let result = self.body.execute(body, context);
+        if let Err(drop_err) = self
+            .pattern
+            .try_for_each_binding(&mut |local| context.execute_drop(local))
+        {
+            if let Err(first_err) = result {
+                return Err(first_err);
+            } else {
+                return Err(drop_err);
+            }
+        }
+        result.map(ArmOutput::Matched)
     }
 }
 

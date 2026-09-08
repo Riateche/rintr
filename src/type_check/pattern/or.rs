@@ -1,7 +1,7 @@
 use {
     crate::{
         error::{ErrorLevel, Result},
-        execution::{ExecutionContext, MemoryRef},
+        execution::{ExecutionContext, MemoryRef, Place},
         packages::Definitions,
         type_::Type,
         type_check::{context::AnalysisContext, pattern::Pattern},
@@ -46,11 +46,12 @@ impl OrPattern {
 
     pub fn match_value(
         &self,
+        place: &Place,
         value: &MemoryRef,
         context: &mut ExecutionContext<'_, '_>,
     ) -> Result<bool> {
         for case in &self.cases {
-            if case.match_value(value, context)? {
+            if case.match_value(place, value, context)? {
                 return Ok(true);
             }
         }

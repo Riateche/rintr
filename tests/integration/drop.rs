@@ -1773,7 +1773,6 @@ fn assignment_drops_the_previous_value() {
 
 // A by-value binding in a match arm owns the value and drops it when the arm ends.
 #[test]
-#[ignore]
 fn match_arm_binding_is_dropped_at_the_end_of_the_arm() {
     assert_output(
         r#"
@@ -1837,7 +1836,6 @@ fn returning_a_local_moves_it_to_the_caller() {
 
 // Destructuring moves each field into its own binding; each is dropped at the end of scope.
 #[test]
-#[ignore]
 fn destructuring_let_moves_each_field() {
     assert_output(
         r#"
@@ -1851,8 +1849,8 @@ fn destructuring_let_moves_each_field() {
 
         fn main() {
             let (a, b) = (S(1), S(2));
-            println!("{}", a);
-            println!("{}", b);
+            println!("{}", &a);
+            println!("{}", &b);
             println!("{}", 100);
         }
         "#,

@@ -43,20 +43,22 @@ impl<'a, 'b> ExecutionContext<'a, 'b> {
         self.interpreter.memory
     }
 
-    pub fn consume_operand(&mut self, operand: &Operand, memory: &MemoryRef) -> Result<()> {
-        let is_copy = self.interpreter.is_copy(&operand.type_, &operand.span)
+    pub fn consume_place(&mut self, place: &Place, memory: &MemoryRef, type_: &Type) -> Result<()> {
+        let is_copy = self.interpreter.is_copy(type_, place.local.ident().span())
             || self
                 .bounds
-                .trait_impls(&operand.type_)
+                .trait_impls(type_)
                 .iter()
                 .any(|impl_| impl_.trait_().trait_path() == &WELL_KNOWN_TRAITS.copy);
         if !is_copy {
-            println!("consume_operand: unset place {:?}", operand.place);
-            self.frame.set_place_initialized(&operand.place, false);
+            self.frame.set_place_initialized(place, false);
             memory.unset()?;
-            println!("states: {:?}", self.frame.local_states());
         }
         Ok(())
+    }
+
+    pub fn consume_operand(&mut self, operand: &Operand, memory: &MemoryRef) -> Result<()> {
+        self.consume_place(&operand.place, memory, &operand.type_)
     }
 
     pub fn execute_drop_for_place(
@@ -74,16 +76,10 @@ impl<'a, 'b> ExecutionContext<'a, 'b> {
     pub fn execute_drop(&mut self, local: &LocalId) -> Result<()> {
         let type_ = self.frame.local_type(local)?.clone();
         let memory = self.frame.local_memory(local)?;
-        println!(
-            "execute_drop {:?}: states: {:?}",
-            local,
-            self.frame.local_states()
-        );
         let Some(state) = self.frame.set_uninitialized(local) else {
             // Fully uninitialized, nothing to do.
             return Ok(());
         };
-        println!("got state of {local:?}: {state:?}");
         self.drop_value(&Place::local(local.clone()), &state, &memory, &type_)?;
         memory.unset()?;
         Ok(())

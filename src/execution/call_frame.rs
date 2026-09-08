@@ -250,6 +250,7 @@ impl<'a> CallFrame<'a> {
         self.stack_memory.slice(DROP_ARG_MEMORY)
     }
 
+    #[allow(dead_code)]
     pub fn local_states(&self) -> &IndexMap<LocalId, LocalState> {
         &self.local_states
     }
