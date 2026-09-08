@@ -59,12 +59,7 @@ impl FnType {
         Some(size_of::<usize>())
     }
 
-    pub fn display_value(
-        &self,
-        memory: &MemoryRef,
-        _context: Definitions<'_>,
-        _span: &Span,
-    ) -> Result<String> {
+    pub fn display_value(&self, memory: &MemoryRef, _context: Definitions<'_>) -> Result<String> {
         let addr = memory.load_value::<usize>()?;
         Ok(format!("0x{addr:x?}"))
     }

@@ -742,7 +742,6 @@ impl Packages {
         let mut points = vec![InferencePoint {
             expected_type: type_.clone(),
             provided_type: trait_impl.type_().clone(),
-            span: call_site.clone(),
         }];
         if let TraitRequest::Instance(trait_) = trait_ {
             for (expected, provided) in trait_
@@ -753,7 +752,6 @@ impl Packages {
                 points.push(InferencePoint {
                     expected_type: expected.clone(),
                     provided_type: provided.clone(),
-                    span: call_site.clone(),
                 });
             }
         }
@@ -1498,7 +1496,6 @@ enum EnclosingItem {
 pub struct InferencePoint {
     pub expected_type: Type,
     pub provided_type: Type,
-    pub span: Span,
 }
 
 pub fn infer_generic_params(
@@ -1510,7 +1507,6 @@ pub fn infer_generic_params(
     for point in points {
         infer_generic_params_from_item(
             &point.expected_type,
-            &point.span,
             &point.provided_type,
             &mut inferred,
             error_level,
@@ -1522,7 +1518,6 @@ pub fn infer_generic_params(
 
 fn infer_generic_params_from_item(
     expected: &Type,
-    provided_span: &Span,
     provided: &Type,
     out: &mut IndexMap<Type, Type>,
     error_level: ErrorLevel,
@@ -1533,33 +1528,15 @@ fn infer_generic_params_from_item(
 
     match (expected, provided) {
         (expected, Type::Parameter(provided_param)) => {
-            infer_generic_params_from_param_and_other(
-                provided_span,
-                provided_param,
-                expected,
-                out,
-                error_level,
-            )?;
+            infer_generic_params_from_param_and_other(provided_param, expected, out, error_level)?;
         }
         (Type::Parameter(expected_param), provided) => {
-            infer_generic_params_from_param_and_other(
-                provided_span,
-                expected_param,
-                provided,
-                out,
-                error_level,
-            )?;
+            infer_generic_params_from_param_and_other(expected_param, provided, out, error_level)?;
         }
         (Type::Tuple(expected), Type::Tuple(provided)) => {
             if expected.fields().len() == provided.fields().len() {
                 for (expected, provided) in expected.fields().iter().zip(provided.fields()) {
-                    infer_generic_params_from_item(
-                        expected,
-                        provided_span,
-                        provided,
-                        out,
-                        error_level,
-                    )?;
+                    infer_generic_params_from_item(expected, provided, out, error_level)?;
                 }
             }
         }
@@ -1568,13 +1545,7 @@ fn infer_generic_params_from_item(
                 && expected.generics().len() == provided.generics().len()
             {
                 for (expected, provided) in expected.generics().iter().zip(provided.generics()) {
-                    infer_generic_params_from_item(
-                        expected,
-                        provided_span,
-                        provided,
-                        out,
-                        error_level,
-                    )?;
+                    infer_generic_params_from_item(expected, provided, out, error_level)?;
                 }
             }
         }
@@ -1583,13 +1554,7 @@ fn infer_generic_params_from_item(
                 && expected.generics().len() == provided.generics().len()
             {
                 for (expected, provided) in expected.generics().iter().zip(provided.generics()) {
-                    infer_generic_params_from_item(
-                        expected,
-                        provided_span,
-                        provided,
-                        out,
-                        error_level,
-                    )?;
+                    infer_generic_params_from_item(expected, provided, out, error_level)?;
                 }
             }
         }
@@ -1599,7 +1564,6 @@ fn infer_generic_params_from_item(
 }
 
 fn infer_generic_params_from_param_and_other(
-    provided_span: &Span,
     param: &TypeParameter,
     other: &Type,
     out: &mut IndexMap<Type, Type>,
@@ -1611,15 +1575,13 @@ fn infer_generic_params_from_param_and_other(
         }
         indexmap::map::Entry::Occupied(entry) => {
             if entry.get() != other {
-                bail!(Error::new(
+                bail!(Error::new_spanless(
                     ErrorId::TypeMismatch,
-                    provided_span,
                     format!(
                         "type mismatch: expected `{}`, provided `{}`",
                         entry.get(),
                         other
                     ),
-                    "type mismatch",
                     error_level,
                 ));
             }

@@ -286,13 +286,13 @@ impl Type {
             Type::Numeric(type_) => Ok(Some(type_.try_byte_size()?)),
             Type::Str => Ok(None),
             Type::Never => Ok(Some(0)),
-            Type::Slice(type_) => type_.try_byte_size(context, span),
+            Type::Slice(type_) => type_.try_byte_size(context),
             Type::Tuple(type_) => type_.try_byte_size(context, span),
             Type::Enum(type_) => type_.try_byte_size(context, span),
             Type::Struct(type_) => type_.try_byte_size(context, span),
             Type::Fn(type_) => Ok(type_.try_byte_size()),
-            Type::Ref(type_) => type_.try_byte_size(context, span),
-            Type::Pointer(type_) => type_.try_byte_size(context, span),
+            Type::Ref(type_) => type_.try_byte_size(context),
+            Type::Pointer(type_) => type_.try_byte_size(context),
             Type::Parameter(_) | Type::AssociatedType(_) | Type::Unknown(_) | Type::Infer => {
                 Ok(None)
             }
@@ -420,9 +420,9 @@ impl Type {
             Type::Tuple(type_) => type_.display_value(memory, context, span),
             Type::Enum(type_) => type_.display_value(memory, context, span),
             Type::Struct(type_) => type_.display_value(memory, context, span),
-            Type::Fn(type_) => type_.display_value(memory, context, span),
+            Type::Fn(type_) => type_.display_value(memory, context),
             Type::Ref(type_) => type_.display_value(memory, context, span),
-            Type::Pointer(type_) => type_.display_value(memory, context, span),
+            Type::Pointer(type_) => type_.display_value(memory, context),
             Type::Parameter(_) | Type::Infer | Type::Unknown(_) | Type::AssociatedType(_) => {
                 bail!(ErrorLevel::Detailed, "invalid runtime type: {:?}", self)
             }

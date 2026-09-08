@@ -57,7 +57,7 @@ impl RefType {
         format!("type `{}`", self)
     }
 
-    pub fn try_byte_size(&self, _context: Definitions<'_>, _span: &Span) -> Result<Option<usize>> {
+    pub fn try_byte_size(&self, _context: Definitions<'_>) -> Result<Option<usize>> {
         // TODO: wide pointers
         Ok(Some(size_of::<usize>()))
     }
