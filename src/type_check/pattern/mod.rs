@@ -39,7 +39,7 @@ use {
     crate::{
         bail,
         error::{Error, ErrorId, ErrorLevel, Result, unsupported},
-        execution::{ExecutionContext, MemoryRef},
+        execution::{ExecutionContext, MemoryRef, Place},
         packages::Definitions,
         type_::Type,
         type_check::{LocalId, context::AnalysisContext},
@@ -183,16 +183,19 @@ impl Pattern {
     /// may already have been added; the caller only reads them after a match.
     pub fn match_value(
         &self,
+        place: &Place,
         value: &MemoryRef,
         context: &mut ExecutionContext<'_, '_>,
     ) -> Result<bool> {
         match &self.kind {
             PatternKind::Const(pattern) => pattern.match_value(value, context),
-            PatternKind::StructOrVariant(pattern) => pattern.match_value(value, context),
-            PatternKind::NewBinding(pattern) => pattern.match_value(&self.type_, value, context),
+            PatternKind::StructOrVariant(pattern) => pattern.match_value(place, value, context),
+            PatternKind::NewBinding(pattern) => {
+                pattern.match_value(&self.type_, place, value, context)
+            }
             PatternKind::Literal(pattern) => pattern.match_value(value, context),
-            PatternKind::Or(pattern) => pattern.match_value(value, context),
-            PatternKind::Parenthesized(pattern) => pattern.inner.match_value(value, context),
+            PatternKind::Or(pattern) => pattern.match_value(place, value, context),
+            PatternKind::Parenthesized(pattern) => pattern.inner.match_value(place, value, context),
             PatternKind::Range(pattern) => bail!(unsupported(
                 &pattern.syn_repr,
                 "range pattern",
@@ -207,7 +210,7 @@ impl Pattern {
                 "slice pattern",
                 context.error_level
             )),
-            PatternKind::Tuple(pattern) => pattern.match_value(value, context),
+            PatternKind::Tuple(pattern) => pattern.match_value(place, value, context),
             PatternKind::Wild(_) => Ok(true),
         }
     }

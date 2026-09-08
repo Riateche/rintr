@@ -1,7 +1,7 @@
 use {
     crate::{
         error::{ErrorLevel, Result},
-        execution::{ExecutionContext, MemoryRef},
+        execution::{ExecutionContext, MemoryRef, Place},
         packages::Definitions,
         type_::Type,
         type_check::{Binding, LocalId, context::AnalysisContext, pattern::Pattern},
@@ -87,25 +87,20 @@ impl NewBindingPattern {
     pub fn match_value(
         &self,
         self_type: &Type,
-        value: &MemoryRef,
+        place: &Place,
+        source_memory: &MemoryRef,
         context: &mut ExecutionContext<'_, '_>,
     ) -> Result<bool> {
         if let Some(subpattern) = &self.subpattern {
-            if !subpattern.match_value(value, context)? {
+            if !subpattern.match_value(place, source_memory, context)? {
                 return Ok(false);
             }
         }
         // TODO: handle `ref`/`mut` and move semantics.
         let memory = context.frame.local_memory(&self.ident)?;
-        memory.set_from(value)?;
+        memory.set_from(source_memory)?;
         context.frame.set_initialized(self.ident.clone());
-        if !context
-            .interpreter
-            .is_copy(self_type, &self.syn_repr.span())
-        {
-            // TODO: fetch source Place and record is as uninitialized in context
-            value.unset()?;
-        }
+        context.consume_place(place, source_memory, self_type)?;
         Ok(true)
     }
 

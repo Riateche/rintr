@@ -6,7 +6,7 @@ use {
             StructOrVariantDefinition,
         },
         error::{Error, ErrorId, ErrorLevel, Result},
-        execution::{ExecutionContext, MemoryRef},
+        execution::{ExecutionContext, MemoryRef, Place, Projection},
         packages::Definitions,
         type_::Type,
         type_check::{context::AnalysisContext, member_text, pattern::Pattern},
@@ -67,6 +67,7 @@ impl StructOrVariantPattern {
 
     pub fn match_value(
         &self,
+        place: &Place,
         value: &MemoryRef,
         context: &mut ExecutionContext<'_, '_>,
     ) -> Result<bool> {
@@ -109,7 +110,14 @@ impl StructOrVariantPattern {
                 .type_()
                 .byte_size(context.interpreter, &field.syn_repr.span())?;
             let value_slice = fields_value.slice(offset..offset + size)?;
-            if !field.pattern.match_value(&value_slice, context)? {
+            let field_place = place.clone().project(Projection::Field {
+                index: field.field_definition.index(),
+                name: field.field_definition.ident().cloned(),
+            });
+            if !field
+                .pattern
+                .match_value(&field_place, &value_slice, context)?
+            {
                 return Ok(false);
             }
         }

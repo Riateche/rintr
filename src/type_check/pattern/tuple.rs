@@ -2,7 +2,7 @@ use {
     crate::{
         ensure,
         error::{ErrorLevel, Result},
-        execution::{ExecutionContext, MemoryRef},
+        execution::{ExecutionContext, MemoryRef, Place, Projection},
         packages::Definitions,
         type_::{TupleType, Type},
         type_check::{context::AnalysisContext, pattern::Pattern},
@@ -65,16 +65,20 @@ impl TuplePattern {
 
     pub fn match_value(
         &self,
+        place: &Place,
         value: &MemoryRef,
         context: &mut ExecutionContext<'_, '_>,
     ) -> Result<bool> {
         let mut pos = 0;
-        for field in &self.fields {
+        for (index, field) in self.fields.iter().enumerate() {
             let size = field
                 .type_
                 .byte_size(context.interpreter, &field.syn_repr.span())?;
             let field_value = value.slice(pos..pos + size)?;
-            if !field.match_value(&field_value, context)? {
+            let field_place = place
+                .clone()
+                .project(Projection::Field { index, name: None });
+            if !field.match_value(&field_place, &field_value, context)? {
                 return Ok(false);
             }
             pos += size;
