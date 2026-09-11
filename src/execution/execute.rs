@@ -554,7 +554,8 @@ fn execute_macro(
             let mut output = displayed
                 .into_iter()
                 .next()
-                .context(context.error_level, "missing argument for `println!`")?;
+                .context(context.error_level, "missing argument for `println!`")
+                .or_err_span(span)?;
             output.push('\n');
             let stdout = context.stdout.ok_or_else(|| {
                 Error::new(
@@ -568,24 +569,46 @@ fn execute_macro(
             stdout.print(output)?;
         }
         MacroKind::Assert => {
-            let (value, _) = arguments
+            let argument = arguments
                 .first()
-                .context(context.error_level, "missing argument for `assert!`")?
-                .resolve(body, context)?;
+                .context(context.error_level, "missing argument for `assert!`")
+                .or_err_span(span)?;
+            let (value, _) = argument.resolve(body, context)?;
             ensure!(
                 value.load_value::<bool>()?,
-                context.error_level,
-                "assertion failed"
+                Error::new(
+                    ErrorId::AssertionFailed,
+                    &argument.span,
+                    "assertion failed",
+                    "this is false",
+                    context.error_level,
+                )
             );
         }
         MacroKind::AssertEq => {
             let [left, right] = displayed.as_slice() else {
-                bail!(context.error_level, "assert_eq! takes 2 arguments");
+                bail!(
+                    Error::new_spanless(
+                        ErrorId::Internal,
+                        "assert_eq! takes 2 arguments",
+                        context.error_level,
+                    )
+                    .or_span(span)
+                );
             };
             ensure!(
                 left == right,
-                context.error_level,
-                "assertion failed: `(left == right)`\n  left: `{left}`\n right: `{right}`"
+                // The comparison spans both arguments, so the macro call is the location;
+                // the label stays short because the message itself is multi-line.
+                Error::new(
+                    ErrorId::AssertionFailed,
+                    span,
+                    format!(
+                        "assertion failed: `(left == right)`\n  left: `{left}`\n right: `{right}`"
+                    ),
+                    "assertion failed",
+                    context.error_level,
+                )
             );
         }
     }

@@ -709,20 +709,30 @@ impl Packages {
 
         if trait_impl.generics().params().is_empty() {
             if trait_impl.type_() != type_ {
-                bail!(
+                bail!(Error::new(
+                    ErrorId::Internal,
+                    &trait_impl.syn_item().impl_token,
+                    format!(
+                        "this `impl` is for `{}`, not `{}`",
+                        trait_impl.type_(),
+                        type_
+                    ),
+                    "not applicable",
                     error_level,
-                    "this `impl` is for `{}`, not `{}`",
-                    trait_impl.type_(),
-                    type_
-                );
+                ));
             } else {
-                bail!(
+                bail!(Error::new(
+                    ErrorId::Internal,
+                    &trait_impl.syn_item().impl_token,
+                    format!(
+                        "`{}` implements trait `{}`, not `{}`",
+                        trait_impl.type_(),
+                        trait_impl.trait_instance(),
+                        trait_
+                    ),
+                    "not applicable",
                     error_level,
-                    "`{}` implements trait `{}`, not `{}`",
-                    trait_impl.type_(),
-                    trait_impl.trait_instance(),
-                    trait_
-                );
+                ));
             }
         }
         let mut points = vec![InferencePoint {
@@ -742,9 +752,11 @@ impl Packages {
             }
         }
         let mapping = infer_generic_params(&points, error_level).map_err(|_err| {
-            Error::new_spanless(
+            Error::new(
                 ErrorId::Internal,
+                &trait_impl.syn_item().impl_token,
                 "this `impl` is not applicable (cannot infer generic params)",
+                "not applicable",
                 error_level,
             )
         })?;
@@ -752,19 +764,31 @@ impl Packages {
         if trait_impl.type_() == type_ && trait_.matches(trait_impl.trait_instance()) {
             Ok(trait_impl)
         } else if trait_impl.type_() != type_ {
-            bail!(
+            bail!(Error::new(
+                ErrorId::Internal,
+                &trait_impl.syn_item().impl_token,
+                format!(
+                    "this `impl` is not applicable: type mismatch after substitution: \
+                     looking for `{}`, got `{}`",
+                    type_,
+                    trait_impl.type_()
+                ),
+                "not applicable",
                 error_level,
-                "this `impl` is not applicable: type mismatch after substitution: looking for `{}`, got `{}`",
-                type_,
-                trait_impl.type_()
-            );
+            ));
         } else {
-            bail!(
+            bail!(Error::new(
+                ErrorId::Internal,
+                &trait_impl.syn_item().impl_token,
+                format!(
+                    "this `impl` is not applicable: trait mismatch after substitution: \
+                     looking for `{}`, got `{}`",
+                    trait_,
+                    trait_impl.trait_instance()
+                ),
+                "not applicable",
                 error_level,
-                "this `impl` is not applicable: trait mismatch after substitution: looking for `{}`, got `{}`",
-                trait_,
-                trait_impl.trait_instance()
-            );
+            ));
         }
     }
 

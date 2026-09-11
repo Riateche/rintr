@@ -294,6 +294,7 @@ pub enum ErrorId {
     CyclicDefinition,
     UninitializedPlace,
     MoveOutOfTypeImplementingDrop,
+    AssertionFailed,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]

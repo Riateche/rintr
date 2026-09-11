@@ -1425,7 +1425,11 @@ fn generic_impl_conflicting_inference() {
         │     ┬
         │     ╰── trait `crate::Tr<bool>` is not implemented for struct `crate::S<u32>`
         │
-        │ Note: this `impl` is not applicable (cannot infer generic params)
+        ├─[ main.rs:12:5 ]
+        │
+      5 │ impl<T> Tr<T> for S<T> {
+        │ ──┬─
+        │   ╰─── this `impl` is not applicable (cannot infer generic params)
     ────╯
     "
     );
