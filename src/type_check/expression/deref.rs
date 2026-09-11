@@ -194,6 +194,7 @@ pub fn deref_step_to_expression(
     context: &mut AnalysisContext<'_>,
     base: Expression,
     step: &DerefStep,
+    is_mutable_place: bool,
     syn_repr: SynExprUnary,
 ) -> Result<Expression> {
     let base = match &step.kind {
@@ -220,6 +221,7 @@ pub fn deref_step_to_expression(
         syn_repr: base.syn_repr.clone(),
         kind: ExpressionKind::Unary(UnaryExpression {
             base: Box::new(base),
+            is_mutable_place,
             syn_repr,
         }),
     })

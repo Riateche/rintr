@@ -58,6 +58,12 @@ impl SynExprUnary {
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct UnaryExpression {
     pub base: Box<Expression>,
+    /// Whether this deref is written through, so it needs `DerefMut` rather than `Deref`.
+    ///
+    /// Only meaningful for `*`. Decided by where the expression sits rather than by any
+    /// type, so it is set once at construction by whoever owns the place -- see
+    /// [`Expression::mark_mutable_place`].
+    pub is_mutable_place: bool,
     pub syn_repr: SynExprUnary,
 }
 
@@ -65,6 +71,7 @@ impl UnaryExpression {
     pub fn new(syn_repr: syn::ExprUnary, context: &mut AnalysisContext<'_>) -> Result<Self> {
         Ok(Self {
             base: Box::new(Expression::new((*syn_repr.expr).clone(), context)?),
+            is_mutable_place: false,
             syn_repr: syn_repr.into(),
         })
     }
@@ -160,9 +167,26 @@ impl UnaryExpression {
             if self.base.type_.is_ref() || self.base.type_.has_inference_variables() {
                 return Ok(None);
             }
-            let step = match deref_lookup(context, &self.base.type_, false, &self.syn_repr.span())?
-            {
+            let step = match deref_lookup(
+                context,
+                &self.base.type_,
+                self.is_mutable_place,
+                &self.syn_repr.span(),
+            )? {
                 TypeDerefInfo::Step(step) => step,
+                // The type derefs, just not mutably. `resolve` asks for the shared
+                // version, so it has no complaint to make and this is the only place
+                // that can say what is actually wrong.
+                TypeDerefInfo::NoDerefMut => bail!(Error::new(
+                    ErrorId::DerefMutFailed,
+                    &self.syn_repr.span(),
+                    format!(
+                        "{} cannot be dereferenced as mutable",
+                        self.base.type_.description_for_error()
+                    ),
+                    "`DerefMut` is not implemented",
+                    context.error_level,
+                )),
                 // `resolve` reports the missing impl, so that it is reported once, at
                 // the right strength, pointing at the `*`.
                 _ => return Ok(None),
@@ -173,6 +197,7 @@ impl UnaryExpression {
                     context,
                     (*self.base).clone(),
                     &step,
+                    self.is_mutable_place,
                     self.syn_repr.clone(),
                 )?
                 .kind,
@@ -243,6 +268,7 @@ impl UnaryExpression {
     ) -> Result<Self> {
         Ok(Self {
             base: Box::new(self.base.substitute_params(context, mapping, error_level)?),
+            is_mutable_place: self.is_mutable_place,
             syn_repr: self.syn_repr.clone(),
         })
     }

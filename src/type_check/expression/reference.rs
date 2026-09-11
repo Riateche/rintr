@@ -50,8 +50,13 @@ impl SynReference {
 
 impl ReferenceExpression {
     pub fn new(syn_repr: syn::ExprReference, context: &mut AnalysisContext<'_>) -> Result<Self> {
+        let mut base = Expression::new((*syn_repr.expr).clone(), context)?;
+        if syn_repr.mutability.is_some() {
+            // Handing out `&mut` to it is a write as far as the place is concerned.
+            base.mark_mutable_place();
+        }
         Ok(Self {
-            base: Box::new(Expression::new((*syn_repr.expr).clone(), context)?),
+            base: Box::new(base),
             syn_repr: syn_repr.into(),
         })
     }

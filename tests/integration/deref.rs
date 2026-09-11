@@ -257,3 +257,156 @@ fn missing_deref() {
     "#
     );
 }
+
+#[test]
+fn deref_mut_assignment() {
+    assert_output(
+        r#"
+        use core::ops::{Deref, DerefMut};
+
+        struct MyBox {
+            value: i32,
+        }
+
+        impl Deref for MyBox {
+            type Target = i32;
+            fn deref(&self) -> &i32 {
+                &self.value
+            }
+        }
+
+        impl DerefMut for MyBox {
+            fn deref_mut(&mut self) -> &mut i32 {
+                &mut self.value
+            }
+        }
+
+        fn main() {
+            let mut b = MyBox { value: 5 };
+            *b = 7;
+            println!("{}", *b);
+            println!("{}", b.value);
+        }
+        "#,
+        "
+        7
+        7",
+    );
+}
+
+#[test]
+fn deref_mut_through_mutable_reference() {
+    assert_output(
+        r#"
+        use core::ops::{Deref, DerefMut};
+
+        struct MyBox {
+            value: i32,
+        }
+
+        impl Deref for MyBox {
+            type Target = i32;
+            fn deref(&self) -> &i32 {
+                &self.value
+            }
+        }
+
+        impl DerefMut for MyBox {
+            fn deref_mut(&mut self) -> &mut i32 {
+                &mut self.value
+            }
+        }
+
+        fn main() {
+            let mut b = MyBox { value: 5 };
+            {
+                let r = &mut *b;
+                *r = 9;
+            }
+            println!("{}", b.value);
+        }
+        "#,
+        "9",
+    );
+}
+
+#[test]
+fn deref_only_type_in_mutable_position() {
+    assert_error!(
+        r#"
+        use core::ops::Deref;
+
+        struct MyBox {
+            value: i32,
+        }
+
+        impl Deref for MyBox {
+            type Target = i32;
+            fn deref(&self) -> &i32 {
+                &self.value
+            }
+        }
+
+        fn main() {
+            let mut b = MyBox { value: 5 };
+            *b = 7;
+        }
+        "#,
+        @"
+    Error: struct `crate::MyBox` cannot be dereferenced as mutable
+        ╭─[ main.rs:16:5 ]
+        │
+     16 │     *b = 7;
+        │     ─┬
+        │      ╰── `DerefMut` is not implemented
+    ────╯
+    "
+    );
+}
+
+#[test]
+fn deref_mut_survives_generic_substitution() {
+    assert_output(
+        r#"
+        use core::ops::{Deref, DerefMut};
+
+        struct MyBox<T> {
+            value: T,
+        }
+
+        impl<T> Deref for MyBox<T> {
+            type Target = T;
+            fn deref(&self) -> &Self::Target {
+                &self.value
+            }
+        }
+
+        // Spelled `&mut T` rather than `&mut Self::Target`: an associated type declared
+        // in a sibling impl does not resolve for a generic self type.
+        impl<T> DerefMut for MyBox<T> {
+            fn deref_mut(&mut self) -> &mut T {
+                &mut self.value
+            }
+        }
+
+        // Generic over the payload, so the body is analysed once and substituted per
+        // call: if `is_mutable_place` were dropped by substitution, the second call
+        // would dispatch to `Deref` and fail to type-check.
+        fn replace<T>(b: &mut MyBox<T>, value: T) {
+            **b = value;
+        }
+
+        fn main() {
+            let mut a: MyBox<i32> = MyBox { value: 1 };
+            let mut b: MyBox<u64> = MyBox { value: 2 };
+            replace(&mut a, 10);
+            replace(&mut b, 20);
+            println!("{}", a.value);
+            println!("{}", b.value);
+        }
+        "#,
+        "
+        10
+        20",
+    );
+}
