@@ -96,7 +96,7 @@ impl CallExpression {
             SynExprCall::Call(expr) => expr.func.span(),
             SynExprCall::MethodCall(expr) => Cow::Borrowed(expr.method.span()),
             SynExprCall::Binary(expr) => expr.op.span(),
-            SynExprCall::Unary(expr) => Cow::Owned(expr.op().span().into_owned()),
+            SynExprCall::Unary(expr) => expr.op_span(),
             SynExprCall::Index(expr) => Cow::Owned(expr.bracket_token.span.open()),
         };
         let callable_syn_expr = match &syn_repr {

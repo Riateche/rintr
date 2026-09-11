@@ -6,6 +6,7 @@ mod break_;
 mod call;
 mod cast;
 mod const_;
+mod deref;
 mod field_access;
 mod for_loop;
 mod function_pointer;
@@ -254,8 +255,10 @@ impl Expression {
                 }
             }
             ExpressionKind::Unary(expression) => {
+                // Unlike the others, a deref does not promote to a bare call: it becomes
+                // a dereference *of* one, so the kind arrives already built.
                 if let Some(output) = expression.promote(context)? {
-                    self.kind = output.into();
+                    self.kind = output;
                     *context.had_progress = true;
                 }
             }
