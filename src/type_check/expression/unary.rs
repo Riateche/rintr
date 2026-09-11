@@ -8,7 +8,10 @@ use {
         type_::{RefType, Type},
         type_check::{
             context::AnalysisContext,
-            expression::{CallExpression, Expression},
+            expression::{
+                CallExpression, Expression, ExpressionKind,
+                deref::{TypeDerefInfo, deref_lookup, deref_step_to_expression},
+            },
         },
     },
     derive_more::From,
@@ -36,6 +39,17 @@ impl SynExprUnary {
         match self {
             SynExprUnary::Regular(expr) => expr.op.clone(),
             SynExprUnary::AutoDeref(_) => syn::UnOp::Deref(Default::default()),
+        }
+    }
+
+    /// Where to point at when the operator itself is at fault.
+    ///
+    /// Not `op().span()`: a compiler-inserted deref has no token of its own, and the one
+    /// [`Self::op`] fabricates for it carries `Span::call_site()`.
+    pub fn op_span(&self) -> Cow<'_, Span> {
+        match self {
+            SynExprUnary::Regular(expr) => expr.op.span(),
+            SynExprUnary::AutoDeref(expr) => expr.span(),
         }
     }
 }
@@ -68,17 +82,46 @@ impl UnaryExpression {
                         &RefType::new(self_type.clone(), self.base.type_.is_ref_mut()).into(),
                         Some(&self.syn_repr.span()),
                     ));
-                } else if !self.base.type_.is_unknown() || context.ensure_full_resolution {
-                    results.add(Err(Error::new(
-                        ErrorId::DerefMutFailed,
+                } else {
+                    // A `Deref` impl knows what `*x` is well before promotion gets to
+                    // run, and saying so here is what lets `let y: i64 = *b;` infer
+                    // anything at all.
+                    let type_deref_info = results.add_value(deref_lookup(
+                        context,
+                        &self.base.type_,
+                        false,
                         &self.syn_repr.span(),
-                        format!(
-                            "{} cannot be dereferenced",
-                            self.base.type_.description_for_error()
-                        ),
-                        "not a reference",
-                        context.error_level,
-                    )));
+                    ));
+                    if let Some(type_deref_info) = type_deref_info {
+                        match type_deref_info {
+                            TypeDerefInfo::Step(step) => {
+                                results.add(context.equalize_types(
+                                    self_type,
+                                    &self.syn_repr.span(),
+                                    &step.target,
+                                    Some(&self.base.syn_repr.span()),
+                                ));
+                            }
+                            TypeDerefInfo::Unknown if !context.ensure_full_resolution => {
+                                // Not yet inferred: this is the one case worth waiting on, so
+                                // report it only once the loop has given up.
+                            }
+                            TypeDerefInfo::Unknown
+                            | TypeDerefInfo::NoDeref
+                            | TypeDerefInfo::NoDerefMut => {
+                                results.add(Err(Error::new(
+                                    ErrorId::DerefMutFailed,
+                                    &self.syn_repr.span(),
+                                    format!(
+                                        "{} cannot be dereferenced",
+                                        self.base.type_.description_for_error()
+                                    ),
+                                    "not a reference",
+                                    context.error_level,
+                                )));
+                            }
+                        }
+                    }
                 }
             }
             syn::UnOp::Not(_) | syn::UnOp::Neg(_) => {
@@ -108,10 +151,32 @@ impl UnaryExpression {
         results.into()
     }
 
-    pub fn promote(&self, context: &mut AnalysisContext<'_>) -> Result<Option<CallExpression>> {
+    pub fn promote(&self, context: &mut AnalysisContext<'_>) -> Result<Option<ExpressionKind>> {
         if matches!(self.syn_repr.op(), UnOp::Deref(_)) {
-            // TODO: we should promote derefs that use real `Deref` trait impl.
-            return Ok(None);
+            // A built-in reference dereferences without a trait. The second guard also
+            // covers the pass right after this one promoted: the call we produced is
+            // typed `&Target`, but an operand's type only catches up on the next
+            // iteration, so without it we would promote our own output.
+            if self.base.type_.is_ref() || self.base.type_.has_inference_variables() {
+                return Ok(None);
+            }
+            let step = match deref_lookup(context, &self.base.type_, false, &self.syn_repr.span())?
+            {
+                TypeDerefInfo::Step(step) => step,
+                // `resolve` reports the missing impl, so that it is reported once, at
+                // the right strength, pointing at the `*`.
+                _ => return Ok(None),
+            };
+            tracing::trace!("dispatching deref to `impl Deref for {}`", self.base.type_);
+            return Ok(Some(
+                deref_step_to_expression(
+                    context,
+                    (*self.base).clone(),
+                    &step,
+                    self.syn_repr.clone(),
+                )?
+                .kind,
+            ));
         }
 
         let (trait_path, method_name) =
@@ -159,12 +224,15 @@ impl UnaryExpression {
             trait_instance,
             self.base.type_,
         );
-        Ok(Some(CallExpression::from_method(
-            &method,
-            vec![(*self.base).clone()],
-            self.syn_repr.clone(),
-            context,
-        )?))
+        Ok(Some(
+            CallExpression::from_method(
+                &method,
+                vec![(*self.base).clone()],
+                self.syn_repr.clone(),
+                context,
+            )?
+            .into(),
+        ))
     }
 
     pub fn substitute_params(

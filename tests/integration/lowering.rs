@@ -487,3 +487,45 @@ fn literal_and_const_patterns_materialize_their_values() {
     "
     );
 }
+
+#[test]
+fn deref_through_trait_impl_becomes_a_call_and_a_projection() {
+    assert_body!(
+        r#"
+        use core::ops::Deref;
+
+        struct MyBox {
+            value: i32,
+        }
+
+        impl Deref for MyBox {
+            type Target = i32;
+            fn deref(&self) -> &i32 {
+                &self.value
+            }
+        }
+
+        fn read(b: MyBox) -> i32 {
+            *b
+        }
+
+        fn main() {}
+        "#,
+        "read",
+        @"
+    fn read(b: crate::MyBox) -> i32 {
+        let _return: i32;
+        let _low1: &crate::MyBox;
+        let _low2: &i32;
+
+        {
+            _low1 = &b;
+            _low2 = crate::{impl}::deref(_low1);
+            _return = (*_low2);
+            drop _low2, _low1;
+        }
+        drop b;
+    }
+    "
+    );
+}
