@@ -10,6 +10,7 @@ mod bool;
 mod builtins;
 mod core_tests;
 mod crates;
+mod deref;
 mod drop;
 mod enum_;
 mod error;
