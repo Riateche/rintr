@@ -23,7 +23,7 @@ use {
     },
     crate::{
         bail, ensure,
-        error::{ErrorLevel, Result},
+        error::{Error, ErrorId, ErrorLevel, Result, unsupported},
         execution::{
             self, AggregateKind, Callee, Guard, Operand, Place, Projection, Rvalue, Statement,
         },
@@ -153,23 +153,22 @@ impl Expression {
             ExpressionKind::Macro(expression) => expression.lower(ctx, out),
 
             // Sugar analysis should have promoted, and constructs not supported yet.
-            ExpressionKind::MethodCall(_) => bail!(
+            ExpressionKind::MethodCall(_) => bail!(Error::new(
+                ErrorId::Internal,
+                &span,
+                "method call was not resolved during analysis",
+                "unresolved method call",
                 ErrorLevel::Detailed,
-                "method call was not resolved during analysis"
-            ),
-            ExpressionKind::Index(_) => {
-                bail!(ErrorLevel::Detailed, "indexing is not supported yet")
+            )),
+            ExpressionKind::Index(_) => bail!(unsupported(&span, "indexing", ErrorLevel::Detailed)),
+            ExpressionKind::Array(_) => {
+                bail!(unsupported(&span, "array expression", ErrorLevel::Detailed))
             }
-            ExpressionKind::Array(_) => bail!(
-                ErrorLevel::Detailed,
-                "array expressions are not supported yet"
-            ),
-            ExpressionKind::Range(_) => bail!(
-                ErrorLevel::Detailed,
-                "range expressions are not supported yet"
-            ),
+            ExpressionKind::Range(_) => {
+                bail!(unsupported(&span, "range expression", ErrorLevel::Detailed))
+            }
             ExpressionKind::ForLoop(_) => {
-                bail!(ErrorLevel::Detailed, "`for` loops are not supported yet")
+                bail!(unsupported(&span, "`for` loop", ErrorLevel::Detailed))
             }
         }
     }

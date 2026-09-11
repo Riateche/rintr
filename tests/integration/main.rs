@@ -7,6 +7,7 @@ mod alloc;
 mod assert;
 mod assignments;
 mod bool;
+mod builtins;
 mod core_tests;
 mod crates;
 mod drop;

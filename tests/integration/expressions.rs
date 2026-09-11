@@ -192,7 +192,15 @@ fn const_assertion_fails() {
             A;
         }
         "#,
-        @"Error: assertion failed"
+        @"
+    Error: assertion failed
+       ╭─[ main.rs:1:23 ]
+       │
+     1 │ const A: () = assert!(1 == 2);
+       │                       ───┬──
+       │                          ╰──── this is false
+    ───╯
+    "
     );
 }
 

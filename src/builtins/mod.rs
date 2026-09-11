@@ -53,17 +53,31 @@ impl<'a, 'b, 'c> BuiltinFunctionInput<'a, 'b, 'c> {
         // implementation is called, so failing here is an internal error.
         ensure!(
             self.generic_arguments.len() == generics,
-            ErrorLevel::Detailed,
-            "invalid number of generic arguments: expected {}, provided {}",
-            generics,
-            self.generic_arguments.len()
+            Error::new(
+                ErrorId::InvalidNumberOfGenericArguments,
+                self.call_span,
+                format!(
+                    "invalid number of generic arguments: expected {}, provided {}",
+                    generics,
+                    self.generic_arguments.len()
+                ),
+                "wrong number of generic arguments",
+                ErrorLevel::Detailed,
+            )
         );
         ensure!(
             self.arguments.len() == args,
-            ErrorLevel::Detailed,
-            "invalid number of generic arguments: expected {}, provided {}",
-            args,
-            self.arguments.len()
+            Error::new(
+                ErrorId::InvalidNumberOfArguments,
+                self.call_span,
+                format!(
+                    "invalid number of arguments: expected {}, provided {}",
+                    args,
+                    self.arguments.len()
+                ),
+                "wrong number of arguments",
+                ErrorLevel::Detailed,
+            )
         );
         Ok(())
     }
@@ -892,8 +906,13 @@ fn const_eval_select(input: BuiltinFunctionInput<'_, '_, '_>) -> Result<MemoryRe
     let called_at_rt = called_at_rt.load_fn(input.context.memory())?;
     ensure!(
         split_args.len() == called_at_rt.fn_type().arguments().len(),
-        ErrorLevel::Detailed,
-        "const_eval_select arg count mismatch"
+        Error::new(
+            ErrorId::InvalidNumberOfArguments,
+            input.call_span,
+            "const_eval_select arg count mismatch",
+            "wrong number of arguments",
+            ErrorLevel::Detailed,
+        )
     );
 
     let args_span = input.arguments[0].span.clone();
@@ -920,10 +939,16 @@ fn transmute(input: BuiltinFunctionInput<'_, '_, '_>) -> Result<MemoryRef> {
         .byte_size(input.context.interpreter)
         .or_err_span(input.call_span)?;
     if src_size != dst_size {
-        bail!(
+        bail!(Error::new(
+            ErrorId::InvalidMonomorphization,
+            input.call_span,
+            format!(
+                "invalid transmute from `{src_type}` ({src_size} bytes) \
+                 to `{dst_type}` ({dst_size} bytes)"
+            ),
+            "size mismatch",
             ErrorLevel::Detailed,
-            "invalid transmute from `{src_type}` ({src_size} bytes) to `{dst_type}` ({dst_size} bytes)"
-        );
+        ));
     }
     let arg = &input.arguments[0].value;
     input.output_memory.set_from(arg)?;

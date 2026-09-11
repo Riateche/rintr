@@ -68,9 +68,15 @@ fn add_no_type_hint_if_two_impls() {
         │                ┬
         │                ╰── unsupported operator
         │
-        │ Note 1: `crate::S` implements trait `core::ops::arith::Add<u32>`, not `core::ops::arith::Add<i32>`
+        ├─[ main.rs:24:16 ]
         │
-        │ Note 2: `crate::S` implements trait `core::ops::arith::Add<u64>`, not `core::ops::arith::Add<i32>`
+      5 │ impl Add<u32> for S {
+        │ ──┬─
+        │   ╰─── `crate::S` implements trait `core::ops::arith::Add<u32>`, not `core::ops::arith::Add<i32>`
+        │
+     14 │ impl Add<u64> for S {
+        │ ──┬─
+        │   ╰─── `crate::S` implements trait `core::ops::arith::Add<u64>`, not `core::ops::arith::Add<i32>`
     ────╯
     "
     );
