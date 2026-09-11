@@ -65,10 +65,9 @@ impl Body {
         context: &mut ExecutionContext<'_, '_>,
         arguments: &[MemoryRef],
         output_memory: &MemoryRef,
-        span: &Span,
     ) -> Result<()> {
         tracing::trace!("executing block: {}", self.display());
-        self.execute_inner(context, arguments, output_memory, span, BodyKind::Function)
+        self.execute_inner(context, arguments, output_memory, BodyKind::Function)
     }
 
     /// Run this body as a const initializer.
@@ -79,9 +78,8 @@ impl Body {
         &self,
         context: &mut ExecutionContext<'_, '_>,
         output_memory: &MemoryRef,
-        span: &Span,
     ) -> Result<()> {
-        self.execute_inner(context, &[], output_memory, span, BodyKind::Const)
+        self.execute_inner(context, &[], output_memory, BodyKind::Const)
     }
 
     fn execute_inner(
@@ -89,10 +87,9 @@ impl Body {
         context: &mut ExecutionContext<'_, '_>,
         arguments: &[MemoryRef],
         output_memory: &MemoryRef,
-        span: &Span,
         kind: BodyKind,
     ) -> Result<()> {
-        let layout = self.frame_layout(context.interpreter, span)?;
+        let layout = self.frame_layout(context.interpreter)?;
         let stack_memory = context.memory().allocate(layout.size, 1)?;
         let mut frame = CallFrame::new(stack_memory, &layout.locals, self.locals());
 
@@ -366,8 +363,8 @@ impl Place {
         for projection in &self.projections {
             match projection {
                 Projection::Field { index, .. } => {
-                    let (offset, field_type) = field_at(&type_, *index, span, context)?;
-                    let size = field_type.byte_size(context.interpreter, span)?;
+                    let (offset, field_type) = field_at(&type_, *index, context)?;
+                    let size = field_type.byte_size(context.interpreter)?;
                     memory = memory.slice(offset..offset + size)?;
                     type_ = field_type;
                 }
@@ -377,7 +374,7 @@ impl Place {
                         Type::Pointer(pointer) => pointer.target().clone(),
                         _ => bail!(context.error_level, "cannot dereference `{type_}`"),
                     };
-                    let size = target.byte_size(context.interpreter, span)?;
+                    let size = target.byte_size(context.interpreter)?;
                     let address = memory.load_value::<usize>().with_err_span(span)?;
                     memory = context.memory().load_ref(address, size)?;
                     type_ = target;
@@ -395,7 +392,6 @@ impl Place {
 fn field_at(
     type_: &Type,
     index: usize,
-    span: &Span,
     context: &mut ExecutionContext<'_, '_>,
 ) -> Result<(usize, Type)> {
     let field_types: Vec<Type> = match type_ {
@@ -417,7 +413,7 @@ fn field_at(
     // A field's offset is the sum of the sizes of the fields declared before it.
     let mut offset = 0;
     for field in &field_types[..index] {
-        offset += field.byte_size(context.interpreter, span)?;
+        offset += field.byte_size(context.interpreter)?;
     }
     Ok((offset, field_type))
 }
@@ -549,8 +545,8 @@ fn execute_macro(
         let (value, type_) = argument.resolve(body, context)?;
         displayed.push(
             type_
-                .display_value(&value, context.interpreter, &argument.span)
-                .with_err_span(&argument.span)?,
+                .display_value(&value, context.interpreter)
+                .or_err_span(&argument.span)?,
         );
     }
     match kind {

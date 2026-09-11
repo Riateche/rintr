@@ -1,4 +1,5 @@
 use {
+    crate::error::WithErrSpan,
     crate::{
         ErrorLevel, Result, bail,
         definitions::Bounds,
@@ -8,7 +9,6 @@ use {
         type_check::LocalId,
     },
     indexmap::IndexMap,
-    proc_macro2::Span,
     syn::Ident,
 };
 
@@ -113,11 +113,13 @@ impl Body {
     }
 
     /// Lay the locals out end to end, in declaration order.
-    pub fn frame_layout(&self, context: Definitions<'_>, span: &Span) -> Result<FrameLayout> {
+    pub fn frame_layout(&self, context: Definitions<'_>) -> Result<FrameLayout> {
         let mut offset = DROP_ARG_MEMORY.end;
         let mut locals = IndexMap::new();
         for (local, type_) in &self.locals {
-            let size = type_.byte_size(context, span)?;
+            // The local's own name is a better location for an unsized-type error than
+            // the call site the frame is being built for.
+            let size = type_.byte_size(context).or_err_span(local.ident())?;
             locals.insert(local.clone(), offset..offset + size);
             offset += size;
         }

@@ -9,7 +9,6 @@ use {
     },
     indexmap::IndexMap,
     itertools::Itertools,
-    proc_macro2::Span,
     serde::{Deserialize, Serialize},
     std::fmt,
 };
@@ -72,23 +71,18 @@ impl EnumType {
         definition.substitute_params(context, &mapping, error_level)
     }
 
-    pub fn try_byte_size(&self, context: Definitions<'_>, span: &Span) -> Result<Option<usize>> {
+    pub fn try_byte_size(&self, context: Definitions<'_>) -> Result<Option<usize>> {
         self.enum_definition(context, ErrorLevel::Detailed)?
-            .byte_size(context, span)
+            .byte_size(context)
     }
 
     pub fn description_for_error(&self) -> String {
         format!("enum `{}`", self)
     }
 
-    pub fn display_value(
-        &self,
-        memory: &MemoryRef,
-        context: Definitions<'_>,
-        span: &Span,
-    ) -> Result<String> {
+    pub fn display_value(&self, memory: &MemoryRef, context: Definitions<'_>) -> Result<String> {
         self.enum_definition(context, ErrorLevel::Detailed)?
-            .display(memory, context, span)
+            .display(memory, context)
     }
 }
 

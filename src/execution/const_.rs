@@ -20,7 +20,6 @@ pub fn execute_const_body(
     body: &execution::Body,
     output_memory: &MemoryRef,
     error_level: ErrorLevel,
-    span: &Span,
 ) -> Result<MemoryRef> {
     let locals_stack_memory = IndexMap::new();
     let local_types = IndexMap::new();
@@ -35,7 +34,7 @@ pub fn execute_const_body(
         frame: &mut frame,
         error_level,
     };
-    body.execute_const(&mut context, output_memory, span)?;
+    body.execute_const(&mut context, output_memory)?;
     Ok(output_memory.clone())
 }
 
@@ -60,6 +59,5 @@ pub fn evaluate_const(
         &body,
         output_memory,
         context.error_level,
-        span,
     )
 }

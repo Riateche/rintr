@@ -28,7 +28,7 @@ use {
     crate::{
         Error, ErrorId, PackageId, bail,
         definitions::TypeParameter,
-        error::{ErrorLevel, Result, unsupported},
+        error::{ErrorLevel, Result, unsupported_spanless},
         execution::MemoryRef,
         package_id::LANGUAGE_PRELUDE_PACKAGE_ID,
         packages::Definitions,
@@ -280,15 +280,15 @@ impl Type {
         matches!(self, Self::Tuple(..))
     }
 
-    pub fn try_byte_size(&self, context: Definitions<'_>, span: &Span) -> Result<Option<usize>> {
+    pub fn try_byte_size(&self, context: Definitions<'_>) -> Result<Option<usize>> {
         match self {
             Type::Numeric(type_) => Ok(Some(type_.try_byte_size()?)),
             Type::Str => Ok(None),
             Type::Never => Ok(Some(0)),
             Type::Slice(type_) => type_.try_byte_size(context),
-            Type::Tuple(type_) => type_.try_byte_size(context, span),
-            Type::Enum(type_) => type_.try_byte_size(context, span),
-            Type::Struct(type_) => type_.try_byte_size(context, span),
+            Type::Tuple(type_) => type_.try_byte_size(context),
+            Type::Enum(type_) => type_.try_byte_size(context),
+            Type::Struct(type_) => type_.try_byte_size(context),
             Type::Fn(type_) => Ok(type_.try_byte_size()),
             Type::Ref(type_) => type_.try_byte_size(context),
             Type::Pointer(type_) => type_.try_byte_size(context),
@@ -298,11 +298,10 @@ impl Type {
         }
     }
 
-    pub fn byte_size(&self, context: Definitions<'_>, span: &Span) -> Result<usize> {
-        self.try_byte_size(context, span)?.ok_or_else(|| {
-            Error::new(
+    pub fn byte_size(&self, context: Definitions<'_>) -> Result<usize> {
+        self.try_byte_size(context)?.ok_or_else(|| {
+            Error::new_spanless_with_secondary(
                 ErrorId::UnsizedType,
-                span,
                 format!("{} has no known size", self.description_for_error()),
                 "unsized type",
                 ErrorLevel::Detailed,
@@ -405,22 +404,17 @@ impl Type {
         matches!(self, Self::Infer)
     }
 
-    pub fn display_value(
-        &self,
-        memory: &MemoryRef,
-        context: Definitions<'_>,
-        span: &Span,
-    ) -> Result<String> {
+    pub fn display_value(&self, memory: &MemoryRef, context: Definitions<'_>) -> Result<String> {
         match self {
-            Type::Numeric(type_) => type_.display_value(memory, context, span),
-            Type::Str => bail!(unsupported(span, "str type", ErrorLevel::Detailed)),
+            Type::Numeric(type_) => type_.display_value(memory, context),
+            Type::Str => bail!(unsupported_spanless("str type", ErrorLevel::Detailed)),
             Type::Never => bail!(ErrorLevel::Detailed, "never type is unobtainable"),
-            Type::Slice(type_) => type_.display_value(memory, context, span),
-            Type::Tuple(type_) => type_.display_value(memory, context, span),
-            Type::Enum(type_) => type_.display_value(memory, context, span),
-            Type::Struct(type_) => type_.display_value(memory, context, span),
+            Type::Slice(type_) => type_.display_value(memory, context),
+            Type::Tuple(type_) => type_.display_value(memory, context),
+            Type::Enum(type_) => type_.display_value(memory, context),
+            Type::Struct(type_) => type_.display_value(memory, context),
             Type::Fn(type_) => type_.display_value(memory, context),
-            Type::Ref(type_) => type_.display_value(memory, context, span),
+            Type::Ref(type_) => type_.display_value(memory, context),
             Type::Pointer(type_) => type_.display_value(memory, context),
             Type::Parameter(_) | Type::Infer | Type::Unknown(_) | Type::AssociatedType(_) => {
                 bail!(ErrorLevel::Detailed, "invalid runtime type: {:?}", self)

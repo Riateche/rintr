@@ -4,7 +4,7 @@ use {
         Error, ErrorId, bail,
         definitions::{FieldsDefinitionKind, FunctionDefinition, TypeParameter, TypeParameters},
         ensure,
-        error::{Context, ErrorLevel, Result},
+        error::{Context, ErrorLevel, Result, WithErrSpan},
         execution::{MemoryRef, MemoryStore, execute_const_body},
         packages::Definitions,
         scope_path::{EnumVariantPath, ScopePath},
@@ -14,7 +14,6 @@ use {
     cadd::ops::Cadd,
     derive_more::{Deref, From},
     indexmap::IndexMap,
-    proc_macro2::Span,
     serde::{Deserialize, Serialize},
     serde_rc::SerdeRc,
     std::{
@@ -242,13 +241,13 @@ impl EnumDefinition {
         self.0.repr_discriminant_type.is_some() || self.0.variants.len() > 1
     }
 
-    pub fn byte_size(&self, context: Definitions<'_>, span: &Span) -> Result<Option<usize>> {
+    pub fn byte_size(&self, context: Definitions<'_>) -> Result<Option<usize>> {
         if self.0.variants.is_empty() {
             return Ok(Some(0));
         }
         let mut variant_sizes = Vec::new();
         for variant in self.0.variants.values() {
-            let Some(size) = variant.fields.try_byte_size(context, span)? else {
+            let Some(size) = variant.fields.try_byte_size(context)? else {
                 return Ok(None);
             };
             variant_sizes.push(size);
@@ -262,12 +261,7 @@ impl EnumDefinition {
         Ok(Some(size))
     }
 
-    pub fn display(
-        &self,
-        memory: &MemoryRef,
-        context: Definitions<'_>,
-        span: &Span,
-    ) -> Result<String> {
+    pub fn display(&self, memory: &MemoryRef, context: Definitions<'_>) -> Result<String> {
         if self.0.variants.is_empty() {
             bail!(
                 ErrorLevel::Detailed,
@@ -281,7 +275,7 @@ impl EnumDefinition {
                 "assertion failed: self.0.variants.len() == 1"
             );
             let variant = &self.0.variants[0];
-            let fields = variant.fields.display(memory, context, span)?;
+            let fields = variant.fields.display(memory, context)?;
             return Ok(format!("{}{}", variant.ident, fields));
         }
 
@@ -297,7 +291,7 @@ impl EnumDefinition {
             .find(|v| v.0.discriminant == discriminant)
             .context(ErrorLevel::Detailed, "invalid discriminant value")?;
         let payload_bytes = memory.slice(discriminant_bytes..)?;
-        let fields = variant.fields.display(&payload_bytes, context, span)?;
+        let fields = variant.fields.display(&payload_bytes, context)?;
         Ok(format!("{}{}", variant.ident, fields))
     }
 
@@ -849,13 +843,8 @@ fn parse_discriminant_repr(
     // TODO: deallocate
     let output_memory = context.memory.allocate(discriminant_type.byte_size(), 1)?;
     let body = body.lower()?;
-    let value = execute_const_body(
-        context,
-        &body,
-        &output_memory,
-        error_level,
-        item.ident.span(),
-    )?;
+    let value = execute_const_body(context, &body, &output_memory, error_level)
+        .or_err_span(item.ident.span())?;
     let value = match discriminant_type {
         IntegerType::I8 => value.load_value::<i8>()?.into(),
         IntegerType::I16 => value.load_value::<i16>()?.into(),

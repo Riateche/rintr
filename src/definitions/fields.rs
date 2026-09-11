@@ -3,7 +3,7 @@
 use {
     crate::{
         bail,
-        error::{Context, ErrorLevel, Result},
+        error::{Context, ErrorLevel, Result, WithErrSpan},
         execution::MemoryRef,
         packages::Definitions,
         path_resolver::PathContext,
@@ -98,12 +98,12 @@ impl FieldsDefinitionKind {
         matches!(self, Self::Named { .. })
     }
 
-    pub fn try_byte_size(&self, context: Definitions<'_>, span: &Span) -> Result<Option<usize>> {
+    pub fn try_byte_size(&self, context: Definitions<'_>) -> Result<Option<usize>> {
         let mut sum = 0;
         match self {
             FieldsDefinitionKind::Named(fields) => {
                 for field in fields.values() {
-                    let Some(field_size) = field.type_.try_byte_size(context, span)? else {
+                    let Some(field_size) = field.type_.try_byte_size(context)? else {
                         return Ok(None);
                     };
                     sum += field_size;
@@ -111,7 +111,7 @@ impl FieldsDefinitionKind {
             }
             FieldsDefinitionKind::Unnamed(fields) => {
                 for field in fields {
-                    let Some(field_size) = field.type_.try_byte_size(context, span)? else {
+                    let Some(field_size) = field.type_.try_byte_size(context)? else {
                         return Ok(None);
                     };
                     sum += field_size;
@@ -210,7 +210,7 @@ impl FieldsDefinitionKind {
                     if field_ident == ident {
                         break;
                     }
-                    pos += field.type_.byte_size(context, &member.span())?;
+                    pos += field.type_.byte_size(context).or_err_span(&member.span())?;
                 }
                 Ok(pos)
             }
@@ -227,7 +227,7 @@ impl FieldsDefinitionKind {
                 }
                 let mut pos = 0;
                 for field in &fields[..index] {
-                    pos += field.type_.byte_size(context, &member.span())?;
+                    pos += field.type_.byte_size(context).or_err_span(&member.span())?;
                 }
                 Ok(pos)
             }
@@ -254,12 +254,7 @@ impl FieldsDefinitionKind {
         }
     }
 
-    pub fn display(
-        &self,
-        memory: &MemoryRef,
-        context: Definitions<'_>,
-        span: &Span,
-    ) -> Result<String> {
+    pub fn display(&self, memory: &MemoryRef, context: Definitions<'_>) -> Result<String> {
         match self {
             FieldsDefinitionKind::Named(fields) => {
                 if fields.is_empty() {
@@ -268,12 +263,10 @@ impl FieldsDefinitionKind {
                 let mut pos = 0;
                 let mut strings = Vec::new();
                 for (ident, field) in fields {
-                    let size = field.type_().byte_size(context, span)?;
-                    let value_string = field.type_().display_value(
-                        &memory.slice(pos..pos + size)?,
-                        context,
-                        span,
-                    )?;
+                    let size = field.type_().byte_size(context)?;
+                    let value_string = field
+                        .type_()
+                        .display_value(&memory.slice(pos..pos + size)?, context)?;
                     strings.push(format!("{}: {}", ident, value_string));
                     pos += size;
                 }
@@ -283,12 +276,12 @@ impl FieldsDefinitionKind {
                 let mut pos = 0;
                 let mut strings = Vec::new();
                 for field in fields {
-                    let size = field.type_().byte_size(context, span)?;
-                    strings.push(field.type_().display_value(
-                        &memory.slice(pos..pos + size)?,
-                        context,
-                        span,
-                    )?);
+                    let size = field.type_().byte_size(context)?;
+                    strings.push(
+                        field
+                            .type_()
+                            .display_value(&memory.slice(pos..pos + size)?, context)?,
+                    );
                     pos += size;
                 }
                 Ok(format!("({})", strings.iter().format(", ")))

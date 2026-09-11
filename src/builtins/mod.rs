@@ -808,8 +808,9 @@ pub fn override_builtins(context: &mut InterpreterContext, overflow_checks: bool
 
     override_fn(context, "core::intrinsics::size_of", |input| {
         input.ensure_arg_count(1, 0)?;
-        let output =
-            input.generic_arguments[0].byte_size(input.context.interpreter, input.call_span)?;
+        let output = input.generic_arguments[0]
+            .byte_size(input.context.interpreter)
+            .or_err_span(input.call_span)?;
         input.output_memory.store_and_clone(&output)
     })?;
     override_fn(context, "core::intrinsics::align_of", |input| {
@@ -881,7 +882,9 @@ fn const_eval_select(input: BuiltinFunctionInput<'_, '_, '_>) -> Result<MemoryRe
     let mut split_args = Vec::new();
     let mut pos = 0;
     for field in args_type.fields() {
-        let size = field.byte_size(input.context.interpreter, input.call_span)?;
+        let size = field
+            .byte_size(input.context.interpreter)
+            .or_err_span(input.call_span)?;
         split_args.push(args.slice(pos..pos + size)?);
         pos += size;
     }
@@ -910,8 +913,12 @@ fn transmute(input: BuiltinFunctionInput<'_, '_, '_>) -> Result<MemoryRef> {
     input.ensure_arg_count(2, 1)?;
     let src_type = &input.generic_arguments[0];
     let dst_type = &input.generic_arguments[1];
-    let src_size = src_type.byte_size(input.context.interpreter, input.call_span)?;
-    let dst_size = dst_type.byte_size(input.context.interpreter, input.call_span)?;
+    let src_size = src_type
+        .byte_size(input.context.interpreter)
+        .or_err_span(input.call_span)?;
+    let dst_size = dst_type
+        .byte_size(input.context.interpreter)
+        .or_err_span(input.call_span)?;
     if src_size != dst_size {
         bail!(
             ErrorLevel::Detailed,

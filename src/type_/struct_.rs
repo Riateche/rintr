@@ -9,7 +9,6 @@ use {
     },
     indexmap::IndexMap,
     itertools::Itertools,
-    proc_macro2::Span,
     serde::{Deserialize, Serialize},
     std::fmt,
 };
@@ -72,24 +71,19 @@ impl StructType {
         definition.substitute_params(context, &mapping, error_level)
     }
 
-    pub fn try_byte_size(&self, context: Definitions<'_>, span: &Span) -> Result<Option<usize>> {
+    pub fn try_byte_size(&self, context: Definitions<'_>) -> Result<Option<usize>> {
         self.struct_definition(context, ErrorLevel::Detailed)?
             .fields()
-            .try_byte_size(context, span)
+            .try_byte_size(context)
     }
 
     pub fn description_for_error(&self) -> String {
         format!("struct `{}`", self)
     }
 
-    pub fn display_value(
-        &self,
-        memory: &MemoryRef,
-        context: Definitions<'_>,
-        span: &Span,
-    ) -> Result<String> {
+    pub fn display_value(&self, memory: &MemoryRef, context: Definitions<'_>) -> Result<String> {
         let definition = self.struct_definition(context, ErrorLevel::Detailed)?;
-        let fields = definition.fields().display(memory, context, span)?;
+        let fields = definition.fields().display(memory, context)?;
         Ok(format!("{}{}", definition.ident(), fields))
     }
 }

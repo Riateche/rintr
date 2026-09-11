@@ -9,7 +9,6 @@ use {
     derive_more::From,
     indexmap::IndexMap,
     itertools::Itertools,
-    proc_macro2::Span,
     serde::{Deserialize, Serialize},
     std::fmt,
 };
@@ -46,10 +45,10 @@ impl TupleType {
         format!("tuple `{}`", self)
     }
 
-    pub fn try_byte_size(&self, context: Definitions<'_>, span: &Span) -> Result<Option<usize>> {
+    pub fn try_byte_size(&self, context: Definitions<'_>) -> Result<Option<usize>> {
         let mut sum = 0;
         for field in &self.0 {
-            let Some(field_size) = field.try_byte_size(context, span)? else {
+            let Some(field_size) = field.try_byte_size(context)? else {
                 return Ok(None);
             };
             sum += field_size;
@@ -74,17 +73,12 @@ impl TupleType {
         Ok(index)
     }
 
-    pub fn display_value(
-        &self,
-        memory: &MemoryRef,
-        context: Definitions<'_>,
-        span: &Span,
-    ) -> Result<String> {
+    pub fn display_value(&self, memory: &MemoryRef, context: Definitions<'_>) -> Result<String> {
         let mut pos = 0;
         let mut strings = Vec::new();
         for type_ in &self.0 {
-            let size = type_.byte_size(context, span)?;
-            strings.push(type_.display_value(&memory.slice(pos..pos + size)?, context, span)?);
+            let size = type_.byte_size(context)?;
+            strings.push(type_.display_value(&memory.slice(pos..pos + size)?, context)?);
             pos += size;
         }
         // A one-element tuple keeps its trailing comma, matching the `Display` impl

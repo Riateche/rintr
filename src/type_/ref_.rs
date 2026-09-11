@@ -7,7 +7,6 @@ use {
         type_::Type,
     },
     indexmap::IndexMap,
-    proc_macro2::Span,
     serde::{Deserialize, Serialize},
     std::fmt::{self, Display},
 };
@@ -61,16 +60,11 @@ impl RefType {
         Ok(Some(size_of::<usize>()))
     }
 
-    pub fn display_value(
-        &self,
-        memory: &MemoryRef,
-        context: Definitions<'_>,
-        span: &Span,
-    ) -> Result<String> {
+    pub fn display_value(&self, memory: &MemoryRef, context: Definitions<'_>) -> Result<String> {
         let addr = memory.load_value::<usize>()?;
-        let size = self.target.byte_size(context, span)?;
+        let size = self.target.byte_size(context)?;
         let target_memory = context.memory.load_ref(addr, size)?;
-        self.target.display_value(&target_memory, context, span)
+        self.target.display_value(&target_memory, context)
     }
 }
 
