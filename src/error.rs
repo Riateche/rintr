@@ -447,6 +447,20 @@ impl Error {
         Self::from_details(vec![detail])
     }
 
+    /// A spanless error with a secondary message.
+    ///
+    /// The secondary message is not displayed for spanless errors. However, if a span
+    /// is attached to the error later, the secondary message will be displayed.
+    pub fn new_spanless_with_secondary(
+        id: ErrorId,
+        message: impl Display,
+        secondary_message: impl Display,
+        level: ErrorLevel,
+    ) -> Error {
+        Self::new_spanless(id, message, level)
+            .with_secondary_message(Some(secondary_message.to_string()))
+    }
+
     /// Add a detail to the error.
     ///
     /// Detail is a message attached to a code span.
@@ -933,6 +947,16 @@ mod tests {
         let labelled = spanned().with_span(&outer);
         assert_eq!(labelled.details().len(), 2);
         assert_eq!(labelled.details()[1].message(), "at this location");
+    }
+
+    #[test]
+    fn with_span_ignores_a_span_with_no_source() {
+        // Same guard as `or_span`: attaching a source-less span would replace the plain
+        // message with an empty snippet.
+        let err = Error::new_spanless(ErrorId::Internal, "boom", ErrorLevel::Detailed)
+            .with_span(&Span::call_site());
+        assert!(err.span().is_none());
+        assert_eq!(err.details().len(), 1);
     }
 
     #[test]
