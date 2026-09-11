@@ -102,6 +102,29 @@ fn modules() {
 }
 
 #[test]
+fn duplicate_function_definitions() {
+    assert_error!(
+        r#"
+        fn a() {}
+        fn a() {}
+        fn main() {}
+        "#,
+        @"
+    Error: the name `a` is defined multiple times
+       ╭─[ main.rs:2:4 ]
+       │
+     1 │ fn a() {}
+       │    ┬
+       │    ╰── previous definition of `a` here
+     2 │ fn a() {}
+       │    ┬
+       │    ╰── `a` redefined here
+    ───╯
+    "
+    );
+}
+
+#[test]
 fn duplicate_module_definitions() {
     assert_error!(
         r#"

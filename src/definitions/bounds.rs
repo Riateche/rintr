@@ -3,7 +3,7 @@ use {
         ScopePath,
         definitions::TraitInstance,
         ensure,
-        error::{Error, ErrorId, ErrorLevel, Result},
+        error::{Error, ErrorId, ErrorLevel, Result, unsupported},
         operators::WELL_KNOWN_TRAITS,
         packages::Definitions,
         path_resolver::{PathContext, resolve_path_as_trait},
@@ -44,13 +44,11 @@ pub fn parse_requirements(
             syn::TypeParamBound::Trait(bound) => {
                 ensure!(
                     bound.modifier == syn::TraitBoundModifier::None,
-                    error_level,
-                    "unsupported maybe trait bound"
+                    unsupported(bound, "maybe trait bound", error_level)
                 );
                 ensure!(
                     bound.lifetimes.is_none(),
-                    error_level,
-                    "unsupported for<> trait bound"
+                    unsupported(bound, "for<> trait bound", error_level)
                 );
                 let trait_ = resolve_path_as_trait(
                     context,
@@ -169,8 +167,7 @@ impl Bounds {
                 syn::WherePredicate::Type(item) => {
                     ensure!(
                         item.lifetimes.is_none(),
-                        error_level,
-                        "unsupported for<> trait bound"
+                        unsupported(item, "for<> trait bound", error_level)
                     );
                     items.push(Bound::parse(
                         context,

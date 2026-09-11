@@ -74,17 +74,21 @@ pub fn generics_not_allowed_err(
 ) -> Error {
     let args_text = match &segment.arguments {
         syn::PathArguments::None => {
-            return Error::new_spanless(
+            return Error::new(
                 ErrorId::Internal,
+                segment,
                 "unexpected empty path arguments",
+                "no arguments here",
                 error_level,
             );
         }
         syn::PathArguments::AngleBracketed(args) => {
             let Some(arg) = args.args.first() else {
-                return Error::new_spanless(
+                return Error::new(
                     ErrorId::Internal,
+                    segment,
                     "unexpected empty path arguments",
+                    "no arguments here",
                     error_level,
                 );
             };

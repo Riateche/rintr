@@ -10,7 +10,7 @@ use {
         bail,
         definitions::StructOrVariantDefinition,
         ensure,
-        error::{Context, Error, ErrorId, Result, WithErrSpan},
+        error::{Context, Error, ErrorId, Result, WithErrSpan, unsupported},
         execution::{
             Block, Body, CallFrame, ExecutionContext, MemoryRef, Statement, call_function,
             cast_value, evaluate_const,
@@ -354,33 +354,46 @@ impl Place {
         span: &Span,
         context: &mut ExecutionContext<'_, '_>,
     ) -> Result<(MemoryRef, Type)> {
-        let mut memory = context.frame.local_memory(&self.local)?;
+        let mut memory = context
+            .frame
+            .local_memory(&self.local)
+            .or_err_span(self.local.ident())?;
         let mut type_ = body
             .local_type(&self.local)
-            .context(context.error_level, "unknown local")?
+            .context(context.error_level, "unknown local")
+            .or_err_span(self.local.ident())?
             .clone();
 
         for projection in &self.projections {
             match projection {
                 Projection::Field { index, .. } => {
-                    let (offset, field_type) = field_at(&type_, *index, context)?;
-                    let size = field_type.byte_size(context.interpreter)?;
-                    memory = memory.slice(offset..offset + size)?;
+                    let (offset, field_type) =
+                        field_at(&type_, *index, context).or_err_span(span)?;
+                    let size = field_type
+                        .byte_size(context.interpreter)
+                        .or_err_span(span)?;
+                    memory = memory.slice(offset..offset + size).or_err_span(span)?;
                     type_ = field_type;
                 }
                 Projection::Deref => {
                     let target = match &type_ {
                         Type::Ref(reference) => reference.target().clone(),
                         Type::Pointer(pointer) => pointer.target().clone(),
-                        _ => bail!(context.error_level, "cannot dereference `{type_}`"),
+                        _ => bail!(Error::new(
+                            ErrorId::Internal,
+                            span,
+                            format!("cannot dereference `{type_}`"),
+                            "not a reference",
+                            context.error_level,
+                        )),
                     };
-                    let size = target.byte_size(context.interpreter)?;
-                    let address = memory.load_value::<usize>().with_err_span(span)?;
-                    memory = context.memory().load_ref(address, size)?;
+                    let size = target.byte_size(context.interpreter).or_err_span(span)?;
+                    let address = memory.load_value::<usize>().or_err_span(span)?;
+                    memory = context.memory().load_ref(address, size).or_err_span(span)?;
                     type_ = target;
                 }
                 Projection::Index(_) => {
-                    bail!(context.error_level, "indexing is not supported yet")
+                    bail!(unsupported(span, "indexing", context.error_level))
                 }
             }
         }

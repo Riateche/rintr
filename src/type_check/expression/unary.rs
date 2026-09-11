@@ -97,9 +97,11 @@ impl UnaryExpression {
                     ));
                 }
             }
-            _ => results.add(Err(Error::new_spanless(
+            _ => results.add(Err(Error::new(
                 ErrorId::Internal,
+                &self.syn_repr.op(),
                 "unknown unary operator",
+                "unknown operator",
                 context.error_level,
             ))),
         }

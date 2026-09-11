@@ -197,6 +197,12 @@ impl FieldsDefinitionKind {
     /// Lowering resolves field names to positions once, so nothing has to look an ident up
     /// again while the program runs.
     pub fn field_offset(&self, member: &syn::Member, context: Definitions<'_>) -> Result<usize> {
+        // Everything below is an invariant analysis should already have checked, so none
+        // of it names a location; `member` is the one the caller cares about.
+        self.field_offset_inner(member, context).or_err_span(member)
+    }
+
+    fn field_offset_inner(&self, member: &syn::Member, context: Definitions<'_>) -> Result<usize> {
         match self {
             FieldsDefinitionKind::Named(fields) => {
                 let syn::Member::Named(ident) = member else {
@@ -210,7 +216,7 @@ impl FieldsDefinitionKind {
                     if field_ident == ident {
                         break;
                     }
-                    pos += field.type_.byte_size(context).or_err_span(&member.span())?;
+                    pos += field.type_.byte_size(context)?;
                 }
                 Ok(pos)
             }
@@ -227,7 +233,7 @@ impl FieldsDefinitionKind {
                 }
                 let mut pos = 0;
                 for field in &fields[..index] {
-                    pos += field.type_.byte_size(context).or_err_span(&member.span())?;
+                    pos += field.type_.byte_size(context)?;
                 }
                 Ok(pos)
             }
@@ -236,6 +242,10 @@ impl FieldsDefinitionKind {
     }
 
     pub fn field_index(&self, member: &syn::Member) -> Result<usize> {
+        self.field_index_inner(member).or_err_span(member)
+    }
+
+    fn field_index_inner(&self, member: &syn::Member) -> Result<usize> {
         match (self, member) {
             (FieldsDefinitionKind::Named(fields), syn::Member::Named(ident)) => fields
                 .get_index_of(ident)

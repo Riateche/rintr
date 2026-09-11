@@ -214,7 +214,6 @@ impl Packages {
         &mut self,
         parent_scope_path: &ScopePath,
         path_component: ScopePathComponent,
-        span: &impl Spanned,
     ) -> Result<ScopePath> {
         let ident = match &path_component {
             ScopePathComponent::Module(ident)
@@ -241,18 +240,22 @@ impl Packages {
                     ErrorLevel::Detailed,
                     "attempted to create duplicate unnamed scope",
                 )?;
+                // The component's own ident is the redefinition site.
                 let error = Error::new_without_snippet(
                     ErrorId::DuplicateName,
-                    span,
+                    &ident,
                     format!("the name `{}` is defined multiple times", ident),
                     ErrorLevel::Detailed,
                 );
-                let error = if let Some(ident) = &entry.get().ident {
+                let error = if let Some(previous) = &entry.get().ident {
                     error
-                        .with_detail(&ident, format!("previous definition of `{}` here", ident))
-                        .with_detail(span, format!("`{}` redefined here", ident))
+                        .with_detail(
+                            previous,
+                            format!("previous definition of `{}` here", previous),
+                        )
+                        .with_detail(&ident, format!("`{}` redefined here", ident))
                 } else {
-                    error.with_detail(span, format!("`{}` redefined here", ident))
+                    error.with_detail(&ident, format!("`{}` redefined here", ident))
                 };
                 bail!(error);
             }

@@ -134,7 +134,13 @@ impl Pattern {
                     context.error_level
                 )),
                 syn::Pat::Ident(pattern) => parse_ident_pattern(pattern.clone(), context)?,
-                syn::Pat::Type(_pattern) => bail!(context.error_level, "unexpected Pat::Type"),
+                syn::Pat::Type(pattern) => bail!(Error::new(
+                    ErrorId::Internal,
+                    pattern,
+                    "unexpected Pat::Type",
+                    "not valid here",
+                    context.error_level,
+                )),
                 syn::Pat::Path(pattern) => parse_path_pattern(pattern.clone(), context)?,
                 syn::Pat::Range(pattern) => {
                     bail!(unsupported(pattern, "range pattern", context.error_level))
