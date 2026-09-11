@@ -69,7 +69,7 @@ use {
     },
     crate::{
         Context, bail,
-        error::{ErrorLevel, Result, ResultCollector, WithErrSpan, unsupported},
+        error::{Error, ErrorId, ErrorLevel, Result, ResultCollector, WithErrSpan, unsupported},
         packages::Definitions,
         type_::{RefType, Type},
         type_check::{context::AnalysisContext, expression::unary::SynExprUnary},
@@ -151,7 +151,13 @@ impl Expression {
                 syn::Expr::Infer(expr) => {
                     bail!(unsupported(expr, "const generics", context.error_level))
                 }
-                syn::Expr::Let(_expr) => bail!(context.error_level, "unexpected let expression"),
+                syn::Expr::Let(expr) => bail!(Error::new(
+                    ErrorId::Internal,
+                    expr,
+                    "unexpected let expression",
+                    "not valid here",
+                    context.error_level,
+                )),
                 syn::Expr::Lit(expr) => LiteralExpression::new(expr.clone(), context)?.into(),
                 syn::Expr::Loop(expr) => LoopExpression::new(expr.clone(), context)?.into(),
                 syn::Expr::Macro(expr) => MacroExpression::new(expr.mac.clone(), context)?.into(),

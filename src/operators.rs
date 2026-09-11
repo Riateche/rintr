@@ -2,7 +2,7 @@ use {
     crate::{
         bail,
         definitions::TraitPath,
-        error::{ErrorLevel, Result, unsupported},
+        error::{Error, ErrorId, ErrorLevel, Result, unsupported},
         parser::parse_tokens,
         scope_path::ScopePath,
     },
@@ -161,7 +161,13 @@ pub fn binary_op_to_trait(
         BinOp::ShlAssign(_) => (&traits.shl_assign, "shl_assign", false),
         BinOp::ShrAssign(_) => (&traits.shr_assign, "shr_assign", false),
         BinOp::And(_) | BinOp::Or(_) => {
-            bail!(error_level, "{op:?} is not a trait-based operator");
+            bail!(Error::new(
+                ErrorId::Internal,
+                &op,
+                format!("{op:?} is not a trait-based operator"),
+                "not a trait-based operator",
+                error_level,
+            ));
         }
         _ => {
             bail!(unsupported(&op, "binary operation", error_level));

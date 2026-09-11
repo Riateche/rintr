@@ -132,11 +132,9 @@ fn init_scopes_for_item(
             init_scopes_for_expr(context, scope_path, &item.expr)?;
         }
         syn::Item::Enum(item) => {
-            let enum_scope_path = context.scopes.add_scope(
-                scope_path,
-                ScopePathComponent::Type(item.ident.clone()),
-                &item.ident,
-            )?;
+            let enum_scope_path = context
+                .scopes
+                .add_scope(scope_path, ScopePathComponent::Type(item.ident.clone()))?;
             let enum_scope = context.scopes.scope_mut(&enum_scope_path)?;
             let generics = register_generic_params(enum_scope, &item.generics)?;
             let syn_generics = Arc::new(item.generics.clone());
@@ -256,7 +254,6 @@ fn init_scopes_for_item(
             let fn_scope_path = context.scopes.add_scope(
                 scope_path,
                 ScopePathComponent::Function(item.sig.ident.clone()),
-                item,
             )?;
             let fn_scope = context.scopes.scope_mut(&fn_scope_path)?;
             let generics = register_generic_params(fn_scope, &item.sig.generics)?;
@@ -286,10 +283,9 @@ fn init_scopes_for_item(
             // skip (unsupported)
         }
         syn::Item::Impl(item) => {
-            let impl_scope_path =
-                context
-                    .scopes
-                    .add_scope(scope_path, ScopePathComponent::impl_(item), item)?;
+            let impl_scope_path = context
+                .scopes
+                .add_scope(scope_path, ScopePathComponent::impl_(item))?;
             register_generic_params(context.scopes.scope_mut(&impl_scope_path)?, &item.generics)?;
             for item in &item.items {
                 init_scopes_for_impl_item(context, &impl_scope_path, item)?;
@@ -337,11 +333,9 @@ fn init_scopes_for_item(
             }
         }
         syn::Item::Mod(item) => {
-            let mod_scope_path = context.scopes.add_scope(
-                scope_path,
-                ScopePathComponent::Module(item.ident.clone()),
-                &item.ident,
-            )?;
+            let mod_scope_path = context
+                .scopes
+                .add_scope(scope_path, ScopePathComponent::Module(item.ident.clone()))?;
             let visibility = parse_visibility(
                 ItemGraph::new(&context.scopes),
                 scope_path,
@@ -380,11 +374,9 @@ fn init_scopes_for_item(
             init_scopes_for_expr(context, scope_path, &item.expr)?;
         }
         syn::Item::Struct(item) => {
-            let struct_scope_path = context.scopes.add_scope(
-                scope_path,
-                ScopePathComponent::Type(item.ident.clone()),
-                &item.ident,
-            )?;
+            let struct_scope_path = context
+                .scopes
+                .add_scope(scope_path, ScopePathComponent::Type(item.ident.clone()))?;
             let generics = register_generic_params(
                 context.scopes.scope_mut(&struct_scope_path)?,
                 &item.generics,
@@ -426,11 +418,9 @@ fn init_scopes_for_item(
             }
         }
         syn::Item::Trait(item) => {
-            let trait_scope_path = context.scopes.add_scope(
-                scope_path,
-                ScopePathComponent::Trait(item.ident.clone()),
-                &item.ident,
-            )?;
+            let trait_scope_path = context
+                .scopes
+                .add_scope(scope_path, ScopePathComponent::Trait(item.ident.clone()))?;
             let visibility = parse_visibility(
                 ItemGraph::new(&context.scopes),
                 scope_path,
@@ -468,7 +458,6 @@ fn init_scopes_for_item(
                         let fn_scope_path = context.scopes.add_scope(
                             &trait_scope_path,
                             ScopePathComponent::Function(item.sig.ident.clone()),
-                            &item.sig.ident,
                         )?;
                         let fn_scope = context.scopes.scope_mut(&fn_scope_path)?;
                         register_generic_params(fn_scope, &item.sig.generics)?;
@@ -482,7 +471,6 @@ fn init_scopes_for_item(
                         let type_scope_path = context.scopes.add_scope(
                             &trait_scope_path,
                             ScopePathComponent::Type(item.ident.clone()),
-                            &item.ident,
                         )?;
                         let type_scope = context.scopes.scope_mut(&type_scope_path)?;
                         register_generic_params(type_scope, &item.generics)?;
@@ -510,11 +498,9 @@ fn init_scopes_for_item(
             tracing::trace!("registered trait {} in {}", item.ident, scope_path);
         }
         syn::Item::Type(item) => {
-            let type_alias_scope_path = context.scopes.add_scope(
-                scope_path,
-                ScopePathComponent::Type(item.ident.clone()),
-                &item.ident,
-            )?;
+            let type_alias_scope_path = context
+                .scopes
+                .add_scope(scope_path, ScopePathComponent::Type(item.ident.clone()))?;
             let visibility = parse_visibility(
                 ItemGraph::new(&context.scopes),
                 scope_path,
@@ -539,11 +525,9 @@ fn init_scopes_for_item(
             )?;
         }
         syn::Item::Union(item) => {
-            let union_scope_path = context.scopes.add_scope(
-                scope_path,
-                ScopePathComponent::Type(item.ident.clone()),
-                &item.ident,
-            )?;
+            let union_scope_path = context
+                .scopes
+                .add_scope(scope_path, ScopePathComponent::Type(item.ident.clone()))?;
             let visibility = parse_visibility(
                 ItemGraph::new(&context.scopes),
                 scope_path,
@@ -617,7 +601,6 @@ fn init_scopes_for_item(
                 let fn_scope_path = context.scopes.add_scope(
                     scope_path,
                     ScopePathComponent::Function(fn_no_body.sig.ident.clone()),
-                    item,
                 )?;
                 let generics = register_generic_params(
                     context.scopes.scope_mut(&fn_scope_path)?,
@@ -692,10 +675,9 @@ fn init_scopes_for_expr(
             init_scopes_for_expr(context, scope_path, &expr.expr)?;
         }
         syn::Expr::Closure(expr) => {
-            let closure_scope_path =
-                context
-                    .scopes
-                    .add_scope(scope_path, ScopePathComponent::closure(expr), expr)?;
+            let closure_scope_path = context
+                .scopes
+                .add_scope(scope_path, ScopePathComponent::closure(expr))?;
             init_scopes_for_expr(context, &closure_scope_path, &expr.body)?;
         }
         syn::Expr::Const(expr) => {
@@ -706,10 +688,9 @@ fn init_scopes_for_expr(
             init_scopes_for_expr(context, scope_path, &expr.base)?;
         }
         syn::Expr::ForLoop(expr) => {
-            let loop_scope_path =
-                context
-                    .scopes
-                    .add_scope(scope_path, ScopePathComponent::for_loop(expr), expr)?;
+            let loop_scope_path = context
+                .scopes
+                .add_scope(scope_path, ScopePathComponent::for_loop(expr))?;
             init_scopes_for_expr(context, &loop_scope_path, &expr.expr)?;
             for statement in &expr.body.stmts {
                 init_scopes_for_statement(context, &loop_scope_path, statement)?;
@@ -719,10 +700,9 @@ fn init_scopes_for_expr(
             init_scopes_for_expr(context, scope_path, &expr.expr)?;
         }
         syn::Expr::If(expr) => {
-            let if_then_scope_path =
-                context
-                    .scopes
-                    .add_scope(scope_path, ScopePathComponent::if_then(expr), expr)?;
+            let if_then_scope_path = context
+                .scopes
+                .add_scope(scope_path, ScopePathComponent::if_then(expr))?;
             init_scopes_for_expr(context, &if_then_scope_path, &expr.cond)?;
             for statement in &expr.then_branch.stmts {
                 init_scopes_for_statement(context, &if_then_scope_path, statement)?;
@@ -745,11 +725,9 @@ fn init_scopes_for_expr(
         syn::Expr::Match(expr) => {
             init_scopes_for_expr(context, scope_path, &expr.expr)?;
             for arm in &expr.arms {
-                let arm_scope_path = context.scopes.add_scope(
-                    scope_path,
-                    ScopePathComponent::match_arm(arm),
-                    expr,
-                )?;
+                let arm_scope_path = context
+                    .scopes
+                    .add_scope(scope_path, ScopePathComponent::match_arm(arm))?;
                 init_scopes_for_expr(context, &arm_scope_path, &arm.body)?;
             }
         }
@@ -799,10 +777,9 @@ fn init_scopes_for_expr(
         syn::Expr::Unsafe(expr) => init_scopes_for_block(context, scope_path, &expr.block)?,
         syn::Expr::Verbatim(_) => {}
         syn::Expr::While(expr) => {
-            let loop_scope_path =
-                context
-                    .scopes
-                    .add_scope(scope_path, ScopePathComponent::while_(expr), expr)?;
+            let loop_scope_path = context
+                .scopes
+                .add_scope(scope_path, ScopePathComponent::while_(expr))?;
             init_scopes_for_expr(context, &loop_scope_path, &expr.cond)?;
             for statement in &expr.body.stmts {
                 init_scopes_for_statement(context, &loop_scope_path, statement)?;
@@ -823,10 +800,9 @@ fn init_scopes_for_block(
     scope_path: &ScopePath,
     block: &syn::Block,
 ) -> Result<()> {
-    let impl_scope_path =
-        context
-            .scopes
-            .add_scope(scope_path, ScopePathComponent::block(block), block)?;
+    let impl_scope_path = context
+        .scopes
+        .add_scope(scope_path, ScopePathComponent::block(block))?;
     for statement in &block.stmts {
         init_scopes_for_statement(context, &impl_scope_path, statement)?;
     }
@@ -881,7 +857,6 @@ fn init_scopes_for_impl_item(
             let fn_scope_path = context.scopes.add_scope(
                 scope_path,
                 ScopePathComponent::Function(item.sig.ident.clone()),
-                item,
             )?;
             register_generic_params(
                 context.scopes.scope_mut(&fn_scope_path)?,
@@ -893,11 +868,9 @@ fn init_scopes_for_impl_item(
             }
         }
         syn::ImplItem::Type(item) => {
-            let type_scope_path = context.scopes.add_scope(
-                scope_path,
-                ScopePathComponent::Type(item.ident.clone()),
-                &item.ident,
-            )?;
+            let type_scope_path = context
+                .scopes
+                .add_scope(scope_path, ScopePathComponent::Type(item.ident.clone()))?;
             let type_scope = context.scopes.scope_mut(&type_scope_path)?;
             register_generic_params(type_scope, &item.generics)?;
         }

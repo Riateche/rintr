@@ -3,7 +3,7 @@ use {
         ALLOC_PACKAGE_ID, CORE_PACKAGE_ID, bail,
         builder::InterpreterConfig,
         builtins::{override_builtins, register_language_prelude},
-        error::{Context, Error, ErrorId, ErrorLevel, Result},
+        error::{Context, ErrorLevel, Result, syntax_error},
         execution::Memory,
         import::resolve_imports,
         init_scopes::init_scopes_for_items,
@@ -232,15 +232,8 @@ impl InterpreterContext {
         content: &str,
     ) -> Result<()> {
         let tokens = parse_tokens(name, content)?;
-        let ast: syn::File = syn::parse2(tokens).map_err(|e| {
-            Error::new(
-                ErrorId::SyntaxError,
-                &e.span(),
-                e.to_string(),
-                "invalid syntax",
-                ErrorLevel::Detailed,
-            )
-        })?;
+        let ast: syn::File =
+            syn::parse2(tokens).map_err(|e| syntax_error(&e, ErrorLevel::Detailed))?;
         self.load_parsed_file(scope_path, &ast)
     }
 
@@ -317,13 +310,5 @@ fn save_package_to_cache(package: &Package, file_path: &Path) -> Result<()> {
 
 fn parse_source_code(name: &str, content: &str) -> Result<syn::File> {
     let tokens = parse_tokens(name, content)?;
-    syn::parse2(tokens).map_err(|e| {
-        Error::new(
-            ErrorId::SyntaxError,
-            &e.span(),
-            e.to_string(),
-            "invalid syntax",
-            ErrorLevel::Detailed,
-        )
-    })
+    syn::parse2(tokens).map_err(|e| syntax_error(&e, ErrorLevel::Detailed))
 }

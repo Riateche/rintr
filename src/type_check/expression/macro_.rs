@@ -7,7 +7,7 @@
 use {
     crate::{
         bail,
-        error::{Error, ErrorId, ErrorLevel, Result, ResultCollector, unsupported},
+        error::{ErrorLevel, Result, ResultCollector, syntax_error, unsupported},
         packages::Definitions,
         type_::Type,
         type_check::{context::AnalysisContext, expression::Expression},
@@ -68,15 +68,7 @@ impl MacroExpression {
 
         let args = syn_repr
             .parse_body_with(Punctuated::<syn::Expr, syn::Token![,]>::parse_terminated)
-            .map_err(|e| {
-                Error::new(
-                    ErrorId::SyntaxError,
-                    &e.span(),
-                    e.to_string(),
-                    "invalid syntax",
-                    context.error_level,
-                )
-            })?;
+            .map_err(|e| syntax_error(&e, context.error_level))?;
 
         let value_args: Vec<&syn::Expr> = match kind {
             MacroKind::Println => {

@@ -1,7 +1,7 @@
 use {
     crate::{
         bail,
-        error::{ErrorLevel, Result},
+        error::{ErrorLevel, Result, WithErrSpan},
         execution::MemoryRef,
         packages::Definitions,
         type_::Type,
@@ -57,6 +57,10 @@ impl TupleType {
     }
 
     pub fn field_index(&self, member: &syn::Member) -> Result<usize> {
+        self.field_index_inner(member).or_err_span(member)
+    }
+
+    fn field_index_inner(&self, member: &syn::Member) -> Result<usize> {
         let syn::Member::Unnamed(index) = member else {
             bail!(ErrorLevel::Detailed, "field kind mismatch");
         };

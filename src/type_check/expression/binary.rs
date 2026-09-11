@@ -180,8 +180,10 @@ impl BinaryExpression {
                     None,
                 ));
             }
-            _ => results.add(Err(Error::new_spanless(
+            _ => results.add(Err(Error::new(
                 ErrorId::Internal,
+                &self.syn_repr.op.span(),
+                "unknown operator",
                 "unknown operator",
                 context.error_level,
             ))),

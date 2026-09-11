@@ -27,10 +27,20 @@ pub fn parse_generic_args(
 ) -> Result<Vec<Type>> {
     let error_level = ctx.error_level;
     let arguments = match &ctx.segment.arguments {
-        syn::PathArguments::None => bail!(ctx.error_level, "unexpected empty generics"),
+        syn::PathArguments::None => bail!(Error::new(
+            ErrorId::Internal,
+            &ctx.segment.ident,
+            "unexpected empty generics",
+            "no generic arguments here",
+            ctx.error_level,
+        )),
         syn::PathArguments::AngleBracketed(arguments) => arguments,
         syn::PathArguments::Parenthesized(_) => {
-            bail!(ctx.error_level, "unexpected parenthesized generics")
+            bail!(unsupported(
+                &ctx.segment.arguments,
+                "parenthesized generics",
+                ctx.error_level
+            ))
         }
     };
     let mut type_arguments = Vec::new();

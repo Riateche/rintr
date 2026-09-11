@@ -734,6 +734,19 @@ pub fn unsupported(span: &impl Spanned, what: impl Display, level: ErrorLevel) -
     )
 }
 
+/// Convert a `syn` parse failure into one of our errors, keeping its span.
+///
+/// `syn::Error` only has [`Display`], so every call site used to spell this out by hand.
+pub fn syntax_error(err: &syn::Error, level: ErrorLevel) -> Error {
+    Error::new(
+        ErrorId::SyntaxError,
+        &err.span(),
+        err,
+        "invalid syntax",
+        level,
+    )
+}
+
 /// [`unsupported`] for a callee that cannot name a location.
 ///
 /// The span is expected to arrive from an outer frame via [`Error::or_span`].
