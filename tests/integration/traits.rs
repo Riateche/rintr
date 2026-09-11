@@ -66,6 +66,8 @@ fn trait_impl_not_in_scope() {
         │                      ╰──── unavailable because trait `Print` is not in scope
         │                      │
         │                      ╰──── method `print` from trait `crate::mod1::Print` is unavailable: this method can be called on a value of type `crate::mod1::X`, not `&crate::mod1::X`
+        │                      │
+        │                      ╰──── method `print` from trait `crate::mod1::Print` is unavailable: this method can be called on a value of type `crate::mod1::X`, not `&mut crate::mod1::X`
     ────╯
     "
     );
@@ -1119,6 +1121,10 @@ fn trait_blanket_impl_unsatisfied_bound() {
         │         ╰── the trait bound `&crate::S: crate::Tr1` is not satisfied
         │         │
         │         ╰── trait `crate::Tr1` is not implemented for type `&crate::S`
+        │         │
+        │         ╰── the trait bound `&mut crate::S: crate::Tr1` is not satisfied
+        │         │
+        │         ╰── trait `crate::Tr1` is not implemented for type `&mut crate::S`
     ────╯
     "#
     );
