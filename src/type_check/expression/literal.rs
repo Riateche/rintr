@@ -1,12 +1,11 @@
 use {
     crate::{
-        error::{ErrorLevel, Result, ResultCollector},
+        error::{ErrorLevel, Result, ResultCollector, WithErrSpan},
         packages::Definitions,
         type_::{FloatType, IntegerType, NumericType, Type},
         type_check::{context::AnalysisContext, literal::Literal},
     },
     indexmap::IndexMap,
-    proc_macro2::Span,
     serde::{Deserialize, Serialize},
     syn::spanned::Spanned,
 };
@@ -27,12 +26,16 @@ impl LiteralExpression {
 
     pub fn resolve(&mut self, context: &mut AnalysisContext<'_>, self_type: &Type) -> Result<()> {
         let mut results = ResultCollector::new(context.error_level, &self.syn_repr.span());
-        if let Some(new_type) = results.add_value(self.literal.type_.substitute_params(
-            context.interpreter,
-            &self.syn_repr.span(),
-            context.current_type_substitutions,
-            context.error_level,
-        )) {
+        if let Some(new_type) = results.add_value(
+            self.literal
+                .type_
+                .substitute_params(
+                    context.interpreter,
+                    context.current_type_substitutions,
+                    context.error_level,
+                )
+                .or_err_span(&self.syn_repr.span()),
+        ) {
             self.literal.type_ = new_type;
         }
         if context.strength == 3 {
@@ -67,14 +70,13 @@ impl LiteralExpression {
     pub fn substitute_params(
         &self,
         context: Definitions<'_>,
-        span: &Span,
         mapping: &IndexMap<Type, Type>,
         error_level: ErrorLevel,
     ) -> Result<Self> {
         Ok(Self {
             literal: self
                 .literal
-                .substitute_params(context, span, mapping, error_level)?,
+                .substitute_params(context, mapping, error_level)?,
             syn_repr: self.syn_repr.clone(),
         })
     }

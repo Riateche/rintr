@@ -1,6 +1,6 @@
 use {
     crate::{
-        error::{Context, ErrorLevel, Result, ResultCollector},
+        error::{Context, ErrorLevel, Result, ResultCollector, WithErrSpan},
         operators::WELL_KNOWN_TRAITS,
         packages::Definitions,
         packages::TraitRequest,
@@ -9,7 +9,6 @@ use {
     },
     indexmap::IndexMap,
     itertools::Itertools,
-    proc_macro2::Span,
     serde::{Deserialize, Serialize},
     syn::spanned::Spanned,
 };
@@ -36,12 +35,16 @@ impl IndexExpression {
         results.add(self.base.resolve(context));
         results.add(self.index.resolve(context));
         let trait_path = &WELL_KNOWN_TRAITS.index;
-        let impls = results.add_value(context.interpreter.trait_impls(
-            &self.base.type_,
-            TraitRequest::Path(trait_path),
-            &self.syn_repr.span(),
-            context.error_level,
-        ));
+        let impls = results.add_value(
+            context
+                .interpreter
+                .trait_impls(
+                    &self.base.type_,
+                    TraitRequest::Path(trait_path),
+                    context.error_level,
+                )
+                .or_err_span(&self.syn_repr.span()),
+        );
         let impls = impls
             .into_iter()
             .flatten()
@@ -95,18 +98,14 @@ impl IndexExpression {
     pub fn substitute_params(
         &self,
         context: Definitions<'_>,
-        span: &Span,
         mapping: &IndexMap<Type, Type>,
         error_level: ErrorLevel,
     ) -> Result<Self> {
         Ok(Self {
-            base: Box::new(
-                self.base
-                    .substitute_params(context, span, mapping, error_level)?,
-            ),
+            base: Box::new(self.base.substitute_params(context, mapping, error_level)?),
             index: Box::new(
                 self.index
-                    .substitute_params(context, span, mapping, error_level)?,
+                    .substitute_params(context, mapping, error_level)?,
             ),
             syn_repr: self.syn_repr.clone(),
         })

@@ -49,7 +49,6 @@ use {
     },
     derive_more::From,
     indexmap::IndexMap,
-    proc_macro2::Span,
     serde::{Deserialize, Serialize},
     std::sync::Arc,
     syn::Ident,
@@ -205,7 +204,6 @@ impl ImplItemDefinition {
     pub fn substitute_params(
         &self,
         context: Definitions<'_>,
-        span: &Span,
         mapping: &IndexMap<Type, Type>,
         known_impl: Option<&(Type, TraitInstance)>,
         error_level: ErrorLevel,
@@ -213,21 +211,18 @@ impl ImplItemDefinition {
         match self {
             Self::Method(definition) => Ok(Self::Method(definition.substitute_params(
                 context,
-                span,
                 mapping,
                 known_impl,
                 error_level,
             )?)),
             Self::Const(definition) => Ok(Self::Const(definition.substitute_params(
                 context,
-                span,
                 mapping,
                 known_impl,
                 error_level,
             )?)),
             Self::Type(definition) => Ok(Self::Type(definition.substitute_params(
                 context,
-                span,
                 mapping,
                 known_impl,
                 error_level,
@@ -353,16 +348,15 @@ impl StructOrVariantDefinition {
     pub fn substitute_params(
         &self,
         context: Definitions<'_>,
-        span: &Span,
         mapping: &IndexMap<Type, Type>,
         error_level: ErrorLevel,
     ) -> Result<Self> {
         match self {
             StructOrVariantDefinition::Struct(definition) => definition
-                .substitute_params(context, span, mapping, error_level)
+                .substitute_params(context, mapping, error_level)
                 .map(Self::from),
             StructOrVariantDefinition::Variant(definition) => definition
-                .substitute_params(context, span, mapping, error_level)
+                .substitute_params(context, mapping, error_level)
                 .map(Self::from),
         }
     }

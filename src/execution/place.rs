@@ -122,7 +122,6 @@ impl Operand {
     pub fn substitute_params(
         &self,
         context: Definitions<'_>,
-        span: &Span,
         mapping: &IndexMap<Type, Type>,
         error_level: ErrorLevel,
     ) -> Result<Self> {
@@ -131,7 +130,7 @@ impl Operand {
             span: self.span.clone(),
             type_: self
                 .type_
-                .substitute_params(context, span, mapping, error_level)?,
+                .substitute_params(context, mapping, error_level)?,
         })
     }
 }

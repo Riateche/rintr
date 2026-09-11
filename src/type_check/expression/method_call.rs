@@ -2,7 +2,7 @@ use {
     crate::{
         Error, ErrorId, bail,
         definitions::MethodDefinition,
-        error::{Context, ErrorLevel, Result, ResultCollector, VecErrorDetailExt},
+        error::{Context, ErrorLevel, Result, ResultCollector, VecErrorDetailExt, WithErrSpan},
         packages::Definitions,
         packages::find_matching_method,
         type_::Type,
@@ -12,7 +12,6 @@ use {
         },
     },
     indexmap::IndexMap,
-    proc_macro2::Span,
     serde::{Deserialize, Serialize},
     std::iter::once,
     syn::spanned::Spanned,
@@ -57,12 +56,15 @@ impl MethodCallExpression {
     pub fn resolve(&mut self, context: &mut AnalysisContext<'_>, _self_type: &Type) -> Result<()> {
         let mut results = ResultCollector::new(context.error_level, &self.syn_repr.span());
         for type_ in &mut self.generic_arguments {
-            let substituted = results.add_value(type_.substitute_params(
-                context.interpreter,
-                &self.syn_repr.span(),
-                context.current_type_substitutions,
-                context.error_level,
-            ));
+            let substituted = results.add_value(
+                type_
+                    .substitute_params(
+                        context.interpreter,
+                        context.current_type_substitutions,
+                        context.error_level,
+                    )
+                    .or_err_span(&self.syn_repr.span()),
+            );
             if let Some(substituted) = substituted {
                 *type_ = substituted;
             }
@@ -153,13 +155,9 @@ impl MethodCallExpression {
                 ErrorLevel::Detailed,
                 "missing impl or trait generics for method",
             )?);
-        let method = method.substitute_params(
-            context.interpreter,
-            self.syn_repr.method.span(),
-            &mapping,
-            None,
-            context.error_level,
-        )?;
+        let method = method
+            .substitute_params(context.interpreter, &mapping, None, context.error_level)
+            .or_err_span(self.syn_repr.method.span())?;
         let method_receiver_type = method
             .receiver_type()
             .context(context.error_level, "missing receiver type")?;
@@ -184,26 +182,23 @@ impl MethodCallExpression {
     pub fn substitute_params(
         &self,
         context: Definitions<'_>,
-        span: &Span,
         mapping: &IndexMap<Type, Type>,
         error_level: ErrorLevel,
     ) -> Result<Self> {
         Ok(Self {
-            receiver: Box::new(self.receiver.substitute_params(
-                context,
-                span,
-                mapping,
-                error_level,
-            )?),
+            receiver: Box::new(
+                self.receiver
+                    .substitute_params(context, mapping, error_level)?,
+            ),
             generic_arguments: self
                 .generic_arguments
                 .iter()
-                .map(|type_| type_.substitute_params(context, span, mapping, error_level))
+                .map(|type_| type_.substitute_params(context, mapping, error_level))
                 .collect::<Result<Vec<_>>>()?,
             arguments: self
                 .arguments
                 .iter()
-                .map(|argument| argument.substitute_params(context, span, mapping, error_level))
+                .map(|argument| argument.substitute_params(context, mapping, error_level))
                 .collect::<Result<Vec<_>>>()?,
             syn_repr: self.syn_repr.clone(),
         })

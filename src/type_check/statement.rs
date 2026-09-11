@@ -6,7 +6,6 @@ use {
         type_check::{context::AnalysisContext, expression::Expression, local::Local},
     },
     indexmap::IndexMap,
-    proc_macro2::Span,
     serde::{Deserialize, Serialize},
     syn::Token,
 };
@@ -72,19 +71,17 @@ impl Statement {
     pub fn substitute_params(
         &self,
         context: Definitions<'_>,
-        span: &Span,
         mapping: &IndexMap<Type, Type>,
         error_level: ErrorLevel,
     ) -> Result<Self> {
         Ok(match self {
             Statement::Local(local) => Statement::Local(Box::new(local.substitute_params(
                 context,
-                span,
                 mapping,
                 error_level,
             )?)),
             Statement::Expr(expression, semi) => Statement::Expr(
-                Box::new(expression.substitute_params(context, span, mapping, error_level)?),
+                Box::new(expression.substitute_params(context, mapping, error_level)?),
                 semi.clone(),
             ),
         })

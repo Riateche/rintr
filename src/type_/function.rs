@@ -7,7 +7,6 @@ use {
     },
     indexmap::IndexMap,
     itertools::Itertools,
-    proc_macro2::Span,
     serde::{Deserialize, Serialize},
     std::fmt,
 };
@@ -41,17 +40,16 @@ impl FnType {
     pub fn substitute_params(
         &self,
         context: Definitions<'_>,
-        span: &Span,
         mapping: &IndexMap<Type, Type>,
         error_level: ErrorLevel,
     ) -> Result<Self> {
         Ok(Self::new(
             self.arguments
                 .iter()
-                .map(|arg| arg.substitute_params(context, span, mapping, error_level))
+                .map(|arg| arg.substitute_params(context, mapping, error_level))
                 .collect::<Result<Vec<_>>>()?,
             self.return_type
-                .substitute_params(context, span, mapping, error_level)?,
+                .substitute_params(context, mapping, error_level)?,
         ))
     }
 

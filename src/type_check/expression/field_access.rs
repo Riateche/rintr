@@ -1,14 +1,13 @@
 use {
     crate::{
         definitions::{FieldsDefinitionKind, StructDefinition},
-        error::{Error, ErrorId, ErrorLevel, Result, ResultCollector},
+        error::{Error, ErrorId, ErrorLevel, Result, ResultCollector, WithErrSpan},
         packages::Definitions,
         type_::{TupleType, Type},
         type_check::{context::AnalysisContext, expression::Expression, member_text},
     },
     cadd::convert::IntoType,
     indexmap::IndexMap,
-    proc_macro2::Span,
     serde::{Deserialize, Serialize},
     syn::spanned::Spanned,
 };
@@ -23,20 +22,16 @@ impl FieldAccessKind {
     pub fn substitute_params(
         &self,
         context: Definitions<'_>,
-        span: &Span,
         mapping: &IndexMap<Type, Type>,
         error_level: ErrorLevel,
     ) -> Result<Self> {
         Ok(match self {
             FieldAccessKind::Struct(definition) => FieldAccessKind::Struct(
-                definition.substitute_params(context, span, mapping, error_level)?,
+                definition.substitute_params(context, mapping, error_level)?,
             ),
-            FieldAccessKind::Tuple(type_) => FieldAccessKind::Tuple(type_.substitute_params(
-                context,
-                span,
-                mapping,
-                error_level,
-            )?),
+            FieldAccessKind::Tuple(type_) => {
+                FieldAccessKind::Tuple(type_.substitute_params(context, mapping, error_level)?)
+            }
         })
     }
 }
@@ -71,11 +66,11 @@ impl FieldAccessExpression {
         }
         let field_type = match self.base.type_() {
             Type::Struct(type_) => {
-                let definition = results.add_value(type_.struct_definition(
-                    context.interpreter,
-                    &self.syn_repr.base.span(),
-                    context.error_level,
-                ));
+                let definition = results.add_value(
+                    type_
+                        .struct_definition(context.interpreter, context.error_level)
+                        .or_err_span(&self.syn_repr.base.span()),
+                );
                 let Some(definition) = definition else {
                     return results.into();
                 };
@@ -145,7 +140,6 @@ impl FieldAccessExpression {
     pub fn substitute_params(
         &self,
         context: Definitions<'_>,
-        span: &Span,
         mapping: &IndexMap<Type, Type>,
         error_level: ErrorLevel,
     ) -> Result<Self> {
@@ -153,12 +147,9 @@ impl FieldAccessExpression {
             kind: self
                 .kind
                 .as_ref()
-                .map(|kind| kind.substitute_params(context, span, mapping, error_level))
+                .map(|kind| kind.substitute_params(context, mapping, error_level))
                 .transpose()?,
-            base: Box::new(
-                self.base
-                    .substitute_params(context, span, mapping, error_level)?,
-            ),
+            base: Box::new(self.base.substitute_params(context, mapping, error_level)?),
             syn_repr: self.syn_repr.clone(),
         })
     }

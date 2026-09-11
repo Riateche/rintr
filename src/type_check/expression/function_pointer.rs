@@ -2,7 +2,7 @@ use {
     crate::{
         bail,
         definitions::FunctionDefinition,
-        error::{Error, ErrorId, ErrorLevel, Result},
+        error::{Error, ErrorId, ErrorLevel, Result, WithErrSpan},
         packages::Definitions,
         type_::Type,
         type_check::{context::AnalysisContext, expression::unary::SynExprUnary},
@@ -66,11 +66,11 @@ impl FunctionPointerExpression {
             .definition
             .substitute_params(
                 context.interpreter,
-                &self.syn_repr.span(),
                 context.current_type_substitutions,
                 None,
                 context.error_level,
             )
+            .or_err_span(&self.syn_repr.span())
             .map_err(|err| {
                 if let Some(syn_method) = self.syn_repr.as_method_call() {
                     let Some(first_arg) = self.definition.fn_type().arguments().first() else {
@@ -193,18 +193,13 @@ impl FunctionPointerExpression {
     pub fn substitute_params(
         &self,
         context: Definitions<'_>,
-        span: &Span,
         mapping: &IndexMap<Type, Type>,
         error_level: ErrorLevel,
     ) -> Result<Self> {
         Ok(Self {
-            definition: self.definition.substitute_params(
-                context,
-                span,
-                mapping,
-                None,
-                error_level,
-            )?,
+            definition: self
+                .definition
+                .substitute_params(context, mapping, None, error_level)?,
             syn_repr: self.syn_repr.clone(),
         })
     }

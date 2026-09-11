@@ -20,7 +20,7 @@ use {
     crate::{
         bail,
         definitions::ImplItemDefinition,
-        error::{Error, ErrorId, ErrorLevel, Result, VecErrorDetailExt, unsupported},
+        error::{Error, ErrorId, ErrorLevel, Result, VecErrorDetailExt, WithErrSpan, unsupported},
         namespace::{NamespaceKind, TypeNamespaceItemKind, ValueNamespaceItemKind},
         path_resolver::{
             errors::{
@@ -117,8 +117,8 @@ fn resolve_path_as_type_single_stage(
                     &item,
                     true,
                     error_level,
-                    &args.path.span(),
                 )
+                .or_err_span(&args.path.span())
             }
             TypeNamespaceItemKind::ExternCrate(_)
             | TypeNamespaceItemKind::Module(_)
@@ -220,9 +220,9 @@ fn lookup_explicit_segment_in_type_params_and_namespace(
                                 .enum_definition(
                                     ctx.interpreter
                                         .require_definitions(ctx.path, ctx.error_level)?,
-                                    &ctx.path.span(),
                                     ctx.error_level,
-                                )?
+                                )
+                                .or_err_span(&ctx.path.span())?
                                 .variant(item.ident())?,
                         ));
                     }
@@ -255,9 +255,9 @@ fn lookup_explicit_segment_in_type_params_and_namespace(
                                 .enum_definition(
                                     ctx.interpreter
                                         .require_definitions(ctx.path, ctx.error_level)?,
-                                    &ctx.path.span(),
                                     ctx.error_level,
-                                )?
+                                )
+                                .or_err_span(&ctx.path.span())?
                                 .variant(item.ident())?,
                         ));
                     }

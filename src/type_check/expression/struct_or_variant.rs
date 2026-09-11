@@ -2,7 +2,7 @@ use {
     crate::{
         bail,
         definitions::{FieldDefinition, FieldsDefinitionKind, StructOrVariantDefinition},
-        error::{Error, ErrorId, ErrorLevel, Result, ResultCollector},
+        error::{Error, ErrorId, ErrorLevel, Result, ResultCollector, WithErrSpan},
         packages::Definitions,
         path_resolver::{PathContext, resolve_path_as_struct_variant_or_union},
         type_::Type,
@@ -14,7 +14,6 @@ use {
     cadd::convert::IntoType,
     indexmap::IndexMap,
     itertools::Itertools,
-    proc_macro2::Span,
     serde::{Deserialize, Serialize},
     syn::{Ident, spanned::Spanned},
 };
@@ -52,14 +51,13 @@ impl FieldValue {
     pub fn substitute_params(
         &self,
         context: Definitions<'_>,
-        span: &Span,
         mapping: &IndexMap<Type, Type>,
         error_level: ErrorLevel,
     ) -> Result<Self> {
         Ok(Self {
             value: Box::new(
                 self.value
-                    .substitute_params(context, span, mapping, error_level)?,
+                    .substitute_params(context, mapping, error_level)?,
             ),
             syn_repr: self.syn_repr.clone(),
         })
@@ -86,12 +84,9 @@ impl StructOrVariantExpression {
         )?;
 
         let mapping = context.insert_unknowns_mapping(definition.type_params());
-        let definition = definition.substitute_params(
-            context.interpreter,
-            &syn_repr.span(),
-            &mapping,
-            context.error_level,
-        )?;
+        let definition = definition
+            .substitute_params(context.interpreter, &mapping, context.error_level)
+            .or_err_span(&syn_repr.span())?;
 
         Ok(Self {
             definition,
@@ -112,12 +107,15 @@ impl StructOrVariantExpression {
 
     pub fn resolve(&mut self, context: &mut AnalysisContext<'_>, self_type: &Type) -> Result<()> {
         let mut results = ResultCollector::new(context.error_level, &self.syn_repr.span());
-        let definition = results.add_value(self.definition.substitute_params(
-            context.interpreter,
-            &self.syn_repr.span(),
-            context.current_type_substitutions,
-            context.error_level,
-        ));
+        let definition = results.add_value(
+            self.definition
+                .substitute_params(
+                    context.interpreter,
+                    context.current_type_substitutions,
+                    context.error_level,
+                )
+                .or_err_span(&self.syn_repr.span()),
+        );
 
         for field in &mut self.fields {
             results.add(field.value.resolve(context));
@@ -269,23 +267,22 @@ impl StructOrVariantExpression {
     pub fn substitute_params(
         &self,
         context: Definitions<'_>,
-        span: &Span,
         mapping: &IndexMap<Type, Type>,
         error_level: ErrorLevel,
     ) -> Result<Self> {
         Ok(Self {
             definition: self
                 .definition
-                .substitute_params(context, span, mapping, error_level)?,
+                .substitute_params(context, mapping, error_level)?,
             fields: self
                 .fields
                 .iter()
-                .map(|field| field.substitute_params(context, span, mapping, error_level))
+                .map(|field| field.substitute_params(context, mapping, error_level))
                 .collect::<Result<Vec<_>>>()?,
             rest: self
                 .rest
                 .as_ref()
-                .map(|rest| rest.substitute_params(context, span, mapping, error_level))
+                .map(|rest| rest.substitute_params(context, mapping, error_level))
                 .transpose()?
                 .map(Box::new),
             syn_repr: self.syn_repr.clone(),

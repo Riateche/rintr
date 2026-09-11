@@ -195,7 +195,6 @@ impl Type {
     pub fn substitute_params(
         &self,
         context: Definitions<'_>,
-        span: &Span,
         mapping: &IndexMap<Type, Type>,
         error_level: ErrorLevel,
     ) -> Result<Type> {
@@ -210,30 +209,30 @@ impl Type {
             | Type::Parameter(_)
             | Type::Infer => self.clone(),
             Type::Slice(type_) => type_
-                .substitute_params(context, span, mapping, error_level)?
+                .substitute_params(context, mapping, error_level)?
                 .into(),
             Type::Tuple(type_) => type_
-                .substitute_params(context, span, mapping, error_level)?
+                .substitute_params(context, mapping, error_level)?
                 .into(),
             Type::Enum(type_) => type_
-                .substitute_params(context, span, mapping, error_level)?
+                .substitute_params(context, mapping, error_level)?
                 .into(),
             Type::Struct(type_) => type_
-                .substitute_params(context, span, mapping, error_level)?
+                .substitute_params(context, mapping, error_level)?
                 .into(),
             Type::Fn(type_) => type_
-                .substitute_params(context, span, mapping, error_level)?
+                .substitute_params(context, mapping, error_level)?
                 .into(),
             Type::Ref(type_) => type_
-                .substitute_params(context, span, mapping, error_level)?
+                .substitute_params(context, mapping, error_level)?
                 .into(),
             Type::Pointer(type_) => type_
-                .substitute_params(context, span, mapping, error_level)?
+                .substitute_params(context, mapping, error_level)?
                 .into(),
             // Resolving an associated type can replace it with an unrelated type, so this
             // one returns a `Type` rather than a same-shaped inner type.
             Type::AssociatedType(type_) => {
-                type_.substitute_params(context, span, mapping, error_level)?
+                type_.substitute_params(context, mapping, error_level)?
             }
         };
         Ok(output)

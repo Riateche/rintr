@@ -1,7 +1,7 @@
 use {
     crate::{
         definitions::TraitInstance,
-        error::{Context, Error, ErrorId, ErrorLevel, Result, ResultCollector},
+        error::{Context, Error, ErrorId, ErrorLevel, Result, ResultCollector, WithErrSpan},
         operators::binary_op_to_trait,
         packages::Definitions,
         packages::TraitRequest,
@@ -13,7 +13,6 @@ use {
     },
     indexmap::IndexMap,
     itertools::Itertools,
-    proc_macro2::Span,
     serde::{Deserialize, Serialize},
     syn::{BinOp, Ident, spanned::Spanned},
 };
@@ -98,9 +97,9 @@ impl BinaryExpression {
                         .trait_impls(
                             &self.left.type_,
                             TraitRequest::Path(trait_path),
-                            &self.syn_repr.op.span(),
                             context.error_level,
                         )
+                        .or_err_span(&self.syn_repr.op.span())
                         // NOTE: `BinaryExpression::promote` will return a better error if the trait impl
                         // is missing, so we should ignore the error here.
                         .ok()
@@ -217,11 +216,7 @@ impl BinaryExpression {
             .contains(&trait_instance)
         {
             trait_instance
-                .definition(
-                    context.interpreter,
-                    &self.syn_repr.op.span(),
-                    context.error_level,
-                )?
+                .definition(context.interpreter, context.error_level)?
                 .item(&method_ident)?
                 .as_method()
                 .context(context.error_level, "trait item is not a method")?
@@ -232,9 +227,9 @@ impl BinaryExpression {
                 .trait_impl(
                     &self.left.type_,
                     TraitRequest::Instance(&trait_instance),
-                    &self.syn_repr.op.span(),
                     context.error_level,
                 )
+                .or_err_span(&self.syn_repr.op.span())
                 .map_err(|err| err.with_secondary_message(Some("unsupported operator".into())))?
                 // Missing method here is an internal error because we validate the impl
                 // before adding it to `package.trait_impls`.
@@ -272,18 +267,14 @@ impl BinaryExpression {
     pub fn substitute_params(
         &self,
         context: Definitions<'_>,
-        span: &Span,
         mapping: &IndexMap<Type, Type>,
         error_level: ErrorLevel,
     ) -> Result<Self> {
         Ok(Self {
-            left: Box::new(
-                self.left
-                    .substitute_params(context, span, mapping, error_level)?,
-            ),
+            left: Box::new(self.left.substitute_params(context, mapping, error_level)?),
             right: Box::new(
                 self.right
-                    .substitute_params(context, span, mapping, error_level)?,
+                    .substitute_params(context, mapping, error_level)?,
             ),
             syn_repr: self.syn_repr.clone(),
         })

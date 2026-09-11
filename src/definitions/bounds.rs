@@ -201,7 +201,6 @@ impl Bounds {
         mapping: &IndexMap<Type, Type>,
         known_impl: Option<&(Type, TraitInstance)>,
         context: Definitions<'_>,
-        call_site: &Span,
         error_level: ErrorLevel,
     ) -> Result<Bounds> {
         let mut new_items = Vec::new();
@@ -213,17 +212,13 @@ impl Bounds {
                     span,
                 } => (type_, requirements, span),
             };
-            let new_type = type_.substitute_params(context, call_site, mapping, error_level)?;
+            let new_type = type_.substitute_params(context, mapping, error_level)?;
             let mut new_requirements = Vec::new();
             for requirement in requirements {
                 match requirement {
                     Requirement::Trait(trait_instance) => {
-                        let new_trait_instance = trait_instance.substitute_params(
-                            context,
-                            span,
-                            mapping,
-                            error_level,
-                        )?;
+                        let new_trait_instance =
+                            trait_instance.substitute_params(context, mapping, error_level)?;
                         if new_trait_instance.trait_().trait_path()
                             == &WELL_KNOWN_TRAITS.pointee_sized
                             || new_trait_instance.trait_().trait_path() == &WELL_KNOWN_TRAITS.sized
@@ -271,16 +266,10 @@ impl Bounds {
                             new_requirements.push(Requirement::Trait(new_trait_instance));
                         } else {
                             let trait_impl = context
-                                .trait_impl(
-                                    &new_type,
-                                    (&new_trait_instance).into(),
-                                    call_site,
-                                    error_level,
-                                )
+                                .trait_impl(&new_type, (&new_trait_instance).into(), error_level)
                                 .map_err(|err| {
-                                    Error::new(
+                                    Error::new_spanless_with_secondary(
                                         ErrorId::TraitBoundNotSatisfied,
-                                        call_site,
                                         format!(
                                             "the trait bound `{}: {}` is not satisfied",
                                             new_type, new_trait_instance

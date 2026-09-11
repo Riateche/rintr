@@ -6,7 +6,6 @@ use {
         type_check::{context::AnalysisContext, expression::Expression},
     },
     indexmap::IndexMap,
-    proc_macro2::Span,
     serde::{Deserialize, Serialize},
     syn::spanned::Spanned,
 };
@@ -40,14 +39,13 @@ impl ParenthesizedExpression {
     pub fn substitute_params(
         &self,
         context: Definitions<'_>,
-        span: &Span,
         mapping: &IndexMap<Type, Type>,
         error_level: ErrorLevel,
     ) -> Result<Self> {
         Ok(Self {
             inner: Box::new(
                 self.inner
-                    .substitute_params(context, span, mapping, error_level)?,
+                    .substitute_params(context, mapping, error_level)?,
             ),
             syn_repr: self.syn_repr.clone(),
         })

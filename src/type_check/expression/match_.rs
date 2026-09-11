@@ -7,7 +7,6 @@ use {
         type_check::{context::AnalysisContext, expression::Expression, pattern::Pattern},
     },
     indexmap::IndexMap,
-    proc_macro2::Span,
     serde::{Deserialize, Serialize},
     syn::spanned::Spanned,
 };
@@ -54,24 +53,20 @@ impl MatchArm {
     pub fn substitute_params(
         &self,
         context: Definitions<'_>,
-        span: &Span,
         mapping: &IndexMap<Type, Type>,
         error_level: ErrorLevel,
     ) -> Result<Self> {
         Ok(Self {
             pattern: self
                 .pattern
-                .substitute_params(context, span, mapping, error_level)?,
+                .substitute_params(context, mapping, error_level)?,
             guard: self
                 .guard
                 .as_ref()
-                .map(|guard| guard.substitute_params(context, span, mapping, error_level))
+                .map(|guard| guard.substitute_params(context, mapping, error_level))
                 .transpose()?
                 .map(Box::new),
-            body: Box::new(
-                self.body
-                    .substitute_params(context, span, mapping, error_level)?,
-            ),
+            body: Box::new(self.body.substitute_params(context, mapping, error_level)?),
             syn_repr: self.syn_repr.clone(),
         })
     }
@@ -121,19 +116,15 @@ impl MatchExpression {
     pub fn substitute_params(
         &self,
         context: Definitions<'_>,
-        span: &Span,
         mapping: &IndexMap<Type, Type>,
         error_level: ErrorLevel,
     ) -> Result<Self> {
         Ok(Self {
-            base: Box::new(
-                self.base
-                    .substitute_params(context, span, mapping, error_level)?,
-            ),
+            base: Box::new(self.base.substitute_params(context, mapping, error_level)?),
             arms: self
                 .arms
                 .iter()
-                .map(|arm| arm.substitute_params(context, span, mapping, error_level))
+                .map(|arm| arm.substitute_params(context, mapping, error_level))
                 .collect::<Result<Vec<_>>>()?,
             syn_repr: self.syn_repr.clone(),
         })

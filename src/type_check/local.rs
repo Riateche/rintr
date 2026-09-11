@@ -1,6 +1,6 @@
 use {
     crate::{
-        error::{ErrorLevel, Result},
+        error::{ErrorLevel, Result, WithErrSpan},
         packages::Definitions,
         type_::Type,
         type_check::{context::AnalysisContext, expression::Expression, pattern::Pattern},
@@ -76,12 +76,13 @@ impl Local {
 
     pub fn resolve(&mut self, context: &mut AnalysisContext<'_>) -> Result<()> {
         if let Some(type_ascription) = &mut self.type_ascription {
-            *type_ascription = type_ascription.substitute_params(
-                context.interpreter,
-                &self.syn_repr.span(),
-                context.current_type_substitutions,
-                context.error_level,
-            )?;
+            *type_ascription = type_ascription
+                .substitute_params(
+                    context.interpreter,
+                    context.current_type_substitutions,
+                    context.error_level,
+                )
+                .or_err_span(&self.syn_repr.span())?;
         }
         if let Some(LocalInitValue::Expression(init_value)) = &mut self.init_value {
             init_value.resolve(context)?;
@@ -114,25 +115,24 @@ impl Local {
     pub fn substitute_params(
         &self,
         context: Definitions<'_>,
-        span: &Span,
         mapping: &IndexMap<Type, Type>,
         error_level: ErrorLevel,
     ) -> Result<Self> {
         Ok(Self {
             pattern: self
                 .pattern
-                .substitute_params(context, span, mapping, error_level)?,
+                .substitute_params(context, mapping, error_level)?,
             type_ascription: self
                 .type_ascription
                 .as_ref()
-                .map(|type_| type_.substitute_params(context, span, mapping, error_level))
+                .map(|type_| type_.substitute_params(context, mapping, error_level))
                 .transpose()?,
             init_value: self
                 .init_value
                 .as_ref()
                 .map(|value| match value {
                     LocalInitValue::Expression(expression) => Ok(LocalInitValue::Expression(
-                        expression.substitute_params(context, span, mapping, error_level)?,
+                        expression.substitute_params(context, mapping, error_level)?,
                     )),
                     LocalInitValue::Argument(pos) => Ok(LocalInitValue::Argument(*pos)),
                 })
@@ -140,7 +140,7 @@ impl Local {
             diverge: self
                 .diverge
                 .as_ref()
-                .map(|diverge| diverge.substitute_params(context, span, mapping, error_level))
+                .map(|diverge| diverge.substitute_params(context, mapping, error_level))
                 .transpose()?,
             syn_repr: self.syn_repr.clone(),
         })

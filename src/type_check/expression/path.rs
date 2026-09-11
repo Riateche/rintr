@@ -2,7 +2,7 @@ use {
     crate::{
         bail,
         definitions::FieldsDefinitionKind,
-        error::{Context, Error, ErrorId, Result},
+        error::{Context, Error, ErrorId, Result, WithErrSpan},
         path_resolver::{ValueDefinition, resolve_path_as_value_definition},
         type_check::{
             context::AnalysisContext,
@@ -64,23 +64,16 @@ pub fn parse_path_expression(
             if let Some(generics) = definition.impl_or_trait_params() {
                 mapping.extend(context.insert_unknowns_mapping(generics));
             }
-            let definition = definition.substitute_params(
-                context.interpreter,
-                &syn_repr.span(),
-                &mapping,
-                None,
-                context.error_level,
-            )?;
+            let definition = definition
+                .substitute_params(context.interpreter, &mapping, None, context.error_level)
+                .or_err_span(&syn_repr.span())?;
             FunctionPointerExpression::new(definition, syn_repr).into()
         }
         ValueDefinition::Struct(definition) => {
             let mapping = context.insert_unknowns_mapping(definition.type_params());
-            let definition = definition.substitute_params(
-                context.interpreter,
-                &syn_repr.span(),
-                &mapping,
-                context.error_level,
-            )?;
+            let definition = definition
+                .substitute_params(context.interpreter, &mapping, context.error_level)
+                .or_err_span(&syn_repr.span())?;
 
             match definition.fields() {
                 FieldsDefinitionKind::Named(_) => bail!(Error::new(
@@ -108,12 +101,9 @@ pub fn parse_path_expression(
         }
         ValueDefinition::Variant(definition) => {
             let mapping = context.insert_unknowns_mapping(definition.enum_().type_params());
-            let definition = definition.substitute_params(
-                context.interpreter,
-                &syn_repr.span(),
-                &mapping,
-                context.error_level,
-            )?;
+            let definition = definition
+                .substitute_params(context.interpreter, &mapping, context.error_level)
+                .or_err_span(&syn_repr.span())?;
 
             match definition.fields() {
                 FieldsDefinitionKind::Named(_) => bail!(
@@ -136,13 +126,9 @@ pub fn parse_path_expression(
         ValueDefinition::Const(mut definition) => {
             if let Some(params) = definition.impl_or_trait_params() {
                 let mapping = context.insert_unknowns_mapping(params);
-                definition = definition.substitute_params(
-                    context.interpreter,
-                    &syn_repr.span(),
-                    &mapping,
-                    None,
-                    context.error_level,
-                )?;
+                definition = definition
+                    .substitute_params(context.interpreter, &mapping, None, context.error_level)
+                    .or_err_span(&syn_repr.span())?;
             }
 
             ConstExpression::new(definition, syn_repr).into()

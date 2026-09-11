@@ -1,12 +1,11 @@
 use {
     crate::{
-        error::{ErrorLevel, Result, ResultCollector},
+        error::{ErrorLevel, Result, ResultCollector, WithErrSpan},
         packages::Definitions,
         type_::Type,
         type_check::{context::AnalysisContext, expression::Expression},
     },
     indexmap::IndexMap,
-    proc_macro2::Span,
     serde::{Deserialize, Serialize},
     syn::spanned::Spanned,
 };
@@ -29,12 +28,15 @@ impl CastExpression {
 
     pub fn resolve(&mut self, context: &mut AnalysisContext<'_>, self_type: &Type) -> Result<()> {
         let mut results = ResultCollector::new(context.error_level, &self.syn_repr.span());
-        let destination_type = results.add_value(self.destination_type.substitute_params(
-            context.interpreter,
-            &self.syn_repr.span(),
-            context.current_type_substitutions,
-            context.error_level,
-        ));
+        let destination_type = results.add_value(
+            self.destination_type
+                .substitute_params(
+                    context.interpreter,
+                    context.current_type_substitutions,
+                    context.error_level,
+                )
+                .or_err_span(&self.syn_repr.span()),
+        );
 
         results.add(self.base.resolve(context));
         if let Some(destination_type) = destination_type {
@@ -52,18 +54,13 @@ impl CastExpression {
     pub fn substitute_params(
         &self,
         context: Definitions<'_>,
-        span: &Span,
         mapping: &IndexMap<Type, Type>,
         error_level: ErrorLevel,
     ) -> Result<Self> {
         Ok(Self {
-            base: Box::new(
-                self.base
-                    .substitute_params(context, span, mapping, error_level)?,
-            ),
+            base: Box::new(self.base.substitute_params(context, mapping, error_level)?),
             destination_type: self.destination_type.substitute_params(
                 context,
-                span,
                 mapping,
                 error_level,
             )?,

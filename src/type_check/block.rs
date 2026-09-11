@@ -84,7 +84,6 @@ impl Block {
     pub fn substitute_params(
         &self,
         context: Definitions<'_>,
-        span: &Span,
         mapping: &IndexMap<Type, Type>,
         error_level: ErrorLevel,
     ) -> Result<Self> {
@@ -96,7 +95,7 @@ impl Block {
             statements: self
                 .statements
                 .iter()
-                .map(|statement| statement.substitute_params(context, span, mapping, error_level))
+                .map(|statement| statement.substitute_params(context, mapping, error_level))
                 .collect::<Result<Vec<_>>>()?,
             syn_repr: self.syn_repr.clone(),
         })

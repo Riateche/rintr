@@ -47,7 +47,6 @@ impl StructType {
     pub fn substitute_params(
         &self,
         context: Definitions<'_>,
-        span: &Span,
         mapping: &IndexMap<Type, Type>,
         error_level: ErrorLevel,
     ) -> Result<Self> {
@@ -55,7 +54,7 @@ impl StructType {
             self.struct_scope_path.clone(),
             self.generics
                 .iter()
-                .map(|g| g.substitute_params(context, span, mapping, error_level))
+                .map(|g| g.substitute_params(context, mapping, error_level))
                 .collect::<Result<Vec<_>>>()?,
         ))
     }
@@ -63,7 +62,6 @@ impl StructType {
     pub fn struct_definition(
         &self,
         context: Definitions<'_>,
-        span: &Span,
         error_level: ErrorLevel,
     ) -> Result<StructDefinition> {
         let definition = context
@@ -71,11 +69,11 @@ impl StructType {
             .struct_item(&self.struct_scope_path)?
             .definition(context, error_level)?;
         let mapping = definition.type_params().create_mapping(&self.generics)?;
-        definition.substitute_params(context, span, &mapping, error_level)
+        definition.substitute_params(context, &mapping, error_level)
     }
 
     pub fn try_byte_size(&self, context: Definitions<'_>, span: &Span) -> Result<Option<usize>> {
-        self.struct_definition(context, span, ErrorLevel::Detailed)?
+        self.struct_definition(context, ErrorLevel::Detailed)?
             .fields()
             .try_byte_size(context, span)
     }
@@ -90,7 +88,7 @@ impl StructType {
         context: Definitions<'_>,
         span: &Span,
     ) -> Result<String> {
-        let definition = self.struct_definition(context, span, ErrorLevel::Detailed)?;
+        let definition = self.struct_definition(context, ErrorLevel::Detailed)?;
         let fields = definition.fields().display(memory, context, span)?;
         Ok(format!("{}{}", definition.ident(), fields))
     }

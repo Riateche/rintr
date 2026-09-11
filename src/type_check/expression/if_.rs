@@ -7,7 +7,6 @@ use {
         type_check::{block::Block, context::AnalysisContext, expression::Expression},
     },
     indexmap::IndexMap,
-    proc_macro2::Span,
     serde::{Deserialize, Serialize},
     syn::spanned::Spanned,
 };
@@ -93,24 +92,19 @@ impl IfExpression {
     pub fn substitute_params(
         &self,
         context: Definitions<'_>,
-        span: &Span,
         mapping: &IndexMap<Type, Type>,
         error_level: ErrorLevel,
     ) -> Result<Self> {
         Ok(Self {
-            condition: Box::new(self.condition.substitute_params(
-                context,
-                span,
-                mapping,
-                error_level,
-            )?),
-            then: self
-                .then
-                .substitute_params(context, span, mapping, error_level)?,
+            condition: Box::new(
+                self.condition
+                    .substitute_params(context, mapping, error_level)?,
+            ),
+            then: self.then.substitute_params(context, mapping, error_level)?,
             else_: self
                 .else_
                 .as_ref()
-                .map(|else_| else_.substitute_params(context, span, mapping, error_level))
+                .map(|else_| else_.substitute_params(context, mapping, error_level))
                 .transpose()?
                 .map(Box::new),
             syn_repr: self.syn_repr.clone(),

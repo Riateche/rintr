@@ -1,13 +1,12 @@
 use {
     crate::{
-        error::{Context, ErrorLevel, Result},
+        error::{Context, ErrorLevel, Result, WithErrSpan},
         execution::{ExecutionContext, MemoryRef},
         packages::Definitions,
         type_::Type,
         type_check::{LocalId, context::AnalysisContext, literal::Literal},
     },
     indexmap::IndexMap,
-    proc_macro2::Span,
     serde::{Deserialize, Serialize},
     syn::spanned::Spanned,
 };
@@ -34,12 +33,15 @@ impl LiteralPattern {
     }
 
     pub fn resolve(&mut self, context: &mut AnalysisContext<'_>, self_type: &Type) -> Result<()> {
-        self.literal.type_ = self.literal.type_.substitute_params(
-            context.interpreter,
-            &self.syn_repr.span(),
-            context.current_type_substitutions,
-            context.error_level,
-        )?;
+        self.literal.type_ = self
+            .literal
+            .type_
+            .substitute_params(
+                context.interpreter,
+                context.current_type_substitutions,
+                context.error_level,
+            )
+            .or_err_span(&self.syn_repr.span())?;
         // TODO: validate type after substitution
         context.equalize_types(&self.literal.type_, &self.syn_repr.span(), self_type, None)
     }
@@ -60,14 +62,13 @@ impl LiteralPattern {
     pub fn substitute_params(
         &self,
         context: Definitions<'_>,
-        span: &Span,
         mapping: &IndexMap<Type, Type>,
         error_level: ErrorLevel,
     ) -> Result<Self> {
         Ok(Self {
             literal: self
                 .literal
-                .substitute_params(context, span, mapping, error_level)?,
+                .substitute_params(context, mapping, error_level)?,
             syn_repr: self.syn_repr.clone(),
             value: self.value.clone(),
         })

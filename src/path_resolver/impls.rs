@@ -3,7 +3,7 @@ use {
         bail,
         error::{
             Context, Error, ErrorDetail, ErrorId, ErrorLevel, Result, VecErrorDetailExt,
-            unsupported,
+            WithErrSpan, unsupported,
         },
         packages::AssociatedItemQuery,
         path_resolver::{
@@ -77,12 +77,8 @@ pub fn lookup_trait_item(ctx: SegmentContext<'_>, pos: &ResolutionPos) -> Result
                 qself_type
             );
             let impl_ = definitions
-                .trait_impl(
-                    qself_type,
-                    (&trait_instance).into(),
-                    &ctx.segment.span(),
-                    error_level,
-                )
+                .trait_impl(qself_type, (&trait_instance).into(), error_level)
+                .or_err_span(&ctx.segment.span())
                 .map_err(|err| {
                     if err.id() == ErrorId::ConflictingTraitImpl {
                         err

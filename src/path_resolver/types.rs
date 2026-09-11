@@ -4,7 +4,7 @@ use {
         definitions::{
             EnumVariantDefinition, FunctionDefinition, ImplItemDefinition, TraitInstance,
         },
-        error::{ErrorLevel, Result},
+        error::{ErrorLevel, Result, WithErrSpan},
         namespace::{
             MacroNamespaceItem, NamespaceKind, TypeNamespaceItemKind, ValueNamespaceItemKind,
         },
@@ -209,8 +209,8 @@ impl ResolvedPath {
                         item,
                         true,
                         ctx.error_level,
-                        &ctx.segment.span(),
-                    )?;
+                    )
+                    .or_err_span(&ctx.segment.span())?;
                     ResolutionPos::Type(type_)
                 }
                 TypeNamespaceItemKind::EnumVariant(variant) => {

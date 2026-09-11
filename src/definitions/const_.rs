@@ -4,7 +4,7 @@ use {
     crate::{
         ScopePath, bail,
         definitions::{TraitInstance, TypeParameters, trait_::instantiated_trait},
-        error::{Context, Error, ErrorId, ErrorLevel, Result},
+        error::{Context, Error, ErrorId, ErrorLevel, Result, WithErrSpan},
         execution,
         packages::Definitions,
         packages::TraitRequest,
@@ -14,7 +14,6 @@ use {
     },
     derivative::Derivative,
     indexmap::IndexMap,
-    proc_macro2::Span,
     serde::{Deserialize, Serialize},
     std::{
         hash::{Hash, Hasher},
@@ -258,14 +257,13 @@ impl ConstDefinition {
     pub fn substitute_params(
         &self,
         context: Definitions<'_>,
-        span: &Span,
         mapping: &IndexMap<Type, Type>,
         known_impl: Option<&(Type, TraitInstance)>,
         error_level: ErrorLevel,
     ) -> Result<ConstDefinition> {
         Self(Arc::new(ConstDefinitionInner {
             impl_or_trait_params: if let Some(g) = &self.0.impl_or_trait_params {
-                Some(g.substitute_params(context, span, mapping, known_impl, error_level)?)
+                Some(g.substitute_params(context, mapping, known_impl, error_level)?)
             } else {
                 None
             },
@@ -274,18 +272,18 @@ impl ConstDefinition {
             type_: self
                 .0
                 .type_
-                .substitute_params(context, span, mapping, error_level)?,
+                .substitute_params(context, mapping, error_level)?,
             self_type: self
                 .0
                 .self_type
                 .as_ref()
-                .map(|t| t.substitute_params(context, span, mapping, error_level))
+                .map(|t| t.substitute_params(context, mapping, error_level))
                 .transpose()?,
             is_trait_item: self.0.is_trait_item,
             expr: self.0.expr.clone(),
             body: self.0.body.clone(),
         }))
-        .resolve_trait_item(context, span, known_impl, error_level)
+        .resolve_trait_item(context, known_impl, error_level)
     }
 
     /// Replace a trait const with the one its implementation provides, once `Self` is
@@ -293,7 +291,6 @@ impl ConstDefinition {
     fn resolve_trait_item(
         self,
         context: Definitions<'_>,
-        span: &Span,
         known_impl: Option<&(Type, TraitInstance)>,
         error_level: ErrorLevel,
     ) -> Result<Self> {
@@ -313,7 +310,6 @@ impl ConstDefinition {
         let trait_impl = context.trait_impl(
             &self_type,
             TraitRequest::Instance(&trait_instance),
-            span,
             error_level,
         )?;
         match trait_impl.item(&self.0.ident) {
@@ -342,12 +338,8 @@ impl ConstDefinition {
                 || self.cyclic_body_error(error_level),
                 || self.generic_body(context, error_level)?.lower(),
             )?;
-        body.substitute_params(
-            context,
-            self.0.ident.span(),
-            &self.instantiation_mapping(),
-            error_level,
-        )
+        body.substitute_params(context, &self.instantiation_mapping(), error_level)
+            .or_err_span(self.0.ident.span())
     }
 
     /// The analysed body before any type arguments are applied.

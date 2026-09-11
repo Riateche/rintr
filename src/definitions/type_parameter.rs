@@ -10,7 +10,6 @@ use {
         type_::Type,
     },
     indexmap::IndexMap,
-    proc_macro2::Span,
     serde::{Deserialize, Serialize},
     std::{
         hash::{Hash, Hasher},
@@ -165,20 +164,19 @@ impl TypeParameters {
     pub fn substitute_params(
         &self,
         context: Definitions<'_>,
-        span: &Span,
         mapping: &IndexMap<Type, Type>,
         known_impl: Option<&(Type, TraitInstance)>,
         error_level: ErrorLevel,
     ) -> Result<Self> {
-        let bounds =
-            self.bounds
-                .substitute_params(mapping, known_impl, context, span, error_level)?;
+        let bounds = self
+            .bounds
+            .substitute_params(mapping, known_impl, context, error_level)?;
         let mut values = Vec::new();
         for (i, param) in self.params.iter().enumerate() {
             let value = if let Some(value) = mapping.get(&Type::Parameter(param.clone())) {
                 value.clone()
             } else if let Some(old_value) = self.values.get(i) {
-                old_value.substitute_params(context, span, mapping, error_level)?
+                old_value.substitute_params(context, mapping, error_level)?
             } else {
                 Type::Parameter(param.clone())
             };
