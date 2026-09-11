@@ -1,7 +1,7 @@
 use {
     crate::{
         definitions::ConstDefinition,
-        error::{ErrorLevel, Result},
+        error::{ErrorLevel, Result, WithErrSpan},
         execution,
         execution::{CallFrame, ExecutionContext, MemoryRef},
         packages::Definitions,
@@ -50,7 +50,9 @@ pub fn evaluate_const(
     span: &Span,
 ) -> Result<MemoryRef> {
     if let Some(generics) = definition.impl_or_trait_params() {
-        generics.ensure_all_set(span, context.error_level)?;
+        generics
+            .ensure_all_set(context.error_level)
+            .or_err_span(span)?;
     }
     let body = definition.lowered_body(context.interpreter, context.error_level)?;
     execute_const_body(

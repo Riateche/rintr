@@ -3,7 +3,7 @@ use {
         bail,
         context::InterpreterContext,
         ensure,
-        error::{Context, Error, ErrorId, ErrorLevel, Result},
+        error::{Context, Error, ErrorId, ErrorLevel, Result, WithErrSpan},
         namespace::{
             MacroNamespaceItem, NamespaceKind, TypeNamespaceItem, TypeNamespaceItemKind,
             ValueNamespaceItem, Visibility,
@@ -39,7 +39,6 @@ impl NaiveImport {
         visibility: Visibility,
         import_as: Option<Ident>,
         only_type_namespace: bool,
-        span: Span,
     ) -> Result<Self> {
         let import_as = if let Some(import_as) = import_as {
             ensure!(
@@ -59,9 +58,8 @@ impl NaiveImport {
                 path.segments
                     .last()
                     .ok_or_else(|| {
-                        Error::new(
+                        Error::new_spanless_with_secondary(
                             ErrorId::UnnamedImport,
-                            &span,
                             "imports need to be explicitly named",
                             "unnamed import",
                             ErrorLevel::Detailed,
@@ -83,17 +81,15 @@ impl NaiveImport {
 
         if path.starts_with_colon && path.segments.is_empty() {
             if path.is_glob() {
-                bail!(Error::new(
+                bail!(Error::new_spanless_with_secondary(
                     ErrorId::ExternPreludeGlobImport,
-                    &span,
                     "cannot glob-import all possible crates",
                     "glob import from extern prelude",
                     ErrorLevel::Detailed,
                 ));
             } else {
-                bail!(Error::new(
+                bail!(Error::new_spanless_with_secondary(
                     ErrorId::ExternPreludeImport,
-                    &span,
                     "extern prelude cannot be imported",
                     "extern prelude import",
                     ErrorLevel::Detailed,
@@ -129,7 +125,6 @@ impl NaiveImport {
 fn flatten_single_import(
     ident: &Ident,
     import_as: Option<&Ident>,
-    span: &Span,
     in_group: bool,
     visibility: &Visibility,
     prefix: &ImportTargetPath,
@@ -142,7 +137,6 @@ fn flatten_single_import(
             visibility.clone(),
             import_as.cloned(),
             true,
-            span.clone(),
         )?])
     } else {
         // Regular imports use all namespaces.
@@ -152,7 +146,6 @@ fn flatten_single_import(
             visibility.clone(),
             import_as.cloned(),
             false,
-            span.clone(),
         )?])
     }
 }
@@ -169,33 +162,26 @@ pub fn flatten_imports(
             prefix.segments.push(path.ident.clone());
             flatten_imports(&path.tree, false, visibility, &prefix)
         }
-        syn::UseTree::Name(name) => flatten_single_import(
-            &name.ident,
-            None,
-            &use_tree.span(),
-            in_group,
-            visibility,
-            prefix,
-        ),
+        syn::UseTree::Name(name) => {
+            flatten_single_import(&name.ident, None, in_group, visibility, prefix)
+                .or_err_span(&use_tree.span())
+        }
         syn::UseTree::Rename(rename) => flatten_single_import(
             &rename.ident,
             Some(&rename.rename),
-            &use_tree.span(),
             in_group,
             visibility,
             prefix,
-        ),
+        )
+        .or_err_span(&use_tree.span()),
         syn::UseTree::Glob(glob) => {
             let mut path = prefix.clone();
             path.glob = Some(glob.clone());
             // For glob imports, the parent path must be resolved in Type namespace.
-            Ok(vec![NaiveImport::new(
-                path,
-                visibility.clone(),
-                None,
-                true,
-                use_tree.span().into_owned(),
-            )?])
+            Ok(vec![
+                NaiveImport::new(path, visibility.clone(), None, true)
+                    .or_err_span(&use_tree.span())?,
+            ])
         }
         syn::UseTree::Group(group) => {
             let mut paths = Vec::new();

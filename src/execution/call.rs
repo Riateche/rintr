@@ -6,7 +6,7 @@ use {
         builtins::{BuiltinFunctionArgument, BuiltinFunctionInput},
         context::InterpreterContext,
         definitions::{Bounds, FunctionDefinition, FunctionImplementation},
-        error::{Error, ErrorId, ErrorLevel, Result},
+        error::{Error, ErrorId, ErrorLevel, Result, WithErrSpan},
         execution::{CallFrame, ExecutionContext, MemoryRef},
     },
     indexmap::IndexMap,
@@ -50,11 +50,14 @@ pub fn call_function(
     span: &Span,
 ) -> Result<MemoryRef> {
     if let Some(params) = function.impl_or_trait_params() {
-        params.ensure_all_set(span, context.error_level)?;
+        params
+            .ensure_all_set(context.error_level)
+            .or_err_span(span)?;
     }
     function
         .type_params()
-        .ensure_all_set(span, context.error_level)?;
+        .ensure_all_set(context.error_level)
+        .or_err_span(span)?;
 
     // Analysis checks call sites, so a mismatch here means the caller built the
     // argument list by hand (a builtin or an operator dispatch).
