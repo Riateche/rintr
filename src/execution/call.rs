@@ -109,7 +109,7 @@ pub fn call_function(
                 ));
             }
             let body = function.lowered_body(context.interpreter, context.error_level)?;
-            body.execute(context, &arguments, output_memory, span)?;
+            body.execute(context, &arguments, output_memory)?;
             Ok(output_memory.clone())
         }
         FunctionImplementation::VariantConstructor(variant) => {

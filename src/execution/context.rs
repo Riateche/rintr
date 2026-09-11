@@ -109,7 +109,7 @@ impl<'a, 'b> ExecutionContext<'a, 'b> {
             Type::Tuple(type_) => {
                 let mut pos = 0;
                 for (index, field) in type_.fields().iter().enumerate() {
-                    let size = field.byte_size(self.interpreter, span)?;
+                    let size = field.byte_size(self.interpreter)?;
                     let projection = Projection::Field { index, name: None };
                     let field_state = state.project(&projection);
                     let field_place = place.clone().project(projection);
@@ -190,7 +190,7 @@ impl<'a, 'b> ExecutionContext<'a, 'b> {
 
                 let mut pos = 0;
                 for field in fields_definition.fields() {
-                    let size = field.type_().byte_size(self.interpreter, span)?;
+                    let size = field.type_().byte_size(self.interpreter)?;
                     let projection = Projection::Field {
                         index: field.index(),
                         name: field.ident().cloned(),

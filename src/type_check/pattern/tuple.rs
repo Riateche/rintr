@@ -1,7 +1,7 @@
 use {
     crate::{
         ensure,
-        error::{ErrorLevel, Result},
+        error::{ErrorLevel, Result, WithErrSpan},
         execution::{ExecutionContext, MemoryRef, Place, Projection},
         packages::Definitions,
         type_::{TupleType, Type},
@@ -72,7 +72,8 @@ impl TuplePattern {
         for (index, field) in self.fields.iter().enumerate() {
             let size = field
                 .type_
-                .byte_size(context.interpreter, &field.syn_repr.span())?;
+                .byte_size(context.interpreter)
+                .or_err_span(&field.syn_repr.span())?;
             let field_value = value.slice(pos..pos + size)?;
             let field_place = place
                 .clone()

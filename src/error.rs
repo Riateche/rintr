@@ -733,6 +733,18 @@ pub fn unsupported(span: &impl Spanned, what: impl Display, level: ErrorLevel) -
     )
 }
 
+/// [`unsupported`] for a callee that cannot name a location.
+///
+/// The span is expected to arrive from an outer frame via [`Error::or_span`].
+pub fn unsupported_spanless(what: impl Display, level: ErrorLevel) -> Error {
+    Error::new_spanless_with_secondary(
+        ErrorId::Unsupported,
+        format!("unsupported {what}"),
+        "unsupported",
+        level,
+    )
+}
+
 pub struct ResultCollector {
     span: Span,
     level: ErrorLevel,

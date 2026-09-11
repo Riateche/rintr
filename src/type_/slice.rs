@@ -1,13 +1,12 @@
 use {
     crate::{
         bail,
-        error::{ErrorLevel, Result, unsupported},
+        error::{ErrorLevel, Result, unsupported_spanless},
         execution::MemoryRef,
         packages::Definitions,
         type_::Type,
     },
     indexmap::IndexMap,
-    proc_macro2::Span,
     serde::{Deserialize, Serialize},
     std::fmt::{self, Display},
 };
@@ -50,13 +49,8 @@ impl SliceType {
         Ok(None)
     }
 
-    pub fn display_value(
-        &self,
-        _memory: &MemoryRef,
-        _context: Definitions<'_>,
-        span: &Span,
-    ) -> Result<String> {
-        bail!(unsupported(span, "slice type", ErrorLevel::Detailed))
+    pub fn display_value(&self, _memory: &MemoryRef, _context: Definitions<'_>) -> Result<String> {
+        bail!(unsupported_spanless("slice type", ErrorLevel::Detailed))
     }
 }
 

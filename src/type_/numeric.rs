@@ -1,7 +1,7 @@
 use {
     crate::{
         bail,
-        error::{ErrorLevel, Result, unsupported},
+        error::{ErrorLevel, Result, unsupported_spanless},
         execution::MemoryRef,
         packages::Definitions,
         scope_path::ScopePath,
@@ -9,7 +9,6 @@ use {
     },
     core::fmt,
     derive_more::From,
-    proc_macro2::Span,
     serde::{Deserialize, Serialize},
 };
 
@@ -146,17 +145,12 @@ impl NumericType {
         }
     }
 
-    pub fn display_value(
-        &self,
-        memory: &MemoryRef,
-        context: Definitions<'_>,
-        span: &Span,
-    ) -> Result<String> {
+    pub fn display_value(&self, memory: &MemoryRef, context: Definitions<'_>) -> Result<String> {
         match self {
             NumericType::Bool => Ok(format!("{:?}", memory.load_value::<bool>()?)),
             NumericType::Char => Ok(format!("{:?}", memory.load_value::<char>()?)),
             NumericType::Integer(type_) => type_.display(memory, context),
-            NumericType::Float(type_) => type_.display(memory, context, span),
+            NumericType::Float(type_) => type_.display(memory, context),
             NumericType::UnknownInteger(_) | NumericType::UnknownFloat(_) => {
                 bail!(ErrorLevel::Detailed, "invalid runtime type: {:?}", self)
             }
@@ -265,17 +259,12 @@ impl FloatType {
         }
     }
 
-    pub fn display(
-        &self,
-        memory: &MemoryRef,
-        _context: Definitions<'_>,
-        span: &Span,
-    ) -> Result<String> {
+    pub fn display(&self, memory: &MemoryRef, _context: Definitions<'_>) -> Result<String> {
         match self {
-            FloatType::F16 => bail!(unsupported(span, "f16 type", ErrorLevel::Detailed)),
+            FloatType::F16 => bail!(unsupported_spanless("f16 type", ErrorLevel::Detailed)),
             FloatType::F32 => Ok(format!("{:?}", memory.load_value::<f32>()?)),
             FloatType::F64 => Ok(format!("{:?}", memory.load_value::<f64>()?)),
-            FloatType::F128 => bail!(unsupported(span, "f16 type", ErrorLevel::Detailed)),
+            FloatType::F128 => bail!(unsupported_spanless("f16 type", ErrorLevel::Detailed)),
         }
     }
 }
