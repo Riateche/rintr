@@ -47,7 +47,6 @@ impl EnumType {
     pub fn substitute_params(
         &self,
         context: Definitions<'_>,
-        span: &Span,
         mapping: &IndexMap<Type, Type>,
         error_level: ErrorLevel,
     ) -> Result<Self> {
@@ -55,7 +54,7 @@ impl EnumType {
             self.enum_scope_path.clone(),
             self.generics
                 .iter()
-                .map(|g| g.substitute_params(context, span, mapping, error_level))
+                .map(|g| g.substitute_params(context, mapping, error_level))
                 .collect::<Result<Vec<_>>>()?,
         ))
     }
@@ -63,7 +62,6 @@ impl EnumType {
     pub fn enum_definition(
         &self,
         context: Definitions<'_>,
-        span: &Span,
         error_level: ErrorLevel,
     ) -> Result<EnumDefinition> {
         let definition = context
@@ -71,11 +69,11 @@ impl EnumType {
             .enum_item(&self.enum_scope_path)?
             .definition(context, error_level)?;
         let mapping = definition.type_params().create_mapping(&self.generics)?;
-        definition.substitute_params(context, span, &mapping, error_level)
+        definition.substitute_params(context, &mapping, error_level)
     }
 
     pub fn try_byte_size(&self, context: Definitions<'_>, span: &Span) -> Result<Option<usize>> {
-        self.enum_definition(context, span, ErrorLevel::Detailed)?
+        self.enum_definition(context, ErrorLevel::Detailed)?
             .byte_size(context, span)
     }
 
@@ -89,7 +87,7 @@ impl EnumType {
         context: Definitions<'_>,
         span: &Span,
     ) -> Result<String> {
-        self.enum_definition(context, span, ErrorLevel::Detailed)?
+        self.enum_definition(context, ErrorLevel::Detailed)?
             .display(memory, context, span)
     }
 }

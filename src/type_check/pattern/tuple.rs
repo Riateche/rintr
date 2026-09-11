@@ -8,7 +8,6 @@ use {
         type_check::{context::AnalysisContext, pattern::Pattern},
     },
     indexmap::IndexMap,
-    proc_macro2::Span,
     serde::{Deserialize, Serialize},
     syn::spanned::Spanned,
 };
@@ -90,7 +89,6 @@ impl TuplePattern {
     pub fn substitute_params(
         &self,
         context: Definitions<'_>,
-        span: &Span,
         mapping: &IndexMap<Type, Type>,
         error_level: ErrorLevel,
     ) -> Result<Self> {
@@ -98,7 +96,7 @@ impl TuplePattern {
             fields: self
                 .fields
                 .iter()
-                .map(|field| field.substitute_params(context, span, mapping, error_level))
+                .map(|field| field.substitute_params(context, mapping, error_level))
                 .collect::<Result<Vec<_>>>()?,
             syn_repr: self.syn_repr.clone(),
         })

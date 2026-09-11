@@ -401,7 +401,7 @@ fn field_at(
     let field_types: Vec<Type> = match type_ {
         Type::Struct(struct_type) => {
             let definition =
-                struct_type.struct_definition(context.interpreter, span, context.error_level)?;
+                struct_type.struct_definition(context.interpreter, context.error_level)?;
             let fields = definition.fields();
             (0..fields.len())
                 .map(|index| fields.field_type(index).cloned())

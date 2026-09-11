@@ -5,7 +5,7 @@ use {
             EnumItem, ImplItemDefinition, StructItem, TraitInstance, TraitItem, TypeAliasItem,
             TypeParameter,
         },
-        error::{Context, Error, ErrorId, ErrorLevel, Result, unsupported},
+        error::{Context, Error, ErrorId, ErrorLevel, Result, WithErrSpan, unsupported},
         namespace::{TypeNamespaceItemKind, ValueNamespaceItemKind},
         packages::Definitions,
         path_resolver::{
@@ -18,7 +18,6 @@ use {
     },
     indexmap::IndexMap,
     itertools::{EitherOrBoth, Itertools},
-    proc_macro2::Span,
     syn::spanned::Spanned,
 };
 
@@ -132,9 +131,9 @@ pub fn apply_generic_arguments(
                         .enum_definition(
                             ctx.interpreter
                                 .require_definitions(ctx.path, ctx.error_level)?,
-                            &ctx.path.span(),
                             ctx.error_level,
-                        )?
+                        )
+                        .or_err_span(&ctx.path.span())?
                         .variant(item.ident())?,
                 )
             }
@@ -195,11 +194,11 @@ pub fn apply_generic_arguments(
                         .substitute_params(
                             ctx.interpreter
                                 .require_definitions(ctx.path, ctx.error_level)?,
-                            &ctx.segment.arguments.span(),
                             &mapping,
                             None,
                             error_level,
-                        )?,
+                        )
+                        .or_err_span(&ctx.segment.arguments.span())?,
                     )
                 }
                 ValueNamespaceItemKind::Struct(item) => ResolvedPath::Type(Type::Struct(
@@ -212,9 +211,9 @@ pub fn apply_generic_arguments(
                             .enum_definition(
                                 ctx.interpreter
                                     .require_definitions(ctx.path, ctx.error_level)?,
-                                &ctx.path.span(),
                                 ctx.error_level,
-                            )?
+                            )
+                            .or_err_span(&ctx.path.span())?
                             .variant(item.ident())?,
                     )
                 }
@@ -238,14 +237,15 @@ pub fn apply_generic_arguments(
                         .as_function()
                         .type_params()
                         .create_mapping(&arguments)?;
-                    let new_method = method.substitute_params(
-                        ctx.interpreter
-                            .require_definitions(ctx.path, ctx.error_level)?,
-                        &ctx.segment.arguments.span(),
-                        &mapping,
-                        None,
-                        error_level,
-                    )?;
+                    let new_method = method
+                        .substitute_params(
+                            ctx.interpreter
+                                .require_definitions(ctx.path, ctx.error_level)?,
+                            &mapping,
+                            None,
+                            error_level,
+                        )
+                        .or_err_span(&ctx.segment.arguments.span())?;
                     ResolvedPath::ImplItem(ImplItemDefinition::Method(new_method))
                 }
                 ImplItemDefinition::Const(_) => {
@@ -255,14 +255,15 @@ pub fn apply_generic_arguments(
                 }
                 ImplItemDefinition::Type(type_) => {
                     let mapping = type_.type_params().create_mapping(&arguments)?;
-                    let new_type = type_.substitute_params(
-                        ctx.interpreter
-                            .require_definitions(ctx.path, ctx.error_level)?,
-                        &ctx.segment.arguments.span(),
-                        &mapping,
-                        None,
-                        error_level,
-                    )?;
+                    let new_type = type_
+                        .substitute_params(
+                            ctx.interpreter
+                                .require_definitions(ctx.path, ctx.error_level)?,
+                            &mapping,
+                            None,
+                            error_level,
+                        )
+                        .or_err_span(&ctx.segment.arguments.span())?;
                     ResolvedPath::ImplItem(ImplItemDefinition::Type(new_type))
                 }
             }
@@ -359,7 +360,6 @@ pub fn type_alias_to_type(
     item: &TypeAliasItem,
     evaluate_default: bool,
     error_level: ErrorLevel,
-    span: &Span,
 ) -> Result<Type> {
     let mut mapping = IndexMap::new();
     for param in item.type_params() {
@@ -378,7 +378,7 @@ pub fn type_alias_to_type(
     }
     item.definition(ctx, error_level)?
         .type_()
-        .substitute_params(ctx, span, &mapping, error_level)
+        .substitute_params(ctx, &mapping, error_level)
 }
 
 // Convert current position of path resolver from `ScopePath` to `Type`
@@ -498,7 +498,8 @@ pub fn trait_to_instance(
                 PathContext::Regular,
                 error_level,
             )?
-            .substitute_params(context, &default.span(), &mapping, error_level)?
+            .substitute_params(context, &mapping, error_level)
+            .or_err_span(&default.span())?
         } else {
             Type::Parameter(param.clone())
         };

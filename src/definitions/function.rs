@@ -8,7 +8,7 @@ use {
             EnumVariantDefinition, StructDefinition, StructOrVariantDefinition, TraitInstance,
             TypeParameter, trait_::instantiated_trait, type_parameter::TypeParameters,
         },
-        error::{Context, Error, ErrorId, ErrorLevel, Result},
+        error::{Context, Error, ErrorId, ErrorLevel, Result, WithErrSpan},
         execution,
         packages::Definitions,
         packages::TraitRequest,
@@ -356,7 +356,6 @@ impl FunctionDefinition {
     pub fn substitute_params(
         &self,
         context: Definitions<'_>,
-        span: &Span,
         mapping: &IndexMap<Type, Type>,
         known_impl: Option<&(Type, TraitInstance)>,
         error_level: ErrorLevel,
@@ -367,7 +366,7 @@ impl FunctionDefinition {
         let new_generics =
             self.0
                 .type_params
-                .substitute_params(context, span, mapping, None, error_level)?;
+                .substitute_params(context, mapping, None, error_level)?;
 
         let inner = FunctionDefinitionInner {
             ident: self.0.ident.clone(),
@@ -375,15 +374,12 @@ impl FunctionDefinition {
                 .0
                 .impl_or_trait_params
                 .as_ref()
-                .map(|params| {
-                    params.substitute_params(context, span, mapping, known_impl, error_level)
-                })
+                .map(|params| params.substitute_params(context, mapping, known_impl, error_level))
                 .transpose()?,
             type_params: new_generics.clone(),
             is_test: self.is_test(),
             implementation: self.0.implementation.substitute_params(
                 context,
-                span,
                 mapping,
                 error_level,
             )?,
@@ -391,12 +387,12 @@ impl FunctionDefinition {
             fn_type: self
                 .0
                 .fn_type
-                .substitute_params(context, span, mapping, error_level)?,
+                .substitute_params(context, mapping, error_level)?,
             fn_scope_path: self.0.fn_scope_path.clone(),
             builtin: self.0.builtin.clone(),
         };
 
-        Self(Arc::new(inner)).resolve_trait_item(context, span, error_level)
+        Self(Arc::new(inner)).resolve_trait_item(context, error_level)
     }
 
     /// Replace a trait item with the one its implementation provides, once `Self` is
@@ -405,12 +401,7 @@ impl FunctionDefinition {
     /// A trait item is a placeholder: the code that runs lives in the `impl` for the
     /// concrete type. Doing this here means execution only ever sees items that have an
     /// implementation behind them.
-    fn resolve_trait_item(
-        self,
-        context: Definitions<'_>,
-        span: &Span,
-        error_level: ErrorLevel,
-    ) -> Result<Self> {
+    fn resolve_trait_item(self, context: Definitions<'_>, error_level: ErrorLevel) -> Result<Self> {
         if !self.0.implementation.is_trait_default() {
             return Ok(self);
         }
@@ -424,7 +415,6 @@ impl FunctionDefinition {
         let trait_impl = context.trait_impl(
             &self_type,
             TraitRequest::Instance(&trait_instance),
-            span,
             error_level,
         )?;
         match trait_impl.item(&self.0.ident) {
@@ -459,7 +449,8 @@ impl FunctionDefinition {
                 || self.cyclic_body_error(path, error_level),
                 || self.generic_body(context, input, error_level)?.lower(),
             )?;
-        body.substitute_params(context, self.0.ident.span(), &mapping, error_level)
+        body.substitute_params(context, &mapping, error_level)
+            .or_err_span(self.0.ident.span())
     }
 
     /// The analysed body before any type arguments are applied.
@@ -533,17 +524,16 @@ impl FunctionImplementation {
     pub fn substitute_params(
         &self,
         context: Definitions<'_>,
-        span: &Span,
         mapping: &IndexMap<Type, Type>,
         error_level: ErrorLevel,
     ) -> Result<Self> {
         match self {
             Self::Regular(input) => Ok(Self::Regular(input.clone())),
             Self::VariantConstructor(definition) => Ok(Self::VariantConstructor(
-                definition.substitute_params(context, span, mapping, error_level)?,
+                definition.substitute_params(context, mapping, error_level)?,
             )),
             Self::StructConstructor(definition) => Ok(Self::StructConstructor(
-                definition.substitute_params(context, span, mapping, error_level)?,
+                definition.substitute_params(context, mapping, error_level)?,
             )),
             Self::NoBody(item) => Ok(Self::NoBody(item.clone())),
         }

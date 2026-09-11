@@ -9,7 +9,6 @@ use {
         },
     },
     indexmap::IndexMap,
-    proc_macro2::Span,
     serde::{Deserialize, Serialize},
     syn::spanned::Spanned,
 };
@@ -51,23 +50,18 @@ impl ForLoopExpression {
     pub fn substitute_params(
         &self,
         context: Definitions<'_>,
-        span: &Span,
         mapping: &IndexMap<Type, Type>,
         error_level: ErrorLevel,
     ) -> Result<Self> {
         Ok(Self {
             pattern: self
                 .pattern
-                .substitute_params(context, span, mapping, error_level)?,
-            iterator: Box::new(self.iterator.substitute_params(
-                context,
-                span,
-                mapping,
-                error_level,
-            )?),
-            body: self
-                .body
-                .substitute_params(context, span, mapping, error_level)?,
+                .substitute_params(context, mapping, error_level)?,
+            iterator: Box::new(
+                self.iterator
+                    .substitute_params(context, mapping, error_level)?,
+            ),
+            body: self.body.substitute_params(context, mapping, error_level)?,
             syn_repr: self.syn_repr.clone(),
         })
     }

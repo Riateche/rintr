@@ -3,7 +3,7 @@
 use {
     crate::{
         bail,
-        error::{Error, ErrorId, Result},
+        error::{Error, ErrorId, Result, WithErrSpan},
         path_resolver::{ValueDefinition, resolve_path_as_value_definition},
         type_check::{
             context::AnalysisContext,
@@ -26,12 +26,9 @@ pub fn parse_path_pattern(
     )?;
     if let Some(type_params) = resolved.type_params() {
         let mapping = context.insert_unknowns_mapping(type_params);
-        resolved = resolved.substitute_params(
-            context.interpreter,
-            &syn_repr.span(),
-            &mapping,
-            context.error_level,
-        )?;
+        resolved = resolved
+            .substitute_params(context.interpreter, &mapping, context.error_level)
+            .or_err_span(&syn_repr.span())?;
     }
     match resolved {
         // Functions cannot be used in patterns, but they can shadow another

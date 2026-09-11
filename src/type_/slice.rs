@@ -31,13 +31,11 @@ impl SliceType {
     pub fn substitute_params(
         &self,
         context: Definitions<'_>,
-        span: &Span,
         mapping: &IndexMap<Type, Type>,
         error_level: ErrorLevel,
     ) -> Result<Self> {
         Ok(Self::new(self.item.substitute_params(
             context,
-            span,
             mapping,
             error_level,
         )?))

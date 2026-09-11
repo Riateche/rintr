@@ -44,7 +44,7 @@ impl<'a, 'b> ExecutionContext<'a, 'b> {
     }
 
     pub fn consume_place(&mut self, place: &Place, memory: &MemoryRef, type_: &Type) -> Result<()> {
-        let is_copy = self.interpreter.is_copy(type_, place.local.ident().span())
+        let is_copy = self.interpreter.is_copy(type_)
             || self
                 .bounds
                 .trait_impls(type_)
@@ -123,7 +123,6 @@ impl<'a, 'b> ExecutionContext<'a, 'b> {
                 let drop_impl = self.interpreter.trait_impl(
                     type_,
                     TraitRequest::Path(&WELL_KNOWN_TRAITS.drop),
-                    span,
                     self.error_level,
                 );
 
@@ -155,7 +154,7 @@ impl<'a, 'b> ExecutionContext<'a, 'b> {
                 let (fields_memory, fields_definition) = match type_ {
                     Type::Enum(type_) => {
                         let definition =
-                            type_.enum_definition(self.interpreter, span, self.error_level)?;
+                            type_.enum_definition(self.interpreter, self.error_level)?;
                         if definition.has_discriminant_bytes() {
                             let byte_size = definition.discriminant_type().byte_size();
                             let discriminant_value =
@@ -183,7 +182,7 @@ impl<'a, 'b> ExecutionContext<'a, 'b> {
                     }
                     Type::Struct(type_) => {
                         let definition =
-                            type_.struct_definition(self.interpreter, span, self.error_level)?;
+                            type_.struct_definition(self.interpreter, self.error_level)?;
                         (memory.clone(), definition.fields().clone())
                     }
                     _ => unreachable!(),

@@ -5,7 +5,7 @@ use {
             ConstDefinition, EnumVariantDefinition, FunctionDefinition, ImplItemDefinition,
             StructDefinition, StructVariantOrUnionDefinition, TraitInstance, TypeParameters,
         },
-        error::{ErrorId, ErrorLevel, Result, unsupported},
+        error::{ErrorId, ErrorLevel, Result, WithErrSpan, unsupported},
         namespace::{
             MacroNamespaceItem, NamespaceKind, TypeNamespaceItemKind, ValueNamespaceItemKind,
         },
@@ -22,7 +22,6 @@ use {
     },
     derive_more::From,
     indexmap::IndexMap,
-    proc_macro2::Span,
     serde::{Deserialize, Serialize},
     syn::spanned::Spanned,
 };
@@ -137,11 +136,9 @@ pub fn resolve_path_as_struct_variant_or_union(
     match &resolved {
         ResolvedPath::TypeNamespaceItem(resolved) => match resolved {
             TypeNamespaceItemKind::Struct(item) => Ok(StructVariantOrUnionDefinition::Struct(
-                struct_to_type(context, item, false, error_level)?.struct_definition(
-                    context,
-                    &path.span(),
-                    error_level,
-                )?,
+                struct_to_type(context, item, false, error_level)?
+                    .struct_definition(context, error_level)
+                    .or_err_span(&path.span())?,
             )),
             TypeNamespaceItemKind::EnumVariant(item) => {
                 let enum_item = context.scopes.enum_item(&item.path().enum_scope)?;
@@ -152,10 +149,13 @@ pub fn resolve_path_as_struct_variant_or_union(
                 ))
             }
             TypeNamespaceItemKind::TypeAlias(item) => {
-                let type_ = type_alias_to_type(context, item, true, error_level, &path.span())?;
+                let type_ = type_alias_to_type(context, item, true, error_level)
+                    .or_err_span(&path.span())?;
                 match type_ {
                     Type::Struct(struct_type) => Ok(StructVariantOrUnionDefinition::Struct(
-                        struct_type.struct_definition(context, &path.span(), error_level)?,
+                        struct_type
+                            .struct_definition(context, error_level)
+                            .or_err_span(&path.span())?,
                     )),
                     _ => Err(expected_x_got_y_error(
                         ErrorId::ExpectedStructVariantOrUnion,
@@ -176,7 +176,9 @@ pub fn resolve_path_as_struct_variant_or_union(
         },
         ResolvedPath::Type(type_) => match type_ {
             Type::Struct(struct_type) => Ok(StructVariantOrUnionDefinition::Struct(
-                struct_type.struct_definition(context, &path.span(), error_level)?,
+                struct_type
+                    .struct_definition(context, error_level)
+                    .or_err_span(&path.span())?,
             )),
             _ => Err(expected_x_got_y_error(
                 ErrorId::ExpectedStructVariantOrUnion,
@@ -271,22 +273,21 @@ impl ValueDefinition {
     pub fn substitute_params(
         &self,
         context: Definitions<'_>,
-        span: &Span,
         mapping: &IndexMap<Type, Type>,
         error_level: ErrorLevel,
     ) -> Result<Self> {
         let output = match self {
             ValueDefinition::Function(definition) => definition
-                .substitute_params(context, span, mapping, None, error_level)?
+                .substitute_params(context, mapping, None, error_level)?
                 .into(),
             ValueDefinition::Struct(definition) => definition
-                .substitute_params(context, span, mapping, error_level)?
+                .substitute_params(context, mapping, error_level)?
                 .into(),
             ValueDefinition::Variant(definition) => definition
-                .substitute_params(context, span, mapping, error_level)?
+                .substitute_params(context, mapping, error_level)?
                 .into(),
             ValueDefinition::Const(definition) => definition
-                .substitute_params(context, span, mapping, None, error_level)?
+                .substitute_params(context, mapping, None, error_level)?
                 .into(),
         };
         Ok(output)
@@ -341,7 +342,8 @@ pub fn resolve_path_as_value_definition(
         ResolvedPath::Function(value) => Ok(value.into()),
         ResolvedPath::Type(type_) => match type_ {
             Type::Struct(type_) => Ok(type_
-                .struct_definition(context, &path.span(), error_level)?
+                .struct_definition(context, error_level)
+                .or_err_span(&path.span())?
                 .into()),
             _ => bail!(
                 error_level,

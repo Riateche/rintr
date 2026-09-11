@@ -7,7 +7,9 @@ use {
             TraitItemItem, TraitPath, TypeParameter,
         },
         ensure,
-        error::{Context, Error, ErrorDetail, ErrorId, ErrorLevel, Result, unsupported},
+        error::{
+            Context, Error, ErrorDetail, ErrorId, ErrorLevel, Result, WithErrSpan, unsupported,
+        },
         execution::Memory,
         namespace::NamespaceKind,
         operators::WELL_KNOWN_TRAITS,
@@ -22,7 +24,6 @@ use {
     },
     derive_more::From,
     indexmap::IndexMap,
-    proc_macro2::Span,
     std::{
         collections::{BTreeMap, HashSet},
         fmt::Display,
@@ -52,13 +53,12 @@ impl AssociatedItem {
     fn resolved(
         &self,
         context: Definitions<'_>,
-        span: &Span,
         error_level: ErrorLevel,
     ) -> Result<ImplItemDefinition> {
         match self {
             AssociatedItem::Impl(item) => item.resolved(context, error_level),
             AssociatedItem::Trait(trait_, item) => {
-                let trait_definition = trait_.definition(context, span, error_level)?;
+                let trait_definition = trait_.definition(context, error_level)?;
                 trait_definition.item(&item.ident).cloned()
             }
         }
@@ -378,7 +378,7 @@ impl Packages {
             }
         }
 
-        let resolved_item = item.resolved(ctx, ident.span(), error_level)?;
+        let resolved_item = item.resolved(ctx, error_level).or_err_span(ident.span())?;
         if only_methods_with_receiver {
             if let ImplItemDefinition::Method(method) = &resolved_item {
                 ensure!(
@@ -415,13 +415,14 @@ impl Packages {
         }
 
         if let (Type::Parameter(_), Type::Parameter(_)) = (self_type, &item_self_or_receiver_type) {
-            let m = resolved_item.substitute_params(
-                ctx,
-                resolved_item.ident().span(),
-                &once((item_self_or_receiver_type.clone(), self_type.clone())).collect(),
-                None,
-                error_level,
-            )?;
+            let m = resolved_item
+                .substitute_params(
+                    ctx,
+                    &once((item_self_or_receiver_type.clone(), self_type.clone())).collect(),
+                    None,
+                    error_level,
+                )
+                .or_err_span(resolved_item.ident().span())?;
             return Ok(m);
         }
 
@@ -429,18 +430,16 @@ impl Packages {
         if !resolved_item.is_type() {
             let method_mapping =
                 insert_unknowns_mapping(resolved_item.impl_or_trait_params()?, &[], &mut 0);
-            let method_unknown_type = item_self_or_receiver_type.substitute_params(
-                ctx,
-                resolved_item.ident().span(),
-                &method_mapping,
-                error_level,
-            )?;
+            let method_unknown_type = item_self_or_receiver_type
+                .substitute_params(ctx, &method_mapping, error_level)
+                .or_err_span(resolved_item.ident().span())?;
             let mut self_mapping = IndexMap::new();
             match self_type {
                 Type::Struct(self_type) => {
                     self_mapping = insert_unknowns_mapping(
                         self_type
-                            .struct_definition(ctx, ident.span(), error_level)?
+                            .struct_definition(ctx, error_level)
+                            .or_err_span(ident.span())?
                             .type_params(),
                         &[],
                         &mut 0,
@@ -449,7 +448,8 @@ impl Packages {
                 Type::Enum(self_type) => {
                     self_mapping = insert_unknowns_mapping(
                         self_type
-                            .enum_definition(ctx, ident.span(), error_level)?
+                            .enum_definition(ctx, error_level)
+                            .or_err_span(ident.span())?
                             .type_params(),
                         &[],
                         &mut 0,
@@ -457,12 +457,9 @@ impl Packages {
                 }
                 _ => {}
             }
-            let self_unknown_type = self_type.substitute_params(
-                ctx,
-                resolved_item.ident().span(),
-                &self_mapping,
-                error_level,
-            )?;
+            let self_unknown_type = self_type
+                .substitute_params(ctx, &self_mapping, error_level)
+                .or_err_span(resolved_item.ident().span())?;
             if type_substitutions(&item_self_or_receiver_type, &self_unknown_type).is_some() {
                 return Ok(resolved_item);
             }
@@ -472,28 +469,18 @@ impl Packages {
                 let mapping = mapping
                     .into_iter()
                     .map(|(a, b)| {
-                        let a = a.substitute_params(
-                            ctx,
-                            resolved_item.ident().span(),
-                            &reversed_method_mapping,
-                            error_level,
-                        )?;
-                        let b = b.substitute_params(
-                            ctx,
-                            resolved_item.ident().span(),
-                            &reversed_method_mapping,
-                            error_level,
-                        )?;
+                        let a = a
+                            .substitute_params(ctx, &reversed_method_mapping, error_level)
+                            .or_err_span(resolved_item.ident().span())?;
+                        let b = b
+                            .substitute_params(ctx, &reversed_method_mapping, error_level)
+                            .or_err_span(resolved_item.ident().span())?;
                         Ok((a, b))
                     })
                     .collect::<Result<_>>()?;
-                let r = resolved_item.substitute_params(
-                    ctx,
-                    resolved_item.ident().span(),
-                    &mapping,
-                    None,
-                    error_level,
-                )?;
+                let r = resolved_item
+                    .substitute_params(ctx, &mapping, None, error_level)
+                    .or_err_span(resolved_item.ident().span())?;
                 return Ok(r);
             }
         }
@@ -713,7 +700,6 @@ impl Packages {
         type_: &Type,
         trait_: TraitRequest<'_>,
         trait_impl: &TraitImpl,
-        call_site: &Span,
         error_level: ErrorLevel,
     ) -> Result<ResolvedTraitImpl> {
         let trait_impl = trait_impl.resolved(ctx, error_level)?;
@@ -762,7 +748,7 @@ impl Packages {
                 error_level,
             )
         })?;
-        let trait_impl = trait_impl.substitute_params(ctx, call_site, &mapping, error_level)?;
+        let trait_impl = trait_impl.substitute_params(ctx, &mapping, error_level)?;
         if trait_impl.type_() == type_ && trait_.matches(trait_impl.trait_instance()) {
             Ok(trait_impl)
         } else if trait_impl.type_() != type_ {
@@ -787,7 +773,6 @@ impl Packages {
         ctx: Definitions<'_>,
         type_: &Type,
         trait_: TraitRequest<'_>,
-        call_site: &Span,
         error_level: ErrorLevel,
     ) -> Result<Vec<ResolvedTraitImpl>> {
         let mut package_ids = vec![type_.owner_package()];
@@ -813,7 +798,7 @@ impl Packages {
                 .flatten()
                 .filter(|impl_| impl_.trait_instance().trait_().trait_path() == trait_.trait_path())
             {
-                match self.check_trait_impl(ctx, type_, trait_, impl_, call_site, error_level) {
+                match self.check_trait_impl(ctx, type_, trait_, impl_, error_level) {
                     Ok(item) => {
                         candidates.push(item);
                     }
@@ -829,9 +814,8 @@ impl Packages {
             Ok(candidates)
         } else {
             bail!(
-                Error::new(
+                Error::new_spanless_with_secondary(
                     ErrorId::MissingTraitImpl,
-                    call_site,
                     format!(
                         "{} is not implemented for {}",
                         trait_.description_for_error(),
@@ -850,10 +834,9 @@ impl Packages {
         ctx: Definitions<'_>,
         type_: &Type,
         trait_: TraitRequest<'_>,
-        call_site: &Span,
         error_level: ErrorLevel,
     ) -> Result<ResolvedTraitImpl> {
-        let candidates = self.trait_impls(ctx, type_, trait_, call_site, error_level)?;
+        let candidates = self.trait_impls(ctx, type_, trait_, error_level)?;
         if candidates.len() > 1 {
             let mut error = Error::new_without_snippet(
                 ErrorId::ConflictingTraitImpl,
@@ -1271,22 +1254,18 @@ impl<'a> Definitions<'a> {
         &self,
         type_: &Type,
         trait_: TraitRequest<'_>,
-        call_site: &Span,
         error_level: ErrorLevel,
     ) -> Result<Vec<ResolvedTraitImpl>> {
-        self.all()
-            .trait_impls(*self, type_, trait_, call_site, error_level)
+        self.all().trait_impls(*self, type_, trait_, error_level)
     }
 
     pub fn trait_impl(
         &self,
         type_: &Type,
         trait_: TraitRequest<'_>,
-        call_site: &Span,
         error_level: ErrorLevel,
     ) -> Result<ResolvedTraitImpl> {
-        self.all()
-            .trait_impl(*self, type_, trait_, call_site, error_level)
+        self.all().trait_impl(*self, type_, trait_, error_level)
     }
 
     pub fn trait_impls_for_type(
@@ -1301,15 +1280,14 @@ impl<'a> Definitions<'a> {
         self.all().all_trait_impls(type_)
     }
 
-    pub fn is_copy(&self, type_: &Type, call_site: &Span) -> bool {
+    pub fn is_copy(&self, type_: &Type) -> bool {
         if let Type::Tuple(type_) = type_ {
-            return type_.fields().iter().all(|t| self.is_copy(t, call_site));
+            return type_.fields().iter().all(|t| self.is_copy(t));
         }
         // TODO: how to report errors?
         self.trait_impl(
             type_,
             TraitRequest::Path(&WELL_KNOWN_TRAITS.copy),
-            call_site,
             ErrorLevel::Detailed,
         )
         .is_ok()

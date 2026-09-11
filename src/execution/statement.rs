@@ -139,11 +139,10 @@ impl Statement {
     pub(super) fn substitute_params(
         &self,
         context: Definitions<'_>,
-        span: &Span,
         mapping: &IndexMap<Type, Type>,
         error_level: ErrorLevel,
     ) -> Result<Self> {
-        let block = |block: &Block| block.substitute_params(context, span, mapping, error_level);
+        let block = |block: &Block| block.substitute_params(context, mapping, error_level);
         Ok(match self {
             Statement::Assign {
                 place,
@@ -151,7 +150,7 @@ impl Statement {
                 span: assign_span,
             } => Statement::Assign {
                 place: place.clone(),
-                value: value.substitute_params(context, span, mapping, error_level)?,
+                value: value.substitute_params(context, mapping, error_level)?,
                 span: assign_span.clone(),
             },
             Statement::Bind {
@@ -159,13 +158,8 @@ impl Statement {
                 source,
                 else_block,
             } => Statement::Bind {
-                pattern: Box::new(pattern.substitute_params(
-                    context,
-                    span,
-                    mapping,
-                    error_level,
-                )?),
-                source: source.substitute_params(context, span, mapping, error_level)?,
+                pattern: Box::new(pattern.substitute_params(context, mapping, error_level)?),
+                source: source.substitute_params(context, mapping, error_level)?,
                 else_block: else_block.as_ref().map(block).transpose()?,
             },
             Statement::If {
@@ -173,7 +167,7 @@ impl Statement {
                 then_block,
                 else_block,
             } => Statement::If {
-                condition: condition.substitute_params(context, span, mapping, error_level)?,
+                condition: condition.substitute_params(context, mapping, error_level)?,
                 then_block: block(then_block)?,
                 else_block: else_block.as_ref().map(block).transpose()?,
             },
@@ -182,14 +176,13 @@ impl Statement {
                 body: block(body)?,
             },
             Statement::Match { scrutinee, arms } => Statement::Match {
-                scrutinee: scrutinee.substitute_params(context, span, mapping, error_level)?,
+                scrutinee: scrutinee.substitute_params(context, mapping, error_level)?,
                 arms: arms
                     .iter()
                     .map(|arm| {
                         Ok(Arm {
                             pattern: arm.pattern.substitute_params(
                                 context,
-                                span,
                                 mapping,
                                 error_level,
                             )?,
@@ -220,7 +213,7 @@ impl Statement {
             } => Statement::TemporaryFrame {
                 statements: statements
                     .iter()
-                    .map(|s| s.substitute_params(context, span, mapping, error_level))
+                    .map(|s| s.substitute_params(context, mapping, error_level))
                     .collect::<Result<Vec<_>>>()?,
                 temporaries: temporaries.clone(),
             },

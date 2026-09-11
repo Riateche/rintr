@@ -13,7 +13,6 @@ use {
         type_check::{context::AnalysisContext, expression::Expression},
     },
     indexmap::IndexMap,
-    proc_macro2::Span,
     serde::{Deserialize, Serialize},
     syn::{punctuated::Punctuated, spanned::Spanned},
 };
@@ -168,7 +167,6 @@ impl MacroExpression {
     pub fn substitute_params(
         &self,
         context: Definitions<'_>,
-        span: &Span,
         mapping: &IndexMap<Type, Type>,
         error_level: ErrorLevel,
     ) -> Result<Self> {
@@ -177,7 +175,7 @@ impl MacroExpression {
             arguments: self
                 .arguments
                 .iter()
-                .map(|argument| argument.substitute_params(context, span, mapping, error_level))
+                .map(|argument| argument.substitute_params(context, mapping, error_level))
                 .collect::<Result<Vec<_>>>()?,
             syn_repr: self.syn_repr.clone(),
         })

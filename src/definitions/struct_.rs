@@ -9,7 +9,6 @@ use {
         type_::{FnType, StructType, Type},
     },
     indexmap::IndexMap,
-    proc_macro2::Span,
     serde::{Deserialize, Serialize},
     std::{
         fmt::{Debug, Display},
@@ -220,14 +219,12 @@ impl StructDefinition {
     pub fn substitute_params(
         &self,
         context: Definitions<'_>,
-        span: &Span,
         mapping: &IndexMap<Type, Type>,
         error_level: ErrorLevel,
     ) -> Result<Self> {
         Ok(Self(Arc::new(StructDefinitionInner {
             type_params: self.0.type_params.substitute_params(
                 context,
-                span,
                 mapping,
                 None,
                 error_level,
@@ -237,7 +234,7 @@ impl StructDefinition {
             fields: self
                 .0
                 .fields
-                .substitute_params(context, span, mapping, error_level)?,
+                .substitute_params(context, mapping, error_level)?,
         })))
     }
 

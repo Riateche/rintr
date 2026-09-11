@@ -10,7 +10,6 @@ use {
         type_check::MacroKind,
     },
     indexmap::IndexMap,
-    proc_macro2::Span,
 };
 
 /// A computation whose result is written into the place of the enclosing
@@ -108,14 +107,13 @@ impl Rvalue {
     pub(super) fn substitute_params(
         &self,
         context: Definitions<'_>,
-        span: &Span,
         mapping: &IndexMap<Type, Type>,
         error_level: ErrorLevel,
     ) -> Result<Self> {
         Ok(match self {
             // Places carry no types: a local id, a list of positions, and a span.
             Rvalue::Place(operand) => {
-                Rvalue::Place(operand.substitute_params(context, span, mapping, error_level)?)
+                Rvalue::Place(operand.substitute_params(context, mapping, error_level)?)
             }
             Rvalue::Ref { place, mutable } => Rvalue::Ref {
                 place: place.clone(),
@@ -125,55 +123,47 @@ impl Rvalue {
                 callee: match callee {
                     Callee::Function(function) => Callee::Function(function.substitute_params(
                         context,
-                        span,
                         mapping,
                         None,
                         error_level,
                     )?),
-                    Callee::Place(operand) => Callee::Place(operand.substitute_params(
-                        context,
-                        span,
-                        mapping,
-                        error_level,
-                    )?),
+                    Callee::Place(operand) => {
+                        Callee::Place(operand.substitute_params(context, mapping, error_level)?)
+                    }
                 },
                 arguments: arguments
                     .iter()
-                    .map(|v| v.substitute_params(context, span, mapping, error_level))
+                    .map(|v| v.substitute_params(context, mapping, error_level))
                     .collect::<Result<Vec<_>>>()?,
             },
             Rvalue::Cast { operand, to } => Rvalue::Cast {
-                operand: operand.substitute_params(context, span, mapping, error_level)?,
-                to: to.substitute_params(context, span, mapping, error_level)?,
+                operand: operand.substitute_params(context, mapping, error_level)?,
+                to: to.substitute_params(context, mapping, error_level)?,
             },
             Rvalue::Aggregate { kind, operands } => Rvalue::Aggregate {
                 kind: match kind {
                     AggregateKind::Tuple => AggregateKind::Tuple,
                     AggregateKind::StructOrVariant(definition) => AggregateKind::StructOrVariant(
-                        definition.substitute_params(context, span, mapping, error_level)?,
+                        definition.substitute_params(context, mapping, error_level)?,
                     ),
                 },
                 operands: operands
                     .iter()
-                    .map(|v| v.substitute_params(context, span, mapping, error_level))
+                    .map(|v| v.substitute_params(context, mapping, error_level))
                     .collect::<Result<Vec<_>>>()?,
             },
             Rvalue::Literal(literal) => Rvalue::Literal(literal.clone()),
             Rvalue::FunctionPointer(function) => Rvalue::FunctionPointer(
-                function.substitute_params(context, span, mapping, None, error_level)?,
+                function.substitute_params(context, mapping, None, error_level)?,
             ),
-            Rvalue::Const(definition) => Rvalue::Const(definition.substitute_params(
-                context,
-                span,
-                mapping,
-                None,
-                error_level,
-            )?),
+            Rvalue::Const(definition) => {
+                Rvalue::Const(definition.substitute_params(context, mapping, None, error_level)?)
+            }
             Rvalue::Macro { kind, arguments } => Rvalue::Macro {
                 kind: *kind,
                 arguments: arguments
                     .iter()
-                    .map(|v| v.substitute_params(context, span, mapping, error_level))
+                    .map(|v| v.substitute_params(context, mapping, error_level))
                     .collect::<Result<Vec<_>>>()?,
             },
         })

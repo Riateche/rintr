@@ -1,7 +1,7 @@
 use {
     crate::{
         bail, ensure,
-        error::{Error, ErrorId, Result, unsupported},
+        error::{Error, ErrorId, Result, WithErrSpan, unsupported},
         namespace::{NamespaceKind, TypeNamespaceItemKind},
         packages::Definitions,
         path_resolver::{
@@ -125,12 +125,13 @@ fn resolve_self_type_segment(ctx: SegmentContext<'_>) -> Result<ResolvedPath> {
         NamespaceKind::Type => Ok(ResolvedPath::Type(self_type)),
         NamespaceKind::Value => match &self_type {
             Type::Struct(struct_) => {
-                let definition = struct_.struct_definition(
-                    ctx.interpreter
-                        .require_definitions(ctx.path, ctx.error_level)?,
-                    &ctx.path.span(),
-                    ctx.error_level,
-                )?;
+                let definition = struct_
+                    .struct_definition(
+                        ctx.interpreter
+                            .require_definitions(ctx.path, ctx.error_level)?,
+                        ctx.error_level,
+                    )
+                    .or_err_span(&ctx.path.span())?;
                 if !definition.is_value() {
                     bail!(expected_x_got_y_error(
                         ErrorId::ExpectedValue,

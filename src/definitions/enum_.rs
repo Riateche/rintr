@@ -356,14 +356,12 @@ impl EnumDefinition {
     pub fn substitute_params(
         &self,
         context: Definitions<'_>,
-        span: &Span,
         mapping: &IndexMap<Type, Type>,
         error_level: ErrorLevel,
     ) -> Result<Self> {
         Ok(Self(Arc::new(EnumDefinitionInner {
             type_params: self.0.type_params.substitute_params(
                 context,
-                span,
                 mapping,
                 None,
                 error_level,
@@ -377,7 +375,7 @@ impl EnumDefinition {
                 .variants
                 .values()
                 .map(|v| {
-                    v.substitute_params(context, span, mapping, error_level)
+                    v.substitute_params(context, mapping, error_level)
                         .map(|v| (v.ident.clone(), SerdeRc(Arc::new(v))))
                 })
                 .collect::<Result<IndexMap<_, _>>>()?,
@@ -701,7 +699,6 @@ impl EnumVariantDefinitionInfo {
     pub fn substitute_params(
         &self,
         context: Definitions<'_>,
-        span: &Span,
         mapping: &IndexMap<Type, Type>,
         error_level: ErrorLevel,
     ) -> Result<Self> {
@@ -710,7 +707,7 @@ impl EnumVariantDefinitionInfo {
             discriminant: self.discriminant,
             fields: self
                 .fields
-                .substitute_params(context, span, mapping, error_level)?,
+                .substitute_params(context, mapping, error_level)?,
         })
     }
 }
@@ -777,13 +774,12 @@ impl EnumVariantDefinition {
     pub fn substitute_params(
         &self,
         context: Definitions<'_>,
-        span: &Span,
         mapping: &IndexMap<Type, Type>,
         error_level: ErrorLevel,
     ) -> Result<Self> {
         let enum_ = self
             .enum_
-            .substitute_params(context, span, mapping, error_level)?;
+            .substitute_params(context, mapping, error_level)?;
         enum_.variant(&self.info.ident)
     }
 

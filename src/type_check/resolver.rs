@@ -1,4 +1,5 @@
 use {
+    crate::error::WithErrSpan,
     crate::{
         Context, Error, ErrorId, ErrorLevel, Result, ScopePath, bail,
         definitions::TypeParameters,
@@ -315,12 +316,15 @@ fn resolve_locals_and_block(
 ) -> Result<()> {
     let mut results = ResultCollector::new(context.error_level, context.syn_repr.ident());
     for (ident, local) in &mut *context.locals {
-        if let Some(new_local) = results.add_value(local.substitute_params(
-            context.interpreter,
-            &ident.0.span(),
-            context.current_type_substitutions,
-            ErrorLevel::Detailed,
-        )) {
+        if let Some(new_local) = results.add_value(
+            local
+                .substitute_params(
+                    context.interpreter,
+                    context.current_type_substitutions,
+                    ErrorLevel::Detailed,
+                )
+                .or_err_span(&ident.0.span()),
+        ) {
             *local = new_local;
         }
     }

@@ -6,7 +6,6 @@ use {
         type_check::{context::AnalysisContext, expression::Expression},
     },
     indexmap::IndexMap,
-    proc_macro2::Span,
     serde::{Deserialize, Serialize},
     syn::spanned::Spanned,
 };
@@ -51,7 +50,6 @@ impl ReturnExpression {
     pub fn substitute_params(
         &self,
         context: Definitions<'_>,
-        span: &Span,
         mapping: &IndexMap<Type, Type>,
         error_level: ErrorLevel,
     ) -> Result<Self> {
@@ -59,7 +57,7 @@ impl ReturnExpression {
             value: self
                 .value
                 .as_ref()
-                .map(|value| value.substitute_params(context, span, mapping, error_level))
+                .map(|value| value.substitute_params(context, mapping, error_level))
                 .transpose()?
                 .map(Box::new),
             syn_repr: self.syn_repr.clone(),

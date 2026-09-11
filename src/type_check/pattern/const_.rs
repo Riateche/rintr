@@ -1,7 +1,7 @@
 use {
     crate::{
         definitions::ConstDefinition,
-        error::{Context, ErrorLevel, Result},
+        error::{Context, ErrorLevel, Result, WithErrSpan},
         execution::{ExecutionContext, MemoryRef},
         packages::Definitions,
         type_::Type,
@@ -44,13 +44,15 @@ pub struct ConstPattern {
 
 impl ConstPattern {
     pub fn resolve(&mut self, context: &mut AnalysisContext<'_>, self_type: &Type) -> Result<()> {
-        self.const_definition = self.const_definition.substitute_params(
-            context.interpreter,
-            &self.syn_repr.span(),
-            context.current_type_substitutions,
-            None,
-            context.error_level,
-        )?;
+        self.const_definition = self
+            .const_definition
+            .substitute_params(
+                context.interpreter,
+                context.current_type_substitutions,
+                None,
+                context.error_level,
+            )
+            .or_err_span(&self.syn_repr.span())?;
         context.equalize_types(
             self.const_definition.type_(),
             &self.syn_repr.span(),
@@ -75,14 +77,12 @@ impl ConstPattern {
     pub fn substitute_params(
         &self,
         context: Definitions<'_>,
-        span: &Span,
         mapping: &IndexMap<Type, Type>,
         error_level: ErrorLevel,
     ) -> Result<Self> {
         Ok(Self {
             const_definition: self.const_definition.substitute_params(
                 context,
-                span,
                 mapping,
                 None,
                 error_level,

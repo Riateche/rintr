@@ -31,14 +31,13 @@ impl TupleType {
     pub fn substitute_params(
         &self,
         context: Definitions<'_>,
-        span: &Span,
         mapping: &IndexMap<Type, Type>,
         error_level: ErrorLevel,
     ) -> Result<TupleType> {
         Ok(TupleType(
             self.0
                 .iter()
-                .map(|t| t.substitute_params(context, span, mapping, error_level))
+                .map(|t| t.substitute_params(context, mapping, error_level))
                 .collect::<Result<Vec<_>>>()?,
         ))
     }

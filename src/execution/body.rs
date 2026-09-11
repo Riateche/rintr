@@ -135,7 +135,6 @@ impl Body {
     pub fn substitute_params(
         &self,
         context: Definitions<'_>,
-        span: &Span,
         mapping: &IndexMap<Type, Type>,
         error_level: ErrorLevel,
     ) -> Result<Self> {
@@ -146,7 +145,7 @@ impl Body {
         for (local, type_) in &self.locals {
             locals.insert(
                 local.clone(),
-                type_.substitute_params(context, span, mapping, error_level)?,
+                type_.substitute_params(context, mapping, error_level)?,
             );
         }
         Ok(Self {
@@ -156,10 +155,10 @@ impl Body {
             return_place: self.return_place.clone(),
             block: self
                 .block
-                .substitute_params(context, span, mapping, error_level)?,
+                .substitute_params(context, mapping, error_level)?,
             bounds: self
                 .bounds
-                .substitute_params(mapping, None, context, span, error_level)?,
+                .substitute_params(mapping, None, context, error_level)?,
         })
     }
 }

@@ -107,7 +107,6 @@ impl NewBindingPattern {
     pub fn substitute_params(
         &self,
         context: Definitions<'_>,
-        span: &Span,
         mapping: &IndexMap<Type, Type>,
         error_level: ErrorLevel,
     ) -> Result<Self> {
@@ -118,7 +117,7 @@ impl NewBindingPattern {
             subpattern: self
                 .subpattern
                 .as_ref()
-                .map(|subpattern| subpattern.substitute_params(context, span, mapping, error_level))
+                .map(|subpattern| subpattern.substitute_params(context, mapping, error_level))
                 .transpose()?
                 .map(Box::new),
             syn_repr: self.syn_repr.clone(),

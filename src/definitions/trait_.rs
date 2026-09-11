@@ -21,7 +21,6 @@ use {
     foldhash::HashSet,
     indexmap::IndexMap,
     itertools::Itertools,
-    proc_macro2::Span,
     serde::{Deserialize, Serialize},
     std::{
         fmt::{self, Display},
@@ -190,7 +189,6 @@ impl TraitInstance {
     pub fn substitute_params(
         &self,
         context: Definitions<'_>,
-        span: &Span,
         mapping: &IndexMap<Type, Type>,
         error_level: ErrorLevel,
     ) -> Result<Self> {
@@ -199,7 +197,7 @@ impl TraitInstance {
             arguments: self
                 .arguments
                 .iter()
-                .map(|arg| arg.substitute_params(context, span, mapping, error_level))
+                .map(|arg| arg.substitute_params(context, mapping, error_level))
                 .collect::<Result<Vec<_>>>()?,
         })
     }
@@ -207,7 +205,6 @@ impl TraitInstance {
     pub fn definition(
         &self,
         context: Definitions<'_>,
-        span: &Span,
         error_level: ErrorLevel,
     ) -> Result<TraitDefinition> {
         let mapping = self
@@ -220,7 +217,7 @@ impl TraitInstance {
             .collect();
         self.trait_
             .definition(context, error_level)?
-            .substitute_params(context, span, &mapping, error_level)
+            .substitute_params(context, &mapping, error_level)
     }
 }
 
@@ -653,14 +650,12 @@ impl TraitDefinition {
     pub fn substitute_params(
         &self,
         context: Definitions<'_>,
-        span: &Span,
         mapping: &IndexMap<Type, Type>,
         error_level: ErrorLevel,
     ) -> Result<Self> {
         Ok(TraitDefinition(Arc::new(TraitDefinitionInner {
             trait_instance: self.0.trait_instance.substitute_params(
                 context,
-                span,
                 mapping,
                 error_level,
             )?,
@@ -668,7 +663,7 @@ impl TraitDefinition {
                 .0
                 .items
                 .iter()
-                .map(|item| item.substitute_params(context, span, mapping, None, error_level))
+                .map(|item| item.substitute_params(context, mapping, None, error_level))
                 .collect::<Result<_>>()?,
             syn_item: self.0.syn_item.clone(),
             is_complete: self.0.is_complete,

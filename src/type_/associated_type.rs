@@ -8,7 +8,6 @@ use {
         type_::Type,
     },
     indexmap::IndexMap,
-    proc_macro2::Span,
     serde::{Deserialize, Serialize},
     std::fmt::Display,
     syn::Ident,
@@ -42,22 +41,20 @@ impl UnresolvedAssociatedType {
     pub fn substitute_params(
         &self,
         context: Definitions<'_>,
-        span: &Span,
         mapping: &IndexMap<Type, Type>,
         error_level: ErrorLevel,
     ) -> Result<Type> {
-        let new_self_type =
-            self.self_type
-                .substitute_params(context, span, mapping, error_level)?;
+        let new_self_type = self
+            .self_type
+            .substitute_params(context, mapping, error_level)?;
         let new_trait = self
             .trait_
-            .substitute_params(context, span, mapping, error_level)?;
+            .substitute_params(context, mapping, error_level)?;
         if !new_self_type.has_type_params() {
             let impl_ = context
                 .trait_impl(
                     &new_self_type,
                     TraitRequest::Instance(&new_trait),
-                    span,
                     error_level,
                 )
                 .map_err(|err| {

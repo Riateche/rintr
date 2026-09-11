@@ -7,7 +7,6 @@ use {
         type_check::{context::AnalysisContext, pattern::Pattern},
     },
     indexmap::IndexMap,
-    proc_macro2::Span,
     serde::{Deserialize, Serialize},
     syn::spanned::Spanned,
 };
@@ -61,7 +60,6 @@ impl OrPattern {
     pub fn substitute_params(
         &self,
         context: Definitions<'_>,
-        span: &Span,
         mapping: &IndexMap<Type, Type>,
         error_level: ErrorLevel,
     ) -> Result<Self> {
@@ -69,7 +67,7 @@ impl OrPattern {
             cases: self
                 .cases
                 .iter()
-                .map(|case| case.substitute_params(context, span, mapping, error_level))
+                .map(|case| case.substitute_params(context, mapping, error_level))
                 .collect::<Result<Vec<_>>>()?,
             syn_repr: self.syn_repr.clone(),
         })

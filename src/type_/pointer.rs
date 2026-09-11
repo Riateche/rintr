@@ -3,7 +3,6 @@ use {
         ErrorLevel, PackageId, Result, execution::MemoryRef, packages::Definitions, type_::Type,
     },
     indexmap::IndexMap,
-    proc_macro2::Span,
     serde::{Deserialize, Serialize},
     std::fmt,
 };
@@ -41,13 +40,12 @@ impl PointerType {
     pub fn substitute_params(
         &self,
         context: Definitions<'_>,
-        span: &Span,
         mapping: &IndexMap<Type, Type>,
         error_level: ErrorLevel,
     ) -> Result<Self> {
         Ok(Self::new(
             self.target
-                .substitute_params(context, span, mapping, error_level)?,
+                .substitute_params(context, mapping, error_level)?,
             self.is_mutable,
         ))
     }

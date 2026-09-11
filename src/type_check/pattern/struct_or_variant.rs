@@ -5,7 +5,7 @@ use {
             EnumVariantDiscriminantValue, FieldDefinition, FieldsDefinitionKind,
             StructOrVariantDefinition,
         },
-        error::{Error, ErrorId, ErrorLevel, Result},
+        error::{Error, ErrorId, ErrorLevel, Result, WithErrSpan},
         execution::{ExecutionContext, MemoryRef, Place, Projection},
         packages::Definitions,
         type_::Type,
@@ -48,12 +48,14 @@ pub struct StructOrVariantPattern {
 
 impl StructOrVariantPattern {
     pub fn resolve(&mut self, context: &mut AnalysisContext<'_>, self_type: &Type) -> Result<()> {
-        self.definition = self.definition.substitute_params(
-            context.interpreter,
-            &self.syn_repr.span(),
-            context.current_type_substitutions,
-            context.error_level,
-        )?;
+        self.definition = self
+            .definition
+            .substitute_params(
+                context.interpreter,
+                context.current_type_substitutions,
+                context.error_level,
+            )
+            .or_err_span(&self.syn_repr.span())?;
         for field in self.fields.fields_mut() {
             field.resolve(context)?;
         }
@@ -128,17 +130,16 @@ impl StructOrVariantPattern {
     pub fn substitute_params(
         &self,
         context: Definitions<'_>,
-        span: &Span,
         mapping: &IndexMap<Type, Type>,
         error_level: ErrorLevel,
     ) -> Result<Self> {
         Ok(Self {
             definition: self
                 .definition
-                .substitute_params(context, span, mapping, error_level)?,
+                .substitute_params(context, mapping, error_level)?,
             fields: self
                 .fields
-                .substitute_params(context, span, mapping, error_level)?,
+                .substitute_params(context, mapping, error_level)?,
             syn_repr: self.syn_repr.clone(),
         })
     }
@@ -153,12 +154,14 @@ pub struct PatternField {
 
 impl PatternField {
     pub fn resolve(&mut self, context: &mut AnalysisContext<'_>) -> Result<()> {
-        self.field_definition = self.field_definition.substitute_params(
-            context.interpreter,
-            &self.syn_repr.span(),
-            context.current_type_substitutions,
-            context.error_level,
-        )?;
+        self.field_definition = self
+            .field_definition
+            .substitute_params(
+                context.interpreter,
+                context.current_type_substitutions,
+                context.error_level,
+            )
+            .or_err_span(&self.syn_repr.span())?;
         self.pattern.resolve(context)?;
         context.equalize_types(
             &self.pattern.type_,
@@ -171,20 +174,16 @@ impl PatternField {
     pub fn substitute_params(
         &self,
         context: Definitions<'_>,
-        span: &Span,
         mapping: &IndexMap<Type, Type>,
         error_level: ErrorLevel,
     ) -> Result<Self> {
         Ok(Self {
-            pattern: Box::new(self.pattern.substitute_params(
-                context,
-                span,
-                mapping,
-                error_level,
-            )?),
+            pattern: Box::new(
+                self.pattern
+                    .substitute_params(context, mapping, error_level)?,
+            ),
             field_definition: self.field_definition.substitute_params(
                 context,
-                span,
                 mapping,
                 error_level,
             )?,
@@ -411,14 +410,13 @@ impl PatternFields {
     pub fn substitute_params(
         &self,
         context: Definitions<'_>,
-        span: &Span,
         mapping: &IndexMap<Type, Type>,
         error_level: ErrorLevel,
     ) -> Result<Self> {
         let substitute_fields = |fields: &[PatternField]| {
             fields
                 .iter()
-                .map(|field| field.substitute_params(context, span, mapping, error_level))
+                .map(|field| field.substitute_params(context, mapping, error_level))
                 .collect::<Result<Vec<_>>>()
         };
         Ok(match self {

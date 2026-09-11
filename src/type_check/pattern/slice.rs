@@ -6,7 +6,6 @@ use {
         type_check::{context::AnalysisContext, pattern::Pattern},
     },
     indexmap::IndexMap,
-    proc_macro2::Span,
     serde::{Deserialize, Serialize},
 };
 
@@ -40,7 +39,6 @@ impl SlicePattern {
     pub fn substitute_params(
         &self,
         context: Definitions<'_>,
-        span: &Span,
         mapping: &IndexMap<Type, Type>,
         error_level: ErrorLevel,
     ) -> Result<Self> {
@@ -48,7 +46,7 @@ impl SlicePattern {
             elements: self
                 .elements
                 .iter()
-                .map(|element| element.substitute_params(context, span, mapping, error_level))
+                .map(|element| element.substitute_params(context, mapping, error_level))
                 .collect::<Result<Vec<_>>>()?,
             syn_repr: self.syn_repr.clone(),
         })

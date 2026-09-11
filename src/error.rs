@@ -578,16 +578,29 @@ impl Error {
         self
     }
 
-    /// Fill in the main detail's span if it does not have one.
+    /// Fill in the span of every detail that deferred naming a location.
     ///
     /// Unlike [`Error::with_span`], this never adds a detail. It is the retrofit tool for
     /// errors built spanless deep in a call chain and handed the caller's span at the
-    /// boundary: an error that already reported a location keeps it, so a precise span is
+    /// boundary: a detail that already reported a location keeps it, so a precise span is
     /// never buried under the coarser one of an outer frame.
+    ///
+    /// Besides the main detail, this fills any detail that carries a label but no span --
+    /// a label with nothing to label is one that a callee built expecting its caller to
+    /// supply the location, and which was then harvested into this error. Plain notes
+    /// (see [`Error::with_spanless_detail`]) carry no label and stay notes.
     #[must_use]
     pub fn or_span(mut self, spanned: &impl Spanned) -> Self {
-        if self.details[0].span.is_none() {
-            self.set_main_span(spanned);
+        let span = spanned.span().into_owned();
+        if !is_renderable(&span) {
+            return self;
+        }
+        for (i, detail) in self.details.iter_mut().enumerate() {
+            if detail.span.is_some() || !(i == 0 || detail.secondary_message.is_some()) {
+                continue;
+            }
+            detail.span = Some(span.clone());
+            detail.show_snippet = true;
         }
         self
     }
