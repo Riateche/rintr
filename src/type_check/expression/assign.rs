@@ -37,8 +37,11 @@ pub struct AssignExpression {
 
 impl AssignExpression {
     pub fn new(syn_repr: syn::ExprAssign, context: &mut AnalysisContext<'_>) -> Result<Self> {
+        let mut left = Expression::new((*syn_repr.left).clone(), context)?;
+        // Assigning to it is what makes it a mutable place.
+        left.mark_mutable_place();
         Ok(Self {
-            left: Box::new(Expression::new((*syn_repr.left).clone(), context)?),
+            left: Box::new(left),
             right: Box::new(Expression::new((*syn_repr.right).clone(), context)?),
             syn_repr: syn_repr.into(),
         })

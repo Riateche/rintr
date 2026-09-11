@@ -22,6 +22,11 @@ fn unnightly(code: &str) -> String {
         .replace(" + const ", " + ")
         .replace("impl const", "impl")
         .replace("is !null", "")
+        // `[const] Trait` is `Trait`, plus a promise about const contexts that means
+        // nothing here. It has to go rather than stay: `syn` parses it as a verbatim
+        // bound, which the bound parser drops -- so `trait DerefMut: [const] Deref`
+        // would lose its supertrait, and with it `Self::Target`.
+        .replace("[const] ", "")
 }
 
 // Tests are not supported in build scripts, so we'll just call it from `main`.
@@ -52,11 +57,11 @@ fn test_unnightly() {
     );
     assert_eq!(
         unnightly(r"pub const unsafe trait TrivialClone: [const] Clone { }"),
-        "pub unsafe trait TrivialClone: [const] Clone { }"
+        "pub unsafe trait TrivialClone: Clone { }"
     );
     assert_eq!(
         unnightly("\nconst impl<I: [const] Clone> Cycle<I> {"),
-        " impl<I: [const] Clone> Cycle<I> {"
+        " impl<I: Clone> Cycle<I> {"
     );
     assert_eq!(
         unnightly(r"impl<T: PointeeSized, U: PointeeSized> CoerceUnsized<*const U is !null>"),

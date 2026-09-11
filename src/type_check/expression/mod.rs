@@ -237,9 +237,33 @@ impl Expression {
             syn_repr: target.syn_repr.clone(),
             kind: ExpressionKind::Unary(UnaryExpression {
                 syn_repr: SynExprUnary::AutoDeref(target.syn_repr.clone()),
+                is_mutable_place: false,
                 base: Box::new(target),
             }),
         })
+    }
+
+    /// Mark this expression as a place that will be written through, so that any `*`
+    /// inside it dispatches to `DerefMut` rather than `Deref`.
+    ///
+    /// Whoever owns the place calls this once, on the subtree it owns: the assignment
+    /// that writes it, or the `&mut` that hands it out. Only the nodes that pass a place
+    /// through are descended into -- `f(&mut x).field` writes the value `f` returned, not
+    /// `x`, so nothing inside the call is marked.
+    pub fn mark_mutable_place(&mut self) {
+        match &mut self.kind {
+            ExpressionKind::Unary(expression) => {
+                if matches!(expression.syn_repr.op(), syn::UnOp::Deref(_)) {
+                    expression.is_mutable_place = true;
+                    expression.base.mark_mutable_place();
+                }
+            }
+            ExpressionKind::FieldAccess(expression) => expression.base.mark_mutable_place(),
+            ExpressionKind::Index(expression) => expression.base.mark_mutable_place(),
+            ExpressionKind::Group(expression) => expression.inner.mark_mutable_place(),
+            ExpressionKind::Parenthesized(expression) => expression.inner.mark_mutable_place(),
+            _ => {}
+        }
     }
 
     pub fn type_(&self) -> &Type {
