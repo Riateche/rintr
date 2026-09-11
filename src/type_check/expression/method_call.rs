@@ -5,7 +5,7 @@ use {
         error::{Context, ErrorLevel, Result, ResultCollector, VecErrorDetailExt, WithErrSpan},
         packages::Definitions,
         packages::find_matching_method,
-        type_::Type,
+        type_::{RefType, Type},
         type_check::{
             context::AnalysisContext,
             expression::{CallExpression, Expression},
@@ -88,49 +88,50 @@ impl MethodCallExpression {
         }
 
         let mut error_details = Vec::new();
-        match find_matching_method(
-            context.interpreter,
-            &context.scope_path,
-            Some(context.binding_frames),
-            &self.receiver.type_,
-            &self.syn_repr.method,
-            context.error_level,
-        ) {
-            Ok(method) => {
-                return Ok(Some((
-                    (*self.receiver).clone(),
-                    self.receiver.type_.clone(),
-                    method,
-                )));
-            }
-            Err(err) => {
-                error_details.extend_from_slice(err.details());
-            }
-        }
-
-        match find_matching_method(
-            context.interpreter,
-            &context.scope_path,
-            Some(context.binding_frames),
-            &Type::new_ref(self.receiver.type_.clone()),
-            &self.syn_repr.method,
-            context.error_level,
-        ) {
-            Ok(method) => {
-                let receiver_expr = Expression::new_reference((*self.receiver).clone(), false);
-                return Ok(Some((
-                    receiver_expr,
-                    Type::new_ref(self.receiver.type_.clone()),
-                    method,
-                )));
-            }
-            Err(err) => {
-                error_details.add_details_filtering_first(
-                    context.error_level,
-                    &err,
-                    ErrorId::AssociatedItemNotFound,
-                );
-            }
+        // The receiver itself, then a reference to it, then a mutable one -- the order
+        // Rust adjusts a receiver in, and the first that resolves wins.
+        for autoref in [None, Some(false), Some(true)] {
+            let receiver_type = match autoref {
+                None => self.receiver.type_.clone(),
+                Some(is_mutable) => RefType::new(self.receiver.type_.clone(), is_mutable).into(),
+            };
+            let method = match find_matching_method(
+                context.interpreter,
+                &context.scope_path,
+                Some(context.binding_frames),
+                &receiver_type,
+                &self.syn_repr.method,
+                context.error_level,
+            ) {
+                Ok(method) => method,
+                Err(err) => {
+                    if autoref.is_none() {
+                        error_details.extend_from_slice(err.details());
+                    } else {
+                        // Every attempt reports the same "no such item"; keeping one is
+                        // enough, and the rest only bury the detail that explains why.
+                        error_details.add_details_filtering_first(
+                            context.error_level,
+                            &err,
+                            ErrorId::AssociatedItemNotFound,
+                        );
+                    }
+                    continue;
+                }
+            };
+            let mut receiver = (*self.receiver).clone();
+            let receiver = match autoref {
+                None => receiver,
+                Some(is_mutable) => {
+                    if is_mutable {
+                        // Handing the method a `&mut` writes through the receiver, so a
+                        // deref on the way to it needs `DerefMut`.
+                        receiver.mark_mutable_place();
+                    }
+                    Expression::new_reference(receiver, is_mutable)
+                }
+            };
+            return Ok(Some((receiver, receiver_type, method)));
         }
 
         Err(Error::from_details(error_details))

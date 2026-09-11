@@ -260,3 +260,60 @@ fn method_called_via_qself_on_wrong_self_type() {
     "
     );
 }
+
+#[test]
+fn mutable_method_receiver_is_taken_by_reference() {
+    assert_output(
+        r#"
+        struct Counter {
+            value: u32,
+        }
+
+        impl Counter {
+            fn bump(&mut self) {
+                self.value = self.value + 1;
+            }
+
+            fn get(&self) -> u32 {
+                self.value
+            }
+        }
+
+        fn main() {
+            let mut counter = Counter { value: 0 };
+            counter.bump();
+            counter.bump();
+            println!("{}", counter.get());
+        }
+        "#,
+        "2",
+    );
+}
+
+#[test]
+fn mutable_method_receiver_from_trait() {
+    assert_output(
+        r#"
+        trait Bump {
+            fn bump(&mut self);
+        }
+
+        struct Counter {
+            value: u32,
+        }
+
+        impl Bump for Counter {
+            fn bump(&mut self) {
+                self.value = self.value + 1;
+            }
+        }
+
+        fn main() {
+            let mut counter = Counter { value: 5 };
+            counter.bump();
+            println!("{}", counter.value);
+        }
+        "#,
+        "6",
+    );
+}
