@@ -198,9 +198,9 @@ impl Bounds {
     /// kept in the output `Bounds`.
     pub fn substitute_params(
         &self,
+        context: Definitions<'_>,
         mapping: &IndexMap<Type, Type>,
         known_impl: Option<&(Type, TraitInstance)>,
-        context: Definitions<'_>,
         error_level: ErrorLevel,
     ) -> Result<Bounds> {
         let mut new_items = Vec::new();

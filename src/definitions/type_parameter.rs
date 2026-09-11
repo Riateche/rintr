@@ -170,7 +170,7 @@ impl TypeParameters {
     ) -> Result<Self> {
         let bounds = self
             .bounds
-            .substitute_params(mapping, known_impl, context, error_level)?;
+            .substitute_params(context, mapping, known_impl, error_level)?;
         let mut values = Vec::new();
         for (i, param) in self.params.iter().enumerate() {
             let value = if let Some(value) = mapping.get(&Type::Parameter(param.clone())) {

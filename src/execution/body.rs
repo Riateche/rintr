@@ -158,7 +158,7 @@ impl Body {
                 .substitute_params(context, mapping, error_level)?,
             bounds: self
                 .bounds
-                .substitute_params(mapping, None, context, error_level)?,
+                .substitute_params(context, mapping, None, error_level)?,
         })
     }
 }
