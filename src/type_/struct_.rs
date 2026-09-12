@@ -1,13 +1,11 @@
 use {
     crate::{
         PackageId, ScopePath,
-        definitions::StructDefinition,
+        definitions::{ParamMapping, ParameterValue, StructDefinition},
         error::{ErrorLevel, Result},
         execution::MemoryRef,
         packages::Definitions,
-        type_::Type,
     },
-    indexmap::IndexMap,
     itertools::Itertools,
     serde::{Deserialize, Serialize},
     std::fmt,
@@ -16,14 +14,14 @@ use {
 #[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize)]
 pub struct StructType {
     struct_scope_path: ScopePath,
-    generics: Vec<Type>,
+    params: Vec<ParameterValue>,
 }
 
 impl StructType {
-    pub fn new(struct_scope_path: ScopePath, generics: Vec<Type>) -> Self {
+    pub fn new(struct_scope_path: ScopePath, params: Vec<ParameterValue>) -> Self {
         Self {
             struct_scope_path,
-            generics,
+            params,
         }
     }
 
@@ -31,8 +29,8 @@ impl StructType {
         &self.struct_scope_path
     }
 
-    pub fn generics(&self) -> &[Type] {
-        &self.generics
+    pub fn params(&self) -> &[ParameterValue] {
+        &self.params
     }
 
     pub fn type_scope_path(&self) -> ScopePath {
@@ -46,12 +44,12 @@ impl StructType {
     pub fn substitute_params(
         &self,
         context: Definitions<'_>,
-        mapping: &IndexMap<Type, Type>,
+        mapping: &ParamMapping,
         error_level: ErrorLevel,
     ) -> Result<Self> {
         Ok(Self::new(
             self.struct_scope_path.clone(),
-            self.generics
+            self.params
                 .iter()
                 .map(|g| g.substitute_params(context, mapping, error_level))
                 .collect::<Result<Vec<_>>>()?,
@@ -67,7 +65,7 @@ impl StructType {
             .scopes
             .struct_item(&self.struct_scope_path)?
             .definition(context, error_level)?;
-        let mapping = definition.type_params().create_mapping(&self.generics)?;
+        let mapping = definition.type_params().create_mapping(&self.params)?;
         definition.substitute_params(context, &mapping, error_level)
     }
 
@@ -91,8 +89,8 @@ impl StructType {
 impl fmt::Display for StructType {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         write!(f, "{}", self.struct_scope_path)?;
-        if !self.generics.is_empty() {
-            write!(f, "<{}>", self.generics.iter().format(", "))?;
+        if !self.params.is_empty() {
+            write!(f, "<{}>", self.params.iter().format(", "))?;
         }
         Ok(())
     }

@@ -1,8 +1,10 @@
 //! Where a value lives.
 
 use {
-    crate::{ErrorLevel, Result, packages::Definitions, type_::Type, type_check::LocalId},
-    indexmap::IndexMap,
+    crate::{
+        ErrorLevel, Result, definitions::ParamMapping, packages::Definitions, type_::Type,
+        type_check::LocalId,
+    },
     proc_macro2::Span,
     std::fmt::{Display, Write},
     syn::Ident,
@@ -121,7 +123,7 @@ impl Operand {
     pub fn substitute_params(
         &self,
         context: Definitions<'_>,
-        mapping: &IndexMap<Type, Type>,
+        mapping: &ParamMapping,
         error_level: ErrorLevel,
     ) -> Result<Self> {
         Ok(Self {

@@ -3,6 +3,7 @@
 use {
     crate::{
         bail,
+        definitions::ParamMapping,
         error::{Context, ErrorLevel, Result, WithErrSpan},
         execution::MemoryRef,
         packages::Definitions,
@@ -125,7 +126,7 @@ impl FieldsDefinitionKind {
     pub fn substitute_params(
         &self,
         context: Definitions<'_>,
-        mapping: &IndexMap<Type, Type>,
+        mapping: &ParamMapping,
         error_level: ErrorLevel,
     ) -> Result<Self> {
         match self {
@@ -352,7 +353,7 @@ impl FieldDefinition {
     pub fn substitute_params(
         &self,
         context: Definitions<'_>,
-        mapping: &IndexMap<Type, Type>,
+        mapping: &ParamMapping,
         error_level: ErrorLevel,
     ) -> Result<Self> {
         Ok(Self {

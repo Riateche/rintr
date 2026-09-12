@@ -2,7 +2,7 @@ use {
     super::resolver::AnalysisInput,
     crate::{
         ErrorLevel, Result, ScopePath, bail,
-        definitions::{Bounds, TypeParameters},
+        definitions::{Bounds, Parameters},
         packages::Definitions,
         type_::Type,
         type_check::{
@@ -49,7 +49,7 @@ impl ConstBody {
             context,
             &AnalysisInput {
                 syn_repr: input.syn_repr.clone().into(),
-                generics: TypeParameters::empty(),
+                generics: Parameters::empty(),
                 impl_or_trait_generics: input.impl_or_trait_generics.clone(),
                 type_: input.type_.clone(),
                 scope_path: input.parent_scope_path.clone(),
@@ -122,7 +122,7 @@ impl SynConst {
 pub struct ConstAnalysisInput {
     #[serde(with = "serde_rc")]
     syn_repr: Arc<SynConst>,
-    impl_or_trait_generics: Option<TypeParameters>,
+    impl_or_trait_generics: Option<Parameters>,
     type_: Type,
     parent_scope_path: ScopePath,
 }
@@ -130,7 +130,7 @@ pub struct ConstAnalysisInput {
 impl ConstAnalysisInput {
     pub fn new(
         syn_repr: Arc<SynConst>,
-        impl_or_trait_generics: Option<TypeParameters>,
+        impl_or_trait_generics: Option<Parameters>,
         type_: Type,
         parent_scope_path: ScopePath,
     ) -> Self {

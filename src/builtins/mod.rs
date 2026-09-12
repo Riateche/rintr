@@ -7,7 +7,7 @@ use {
         ALLOC_PACKAGE_ID, CORE_PACKAGE_ID, PackageId, STD_PACKAGE_ID, bail,
         builtins::type_to_const_rintr_type::TypeToConstRintrType,
         context::InterpreterContext,
-        definitions::TraitPath,
+        definitions::{ParameterValue, TraitPath},
         ensure,
         error::{Context, Error, ErrorId, ErrorLevel, Result, WithErrSpan},
         execution::{ExecutionContext, MemoryLoad, MemoryRef, MemoryStore, call_function},
@@ -40,7 +40,7 @@ pub struct BuiltinFunctionArgument<'a> {
 
 #[derive(Debug)]
 pub struct BuiltinFunctionInput<'a, 'b, 'c> {
-    pub generic_arguments: &'a [Type],
+    pub params: &'a [ParameterValue],
     pub arguments: Vec<BuiltinFunctionArgument<'a>>,
     pub output_memory: &'a MemoryRef,
     pub call_span: &'a Span,
@@ -52,14 +52,14 @@ impl<'a, 'b, 'c> BuiltinFunctionInput<'a, 'b, 'c> {
         // Function call normally checks for argument count before the function's
         // implementation is called, so failing here is an internal error.
         ensure!(
-            self.generic_arguments.len() == generics,
+            self.params.len() == generics,
             Error::new(
                 ErrorId::InvalidNumberOfGenericArguments,
                 self.call_span,
                 format!(
                     "invalid number of generic arguments: expected {}, provided {}",
                     generics,
-                    self.generic_arguments.len()
+                    self.params.len()
                 ),
                 "wrong number of generic arguments",
                 ErrorLevel::Detailed,
@@ -202,7 +202,7 @@ where
 /// A record of a trait implementation that should be overrided.
 struct TraitImplOverride {
     trait_path: TraitPath,
-    trait_arguments: Vec<Type>,
+    trait_params: Vec<Type>,
     self_type: Type,
     methods: Vec<(&'static str, BuiltinFn)>,
 }
@@ -211,14 +211,14 @@ impl TraitImplOverride {
     /// Override a single method in a trait implementation.
     fn new(
         trait_path: &TraitPath,
-        trait_arguments: Vec<Type>,
+        trait_params: Vec<Type>,
         self_type: Type,
         method_name: &'static str,
         f: BuiltinFn,
     ) -> Self {
         Self {
             trait_path: trait_path.clone(),
-            trait_arguments,
+            trait_params,
             self_type,
             methods: vec![(method_name, f)],
         }
@@ -227,13 +227,13 @@ impl TraitImplOverride {
     /// Override multiple methods in a trait implementation.
     fn multi_method(
         trait_path: &TraitPath,
-        trait_arguments: Vec<Type>,
+        trait_params: Vec<Type>,
         self_type: Type,
         methods: Vec<(&'static str, BuiltinFn)>,
     ) -> Self {
         Self {
             trait_path: trait_path.clone(),
-            trait_arguments,
+            trait_params,
             self_type,
             methods,
         }
@@ -997,7 +997,7 @@ pub fn override_builtins(context: &mut InterpreterContext, overflow_checks: bool
     overrides.extend(integer_builtins!(usize));
 
     let mut overrides_map =
-        IndexMap::<Type, IndexMap<(TraitPath, Vec<Type>), TraitImplOverride>>::new();
+        IndexMap::<Type, IndexMap<(TraitPath, Vec<ParameterValue>), TraitImplOverride>>::new();
     for override_ in overrides {
         let old = overrides_map
             .entry(override_.self_type.clone())
@@ -1005,7 +1005,12 @@ pub fn override_builtins(context: &mut InterpreterContext, overflow_checks: bool
             .insert(
                 (
                     override_.trait_path.clone(),
-                    override_.trait_arguments.clone(),
+                    override_
+                        .trait_params
+                        .iter()
+                        .cloned()
+                        .map(ParameterValue::Type)
+                        .collect(),
                 ),
                 override_,
             );
@@ -1014,7 +1019,7 @@ pub fn override_builtins(context: &mut InterpreterContext, overflow_checks: bool
                 ErrorLevel::Detailed,
                 "duplicate override: `impl {}<{}> for {}`",
                 old.trait_path.ident,
-                old.trait_arguments.iter().format(", "),
+                old.trait_params.iter().format(", "),
                 old.self_type
             );
         }
@@ -1027,7 +1032,7 @@ pub fn override_builtins(context: &mut InterpreterContext, overflow_checks: bool
         for impl_ in impls {
             if let Some(override_) = overrides.swap_remove(&(
                 impl_.trait_path().clone(),
-                impl_.trait_instance().arguments().to_vec(),
+                impl_.trait_instance().params().to_vec(),
             )) {
                 impl_.modify_resolved(context.definitions(), ErrorLevel::Detailed, |resolved| {
                     for (name, f) in override_.methods {
@@ -1059,7 +1064,10 @@ pub fn override_builtins(context: &mut InterpreterContext, overflow_checks: bool
 
     override_fn(context, "core::intrinsics::size_of", |input| {
         input.ensure_arg_count(1, 0)?;
-        let output = input.generic_arguments[0]
+        let output = input.params[0]
+            .as_type()
+            .context(ErrorLevel::Detailed, "expected type parameter")
+            .or_err_span(input.call_span)?
             .byte_size(input.context.interpreter)
             .or_err_span(input.call_span)?;
         input.output_memory.store_and_clone(&output)
@@ -1082,7 +1090,11 @@ pub fn override_builtins(context: &mut InterpreterContext, overflow_checks: bool
 
 fn ctpop(input: BuiltinFunctionInput<'_, '_, '_>) -> Result<MemoryRef> {
     input.ensure_arg_count(1, 1)?;
-    let type_ = &input.generic_arguments[0];
+    let type_ = &input.params[0];
+    let type_ = type_
+        .as_type()
+        .context(ErrorLevel::Detailed, "expected type parameter")
+        .or_err_span(input.call_span)?;
     let type_ = type_
         .as_numeric()
         .and_then(|t| t.as_integer())
@@ -1122,10 +1134,15 @@ fn ctpop(input: BuiltinFunctionInput<'_, '_, '_>) -> Result<MemoryRef> {
 
 fn const_eval_select(input: BuiltinFunctionInput<'_, '_, '_>) -> Result<MemoryRef> {
     input.ensure_arg_count(4, 3)?;
-    let args_type = input.generic_arguments[0].as_tuple().context(
-        ErrorLevel::Detailed,
-        "invalid argument type: args is not tuple",
-    )?;
+    let args_type = input.params[0]
+        .as_type()
+        .context(ErrorLevel::Detailed, "expected type parameter")
+        .or_err_span(input.call_span)?
+        .as_tuple()
+        .context(
+            ErrorLevel::Detailed,
+            "invalid argument type: args is not tuple",
+        )?;
     let args = &input.arguments[0].value;
     let _called_in_const = &input.arguments[1];
     let called_at_rt = &input.arguments[2].value;
@@ -1167,8 +1184,16 @@ fn const_eval_select(input: BuiltinFunctionInput<'_, '_, '_>) -> Result<MemoryRe
 
 fn transmute(input: BuiltinFunctionInput<'_, '_, '_>) -> Result<MemoryRef> {
     input.ensure_arg_count(2, 1)?;
-    let src_type = &input.generic_arguments[0];
-    let dst_type = &input.generic_arguments[1];
+    let src_type = &input.params[0];
+    let dst_type = &input.params[1];
+    let src_type = src_type
+        .as_type()
+        .context(ErrorLevel::Detailed, "expected type parameter")
+        .or_err_span(input.call_span)?;
+    let dst_type = dst_type
+        .as_type()
+        .context(ErrorLevel::Detailed, "expected type parameter")
+        .or_err_span(input.call_span)?;
     let src_size = src_type
         .byte_size(input.context.interpreter)
         .or_err_span(input.call_span)?;
@@ -1194,7 +1219,11 @@ fn transmute(input: BuiltinFunctionInput<'_, '_, '_>) -> Result<MemoryRef> {
 
 fn unchecked_sub(input: BuiltinFunctionInput<'_, '_, '_>) -> Result<MemoryRef> {
     input.ensure_arg_count(1, 2)?;
-    let type_ = &input.generic_arguments[0];
+    let type_ = &input.params[0];
+    let type_ = type_
+        .as_type()
+        .context(ErrorLevel::Detailed, "expected type parameter")
+        .or_err_span(input.call_span)?;
     let type_ = type_
         .as_numeric()
         .and_then(|t| t.as_integer())

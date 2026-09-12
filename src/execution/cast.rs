@@ -3,7 +3,7 @@ use {
         bail,
         error::{Error, ErrorId, ErrorLevel, Result},
         execution::MemoryRef,
-        type_::{IntegerType, Type},
+        type_::{IntegerType, IntegerValue, Type},
     },
     syn::spanned::Spanned,
 };
@@ -38,21 +38,7 @@ pub fn cast_value(
     ));
 }
 
-#[derive(Debug, Clone)]
-enum CastSourceValue {
-    I8(i8),
-    I16(i16),
-    I32(i32),
-    I64(i64),
-    I128(i128),
-    U8(u8),
-    U16(u16),
-    U32(u32),
-    U64(u64),
-    U128(u128),
-    ISize(isize),
-    USize(usize),
-}
+type CastSourceValue = IntegerValue;
 
 impl CastSourceValue {
     fn load(source: &MemoryRef, source_type: &Type) -> Result<Option<Self>> {

@@ -1,13 +1,11 @@
 use {
     crate::{
         PackageId,
-        definitions::TraitInstance,
+        definitions::{ParamMapping, TraitInstance},
         error::{Context, ErrorLevel, Result},
-        packages::Definitions,
-        packages::TraitRequest,
+        packages::{Definitions, TraitRequest},
         type_::Type,
     },
-    indexmap::IndexMap,
     serde::{Deserialize, Serialize},
     std::fmt::Display,
     syn::Ident,
@@ -41,7 +39,7 @@ impl UnresolvedAssociatedType {
     pub fn substitute_params(
         &self,
         context: Definitions<'_>,
-        mapping: &IndexMap<Type, Type>,
+        mapping: &ParamMapping,
         error_level: ErrorLevel,
     ) -> Result<Type> {
         let new_self_type = self

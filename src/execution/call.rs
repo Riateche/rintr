@@ -55,7 +55,7 @@ pub fn call_function(
             .or_err_span(span)?;
     }
     function
-        .type_params()
+        .params()
         .ensure_all_set(context.error_level)
         .or_err_span(span)?;
 
@@ -77,7 +77,7 @@ pub fn call_function(
 
     if let Some(builtin) = function.builtin() {
         let input = BuiltinFunctionInput {
-            generic_arguments: function.type_params().values(),
+            params: function.params().values(),
             arguments: arguments
                 .into_iter()
                 .map(|(span, value)| BuiltinFunctionArgument { span, value })

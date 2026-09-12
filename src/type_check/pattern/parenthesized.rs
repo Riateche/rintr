@@ -1,11 +1,11 @@
 use {
     crate::{
+        definitions::ParamMapping,
         error::{ErrorLevel, Result},
         packages::Definitions,
         type_::Type,
         type_check::{context::AnalysisContext, pattern::Pattern},
     },
-    indexmap::IndexMap,
     serde::{Deserialize, Serialize},
     syn::spanned::Spanned,
 };
@@ -32,7 +32,7 @@ impl ParenthesizedPattern {
     pub fn substitute_params(
         &self,
         context: Definitions<'_>,
-        mapping: &IndexMap<Type, Type>,
+        mapping: &ParamMapping,
         error_level: ErrorLevel,
     ) -> Result<Self> {
         Ok(Self {

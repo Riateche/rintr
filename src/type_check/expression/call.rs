@@ -1,7 +1,7 @@
 use {
     crate::{
         bail,
-        definitions::MethodDefinition,
+        definitions::{MethodDefinition, ParamMapping},
         error::{Error, ErrorId, ErrorLevel, Result, ResultCollector, WithErrSpan},
         packages::Definitions,
         type_::Type,
@@ -14,7 +14,6 @@ use {
         },
     },
     derive_more::From,
-    indexmap::IndexMap,
     proc_macro2::Span,
     serde::{Deserialize, Serialize},
     std::borrow::Cow,
@@ -120,9 +119,9 @@ impl CallExpression {
             SynExprCall::Index(expr) => SynExprFunctionPointer::Index(expr.clone()),
         };
 
-        let mut mapping = context.insert_unknowns_mapping(method.as_function().type_params());
+        let mut mapping = context.insert_unknowns_mapping(method.as_function().params());
         if let Some(generics) = method.as_function().impl_or_trait_params() {
-            mapping.extend(context.insert_unknowns_mapping(generics));
+            mapping.add_from(context.insert_unknowns_mapping(generics));
         }
         let method = method
             .substitute_params(context.interpreter, &mapping, None, context.error_level)
@@ -240,7 +239,7 @@ impl CallExpression {
     pub fn substitute_params(
         &self,
         context: Definitions<'_>,
-        mapping: &IndexMap<Type, Type>,
+        mapping: &ParamMapping,
         error_level: ErrorLevel,
     ) -> Result<Self> {
         Ok(Self {

@@ -3,8 +3,9 @@ use {
         bail,
         context::InterpreterContext,
         definitions::{
-            ConstItem, EnumItem, EnumVariantItem, EnumVariantValueItem, FunctionItem, StaticItem,
-            StructItem, StructValueItem, TraitItem, TraitPath, TypeAliasItem,
+            ConstItem, ConstParameter, EnumItem, EnumVariantItem, EnumVariantValueItem,
+            FunctionItem, Parameter, StaticItem, StructItem, StructValueItem, TraitItem, TraitPath,
+            TypeAliasItem,
         },
         ensure,
         error::{Error, ErrorId, ErrorLevel, Result},
@@ -136,7 +137,7 @@ fn init_scopes_for_item(
                 .scopes
                 .add_scope(scope_path, ScopePathComponent::Type(item.ident.clone()))?;
             let enum_scope = context.scopes.scope_mut(&enum_scope_path)?;
-            let generics = register_generic_params(enum_scope, &item.generics)?;
+            let params = register_params(enum_scope, &item.generics)?;
             let syn_generics = Arc::new(item.generics.clone());
             let namespace_item = TypeNamespaceItem {
                 visibility: parse_visibility(
@@ -147,7 +148,7 @@ fn init_scopes_for_item(
                 )?,
                 kind: TypeNamespaceItemKind::Enum(EnumItem::new(
                     enum_scope_path.clone(),
-                    generics.clone(),
+                    params.clone(),
                     item.clone(),
                 )),
             };
@@ -166,7 +167,7 @@ fn init_scopes_for_item(
                         variant: variant.ident.clone(),
                     },
                     arc_variant.clone(),
-                    generics.clone(),
+                    params.clone(),
                     syn_generics.clone(),
                 );
                 enum_scope.type_namespace.add(
@@ -256,7 +257,7 @@ fn init_scopes_for_item(
                 ScopePathComponent::Function(item.sig.ident.clone()),
             )?;
             let fn_scope = context.scopes.scope_mut(&fn_scope_path)?;
-            let generics = register_generic_params(fn_scope, &item.sig.generics)?;
+            let params = register_params(fn_scope, &item.sig.generics)?;
             let visibility = parse_visibility(
                 ItemGraph::new(&context.scopes),
                 scope_path,
@@ -269,7 +270,7 @@ fn init_scopes_for_item(
                     visibility,
                     kind: ValueNamespaceItemKind::Function(FunctionItem::new(
                         fn_scope_path.clone(),
-                        generics,
+                        params,
                         item.clone(),
                     )),
                 },
@@ -286,7 +287,7 @@ fn init_scopes_for_item(
             let impl_scope_path = context
                 .scopes
                 .add_scope(scope_path, ScopePathComponent::impl_(item))?;
-            register_generic_params(context.scopes.scope_mut(&impl_scope_path)?, &item.generics)?;
+            register_params(context.scopes.scope_mut(&impl_scope_path)?, &item.generics)?;
             for item in &item.items {
                 init_scopes_for_impl_item(context, &impl_scope_path, item)?;
             }
@@ -377,7 +378,7 @@ fn init_scopes_for_item(
             let struct_scope_path = context
                 .scopes
                 .add_scope(scope_path, ScopePathComponent::Type(item.ident.clone()))?;
-            let generics = register_generic_params(
+            let generics = register_params(
                 context.scopes.scope_mut(&struct_scope_path)?,
                 &item.generics,
             )?;
@@ -427,10 +428,8 @@ fn init_scopes_for_item(
                 &item.vis,
                 ErrorLevel::Detailed,
             )?;
-            let generics = register_generic_params(
-                context.scopes.scope_mut(&trait_scope_path)?,
-                &item.generics,
-            )?;
+            let generics =
+                register_params(context.scopes.scope_mut(&trait_scope_path)?, &item.generics)?;
             let trait_path = TraitPath {
                 parent_scope_path: scope_path.clone(),
                 ident: item.ident.clone(),
@@ -460,7 +459,7 @@ fn init_scopes_for_item(
                             ScopePathComponent::Function(item.sig.ident.clone()),
                         )?;
                         let fn_scope = context.scopes.scope_mut(&fn_scope_path)?;
-                        register_generic_params(fn_scope, &item.sig.generics)?;
+                        register_params(fn_scope, &item.sig.generics)?;
                         if let Some(default) = &item.default {
                             for statement in &default.stmts {
                                 init_scopes_for_statement(context, &fn_scope_path, statement)?;
@@ -473,7 +472,7 @@ fn init_scopes_for_item(
                             ScopePathComponent::Type(item.ident.clone()),
                         )?;
                         let type_scope = context.scopes.scope_mut(&type_scope_path)?;
-                        register_generic_params(type_scope, &item.generics)?;
+                        register_params(type_scope, &item.generics)?;
                     }
                     syn::TraitItem::Macro(_) | syn::TraitItem::Verbatim(_) | _ => {}
                 }
@@ -507,7 +506,7 @@ fn init_scopes_for_item(
                 &item.vis,
                 ErrorLevel::Detailed,
             )?;
-            let type_params = register_generic_params(
+            let type_params = register_params(
                 context.scopes.scope_mut(&type_alias_scope_path)?,
                 &item.generics,
             )?;
@@ -602,7 +601,7 @@ fn init_scopes_for_item(
                     scope_path,
                     ScopePathComponent::Function(fn_no_body.sig.ident.clone()),
                 )?;
-                let generics = register_generic_params(
+                let generics = register_params(
                     context.scopes.scope_mut(&fn_scope_path)?,
                     &fn_no_body.sig.generics,
                 )?;
@@ -858,7 +857,7 @@ fn init_scopes_for_impl_item(
                 scope_path,
                 ScopePathComponent::Function(item.sig.ident.clone()),
             )?;
-            register_generic_params(
+            register_params(
                 context.scopes.scope_mut(&fn_scope_path)?,
                 &item.sig.generics,
             )?;
@@ -872,7 +871,7 @@ fn init_scopes_for_impl_item(
                 .scopes
                 .add_scope(scope_path, ScopePathComponent::Type(item.ident.clone()))?;
             let type_scope = context.scopes.scope_mut(&type_scope_path)?;
-            register_generic_params(type_scope, &item.generics)?;
+            register_params(type_scope, &item.generics)?;
         }
         syn::ImplItem::Macro(_) | syn::ImplItem::Verbatim(_) => {}
         other => warn!(?other, "unknown item"),
@@ -880,23 +879,20 @@ fn init_scopes_for_impl_item(
     Ok(())
 }
 
-fn register_generic_params(
-    scope: &mut Scope,
-    generics: &syn::Generics,
-) -> Result<Vec<TypeParameter>> {
+fn register_params(scope: &mut Scope, generics: &syn::Generics) -> Result<Vec<Parameter>> {
     ensure!(
-        scope.type_params.is_empty(),
+        scope.params.is_empty(),
         ErrorLevel::Detailed,
-        "scope already has generics"
+        "params already registered for this scope"
     );
-    let mut output = Vec::new();
+    let mut output = Vec::<Parameter>::new();
     if let Some(ScopePathComponent::Trait(ident)) = scope.path.last() {
         let param = TypeParameter::new(
             scope.path.clone(),
             Ident::new("Self", ident.span().clone()),
             None,
         );
-        output.push(param.clone());
+        output.push(param.clone().into());
         scope.self_type = Some(Type::Parameter(param));
     }
     for param in &generics.params {
@@ -904,19 +900,25 @@ fn register_generic_params(
             syn::GenericParam::Lifetime(_) => {
                 // TODO: support lifetime params
             }
-            syn::GenericParam::Type(type_param) => {
+            syn::GenericParam::Type(param) => {
                 let param = TypeParameter::new(
                     scope.path.clone(),
-                    type_param.ident.clone(),
-                    type_param.default.clone(),
+                    param.ident.clone(),
+                    param.default.clone(),
                 );
-                output.push(param);
+                output.push(param.into());
             }
-            syn::GenericParam::Const(_) => {
-                // TODO: support const parameters
+            syn::GenericParam::Const(param) => {
+                let param = ConstParameter::new(
+                    scope.path.clone(),
+                    param.ident.clone(),
+                    param.ty.clone(),
+                    param.default.clone(),
+                );
+                output.push(param.into());
             }
         }
     }
-    scope.type_params = output.clone();
+    scope.params = output.clone();
     Ok(output)
 }

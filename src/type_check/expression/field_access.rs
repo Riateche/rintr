@@ -1,6 +1,6 @@
 use {
     crate::{
-        definitions::{FieldsDefinitionKind, StructDefinition},
+        definitions::{FieldsDefinitionKind, ParamMapping, StructDefinition},
         error::{Error, ErrorId, ErrorLevel, Result, ResultCollector, WithErrSpan},
         packages::Definitions,
         type_::{TupleType, Type},
@@ -17,7 +17,6 @@ use {
         },
     },
     cadd::convert::IntoType,
-    indexmap::IndexMap,
     serde::{Deserialize, Serialize},
     syn::spanned::Spanned,
 };
@@ -32,7 +31,7 @@ impl FieldAccessKind {
     pub fn substitute_params(
         &self,
         context: Definitions<'_>,
-        mapping: &IndexMap<Type, Type>,
+        mapping: &ParamMapping,
         error_level: ErrorLevel,
     ) -> Result<Self> {
         Ok(match self {
@@ -169,7 +168,7 @@ impl FieldAccessExpression {
     pub fn substitute_params(
         &self,
         context: Definitions<'_>,
-        mapping: &IndexMap<Type, Type>,
+        mapping: &ParamMapping,
         error_level: ErrorLevel,
     ) -> Result<Self> {
         Ok(Self {

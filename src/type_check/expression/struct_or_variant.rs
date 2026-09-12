@@ -1,21 +1,10 @@
 use {
     crate::{
-        bail,
-        definitions::{FieldDefinition, FieldsDefinitionKind, StructOrVariantDefinition},
-        error::{Error, ErrorId, ErrorLevel, Result, ResultCollector, WithErrSpan},
-        packages::Definitions,
-        path_resolver::{PathContext, resolve_path_as_struct_variant_or_union},
-        type_::Type,
-        type_check::{
+        bail, definitions::{FieldDefinition, FieldsDefinitionKind, ParamMapping, StructOrVariantDefinition}, error::{Error, ErrorId, ErrorLevel, Result, ResultCollector, WithErrSpan}, packages::Definitions, path_resolver::{PathContext, resolve_path_as_struct_variant_or_union}, type_::Type, type_check::{
             context::AnalysisContext, expression::Expression, member_text,
             missing_fields_error_text,
         },
-    },
-    cadd::convert::IntoType,
-    indexmap::IndexMap,
-    itertools::Itertools,
-    serde::{Deserialize, Serialize},
-    syn::{Ident, spanned::Spanned},
+    }, cadd::convert::IntoType, itertools::Itertools, serde::{Deserialize, Serialize}, syn::{Ident, spanned::Spanned},
 };
 
 /// Field of `definition` that `member` refers to, if any.
@@ -51,7 +40,7 @@ impl FieldValue {
     pub fn substitute_params(
         &self,
         context: Definitions<'_>,
-        mapping: &IndexMap<Type, Type>,
+        mapping: &ParamMapping,
         error_level: ErrorLevel,
     ) -> Result<Self> {
         Ok(Self {
@@ -267,7 +256,7 @@ impl StructOrVariantExpression {
     pub fn substitute_params(
         &self,
         context: Definitions<'_>,
-        mapping: &IndexMap<Type, Type>,
+        mapping: &ParamMapping,
         error_level: ErrorLevel,
     ) -> Result<Self> {
         Ok(Self {

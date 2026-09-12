@@ -1,14 +1,7 @@
 use {
     crate::{
-        bail,
-        error::{ErrorLevel, Result, unsupported_spanless},
-        execution::MemoryRef,
-        packages::Definitions,
-        type_::Type,
-    },
-    indexmap::IndexMap,
-    serde::{Deserialize, Serialize},
-    std::fmt::{self, Display},
+        bail, definitions::ParamMapping, error::{ErrorLevel, Result, unsupported_spanless}, execution::MemoryRef, packages::Definitions, type_::Type,
+    }, serde::{Deserialize, Serialize}, std::fmt::{self, Display},
 };
 
 #[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize)]
@@ -30,7 +23,7 @@ impl SliceType {
     pub fn substitute_params(
         &self,
         context: Definitions<'_>,
-        mapping: &IndexMap<Type, Type>,
+        mapping: &ParamMapping,
         error_level: ErrorLevel,
     ) -> Result<Self> {
         Ok(Self::new(self.item.substitute_params(

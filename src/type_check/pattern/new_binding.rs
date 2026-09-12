@@ -1,17 +1,7 @@
 use {
     crate::{
-        error::{ErrorLevel, Result},
-        execution::{ExecutionContext, MemoryRef, Place},
-        packages::Definitions,
-        type_::Type,
-        type_check::{Binding, LocalId, context::AnalysisContext, pattern::Pattern},
-    },
-    derive_more::From,
-    indexmap::IndexMap,
-    proc_macro2::Span,
-    serde::{Deserialize, Serialize},
-    std::borrow::Cow,
-    syn::spanned::Spanned,
+        definitions::ParamMapping, error::{ErrorLevel, Result}, execution::{ExecutionContext, MemoryRef, Place}, packages::Definitions, type_::Type, type_check::{Binding, LocalId, context::AnalysisContext, pattern::Pattern},
+    }, derive_more::From, proc_macro2::Span, serde::{Deserialize, Serialize}, std::borrow::Cow, syn::spanned::Spanned,
 };
 
 #[derive(Debug, Clone, From, Serialize, Deserialize)]
@@ -107,7 +97,7 @@ impl NewBindingPattern {
     pub fn substitute_params(
         &self,
         context: Definitions<'_>,
-        mapping: &IndexMap<Type, Type>,
+        mapping: &ParamMapping,
         error_level: ErrorLevel,
     ) -> Result<Self> {
         Ok(Self {

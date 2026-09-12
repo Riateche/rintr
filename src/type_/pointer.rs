@@ -1,8 +1,8 @@
 use {
     crate::{
-        ErrorLevel, PackageId, Result, execution::MemoryRef, packages::Definitions, type_::Type,
+        ErrorLevel, PackageId, Result, definitions::ParamMapping, execution::MemoryRef,
+        packages::Definitions, type_::Type,
     },
-    indexmap::IndexMap,
     serde::{Deserialize, Serialize},
     std::fmt,
 };
@@ -40,7 +40,7 @@ impl PointerType {
     pub fn substitute_params(
         &self,
         context: Definitions<'_>,
-        mapping: &IndexMap<Type, Type>,
+        mapping: &ParamMapping,
         error_level: ErrorLevel,
     ) -> Result<Self> {
         Ok(Self::new(

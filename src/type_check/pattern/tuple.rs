@@ -1,5 +1,6 @@
 use {
     crate::{
+        definitions::ParamMapping,
         ensure,
         error::{ErrorLevel, Result, WithErrSpan},
         execution::{ExecutionContext, MemoryRef, Place, Projection},
@@ -7,7 +8,6 @@ use {
         type_::{TupleType, Type},
         type_check::{context::AnalysisContext, pattern::Pattern},
     },
-    indexmap::IndexMap,
     serde::{Deserialize, Serialize},
     syn::spanned::Spanned,
 };
@@ -90,7 +90,7 @@ impl TuplePattern {
     pub fn substitute_params(
         &self,
         context: Definitions<'_>,
-        mapping: &IndexMap<Type, Type>,
+        mapping: &ParamMapping,
         error_level: ErrorLevel,
     ) -> Result<Self> {
         Ok(Self {

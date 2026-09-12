@@ -3,7 +3,8 @@ use {
         bail,
         definitions::{
             ConstDefinition, EnumVariantDefinition, FunctionDefinition, ImplItemDefinition,
-            StructDefinition, StructVariantOrUnionDefinition, TraitInstance, TypeParameters,
+            ParamMapping, Parameters, StructDefinition, StructVariantOrUnionDefinition,
+            TraitInstance,
         },
         error::{ErrorId, ErrorLevel, Result, WithErrSpan, unsupported},
         namespace::{
@@ -21,7 +22,6 @@ use {
         type_::Type,
     },
     derive_more::From,
-    indexmap::IndexMap,
     serde::{Deserialize, Serialize},
     syn::spanned::Spanned,
 };
@@ -261,9 +261,9 @@ pub enum ValueDefinition {
 }
 
 impl ValueDefinition {
-    pub fn type_params(&self) -> Option<&TypeParameters> {
+    pub fn type_params(&self) -> Option<&Parameters> {
         match self {
-            ValueDefinition::Function(definition) => Some(definition.type_params()),
+            ValueDefinition::Function(definition) => Some(definition.params()),
             ValueDefinition::Struct(definition) => Some(definition.type_params()),
             ValueDefinition::Variant(definition) => Some(definition.enum_().type_params()),
             ValueDefinition::Const(_) => None,
@@ -273,7 +273,7 @@ impl ValueDefinition {
     pub fn substitute_params(
         &self,
         context: Definitions<'_>,
-        mapping: &IndexMap<Type, Type>,
+        mapping: &ParamMapping,
         error_level: ErrorLevel,
     ) -> Result<Self> {
         let output = match self {

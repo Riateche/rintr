@@ -73,7 +73,7 @@ fn resolve_path_as_type_single_stage(
             TypeNamespaceItemKind::Enum(item) => {
                 ensure_generics_set(
                     args.path,
-                    item.type_params(),
+                    item.params(),
                     || item.description_for_error(),
                     args.error_level,
                 )?;
@@ -88,7 +88,7 @@ fn resolve_path_as_type_single_stage(
             TypeNamespaceItemKind::Struct(item) => {
                 ensure_generics_set(
                     args.path,
-                    item.type_params(),
+                    item.params(),
                     || item.description_for_error(),
                     args.error_level,
                 )?;
@@ -107,7 +107,7 @@ fn resolve_path_as_type_single_stage(
             TypeNamespaceItemKind::TypeAlias(item) => {
                 ensure_generics_set(
                     args.path,
-                    item.type_params(),
+                    item.params(),
                     || item.description_for_error(),
                     args.error_level,
                 )?;
@@ -195,7 +195,7 @@ fn lookup_explicit_segment_in_type_params_and_namespace(
                 let scope = ctx.interpreter.scopes().get(current_scope_path)?;
                 // Type parameters take precedence over items in scope.
                 if ctx.is_first_segment
-                    && let Some(param) = scope.find_generic_param(&ctx.segment.ident)
+                    && let Some(param) = scope.find_type_param(&ctx.segment.ident)
                 {
                     return Ok(ResolvedPath::Type(Type::Parameter(param.clone())));
                 } else if let Some((item_ident, item)) =

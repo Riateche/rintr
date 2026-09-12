@@ -2,16 +2,15 @@
 
 use {
     crate::{
+        definitions::ParamMapping,
         error::{ErrorLevel, Result},
         execution::{
             Block, Rvalue,
             place::{Operand, Place},
         },
         packages::Definitions,
-        type_::Type,
         type_check::{Label, LocalId, Pattern},
     },
-    indexmap::IndexMap,
     proc_macro2::Span,
 };
 
@@ -139,7 +138,7 @@ impl Statement {
     pub(super) fn substitute_params(
         &self,
         context: Definitions<'_>,
-        mapping: &IndexMap<Type, Type>,
+        mapping: &ParamMapping,
         error_level: ErrorLevel,
     ) -> Result<Self> {
         let block = |block: &Block| block.substitute_params(context, mapping, error_level);

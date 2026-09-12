@@ -2,7 +2,7 @@ use {
     crate::{
         bail,
         definitions::{
-            EnumVariantDiscriminantValue, FieldDefinition, FieldsDefinitionKind,
+            EnumVariantDiscriminantValue, FieldDefinition, FieldsDefinitionKind, ParamMapping,
             StructOrVariantDefinition,
         },
         error::{Error, ErrorId, ErrorLevel, Result, WithErrSpan},
@@ -13,7 +13,6 @@ use {
     },
     cadd::convert::IntoType,
     derive_more::From,
-    indexmap::IndexMap,
     proc_macro2::Span,
     serde::{Deserialize, Serialize},
     std::{borrow::Cow, collections::HashSet},
@@ -131,7 +130,7 @@ impl StructOrVariantPattern {
     pub fn substitute_params(
         &self,
         context: Definitions<'_>,
-        mapping: &IndexMap<Type, Type>,
+        mapping: &ParamMapping,
         error_level: ErrorLevel,
     ) -> Result<Self> {
         Ok(Self {
@@ -175,7 +174,7 @@ impl PatternField {
     pub fn substitute_params(
         &self,
         context: Definitions<'_>,
-        mapping: &IndexMap<Type, Type>,
+        mapping: &ParamMapping,
         error_level: ErrorLevel,
     ) -> Result<Self> {
         Ok(Self {
@@ -411,7 +410,7 @@ impl PatternFields {
     pub fn substitute_params(
         &self,
         context: Definitions<'_>,
-        mapping: &IndexMap<Type, Type>,
+        mapping: &ParamMapping,
         error_level: ErrorLevel,
     ) -> Result<Self> {
         let substitute_fields = |fields: &[PatternField]| {

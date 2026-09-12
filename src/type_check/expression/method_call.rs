@@ -1,12 +1,6 @@
 use {
     crate::{
-        Error, ErrorId, bail,
-        definitions::MethodDefinition,
-        error::{Context, ErrorLevel, Result, ResultCollector, VecErrorDetailExt, WithErrSpan},
-        packages::Definitions,
-        packages::find_matching_method,
-        type_::{RefType, Type},
-        type_check::{
+        Error, ErrorId, bail, definitions::{MethodDefinition, ParamMapping}, error::{Context, ErrorLevel, Result, ResultCollector, VecErrorDetailExt, WithErrSpan}, packages::{Definitions, find_matching_method}, type_::{RefType, Type}, type_check::{
             context::AnalysisContext,
             expression::{
                 CallExpression, Expression,
@@ -16,12 +10,7 @@ use {
                 unary::SynExprUnary,
             },
         },
-    },
-    indexmap::IndexMap,
-    proc_macro2::Span,
-    serde::{Deserialize, Serialize},
-    std::iter::once,
-    syn::spanned::Spanned,
+    }, proc_macro2::Span, serde::{Deserialize, Serialize}, std::iter::once, syn::spanned::Spanned,
 };
 
 // Temporary representation, should be promoted to `CallExpression`.
@@ -244,7 +233,7 @@ impl MethodCallExpression {
     pub fn substitute_params(
         &self,
         context: Definitions<'_>,
-        mapping: &IndexMap<Type, Type>,
+        mapping: &ParamMapping,
         error_level: ErrorLevel,
     ) -> Result<Self> {
         Ok(Self {

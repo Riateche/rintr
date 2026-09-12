@@ -2,13 +2,14 @@
 
 use {
     crate::{
-        definitions::{FieldsDefinitionKind, FunctionDefinition, TypeParameter, TypeParameters},
+        definitions::{
+            FieldsDefinitionKind, FunctionDefinition, ParamMapping, Parameter, Parameters,
+        },
         error::{Error, ErrorId, ErrorLevel, Result},
         packages::Definitions,
         scope_path::ScopePath,
         type_::{FnType, StructType, Type},
     },
-    indexmap::IndexMap,
     serde::{Deserialize, Serialize},
     std::{
         fmt::{Debug, Display},
@@ -21,7 +22,7 @@ use {
 #[derive(Debug, Serialize, Deserialize)]
 struct StructItemInner {
     struct_scope_path: ScopePath,
-    generics: Vec<TypeParameter>,
+    params: Vec<Parameter>,
     #[serde(with = "serde_rc")]
     item: Arc<syn::ItemStruct>,
 }
@@ -48,12 +49,12 @@ impl Hash for StructItem {
 impl StructItem {
     pub fn new(
         struct_scope_path: ScopePath,
-        generics: Vec<TypeParameter>,
+        params: Vec<Parameter>,
         item: Arc<syn::ItemStruct>,
     ) -> Self {
         Self(Arc::new(StructItemInner {
             struct_scope_path,
-            generics,
+            params,
             item,
         }))
     }
@@ -66,8 +67,8 @@ impl StructItem {
         &self.0.item.generics
     }
 
-    pub fn type_params(&self) -> &[TypeParameter] {
-        &self.0.generics
+    pub fn params(&self) -> &[Parameter] {
+        &self.0.params
     }
 
     pub fn definition(
@@ -97,7 +98,7 @@ impl StructItem {
                         context,
                         path,
                         &self.0.item,
-                        self.0.generics.clone(),
+                        self.0.params.clone(),
                         error_level,
                     )
                 },
@@ -114,7 +115,7 @@ struct StructDefinitionInner {
     struct_scope_path: ScopePath,
     ident: Ident,
     fields: FieldsDefinitionKind,
-    type_params: TypeParameters,
+    params: Parameters,
 }
 
 const _: () = const {
@@ -150,7 +151,7 @@ impl StructDefinition {
         context: Definitions<'_>,
         struct_scope_path: &ScopePath,
         item: &syn::ItemStruct,
-        type_parameters: Vec<TypeParameter>,
+        type_parameters: Vec<Parameter>,
         error_level: ErrorLevel,
     ) -> Result<Self> {
         let bounds = context.scope_bounds(struct_scope_path, error_level)?;
@@ -160,7 +161,7 @@ impl StructDefinition {
             struct_scope_path: struct_scope_path.clone(),
             ident: item.ident.clone(),
             fields,
-            type_params: TypeParameters::new(type_parameters, bounds),
+            params: Parameters::new(type_parameters, bounds),
         })))
     }
 
@@ -172,14 +173,14 @@ impl StructDefinition {
         &self.0.ident
     }
 
-    pub fn type_params(&self) -> &TypeParameters {
-        &self.0.type_params
+    pub fn type_params(&self) -> &Parameters {
+        &self.0.params
     }
 
     pub fn as_type(&self) -> StructType {
         StructType::new(
             self.0.struct_scope_path.clone(),
-            self.0.type_params.values().to_vec(),
+            self.0.params.values().to_vec(),
         )
     }
 
@@ -198,10 +199,10 @@ impl StructDefinition {
             fields.iter().map(|f| f.type_().clone()).collect(),
             Type::Struct(StructType::new(
                 self.type_scope().clone(),
-                self.0.type_params.values().to_vec(),
+                self.0.params.values().to_vec(),
             )),
         );
-        let params = self.0.type_params.clone();
+        let params = self.0.params.clone();
         Some(FunctionDefinition::new_from_struct_or_variant(
             self.ident().clone(),
             params.clone(),
@@ -219,16 +220,14 @@ impl StructDefinition {
     pub fn substitute_params(
         &self,
         context: Definitions<'_>,
-        mapping: &IndexMap<Type, Type>,
+        mapping: &ParamMapping,
         error_level: ErrorLevel,
     ) -> Result<Self> {
         Ok(Self(Arc::new(StructDefinitionInner {
-            type_params: self.0.type_params.substitute_params(
-                context,
-                mapping,
-                None,
-                error_level,
-            )?,
+            params: self
+                .0
+                .params
+                .substitute_params(context, mapping, None, error_level)?,
             struct_scope_path: self.0.struct_scope_path.clone(),
             ident: self.0.ident.clone(),
             fields: self
@@ -248,7 +247,7 @@ struct StructValueItemInner {
     struct_scope_path: ScopePath,
     #[serde(with = "serde_rc")]
     item: Arc<syn::ItemStruct>,
-    generics: Vec<TypeParameter>,
+    params: Vec<Parameter>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -264,12 +263,12 @@ impl StructValueItem {
     pub fn new(
         struct_scope_path: ScopePath,
         item: Arc<syn::ItemStruct>,
-        generics: Vec<TypeParameter>,
+        generics: Vec<Parameter>,
     ) -> Self {
         Self(Arc::new(StructValueItemInner {
             struct_scope_path,
             item,
-            generics,
+            params: generics,
         }))
     }
 
@@ -308,7 +307,7 @@ impl StructValueItem {
                         context,
                         path,
                         &self.0.item,
-                        self.0.generics.clone(),
+                        self.0.params.clone(),
                         error_level,
                     )
                 },

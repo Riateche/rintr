@@ -1,11 +1,10 @@
 use {
     crate::{
+        definitions::ParamMapping,
         error::{ErrorLevel, Result},
         packages::Definitions,
-        type_::Type,
         type_check::{context::AnalysisContext, expression::Expression, local::Local},
     },
-    indexmap::IndexMap,
     serde::{Deserialize, Serialize},
     syn::Token,
 };
@@ -71,7 +70,7 @@ impl Statement {
     pub fn substitute_params(
         &self,
         context: Definitions<'_>,
-        mapping: &IndexMap<Type, Type>,
+        mapping: &ParamMapping,
         error_level: ErrorLevel,
     ) -> Result<Self> {
         Ok(match self {

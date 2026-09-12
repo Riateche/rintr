@@ -10,13 +10,7 @@
 
 use {
     crate::{
-        bail,
-        definitions::{MethodDefinition, TraitInstance},
-        error::{Context, Error, ErrorId, ErrorLevel, Result, ResultCollector},
-        operators::WELL_KNOWN_TRAITS,
-        packages::{Definitions, TraitRequest},
-        type_::{RefType, Type, UnresolvedAssociatedType},
-        type_check::{
+        bail, definitions::{MethodDefinition, ParamMapping, ParameterValue, TraitInstance}, error::{Context, Error, ErrorId, ErrorLevel, Result, ResultCollector}, operators::WELL_KNOWN_TRAITS, packages::{Definitions, TraitRequest}, type_::{RefType, Type, UnresolvedAssociatedType}, type_check::{
             context::AnalysisContext,
             expression::{
                 Expression, ExpressionKind,
@@ -28,11 +22,7 @@ use {
                 unary::{SynExprUnary, UnaryExpression},
             },
         },
-    },
-    indexmap::IndexMap,
-    proc_macro2::Span,
-    serde::{Deserialize, Serialize},
-    syn::{Ident, spanned::Spanned},
+    }, proc_macro2::Span, serde::{Deserialize, Serialize}, syn::{Ident, spanned::Spanned},
 };
 
 // Temporary representation, should be promoted to `CallExpression`.
@@ -86,7 +76,7 @@ fn index_trait(
     };
     Ok(TraitInstance::new(
         context.interpreter.scopes.trait_item(path)?.clone(),
-        vec![index_type.clone()],
+        vec![index_type.clone().into()],
     ))
 }
 
@@ -158,10 +148,10 @@ fn index_lookup(
         if path != &WELL_KNOWN_TRAITS.index && path != &WELL_KNOWN_TRAITS.index_mut {
             continue;
         }
-        if let Some(argument) = instance.arguments().first()
-            && !candidates_from_bounds.contains(argument)
+        if let Some(ParameterValue::Type(param)) = instance.params().first()
+            && !candidates_from_bounds.contains(param)
         {
-            candidates_from_bounds.push(argument.clone());
+            candidates_from_bounds.push(param.clone());
         }
     }
     if !candidates_from_bounds.is_empty() {
@@ -210,7 +200,8 @@ fn index_lookup(
     };
     let candidates: Vec<Type> = impls
         .iter()
-        .filter_map(|impl_| impl_.trait_instance().arguments().first().cloned())
+        .filter_map(|impl_| impl_.trait_instance().params().first())
+        .filter_map(|p| p.as_type().cloned())
         .collect();
     if candidates.is_empty() {
         return Ok(IndexInfo::NoIndex);
@@ -464,7 +455,7 @@ impl IndexExpression {
     pub fn substitute_params(
         &self,
         context: Definitions<'_>,
-        mapping: &IndexMap<Type, Type>,
+        mapping: &ParamMapping,
         error_level: ErrorLevel,
     ) -> Result<Self> {
         Ok(Self {

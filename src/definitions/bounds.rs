@@ -1,7 +1,7 @@
 use {
     crate::{
         ScopePath,
-        definitions::TraitInstance,
+        definitions::{ParamMapping, TraitInstance},
         ensure,
         error::{Error, ErrorId, ErrorLevel, Result, unsupported},
         operators::WELL_KNOWN_TRAITS,
@@ -9,7 +9,6 @@ use {
         path_resolver::{PathContext, resolve_path_as_trait},
         type_::{Type, syn_type_to_type},
     },
-    indexmap::IndexMap,
     proc_macro2::Span,
     serde::{Deserialize, Serialize},
     syn::{Token, punctuated::Punctuated, spanned::Spanned},
@@ -197,7 +196,7 @@ impl Bounds {
     pub fn substitute_params(
         &self,
         context: Definitions<'_>,
-        mapping: &IndexMap<Type, Type>,
+        mapping: &ParamMapping,
         known_impl: Option<&(Type, TraitInstance)>,
         error_level: ErrorLevel,
     ) -> Result<Bounds> {
@@ -238,9 +237,10 @@ impl Bounds {
                         }
                         if new_trait_instance.trait_().trait_path() == &WELL_KNOWN_TRAITS.fn_once
                             && let Type::Fn(type_) = &new_type
-                            && new_trait_instance.arguments().len() == 1
-                            && let Some(trait_fn_args) =
-                                new_trait_instance.arguments()[0].as_tuple()
+                            && new_trait_instance.params().len() == 1
+                            && let Some(trait_fn_args) = new_trait_instance.params()[0]
+                                .as_type()
+                                .and_then(|t| t.as_tuple())
                             && type_.arguments().len() == trait_fn_args.fields().len()
                             && type_
                                 .arguments()
@@ -257,9 +257,9 @@ impl Bounds {
                         }
                         if new_type.has_type_params()
                             || new_trait_instance
-                                .arguments()
+                                .params()
                                 .iter()
-                                .any(|p| p.has_type_params())
+                                .any(|p| p.as_type().is_some_and(|t| t.has_type_params()))
                         {
                             new_requirements.push(Requirement::Trait(new_trait_instance));
                         } else {

@@ -1,13 +1,7 @@
 use {
     crate::{
-        error::{ErrorLevel, Result, ResultCollector},
-        packages::Definitions,
-        type_::Type,
-        type_check::{context::AnalysisContext, expression::Expression},
-    },
-    indexmap::IndexMap,
-    serde::{Deserialize, Serialize},
-    syn::spanned::Spanned,
+        definitions::ParamMapping, error::{ErrorLevel, Result, ResultCollector}, packages::Definitions, type_::Type, type_check::{context::AnalysisContext, expression::Expression},
+    }, serde::{Deserialize, Serialize}, syn::spanned::Spanned,
 };
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -50,7 +44,7 @@ impl ReturnExpression {
     pub fn substitute_params(
         &self,
         context: Definitions<'_>,
-        mapping: &IndexMap<Type, Type>,
+        mapping: &ParamMapping,
         error_level: ErrorLevel,
     ) -> Result<Self> {
         Ok(Self {

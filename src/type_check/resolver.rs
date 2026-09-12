@@ -1,10 +1,9 @@
 use {
-    crate::error::WithErrSpan,
     crate::{
         Context, Error, ErrorId, ErrorLevel, Result, ScopePath, bail,
-        definitions::TypeParameters,
+        definitions::{ParamMapping, Parameters},
         ensure,
-        error::ResultCollector,
+        error::{ResultCollector, WithErrSpan},
         packages::Definitions,
         type_::Type,
         type_check::{
@@ -60,8 +59,8 @@ impl SynFnOrConst {
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct AnalysisInput {
     pub syn_repr: SynFnOrConst,
-    pub generics: TypeParameters,
-    pub impl_or_trait_generics: Option<TypeParameters>,
+    pub generics: Parameters,
+    pub impl_or_trait_generics: Option<Parameters>,
     pub type_: Type,
     // fn scope for fn, parent scope for const
     pub scope_path: ScopePath,
@@ -87,7 +86,7 @@ pub fn resolve_function_or_const(
         SynFnOrConst::Const(_) => BindingFrameKind::Const,
     };
     let frame = binding_frames.push_frame(frame_kind, input.scope_path.clone());
-    if input.generics.current_mapping().next().is_some() {
+    if !input.generics.current_mapping().is_empty() {
         // not analysing already instantiated function
         bail!(
             ErrorLevel::Detailed,
@@ -96,7 +95,7 @@ pub fn resolve_function_or_const(
     }
     frame.add_bounds(input.generics.bounds());
     if let Some(impl_generics) = &input.impl_or_trait_generics {
-        if impl_generics.current_mapping().next().is_some() {
+        if !impl_generics.current_mapping().is_empty() {
             // not analysing already instantiated function
             bail!(
                 ErrorLevel::Detailed,
@@ -106,8 +105,8 @@ pub fn resolve_function_or_const(
         frame.add_bounds(impl_generics.bounds());
     }
     let bounds = frame.bounds().clone();
-    let mut current_type_substitutions = IndexMap::new();
-    let mut new_type_substitutions = IndexMap::new();
+    let mut current_type_substitutions = ParamMapping::new();
+    let mut new_type_substitutions = ParamMapping::new();
     let mut locals = IndexMap::new();
     let mut details = Vec::new();
     let known_params = input
@@ -247,7 +246,7 @@ pub fn resolve_function_or_const(
         } else {
             context
                 .current_type_substitutions
-                .extend(context.new_type_substitutions.drain(..));
+                .drain_from(context.new_type_substitutions);
         }
 
         if *context.had_progress {

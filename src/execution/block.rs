@@ -1,12 +1,11 @@
 use {
     crate::{
         ErrorLevel, Result,
+        definitions::ParamMapping,
         execution::{Statement, place::Place},
         packages::Definitions,
-        type_::Type,
         type_check::LocalId,
     },
-    indexmap::IndexMap,
 };
 
 #[derive(Debug, Clone, Default)]
@@ -33,7 +32,7 @@ impl Block {
     pub fn substitute_params(
         &self,
         context: Definitions<'_>,
-        mapping: &IndexMap<Type, Type>,
+        mapping: &ParamMapping,
         error_level: ErrorLevel,
     ) -> Result<Self> {
         Ok(Self {

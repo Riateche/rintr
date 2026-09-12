@@ -4,8 +4,8 @@ use {
         bail,
         cache::Partial,
         definitions::{
-            ConstDefinition, ImplItemDefinition, MethodDefinition, TraitImplItemKind,
-            TypeParameter, TypeParameters,
+            ConstDefinition, ImplItemDefinition, MethodDefinition, ParamMapping, Parameter,
+            ParameterValue, Parameters, TraitImplItemKind, TypeParameter,
             bounds::{Bounds, Requirement, parse_requirements},
             trait_impl::{AssociatedTypeDefinition, AssociatedTypeParseInput},
         },
@@ -19,7 +19,6 @@ use {
     derivative::Derivative,
     derive_more::PartialEq,
     foldhash::HashSet,
-    indexmap::IndexMap,
     itertools::Itertools,
     serde::{Deserialize, Serialize},
     std::{
@@ -131,7 +130,7 @@ struct TraitItemInner {
     #[derivative(Debug = "ignore")]
     syn_item: syn::ItemTrait,
     items: Vec<TraitItemItem>,
-    generics: Vec<TypeParameter>,
+    params: Vec<Parameter>,
 }
 
 /// Type namespace item corresponding to a trait.
@@ -147,14 +146,14 @@ pub struct TraitItem(#[serde(with = "serde_rc")] Arc<TraitItemInner>);
 #[derive(Clone, PartialEq, Eq, Hash, Serialize, Deserialize)]
 pub struct TraitInstance {
     trait_: TraitItem,
-    arguments: Vec<Type>,
+    params: Vec<ParameterValue>,
 }
 
 impl fmt::Debug for TraitInstance {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         f.debug_struct("TraitInstance")
             .field("trait_", &self.trait_.trait_path())
-            .field("arguments", &self.arguments)
+            .field("arguments", &self.params)
             .finish()
     }
 }
@@ -162,24 +161,24 @@ impl fmt::Debug for TraitInstance {
 impl Display for TraitInstance {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         write!(f, "{}", self.trait_.trait_path())?;
-        if !self.arguments.is_empty() {
-            write!(f, "<{}>", self.arguments.iter().format(", "))?;
+        if !self.params.is_empty() {
+            write!(f, "<{}>", self.params.iter().format(", "))?;
         }
         Ok(())
     }
 }
 
 impl TraitInstance {
-    pub fn new(trait_: TraitItem, arguments: Vec<Type>) -> Self {
-        Self { trait_, arguments }
+    pub fn new(trait_: TraitItem, params: Vec<ParameterValue>) -> Self {
+        Self { trait_, params }
     }
 
     pub fn trait_(&self) -> &TraitItem {
         &self.trait_
     }
 
-    pub fn arguments(&self) -> &[Type] {
-        &self.arguments
+    pub fn params(&self) -> &[ParameterValue] {
+        &self.params
     }
 
     pub fn description_for_error(&self) -> String {
@@ -189,13 +188,13 @@ impl TraitInstance {
     pub fn substitute_params(
         &self,
         context: Definitions<'_>,
-        mapping: &IndexMap<Type, Type>,
+        mapping: &ParamMapping,
         error_level: ErrorLevel,
     ) -> Result<Self> {
         Ok(Self {
             trait_: self.trait_.clone(),
-            arguments: self
-                .arguments
+            params: self
+                .params
                 .iter()
                 .map(|arg| arg.substitute_params(context, mapping, error_level))
                 .collect::<Result<Vec<_>>>()?,
@@ -207,14 +206,13 @@ impl TraitInstance {
         context: Definitions<'_>,
         error_level: ErrorLevel,
     ) -> Result<TraitDefinition> {
-        let mapping = self
-            .trait_
-            .explicit_generics()
-            .iter()
-            .cloned()
-            .map(Type::Parameter)
-            .zip(self.arguments.iter().cloned())
-            .collect();
+        let mapping = ParamMapping::from_pairs(
+            self.trait_
+                .explicit_params()
+                .iter()
+                .cloned()
+                .zip(self.params.iter().cloned()),
+        );
         self.trait_
             .definition(context, error_level)?
             .substitute_params(context, &mapping, error_level)
@@ -234,11 +232,7 @@ impl Hash for TraitItem {
 }
 
 impl TraitItem {
-    pub fn new(
-        trait_path: TraitPath,
-        generics: Vec<TypeParameter>,
-        syn_item: syn::ItemTrait,
-    ) -> Self {
+    pub fn new(trait_path: TraitPath, params: Vec<Parameter>, syn_item: syn::ItemTrait) -> Self {
         let items = syn_item
             .items
             .iter()
@@ -273,7 +267,7 @@ impl TraitItem {
             .collect();
         Self(Arc::new(TraitItemInner {
             trait_path,
-            generics,
+            params,
             syn_item,
             items,
         }))
@@ -284,21 +278,23 @@ impl TraitItem {
     }
 
     /// Trait's generic arguments excluding implicit `Self` parameter.
-    pub fn explicit_generics(&self) -> &[TypeParameter] {
-        self.0.generics.get(1..).unwrap_or_else(|| {
-            tracing::error!("empty generics in trait");
-            &self.0.generics
+    pub fn explicit_params(&self) -> &[Parameter] {
+        self.0.params.get(1..).unwrap_or_else(|| {
+            tracing::error!("empty params in trait");
+            &self.0.params
         })
     }
 
     #[expect(dead_code)]
     pub fn self_param(&self) -> &TypeParameter {
-        &self.0.generics[0]
+        self.0.params[0]
+            .as_type()
+            .expect("first trait param is always Self type")
     }
 
     /// Trait's generic arguments including implicit `Self` parameter.
-    pub fn all_generics(&self) -> &[TypeParameter] {
-        &self.0.generics
+    pub fn all_params(&self) -> &[Parameter] {
+        &self.0.params
     }
 
     pub fn ident(&self) -> &Ident {
@@ -322,10 +318,7 @@ impl TraitItem {
         error_level: ErrorLevel,
     ) -> Result<Bounds> {
         let syn_item = &self.0.syn_item;
-        let params = self.all_generics();
-        let self_param = params
-            .first()
-            .context(error_level, "trait is missing its `Self` parameter")?;
+        let self_param = self.self_param();
         let mut bounds = Bounds::parse(context, trait_scope_path, &syn_item.generics, error_level)?;
         let mut self_requirements = parse_requirements(
             context,
@@ -336,10 +329,9 @@ impl TraitItem {
         )?;
         self_requirements.push(Requirement::Trait(TraitInstance::new(
             self.clone(),
-            self.explicit_generics()
+            self.explicit_params()
                 .iter()
-                .cloned()
-                .map(Type::Parameter)
+                .map(|p| p.to_value())
                 .collect(),
         )));
         bounds.add(Bound::Type {
@@ -456,16 +448,17 @@ impl Display for TraitPath {
 ///
 /// Returns `None` while `Self` is still generic: until it is known, there is no single
 /// implementation the item could refer to.
+// TODO: refactor
 pub fn instantiated_trait(
     context: Definitions<'_>,
-    trait_generics: &TypeParameters,
+    trait_generics: &Parameters,
 ) -> Result<Option<(Type, TraitInstance)>> {
     // `Self` is the first of a trait's generic parameters, and it is declared by the
     // trait, so its declaration scope is the trait's own scope.
     let Some((self_type, arguments)) = trait_generics.values().split_first() else {
         return Ok(None);
     };
-    if self_type.has_type_params() {
+    if self_type.has_params() {
         return Ok(None);
     }
     let (parent_scope_path, trait_component) = trait_generics
@@ -486,9 +479,13 @@ pub fn instantiated_trait(
                 ident,
             })?
             .clone(),
-        arguments: arguments.to_vec(),
+        params: arguments.to_vec(),
     };
-    Ok(Some((self_type.clone(), trait_instance)))
+    let self_type = self_type
+        .as_type()
+        .context(ErrorLevel::Detailed, "Self must be a type param")?
+        .clone();
+    Ok(Some((self_type, trait_instance)))
 }
 
 impl From<TraitPath> for ScopePath {
@@ -538,10 +535,9 @@ impl TraitDefinition {
         let trait_instance = TraitInstance::new(
             trait_item.clone(),
             trait_item
-                .explicit_generics()
+                .explicit_params()
                 .iter()
-                .cloned()
-                .map(Type::Parameter)
+                .map(|p| p.to_value())
                 .collect(),
         );
 
@@ -554,16 +550,10 @@ impl TraitDefinition {
             is_complete: false,
         })));
 
-        let params = trait_item.all_generics();
+        let params = trait_item.all_params();
         let bounds = context.scope_bounds(&trait_scope_path, error_level)?;
-        let type_params = TypeParameters::new(params.to_vec(), bounds.clone());
-        let self_type = Type::Parameter(
-            trait_item
-                .all_generics()
-                .first()
-                .context(error_level, "missing Self param")?
-                .clone(),
-        );
+        let type_params = Parameters::new(params.to_vec(), bounds.clone());
+        let self_type = Type::Parameter(trait_item.self_param().clone());
         // First pass: types only.
         for item in &syn_item.items {
             if let syn::TraitItem::Type(item) = item {
@@ -650,7 +640,7 @@ impl TraitDefinition {
     pub fn substitute_params(
         &self,
         context: Definitions<'_>,
-        mapping: &IndexMap<Type, Type>,
+        mapping: &ParamMapping,
         error_level: ErrorLevel,
     ) -> Result<Self> {
         Ok(TraitDefinition(Arc::new(TraitDefinitionInner {

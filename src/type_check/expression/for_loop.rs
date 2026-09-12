@@ -1,5 +1,6 @@
 use {
     crate::{
+        definitions::ParamMapping,
         error::{ErrorLevel, Result, ResultCollector},
         packages::Definitions,
         scope_path::ScopePathComponent,
@@ -8,7 +9,6 @@ use {
             block::Block, context::AnalysisContext, expression::Expression, pattern::Pattern,
         },
     },
-    indexmap::IndexMap,
     serde::{Deserialize, Serialize},
     syn::spanned::Spanned,
 };
@@ -50,7 +50,7 @@ impl ForLoopExpression {
     pub fn substitute_params(
         &self,
         context: Definitions<'_>,
-        mapping: &IndexMap<Type, Type>,
+        mapping: &ParamMapping,
         error_level: ErrorLevel,
     ) -> Result<Self> {
         Ok(Self {

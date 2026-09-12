@@ -1,16 +1,7 @@
 use {
     crate::{
-        error::{ErrorLevel, Result, ResultCollector},
-        packages::Definitions,
-        type_::{RefType, Type},
-        type_check::{context::AnalysisContext, expression::Expression},
-    },
-    derive_more::From,
-    indexmap::IndexMap,
-    proc_macro2::Span,
-    serde::{Deserialize, Serialize},
-    std::borrow::Cow,
-    syn::spanned::Spanned,
+        definitions::ParamMapping, error::{ErrorLevel, Result, ResultCollector}, packages::Definitions, type_::{RefType, Type}, type_check::{context::AnalysisContext, expression::Expression},
+    }, derive_more::From, proc_macro2::Span, serde::{Deserialize, Serialize}, std::borrow::Cow, syn::spanned::Spanned,
 };
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -72,7 +63,7 @@ impl ReferenceExpression {
     pub fn substitute_params(
         &self,
         context: Definitions<'_>,
-        mapping: &IndexMap<Type, Type>,
+        mapping: &ParamMapping,
         error_level: ErrorLevel,
     ) -> Result<Self> {
         Ok(Self {

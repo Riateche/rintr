@@ -1,18 +1,7 @@
 use {
     crate::{
-        bail,
-        definitions::FunctionDefinition,
-        error::{Error, ErrorId, ErrorLevel, Result, WithErrSpan},
-        packages::Definitions,
-        type_::Type,
-        type_check::{context::AnalysisContext, expression::unary::SynExprUnary},
-    },
-    derive_more::From,
-    indexmap::IndexMap,
-    proc_macro2::Span,
-    serde::{Deserialize, Serialize},
-    std::borrow::Cow,
-    syn::spanned::Spanned,
+        bail, definitions::{FunctionDefinition, ParamMapping}, error::{Error, ErrorId, ErrorLevel, Result, WithErrSpan}, packages::Definitions, type_::Type, type_check::{context::AnalysisContext, expression::unary::SynExprUnary},
+    }, derive_more::From, proc_macro2::Span, serde::{Deserialize, Serialize}, std::borrow::Cow, syn::spanned::Spanned,
 };
 
 #[derive(Debug, Clone, From, Serialize, Deserialize)]
@@ -106,25 +95,26 @@ impl FunctionPointerExpression {
         )?;
 
         if context.ensure_full_resolution {
-            for (param, type_) in self.definition.type_params().pairs() {
-                if type_.has_unknowns(context.known_params) {
+            for (param, value) in self.definition.params().pairs() {
+                if value.has_unknowns(context.known_params) {
                     let fn_text = if self.definition.has_receiver_argument() {
                         "method"
                     } else {
                         "associated function"
                     };
-                    let message = if type_.is_unknown() || type_.is_generic_parameter() {
+                    let message = if value.as_type().is_some_and(|t| t.is_unknown())
+                        || value.to_param().is_some()
+                    {
                         format!(
-                            "cannot infer type parameter `{}` of this {}",
-                            param.ident(),
+                            "cannot infer {} of this {}",
+                            param.description_for_error(),
                             fn_text,
                         )
                     } else {
                         format!(
-                            "cannot fully infer type `{}` of the type parameter `{}`\
-                            of this {}",
-                            type_,
-                            param.ident(),
+                            "cannot fully infer type `{}` of the {} of this {}",
+                            value,
+                            param.description_for_error(),
                             fn_text,
                         )
                     };
@@ -142,7 +132,7 @@ impl FunctionPointerExpression {
             }
 
             if let Some(generics) = self.definition.impl_or_trait_params() {
-                for (param, type_) in generics.pairs() {
+                for (param, value) in generics.pairs() {
                     let impl_or_trait_text = if self.definition.implementation().is_trait_default()
                     {
                         "trait"
@@ -154,20 +144,21 @@ impl FunctionPointerExpression {
                     } else {
                         "associated function"
                     };
-                    if type_.has_unknowns(context.known_params) {
-                        let message = if type_.is_unknown() || type_.is_generic_parameter() {
+                    if value.has_unknowns(context.known_params) {
+                        let message = if value.as_type().is_some_and(|t| t.is_unknown())
+                            || value.to_param().is_some()
+                        {
                             format!(
-                                "cannot infer type parameter `{}` of the {} containing this {}",
-                                param.ident(),
+                                "cannot infer {} of the {} containing this {}",
+                                param.description_for_error(),
                                 impl_or_trait_text,
                                 fn_text,
                             )
                         } else {
                             format!(
-                                "cannot infer infer type `{}` of the type parameter `{}` \
-                                of the {} containing this {}",
-                                type_,
-                                param.ident(),
+                                "cannot infer infer type `{}` of the {} of the {} containing this {}",
+                                value,
+                                param.description_for_error(),
                                 impl_or_trait_text,
                                 fn_text,
                             )
@@ -193,7 +184,7 @@ impl FunctionPointerExpression {
     pub fn substitute_params(
         &self,
         context: Definitions<'_>,
-        mapping: &IndexMap<Type, Type>,
+        mapping: &ParamMapping,
         error_level: ErrorLevel,
     ) -> Result<Self> {
         Ok(Self {

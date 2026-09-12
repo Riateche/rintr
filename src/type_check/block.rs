@@ -1,11 +1,11 @@
 use {
     crate::{
+        definitions::ParamMapping,
         error::{ErrorLevel, Result},
         packages::Definitions,
         type_::Type,
         type_check::{context::AnalysisContext, statement::Statement},
     },
-    indexmap::IndexMap,
     proc_macro2::Span,
     serde::{Deserialize, Serialize},
     std::iter::once,
@@ -84,7 +84,7 @@ impl Block {
     pub fn substitute_params(
         &self,
         context: Definitions<'_>,
-        mapping: &IndexMap<Type, Type>,
+        mapping: &ParamMapping,
         error_level: ErrorLevel,
     ) -> Result<Self> {
         // Walking the whole statement tree would rebuild it unchanged.

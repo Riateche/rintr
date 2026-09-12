@@ -3,7 +3,7 @@ use {
         PackageId,
         definitions::{
             ConstItem, EnumItem, EnumVariantItem, EnumVariantValueItem, FunctionItem, StaticItem,
-            StructItem, StructValueItem, TraitItem, TypeAliasItem, TypeParameters,
+            StructItem, StructValueItem, TraitItem, TypeAliasItem, Parameters,
         },
         ensure,
         error::{Error, ErrorId, ErrorLevel, Result},
@@ -205,11 +205,11 @@ impl ValueNamespaceItemKind {
         }
     }
 
-    pub fn type_params(&self, context: Definitions<'_>) -> Result<TypeParameters> {
+    pub fn type_params(&self, context: Definitions<'_>) -> Result<Parameters> {
         match self {
             ValueNamespaceItemKind::Function(item) => Ok(item
                 .definition(context, ErrorLevel::Detailed)?
-                .type_params()
+                .params()
                 .clone()),
             ValueNamespaceItemKind::Struct(item) => Ok(item
                 .definition(context, ErrorLevel::Detailed)?
@@ -221,7 +221,7 @@ impl ValueNamespaceItemKind {
                 .type_params()
                 .clone()),
             ValueNamespaceItemKind::Const(_) | ValueNamespaceItemKind::Static(_) => {
-                Ok(TypeParameters::empty())
+                Ok(Parameters::empty())
             }
         }
     }

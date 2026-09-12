@@ -38,12 +38,11 @@ pub use self::{
 
 use {
     crate::{
-        definitions::TypeParameters,
-        type_::{Type, TypeParameter, UnknownType},
+        definitions::{ParamMapping, Parameter, ParameterValue, Parameters},
+        type_::UnknownType,
         type_check::{block::Block, expression::Expression},
     },
     derive_more::From,
-    indexmap::IndexMap,
     itertools::Itertools,
     serde::{Deserialize, Serialize},
     std::{
@@ -134,17 +133,17 @@ fn member_text(member: &syn::Member) -> String {
 }
 
 pub fn insert_unknowns_mapping(
-    params: &TypeParameters,
-    known_params: &[TypeParameter],
+    params: &Parameters,
+    known_params: &[Parameter],
     next_unknown_type_id: &mut u64,
-) -> IndexMap<Type, Type> {
-    let mut mapping = IndexMap::new();
-    for (param, value) in params.params().iter().zip(params.values()) {
-        let placeholder = if let Some(value_param) = value.as_generic_parameter() {
-            if value_param == param {
+) -> ParamMapping {
+    let mut mapping = ParamMapping::new();
+    for (param, value) in params.pairs() {
+        let key = if let Some(value_param) = value.to_param() {
+            if &value_param == param {
                 // The parameter was never instantiated.
-                param
-            } else if !known_params.contains(value_param) {
+                param.clone()
+            } else if !known_params.contains(&value_param) {
                 // The parameter was instantiated with a parameter declared elsewhere.
                 // That happens when a path resolves an item through a type that still
                 // carries its own parameters: `S::new` instantiates the `impl<T>`
@@ -155,21 +154,21 @@ pub fn insert_unknowns_mapping(
                 // Param is already set to a known param.
                 continue;
             }
-        } else if value == &Type::Infer {
+        } else if value.is_infer() {
             // The parameter was never instantiated.
-            param
+            param.clone()
         } else {
             // Param is already set to a known type,
             // so we don't need to map it to an unknown.
             continue;
         };
-        let key = Type::Parameter(placeholder.clone());
-        if mapping.contains_key(&key) {
+
+        if mapping.has_param(&key) {
             continue;
         }
         let new_unknown_type = UnknownType::new(*next_unknown_type_id);
         *next_unknown_type_id += 1;
-        mapping.insert(key, new_unknown_type.into());
+        mapping.insert(key, ParameterValue::Type(new_unknown_type.into()));
     }
     mapping
 }

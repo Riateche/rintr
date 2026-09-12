@@ -3,16 +3,15 @@ use {
         ScopePath,
         definitions::{
             ConstDefinition, ImplItemDefinition, ImplItemDefinitionOrError, MethodDefinition,
-            TypeParameters,
+            ParamMapping, Parameter, Parameters,
         },
         error::{Context, Error, ErrorId, ErrorLevel, Result},
         init_scopes::parse_visibility,
         namespace::Visibility,
         packages::Definitions,
         path_resolver::PathContext,
-        type_::{Type, TypeParameter, syn_type_to_type},
+        type_::{Type, syn_type_to_type},
     },
-    indexmap::IndexMap,
     serde::{Deserialize, Serialize},
     std::{
         hash::{Hash, Hasher},
@@ -114,7 +113,7 @@ pub enum InherentImplItemKind {
 struct InherentImplInner {
     impl_scope_path: Option<ScopePath>,
     /// Type parameters declared in `impl<...>`.
-    type_params: Vec<TypeParameter>,
+    params: Vec<Parameter>,
     /// Type on which the `impl` is defined.
     self_type: Type,
     items: Vec<InherentImplItemInfo>,
@@ -136,7 +135,7 @@ impl InherentImpl {
         item: Arc<syn::ItemImpl>,
         error_level: ErrorLevel,
     ) -> Result<Self> {
-        let impl_generics = context.scopes.get(impl_scope_path)?.type_params.clone();
+        let impl_params = context.scopes.get(impl_scope_path)?.params.clone();
         let self_type = syn_type_to_type(
             context,
             impl_scope_path,
@@ -180,7 +179,7 @@ impl InherentImpl {
 
         Ok(Self(Arc::new(InherentImplInner {
             impl_scope_path: Some(impl_scope_path.clone()),
-            type_params: impl_generics,
+            params: impl_params,
             self_type,
             syn_item: Some(item.clone()),
             items,
@@ -283,8 +282,8 @@ impl InherentImpl {
             .any(|m| &m.ident == ident && matches!(m.kind, InherentImplItemKind::Method))
     }
 
-    pub fn type_params(&self) -> &[TypeParameter] {
-        &self.0.type_params
+    pub fn params(&self) -> &[Parameter] {
+        &self.0.params
     }
 }
 
@@ -295,7 +294,7 @@ struct ResolvedInherentImplInner {
     /// Type parameters and bounds defined on the `impl` block,
     /// as well as current values substituted in this `ResolvedImpl` instance
     /// of the `impl`.
-    type_params: TypeParameters,
+    type_params: Parameters,
     items: Vec<ImplItemDefinitionOrError>,
     #[serde(with = "serde_rc")]
     syn_item: Arc<syn::ItemImpl>,
@@ -325,9 +324,9 @@ impl ResolvedInherentImpl {
         syn_item: Arc<syn::ItemImpl>,
         error_level: ErrorLevel,
     ) -> Result<Self> {
-        let type_params = context.scopes.get(impl_scope_path)?.type_params.clone();
+        let type_params = context.scopes.get(impl_scope_path)?.params.clone();
         let bounds = context.scope_bounds(impl_scope_path, error_level)?;
-        let type_params = TypeParameters::new(type_params, bounds);
+        let type_params = Parameters::new(type_params, bounds);
 
         let mut inner = ResolvedInherentImplInner {
             self_type: self_type.clone(),
@@ -412,7 +411,7 @@ impl ResolvedInherentImpl {
     pub fn substitute_params(
         &self,
         context: Definitions<'_>,
-        mapping: &IndexMap<Type, Type>,
+        mapping: &ParamMapping,
         error_level: ErrorLevel,
     ) -> Result<ResolvedInherentImpl> {
         if mapping.is_empty() && self.0.type_params.params().is_empty() {

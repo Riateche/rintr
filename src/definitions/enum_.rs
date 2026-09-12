@@ -2,17 +2,19 @@
 use {
     crate::{
         Error, ErrorId, bail,
-        definitions::{FieldsDefinitionKind, FunctionDefinition, TypeParameter, TypeParameters},
+        definitions::{
+            FieldsDefinitionKind, FunctionDefinition, ParamMapping, Parameter, Parameters,
+        },
         ensure,
         error::{Context, ErrorLevel, Result, WithErrSpan},
         execution::{MemoryRef, MemoryStore, execute_const_body},
         packages::Definitions,
         scope_path::{EnumVariantPath, ScopePath},
-        type_::{EnumType, FnType, IntegerType, Type},
+        type_::{EnumType, FnType, IntegerType, IntegerValue, Type},
         type_check::{ConstAnalysisInput, ConstBody, SynConst},
     },
     cadd::ops::Cadd,
-    derive_more::{Deref, From},
+    derive_more::Deref,
     indexmap::IndexMap,
     serde::{Deserialize, Serialize},
     serde_rc::SerdeRc,
@@ -28,7 +30,7 @@ use {
 struct EnumItemInner {
     enum_scope_path: ScopePath,
     syn_item: syn::ItemEnum,
-    type_params: Vec<TypeParameter>,
+    params: Vec<Parameter>,
 }
 
 /// Type namespace item corresponding to an `enum`.
@@ -51,14 +53,10 @@ impl Hash for EnumItem {
 }
 
 impl EnumItem {
-    pub fn new(
-        enum_scope_path: ScopePath,
-        generics: Vec<TypeParameter>,
-        item: syn::ItemEnum,
-    ) -> Self {
+    pub fn new(enum_scope_path: ScopePath, params: Vec<Parameter>, item: syn::ItemEnum) -> Self {
         Self(Arc::new(EnumItemInner {
             enum_scope_path,
-            type_params: generics,
+            params,
             syn_item: item,
         }))
     }
@@ -71,8 +69,8 @@ impl EnumItem {
         &self.0.syn_item.generics
     }
 
-    pub fn type_params(&self) -> &[TypeParameter] {
-        &self.0.type_params
+    pub fn params(&self) -> &[Parameter] {
+        &self.0.params
     }
 
     pub fn definition(
@@ -157,7 +155,7 @@ struct EnumDefinitionInner {
     ident: Ident,
     discriminant_type: IntegerType,
     repr_discriminant_type: Option<IntegerType>,
-    type_params: TypeParameters,
+    params: Parameters,
     // Use `IndexMap` to preserve declaration order.
     variants: IndexMap<Ident, SerdeRc<Arc<EnumVariantDefinitionInfo>>>,
 }
@@ -188,7 +186,7 @@ impl EnumDefinition {
         let repr_discriminant_type = parse_repr(&item.0.syn_item.attrs)?;
         let discriminant_type = repr_discriminant_type.unwrap_or(IntegerType::ISize);
         let bounds = context.scope_bounds(enum_scope_path, error_level)?;
-        let type_params = TypeParameters::new(item.type_params().to_vec(), bounds);
+        let type_params = Parameters::new(item.params().to_vec(), bounds);
         let mut variants = IndexMap::<_, SerdeRc<Arc<EnumVariantDefinitionInfo>>>::default();
         let mut previous_discriminant_value = None;
         for variant_item in &item.0.syn_item.variants {
@@ -224,7 +222,7 @@ impl EnumDefinition {
             ident: item.0.syn_item.ident.clone(),
             repr_discriminant_type,
             discriminant_type,
-            type_params,
+            params: type_params,
             variants,
         })))
     }
@@ -295,8 +293,8 @@ impl EnumDefinition {
         Ok(format!("{}{}", variant.ident, fields))
     }
 
-    pub fn type_params(&self) -> &TypeParameters {
-        &self.0.type_params
+    pub fn type_params(&self) -> &Parameters {
+        &self.0.params
     }
 
     pub fn variants(&self) -> Vec<EnumVariantDefinition> {
@@ -343,23 +341,21 @@ impl EnumDefinition {
     pub fn as_type(&self) -> EnumType {
         EnumType::new(
             self.0.enum_scope_path.clone(),
-            self.0.type_params.values().to_vec(),
+            self.0.params.values().to_vec(),
         )
     }
 
     pub fn substitute_params(
         &self,
         context: Definitions<'_>,
-        mapping: &IndexMap<Type, Type>,
+        mapping: &ParamMapping,
         error_level: ErrorLevel,
     ) -> Result<Self> {
         Ok(Self(Arc::new(EnumDefinitionInner {
-            type_params: self.0.type_params.substitute_params(
-                context,
-                mapping,
-                None,
-                error_level,
-            )?,
+            params: self
+                .0
+                .params
+                .substitute_params(context, mapping, None, error_level)?,
             enum_scope_path: self.0.enum_scope_path.clone(),
             ident: self.0.ident.clone(),
             discriminant_type: self.0.discriminant_type,
@@ -388,7 +384,7 @@ struct EnumVariantItemInner {
     path: EnumVariantPath,
     #[serde(with = "serde_rc")]
     item: Arc<syn::Variant>,
-    enum_generics: Vec<TypeParameter>,
+    enum_params: Vec<Parameter>,
     #[serde(with = "serde_rc")]
     enum_syn_generics: Arc<syn::Generics>,
 }
@@ -406,13 +402,13 @@ impl EnumVariantItem {
     pub fn new(
         path: EnumVariantPath,
         item: Arc<syn::Variant>,
-        enum_generics: Vec<TypeParameter>,
+        enum_params: Vec<Parameter>,
         enum_syn_generics: Arc<syn::Generics>,
     ) -> Self {
         Self(Arc::new(EnumVariantItemInner {
             path,
             item,
-            enum_generics,
+            enum_params,
             enum_syn_generics,
         }))
     }
@@ -425,8 +421,8 @@ impl EnumVariantItem {
         &self.0.item.ident
     }
 
-    pub fn enum_generics(&self) -> &[TypeParameter] {
-        &self.0.enum_generics
+    pub fn enum_params(&self) -> &[Parameter] {
+        &self.0.enum_params
     }
 
     pub fn definition(
@@ -440,40 +436,7 @@ impl EnumVariantItem {
     }
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, From, Serialize, Deserialize)]
-pub enum EnumVariantDiscriminantValue {
-    I8(i8),
-    I16(i16),
-    I32(i32),
-    I64(i64),
-    I128(i128),
-    U8(u8),
-    U16(u16),
-    U32(u32),
-    U64(u64),
-    U128(u128),
-    ISize(isize),
-    USize(usize),
-}
-
-impl Display for EnumVariantDiscriminantValue {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        match self {
-            Self::I8(v) => write!(f, "{v}"),
-            Self::I16(v) => write!(f, "{v}"),
-            Self::I32(v) => write!(f, "{v}"),
-            Self::I64(v) => write!(f, "{v}"),
-            Self::I128(v) => write!(f, "{v}"),
-            Self::U8(v) => write!(f, "{v}"),
-            Self::U16(v) => write!(f, "{v}"),
-            Self::U32(v) => write!(f, "{v}"),
-            Self::U64(v) => write!(f, "{v}"),
-            Self::U128(v) => write!(f, "{v}"),
-            Self::ISize(v) => write!(f, "{v}"),
-            Self::USize(v) => write!(f, "{v}"),
-        }
-    }
-}
+pub type EnumVariantDiscriminantValue = IntegerValue;
 
 impl EnumVariantDiscriminantValue {
     pub fn zero(type_: IntegerType) -> Self {
@@ -693,7 +656,7 @@ impl EnumVariantDefinitionInfo {
     pub fn substitute_params(
         &self,
         context: Definitions<'_>,
-        mapping: &IndexMap<Type, Type>,
+        mapping: &ParamMapping,
         error_level: ErrorLevel,
     ) -> Result<Self> {
         Ok(Self {
@@ -768,7 +731,7 @@ impl EnumVariantDefinition {
     pub fn substitute_params(
         &self,
         context: Definitions<'_>,
-        mapping: &IndexMap<Type, Type>,
+        mapping: &ParamMapping,
         error_level: ErrorLevel,
     ) -> Result<Self> {
         let enum_ = self

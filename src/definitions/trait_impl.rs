@@ -4,7 +4,8 @@ use {
         cache::Partial,
         definitions::{
             ConstDefinition, ImplItemDefinition, ImplItemDefinitionOrError, MethodDefinition,
-            TraitDefinition, TraitInstance, TraitPath, TypeParameter, TypeParameters,
+            ParamMapping, Parameter, ParameterValue, Parameters, TraitDefinition, TraitInstance,
+            TraitPath,
         },
         ensure,
         error::{Context, Error, ErrorId, ErrorLevel, Result, WithErrSpan},
@@ -15,7 +16,6 @@ use {
         type_::{Type, syn_type_to_type},
     },
     derivative::Derivative,
-    indexmap::IndexMap,
     serde::{Deserialize, Serialize},
     std::{
         hash::{Hash, Hasher},
@@ -114,7 +114,7 @@ impl TraitImplItem {
 struct TraitImplInner {
     impl_scope_path: Option<ScopePath>,
     /// Type parameters declared in `impl<...>`.
-    type_params: Vec<TypeParameter>,
+    params: Vec<Parameter>,
     /// Type on which the `impl` is defined.
     self_type: Type,
     /// Implemented trait and its generic parameters.
@@ -138,7 +138,7 @@ impl TraitImpl {
         item: Arc<syn::ItemImpl>,
         error_level: ErrorLevel,
     ) -> Result<Self> {
-        let type_params = context.scopes.get(impl_scope_path)?.type_params.clone();
+        let type_params = context.scopes.get(impl_scope_path)?.params.clone();
         let self_type = syn_type_to_type(
             context,
             impl_scope_path,
@@ -264,7 +264,7 @@ impl TraitImpl {
 
         Ok(Self(Arc::new(TraitImplInner {
             impl_scope_path: Some(impl_scope_path.clone()),
-            type_params,
+            params: type_params,
             self_type,
             trait_instance,
             syn_item: Some(item.clone()),
@@ -402,8 +402,8 @@ impl TraitImpl {
             .any(|m| &m.ident == ident && matches!(m.kind, TraitImplItemKind::Method { .. }))
     }
 
-    pub fn type_params(&self) -> &[TypeParameter] {
-        &self.0.type_params
+    pub fn params(&self) -> &[Parameter] {
+        &self.0.params
     }
 
     pub fn syn_item(&self) -> Option<&Arc<syn::ItemImpl>> {
@@ -426,7 +426,7 @@ impl Hash for TraitImpl {
 #[derive(Debug, Clone, Serialize, Deserialize)]
 struct AssociatedTypeDefinitionInner {
     ident: Ident,
-    type_params: TypeParameters,
+    type_params: Parameters,
     /// Absent for trait item without default.
     /// Always present for trait impl items.
     type_: Option<Type>,
@@ -483,9 +483,9 @@ impl AssociatedTypeDefinition {
         } else {
             None
         };
-        let params = &context.scopes.get(type_scope_path)?.type_params;
+        let params = &context.scopes.get(type_scope_path)?.params;
         let bounds = context.scope_bounds(type_scope_path, error_level)?;
-        let type_params = TypeParameters::new(params.to_vec(), bounds.clone());
+        let type_params = Parameters::new(params.to_vec(), bounds.clone());
         Ok(Self(Arc::new(AssociatedTypeDefinitionInner {
             ident: ident.clone(),
             type_params,
@@ -499,7 +499,7 @@ impl AssociatedTypeDefinition {
         &self.0.ident
     }
 
-    pub fn type_params(&self) -> &TypeParameters {
+    pub fn type_params(&self) -> &Parameters {
         &self.0.type_params
     }
 
@@ -518,7 +518,7 @@ impl AssociatedTypeDefinition {
     pub fn substitute_params(
         &self,
         context: Definitions<'_>,
-        mapping: &IndexMap<Type, Type>,
+        mapping: &ParamMapping,
         known_impl: Option<&(Type, TraitInstance)>,
         error_level: ErrorLevel,
     ) -> Result<Self> {
@@ -555,7 +555,7 @@ struct ResolvedTraitImplInner {
     type_: Type,
     trait_instance: TraitInstance,
     trait_: TraitDefinition,
-    generics: TypeParameters,
+    generics: Parameters,
     items: Vec<ImplItemDefinitionOrError>,
     #[serde(with = "serde_rc")]
     #[derivative(Debug = "ignore")]
@@ -589,9 +589,9 @@ impl ResolvedTraitImpl {
         syn_item: Arc<syn::ItemImpl>,
         error_level: ErrorLevel,
     ) -> Result<Self> {
-        let type_params = context.scopes.get(impl_scope_path)?.type_params.clone();
+        let type_params = context.scopes.get(impl_scope_path)?.params.clone();
         let bounds = context.scope_bounds(impl_scope_path, error_level)?;
-        let type_params = TypeParameters::new(type_params, bounds);
+        let type_params = Parameters::new(type_params, bounds);
         let trait_parent_scope_path = trait_instance
             .trait_()
             .trait_path()
@@ -668,19 +668,17 @@ impl ResolvedTraitImpl {
         }
 
         let mut missing_items = Vec::new();
-        let mut mapping = IndexMap::new();
+        let mut mapping = ParamMapping::new();
         ensure!(
-            trait_instance.trait_().all_generics().len() == 1 + trait_instance.arguments().len(),
+            trait_instance.trait_().all_params().len() == 1 + trait_instance.params().len(),
             error_level,
             "trait generics count mismatch"
         );
-        for (from, to) in trait_instance
-            .trait_()
-            .all_generics()
-            .iter()
-            .zip(once(self_type).chain(trait_instance.arguments()))
-        {
-            mapping.insert(Type::Parameter(from.clone()), to.clone());
+        let params = trait_instance.trait_().all_params().iter();
+        let param_values = once(ParameterValue::Type(self_type.clone()))
+            .chain(trait_instance.params().iter().cloned());
+        for (from, to) in params.zip(param_values) {
+            mapping.insert(from.clone(), to);
         }
 
         for item in &remaining_trait_items {
@@ -849,7 +847,7 @@ impl ResolvedTraitImpl {
         &self.0.trait_instance
     }
 
-    pub fn generics(&self) -> &TypeParameters {
+    pub fn generics(&self) -> &Parameters {
         &self.0.generics
     }
 
@@ -870,7 +868,7 @@ impl ResolvedTraitImpl {
     pub fn substitute_params(
         &self,
         context: Definitions<'_>,
-        mapping: &IndexMap<Type, Type>,
+        mapping: &ParamMapping,
         error_level: ErrorLevel,
     ) -> Result<ResolvedTraitImpl> {
         if mapping.is_empty() && self.0.generics.params().is_empty() {

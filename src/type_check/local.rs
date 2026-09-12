@@ -1,12 +1,12 @@
 use {
     crate::{
+        definitions::ParamMapping,
         error::{ErrorLevel, Result, WithErrSpan},
         packages::Definitions,
         type_::Type,
         type_check::{context::AnalysisContext, expression::Expression, pattern::Pattern},
     },
     derive_more::From,
-    indexmap::IndexMap,
     proc_macro2::Span,
     serde::{Deserialize, Serialize},
     std::borrow::Cow,
@@ -115,7 +115,7 @@ impl Local {
     pub fn substitute_params(
         &self,
         context: Definitions<'_>,
-        mapping: &IndexMap<Type, Type>,
+        mapping: &ParamMapping,
         error_level: ErrorLevel,
     ) -> Result<Self> {
         Ok(Self {

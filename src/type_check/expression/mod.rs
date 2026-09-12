@@ -70,13 +70,13 @@ use {
     },
     crate::{
         bail,
+        definitions::ParamMapping,
         error::{Error, ErrorId, ErrorLevel, Result, ResultCollector, WithErrSpan, unsupported},
         packages::Definitions,
         type_::{RefType, Type},
         type_check::context::AnalysisContext,
     },
     derive_more::From,
-    indexmap::IndexMap,
     serde::{Deserialize, Serialize},
     syn::spanned::Spanned,
 };
@@ -362,7 +362,7 @@ impl Expression {
     pub fn substitute_params(
         &self,
         context: Definitions<'_>,
-        mapping: &IndexMap<Type, Type>,
+        mapping: &ParamMapping,
         error_level: ErrorLevel,
     ) -> Result<Self> {
         Ok(Self {
@@ -381,7 +381,7 @@ impl ExpressionKind {
     pub fn substitute_params(
         &self,
         context: Definitions<'_>,
-        mapping: &IndexMap<Type, Type>,
+        mapping: &ParamMapping,
         error_level: ErrorLevel,
     ) -> Result<Self> {
         Ok(match self {
