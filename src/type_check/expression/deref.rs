@@ -26,6 +26,11 @@ use {
     syn::Ident,
 };
 
+/// How far a value may be dereferenced while looking for something on it.
+///
+/// It guards against a cyclic `impl Deref for A { type Target = A; }`.
+pub const MAX_AUTODEREF_STEPS: usize = 16;
+
 /// How one `*` step is performed.
 #[derive(Debug, Clone, PartialEq)]
 pub enum DerefKind {
@@ -225,4 +230,23 @@ pub fn deref_step_to_expression(
             syn_repr,
         }),
     })
+}
+
+pub fn deref_steps_to_expression(
+    context: &mut AnalysisContext<'_>,
+    mut base: Expression,
+    steps: &[DerefStep],
+    is_mutable_place: bool,
+    syn_repr: SynExprUnary,
+) -> Result<Expression> {
+    for step in steps {
+        base = deref_step_to_expression(
+            context,
+            base.clone(),
+            step,
+            is_mutable_place,
+            syn_repr.clone(),
+        )?;
+    }
+    Ok(base)
 }

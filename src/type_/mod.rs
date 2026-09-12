@@ -368,18 +368,6 @@ impl Type {
         matches!(self, Self::Ref(..))
     }
 
-    pub fn as_ref_type(&self) -> Option<&RefType> {
-        if let Self::Ref(v) = self {
-            Some(v)
-        } else {
-            None
-        }
-    }
-
-    pub fn ref_target(&self) -> Option<&Type> {
-        Some(self.as_ref_type()?.target())
-    }
-
     /// Returns `true` if the type is [`GenericParameter`].
     ///
     /// [`GenericParameter`]: Type::GenericParameter

@@ -629,3 +629,225 @@ fn infinite_deref() {
     "
     );
 }
+
+#[test]
+fn field_access_through_deref() {
+    assert_output(
+        r#"
+        use core::ops::{Deref, DerefMut};
+
+        struct Inner {
+            value: i32,
+        }
+
+        struct MyBox {
+            inner: Inner,
+        }
+
+        impl Deref for MyBox {
+            type Target = Inner;
+            fn deref(&self) -> &Inner {
+                &self.inner
+            }
+        }
+
+        impl DerefMut for MyBox {
+            fn deref_mut(&mut self) -> &mut Inner {
+                &mut self.inner
+            }
+        }
+
+        fn main() {
+            let mut b = MyBox { inner: Inner { value: 5 } };
+            println!("{}", b.value);
+            b.value = 8;
+            println!("{}", b.value);
+            println!("{}", b.inner.value);
+        }
+        "#,
+        "
+        5
+        8
+        8
+        ",
+    );
+}
+
+#[test]
+fn field_on_smart_pointer_shadows_field_on_target() {
+    assert_output(
+        r#"
+        use core::ops::Deref;
+
+        struct Inner {
+            value: i32,
+        }
+
+        struct MyBox {
+            value: i32,
+            inner: Inner,
+        }
+
+        impl Deref for MyBox {
+            type Target = Inner;
+            fn deref(&self) -> &Inner {
+                &self.inner
+            }
+        }
+
+        fn main() {
+            let b = MyBox {
+                value: 1,
+                inner: Inner { value: 2 },
+            };
+            // `MyBox` has its own `value`, so no deref step is taken.
+            println!("{}", b.value);
+            println!("{}", b.inner.value);
+        }
+        "#,
+        "
+        1
+        2
+        ",
+    );
+}
+
+#[test]
+fn field_access_through_two_deref_steps() {
+    assert_output(
+        r#"
+        use core::ops::Deref;
+
+        struct Inner {
+            value: i32,
+        }
+
+        struct Middle {
+            inner: Inner,
+        }
+
+        impl Deref for Middle {
+            type Target = Inner;
+            fn deref(&self) -> &Inner {
+                &self.inner
+            }
+        }
+
+        struct Outer {
+            middle: Middle,
+        }
+
+        impl Deref for Outer {
+            type Target = Middle;
+            fn deref(&self) -> &Middle {
+                &self.middle
+            }
+        }
+
+        fn main() {
+            let outer = Outer {
+                middle: Middle {
+                    inner: Inner { value: 7 },
+                },
+            };
+            println!("{}", outer.value);
+        }
+        "#,
+        "7",
+    );
+}
+
+#[test]
+fn missing_field_through_deref_chain() {
+    assert_error!(
+        r#"
+        use core::ops::Deref;
+
+        struct Inner {
+            value: i32,
+        }
+
+        struct MyBox {
+            inner: Inner,
+        }
+
+        impl Deref for MyBox {
+            type Target = Inner;
+            fn deref(&self) -> &Inner {
+                &self.inner
+            }
+        }
+
+        fn main() {
+            let b = MyBox { inner: Inner { value: 5 } };
+            println!("{}", b.nope);
+        }
+        "#,
+        @r#"
+    Error: no field `nope` on struct `crate::MyBox`
+        ╭─[ main.rs:20:20 ]
+        │
+     20 │     println!("{}", b.nope);
+        │                    ┬
+        │                    ╰── unknown field
+    ────╯
+    "#
+    );
+}
+
+#[test]
+fn mutable_field_access_through_deref_survives_generic_substitution() {
+    assert_output(
+        r#"
+        use core::ops::{Deref, DerefMut};
+
+        struct Inner {
+            value: i32,
+        }
+
+        struct MyBox<T> {
+            inner: Inner,
+            tag: T,
+        }
+
+        impl<T> Deref for MyBox<T> {
+            type Target = Inner;
+            fn deref(&self) -> &Inner {
+                &self.inner
+            }
+        }
+
+        impl<T> DerefMut for MyBox<T> {
+            fn deref_mut(&mut self) -> &mut Inner {
+                &mut self.inner
+            }
+        }
+
+        // Analysed once and substituted per call: if `is_mutable_place` were dropped by
+        // substitution, the deref inserted here would go through `Deref` and the write
+        // would fail to type-check.
+        fn bump<T>(b: &mut MyBox<T>) {
+            b.value = b.value + 1;
+        }
+
+        fn main() {
+            let mut a: MyBox<i32> = MyBox {
+                inner: Inner { value: 5 },
+                tag: 0,
+            };
+            let mut b: MyBox<u64> = MyBox {
+                inner: Inner { value: 50 },
+                tag: 0,
+            };
+            bump(&mut a);
+            bump(&mut b);
+            println!("{}", a.inner.value);
+            println!("{}", b.inner.value);
+        }
+        "#,
+        "
+        6
+        51
+        ",
+    );
+}
