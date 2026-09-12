@@ -23,7 +23,7 @@ use {
         },
     },
     proc_macro2::Span,
-    syn::Ident,
+    syn::{Ident, spanned::Spanned},
 };
 
 /// How far a value may be dereferenced while looking for something on it.
@@ -249,4 +249,91 @@ pub fn deref_steps_to_expression(
         )?;
     }
     Ok(base)
+}
+
+/// Coerce `provided` from `&A` to `&B`, where `A` dereferences to `B`.
+///
+/// Returns the rewritten expression, or `None` when coercion to expected type is not possible.
+///
+/// For example, if trait-based deref is inferred, `coerce_deref` returns
+/// `Deref::deref(provided)` (or `DerefMut` if target reference is mutable).
+/// If coercion from `&&T` to `&T` is needed, it returns `*provided`.
+/// It can also apply multiple coercions in sequence.
+pub fn coerce_deref(
+    context: &mut AnalysisContext<'_>,
+    provided: &Expression,
+    expected: &Type,
+) -> Result<Option<Expression>> {
+    // Both sides have to be settled. Coercing against a type still being inferred would
+    // commit to a rewrite that a later iteration could contradict, and there would be no
+    // way back: the argument has already been replaced.
+    if provided.type_ == *expected
+        || provided.type_.has_inference_variables()
+        || expected.has_inference_variables()
+    {
+        return Ok(None);
+    }
+    let (Type::Ref(provided_ref), Type::Ref(expected_ref)) = (&provided.type_, expected) else {
+        return Ok(None);
+    };
+    // A shared reference never yields a mutable one.
+    if expected_ref.is_mutable() && !provided_ref.is_mutable() {
+        return Ok(None);
+    }
+    let mutable = expected_ref.is_mutable();
+
+    let span = provided.syn_repr.span().into_owned();
+    let mut steps = Vec::new();
+    let mut current_type = provided_ref.target().clone();
+    while current_type != *expected_ref.target() {
+        if steps.len() >= MAX_AUTODEREF_STEPS {
+            return Ok(None);
+        }
+        let TypeDerefInfo::Step(step) = deref_lookup(context, &current_type, mutable, &span)?
+        else {
+            return Ok(None);
+        };
+        current_type = step.target.clone();
+        steps.push(step);
+    }
+    if steps.is_empty() {
+        // The pointees already agree, so the two types differ only in mutability. That
+        // is `&mut T` -> `&T`, which is a different coercion and not one we perform.
+        return Ok(None);
+    }
+
+    let syn_repr = SynExprUnary::AutoDeref(provided.syn_repr.clone());
+    let mut expression = provided.clone();
+    for step in &steps {
+        // Every step keeps the value behind a reference, so the type gained is `&Target`
+        // rather than the `Target` a `*` would produce.
+        let type_ = RefType::new(step.target.clone(), mutable).into();
+        let expression_syn_repr = expression.syn_repr.clone();
+        expression = match &step.kind {
+            // `&&T` -> `&T`: plain dereference.
+            DerefKind::Builtin => Expression {
+                type_,
+                syn_repr: expression_syn_repr,
+                kind: ExpressionKind::Unary(UnaryExpression {
+                    base: Box::new(expression),
+                    is_mutable_place: mutable,
+                    syn_repr: syn_repr.clone(),
+                }),
+            },
+            DerefKind::Trait { method, .. } => {
+                let call = CallExpression::from_method(
+                    method,
+                    vec![expression],
+                    syn_repr.clone(),
+                    context,
+                )?;
+                Expression {
+                    type_,
+                    syn_repr: expression_syn_repr,
+                    kind: call.into(),
+                }
+            }
+        };
+    }
+    Ok(Some(expression))
 }
