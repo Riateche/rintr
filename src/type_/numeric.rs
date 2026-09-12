@@ -163,20 +163,7 @@ impl fmt::Display for NumericType {
         match self {
             NumericType::Bool => write!(f, "bool"),
             NumericType::Char => write!(f, "char"),
-            NumericType::Integer(type_) => match type_ {
-                IntegerType::I8 => write!(f, "i8"),
-                IntegerType::I16 => write!(f, "i16"),
-                IntegerType::I32 => write!(f, "i32"),
-                IntegerType::I64 => write!(f, "i64"),
-                IntegerType::I128 => write!(f, "i128"),
-                IntegerType::U8 => write!(f, "u8"),
-                IntegerType::U16 => write!(f, "u16"),
-                IntegerType::U32 => write!(f, "u32"),
-                IntegerType::U64 => write!(f, "u64"),
-                IntegerType::U128 => write!(f, "u128"),
-                IntegerType::ISize => write!(f, "isize"),
-                IntegerType::USize => write!(f, "usize"),
-            },
+            NumericType::Integer(type_) => write!(f, "{type_}"),
             NumericType::Float(type_) => match type_ {
                 FloatType::F16 => write!(f, "f16"),
                 FloatType::F32 => write!(f, "f32"),
@@ -203,6 +190,25 @@ pub enum IntegerType {
     U128,
     ISize,
     USize,
+}
+
+impl fmt::Display for IntegerType {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            IntegerType::I8 => write!(f, "i8"),
+            IntegerType::I16 => write!(f, "i16"),
+            IntegerType::I32 => write!(f, "i32"),
+            IntegerType::I64 => write!(f, "i64"),
+            IntegerType::I128 => write!(f, "i128"),
+            IntegerType::U8 => write!(f, "u8"),
+            IntegerType::U16 => write!(f, "u16"),
+            IntegerType::U32 => write!(f, "u32"),
+            IntegerType::U64 => write!(f, "u64"),
+            IntegerType::U128 => write!(f, "u128"),
+            IntegerType::ISize => write!(f, "isize"),
+            IntegerType::USize => write!(f, "usize"),
+        }
+    }
 }
 
 impl IntegerType {

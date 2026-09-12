@@ -7,7 +7,9 @@ pub use self::const_::{ConstParameter, ConstParameterValue};
 use {
     crate::{
         Context, ScopePath, bail,
-        definitions::{TraitInstance, bounds::Bounds},
+        definitions::{
+            TraitInstance, bounds::Bounds, parameter::const_::evaluate_const_param_expr,
+        },
         ensure,
         error::{Error, ErrorId, ErrorLevel, Result},
         packages::Definitions,
@@ -116,7 +118,19 @@ impl Parameter {
                 )?;
                 Ok(type_.into())
             }
-            Parameter::Const(_param) => todo!(),
+            Parameter::Const(param) => {
+                let type_ = syn_type_to_type(
+                    context,
+                    param.declaration_scope_path(),
+                    param.type_(),
+                    PathContext::Regular,
+                    error_level,
+                )?;
+                let expr = param
+                    .default()
+                    .context(ErrorLevel::Detailed, "missing expected default")?;
+                evaluate_const_param_expr(expr, &type_, error_level).map(Into::into)
+            }
         }
     }
 }
@@ -158,7 +172,10 @@ impl ParameterValue {
                 _ => false,
             },
             ParameterValue::Const(value) => match value {
-                ConstParameterValue::Integer(_) | ConstParameterValue::Infer => false,
+                ConstParameterValue::Integer(_)
+                | ConstParameterValue::Bool(_)
+                | ConstParameterValue::Char(_)
+                | ConstParameterValue::Infer => false,
                 ConstParameterValue::Param(self_param) => Some(self_param) == param.as_const(),
             },
         }
@@ -178,7 +195,10 @@ impl ParameterValue {
                 _ => None,
             },
             ParameterValue::Const(value) => match value {
-                ConstParameterValue::Integer(_) | ConstParameterValue::Infer => None,
+                ConstParameterValue::Integer(_)
+                | ConstParameterValue::Bool(_)
+                | ConstParameterValue::Char(_)
+                | ConstParameterValue::Infer => None,
                 ConstParameterValue::Param(self_param) => {
                     Some(Parameter::Const(self_param.clone()))
                 }

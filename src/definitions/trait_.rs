@@ -285,7 +285,6 @@ impl TraitItem {
         })
     }
 
-    #[expect(dead_code)]
     pub fn self_param(&self) -> &TypeParameter {
         self.0.params[0]
             .as_type()

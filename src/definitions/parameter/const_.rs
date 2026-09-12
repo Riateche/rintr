@@ -1,8 +1,9 @@
 use {
     crate::{
-        PackageId, ScopePath,
+        Error, ErrorId, ErrorLevel, PackageId, Result, ScopePath, bail,
         definitions::{ParamMapping, Parameter},
-        type_::IntegerValue,
+        ensure,
+        type_::{IntegerType, IntegerValue, Type},
     },
     derive_more::From,
     serde::{Deserialize, Serialize},
@@ -94,6 +95,8 @@ impl Hash for ConstParameter {
 #[derive(Debug, Clone, PartialEq, Eq, Hash, From, Serialize, Deserialize)]
 pub enum ConstParameterValue {
     Integer(IntegerValue),
+    Bool(bool),
+    Char(char),
     Param(ConstParameter),
     Infer,
 }
@@ -102,6 +105,8 @@ impl Display for ConstParameterValue {
     fn fmt(&self, f: &mut Formatter<'_>) -> fmt::Result {
         match self {
             ConstParameterValue::Integer(value) => write!(f, "{value}"),
+            ConstParameterValue::Bool(value) => write!(f, "{value}"),
+            ConstParameterValue::Char(value) => write!(f, "{value:?}"),
             ConstParameterValue::Param(value) => write!(f, "{}", value.ident()),
             ConstParameterValue::Infer => write!(f, "_"),
         }
@@ -113,6 +118,7 @@ impl ConstParameterValue {
     ///
     /// [`Integer`]: ConstParameterValue::Integer
     #[must_use]
+    #[allow(dead_code)]
     pub fn is_integer(&self) -> bool {
         matches!(self, Self::Integer(..))
     }
@@ -127,7 +133,9 @@ impl ConstParameterValue {
 
     pub fn has_unknowns(&self, known_params: &[Parameter]) -> bool {
         match self {
-            ConstParameterValue::Integer(_) => false,
+            ConstParameterValue::Integer(_)
+            | ConstParameterValue::Bool(_)
+            | ConstParameterValue::Char(_) => false,
             ConstParameterValue::Param(param) => {
                 !known_params.contains(&Parameter::Const(param.clone()))
             }
@@ -137,7 +145,10 @@ impl ConstParameterValue {
 
     pub fn substitute_params(&self, mapping: &ParamMapping) -> Self {
         match self {
-            ConstParameterValue::Integer(value) => ConstParameterValue::Integer(value.clone()),
+            ConstParameterValue::Integer(_)
+            | ConstParameterValue::Bool(_)
+            | ConstParameterValue::Char(_)
+            | ConstParameterValue::Infer => self.clone(),
             ConstParameterValue::Param(value) => {
                 if let Some(mapped) = mapping.consts.get(value) {
                     mapped.clone()
@@ -145,7 +156,6 @@ impl ConstParameterValue {
                     ConstParameterValue::Param(value.clone())
                 }
             }
-            ConstParameterValue::Infer => ConstParameterValue::Infer,
         }
     }
 
@@ -156,4 +166,144 @@ impl ConstParameterValue {
     pub fn is_infer(&self) -> bool {
         matches!(self, Self::Infer)
     }
+}
+
+pub fn evaluate_const_param_expr(
+    expr: &syn::Expr,
+    type_: &Type,
+    error_level: ErrorLevel,
+) -> Result<ConstParameterValue> {
+    match expr {
+        syn::Expr::Group(expr) => evaluate_const_param_expr(&expr.expr, type_, error_level),
+        syn::Expr::Infer(_) => Ok(ConstParameterValue::Infer),
+        syn::Expr::Lit(expr) => match &expr.lit {
+            syn::Lit::Byte(literal) => {
+                ensure!(
+                    type_ == &Type::U8,
+                    Error::new(
+                        ErrorId::TypeMismatch,
+                        expr,
+                        format!("expected type `{}`, provided `u8`", type_),
+                        "type mismatch",
+                        error_level
+                    )
+                );
+                Ok(ConstParameterValue::Integer(IntegerValue::U8(
+                    literal.value(),
+                )))
+            }
+            syn::Lit::Char(literal) => {
+                ensure!(
+                    type_ == &Type::CHAR,
+                    Error::new(
+                        ErrorId::TypeMismatch,
+                        expr,
+                        format!("expected type `{}`, provided `char`", type_),
+                        "type mismatch",
+                        error_level
+                    )
+                );
+                Ok(ConstParameterValue::Char(literal.value()))
+            }
+            syn::Lit::Int(literal) => {
+                parse_int_literal(literal, type_, error_level).map(ConstParameterValue::Integer)
+            }
+            syn::Lit::Bool(literal) => {
+                ensure!(
+                    type_ == &Type::BOOL,
+                    Error::new(
+                        ErrorId::TypeMismatch,
+                        expr,
+                        format!("expected type `{}`, provided `bool`", type_),
+                        "type mismatch",
+                        error_level
+                    )
+                );
+                Ok(ConstParameterValue::Bool(literal.value()))
+            }
+            _ => bail!(Error::new(
+                ErrorId::InvalidConstParameterValue,
+                expr,
+                "invalid const parameter value",
+                "not allowed",
+                error_level
+            )),
+        },
+        syn::Expr::Paren(expr) => evaluate_const_param_expr(&expr.expr, type_, error_level),
+        syn::Expr::Path(expr) => todo!(),
+        _ => bail!(Error::new(
+            ErrorId::InvalidConstParameterValue,
+            expr,
+            "invalid const parameter value",
+            "not allowed",
+            error_level
+        )),
+    }
+}
+
+fn parse_int_literal(
+    literal: &syn::LitInt,
+    type_: &Type,
+    error_level: ErrorLevel,
+) -> Result<IntegerValue> {
+    let Some(type_) = type_.as_numeric().and_then(|t| t.as_integer()) else {
+        bail!(Error::new(
+            ErrorId::TypeMismatch,
+            literal,
+            format!("expected type `{}`, provided integer", type_),
+            "type mismatch",
+            error_level
+        ));
+    };
+
+    if !literal.suffix().is_empty() {
+        let expected_suffix = match type_ {
+            IntegerType::I8 => "i8",
+            IntegerType::I16 => "i16",
+            IntegerType::I32 => "i32",
+            IntegerType::I64 => "i64",
+            IntegerType::I128 => "i128",
+            IntegerType::U8 => "u8",
+            IntegerType::U16 => "u16",
+            IntegerType::U32 => "u32",
+            IntegerType::U64 => "u64",
+            IntegerType::U128 => "u128",
+            IntegerType::ISize => "isize",
+            IntegerType::USize => "usize",
+        };
+        if literal.suffix() != expected_suffix {
+            bail!(Error::new(
+                ErrorId::TypeMismatch,
+                literal,
+                format!("expected type `{}`, provided `{}`", type_, literal.suffix()),
+                "type mismatch",
+                error_level
+            ));
+        }
+    }
+
+    let value: Result<IntegerValue, _> = match type_ {
+        IntegerType::I8 => literal.base10_parse::<i8>().map(Into::into),
+        IntegerType::I16 => literal.base10_parse::<i16>().map(Into::into),
+        IntegerType::I32 => literal.base10_parse::<i32>().map(Into::into),
+        IntegerType::I64 => literal.base10_parse::<i64>().map(Into::into),
+        IntegerType::I128 => literal.base10_parse::<i128>().map(Into::into),
+        IntegerType::U8 => literal.base10_parse::<u8>().map(Into::into),
+        IntegerType::U16 => literal.base10_parse::<u16>().map(Into::into),
+        IntegerType::U32 => literal.base10_parse::<u32>().map(Into::into),
+        IntegerType::U64 => literal.base10_parse::<u64>().map(Into::into),
+        IntegerType::U128 => literal.base10_parse::<u128>().map(Into::into),
+        IntegerType::ISize => literal.base10_parse::<isize>().map(Into::into),
+        IntegerType::USize => literal.base10_parse::<usize>().map(Into::into),
+    };
+
+    value.map_err(|_| {
+        Error::new(
+            ErrorId::InvalidLiteral,
+            literal,
+            format!("invalid literal for integer type `{}`", type_),
+            "invalid literal",
+            error_level,
+        )
+    })
 }

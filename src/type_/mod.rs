@@ -315,7 +315,8 @@ impl Type {
         })
     }
 
-    pub fn as_generic_parameter(&self) -> Option<&TypeParameter> {
+    #[allow(dead_code)]
+    pub fn as_parameter(&self) -> Option<&TypeParameter> {
         if let Self::Parameter(v) = self {
             Some(v)
         } else {
