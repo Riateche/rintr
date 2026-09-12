@@ -3,7 +3,6 @@ use {
         bail,
         definitions::{
             EnumItem, ImplItemDefinition, StructItem, TraitInstance, TraitItem, TypeAliasItem,
-            TypeParameter,
         },
         error::{Context, Error, ErrorId, ErrorLevel, Result, WithErrSpan, unsupported},
         namespace::{TypeNamespaceItemKind, ValueNamespaceItemKind},
@@ -14,7 +13,7 @@ use {
             types::{ResolvedPath, SegmentContext},
         },
         scope_path::{ScopePath, ScopePathComponent},
-        type_::{EnumType, StructType, Type, syn_type_to_type},
+        type_::{EnumType, StructType, Type, TypeParameter, syn_type_to_type},
     },
     indexmap::IndexMap,
     itertools::{EitherOrBoth, Itertools},

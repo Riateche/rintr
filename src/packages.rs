@@ -4,7 +4,7 @@ use {
         definitions::{
             Bounds, EnumItem, ImplItem, ImplItemDefinition, ImplRef, InherentImpl,
             MethodDefinition, ResolvedTraitImpl, StructItem, TraitImpl, TraitInstance, TraitItem,
-            TraitItemItem, TraitPath, TypeParameter,
+            TraitItemItem, TraitPath,
         },
         ensure,
         error::{
@@ -19,7 +19,7 @@ use {
         scope::{Scope, ScopeKind},
         scope_path::{ScopePath, ScopePathComponent},
         scope_walker::ScopeWalker,
-        type_::{Type, TypeKey},
+        type_::{Type, TypeKey, TypeParameter},
         type_check::{BindingFrames, insert_unknowns_mapping, type_substitutions},
     },
     derive_more::From,

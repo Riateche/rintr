@@ -1,11 +1,11 @@
 use {
     crate::{
         Context, bail,
-        definitions::TypeParameter,
         error::{Error, ErrorDetail, ErrorId, ErrorLevel, Result},
         namespace::Visibility,
         path_resolver::types::{ResolutionPos, SegmentContext},
         scope_path::EnumVariantPath,
+        type_::TypeParameter,
     },
     syn::spanned::Spanned,
 };

@@ -9,6 +9,7 @@ mod ref_;
 mod slice;
 mod struct_;
 mod tuple;
+mod type_parameter;
 
 pub use self::{
     associated_type::UnresolvedAssociatedType,
@@ -22,12 +23,12 @@ pub use self::{
     slice::SliceType,
     struct_::StructType,
     tuple::TupleType,
+    type_parameter::TypeParameter,
 };
 
 use {
     crate::{
         Error, ErrorId, PackageId, bail,
-        definitions::TypeParameter,
         error::{ErrorLevel, Result, unsupported_spanless},
         execution::MemoryRef,
         package_id::LANGUAGE_PRELUDE_PACKAGE_ID,

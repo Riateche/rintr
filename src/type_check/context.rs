@@ -1,12 +1,12 @@
 use {
     crate::{
         Context, Error, ErrorId, ErrorLevel, Result, ScopePath, bail,
-        definitions::{TypeParameter, TypeParameters},
+        definitions::TypeParameters,
         error::ErrorDetail,
         packages::Definitions,
         path_resolver::PathContext,
         scope_path::ScopePathComponent,
-        type_::{Type, UnknownType, syn_type_to_type},
+        type_::{Type, TypeParameter, UnknownType, syn_type_to_type},
         type_check::{
             BindingFrameKind, BindingFrames, LocalId, insert_unknowns_mapping,
             resolver::SynFnOrConst,

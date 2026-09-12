@@ -35,7 +35,7 @@ pub use {
         ResolvedTraitImpl, TraitImpl, TraitImplItem, TraitImplItemInfo, TraitImplItemKind,
     },
     type_alias::{TypeAliasDefinition, TypeAliasItem},
-    type_parameter::{TypeParameter, TypeParameters},
+    type_parameter::TypeParameters,
 };
 
 use {
@@ -45,7 +45,7 @@ use {
         error::{ErrorLevel, Result},
         namespace::NamespaceKind,
         packages::Definitions,
-        type_::Type,
+        type_::{Type, TypeParameter},
     },
     derive_more::From,
     indexmap::IndexMap,
