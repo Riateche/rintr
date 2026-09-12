@@ -6,7 +6,7 @@ use {
         builtins::BuiltinFn,
         definitions::{
             EnumVariantDefinition, StructDefinition, StructOrVariantDefinition, TraitInstance,
-            trait_::instantiated_trait, type_parameter::TypeParameters,
+            parameter::TypeParameters, trait_::instantiated_trait,
         },
         error::{Context, Error, ErrorId, ErrorLevel, Result, WithErrSpan},
         execution,

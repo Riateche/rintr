@@ -7,12 +7,12 @@ mod fields;
 mod function;
 mod impl_;
 mod method;
+mod parameter;
 mod static_;
 mod struct_;
 mod trait_;
 mod trait_impl;
 mod type_alias;
-mod type_parameter;
 
 #[expect(unused_imports)]
 pub use {
@@ -26,6 +26,7 @@ pub use {
     function::{FunctionDefinition, FunctionImplementation, FunctionItem},
     impl_::{InherentImpl, ResolvedInherentImpl},
     method::MethodDefinition,
+    parameter::TypeParameters,
     static_::StaticItem,
     struct_::{StructDefinition, StructItem, StructValueItem},
     trait_::{
@@ -35,7 +36,6 @@ pub use {
         ResolvedTraitImpl, TraitImpl, TraitImplItem, TraitImplItemInfo, TraitImplItemKind,
     },
     type_alias::{TypeAliasDefinition, TypeAliasItem},
-    type_parameter::TypeParameters,
 };
 
 use {
