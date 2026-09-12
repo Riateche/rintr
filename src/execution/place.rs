@@ -65,8 +65,7 @@ pub enum Projection {
     },
     /// Derefernce of a reference or pointer.
     Deref,
-    // Nothing constructs this yet: indexing is not lowerable until `Index` promotes to a
-    // call during analysis. The variant is here because the shape is settled.
+    // TODO: use for slice indexing or remove
     // TODO: impl slices
     #[allow(dead_code)]
     Index(Place),

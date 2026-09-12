@@ -18,6 +18,7 @@ mod expressions;
 mod functions;
 mod generics;
 mod imports;
+mod index;
 mod integers;
 mod literals;
 mod loops;
