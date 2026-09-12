@@ -1,12 +1,12 @@
 use {
     crate::{
+        definitions::ParamMapping,
         error::{ErrorLevel, Result},
         execution::{ExecutionContext, MemoryRef},
         packages::Definitions,
         type_::{RefType, Type},
         type_check::{context::AnalysisContext, pattern::Pattern},
     },
-    indexmap::IndexMap,
     serde::{Deserialize, Serialize},
     syn::spanned::Spanned,
 };
@@ -51,7 +51,7 @@ impl ReferencePattern {
     pub fn substitute_params(
         &self,
         context: Definitions<'_>,
-        mapping: &IndexMap<Type, Type>,
+        mapping: &ParamMapping,
         error_level: ErrorLevel,
     ) -> Result<Self> {
         Ok(Self {

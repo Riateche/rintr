@@ -1,7 +1,7 @@
 use {
     crate::{
         ScopePath, bail,
-        definitions::{Bounds, TypeParameters},
+        definitions::{Bounds, Parameters},
         error::{ErrorLevel, Result},
         packages::Definitions,
         type_::{FnType, Type},
@@ -27,8 +27,8 @@ pub struct FunctionAnalysisInput {
     #[serde(with = "serde_rc")]
     #[derivative(Debug = "ignore")]
     syn_repr: Arc<SynFn>,
-    generics: TypeParameters,
-    impl_or_trait_generics: Option<TypeParameters>,
+    generics: Parameters,
+    impl_or_trait_generics: Option<Parameters>,
     fn_type: FnType,
     fn_scope_path: ScopePath,
 }
@@ -36,8 +36,8 @@ pub struct FunctionAnalysisInput {
 impl FunctionAnalysisInput {
     pub fn new(
         syn_repr: Arc<SynFn>,
-        generics: TypeParameters,
-        impl_or_trait_generics: Option<TypeParameters>,
+        generics: Parameters,
+        impl_or_trait_generics: Option<Parameters>,
         fn_type: FnType,
         fn_scope_path: ScopePath,
     ) -> Self {

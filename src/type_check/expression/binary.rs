@@ -1,20 +1,10 @@
 use {
     crate::{
-        definitions::TraitInstance,
-        error::{Context, Error, ErrorId, ErrorLevel, Result, ResultCollector, WithErrSpan},
-        operators::{OperandMode, binary_op_to_trait, is_compound_assign},
-        packages::Definitions,
-        packages::TraitRequest,
-        type_::Type,
-        type_check::{
+        definitions::{ParamMapping, TraitInstance}, error::{Context, Error, ErrorId, ErrorLevel, Result, ResultCollector, WithErrSpan}, operators::{OperandMode, binary_op_to_trait, is_compound_assign}, packages::{Definitions, TraitRequest}, type_::Type, type_check::{
             context::AnalysisContext,
             expression::{CallExpression, Expression},
         },
-    },
-    indexmap::IndexMap,
-    itertools::Itertools,
-    serde::{Deserialize, Serialize},
-    syn::{BinOp, Ident, spanned::Spanned},
+    }, itertools::Itertools, serde::{Deserialize, Serialize}, syn::{BinOp, Ident, spanned::Spanned},
 };
 
 // Temporary representation, should be promoted to `CallExpression`.
@@ -143,34 +133,38 @@ impl BinaryExpression {
                                 .as_numeric()
                                 .is_some_and(|n| n.is_unknown_integer())
                             {
-                                impl_
-                                    .trait_instance()
-                                    .arguments()
-                                    .first()
-                                    .is_some_and(|arg| {
-                                        arg.as_numeric().is_some_and(|arg| arg.is_known_integer())
-                                    })
+                                impl_.trait_instance().params().first().is_some_and(|arg| {
+                                    arg.as_type()
+                                        .and_then(|t| t.as_numeric())
+                                        .is_some_and(|arg| arg.is_known_integer())
+                                })
                             } else {
                                 true
                             }
                         })
                         .collect_vec();
                     if impls.len() == 1 {
-                        let arg_type = results.add_value(
-                            impls[0].trait_instance().arguments().first().context(
+                        let param_type =
+                            results.add_value(impls[0].trait_instance().params().first().context(
                                 context.error_level,
                                 "missing generic arg in binary operator trait",
-                            ),
-                        );
-                        if let Some(arg_type) = arg_type {
-                            // Ignore error: if type doesn't match, it should manifest as
-                            // missing trait impl.
-                            let _ = context.equalize_types(
-                                &self.right.type_,
-                                &self.right.syn_repr.span(),
-                                arg_type,
-                                Some(&self.syn_repr.span()),
-                            );
+                            ));
+
+                        if let Some(param_type) = param_type {
+                            let param_type = results.add_value(param_type.as_type().context(
+                                context.error_level,
+                                "missing generic arg in binary operator trait",
+                            ));
+                            if let Some(param_type) = param_type {
+                                // Ignore error: if type doesn't match, it should manifest as
+                                // missing trait impl.
+                                let _ = context.equalize_types(
+                                    &self.right.type_,
+                                    &self.right.syn_repr.span(),
+                                    param_type,
+                                    Some(&self.syn_repr.span()),
+                                );
+                            }
                         }
                     }
                 }
@@ -220,7 +214,7 @@ impl BinaryExpression {
 
         let trait_instance = TraitInstance::new(
             context.interpreter.scopes.trait_item(trait_path)?.clone(),
-            vec![self.right.type_.clone()],
+            vec![self.right.type_.clone().into()],
         );
 
         let method_ident = Ident::new(method_name, self.syn_repr.op.span().clone().into_owned());
@@ -288,7 +282,7 @@ impl BinaryExpression {
     pub fn substitute_params(
         &self,
         context: Definitions<'_>,
-        mapping: &IndexMap<Type, Type>,
+        mapping: &ParamMapping,
         error_level: ErrorLevel,
     ) -> Result<Self> {
         Ok(Self {

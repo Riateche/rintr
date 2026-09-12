@@ -1,14 +1,7 @@
 use {
     crate::{
-        error::{ErrorLevel, Result, ResultCollector},
-        packages::Definitions,
-        scope_path::ScopePathComponent,
-        type_::Type,
-        type_check::{block::Block, context::AnalysisContext, expression::Expression},
-    },
-    indexmap::IndexMap,
-    serde::{Deserialize, Serialize},
-    syn::spanned::Spanned,
+        definitions::ParamMapping, error::{ErrorLevel, Result, ResultCollector}, packages::Definitions, scope_path::ScopePathComponent, type_::Type, type_check::{block::Block, context::AnalysisContext, expression::Expression},
+    }, serde::{Deserialize, Serialize}, syn::spanned::Spanned,
 };
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -53,7 +46,7 @@ impl WhileLoopExpression {
     pub fn substitute_params(
         &self,
         context: Definitions<'_>,
-        mapping: &IndexMap<Type, Type>,
+        mapping: &ParamMapping,
         error_level: ErrorLevel,
     ) -> Result<Self> {
         Ok(Self {

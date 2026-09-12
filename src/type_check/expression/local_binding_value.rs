@@ -1,16 +1,7 @@
 use {
     crate::{
-        error::{ErrorLevel, Result},
-        packages::Definitions,
-        type_::Type,
-        type_check::{LocalId, context::AnalysisContext},
-    },
-    derive_more::From,
-    indexmap::IndexMap,
-    proc_macro2::Span,
-    serde::{Deserialize, Serialize},
-    std::borrow::Cow,
-    syn::spanned::Spanned,
+        definitions::ParamMapping, error::{ErrorLevel, Result}, packages::Definitions, type_::Type, type_check::{LocalId, context::AnalysisContext},
+    }, derive_more::From, proc_macro2::Span, serde::{Deserialize, Serialize}, std::borrow::Cow, syn::spanned::Spanned,
 };
 
 #[derive(Debug, Clone, From, Serialize, Deserialize)]
@@ -43,7 +34,7 @@ impl LocalBindingValueExpression {
     pub fn substitute_params(
         &self,
         _context: Definitions<'_>,
-        _mapping: &IndexMap<Type, Type>,
+        _mapping: &ParamMapping,
         _error_level: ErrorLevel,
     ) -> Result<Self> {
         // The binding's type lives in `FunctionAnalysisContext::locals`, not here, and

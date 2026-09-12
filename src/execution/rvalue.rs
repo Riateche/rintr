@@ -1,15 +1,12 @@
 //! The things that produce a value.
 
-use {
-    crate::{
-        definitions::{ConstDefinition, FunctionDefinition, StructOrVariantDefinition},
-        error::{ErrorLevel, Result},
-        execution::place::{Operand, Place},
-        packages::Definitions,
-        type_::Type,
-        type_check::MacroKind,
-    },
-    indexmap::IndexMap,
+use crate::{
+    definitions::{ConstDefinition, FunctionDefinition, ParamMapping, StructOrVariantDefinition},
+    error::{ErrorLevel, Result},
+    execution::place::{Operand, Place},
+    packages::Definitions,
+    type_::Type,
+    type_check::MacroKind,
 };
 
 /// A computation whose result is written into the place of the enclosing
@@ -107,7 +104,7 @@ impl Rvalue {
     pub(super) fn substitute_params(
         &self,
         context: Definitions<'_>,
-        mapping: &IndexMap<Type, Type>,
+        mapping: &ParamMapping,
         error_level: ErrorLevel,
     ) -> Result<Self> {
         Ok(match self {

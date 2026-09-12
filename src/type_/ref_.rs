@@ -1,14 +1,7 @@
 use {
     crate::{
-        PackageId,
-        error::{ErrorLevel, Result},
-        execution::MemoryRef,
-        packages::Definitions,
-        type_::Type,
-    },
-    indexmap::IndexMap,
-    serde::{Deserialize, Serialize},
-    std::fmt::{self, Display},
+        PackageId, definitions::ParamMapping, error::{ErrorLevel, Result}, execution::MemoryRef, packages::Definitions, type_::Type,
+    }, serde::{Deserialize, Serialize}, std::fmt::{self, Display},
 };
 
 /// A shared (`&T`) or mutable (`&mut T`) reference.
@@ -41,7 +34,7 @@ impl RefType {
     pub fn substitute_params(
         &self,
         context: Definitions<'_>,
-        mapping: &IndexMap<Type, Type>,
+        mapping: &ParamMapping,
         error_level: ErrorLevel,
     ) -> Result<Self> {
         Ok(Self::new(

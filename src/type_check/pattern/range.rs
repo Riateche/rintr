@@ -1,11 +1,10 @@
 use {
     crate::{
+        definitions::ParamMapping,
         error::{ErrorLevel, Result},
         packages::Definitions,
-        type_::Type,
         type_check::Expression,
     },
-    indexmap::IndexMap,
     serde::{Deserialize, Serialize},
 };
 
@@ -23,7 +22,7 @@ impl RangePattern {
     pub fn substitute_params(
         &self,
         context: Definitions<'_>,
-        mapping: &IndexMap<Type, Type>,
+        mapping: &ParamMapping,
         error_level: ErrorLevel,
     ) -> Result<Self> {
         Ok(Self {

@@ -1,13 +1,7 @@
 use {
     crate::{
-        bail,
-        error::{ErrorLevel, Result, unsupported},
-        packages::Definitions,
-        type_::Type,
-        type_check::{context::AnalysisContext, expression::Expression},
-    },
-    indexmap::IndexMap,
-    serde::{Deserialize, Serialize},
+        bail, definitions::ParamMapping, error::{ErrorLevel, Result, unsupported}, packages::Definitions, type_::Type, type_check::{context::AnalysisContext, expression::Expression},
+    }, serde::{Deserialize, Serialize},
 };
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -48,7 +42,7 @@ impl RangeExpression {
     pub fn substitute_params(
         &self,
         context: Definitions<'_>,
-        mapping: &IndexMap<Type, Type>,
+        mapping: &ParamMapping,
         error_level: ErrorLevel,
     ) -> Result<Self> {
         Ok(Self {

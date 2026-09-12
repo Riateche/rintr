@@ -1,15 +1,5 @@
 use {
-    crate::error::WithErrSpan,
-    crate::{
-        ErrorLevel, Result, bail,
-        definitions::Bounds,
-        execution::{Block, FrameLayout, format::BodyDisplay, frame_layout::DROP_ARG_MEMORY},
-        packages::Definitions,
-        type_::Type,
-        type_check::LocalId,
-    },
-    indexmap::IndexMap,
-    syn::Ident,
+    crate::{ErrorLevel, Result, bail, definitions::{Bounds, ParamMapping}, error::WithErrSpan, execution::{Block, FrameLayout, format::BodyDisplay, frame_layout::DROP_ARG_MEMORY}, packages::Definitions, type_::Type, type_check::LocalId}, indexmap::IndexMap, syn::Ident,
 };
 
 /// A lowered function or const body.
@@ -137,7 +127,7 @@ impl Body {
     pub fn substitute_params(
         &self,
         context: Definitions<'_>,
-        mapping: &IndexMap<Type, Type>,
+        mapping: &ParamMapping,
         error_level: ErrorLevel,
     ) -> Result<Self> {
         if mapping.is_empty() {

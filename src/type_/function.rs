@@ -1,11 +1,11 @@
 use {
     crate::{
+        definitions::ParamMapping,
         error::{ErrorLevel, Result},
         execution::MemoryRef,
         packages::Definitions,
         type_::Type,
     },
-    indexmap::IndexMap,
     itertools::Itertools,
     serde::{Deserialize, Serialize},
     std::fmt,
@@ -40,7 +40,7 @@ impl FnType {
     pub fn substitute_params(
         &self,
         context: Definitions<'_>,
-        mapping: &IndexMap<Type, Type>,
+        mapping: &ParamMapping,
         error_level: ErrorLevel,
     ) -> Result<Self> {
         Ok(Self::new(

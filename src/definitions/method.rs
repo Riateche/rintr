@@ -2,7 +2,7 @@ use {
     crate::{
         ScopePath,
         definitions::{
-            FunctionDefinition, TraitDefinition, TraitInstance, TypeParameters,
+            FunctionDefinition, ParamMapping, Parameters, TraitDefinition, TraitInstance,
             function::FunctionItemKind,
         },
         error::{ErrorLevel, Result},
@@ -12,7 +12,6 @@ use {
     },
     derivative::Derivative,
     derive_more::From,
-    indexmap::IndexMap,
     serde::{Deserialize, Serialize},
     std::{
         hash::{Hash, Hasher},
@@ -70,7 +69,7 @@ impl MethodDefinition {
     pub fn parse(
         context: Definitions<'_>,
         impl_or_trait_scope_path: &ScopePath,
-        impl_or_trait_params: TypeParameters,
+        impl_or_trait_params: Parameters,
         self_type: &Type,
         item: impl Into<TraitFnItem>,
         error_level: ErrorLevel,
@@ -106,7 +105,7 @@ impl MethodDefinition {
     pub fn substitute_params(
         &self,
         context: Definitions<'_>,
-        mapping: &IndexMap<Type, Type>,
+        mapping: &ParamMapping,
         known_impl: Option<&(Type, TraitInstance)>,
         error_level: ErrorLevel,
     ) -> Result<MethodDefinition> {

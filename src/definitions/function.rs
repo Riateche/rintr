@@ -5,8 +5,9 @@ use {
         bail,
         builtins::BuiltinFn,
         definitions::{
-            EnumVariantDefinition, StructDefinition, StructOrVariantDefinition, TraitInstance,
-            parameter::TypeParameters, trait_::instantiated_trait,
+            EnumVariantDefinition, ParamMapping, Parameter, StructDefinition,
+            StructOrVariantDefinition, TraitInstance, parameter::Parameters,
+            trait_::instantiated_trait,
         },
         error::{Context, Error, ErrorId, ErrorLevel, Result, WithErrSpan},
         execution,
@@ -14,12 +15,11 @@ use {
         parser::ItemFnNoBody,
         path_resolver::PathContext,
         scope_path::ScopePath,
-        type_::{FnType, Type, TypeParameter, syn_return_type_to_type, syn_type_to_type},
+        type_::{FnType, Type, syn_return_type_to_type, syn_type_to_type},
         type_check::{FunctionAnalysisInput, FunctionBody, SynFn},
     },
     derivative::Derivative,
     derive_more::From,
-    indexmap::IndexMap,
     proc_macro2::Span,
     serde::{Deserialize, Serialize},
     std::{
@@ -36,12 +36,12 @@ pub enum FunctionItemKind {
     Associated {
         #[serde(with = "serde_rc")]
         item: Arc<syn::ImplItemFn>,
-        impl_params: TypeParameters,
+        impl_params: Parameters,
     },
     TraitDefault {
         #[serde(with = "serde_rc")]
         item: Arc<syn::TraitItemFn>,
-        trait_params: TypeParameters,
+        trait_params: Parameters,
     },
     NoBody(ItemFnNoBody),
 }
@@ -75,7 +75,7 @@ impl FunctionItemKind {
 struct FunctionItemInner {
     fn_scope_path: ScopePath,
     item: FunctionItemKind,
-    generics: Vec<TypeParameter>,
+    params: Vec<Parameter>,
 }
 
 /// Type namespace item corresponding to a function (that is not a part of an `impl`).
@@ -94,12 +94,12 @@ impl PartialEq for FunctionItem {
 impl FunctionItem {
     pub fn new(
         fn_scope_path: ScopePath,
-        generics: Vec<TypeParameter>,
+        params: Vec<Parameter>,
         item: impl Into<FunctionItemKind>,
     ) -> Self {
         Self(Arc::new(FunctionItemInner {
             fn_scope_path,
-            generics,
+            params,
             item: item.into(),
         }))
     }
@@ -174,8 +174,8 @@ impl FunctionItem {
 #[derivative(Debug)]
 struct FunctionDefinitionInner {
     ident: Ident,
-    impl_or_trait_params: Option<TypeParameters>,
-    type_params: TypeParameters,
+    impl_or_trait_params: Option<Parameters>,
+    params: Parameters,
     is_test: bool,
     implementation: FunctionImplementation,
     has_receiver_argument: bool,
@@ -235,7 +235,7 @@ impl FunctionDefinition {
             .collect::<Result<Vec<_>>>()?;
         let return_type =
             syn_return_type_to_type(context, fn_scope_path, &item.sig().output, error_level)?;
-        let generics = context.scopes.get(fn_scope_path)?.type_params.clone();
+        let generics = context.scopes.get(fn_scope_path)?.params.clone();
         let bounds = context.scope_bounds(fn_scope_path, error_level)?;
 
         let impl_or_trait_params = match item {
@@ -244,7 +244,7 @@ impl FunctionDefinition {
             FunctionItemKind::Associated { impl_params, .. } => Some(impl_params.clone()),
         };
 
-        let generics = TypeParameters::new(generics, bounds);
+        let generics = Parameters::new(generics, bounds);
         let fn_type = FnType::new(arguments, return_type);
         let implementation = match item {
             FunctionItemKind::Regular(_)
@@ -273,7 +273,7 @@ impl FunctionDefinition {
         Ok(FunctionDefinition(Arc::new(FunctionDefinitionInner {
             ident: item.sig().ident.clone(),
             impl_or_trait_params,
-            type_params: generics,
+            params: generics,
             is_test: item.attrs().iter().any(|a| a.path().is_ident("test")),
             implementation,
             has_receiver_argument: item.has_receiver_argument(),
@@ -286,7 +286,7 @@ impl FunctionDefinition {
     // TODO: refactor
     pub fn new_from_struct_or_variant(
         ident: Ident,
-        generics: TypeParameters,
+        generics: Parameters,
         is_test: bool,
         definition: StructOrVariantDefinition,
         fn_type: FnType,
@@ -303,7 +303,7 @@ impl FunctionDefinition {
             },
             ident,
             impl_or_trait_params: None,
-            type_params: generics,
+            params: generics,
             is_test,
             has_receiver_argument: false,
             fn_type,
@@ -332,15 +332,15 @@ impl FunctionDefinition {
         &self.0.fn_scope_path
     }
 
-    pub fn type_params(&self) -> &TypeParameters {
-        &self.0.type_params
+    pub fn params(&self) -> &Parameters {
+        &self.0.params
     }
 
-    pub fn impl_or_trait_params(&self) -> Option<&TypeParameters> {
+    pub fn impl_or_trait_params(&self) -> Option<&Parameters> {
         self.0.impl_or_trait_params.as_ref()
     }
 
-    pub fn impl_or_trait_generics_mut(&mut self) -> Option<&mut TypeParameters> {
+    pub fn impl_or_trait_generics_mut(&mut self) -> Option<&mut Parameters> {
         Arc::make_mut(&mut self.0).impl_or_trait_params.as_mut()
     }
 
@@ -355,17 +355,17 @@ impl FunctionDefinition {
     pub fn substitute_params(
         &self,
         context: Definitions<'_>,
-        mapping: &IndexMap<Type, Type>,
+        mapping: &ParamMapping,
         known_impl: Option<&(Type, TraitInstance)>,
         error_level: ErrorLevel,
     ) -> Result<FunctionDefinition> {
         if mapping.is_empty() {
             return Ok(self.clone());
         }
-        let new_generics =
-            self.0
-                .type_params
-                .substitute_params(context, mapping, None, error_level)?;
+        let new_generics = self
+            .0
+            .params
+            .substitute_params(context, mapping, None, error_level)?;
 
         let inner = FunctionDefinitionInner {
             ident: self.0.ident.clone(),
@@ -375,7 +375,7 @@ impl FunctionDefinition {
                 .as_ref()
                 .map(|params| params.substitute_params(context, mapping, known_impl, error_level))
                 .transpose()?,
-            type_params: new_generics.clone(),
+            params: new_generics.clone(),
             is_test: self.is_test(),
             implementation: self.0.implementation.substitute_params(
                 context,
@@ -484,19 +484,10 @@ impl FunctionDefinition {
 
     /// The type arguments this call site supplies for the function's own parameters and,
     /// for a method, its impl's.
-    fn instantiation_mapping(&self) -> IndexMap<Type, Type> {
-        let mut mapping = self
-            .0
-            .type_params
-            .current_mapping()
-            .map(|(t, v)| (Type::Parameter(t), v))
-            .collect::<IndexMap<_, _>>();
+    fn instantiation_mapping(&self) -> ParamMapping {
+        let mut mapping = self.0.params.current_mapping();
         if let Some(impl_generics) = &self.0.impl_or_trait_params {
-            mapping.extend(
-                impl_generics
-                    .current_mapping()
-                    .map(|(t, v)| (Type::Parameter(t), v)),
-            );
+            mapping.add_from(impl_generics.current_mapping());
         }
         mapping
     }
@@ -523,7 +514,7 @@ impl FunctionImplementation {
     pub fn substitute_params(
         &self,
         context: Definitions<'_>,
-        mapping: &IndexMap<Type, Type>,
+        mapping: &ParamMapping,
         error_level: ErrorLevel,
     ) -> Result<Self> {
         match self {

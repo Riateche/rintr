@@ -7,9 +7,9 @@ use {
         scope_path::ScopePath,
         type_::{UnknownType, lang_type_scope},
     },
-    core::fmt,
     derive_more::From,
     serde::{Deserialize, Serialize},
+    std::fmt::{self, Display, Formatter},
 };
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, From, Serialize, Deserialize)]
@@ -265,6 +265,41 @@ impl FloatType {
             FloatType::F32 => Ok(format!("{:?}", memory.load_value::<f32>()?)),
             FloatType::F64 => Ok(format!("{:?}", memory.load_value::<f64>()?)),
             FloatType::F128 => bail!(unsupported_spanless("f16 type", ErrorLevel::Detailed)),
+        }
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, From, Serialize, Deserialize)]
+pub enum IntegerValue {
+    I8(i8),
+    I16(i16),
+    I32(i32),
+    I64(i64),
+    I128(i128),
+    U8(u8),
+    U16(u16),
+    U32(u32),
+    U64(u64),
+    U128(u128),
+    ISize(isize),
+    USize(usize),
+}
+
+impl Display for IntegerValue {
+    fn fmt(&self, f: &mut Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::I8(v) => write!(f, "{v}"),
+            Self::I16(v) => write!(f, "{v}"),
+            Self::I32(v) => write!(f, "{v}"),
+            Self::I64(v) => write!(f, "{v}"),
+            Self::I128(v) => write!(f, "{v}"),
+            Self::U8(v) => write!(f, "{v}"),
+            Self::U16(v) => write!(f, "{v}"),
+            Self::U32(v) => write!(f, "{v}"),
+            Self::U64(v) => write!(f, "{v}"),
+            Self::U128(v) => write!(f, "{v}"),
+            Self::ISize(v) => write!(f, "{v}"),
+            Self::USize(v) => write!(f, "{v}"),
         }
     }
 }

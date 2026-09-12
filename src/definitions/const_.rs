@@ -3,17 +3,15 @@
 use {
     crate::{
         ScopePath, bail,
-        definitions::{TraitInstance, TypeParameters, trait_::instantiated_trait},
+        definitions::{ParamMapping, Parameters, TraitInstance, trait_::instantiated_trait},
         error::{Context, Error, ErrorId, ErrorLevel, Result, WithErrSpan},
         execution,
-        packages::Definitions,
-        packages::TraitRequest,
+        packages::{Definitions, TraitRequest},
         path_resolver::PathContext,
         type_::{Type, syn_type_to_type},
         type_check::{ConstAnalysisInput, ConstBody},
     },
     derivative::Derivative,
-    indexmap::IndexMap,
     serde::{Deserialize, Serialize},
     std::{
         hash::{Hash, Hasher},
@@ -93,7 +91,7 @@ struct ConstDefinitionInner {
     ident: Ident,
     type_: Type,
     self_type: Option<Type>,
-    impl_or_trait_params: Option<TypeParameters>,
+    impl_or_trait_params: Option<Parameters>,
     /// Whether this const is declared in a `trait` rather than an `impl`. A trait const
     /// is a placeholder until `Self` is known.
     is_trait_item: bool,
@@ -161,7 +159,7 @@ impl ConstDefinition {
         context: Definitions<'_>,
         parent_scope_path: &ScopePath,
         self_type: &Type,
-        impl_params: TypeParameters,
+        impl_params: Parameters,
         item: &syn::ImplItemConst,
         error_level: ErrorLevel,
     ) -> Result<Self> {
@@ -197,7 +195,7 @@ impl ConstDefinition {
         context: Definitions<'_>,
         parent_scope_path: &ScopePath,
         self_type: &Type,
-        trait_params: TypeParameters,
+        trait_params: Parameters,
         item: &syn::TraitItemConst,
         error_level: ErrorLevel,
     ) -> Result<Self> {
@@ -246,18 +244,18 @@ impl ConstDefinition {
         self.0.self_type.as_ref()
     }
 
-    pub fn impl_or_trait_params(&self) -> Option<&TypeParameters> {
+    pub fn impl_or_trait_params(&self) -> Option<&Parameters> {
         self.0.impl_or_trait_params.as_ref()
     }
 
-    pub fn impl_or_trait_params_mut(&mut self) -> Option<&mut TypeParameters> {
+    pub fn impl_or_trait_params_mut(&mut self) -> Option<&mut Parameters> {
         Arc::make_mut(&mut self.0).impl_or_trait_params.as_mut()
     }
 
     pub fn substitute_params(
         &self,
         context: Definitions<'_>,
-        mapping: &IndexMap<Type, Type>,
+        mapping: &ParamMapping,
         known_impl: Option<&(Type, TraitInstance)>,
         error_level: ErrorLevel,
     ) -> Result<ConstDefinition> {
@@ -380,14 +378,10 @@ impl ConstDefinition {
     }
 
     /// The type arguments this use site supplies for the enclosing impl's parameters.
-    fn instantiation_mapping(&self) -> IndexMap<Type, Type> {
-        let mut mapping = IndexMap::new();
+    fn instantiation_mapping(&self) -> ParamMapping {
+        let mut mapping = ParamMapping::new();
         if let Some(impl_generics) = &self.0.impl_or_trait_params {
-            mapping.extend(
-                impl_generics
-                    .current_mapping()
-                    .map(|(t, v)| (Type::Parameter(t), v)),
-            );
+            mapping.add_from(impl_generics.current_mapping());
         }
         mapping
     }

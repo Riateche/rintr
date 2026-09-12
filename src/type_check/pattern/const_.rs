@@ -1,6 +1,6 @@
 use {
     crate::{
-        definitions::ConstDefinition,
+        definitions::{ConstDefinition, ParamMapping},
         error::{Context, ErrorLevel, Result, WithErrSpan},
         execution::{ExecutionContext, MemoryRef},
         packages::Definitions,
@@ -8,7 +8,6 @@ use {
         type_check::{LocalId, context::AnalysisContext},
     },
     derive_more::From,
-    indexmap::IndexMap,
     proc_macro2::Span,
     serde::{Deserialize, Serialize},
     std::borrow::Cow,
@@ -77,7 +76,7 @@ impl ConstPattern {
     pub fn substitute_params(
         &self,
         context: Definitions<'_>,
-        mapping: &IndexMap<Type, Type>,
+        mapping: &ParamMapping,
         error_level: ErrorLevel,
     ) -> Result<Self> {
         Ok(Self {

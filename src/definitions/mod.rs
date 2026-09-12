@@ -26,7 +26,9 @@ pub use {
     function::{FunctionDefinition, FunctionImplementation, FunctionItem},
     impl_::{InherentImpl, ResolvedInherentImpl},
     method::MethodDefinition,
-    parameter::TypeParameters,
+    parameter::{
+        ConstParameter, ConstParameterValue, ParamMapping, Parameter, ParameterValue, Parameters,
+    },
     static_::StaticItem,
     struct_::{StructDefinition, StructItem, StructValueItem},
     trait_::{
@@ -48,7 +50,6 @@ use {
         type_::{Type, TypeParameter},
     },
     derive_more::From,
-    indexmap::IndexMap,
     serde::{Deserialize, Serialize},
     std::sync::Arc,
     syn::Ident,
@@ -89,10 +90,10 @@ impl ImplItem {
         }
     }
 
-    pub fn impl_generics(&self) -> &[TypeParameter] {
+    pub fn impl_params(&self) -> &[Parameter] {
         match self {
-            ImplItem::Inherent(item) => item.impl_().type_params(),
-            ImplItem::Trait(item) => item.trait_impl().type_params(),
+            ImplItem::Inherent(item) => item.impl_().params(),
+            ImplItem::Trait(item) => item.trait_impl().params(),
         }
     }
 
@@ -204,7 +205,7 @@ impl ImplItemDefinition {
     pub fn substitute_params(
         &self,
         context: Definitions<'_>,
-        mapping: &IndexMap<Type, Type>,
+        mapping: &ParamMapping,
         known_impl: Option<&(Type, TraitInstance)>,
         error_level: ErrorLevel,
     ) -> Result<Self> {
@@ -238,9 +239,9 @@ impl ImplItemDefinition {
         }
     }
 
-    pub fn type_params(&self) -> Option<&TypeParameters> {
+    pub fn type_params(&self) -> Option<&Parameters> {
         match self {
-            ImplItemDefinition::Method(item) => Some(item.as_function().type_params()),
+            ImplItemDefinition::Method(item) => Some(item.as_function().params()),
             ImplItemDefinition::Const(_) => None,
             ImplItemDefinition::Type(item) => Some(item.type_params()),
         }
@@ -261,7 +262,7 @@ impl ImplItemDefinition {
         }
     }
 
-    pub fn impl_or_trait_params(&self) -> Result<&TypeParameters> {
+    pub fn impl_or_trait_params(&self) -> Result<&Parameters> {
         match self {
             ImplItemDefinition::Method(item) => item
                 .as_function()
@@ -338,7 +339,7 @@ impl StructOrVariantDefinition {
         }
     }
 
-    pub fn type_params(&self) -> &TypeParameters {
+    pub fn type_params(&self) -> &Parameters {
         match self {
             StructOrVariantDefinition::Struct(definition) => definition.type_params(),
             StructOrVariantDefinition::Variant(definition) => definition.enum_().type_params(),
@@ -348,7 +349,7 @@ impl StructOrVariantDefinition {
     pub fn substitute_params(
         &self,
         context: Definitions<'_>,
-        mapping: &IndexMap<Type, Type>,
+        mapping: &ParamMapping,
         error_level: ErrorLevel,
     ) -> Result<Self> {
         match self {

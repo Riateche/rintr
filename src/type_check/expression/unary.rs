@@ -1,7 +1,7 @@
 use {
     crate::{
         bail,
-        definitions::TraitInstance,
+        definitions::{ParamMapping, TraitInstance},
         error::{Context, Error, ErrorId, ErrorLevel, Result, ResultCollector},
         operators::unary_op_to_trait,
         packages::Definitions,
@@ -15,7 +15,6 @@ use {
         },
     },
     derive_more::From,
-    indexmap::IndexMap,
     proc_macro2::Span,
     serde::{Deserialize, Serialize},
     std::borrow::Cow,
@@ -263,7 +262,7 @@ impl UnaryExpression {
     pub fn substitute_params(
         &self,
         context: Definitions<'_>,
-        mapping: &IndexMap<Type, Type>,
+        mapping: &ParamMapping,
         error_level: ErrorLevel,
     ) -> Result<Self> {
         Ok(Self {

@@ -1,15 +1,7 @@
 use {
     crate::{
-        error::{ErrorLevel, Result, ResultCollector},
-        packages::Definitions,
-        scope_path::ScopePathComponent,
-        type_::Type,
-        type_check::{block::Block, context::AnalysisContext},
-    },
-    derive_more::From,
-    indexmap::IndexMap,
-    serde::{Deserialize, Serialize},
-    syn::spanned::Spanned,
+        definitions::ParamMapping, error::{ErrorLevel, Result, ResultCollector}, packages::Definitions, scope_path::ScopePathComponent, type_::Type, type_check::{block::Block, context::AnalysisContext},
+    }, derive_more::From, serde::{Deserialize, Serialize}, syn::spanned::Spanned,
 };
 
 // Potentially with a label.
@@ -45,7 +37,7 @@ impl BlockExpression {
     pub fn substitute_params(
         &self,
         context: Definitions<'_>,
-        mapping: &IndexMap<Type, Type>,
+        mapping: &ParamMapping,
         error_level: ErrorLevel,
     ) -> Result<Self> {
         Ok(Self {

@@ -1,7 +1,7 @@
 use {
     crate::{
         Error, ErrorId, ErrorLevel, Result, ScopePath,
-        definitions::{TypeParameter, TypeParameters},
+        definitions::{Parameter, Parameters},
         packages::Definitions,
         path_resolver::PathContext,
         type_::{Type, syn_type_to_type},
@@ -18,7 +18,7 @@ use {
 #[derive(Debug, Serialize, Deserialize)]
 struct TypeAliasItemInner {
     type_alias_scope_path: ScopePath,
-    type_params: Vec<TypeParameter>,
+    params: Vec<Parameter>,
     #[serde(with = "serde_rc")]
     item: Arc<syn::ItemType>,
 }
@@ -45,12 +45,12 @@ impl Hash for TypeAliasItem {
 impl TypeAliasItem {
     pub fn new(
         type_alias_scope_path: ScopePath,
-        type_params: Vec<TypeParameter>,
+        params: Vec<Parameter>,
         item: Arc<syn::ItemType>,
     ) -> Self {
         Self(Arc::new(TypeAliasItemInner {
             type_alias_scope_path,
-            type_params,
+            params,
             item,
         }))
     }
@@ -67,8 +67,8 @@ impl TypeAliasItem {
         &self.0.item.generics
     }
 
-    pub fn type_params(&self) -> &[TypeParameter] {
-        &self.0.type_params
+    pub fn params(&self) -> &[Parameter] {
+        &self.0.params
     }
 
     pub fn definition(
@@ -96,7 +96,7 @@ impl TypeAliasItem {
                         context,
                         path,
                         &self.0.item,
-                        self.0.type_params.clone(),
+                        self.0.params.clone(),
                         error_level,
                     )
                 },
@@ -112,7 +112,7 @@ impl TypeAliasItem {
 struct TypeAliasDefinitionInner {
     type_alias_scope_path: ScopePath,
     ident: Ident,
-    type_params: TypeParameters,
+    params: Parameters,
     type_: Type,
 }
 
@@ -149,7 +149,7 @@ impl TypeAliasDefinition {
         context: Definitions<'_>,
         type_alias_scope_path: &ScopePath,
         item: &syn::ItemType,
-        type_parameters: Vec<TypeParameter>,
+        params: Vec<Parameter>,
         error_level: ErrorLevel,
     ) -> Result<Self> {
         let bounds = context.scope_bounds(type_alias_scope_path, error_level)?;
@@ -163,7 +163,7 @@ impl TypeAliasDefinition {
         Ok(Self(Arc::new(TypeAliasDefinitionInner {
             type_alias_scope_path: type_alias_scope_path.clone(),
             ident: item.ident.clone(),
-            type_params: TypeParameters::new(type_parameters, bounds),
+            params: Parameters::new(params, bounds),
             type_,
         })))
     }
@@ -174,8 +174,8 @@ impl TypeAliasDefinition {
     }
 
     #[allow(dead_code)]
-    pub fn type_params(&self) -> &TypeParameters {
-        &self.0.type_params
+    pub fn type_params(&self) -> &Parameters {
+        &self.0.params
     }
 
     pub fn type_(&self) -> &Type {

@@ -1,17 +1,222 @@
 //! Generic type parameters.
 
+mod const_;
+
+pub use self::const_::{ConstParameter, ConstParameterValue};
+
 use {
     crate::{
-        bail,
+        Context, ScopePath, bail,
         definitions::{TraitInstance, bounds::Bounds},
         ensure,
         error::{Error, ErrorId, ErrorLevel, Result},
         packages::Definitions,
-        type_::{Type, TypeParameter},
+        path_resolver::PathContext,
+        type_::{Type, TypeParameter, syn_type_to_type},
     },
+    derive_more::From,
     indexmap::IndexMap,
+    proc_macro2::Span,
     serde::{Deserialize, Serialize},
+    std::{
+        borrow::Cow,
+        fmt::{self, Display, Formatter},
+    },
+    syn::{Ident, spanned::Spanned},
+    tracing::error,
 };
+
+#[derive(Debug, Clone, PartialEq, Eq, Hash, From, Serialize, Deserialize)]
+pub enum Parameter {
+    Type(TypeParameter),
+    Const(ConstParameter),
+}
+
+impl Parameter {
+    pub fn ident(&self) -> &Ident {
+        match self {
+            Parameter::Type(param) => param.ident(),
+            Parameter::Const(param) => param.ident(),
+        }
+    }
+
+    pub fn description_for_error(&self) -> String {
+        match self {
+            Parameter::Type(param) => param.description_for_error(),
+            Parameter::Const(param) => param.description_for_error(),
+        }
+    }
+
+    pub fn as_type(&self) -> Option<&TypeParameter> {
+        if let Self::Type(v) = self {
+            Some(v)
+        } else {
+            None
+        }
+    }
+
+    pub fn as_const(&self) -> Option<&ConstParameter> {
+        if let Self::Const(v) = self {
+            Some(v)
+        } else {
+            None
+        }
+    }
+
+    pub fn to_value(&self) -> ParameterValue {
+        match self.clone() {
+            Parameter::Type(param) => ParameterValue::Type(param.into()),
+            Parameter::Const(param) => ParameterValue::Const(param.into()),
+        }
+    }
+
+    pub fn infer_value(&self) -> ParameterValue {
+        match self {
+            Parameter::Type(_) => ParameterValue::Type(Type::Infer),
+            Parameter::Const(_) => ParameterValue::Const(ConstParameterValue::Infer),
+        }
+    }
+
+    pub fn declaration_scope_path(&self) -> &ScopePath {
+        match self {
+            Parameter::Type(param) => param.declaration_scope_path(),
+            Parameter::Const(param) => param.declaration_scope_path(),
+        }
+    }
+
+    pub fn has_default(&self) -> bool {
+        match self {
+            Parameter::Type(param) => param.default().is_some(),
+            Parameter::Const(param) => param.default().is_some(),
+        }
+    }
+
+    pub fn default_span(&self) -> Option<Cow<'_, Span>> {
+        match self {
+            Parameter::Type(param) => param.default().map(|d| d.span()),
+            Parameter::Const(param) => param.default().map(|d| d.span()),
+        }
+    }
+
+    pub fn default(
+        &self,
+        context: Definitions<'_>,
+        error_level: ErrorLevel,
+    ) -> Result<ParameterValue> {
+        match self {
+            Parameter::Type(param) => {
+                let type_ = syn_type_to_type(
+                    context,
+                    param.declaration_scope_path(),
+                    param
+                        .default()
+                        .context(ErrorLevel::Detailed, "missing expected default")?,
+                    PathContext::Regular,
+                    error_level,
+                )?;
+                Ok(type_.into())
+            }
+            Parameter::Const(_param) => todo!(),
+        }
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Hash, From, Serialize, Deserialize)]
+pub enum ParameterValue {
+    Type(Type),
+    Const(ConstParameterValue),
+}
+
+impl Display for ParameterValue {
+    fn fmt(&self, f: &mut Formatter<'_>) -> fmt::Result {
+        match self {
+            ParameterValue::Type(type_) => write!(f, "{type_}"),
+            ParameterValue::Const(value) => write!(f, "{value}"),
+        }
+    }
+}
+
+impl ParameterValue {
+    pub fn has_params(&self) -> bool {
+        match self {
+            ParameterValue::Type(type_) => type_.has_type_params(),
+            ParameterValue::Const(value) => value.is_param(),
+        }
+    }
+
+    pub fn has_unknowns(&self, known_params: &[Parameter]) -> bool {
+        match self {
+            ParameterValue::Type(type_) => type_.has_unknowns(known_params),
+            ParameterValue::Const(value) => value.has_unknowns(known_params),
+        }
+    }
+
+    pub fn is_param(&self, param: &Parameter) -> bool {
+        match self {
+            ParameterValue::Type(type_) => match type_ {
+                Type::Parameter(self_param) => Some(self_param) == param.as_type(),
+                _ => false,
+            },
+            ParameterValue::Const(value) => match value {
+                ConstParameterValue::Integer(_) | ConstParameterValue::Infer => false,
+                ConstParameterValue::Param(self_param) => Some(self_param) == param.as_const(),
+            },
+        }
+    }
+
+    pub fn is_infer(&self) -> bool {
+        match self {
+            ParameterValue::Type(type_) => type_.is_infer(),
+            ParameterValue::Const(value) => value.is_infer(),
+        }
+    }
+
+    pub fn to_param(&self) -> Option<Parameter> {
+        match self {
+            ParameterValue::Type(type_) => match type_ {
+                Type::Parameter(self_param) => Some(Parameter::Type(self_param.clone())),
+                _ => None,
+            },
+            ParameterValue::Const(value) => match value {
+                ConstParameterValue::Integer(_) | ConstParameterValue::Infer => None,
+                ConstParameterValue::Param(self_param) => {
+                    Some(Parameter::Const(self_param.clone()))
+                }
+            },
+        }
+    }
+
+    pub fn substitute_params(
+        &self,
+        context: Definitions<'_>,
+        mapping: &ParamMapping,
+        error_level: ErrorLevel,
+    ) -> Result<Self> {
+        let value = match self {
+            ParameterValue::Type(type_) => {
+                ParameterValue::Type(type_.substitute_params(context, mapping, error_level)?)
+            }
+            ParameterValue::Const(value) => ParameterValue::Const(value.substitute_params(mapping)),
+        };
+        Ok(value)
+    }
+
+    pub fn as_type(&self) -> Option<&Type> {
+        if let Self::Type(v) = self {
+            Some(v)
+        } else {
+            None
+        }
+    }
+
+    pub fn as_const(&self) -> Option<&ConstParameterValue> {
+        if let Self::Const(v) = self {
+            Some(v)
+        } else {
+            None
+        }
+    }
+}
 
 /// Type parameters, their values and bounds on them.
 ///
@@ -21,36 +226,153 @@ use {
 /// Note that values often contain other type parameters. They're not guaranteed
 /// to be concrete.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-pub struct TypeParameters {
-    params: Vec<TypeParameter>,
+pub struct Parameters {
+    params: Vec<Parameter>,
     /// params and values have the same length.
-    values: Vec<Type>,
+    values: Vec<ParameterValue>,
     bounds: Bounds,
 }
 
-impl TypeParameters {
+#[derive(Debug, Clone, PartialEq, From)]
+pub enum ParameterOrType {
+    Parameter(Parameter),
+    Type(Type),
+}
+
+impl ParameterOrType {
+    pub fn as_parameter(&self) -> Option<&Parameter> {
+        if let Self::Parameter(v) = self {
+            Some(v)
+        } else {
+            None
+        }
+    }
+
+    pub fn as_type(&self) -> Option<&Type> {
+        if let Self::Type(v) = self {
+            Some(v)
+        } else {
+            None
+        }
+    }
+}
+
+#[derive(Debug, Clone, Default)]
+pub struct ParamMapping {
+    types: IndexMap<Type, Type>,
+    consts: IndexMap<ConstParameter, ConstParameterValue>,
+}
+
+impl ParamMapping {
+    pub fn new() -> Self {
+        Self::default()
+    }
+
+    pub fn clear(&mut self) {
+        self.types.clear();
+        self.consts.clear();
+    }
+
+    pub fn from_pairs(pairs: impl IntoIterator<Item = (Parameter, ParameterValue)>) -> Self {
+        let mut output = Self {
+            types: IndexMap::new(),
+            consts: IndexMap::new(),
+        };
+        for (param, value) in pairs {
+            output.insert(param, value);
+        }
+
+        output
+    }
+
+    pub fn from_type_pairs(pairs: impl IntoIterator<Item = (Type, Type)>) -> Self {
+        Self {
+            types: pairs.into_iter().collect(),
+            consts: IndexMap::new(),
+        }
+    }
+
+    pub fn insert(&mut self, param: Parameter, value: ParameterValue) {
+        match (param, value) {
+            (Parameter::Type(param), ParameterValue::Type(value)) => {
+                self.types.insert(param.into(), value);
+            }
+            (Parameter::Const(param), ParameterValue::Const(value)) => {
+                self.consts.insert(param, value);
+            }
+            (Parameter::Type(_), ParameterValue::Const(_))
+            | (Parameter::Const(_), ParameterValue::Type(_)) => {
+                error!("ParamMapping: param kind mismatch");
+            }
+        }
+    }
+
+    pub fn insert_type_mapping(&mut self, from: Type, to: Type) {
+        self.types.insert(from, to);
+    }
+
+    pub fn add_from(&mut self, other: ParamMapping) {
+        self.types.extend(other.types);
+        self.consts.extend(other.consts);
+    }
+
+    pub fn drain_from(&mut self, other: &mut ParamMapping) {
+        self.types.extend(other.types.drain(..));
+        self.consts.extend(other.consts.drain(..));
+    }
+
+    pub fn is_empty(&self) -> bool {
+        self.types.is_empty() && self.consts.is_empty()
+    }
+
+    pub fn types(&self) -> &IndexMap<Type, Type> {
+        &self.types
+    }
+
+    pub fn types_mut(&mut self) -> &mut IndexMap<Type, Type> {
+        &mut self.types
+    }
+
+    #[allow(dead_code)]
+    pub fn consts(&self) -> &IndexMap<ConstParameter, ConstParameterValue> {
+        &self.consts
+    }
+
+    pub fn consts_mut(&mut self) -> &mut IndexMap<ConstParameter, ConstParameterValue> {
+        &mut self.consts
+    }
+
+    pub fn has_param(&self, param: &Parameter) -> bool {
+        match param {
+            Parameter::Type(param) => self.types.contains_key(&Type::Parameter(param.clone())),
+            Parameter::Const(param) => self.consts.contains_key(param),
+        }
+    }
+}
+
+impl Parameters {
     pub fn empty() -> Self {
         Self::new(Vec::new(), Bounds::empty())
     }
 
     /// Create a new set of parameters with unset values.
-    pub fn new(params: Vec<TypeParameter>, bounds: Bounds) -> Self {
+    pub fn new(params: Vec<Parameter>, bounds: Bounds) -> Self {
         Self {
-            values: params.iter().cloned().map(Type::Parameter).collect(),
+            values: params.iter().map(|param| param.to_value()).collect(),
             params,
             bounds,
         }
     }
 
     /// Returns first parameter that has unset value or a value containing a type parameter.
-    pub fn first_unset_param(&self) -> Option<&TypeParameter> {
+    pub fn first_unset_param(&self) -> Option<&Parameter> {
         if self.params.len() != self.values.len() {
             return self.params.first();
         }
         self.params
             .iter()
             .zip(&self.values)
-            .find(|(_, v)| v.has_type_params())
+            .find(|(_, v)| v.has_params())
             .map(|(p, _)| p)
     }
 
@@ -73,11 +395,11 @@ impl TypeParameters {
         Ok(())
     }
 
-    pub fn params(&self) -> &[TypeParameter] {
+    pub fn params(&self) -> &[Parameter] {
         &self.params
     }
 
-    pub fn values(&self) -> &[Type] {
+    pub fn values(&self) -> &[ParameterValue] {
         &self.values
     }
 
@@ -92,7 +414,7 @@ impl TypeParameters {
     pub fn substitute_params(
         &self,
         context: Definitions<'_>,
-        mapping: &IndexMap<Type, Type>,
+        mapping: &ParamMapping,
         known_impl: Option<&(Type, TraitInstance)>,
         error_level: ErrorLevel,
     ) -> Result<Self> {
@@ -101,12 +423,22 @@ impl TypeParameters {
             .substitute_params(context, mapping, known_impl, error_level)?;
         let mut values = Vec::new();
         for (i, param) in self.params.iter().enumerate() {
-            let value = if let Some(value) = mapping.get(&Type::Parameter(param.clone())) {
-                value.clone()
-            } else if let Some(old_value) = self.values.get(i) {
-                old_value.substitute_params(context, mapping, error_level)?
+            let mapped = match param {
+                Parameter::Type(param) => mapping
+                    .types
+                    .get(&Type::Parameter(param.clone()))
+                    .cloned()
+                    .map(ParameterValue::Type),
+                Parameter::Const(param) => mapping
+                    .consts
+                    .get(param)
+                    .cloned()
+                    .map(ParameterValue::Const),
+            };
+            let value = if let Some(mapped) = mapped {
+                mapped
             } else {
-                Type::Parameter(param.clone())
+                self.values[i].substitute_params(context, mapping, error_level)?
             };
             values.push(value);
         }
@@ -117,30 +449,29 @@ impl TypeParameters {
         })
     }
 
-    pub fn pairs(&self) -> impl Iterator<Item = (&TypeParameter, &Type)> {
+    pub fn pairs(&self) -> impl Iterator<Item = (&Parameter, &ParameterValue)> {
         self.params.iter().zip(&self.values)
     }
 
-    pub fn current_mapping(&self) -> impl Iterator<Item = (TypeParameter, Type)> {
+    pub fn set_params(&self) -> impl Iterator<Item = (&Parameter, &ParameterValue)> {
         self.params
             .iter()
             .zip(&self.values)
-            .filter(|(a, b)| Some(*a) != b.as_generic_parameter())
-            .map(|(a, b)| (a.clone(), b.clone()))
+            .filter(|(a, b)| !b.is_param(a))
     }
 
-    pub fn create_mapping(&self, new_values: &[Type]) -> Result<IndexMap<Type, Type>> {
+    pub fn current_mapping(&self) -> ParamMapping {
+        ParamMapping::from_pairs(self.set_params().map(|(a, b)| (a.clone(), b.clone())))
+    }
+
+    pub fn create_mapping(&self, new_values: &[ParameterValue]) -> Result<ParamMapping> {
         ensure!(
             self.params.len() == new_values.len(),
             ErrorLevel::Detailed,
-            "generic argument count mismatch"
+            "parameter count mismatch"
         );
-        Ok(self
-            .params
-            .iter()
-            .cloned()
-            .map(Type::Parameter)
-            .zip(new_values.iter().cloned())
-            .collect())
+        Ok(ParamMapping::from_pairs(
+            self.params.iter().cloned().zip(new_values.iter().cloned()),
+        ))
     }
 }

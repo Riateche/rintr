@@ -2,9 +2,10 @@ use {
     crate::{
         CORE_PACKAGE_ID, bail,
         definitions::{
-            Bounds, EnumItem, ImplItem, ImplItemDefinition, ImplRef, InherentImpl,
-            MethodDefinition, ResolvedTraitImpl, StructItem, TraitImpl, TraitInstance, TraitItem,
-            TraitItemItem, TraitPath,
+            Bounds, ConstParameter, ConstParameterValue, EnumItem, ImplItem, ImplItemDefinition,
+            ImplRef, InherentImpl, MethodDefinition, ParamMapping, Parameter, ParameterValue,
+            ResolvedTraitImpl, StructItem, TraitImpl, TraitInstance, TraitItem, TraitItemItem,
+            TraitPath,
         },
         ensure,
         error::{
@@ -65,10 +66,10 @@ impl AssociatedItem {
     }
 
     #[expect(dead_code)]
-    fn impl_generics(&self) -> &[TypeParameter] {
+    fn impl_generics(&self) -> &[Parameter] {
         match self {
-            AssociatedItem::Impl(item) => item.impl_generics(),
-            AssociatedItem::Trait(trait_, _item) => trait_.trait_().all_generics(),
+            AssociatedItem::Impl(item) => item.impl_params(),
+            AssociatedItem::Trait(trait_, _item) => trait_.trait_().all_params(),
         }
     }
 }
@@ -418,13 +419,10 @@ impl Packages {
         }
 
         if let (Type::Parameter(_), Type::Parameter(_)) = (self_type, &item_self_or_receiver_type) {
+            let mut mapping = ParamMapping::new();
+            mapping.insert_type_mapping(item_self_or_receiver_type.clone(), self_type.clone());
             let m = resolved_item
-                .substitute_params(
-                    ctx,
-                    &once((item_self_or_receiver_type.clone(), self_type.clone())).collect(),
-                    None,
-                    error_level,
-                )
+                .substitute_params(ctx, &mapping, None, error_level)
                 .or_err_span(resolved_item.ident().span())?;
             return Ok(m);
         }
@@ -436,7 +434,7 @@ impl Packages {
             let method_unknown_type = item_self_or_receiver_type
                 .substitute_params(ctx, &method_mapping, error_level)
                 .or_err_span(resolved_item.ident().span())?;
-            let mut self_mapping = IndexMap::new();
+            let mut self_mapping = ParamMapping::new();
             match self_type {
                 Type::Struct(self_type) => {
                     self_mapping = insert_unknowns_mapping(
@@ -467,8 +465,12 @@ impl Packages {
                 return Ok(resolved_item);
             }
             if let Some(mapping) = type_substitutions(self_type, &method_unknown_type) {
-                let reversed_method_mapping =
-                    method_mapping.into_iter().map(|(a, b)| (b, a)).collect();
+                let reversed_method_mapping = ParamMapping::from_type_pairs(
+                    method_mapping
+                        .types()
+                        .iter()
+                        .map(|(a, b)| (b.clone(), a.clone())),
+                );
                 let mapping = mapping
                     .into_iter()
                     .map(|(a, b)| {
@@ -480,9 +482,14 @@ impl Packages {
                             .or_err_span(resolved_item.ident().span())?;
                         Ok((a, b))
                     })
-                    .collect::<Result<_>>()?;
+                    .collect::<Result<Vec<_>>>()?;
                 let r = resolved_item
-                    .substitute_params(ctx, &mapping, None, error_level)
+                    .substitute_params(
+                        ctx,
+                        &ParamMapping::from_type_pairs(mapping),
+                        None,
+                        error_level,
+                    )
                     .or_err_span(resolved_item.ident().span())?;
                 return Ok(r);
             }
@@ -738,23 +745,29 @@ impl Packages {
                 ));
             }
         }
-        let mut points = vec![InferencePoint {
-            expected_type: type_.clone(),
-            provided_type: trait_impl.type_().clone(),
-        }];
+        let mut points: Vec<InferencePoint> = vec![
+            InferenceTypePoint {
+                expected: type_.clone(),
+                provided: trait_impl.type_().clone(),
+            }
+            .into(),
+        ];
         if let TraitRequest::Instance(trait_) = trait_ {
             for (expected, provided) in trait_
-                .arguments()
+                .params()
                 .iter()
-                .zip(trait_impl.trait_instance().arguments())
+                .zip(trait_impl.trait_instance().params())
             {
-                points.push(InferencePoint {
-                    expected_type: expected.clone(),
-                    provided_type: provided.clone(),
-                });
+                points.push(
+                    InferenceParamPoint {
+                        expected: expected.clone(),
+                        provided: provided.clone(),
+                    }
+                    .into(),
+                );
             }
         }
-        let mapping = infer_generic_params(&points, error_level).map_err(|_err| {
+        let mapping = infer_params(&points, error_level).map_err(|_err| {
             Error::new(
                 ErrorId::Internal,
                 &trait_impl.syn_item().impl_token,
@@ -1498,33 +1511,102 @@ enum EnclosingItem {
 }
 
 #[derive(Debug, Clone)]
-pub struct InferencePoint {
-    pub expected_type: Type,
-    pub provided_type: Type,
+pub struct InferenceTypePoint {
+    pub expected: Type,
+    pub provided: Type,
 }
 
-pub fn infer_generic_params(
-    points: &[InferencePoint],
-    error_level: ErrorLevel,
-) -> Result<IndexMap<Type, Type>> {
+#[derive(Debug, Clone)]
+pub struct InferenceParamPoint {
+    pub expected: ParameterValue,
+    pub provided: ParameterValue,
+}
+
+#[derive(Debug, Clone, From)]
+pub enum InferencePoint {
+    Type(InferenceTypePoint),
+    Param(InferenceParamPoint),
+}
+
+pub fn infer_params(points: &[InferencePoint], error_level: ErrorLevel) -> Result<ParamMapping> {
     tracing::trace!("infer_generic_params: {points:?}");
-    let mut inferred = IndexMap::<Type, Type>::new();
+    let mut inferred = ParamMapping::new();
     for point in points {
-        infer_generic_params_from_item(
-            &point.expected_type,
-            &point.provided_type,
-            &mut inferred,
-            error_level,
-        )?;
+        match point {
+            InferencePoint::Type(point) => {
+                infer_params_from_type_point(
+                    &point.expected,
+                    &point.provided,
+                    &mut inferred,
+                    error_level,
+                )?;
+            }
+            InferencePoint::Param(point) => {
+                infer_params_from_param_point(
+                    &point.expected,
+                    &point.provided,
+                    &mut inferred,
+                    error_level,
+                )?;
+            }
+        }
     }
     tracing::trace!("infer_generic_params inferred: {inferred:?}");
     Ok(inferred)
 }
 
-fn infer_generic_params_from_item(
+fn infer_params_from_param_point(
+    expected: &ParameterValue,
+    provided: &ParameterValue,
+    out: &mut ParamMapping,
+    error_level: ErrorLevel,
+) -> Result<()> {
+    if expected == provided {
+        return Ok(());
+    }
+    match (expected, provided) {
+        (ParameterValue::Type(expected), ParameterValue::Type(provided)) => {
+            infer_params_from_type_point(expected, provided, out, error_level)
+        }
+        (ParameterValue::Const(_), ParameterValue::Type(_))
+        | (ParameterValue::Type(_), ParameterValue::Const(_)) => {
+            bail!(Error::new_spanless(
+                ErrorId::TypeMismatch,
+                "parameter kind mismatch",
+                error_level,
+            ));
+        }
+        (ParameterValue::Const(expected), ParameterValue::Const(provided)) => {
+            match (expected, provided) {
+                (
+                    ConstParameterValue::Integer(expected),
+                    ConstParameterValue::Integer(provided),
+                ) => {
+                    bail!(Error::new_spanless(
+                        ErrorId::TypeMismatch,
+                        format!(
+                            "const parameter mismatch: expected `{}`, provided `{}`",
+                            expected, provided
+                        ),
+                        error_level,
+                    ));
+                }
+                (_, ConstParameterValue::Param(provided)) => {
+                    infer_params_from_const_param_and_other(provided, expected, out, error_level)
+                }
+                (ConstParameterValue::Param(expected), _) => {
+                    infer_params_from_const_param_and_other(expected, provided, out, error_level)
+                }
+                _ => Ok(()),
+            }
+        }
+    }
+}
+
+fn infer_params_from_type_point(
     expected: &Type,
     provided: &Type,
-    out: &mut IndexMap<Type, Type>,
+    out: &mut ParamMapping,
     error_level: ErrorLevel,
 ) -> Result<()> {
     if expected == provided {
@@ -1533,33 +1615,33 @@ fn infer_generic_params_from_item(
 
     match (expected, provided) {
         (expected, Type::Parameter(provided_param)) => {
-            infer_generic_params_from_param_and_other(provided_param, expected, out, error_level)?;
+            infer_params_from_type_param_and_other(provided_param, expected, out, error_level)?;
         }
         (Type::Parameter(expected_param), provided) => {
-            infer_generic_params_from_param_and_other(expected_param, provided, out, error_level)?;
+            infer_params_from_type_param_and_other(expected_param, provided, out, error_level)?;
         }
         (Type::Tuple(expected), Type::Tuple(provided)) => {
             if expected.fields().len() == provided.fields().len() {
                 for (expected, provided) in expected.fields().iter().zip(provided.fields()) {
-                    infer_generic_params_from_item(expected, provided, out, error_level)?;
+                    infer_params_from_type_point(expected, provided, out, error_level)?;
                 }
             }
         }
         (Type::Enum(expected), Type::Enum(provided)) => {
             if expected.enum_scope_path() == provided.enum_scope_path()
-                && expected.generics().len() == provided.generics().len()
+                && expected.params().len() == provided.params().len()
             {
-                for (expected, provided) in expected.generics().iter().zip(provided.generics()) {
-                    infer_generic_params_from_item(expected, provided, out, error_level)?;
+                for (expected, provided) in expected.params().iter().zip(provided.params()) {
+                    infer_params_from_param_point(expected, provided, out, error_level)?;
                 }
             }
         }
         (Type::Struct(expected), Type::Struct(provided)) => {
             if expected.struct_scope_path() == provided.struct_scope_path()
-                && expected.generics().len() == provided.generics().len()
+                && expected.params().len() == provided.params().len()
             {
-                for (expected, provided) in expected.generics().iter().zip(provided.generics()) {
-                    infer_generic_params_from_item(expected, provided, out, error_level)?;
+                for (expected, provided) in expected.params().iter().zip(provided.params()) {
+                    infer_params_from_param_point(expected, provided, out, error_level)?;
                 }
             }
         }
@@ -1568,13 +1650,13 @@ fn infer_generic_params_from_item(
     Ok(())
 }
 
-fn infer_generic_params_from_param_and_other(
+fn infer_params_from_type_param_and_other(
     param: &TypeParameter,
     other: &Type,
-    out: &mut IndexMap<Type, Type>,
+    out: &mut ParamMapping,
     error_level: ErrorLevel,
 ) -> Result<()> {
-    match out.entry(Type::Parameter(param.clone())) {
+    match out.types_mut().entry(Type::Parameter(param.clone())) {
         indexmap::map::Entry::Vacant(entry) => {
             entry.insert(other.clone());
         }
@@ -1584,6 +1666,34 @@ fn infer_generic_params_from_param_and_other(
                     ErrorId::TypeMismatch,
                     format!(
                         "type mismatch: expected `{}`, provided `{}`",
+                        entry.get(),
+                        other
+                    ),
+                    error_level,
+                ));
+            }
+        }
+    }
+
+    Ok(())
+}
+
+fn infer_params_from_const_param_and_other(
+    param: &ConstParameter,
+    other: &ConstParameterValue,
+    out: &mut ParamMapping,
+    error_level: ErrorLevel,
+) -> Result<()> {
+    match out.consts_mut().entry(param.clone()) {
+        indexmap::map::Entry::Vacant(entry) => {
+            entry.insert(other.clone());
+        }
+        indexmap::map::Entry::Occupied(entry) => {
+            if entry.get() != other {
+                bail!(Error::new_spanless(
+                    ErrorId::TypeMismatch,
+                    format!(
+                        "const parameter mismatch: expected `{}`, provided `{}`",
                         entry.get(),
                         other
                     ),

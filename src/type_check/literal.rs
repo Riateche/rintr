@@ -1,13 +1,13 @@
 use {
     crate::{
         bail,
+        definitions::ParamMapping,
         error::{Error, ErrorId, ErrorLevel, Result, unsupported},
         execution::{MemoryRef, MemoryStore},
         packages::Definitions,
         type_::{FloatType, IntegerType, NumericType, Type},
         type_check::context::AnalysisContext,
     },
-    indexmap::IndexMap,
     quote::ToTokens,
     serde::{Deserialize, Serialize},
     std::{fmt::Display, str::FromStr},
@@ -76,7 +76,7 @@ impl Literal {
     pub fn substitute_params(
         &self,
         context: Definitions<'_>,
-        mapping: &IndexMap<Type, Type>,
+        mapping: &ParamMapping,
         error_level: ErrorLevel,
     ) -> Result<Self> {
         Ok(Self {

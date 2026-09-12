@@ -2,28 +2,27 @@ use {
     crate::{
         bail,
         definitions::{
-            EnumItem, ImplItemDefinition, StructItem, TraitInstance, TraitItem, TypeAliasItem,
+            EnumItem, ImplItemDefinition, ParamMapping, Parameter, ParameterValue, StructItem,
+            TraitInstance, TraitItem, TypeAliasItem,
         },
         error::{Context, Error, ErrorId, ErrorLevel, Result, WithErrSpan, unsupported},
         namespace::{TypeNamespaceItemKind, ValueNamespaceItemKind},
         packages::Definitions,
         path_resolver::{
-            PathContext,
             errors::generics_not_allowed_err,
             types::{ResolvedPath, SegmentContext},
         },
         scope_path::{ScopePath, ScopePathComponent},
-        type_::{EnumType, StructType, Type, TypeParameter, syn_type_to_type},
+        type_::{EnumType, StructType, Type, syn_type_to_type},
     },
-    indexmap::IndexMap,
     itertools::{EitherOrBoth, Itertools},
     syn::spanned::Spanned,
 };
 
-pub fn parse_generic_args(
+pub fn parse_params(
     ctx: &SegmentContext,
-    item_generics: &[TypeParameter],
-) -> Result<Vec<Type>> {
+    item_generics: &[Parameter],
+) -> Result<Vec<ParameterValue>> {
     let error_level = ctx.error_level;
     let arguments = match &ctx.segment.arguments {
         syn::PathArguments::None => bail!(Error::new(
@@ -42,23 +41,32 @@ pub fn parse_generic_args(
             ))
         }
     };
-    let mut type_arguments = Vec::new();
+    let mut type_arguments = Vec::<ParameterValue>::new();
     for argument in &arguments.args {
         match argument {
-            syn::GenericArgument::Type(type_) => type_arguments.push(type_),
+            syn::GenericArgument::Type(type_) => {
+                let type_ = syn_type_to_type(
+                    ctx.interpreter
+                        .require_definitions(ctx.path, ctx.error_level)?,
+                    ctx.original_scope_path,
+                    type_,
+                    ctx.path_context,
+                    error_level,
+                )?;
+                type_arguments.push(type_.into())
+            }
+            syn::GenericArgument::Const(_) => {
+                // TODO
+            }
             // Ignore unsupported args for now.
             syn::GenericArgument::Lifetime(_)
-            | syn::GenericArgument::Const(_)
             | syn::GenericArgument::AssocType(_)
             | syn::GenericArgument::AssocConst(_)
             | syn::GenericArgument::Constraint(_) => {}
             _ => {}
         }
     }
-    let min_generics = item_generics
-        .iter()
-        .filter(|t| t.default().is_none())
-        .count();
+    let min_generics = item_generics.iter().filter(|t| !t.has_default()).count();
     let max_generics = item_generics.len();
     if type_arguments.len() < min_generics || type_arguments.len() > max_generics {
         bail!(Error::new(
@@ -77,32 +85,20 @@ pub fn parse_generic_args(
             error_level,
         ));
     }
-    let mut new_types = Vec::new();
-    for zipped in type_arguments.iter().zip_longest(item_generics) {
+    let mut new_values = Vec::new();
+    for zipped in type_arguments.into_iter().zip_longest(item_generics) {
         let param_value = match zipped {
-            EitherOrBoth::Both(arg, _) | EitherOrBoth::Left(arg) => syn_type_to_type(
+            EitherOrBoth::Both(arg, _) | EitherOrBoth::Left(arg) => arg,
+            EitherOrBoth::Right(param) => param.default(
                 ctx.interpreter
-                    .require_definitions(ctx.path, ctx.error_level)?,
-                ctx.original_scope_path,
-                arg,
-                ctx.path_context,
-                error_level,
-            )?,
-            EitherOrBoth::Right(param) => syn_type_to_type(
-                ctx.interpreter
-                    .require_definitions(ctx.path, ctx.error_level)?,
-                param.declaration_scope_path(),
-                param
-                    .default()
-                    .context(ErrorLevel::Detailed, "missing expected default")?,
-                ctx.path_context,
+                    .require_definitions(&ctx.segment, ctx.error_level)?,
                 error_level,
             )?,
         };
 
-        new_types.push(param_value);
+        new_values.push(param_value);
     }
-    Ok(new_types)
+    Ok(new_values)
 }
 
 /// Parse generic parameters of the current segment and output modified `ResolvedPath`.
@@ -126,14 +122,14 @@ pub fn apply_generic_arguments(
     let output = match &resolved {
         ResolvedPath::TypeNamespaceItem(item) => match item {
             TypeNamespaceItemKind::Enum(item) => {
-                let new_args = parse_generic_args(ctx, item.type_params())?;
+                let new_args = parse_params(ctx, item.params())?;
                 ResolvedPath::Type(Type::Enum(EnumType::new(
                     item.enum_scope_path().clone(),
                     new_args,
                 )))
             }
             TypeNamespaceItemKind::EnumVariant(item) => {
-                let arguments = parse_generic_args(ctx, item.enum_generics())?;
+                let arguments = parse_params(ctx, item.enum_params())?;
                 let type_ = EnumType::new(item.path().enum_scope.clone(), arguments);
                 ResolvedPath::EnumVariant(
                     type_
@@ -147,7 +143,7 @@ pub fn apply_generic_arguments(
                 )
             }
             TypeNamespaceItemKind::Struct(item) => {
-                let new_args = parse_generic_args(ctx, item.type_params())?;
+                let new_args = parse_params(ctx, item.params())?;
                 ResolvedPath::Type(Type::Struct(StructType::new(
                     item.struct_scope_path().clone(),
                     new_args,
@@ -166,7 +162,7 @@ pub fn apply_generic_arguments(
                 ));
             }
             TypeNamespaceItemKind::Trait(item) => {
-                let arguments = parse_generic_args(ctx, item.explicit_generics())?;
+                let arguments = parse_params(ctx, item.explicit_params())?;
                 ResolvedPath::Trait(TraitInstance::new(item.clone(), arguments))
             }
             TypeNamespaceItemKind::TraitAlias(_) => {
@@ -189,7 +185,7 @@ pub fn apply_generic_arguments(
                 ctx.interpreter
                     .require_definitions(ctx.path, ctx.error_level)?,
             )?;
-            let arguments = parse_generic_args(ctx, params.params())?;
+            let arguments = parse_params(ctx, params.params())?;
 
             match item {
                 ValueNamespaceItemKind::Function(item) => {
@@ -238,14 +234,11 @@ pub fn apply_generic_arguments(
                 .type_params()
                 .map(|params| params.params())
                 .unwrap_or_default();
-            let arguments = parse_generic_args(ctx, params)?;
+            let arguments = parse_params(ctx, params)?;
 
             match item {
                 ImplItemDefinition::Method(method) => {
-                    let mapping = method
-                        .as_function()
-                        .type_params()
-                        .create_mapping(&arguments)?;
+                    let mapping = method.as_function().params().create_mapping(&arguments)?;
                     let new_method = method
                         .substitute_params(
                             ctx.interpreter
@@ -313,17 +306,11 @@ pub fn enum_to_type(
     error_level: ErrorLevel,
 ) -> Result<EnumType> {
     let mut arguments = Vec::new();
-    for param in item.type_params() {
-        let arg = if evaluate_default && let Some(default) = param.default() {
-            syn_type_to_type(
-                ctx,
-                item.enum_scope_path(),
-                default,
-                PathContext::Regular,
-                error_level,
-            )?
+    for param in item.params() {
+        let arg = if evaluate_default && param.has_default() {
+            param.default(ctx, error_level)?
         } else {
-            Type::Infer
+            param.infer_value()
         };
         arguments.push(arg);
     }
@@ -342,17 +329,11 @@ pub fn struct_to_type(
     error_level: ErrorLevel,
 ) -> Result<StructType> {
     let mut arguments = Vec::new();
-    for param in item.type_params() {
-        let arg = if evaluate_default && let Some(default) = param.default() {
-            syn_type_to_type(
-                ctx,
-                item.struct_scope_path(),
-                default,
-                PathContext::Regular,
-                error_level,
-            )?
+    for param in item.params() {
+        let arg = if evaluate_default && param.has_default() {
+            param.default(ctx, error_level)?
         } else {
-            Type::Infer
+            param.infer_value()
         };
         arguments.push(arg);
     }
@@ -370,20 +351,14 @@ pub fn type_alias_to_type(
     evaluate_default: bool,
     error_level: ErrorLevel,
 ) -> Result<Type> {
-    let mut mapping = IndexMap::new();
-    for param in item.type_params() {
-        let arg = if evaluate_default && let Some(default) = param.default() {
-            syn_type_to_type(
-                ctx,
-                item.type_alias_scope_path(),
-                default,
-                PathContext::Regular,
-                error_level,
-            )?
+    let mut mapping = ParamMapping::new();
+    for param in item.params() {
+        let arg = if evaluate_default && param.has_default() {
+            param.default(ctx, error_level)?
         } else {
-            Type::Infer
+            param.infer_value()
         };
-        mapping.insert(Type::Parameter(param.clone()), arg);
+        mapping.insert(param.clone(), arg);
     }
     item.definition(ctx, error_level)?
         .type_()
@@ -477,10 +452,7 @@ pub fn trait_to_instance(
     error_level: ErrorLevel,
 ) -> Result<TraitInstance> {
     let mut arguments = Vec::new();
-    let self_param = trait_
-        .all_generics()
-        .first()
-        .context(error_level, "missing Self generic param for trait")?;
+    let self_param = trait_.self_param();
 
     // The mapping is used to replace references to `Self` and other type parameters
     // in the path with their actual values. For example, in `impl Add for i32`,
@@ -495,25 +467,21 @@ pub fn trait_to_instance(
     // impl Tr for i32 {}
     // ```
     // In the impl block, `Tr` will become `Tr<i32, (i32, i32)>`.
-    let mut mapping = IndexMap::new();
-    mapping.insert(Type::Parameter(self_param.clone()), self_type.clone());
+    let mut mapping = ParamMapping::new();
+    mapping.insert_type_mapping(Type::Parameter(self_param.clone()), self_type.clone());
 
-    for param in trait_.explicit_generics() {
-        let arg = if evaluate_default && let Some(default) = param.default() {
-            syn_type_to_type(
-                context,
-                &trait_.trait_path().clone().into(),
-                default,
-                PathContext::Regular,
-                error_level,
-            )?
-            .substitute_params(context, &mapping, error_level)
-            .or_err_span(&default.span())?
+    for param in trait_.explicit_params() {
+        let arg = if evaluate_default && param.has_default() {
+            param
+                .default(context, error_level)?
+                .substitute_params(context, &mapping, error_level)
+                .or_err_span(&param.default_span().unwrap())?
         } else {
-            Type::Parameter(param.clone())
+            param.to_value()
         };
+
         arguments.push(arg.clone());
-        mapping.insert(Type::Parameter(param.clone()), arg);
+        mapping.insert(param.clone(), arg);
     }
 
     Ok(TraitInstance::new(trait_, arguments))

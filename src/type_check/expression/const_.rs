@@ -1,12 +1,11 @@
 use {
     crate::{
-        definitions::ConstDefinition,
+        definitions::{ConstDefinition, ParamMapping},
         error::{ErrorLevel, Result, WithErrSpan},
         packages::Definitions,
         type_::Type,
         type_check::context::AnalysisContext,
     },
-    indexmap::IndexMap,
     serde::{Deserialize, Serialize},
     syn::spanned::Spanned,
 };
@@ -47,7 +46,7 @@ impl ConstExpression {
     pub fn substitute_params(
         &self,
         context: Definitions<'_>,
-        mapping: &IndexMap<Type, Type>,
+        mapping: &ParamMapping,
         error_level: ErrorLevel,
     ) -> Result<Self> {
         Ok(Self {

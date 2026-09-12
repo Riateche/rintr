@@ -6,15 +6,8 @@
 
 use {
     crate::{
-        bail,
-        error::{ErrorLevel, Result, ResultCollector, syntax_error, unsupported},
-        packages::Definitions,
-        type_::Type,
-        type_check::{context::AnalysisContext, expression::Expression},
-    },
-    indexmap::IndexMap,
-    serde::{Deserialize, Serialize},
-    syn::{punctuated::Punctuated, spanned::Spanned},
+        bail, definitions::ParamMapping, error::{ErrorLevel, Result, ResultCollector, syntax_error, unsupported}, packages::Definitions, type_::Type, type_check::{context::AnalysisContext, expression::Expression},
+    }, serde::{Deserialize, Serialize}, syn::{punctuated::Punctuated, spanned::Spanned},
 };
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -159,7 +152,7 @@ impl MacroExpression {
     pub fn substitute_params(
         &self,
         context: Definitions<'_>,
-        mapping: &IndexMap<Type, Type>,
+        mapping: &ParamMapping,
         error_level: ErrorLevel,
     ) -> Result<Self> {
         Ok(Self {

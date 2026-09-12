@@ -16,7 +16,7 @@ pub use self::{
     enum_::EnumType,
     function::FnType,
     key::TypeKey,
-    numeric::{FloatType, IntegerType, NumericType},
+    numeric::{FloatType, IntegerType, IntegerValue, NumericType},
     parse::{syn_return_type_to_type, syn_type_to_type},
     pointer::PointerType,
     ref_::RefType,
@@ -29,6 +29,7 @@ pub use self::{
 use {
     crate::{
         Error, ErrorId, PackageId, bail,
+        definitions::{ParamMapping, Parameter, ParameterValue},
         error::{ErrorLevel, Result, unsupported_spanless},
         execution::MemoryRef,
         package_id::LANGUAGE_PRELUDE_PACKAGE_ID,
@@ -36,7 +37,6 @@ use {
         scope_path::{ScopePath, ScopePathComponent},
     },
     derive_more::From,
-    indexmap::IndexMap,
     proc_macro2::Span,
     serde::{Deserialize, Serialize},
     std::{fmt, iter::FusedIterator, slice as std_slice},
@@ -119,24 +119,29 @@ impl Type {
     /// Two slices rather than one because some types -- `fn(A, B) -> R` and
     /// `<T as Trait<A>>::Item` -- keep their children in separate places. Returning slices
     /// keeps [`Self::all_inner_types`] allocation-free.
-    fn inner_type_slices(&self) -> (&[Type], &[Type]) {
+    fn inner_type_slices(&self) -> (&[ParameterValue], &[Type], &[Type]) {
         match self {
             Type::Numeric(_)
             | Type::Str
             | Type::Never
             | Type::Parameter(_)
             | Type::Infer
-            | Type::Unknown(_) => (&[], &[]),
-            Type::Slice(type_) => (std_slice::from_ref(type_.item()), &[]),
-            Type::Tuple(type_) => (type_.fields(), &[]),
-            Type::Enum(type_) => (type_.generics(), &[]),
-            Type::Struct(type_) => (type_.generics(), &[]),
-            Type::Fn(type_) => (type_.arguments(), std_slice::from_ref(type_.return_type())),
-            Type::Ref(type_) => (std_slice::from_ref(type_.target()), &[]),
-            Type::Pointer(type_) => (std_slice::from_ref(type_.target()), &[]),
+            | Type::Unknown(_) => (&[], &[], &[]),
+            Type::Slice(type_) => (&[], std_slice::from_ref(type_.item()), &[]),
+            Type::Tuple(type_) => (&[], type_.fields(), &[]),
+            Type::Enum(type_) => (type_.params(), &[], &[]),
+            Type::Struct(type_) => (type_.params(), &[], &[]),
+            Type::Fn(type_) => (
+                &[],
+                type_.arguments(),
+                std_slice::from_ref(type_.return_type()),
+            ),
+            Type::Ref(type_) => (&[], std_slice::from_ref(type_.target()), &[]),
+            Type::Pointer(type_) => (&[], std_slice::from_ref(type_.target()), &[]),
             Type::AssociatedType(type_) => (
+                type_.trait_().params(),
                 std_slice::from_ref(type_.self_type()),
-                type_.trait_().arguments(),
+                &[],
             ),
         }
     }
@@ -196,10 +201,10 @@ impl Type {
     pub fn substitute_params(
         &self,
         context: Definitions<'_>,
-        mapping: &IndexMap<Type, Type>,
+        mapping: &ParamMapping,
         error_level: ErrorLevel,
     ) -> Result<Type> {
-        if let Some(new_type) = mapping.get(self) {
+        if let Some(new_type) = mapping.types().get(self) {
             return Ok(new_type.clone());
         }
         let output = match self {
@@ -340,11 +345,11 @@ impl Type {
         })
     }
 
-    pub fn has_unknowns(&self, known_params: &[TypeParameter]) -> bool {
+    pub fn has_unknowns(&self, known_params: &[Parameter]) -> bool {
         self.all_inner_types().any(|type_| match type_ {
             Type::Numeric(type_) => type_.is_unknown(),
             Type::Unknown(_) | Type::Infer => true,
-            Type::Parameter(param) => !known_params.contains(param),
+            Type::Parameter(param) => !known_params.contains(&Parameter::Type(param.clone())),
             _ => false,
         })
     }
@@ -422,7 +427,12 @@ impl<'a> Iterator for AllInnerTypes<'a> {
 
     fn next(&mut self) -> Option<&'a Type> {
         let type_ = self.stack.pop()?;
-        let (first, second) = type_.inner_type_slices();
+        let (params, first, second) = type_.inner_type_slices();
+        for param in params {
+            if let ParameterValue::Type(type_) = param {
+                self.stack.push(type_);
+            }
+        }
         self.stack.extend(first.iter().chain(second));
         Some(type_)
     }

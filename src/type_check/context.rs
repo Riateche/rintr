@@ -1,12 +1,12 @@
 use {
     crate::{
         Context, Error, ErrorId, ErrorLevel, Result, ScopePath, bail,
-        definitions::TypeParameters,
+        definitions::{ParamMapping, Parameter, ParameterValue, Parameters},
         error::ErrorDetail,
         packages::Definitions,
         path_resolver::PathContext,
         scope_path::ScopePathComponent,
-        type_::{Type, TypeParameter, UnknownType, syn_type_to_type},
+        type_::{Type, UnknownType, syn_type_to_type},
         type_check::{
             BindingFrameKind, BindingFrames, LocalId, insert_unknowns_mapping,
             resolver::SynFnOrConst,
@@ -24,7 +24,7 @@ pub struct AnalysisContext<'a> {
     pub interpreter: Definitions<'a>,
     pub syn_repr: &'a SynFnOrConst,
     pub type_: &'a Type,
-    pub known_params: &'a [TypeParameter],
+    pub known_params: &'a [Parameter],
     pub binding_frames: &'a mut BindingFrames,
     /// ```text
     /// ≥1 - infer left side of binary / base of unary based on return type;
@@ -39,8 +39,8 @@ pub struct AnalysisContext<'a> {
     pub strength: u32,
     pub had_progress: &'a mut bool,
     pub next_unknown_type_id: &'a mut u64,
-    pub current_type_substitutions: &'a mut IndexMap<Type, Type>,
-    pub new_type_substitutions: &'a mut IndexMap<Type, Type>,
+    pub current_type_substitutions: &'a mut ParamMapping,
+    pub new_type_substitutions: &'a mut ParamMapping,
     pub details: &'a mut Vec<ErrorDetail>,
     pub locals: &'a mut IndexMap<LocalId, Type>,
     pub pop_frame_on_drop: bool,
@@ -152,7 +152,9 @@ impl<'a> AnalysisContext<'a> {
             "added substitutions: {substitutions:?} from \n{}",
             std::backtrace::Backtrace::capture()
         );
-        self.new_type_substitutions.extend(substitutions);
+        for (from, to) in substitutions {
+            self.new_type_substitutions.insert_type_mapping(from, to);
+        }
         Ok(())
     }
 
@@ -183,7 +185,7 @@ impl<'a> AnalysisContext<'a> {
 
     /// Turn the placeholder type parameters of a referenced item into fresh unknowns,
     /// so that they can be inferred at this use site.
-    pub fn insert_unknowns_mapping(&mut self, params: &TypeParameters) -> IndexMap<Type, Type> {
+    pub fn insert_unknowns_mapping(&mut self, params: &Parameters) -> ParamMapping {
         insert_unknowns_mapping(params, self.known_params, self.next_unknown_type_id)
     }
 }
@@ -263,12 +265,15 @@ pub fn type_substitutions(type1: &Type, type2: &Type) -> Option<Vec<(Type, Type)
         (Type::Tuple(type1), Type::Tuple(type2)) => {
             type_substitutions_multi(type1.fields(), type2.fields())
         }
-        (Type::Enum(type1), Type::Enum(type2)) => {
-            type_substitutions_multi(type1.generics(), type2.generics())
-        }
-        (Type::Struct(type1), Type::Struct(type2)) => {
-            type_substitutions_multi(type1.generics(), type2.generics())
-        }
+        // TODO: infer const parameters
+        (Type::Enum(type1), Type::Enum(type2)) => type_substitutions_multi(
+            type1.params().iter().filter_map(|t| t.as_type()),
+            type2.params().iter().filter_map(|t| t.as_type()),
+        ),
+        (Type::Struct(type1), Type::Struct(type2)) => type_substitutions_multi(
+            type1.params().iter().filter_map(|t| t.as_type()),
+            type2.params().iter().filter_map(|t| t.as_type()),
+        ),
         (Type::Fn(type1), Type::Fn(type2)) => type_substitutions_multi(
             once(type1.return_type()).chain(type1.arguments()),
             once(type2.return_type()).chain(type2.arguments()),
@@ -280,8 +285,12 @@ pub fn type_substitutions(type1: &Type, type2: &Type) -> Option<Vec<(Type, Type)
             if type1.ident() == type2.ident()
                 && type1.trait_().trait_() == type2.trait_().trait_()
                 && let Some(substitutions) = type_substitutions_multi(
-                    once(type1.self_type()).chain(type1.trait_().arguments()),
-                    once(type2.self_type()).chain(type2.trait_().arguments()),
+                    once(&ParameterValue::Type(type1.self_type().clone()))
+                        .chain(type1.trait_().params())
+                        .filter_map(|t| t.as_type()),
+                    once(&ParameterValue::Type(type2.self_type().clone()))
+                        .chain(type2.trait_().params())
+                        .filter_map(|t| t.as_type()),
                 )
             {
                 Some(substitutions)
