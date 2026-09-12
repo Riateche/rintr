@@ -529,3 +529,39 @@ fn deref_through_trait_impl_becomes_a_call_and_a_projection() {
     "
     );
 }
+
+/// A compound assignment is a call like any other operator, with one twist worth seeing:
+/// the place is lifted into a `&mut` temporary and handed over as the receiver, and the
+/// call itself yields `()`.
+#[test]
+fn compound_assignment_borrows_the_place() {
+    assert_body!(
+        r#"
+        fn bump(a: u32, b: u32) -> u32 {
+            let mut sum = a;
+            sum += b;
+            sum
+        }
+
+        fn main() {}
+        "#,
+        "bump",
+        @"
+    fn bump(a: u32, b: u32) -> u32 {
+        let sum: u32;
+        let _return: u32;
+        let _low1: &mut u32;
+        let _low2: ();
+
+        sum = a;
+        {
+            _low1 = &mut sum;
+            _low2 = core::ops::arith::{impl}::add_assign(_low1, b);
+            drop _low2, _low1;
+        }
+        _return = sum;
+        drop sum, b, a;
+    }
+    "
+    );
+}

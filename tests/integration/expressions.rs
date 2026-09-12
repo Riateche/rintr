@@ -126,6 +126,24 @@ const OVERFLOW_SUB: &str = r#"
     }
     "#;
 
+const OVERFLOW_ADD_ASSIGN: &str = r#"
+    fn main() {
+        let mut a = 0xFFFFFFFF_u32;
+        let b = 1_u32;
+        a += b;
+        println!("{}", a);
+    }
+    "#;
+
+const OVERFLOW_SUB_ASSIGN: &str = r#"
+    fn main() {
+        let mut a = 0_u32;
+        let b = 1_u32;
+        a -= b;
+        println!("{}", a);
+    }
+    "#;
+
 fn run_with_overflow_checks(code: &str, enabled: bool) -> String {
     try_execute_common("main.rs", code, enabled, false, true).unwrap()
 }
@@ -426,4 +444,31 @@ fn binding_with_no_type_constraint() {
     ───╯
     "
     );
+}
+
+// `+=` dispatches to a different `core` impl than `+`, so it needs its own override and
+// its own proof that the override honours `overflow_checks`.
+
+#[test]
+#[should_panic(expected = "attempt to add with overflow")]
+fn add_assign_with_overflow_checks() {
+    run_with_overflow_checks(OVERFLOW_ADD_ASSIGN, true);
+}
+
+#[test]
+fn add_assign_without_overflow_checks() {
+    let stdout = run_with_overflow_checks(OVERFLOW_ADD_ASSIGN, false);
+    assert_eq!(stdout, "0\n");
+}
+
+#[test]
+#[should_panic(expected = "attempt to subtract with overflow")]
+fn sub_assign_with_overflow_checks() {
+    run_with_overflow_checks(OVERFLOW_SUB_ASSIGN, true);
+}
+
+#[test]
+fn sub_assign_without_overflow_checks() {
+    let stdout = run_with_overflow_checks(OVERFLOW_SUB_ASSIGN, false);
+    assert_eq!(stdout, "4294967295\n"); // 2^32 - 1
 }

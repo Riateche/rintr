@@ -135,3 +135,49 @@ fn bool_negate() {
         "true",
     );
 }
+
+fn compound_assign_program(arg1: &str, op: &str, arg2: &str) -> String {
+    format!(
+        r#"
+        fn main() {{
+            let mut a = {arg1};
+            let b = {arg2};
+            a {op} b;
+            println!("{{}}", a);
+        }}
+        "#
+    )
+}
+
+#[test]
+fn boolean_compound_assignment() {
+    for op in ["|=", "&=", "^="] {
+        for arg1 in [true, false] {
+            for arg2 in [true, false] {
+                let stdout = execute(&compound_assign_program(
+                    &arg1.to_string(),
+                    op,
+                    &arg2.to_string(),
+                ));
+                let expected = match op {
+                    "|=" => arg1 | arg2,
+                    "&=" => arg1 & arg2,
+                    "^=" => arg1 ^ arg2,
+                    _ => unreachable!(),
+                };
+                assert_eq!(stdout, expected.to_string() + "\n");
+            }
+        }
+    }
+}
+
+#[test]
+fn unsupported_compound_assignments_for_booleans() {
+    for op in ["+=", "-=", "*=", "/=", "%=", ">>=", "<<="] {
+        let msg = execute_expecting_error(&compound_assign_program("true", op, "false"));
+        assert!(
+            msg.contains("is not implemented for"),
+            "operation `{op}` for bools should be unsupported; actual error: {msg}"
+        );
+    }
+}
