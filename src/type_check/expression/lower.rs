@@ -160,7 +160,13 @@ impl Expression {
                 "unresolved method call",
                 ErrorLevel::Detailed,
             )),
-            ExpressionKind::Index(_) => bail!(unsupported(&span, "indexing", ErrorLevel::Detailed)),
+            ExpressionKind::Index(_) => bail!(Error::new(
+                ErrorId::Internal,
+                &span,
+                "index expression was not resolved during analysis",
+                "unresolved index",
+                ErrorLevel::Detailed,
+            )),
             ExpressionKind::Array(_) => {
                 bail!(unsupported(&span, "array expression", ErrorLevel::Detailed))
             }

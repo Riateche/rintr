@@ -42,10 +42,11 @@ pub fn parse_requirements(
         #[expect(clippy::single_match)]
         match bound {
             syn::TypeParamBound::Trait(bound) => {
-                ensure!(
-                    bound.modifier == syn::TraitBoundModifier::None,
-                    unsupported(bound, "maybe trait bound", error_level)
-                );
+                // Ignore auto trait opt-out (e.g. `?Sized`).
+                // Auto traits are not fully supported yet.
+                if matches!(bound.modifier, syn::TraitBoundModifier::Maybe(_)) {
+                    continue;
+                }
                 ensure!(
                     bound.lifetimes.is_none(),
                     unsupported(bound, "for<> trait bound", error_level)

@@ -246,7 +246,10 @@ impl Expression {
                 expression.is_mutable_place = true;
                 expression.base.mark_mutable_place();
             }
-            ExpressionKind::Index(expression) => expression.base.mark_mutable_place(),
+            ExpressionKind::Index(expression) => {
+                expression.is_mutable_place = true;
+                expression.base.mark_mutable_place();
+            }
             ExpressionKind::Group(expression) => expression.inner.mark_mutable_place(),
             ExpressionKind::Parenthesized(expression) => expression.inner.mark_mutable_place(),
             _ => {}
@@ -273,8 +276,13 @@ impl Expression {
                     *context.had_progress = true;
                 }
             }
-            ExpressionKind::Index(_) => {
-                // TODO: impl index
+            ExpressionKind::Index(expression) => {
+                // Like a deref, an index does not promote to a bare call: it becomes
+                // a dereference *of* one, so the kind arrives already built.
+                if let Some(output) = expression.promote(context)? {
+                    self.kind = output;
+                    *context.had_progress = true;
+                }
             }
             ExpressionKind::MethodCall(expression) => {
                 if let Some(output) = expression.promote(context)? {

@@ -565,3 +565,183 @@ fn compound_assignment_borrows_the_place() {
     "
     );
 }
+
+/// Indexing is the same shape as a deref: a call that returns a reference, and a `Deref`
+/// projection on what came back. That projection is why `a[i]` needs no support of its own
+/// below analysis -- it is already a place.
+#[test]
+fn index_becomes_a_call_and_a_projection() {
+    assert_body!(
+        r#"
+        use core::ops::Index;
+
+        struct Pair {
+            a: i64,
+            b: i64,
+        }
+
+        impl Index<usize> for Pair {
+            type Output = i64;
+            fn index(&self, i: usize) -> &i64 {
+                if i == 0 { &self.a } else { &self.b }
+            }
+        }
+
+        fn read(p: Pair) -> i64 {
+            p[1]
+        }
+
+        fn main() {}
+        "#,
+        "read",
+        @"
+    fn read(p: crate::Pair) -> i64 {
+        let _return: i64;
+        let _low1: &crate::Pair;
+        let _low2: usize;
+        let _low3: &i64;
+
+        {
+            _low1 = &p;
+            _low2 = 1;
+            _low3 = crate::{impl}::index(_low1, _low2);
+            _return = (*_low3);
+            drop _low3, _low2, _low1;
+        }
+        drop p;
+    }
+    "
+    );
+}
+
+/// The same expression on the left of an assignment: the place is borrowed mutably and the
+/// call goes to `index_mut`, with the assignment writing through the projection.
+#[test]
+fn index_assignment_borrows_the_place_mutably() {
+    assert_body!(
+        r#"
+        use core::ops::{Index, IndexMut};
+
+        struct Pair {
+            a: i64,
+            b: i64,
+        }
+
+        impl Index<usize> for Pair {
+            type Output = i64;
+            fn index(&self, i: usize) -> &i64 {
+                if i == 0 { &self.a } else { &self.b }
+            }
+        }
+
+        impl IndexMut<usize> for Pair {
+            fn index_mut(&mut self, i: usize) -> &mut i64 {
+                if i == 0 { &mut self.a } else { &mut self.b }
+            }
+        }
+
+        fn write(p: &mut Pair) {
+            p[1] = 3;
+        }
+
+        fn main() {}
+        "#,
+        "write",
+        @"
+    fn write(p: &mut crate::Pair) -> () {
+        let _return: ();
+        let _low1: &mut crate::Pair;
+        let _low2: usize;
+        let _low3: &mut i64;
+        let _low4: i64;
+
+        {
+            _low1 = &mut (*p);
+            _low2 = 1;
+            _low3 = crate::{impl}::index_mut(_low1, _low2);
+            _low4 = 3;
+            (*_low3) = _low4;
+            drop _low4, _low3, _low2, _low1;
+        }
+        drop p;
+    }
+    "
+    );
+}
+
+/// A mutable index whose base is only indexable after a `Deref` step. The snapshot is the
+/// precise proof that the chain goes through `deref_mut` rather than `deref`, which an
+/// output assertion cannot show.
+#[test]
+fn mutable_index_through_deref_uses_deref_mut() {
+    assert_body!(
+        r#"
+        use core::ops::{Deref, DerefMut, Index, IndexMut};
+
+        struct Pair {
+            a: i64,
+            b: i64,
+        }
+
+        impl Index<usize> for Pair {
+            type Output = i64;
+            fn index(&self, i: usize) -> &i64 {
+                if i == 0 { &self.a } else { &self.b }
+            }
+        }
+
+        impl IndexMut<usize> for Pair {
+            fn index_mut(&mut self, i: usize) -> &mut i64 {
+                if i == 0 { &mut self.a } else { &mut self.b }
+            }
+        }
+
+        struct Holder {
+            pair: Pair,
+        }
+
+        impl Deref for Holder {
+            type Target = Pair;
+            fn deref(&self) -> &Pair {
+                &self.pair
+            }
+        }
+
+        impl DerefMut for Holder {
+            fn deref_mut(&mut self) -> &mut Pair {
+                &mut self.pair
+            }
+        }
+
+        fn write(h: &mut Holder) {
+            h[0] = 9;
+        }
+
+        fn main() {}
+        "#,
+        "write",
+        @"
+    fn write(h: &mut crate::Holder) -> () {
+        let _return: ();
+        let _low1: &mut crate::Holder;
+        let _low2: &mut crate::Pair;
+        let _low3: &mut crate::Pair;
+        let _low4: usize;
+        let _low5: &mut i64;
+        let _low6: i64;
+
+        {
+            _low1 = &mut (*h);
+            _low2 = crate::{impl}::deref_mut(_low1);
+            _low3 = &mut (*_low2);
+            _low4 = 0;
+            _low5 = crate::{impl}::index_mut(_low3, _low4);
+            _low6 = 9;
+            (*_low5) = _low6;
+            drop _low6, _low5, _low4, _low3, _low2, _low1;
+        }
+        drop h;
+    }
+    "
+    );
+}
