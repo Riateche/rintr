@@ -38,8 +38,8 @@ pub use self::{
 
 use {
     crate::{
-        definitions::{TypeParameter, TypeParameters},
-        type_::{Type, UnknownType},
+        definitions::TypeParameters,
+        type_::{Type, TypeParameter, UnknownType},
         type_check::{block::Block, expression::Expression},
     },
     derive_more::From,

@@ -4,7 +4,7 @@ use {
         context::InterpreterContext,
         definitions::{
             ConstItem, EnumItem, EnumVariantItem, EnumVariantValueItem, FunctionItem, StaticItem,
-            StructItem, StructValueItem, TraitItem, TraitPath, TypeAliasItem, TypeParameter,
+            StructItem, StructValueItem, TraitItem, TraitPath, TypeAliasItem,
         },
         ensure,
         error::{Error, ErrorId, ErrorLevel, Result},
@@ -18,7 +18,7 @@ use {
         path_resolver::{PathContext, resolve_path_as_module},
         scope::Scope,
         scope_path::{EnumVariantPath, ScopePath, ScopePathComponent},
-        type_::Type,
+        type_::{Type, TypeParameter},
     },
     std::sync::Arc,
     strum::IntoEnumIterator,

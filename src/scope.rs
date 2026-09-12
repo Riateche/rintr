@@ -1,11 +1,10 @@
 use {
     crate::{
         CORE_PACKAGE_ID,
-        definitions::TypeParameter,
         import::{Imports, ResolvedGlobImport},
         namespace::{MacroNamespaceItem, Namespace, TypeNamespaceItem, ValueNamespaceItem},
         scope_path::{ScopePath, ScopePathComponent},
-        type_::Type,
+        type_::{Type, TypeParameter},
     },
     indexmap::IndexMap,
     proc_macro2::{LineColumn, Span},
