@@ -410,3 +410,222 @@ fn deref_mut_survives_generic_substitution() {
         20",
     );
 }
+
+#[test]
+fn method_call_through_deref() {
+    assert_output(
+        r#"
+        use core::ops::{Deref, DerefMut};
+
+        struct Inner {
+            value: i32,
+        }
+
+        impl Inner {
+            fn get(&self) -> i32 {
+                self.value
+            }
+
+            fn set(&mut self, value: i32) {
+                self.value = value;
+            }
+        }
+
+        struct MyBox {
+            inner: Inner,
+        }
+
+        impl Deref for MyBox {
+            type Target = Inner;
+            fn deref(&self) -> &Inner {
+                &self.inner
+            }
+        }
+
+        impl DerefMut for MyBox {
+            fn deref_mut(&mut self) -> &mut Inner {
+                &mut self.inner
+            }
+        }
+
+        fn main() {
+            let mut b = MyBox { inner: Inner { value: 5 } };
+            println!("{}", b.get());
+            b.set(9);
+            println!("{}", b.get());
+            println!("{}", b.inner.value);
+        }
+        "#,
+        "
+        5
+        9
+        9
+        ",
+    );
+}
+
+#[test]
+fn method_call_through_two_deref_steps() {
+    assert_output(
+        r#"
+        use core::ops::Deref;
+
+        struct Inner {
+            value: i32,
+        }
+
+        impl Inner {
+            fn get(&self) -> i32 {
+                self.value
+            }
+        }
+
+        struct Middle {
+            inner: Inner,
+        }
+
+        impl Deref for Middle {
+            type Target = Inner;
+            fn deref(&self) -> &Inner {
+                &self.inner
+            }
+        }
+
+        struct Outer {
+            middle: Middle,
+        }
+
+        impl Deref for Outer {
+            type Target = Middle;
+            fn deref(&self) -> &Middle {
+                &self.middle
+            }
+        }
+
+        fn main() {
+            let outer = Outer {
+                middle: Middle {
+                    inner: Inner { value: 7 },
+                },
+            };
+            println!("{}", outer.get());
+        }
+        "#,
+        "7",
+    );
+}
+
+#[test]
+fn mutable_method_through_deref_without_deref_mut() {
+    assert_error!(
+        r#"
+        use core::ops::Deref;
+
+        struct Inner {
+            value: i32,
+        }
+
+        impl Inner {
+            fn set(&mut self, value: i32) {
+                self.value = value;
+            }
+        }
+
+        struct MyBox {
+            inner: Inner,
+        }
+
+        impl Deref for MyBox {
+            type Target = Inner;
+            fn deref(&self) -> &Inner {
+                &self.inner
+            }
+        }
+
+        fn main() {
+            let mut b = MyBox { inner: Inner { value: 5 } };
+            b.set(9);
+        }
+        "#,
+        @"
+    Error: struct `crate::MyBox` cannot be dereferenced as mutable
+        ╭─[ main.rs:26:5 ]
+        │
+     26 │     b.set(9);
+        │     ┬
+        │     ╰── `DerefMut` is not implemented
+    ────╯
+    "
+    );
+}
+
+#[test]
+fn method_not_found_through_deref_chain() {
+    assert_error!(
+        r#"
+        use core::ops::Deref;
+
+        struct Inner {
+            value: i32,
+        }
+
+        struct MyBox {
+            inner: Inner,
+        }
+
+        impl Deref for MyBox {
+            type Target = Inner;
+            fn deref(&self) -> &Inner {
+                &self.inner
+            }
+        }
+
+        fn main() {
+            let b = MyBox { inner: Inner { value: 5 } };
+            b.nope();
+        }
+        "#,
+        @"
+    Error: no method `nope` found for struct `crate::MyBox` in the current scope
+        ╭─[ main.rs:20:7 ]
+        │
+     20 │     b.nope();
+        │       ──┬─
+        │         ╰─── unresolved name
+    ────╯
+    "
+    );
+}
+
+#[test]
+fn infinite_deref() {
+    assert_error!(
+        r#"
+        use core::ops::Deref;
+
+        struct MyBox {
+        }
+
+        impl Deref for MyBox {
+            type Target = MyBox;
+            fn deref(&self) -> &MyBox {
+                self
+            }
+        }
+
+        fn main() {
+            let b = MyBox {};
+            b.nope();
+        }
+        "#,
+        @"
+    Error: no method `nope` found for struct `crate::MyBox` in the current scope
+        ╭─[ main.rs:15:7 ]
+        │
+     15 │     b.nope();
+        │       ──┬─
+        │         ╰─── unresolved name
+    ────╯
+    "
+    );
+}

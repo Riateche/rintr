@@ -8,14 +8,24 @@ use {
         type_::{RefType, Type},
         type_check::{
             context::AnalysisContext,
-            expression::{CallExpression, Expression},
+            expression::{
+                CallExpression, Expression,
+                deref::{TypeDerefInfo, deref_lookup, deref_step_to_expression},
+                unary::SynExprUnary,
+            },
         },
     },
     indexmap::IndexMap,
+    proc_macro2::Span,
     serde::{Deserialize, Serialize},
     std::iter::once,
     syn::spanned::Spanned,
 };
+
+/// How far a receiver may be dereferenced while looking for a method.
+///
+/// It guards against a cyclic `impl Deref for A { type Target = A; }`.
+const MAX_AUTODEREF_STEPS: usize = 16;
 
 // Temporary representation, should be promoted to `CallExpression`.
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -87,54 +97,108 @@ impl MethodCallExpression {
             return Ok(None);
         }
 
+        let span = self.syn_repr.receiver.span();
         let mut error_details = Vec::new();
-        // The receiver itself, then a reference to it, then a mutable one -- the order
-        // Rust adjusts a receiver in, and the first that resolves wins.
-        for autoref in [None, Some(false), Some(true)] {
-            let receiver_type = match autoref {
-                None => self.receiver.type_.clone(),
-                Some(is_mutable) => RefType::new(self.receiver.type_.clone(), is_mutable).into(),
+        let mut reported_error = false;
+        let mut current = self.receiver.type_.clone();
+
+        for depth in 0..MAX_AUTODEREF_STEPS {
+            let autorefs: &[Option<bool>] = if depth == 0 {
+                &[None, Some(false), Some(true)]
+            } else {
+                // Cannot move out of Deref impl.
+                &[Some(false), Some(true)]
             };
-            let method = match find_matching_method(
-                context.interpreter,
-                &context.scope_path,
-                Some(context.binding_frames),
-                &receiver_type,
-                &self.syn_repr.method,
-                context.error_level,
-            ) {
-                Ok(method) => method,
-                Err(err) => {
-                    if autoref.is_none() {
-                        error_details.extend_from_slice(err.details());
-                    } else {
-                        // Every attempt reports the same "no such item"; keeping one is
-                        // enough, and the rest only bury the detail that explains why.
-                        error_details.add_details_filtering_first(
-                            context.error_level,
-                            &err,
-                            ErrorId::AssociatedItemNotFound,
-                        );
+            for autoref in autorefs.iter().copied() {
+                let receiver_type = match autoref {
+                    None => current.clone(),
+                    Some(is_mutable) => RefType::new(current.clone(), is_mutable).into(),
+                };
+                let method = match find_matching_method(
+                    context.interpreter,
+                    &context.scope_path,
+                    Some(context.binding_frames),
+                    &receiver_type,
+                    &self.syn_repr.method,
+                    context.error_level,
+                ) {
+                    Ok(method) => method,
+                    Err(err) => {
+                        if !reported_error {
+                            error_details.extend_from_slice(err.details());
+                            reported_error = true;
+                        } else {
+                            // Skip repeating "no such item" detail.
+                            error_details.add_details_filtering_first(
+                                context.error_level,
+                                &err,
+                                ErrorId::AssociatedItemNotFound,
+                            );
+                        }
+                        continue;
                     }
-                    continue;
+                };
+                let receiver = self.adjusted_receiver(context, depth, autoref, &span)?;
+                return Ok(Some((receiver, receiver_type, method)));
+            }
+
+            // No method for current type. Dereference once more and look again. The steps are
+            // taken with `Deref` here because the search only needs the types; whether
+            // the chain actually goes through `DerefMut` is settled once a method is
+            // picked, by `adjusted_receiver`.
+            match deref_lookup(context, &current, false, &span)? {
+                TypeDerefInfo::Step(step) => current = step.target,
+                TypeDerefInfo::Unknown | TypeDerefInfo::NoDeref | TypeDerefInfo::NoDerefMut => {
+                    break;
                 }
-            };
-            let mut receiver = (*self.receiver).clone();
-            let receiver = match autoref {
-                None => receiver,
-                Some(is_mutable) => {
-                    if is_mutable {
-                        // Handing the method a `&mut` writes through the receiver, so a
-                        // deref on the way to it needs `DerefMut`.
-                        receiver.mark_mutable_place();
-                    }
-                    Expression::new_reference(receiver, is_mutable)
-                }
-            };
-            return Ok(Some((receiver, receiver_type, method)));
+            }
         }
 
         Err(Error::from_details(error_details))
+    }
+
+    /// Create the expression for the receiver argument.
+    /// It derefs `depth` times, then optionally takes a reference with the specified mutability.
+    fn adjusted_receiver(
+        &self,
+        context: &mut AnalysisContext<'_>,
+        depth: usize,
+        autoref: Option<bool>,
+        span: &Span,
+    ) -> Result<Expression> {
+        let mutable = autoref == Some(true);
+        let mut receiver = (*self.receiver).clone();
+        if mutable {
+            // Handing the method a `&mut` writes through the receiver, so a deref on the
+            // way to it needs `DerefMut` too.
+            receiver.mark_mutable_place();
+        }
+        for _ in 0..depth {
+            let TypeDerefInfo::Step(step) = deref_lookup(context, &receiver.type_, mutable, span)?
+            else {
+                bail!(Error::new(
+                    ErrorId::DerefMutFailed,
+                    span,
+                    format!(
+                        "{} cannot be dereferenced as mutable",
+                        receiver.type_.description_for_error()
+                    ),
+                    "`DerefMut` is not implemented",
+                    context.error_level,
+                ));
+            };
+            receiver = deref_step_to_expression(
+                context,
+                receiver,
+                &step,
+                mutable,
+                SynExprUnary::AutoDeref((*self.syn_repr.receiver).clone()),
+            )?;
+        }
+        Ok(match autoref {
+            None => receiver,
+            Some(is_mutable) => Expression::new_reference(receiver, is_mutable),
+        })
     }
 
     pub fn promote(&self, context: &mut AnalysisContext<'_>) -> Result<Option<CallExpression>> {
