@@ -2,8 +2,8 @@ use {
     crate::{
         PackageId,
         definitions::{
-            ConstItem, EnumItem, EnumVariantItem, EnumVariantValueItem, FunctionItem, StaticItem,
-            StructItem, StructValueItem, TraitItem, TypeAliasItem, Parameters,
+            ConstItem, EnumItem, EnumVariantItem, EnumVariantValueItem, FunctionItem, Parameters,
+            StaticItem, StructItem, StructValueItem, TraitItem, TypeAliasItem,
         },
         ensure,
         error::{Error, ErrorId, ErrorLevel, Result},

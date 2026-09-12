@@ -2,9 +2,9 @@ use {
     crate::{
         bail,
         definitions::{
-            ConstDefinition, EnumVariantDefinition, FunctionDefinition, ImplItemDefinition,
-            ParamMapping, Parameters, StructDefinition, StructVariantOrUnionDefinition,
-            TraitInstance,
+            ConstDefinition, ConstParameter, ConstParameterValue, EnumVariantDefinition,
+            FunctionDefinition, ImplItemDefinition, ParamMapping, Parameters, StructDefinition,
+            StructVariantOrUnionDefinition, TraitInstance,
         },
         error::{ErrorId, ErrorLevel, Result, WithErrSpan, unsupported},
         namespace::{
@@ -104,7 +104,8 @@ pub fn resolve_path_as_module(
         | ResolvedPath::Type(_)
         | ResolvedPath::EnumVariant(_)
         | ResolvedPath::Function(_)
-        | ResolvedPath::ImplItem(_) => {
+        | ResolvedPath::ImplItem(_)
+        | ResolvedPath::ConstParameter(_) => {
             bail!(
                 error_level,
                 "requested resolve path as module, got {resolved:?}"
@@ -195,7 +196,8 @@ pub fn resolve_path_as_struct_variant_or_union(
         | ResolvedPath::MacroNamespaceItem(_)
         | ResolvedPath::Trait(_)
         | ResolvedPath::Function(_)
-        | ResolvedPath::ImplItem(_) => {
+        | ResolvedPath::ImplItem(_)
+        | ResolvedPath::ConstParameter(_) => {
             bail!(
                 error_level,
                 "requested resolve path a struct, variant or union, got {resolved:?}"
@@ -243,7 +245,8 @@ pub fn resolve_path_as_trait(
         | ResolvedPath::Type(_)
         | ResolvedPath::EnumVariant(_)
         | ResolvedPath::Function(_)
-        | ResolvedPath::ImplItem(_) => {
+        | ResolvedPath::ImplItem(_)
+        | ResolvedPath::ConstParameter(_) => {
             bail!(
                 error_level,
                 "requested resolve path as trait, got {resolved:?}"
@@ -258,6 +261,7 @@ pub enum ValueDefinition {
     Struct(StructDefinition),
     Variant(EnumVariantDefinition),
     Const(ConstDefinition),
+    ConstParameter(ConstParameter),
 }
 
 impl ValueDefinition {
@@ -266,7 +270,7 @@ impl ValueDefinition {
             ValueDefinition::Function(definition) => Some(definition.params()),
             ValueDefinition::Struct(definition) => Some(definition.type_params()),
             ValueDefinition::Variant(definition) => Some(definition.enum_().type_params()),
-            ValueDefinition::Const(_) => None,
+            ValueDefinition::Const(_) | ValueDefinition::ConstParameter(_) => None,
         }
     }
 
@@ -289,6 +293,21 @@ impl ValueDefinition {
             ValueDefinition::Const(definition) => definition
                 .substitute_params(context, mapping, None, error_level)?
                 .into(),
+            ValueDefinition::ConstParameter(param) => {
+                if let Some(mapped) = mapping.consts().get(param) {
+                    match mapped {
+                        ConstParameterValue::Param(param) => {
+                            ValueDefinition::ConstParameter(param.clone())
+                        }
+                        _ => bail!(
+                            error_level,
+                            "cannot represent {mapped:?} as ValueDefinition"
+                        ),
+                    }
+                } else {
+                    ValueDefinition::ConstParameter(param.clone())
+                }
+            }
         };
         Ok(output)
     }
@@ -351,6 +370,7 @@ pub fn resolve_path_as_value_definition(
             ),
         },
         ResolvedPath::EnumVariant(variant) => Ok(variant.into()),
+        ResolvedPath::ConstParameter(value) => Ok(value.into()),
         ResolvedPath::TypeNamespaceItem(_)
         | ResolvedPath::MacroNamespaceItem(_)
         | ResolvedPath::Trait(_) => {
@@ -418,7 +438,8 @@ pub fn resolve_path_as_import(
         ResolvedPath::Trait(_)
         | ResolvedPath::EnumVariant(_)
         | ResolvedPath::ImplItem(_)
-        | ResolvedPath::Function(_) => {
+        | ResolvedPath::Function(_)
+        | ResolvedPath::ConstParameter(_) => {
             bail!(
                 error_level,
                 "requested resolve path as import, got {resolved:?}"

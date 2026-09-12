@@ -3,6 +3,9 @@ use {
         Error, ErrorId, ErrorLevel, PackageId, Result, ScopePath, bail,
         definitions::{ParamMapping, Parameter},
         ensure,
+        error::unsupported,
+        packages::Definitions,
+        path_resolver::{ValueDefinition, resolve_path_as_value_definition},
         type_::{IntegerType, IntegerValue, Type},
     },
     derive_more::From,
@@ -169,12 +172,36 @@ impl ConstParameterValue {
 }
 
 pub fn evaluate_const_param_expr(
+    context: Definitions<'_>,
+    parent_scope_path: &ScopePath,
     expr: &syn::Expr,
     type_: &Type,
     error_level: ErrorLevel,
 ) -> Result<ConstParameterValue> {
     match expr {
-        syn::Expr::Group(expr) => evaluate_const_param_expr(&expr.expr, type_, error_level),
+        syn::Expr::Group(expr) => {
+            evaluate_const_param_expr(context, parent_scope_path, &expr.expr, type_, error_level)
+        }
+        syn::Expr::Block(expr) => {
+            if let [syn::Stmt::Expr(expr, semi)] = &expr.block.stmts[..] {
+                if semi.is_some() {
+                    bail!(Error::new(
+                        ErrorId::TypeMismatch,
+                        expr,
+                        format!("expected type `{}`, provided `()`", type_),
+                        "type mismatch",
+                        error_level
+                    ));
+                }
+                evaluate_const_param_expr(context, parent_scope_path, expr, type_, error_level)
+            } else {
+                bail!(unsupported(
+                    expr,
+                    "const parameter block value",
+                    error_level
+                ))
+            }
+        }
         syn::Expr::Infer(_) => Ok(ConstParameterValue::Infer),
         syn::Expr::Lit(expr) => match &expr.lit {
             syn::Lit::Byte(literal) => {
@@ -229,8 +256,28 @@ pub fn evaluate_const_param_expr(
                 error_level
             )),
         },
-        syn::Expr::Paren(expr) => evaluate_const_param_expr(&expr.expr, type_, error_level),
-        syn::Expr::Path(expr) => todo!(),
+        syn::Expr::Paren(expr) => {
+            evaluate_const_param_expr(context, parent_scope_path, &expr.expr, type_, error_level)
+        }
+        syn::Expr::Path(expr) => {
+            let resolved = resolve_path_as_value_definition(
+                context,
+                parent_scope_path,
+                expr.qself.as_ref(),
+                &expr.path,
+                error_level,
+            )?;
+            match resolved {
+                ValueDefinition::ConstParameter(param) => Ok(param.into()),
+                _ => bail!(Error::new(
+                    ErrorId::InvalidConstParameterValue,
+                    expr,
+                    "invalid const parameter value",
+                    "not allowed",
+                    error_level
+                )),
+            }
+        }
         _ => bail!(Error::new(
             ErrorId::InvalidConstParameterValue,
             expr,

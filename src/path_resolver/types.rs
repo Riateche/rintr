@@ -2,7 +2,8 @@ use {
     crate::{
         bail,
         definitions::{
-            EnumVariantDefinition, FunctionDefinition, ImplItemDefinition, TraitInstance,
+            ConstParameter, EnumVariantDefinition, FunctionDefinition, ImplItemDefinition,
+            TraitInstance,
         },
         error::{ErrorLevel, Result, WithErrSpan},
         namespace::{
@@ -10,7 +11,7 @@ use {
         },
         packages::ResolverEnv,
         path_resolver::{
-            errors::cannot_descend_into_enum_variant,
+            errors::cannot_descend_into,
             generics::{scope_to_trait, scope_to_type, type_alias_to_type},
         },
         scope_path::ScopePath,
@@ -159,6 +160,11 @@ pub enum ResolvedPath {
     /// This variant is returned instead of `ValueNamespaceItem` if type parameter values
     /// are specified in the path.
     Function(FunctionDefinition),
+    /// Path resolves to a const parameter.
+    ///
+    /// This variant can only be returned if `namespace: NamespaceKind::Value` was specified
+    /// in the query.
+    ConstParameter(ConstParameter),
 }
 
 impl ResolvedPath {
@@ -172,6 +178,7 @@ impl ResolvedPath {
             ResolvedPath::EnumVariant(variant) => variant.description_for_error(),
             ResolvedPath::ImplItem(item) => item.description_for_error(),
             ResolvedPath::Function(item) => format!("function `{}`", item.ident()),
+            ResolvedPath::ConstParameter(item) => item.description_for_error(),
         }
     }
 
@@ -214,7 +221,10 @@ impl ResolvedPath {
                     ResolutionPos::Type(type_)
                 }
                 TypeNamespaceItemKind::EnumVariant(variant) => {
-                    bail!(cannot_descend_into_enum_variant(ctx, variant.path()));
+                    bail!(cannot_descend_into(
+                        ctx,
+                        &format!("enum variant `{}`", variant.path())
+                    ));
                 }
                 TypeNamespaceItemKind::PrimitiveType(type_) => {
                     if let Some(scope_path) = type_.type_scope_path() {
@@ -225,7 +235,10 @@ impl ResolvedPath {
                 }
             },
             ResolvedPath::EnumVariant(variant) => {
-                bail!(cannot_descend_into_enum_variant(ctx, &variant.path()));
+                bail!(cannot_descend_into(
+                    ctx,
+                    &format!("enum variant `{}`", &variant.path())
+                ));
             }
             ResolvedPath::ValueNamespaceItem(_)
             | ResolvedPath::MacroNamespaceItem(_)
@@ -236,6 +249,9 @@ impl ResolvedPath {
             ),
             ResolvedPath::Type(type_) => ResolutionPos::Type(type_.clone()),
             ResolvedPath::Trait(trait_) => ResolutionPos::Trait(trait_.clone()),
+            ResolvedPath::ConstParameter(param) => {
+                bail!(cannot_descend_into(ctx, &param.description_for_error()));
+            }
         };
         Ok(pos)
     }

@@ -3,12 +3,14 @@ use {
         bail,
         definitions::FieldsDefinitionKind,
         error::{Context, Error, ErrorId, Result, WithErrSpan},
-        path_resolver::{ValueDefinition, resolve_path_as_value_definition},
+        path_resolver::{PathContext, ValueDefinition, resolve_path_as_value_definition},
+        type_::syn_type_to_type,
         type_check::{
             context::AnalysisContext,
             expression::{
                 ConstExpression, ExpressionKind, FunctionPointerExpression,
                 LocalBindingValueExpression, UnitStructOrVariantValueExpression,
+                const_parameter::ConstParameterExpression,
             },
         },
     },
@@ -132,6 +134,16 @@ pub fn parse_path_expression(
             }
 
             ConstExpression::new(definition, syn_repr).into()
+        }
+        ValueDefinition::ConstParameter(param) => {
+            let type_ = syn_type_to_type(
+                context.interpreter,
+                param.declaration_scope_path(),
+                param.type_(),
+                PathContext::Regular,
+                context.error_level,
+            )?;
+            ConstParameterExpression::new(param, type_, syn_repr).into()
         }
     };
     Ok(kind)

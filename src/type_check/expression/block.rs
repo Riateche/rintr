@@ -1,7 +1,15 @@
 use {
     crate::{
-        definitions::ParamMapping, error::{ErrorLevel, Result, ResultCollector}, packages::Definitions, scope_path::ScopePathComponent, type_::Type, type_check::{block::Block, context::AnalysisContext},
-    }, derive_more::From, serde::{Deserialize, Serialize}, syn::spanned::Spanned,
+        definitions::ParamMapping,
+        error::{ErrorLevel, Result, ResultCollector},
+        packages::Definitions,
+        scope_path::ScopePathComponent,
+        type_::Type,
+        type_check::{block::Block, context::AnalysisContext},
+    },
+    derive_more::From,
+    serde::{Deserialize, Serialize},
+    syn::spanned::Spanned,
 };
 
 // Potentially with a label.

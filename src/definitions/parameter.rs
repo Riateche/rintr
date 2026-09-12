@@ -129,7 +129,14 @@ impl Parameter {
                 let expr = param
                     .default()
                     .context(ErrorLevel::Detailed, "missing expected default")?;
-                evaluate_const_param_expr(expr, &type_, error_level).map(Into::into)
+                evaluate_const_param_expr(
+                    context,
+                    param.declaration_scope_path(),
+                    expr,
+                    &type_,
+                    error_level,
+                )
+                .map(Into::into)
             }
         }
     }
@@ -229,6 +236,7 @@ impl ParameterValue {
         }
     }
 
+    #[allow(dead_code)]
     pub fn as_const(&self) -> Option<&ConstParameterValue> {
         if let Self::Const(v) = self {
             Some(v)
@@ -251,30 +259,6 @@ pub struct Parameters {
     /// params and values have the same length.
     values: Vec<ParameterValue>,
     bounds: Bounds,
-}
-
-#[derive(Debug, Clone, PartialEq, From)]
-pub enum ParameterOrType {
-    Parameter(Parameter),
-    Type(Type),
-}
-
-impl ParameterOrType {
-    pub fn as_parameter(&self) -> Option<&Parameter> {
-        if let Self::Parameter(v) = self {
-            Some(v)
-        } else {
-            None
-        }
-    }
-
-    pub fn as_type(&self) -> Option<&Type> {
-        if let Self::Type(v) = self {
-            Some(v)
-        } else {
-            None
-        }
-    }
 }
 
 #[derive(Debug, Clone, Default)]

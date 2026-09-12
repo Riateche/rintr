@@ -280,6 +280,13 @@ pub fn apply_generic_arguments(
                 error_level
             ));
         }
+        ResolvedPath::ConstParameter(param) => {
+            bail!(generics_not_allowed_err(
+                segment,
+                &param.description_for_error(),
+                error_level
+            ));
+        }
         ResolvedPath::Trait(_) | ResolvedPath::EnumVariant(_) => {
             bail!(
                 ErrorLevel::Detailed,

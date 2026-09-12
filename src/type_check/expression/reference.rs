@@ -1,7 +1,16 @@
 use {
     crate::{
-        definitions::ParamMapping, error::{ErrorLevel, Result, ResultCollector}, packages::Definitions, type_::{RefType, Type}, type_check::{context::AnalysisContext, expression::Expression},
-    }, derive_more::From, proc_macro2::Span, serde::{Deserialize, Serialize}, std::borrow::Cow, syn::spanned::Spanned,
+        definitions::ParamMapping,
+        error::{ErrorLevel, Result, ResultCollector},
+        packages::Definitions,
+        type_::{RefType, Type},
+        type_check::{context::AnalysisContext, expression::Expression},
+    },
+    derive_more::From,
+    proc_macro2::Span,
+    serde::{Deserialize, Serialize},
+    std::borrow::Cow,
+    syn::spanned::Spanned,
 };
 
 #[derive(Debug, Clone, Serialize, Deserialize)]

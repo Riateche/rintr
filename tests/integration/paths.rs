@@ -507,7 +507,7 @@ fn disallows_path_into_enum_variant() {
        │
      3 │     X::A::C;
        │           ┬
-       │           ╰── cannot descend into enum variant
+       │           ╰── cannot descend into this path
     ───╯
     "
     );

@@ -154,7 +154,8 @@ fn resolve_path_as_type_single_stage(
         | ResolvedPath::MacroNamespaceItem(_)
         | ResolvedPath::Trait(_)
         | ResolvedPath::EnumVariant(_)
-        | ResolvedPath::Function(_) => {
+        | ResolvedPath::Function(_)
+        | ResolvedPath::ConstParameter(_) => {
             bail!(
                 error_level,
                 "requested resolve path as type, got {resolved:?}"
@@ -233,6 +234,12 @@ fn lookup_explicit_segment_in_type_params_and_namespace(
         NamespaceKind::Value => {
             if let Some(current_scope_path) = pos.scope_path() {
                 let scope = ctx.interpreter.scopes().get(current_scope_path)?;
+                // Const parameters take precedence over items in scope.
+                if ctx.is_first_segment
+                    && let Some(param) = scope.find_const_param(&ctx.segment.ident)
+                {
+                    return Ok(ResolvedPath::ConstParameter(param.clone()));
+                }
                 if let Some((item_ident, item)) =
                     scope.value_namespace.get_key_value(&ctx.segment.ident)
                     && ensure_visible(

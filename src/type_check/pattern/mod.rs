@@ -35,9 +35,21 @@ use {
         struct_or_variant::{PatternFields, StructOrVariantPattern},
         tuple::TuplePattern,
         tuple_struct::parse_tuple_struct_pattern,
-    }, crate::{
-        bail, definitions::ParamMapping, error::{Error, ErrorId, ErrorLevel, Result, WithErrSpan, unsupported}, execution::{ExecutionContext, MemoryRef, Place}, packages::Definitions, type_::Type, type_check::{LocalId, context::AnalysisContext},
-    }, derive_more::From, proc_macro2::Span, serde::{Deserialize, Serialize}, std::borrow::Cow, syn::spanned::Spanned,
+    },
+    crate::{
+        bail,
+        definitions::ParamMapping,
+        error::{Error, ErrorId, ErrorLevel, Result, WithErrSpan, unsupported},
+        execution::{ExecutionContext, MemoryRef, Place},
+        packages::Definitions,
+        type_::Type,
+        type_check::{LocalId, context::AnalysisContext},
+    },
+    derive_more::From,
+    proc_macro2::Span,
+    serde::{Deserialize, Serialize},
+    std::borrow::Cow,
+    syn::spanned::Spanned,
 };
 
 #[derive(Debug, Clone, From, Serialize, Deserialize)]

@@ -1,11 +1,9 @@
-use {
-    crate::{
-        ErrorLevel, Result,
-        definitions::ParamMapping,
-        execution::{Statement, place::Place},
-        packages::Definitions,
-        type_check::LocalId,
-    },
+use crate::{
+    ErrorLevel, Result,
+    definitions::ParamMapping,
+    execution::{Statement, place::Place},
+    packages::Definitions,
+    type_check::LocalId,
 };
 
 #[derive(Debug, Clone, Default)]

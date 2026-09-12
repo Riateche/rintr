@@ -1,10 +1,18 @@
 use {
     crate::{
-        definitions::{ParamMapping, TraitInstance}, error::{Context, Error, ErrorId, ErrorLevel, Result, ResultCollector, WithErrSpan}, operators::{OperandMode, binary_op_to_trait, is_compound_assign}, packages::{Definitions, TraitRequest}, type_::Type, type_check::{
+        definitions::{ParamMapping, TraitInstance},
+        error::{Context, Error, ErrorId, ErrorLevel, Result, ResultCollector, WithErrSpan},
+        operators::{OperandMode, binary_op_to_trait, is_compound_assign},
+        packages::{Definitions, TraitRequest},
+        type_::Type,
+        type_check::{
             context::AnalysisContext,
             expression::{CallExpression, Expression},
         },
-    }, itertools::Itertools, serde::{Deserialize, Serialize}, syn::{BinOp, Ident, spanned::Spanned},
+    },
+    itertools::Itertools,
+    serde::{Deserialize, Serialize},
+    syn::{BinOp, Ident, spanned::Spanned},
 };
 
 // Temporary representation, should be promoted to `CallExpression`.
