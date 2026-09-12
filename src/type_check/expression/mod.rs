@@ -69,11 +69,11 @@ use {
         while_loop::WhileLoopExpression,
     },
     crate::{
-        Context, bail,
+        bail,
         error::{Error, ErrorId, ErrorLevel, Result, ResultCollector, WithErrSpan, unsupported},
         packages::Definitions,
         type_::{RefType, Type},
-        type_check::{context::AnalysisContext, expression::unary::SynExprUnary},
+        type_check::context::AnalysisContext,
     },
     derive_more::From,
     indexmap::IndexMap,
@@ -227,22 +227,6 @@ impl Expression {
         }
     }
 
-    pub fn new_dereference(target: Expression) -> Result<Self> {
-        let target_type = target.type_.ref_target().context(
-            ErrorLevel::Detailed,
-            "Expression::new_dereference: not a ref",
-        )?;
-        Ok(Expression {
-            type_: target_type.clone(),
-            syn_repr: target.syn_repr.clone(),
-            kind: ExpressionKind::Unary(UnaryExpression {
-                syn_repr: SynExprUnary::AutoDeref(target.syn_repr.clone()),
-                is_mutable_place: false,
-                base: Box::new(target),
-            }),
-        })
-    }
-
     /// Mark this expression as a place that will be written through, so that any `*`
     /// inside it dispatches to `DerefMut` rather than `Deref`.
     ///
@@ -258,7 +242,10 @@ impl Expression {
                     expression.base.mark_mutable_place();
                 }
             }
-            ExpressionKind::FieldAccess(expression) => expression.base.mark_mutable_place(),
+            ExpressionKind::FieldAccess(expression) => {
+                expression.is_mutable_place = true;
+                expression.base.mark_mutable_place();
+            }
             ExpressionKind::Index(expression) => expression.base.mark_mutable_place(),
             ExpressionKind::Group(expression) => expression.inner.mark_mutable_place(),
             ExpressionKind::Parenthesized(expression) => expression.inner.mark_mutable_place(),

@@ -4,7 +4,17 @@ use {
         error::{Error, ErrorId, ErrorLevel, Result, ResultCollector, WithErrSpan},
         packages::Definitions,
         type_::{TupleType, Type},
-        type_check::{context::AnalysisContext, expression::Expression, member_text},
+        type_check::{
+            context::AnalysisContext,
+            expression::{
+                Expression,
+                deref::{
+                    MAX_AUTODEREF_STEPS, TypeDerefInfo, deref_lookup, deref_steps_to_expression,
+                },
+                unary::SynExprUnary,
+            },
+            member_text,
+        },
     },
     cadd::convert::IntoType,
     indexmap::IndexMap,
@@ -40,9 +50,14 @@ impl FieldAccessKind {
 pub struct FieldAccessExpression {
     // from syn_repr: member
     pub kind: Option<FieldAccessKind>,
-    /// How many references the base has to be dereferenced through to reach the value
-    /// holding the field.
+    /// What the field is read from, once auto-deref has been applied to it.
     pub base: Box<Expression>,
+    /// Whether the field is written through, so the derefs reaching it need `DerefMut`.
+    ///
+    /// The deref nodes do not exist until `resolve` inserts them, so unlike everywhere
+    /// else the flag cannot be set on them directly. It is recorded here at
+    /// construction and handed to each step as it is built.
+    pub is_mutable_place: bool,
     pub syn_repr: syn::ExprField,
 }
 
@@ -51,6 +66,7 @@ impl FieldAccessExpression {
         Ok(Self {
             base: Box::new(Expression::new((*syn_repr.base).clone(), context)?),
             kind: None,
+            is_mutable_place: false,
             syn_repr,
         })
     }
@@ -58,81 +74,94 @@ impl FieldAccessExpression {
     pub fn resolve(&mut self, context: &mut AnalysisContext<'_>, self_type: &Type) -> Result<()> {
         let mut results = ResultCollector::new(context.error_level, &self.syn_repr.span());
         results.add(self.base.resolve(context));
-        // Field access auto-dereferences, so look past any references the base is
-        // wrapped in and remember how many, so that execution can unwrap the same
-        // number of them.
-        while self.base.type_().is_ref() {
-            *self.base = Expression::new_dereference((*self.base).clone())?;
-        }
-        let field_type = match self.base.type_() {
-            Type::Struct(type_) => {
-                let definition = results.add_value(
-                    type_
-                        .struct_definition(context.interpreter, context.error_level)
-                        .or_err_span(&self.syn_repr.base.span()),
-                );
-                let Some(definition) = definition else {
+
+        // Field access auto-dereferences: look past references, and through `Deref`
+        // impls, until a type turns up that has the field. The first matching
+        // field is selected.
+        //
+        // The steps are only collected here, not applied: an access that resolves to
+        // nothing should leave the tree as it found it, and the error should name the
+        // type the user wrote rather than the deepest one tried.
+        let span = self.syn_repr.base.span().into_owned();
+        let mut steps = Vec::new();
+        let mut current = self.base.type_().clone();
+        let found = loop {
+            let field = field_of(
+                context.interpreter,
+                context.error_level,
+                &current,
+                &self.syn_repr.member,
+            )
+            .or_err_span(&self.syn_repr.base.span());
+            match field {
+                Ok(Some(found)) => break Some(found),
+                Ok(None) => {}
+                Err(err) => {
+                    results.add(Err(err));
                     return results.into();
-                };
-                self.kind = Some(FieldAccessKind::Struct(definition.clone()));
-                match definition.fields() {
-                    FieldsDefinitionKind::Named(fields) => match &self.syn_repr.member {
-                        syn::Member::Named(ident) => {
-                            fields.get(ident).map(|field| field.type_().clone())
-                        }
-                        syn::Member::Unnamed(_) => None,
-                    },
-                    FieldsDefinitionKind::Unnamed(fields) => match &self.syn_repr.member {
-                        syn::Member::Named(_) => None,
-                        syn::Member::Unnamed(index) => index
-                            .index
-                            .try_into_type::<usize>()
-                            .ok()
-                            .and_then(|index| fields.get(index))
-                            .map(|field| field.type_().clone()),
-                    },
-                    FieldsDefinitionKind::Unit => None,
                 }
             }
-            Type::Tuple(type_) => {
-                self.kind = Some(FieldAccessKind::Tuple(type_.clone()));
-                match &self.syn_repr.member {
-                    syn::Member::Named(_) => None,
-                    syn::Member::Unnamed(index) => index
-                        .index
-                        .try_into_type::<usize>()
-                        .ok()
-                        .and_then(|index| type_.fields().get(index).cloned()),
-                }
+            if steps.len() >= MAX_AUTODEREF_STEPS {
+                break None;
             }
-            Type::Unknown(_) => return results.into(),
-            _ => {
-                results.add(Err(Error::new(
-                    ErrorId::ExpectedStruct,
-                    &self.syn_repr.base,
-                    format!("{} doesn't have fields", self.base.type_()),
-                    "invalid field access",
-                    context.error_level,
-                )));
-                return results.into();
+            let step = results.add_value(deref_lookup(
+                context,
+                &current,
+                self.is_mutable_place,
+                &span,
+            ));
+            match step {
+                Some(TypeDerefInfo::Step(step)) => {
+                    current = step.target.clone();
+                    steps.push(step);
+                }
+                _ => break None,
             }
         };
 
-        let Some(field_type) = field_type else {
-            results.add(Err(Error::new(
-                ErrorId::UnresolvedName,
-                &self.syn_repr.base,
-                format!(
-                    "no field `{}` on {}",
-                    member_text(&self.syn_repr.member),
-                    self.base.type_().description_for_error(),
-                ),
-                "unknown field",
-                context.error_level,
-            )));
+        let Some((kind, field_type)) = found else {
+            match self.base.type_() {
+                // Nothing to say yet: the base is still being inferred.
+                Type::Unknown(_) => {}
+                Type::Struct(_) | Type::Tuple(_) => {
+                    results.add(Err(Error::new(
+                        ErrorId::UnresolvedName,
+                        &self.syn_repr.base,
+                        format!(
+                            "no field `{}` on {}",
+                            member_text(&self.syn_repr.member),
+                            self.base.type_().description_for_error(),
+                        ),
+                        "unknown field",
+                        context.error_level,
+                    )));
+                }
+                type_ => {
+                    results.add(Err(Error::new(
+                        ErrorId::ExpectedStruct,
+                        &self.syn_repr.base,
+                        format!("{} doesn't have fields", type_.description_for_error()),
+                        "invalid field access",
+                        context.error_level,
+                    )));
+                }
+            }
             return results.into();
         };
 
+        let new_base = deref_steps_to_expression(
+            context,
+            (*self.base).clone(),
+            &steps,
+            self.is_mutable_place,
+            SynExprUnary::AutoDeref((*self.syn_repr.base).clone()),
+        );
+        let Some(new_base) = results.add_value(new_base) else {
+            return results.into();
+        };
+
+        *self.base = new_base;
+        self.kind = Some(kind);
         results.add(context.equalize_types(self_type, &self.syn_repr.span(), &field_type, None));
         results.into()
     }
@@ -150,7 +179,53 @@ impl FieldAccessExpression {
                 .map(|kind| kind.substitute_params(context, mapping, error_level))
                 .transpose()?,
             base: Box::new(self.base.substitute_params(context, mapping, error_level)?),
+            is_mutable_place: self.is_mutable_place,
             syn_repr: self.syn_repr.clone(),
         })
     }
+}
+
+/// The kind and type of `member` on `type_`, or `None` if it has no such field.
+fn field_of(
+    context: Definitions<'_>,
+    error_level: ErrorLevel,
+    type_: &Type,
+    member: &syn::Member,
+) -> Result<Option<(FieldAccessKind, Type)>> {
+    Ok(match type_ {
+        Type::Struct(type_) => {
+            let definition = type_.struct_definition(context, error_level)?;
+            let field_type = match definition.fields() {
+                FieldsDefinitionKind::Named(fields) => match member {
+                    syn::Member::Named(ident) => {
+                        fields.get(ident).map(|field| field.type_().clone())
+                    }
+                    syn::Member::Unnamed(_) => None,
+                },
+                FieldsDefinitionKind::Unnamed(fields) => match member {
+                    syn::Member::Named(_) => None,
+                    syn::Member::Unnamed(index) => index
+                        .index
+                        .try_into_type::<usize>()
+                        .ok()
+                        .and_then(|index| fields.get(index))
+                        .map(|field| field.type_().clone()),
+                },
+                FieldsDefinitionKind::Unit => None,
+            };
+            field_type.map(|field_type| (FieldAccessKind::Struct(definition.clone()), field_type))
+        }
+        Type::Tuple(type_) => {
+            let field_type = match member {
+                syn::Member::Named(_) => None,
+                syn::Member::Unnamed(index) => index
+                    .index
+                    .try_into_type::<usize>()
+                    .ok()
+                    .and_then(|index| type_.fields().get(index).cloned()),
+            };
+            field_type.map(|field_type| (FieldAccessKind::Tuple(type_.clone()), field_type))
+        }
+        _ => None,
+    })
 }

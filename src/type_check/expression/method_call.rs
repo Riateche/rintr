@@ -10,7 +10,9 @@ use {
             context::AnalysisContext,
             expression::{
                 CallExpression, Expression,
-                deref::{TypeDerefInfo, deref_lookup, deref_step_to_expression},
+                deref::{
+                    MAX_AUTODEREF_STEPS, TypeDerefInfo, deref_lookup, deref_step_to_expression,
+                },
                 unary::SynExprUnary,
             },
         },
@@ -21,11 +23,6 @@ use {
     std::iter::once,
     syn::spanned::Spanned,
 };
-
-/// How far a receiver may be dereferenced while looking for a method.
-///
-/// It guards against a cyclic `impl Deref for A { type Target = A; }`.
-const MAX_AUTODEREF_STEPS: usize = 16;
 
 // Temporary representation, should be promoted to `CallExpression`.
 #[derive(Debug, Clone, Serialize, Deserialize)]
