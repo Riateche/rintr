@@ -59,6 +59,7 @@ impl TypeAliasItem {
         &self.0.item.ident
     }
 
+    #[allow(dead_code)]
     pub fn type_alias_scope_path(&self) -> &ScopePath {
         &self.0.type_alias_scope_path
     }
