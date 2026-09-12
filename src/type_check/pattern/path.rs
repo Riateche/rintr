@@ -89,5 +89,12 @@ pub fn parse_path_pattern(
             syn_repr: syn_repr.clone().into(),
             value: None,
         })),
+        ValueDefinition::ConstParameter(_) => bail!(Error::new(
+            ErrorId::InvalidPattern,
+            &syn_repr,
+            "const parameters cannot be referenced in patterns",
+            "can't be used in patterns",
+            context.error_level
+        )),
     }
 }

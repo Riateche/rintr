@@ -6,6 +6,7 @@ mod break_;
 mod call;
 mod cast;
 mod const_;
+mod const_parameter;
 mod deref;
 mod field_access;
 mod for_loop;
@@ -74,7 +75,9 @@ use {
         error::{Error, ErrorId, ErrorLevel, Result, ResultCollector, WithErrSpan, unsupported},
         packages::Definitions,
         type_::{RefType, Type},
-        type_check::context::AnalysisContext,
+        type_check::{
+            context::AnalysisContext, expression::const_parameter::ConstParameterExpression,
+        },
     },
     derive_more::From,
     serde::{Deserialize, Serialize},
@@ -105,6 +108,7 @@ pub enum ExpressionKind {
     LocalBindingValue(LocalBindingValueExpression),
     UnitStructOrVariantValue(UnitStructOrVariantValueExpression),
     Const(ConstExpression),
+    ConstParameter(ConstParameterExpression),
     Range(RangeExpression),
     Reference(ReferenceExpression),
     Return(ReturnExpression),
@@ -337,6 +341,7 @@ impl Expression {
             ExpressionKind::LocalBindingValue(e) => e.resolve(context, &self.type_),
             ExpressionKind::UnitStructOrVariantValue(e) => e.resolve(context, &self.type_),
             ExpressionKind::Const(e) => e.resolve(context, &self.type_),
+            ExpressionKind::ConstParameter(e) => e.resolve(context, &self.type_),
             ExpressionKind::Parenthesized(e) => e.resolve(context, &self.type_),
             ExpressionKind::Range(e) => e.resolve(context, &self.type_),
             ExpressionKind::Reference(e) => e.resolve(context, &self.type_),
@@ -419,6 +424,7 @@ impl ExpressionKind {
                 e.substitute_params(context, mapping, error_level)?.into()
             }
             ExpressionKind::Const(e) => e.substitute_params(context, mapping, error_level)?.into(),
+            ExpressionKind::ConstParameter(e) => e.substitute_params(mapping).into(),
             ExpressionKind::Range(e) => e.substitute_params(context, mapping, error_level)?.into(),
             ExpressionKind::Reference(e) => {
                 e.substitute_params(context, mapping, error_level)?.into()

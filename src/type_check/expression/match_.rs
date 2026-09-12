@@ -1,7 +1,14 @@
 use {
     crate::{
-        definitions::ParamMapping, error::{ErrorLevel, Result, ResultCollector}, packages::Definitions, scope_path::ScopePathComponent, type_::Type, type_check::{context::AnalysisContext, expression::Expression, pattern::Pattern},
-    }, serde::{Deserialize, Serialize}, syn::spanned::Spanned,
+        definitions::ParamMapping,
+        error::{ErrorLevel, Result, ResultCollector},
+        packages::Definitions,
+        scope_path::ScopePathComponent,
+        type_::Type,
+        type_check::{context::AnalysisContext, expression::Expression, pattern::Pattern},
+    },
+    serde::{Deserialize, Serialize},
+    syn::spanned::Spanned,
 };
 
 #[derive(Debug, Clone, Serialize, Deserialize)]

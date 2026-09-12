@@ -10,7 +10,13 @@
 
 use {
     crate::{
-        bail, definitions::{MethodDefinition, ParamMapping, ParameterValue, TraitInstance}, error::{Context, Error, ErrorId, ErrorLevel, Result, ResultCollector}, operators::WELL_KNOWN_TRAITS, packages::{Definitions, TraitRequest}, type_::{RefType, Type, UnresolvedAssociatedType}, type_check::{
+        bail,
+        definitions::{MethodDefinition, ParamMapping, ParameterValue, TraitInstance},
+        error::{Context, Error, ErrorId, ErrorLevel, Result, ResultCollector},
+        operators::WELL_KNOWN_TRAITS,
+        packages::{Definitions, TraitRequest},
+        type_::{RefType, Type, UnresolvedAssociatedType},
+        type_check::{
             context::AnalysisContext,
             expression::{
                 Expression, ExpressionKind,
@@ -22,7 +28,10 @@ use {
                 unary::{SynExprUnary, UnaryExpression},
             },
         },
-    }, proc_macro2::Span, serde::{Deserialize, Serialize}, syn::{Ident, spanned::Spanned},
+    },
+    proc_macro2::Span,
+    serde::{Deserialize, Serialize},
+    syn::{Ident, spanned::Spanned},
 };
 
 // Temporary representation, should be promoted to `CallExpression`.

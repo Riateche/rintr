@@ -291,6 +291,26 @@ pub enum IntegerValue {
     USize(usize),
 }
 
+impl IntegerValue {
+    #[allow(dead_code)]
+    pub fn type_(self) -> IntegerType {
+        match self {
+            IntegerValue::I8(_) => IntegerType::I8,
+            IntegerValue::I16(_) => IntegerType::I16,
+            IntegerValue::I32(_) => IntegerType::I32,
+            IntegerValue::I64(_) => IntegerType::I64,
+            IntegerValue::I128(_) => IntegerType::I128,
+            IntegerValue::U8(_) => IntegerType::U8,
+            IntegerValue::U16(_) => IntegerType::U16,
+            IntegerValue::U32(_) => IntegerType::U32,
+            IntegerValue::U64(_) => IntegerType::U64,
+            IntegerValue::U128(_) => IntegerType::U128,
+            IntegerValue::ISize(_) => IntegerType::ISize,
+            IntegerValue::USize(_) => IntegerType::USize,
+        }
+    }
+}
+
 impl Display for IntegerValue {
     fn fmt(&self, f: &mut Formatter<'_>) -> fmt::Result {
         match self {

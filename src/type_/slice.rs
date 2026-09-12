@@ -1,7 +1,14 @@
 use {
     crate::{
-        bail, definitions::ParamMapping, error::{ErrorLevel, Result, unsupported_spanless}, execution::MemoryRef, packages::Definitions, type_::Type,
-    }, serde::{Deserialize, Serialize}, std::fmt::{self, Display},
+        bail,
+        definitions::ParamMapping,
+        error::{ErrorLevel, Result, unsupported_spanless},
+        execution::MemoryRef,
+        packages::Definitions,
+        type_::Type,
+    },
+    serde::{Deserialize, Serialize},
+    std::fmt::{self, Display},
 };
 
 #[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize)]

@@ -1,7 +1,7 @@
 use {
     crate::{
         CORE_PACKAGE_ID,
-        definitions::Parameter,
+        definitions::{ConstParameter, Parameter},
         import::{Imports, ResolvedGlobImport},
         namespace::{MacroNamespaceItem, Namespace, TypeNamespaceItem, ValueNamespaceItem},
         scope_path::{ScopePath, ScopePathComponent},
@@ -169,6 +169,13 @@ impl Scope {
         self.params
             .iter()
             .filter_map(|p| p.as_type())
+            .find(|t| t.ident() == name)
+    }
+
+    pub fn find_const_param(&self, name: &Ident) -> Option<&ConstParameter> {
+        self.params
+            .iter()
+            .filter_map(|p| p.as_const())
             .find(|t| t.ident() == name)
     }
 }

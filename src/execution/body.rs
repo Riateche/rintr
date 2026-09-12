@@ -1,5 +1,15 @@
 use {
-    crate::{ErrorLevel, Result, bail, definitions::{Bounds, ParamMapping}, error::WithErrSpan, execution::{Block, FrameLayout, format::BodyDisplay, frame_layout::DROP_ARG_MEMORY}, packages::Definitions, type_::Type, type_check::LocalId}, indexmap::IndexMap, syn::Ident,
+    crate::{
+        ErrorLevel, Result, bail,
+        definitions::{Bounds, ParamMapping},
+        error::WithErrSpan,
+        execution::{Block, FrameLayout, format::BodyDisplay, frame_layout::DROP_ARG_MEMORY},
+        packages::Definitions,
+        type_::Type,
+        type_check::LocalId,
+    },
+    indexmap::IndexMap,
+    syn::Ident,
 };
 
 /// A lowered function or const body.

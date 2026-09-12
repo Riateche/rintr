@@ -167,6 +167,13 @@ impl Expression {
                 "unresolved index",
                 ErrorLevel::Detailed,
             )),
+            ExpressionKind::ConstParameter(expr) => bail!(Error::new(
+                ErrorId::Internal,
+                &span,
+                format!("{} is unset", expr.param.description_for_error()),
+                "unknown value",
+                ErrorLevel::Detailed,
+            )),
             ExpressionKind::Array(_) => {
                 bail!(unsupported(&span, "array expression", ErrorLevel::Detailed))
             }

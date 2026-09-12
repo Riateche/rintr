@@ -1,7 +1,14 @@
 use {
     crate::{
-        PackageId, definitions::ParamMapping, error::{ErrorLevel, Result}, execution::MemoryRef, packages::Definitions, type_::Type,
-    }, serde::{Deserialize, Serialize}, std::fmt::{self, Display},
+        PackageId,
+        definitions::ParamMapping,
+        error::{ErrorLevel, Result},
+        execution::MemoryRef,
+        packages::Definitions,
+        type_::Type,
+    },
+    serde::{Deserialize, Serialize},
+    std::fmt::{self, Display},
 };
 
 /// A shared (`&T`) or mutable (`&mut T`) reference.

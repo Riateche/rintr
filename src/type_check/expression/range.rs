@@ -1,7 +1,13 @@
 use {
     crate::{
-        bail, definitions::ParamMapping, error::{ErrorLevel, Result, unsupported}, packages::Definitions, type_::Type, type_check::{context::AnalysisContext, expression::Expression},
-    }, serde::{Deserialize, Serialize},
+        bail,
+        definitions::ParamMapping,
+        error::{ErrorLevel, Result, unsupported},
+        packages::Definitions,
+        type_::Type,
+        type_check::{context::AnalysisContext, expression::Expression},
+    },
+    serde::{Deserialize, Serialize},
 };
 
 #[derive(Debug, Clone, Serialize, Deserialize)]

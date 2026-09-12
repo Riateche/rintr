@@ -1,7 +1,14 @@
 use {
     crate::{
-        definitions::ParamMapping, error::{Context, ErrorLevel, Result, WithErrSpan}, execution::{ExecutionContext, MemoryRef}, packages::Definitions, type_::Type, type_check::{LocalId, context::AnalysisContext, literal::Literal},
-    }, serde::{Deserialize, Serialize}, syn::spanned::Spanned,
+        definitions::ParamMapping,
+        error::{Context, ErrorLevel, Result, WithErrSpan},
+        execution::{ExecutionContext, MemoryRef},
+        packages::Definitions,
+        type_::Type,
+        type_check::{LocalId, context::AnalysisContext, literal::Literal},
+    },
+    serde::{Deserialize, Serialize},
+    syn::spanned::Spanned,
 };
 
 #[derive(Debug, Clone, Serialize, Deserialize)]

@@ -5,7 +5,6 @@ use {
         error::{Error, ErrorDetail, ErrorId, ErrorLevel, Result},
         namespace::Visibility,
         path_resolver::types::{ResolutionPos, SegmentContext},
-        scope_path::EnumVariantPath,
     },
     syn::spanned::Spanned,
 };
@@ -26,7 +25,7 @@ pub fn expected_x_got_y_error(
     )
 }
 
-pub fn cannot_descend_into_enum_variant(ctx: SegmentContext<'_>, path: &EnumVariantPath) -> Error {
+pub fn cannot_descend_into(ctx: SegmentContext<'_>, description: &str) -> Error {
     let Some(next_segment) = ctx.next_segment else {
         return Error::new_spanless(
             ErrorId::Internal,
@@ -37,11 +36,8 @@ pub fn cannot_descend_into_enum_variant(ctx: SegmentContext<'_>, path: &EnumVari
     Error::new(
         ErrorId::DescendIntoEnumVariant,
         &next_segment.ident,
-        format!(
-            "cannot find `{}` in enum variant `{}`",
-            next_segment.ident, path,
-        ),
-        "cannot descend into enum variant",
+        format!("cannot find `{}` in {}", next_segment.ident, description,),
+        "cannot descend into this path",
         ctx.error_level,
     )
 }

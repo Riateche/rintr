@@ -81,6 +81,13 @@ pub fn parse_ident_pattern(
             syn_repr: syn_repr.clone().into(),
             value: None,
         })),
+        Ok(ValueDefinition::ConstParameter(_)) => bail!(Error::new(
+            ErrorId::InvalidPattern,
+            &syn_repr.ident,
+            "const parameters cannot be referenced in patterns",
+            "can't be used in patterns",
+            context.error_level
+        )),
     };
     let new_binding_is_forced =
         syn_repr.by_ref.is_some() || syn_repr.mutability.is_some() || syn_repr.subpat.is_some();
