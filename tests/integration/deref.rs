@@ -851,3 +851,203 @@ fn mutable_field_access_through_deref_survives_generic_substitution() {
         ",
     );
 }
+
+#[test]
+fn deref_coercion_in_function_argument() {
+    assert_output(
+        r#"
+        use core::ops::Deref;
+
+        struct MyBox {
+            value: i32,
+        }
+
+        impl Deref for MyBox {
+            type Target = i32;
+            fn deref(&self) -> &i32 {
+                &self.value
+            }
+        }
+
+        fn show(value: &i32) {
+            println!("{}", *value);
+        }
+
+        fn main() {
+            let b = MyBox { value: 5 };
+            show(&b);
+        }
+        "#,
+        "5",
+    );
+}
+
+#[test]
+fn mutable_deref_coercion_in_function_argument() {
+    assert_output(
+        r#"
+        use core::ops::{Deref, DerefMut};
+
+        struct MyBox {
+            value: i32,
+        }
+
+        impl Deref for MyBox {
+            type Target = i32;
+            fn deref(&self) -> &i32 {
+                &self.value
+            }
+        }
+
+        impl DerefMut for MyBox {
+            fn deref_mut(&mut self) -> &mut i32 {
+                &mut self.value
+            }
+        }
+
+        fn bump(value: &mut i32) {
+            *value = *value + 1;
+        }
+
+        fn main() {
+            let mut b = MyBox { value: 5 };
+            bump(&mut b);
+            println!("{}", b.value);
+        }
+        "#,
+        "6",
+    );
+}
+
+#[test]
+fn deref_coercion_through_two_steps() {
+    assert_output(
+        r#"
+        use core::ops::Deref;
+
+        struct Inner {
+            value: i32,
+        }
+
+        impl Deref for Inner {
+            type Target = i32;
+            fn deref(&self) -> &i32 {
+                &self.value
+            }
+        }
+
+        struct Outer {
+            inner: Inner,
+        }
+
+        impl Deref for Outer {
+            type Target = Inner;
+            fn deref(&self) -> &Inner {
+                &self.inner
+            }
+        }
+
+        fn show(value: &i32) {
+            println!("{}", *value);
+        }
+
+        fn main() {
+            let outer = Outer {
+                inner: Inner { value: 9 },
+            };
+            show(&outer);
+        }
+        "#,
+        "9",
+    );
+}
+
+#[test]
+fn no_deref_coercion_without_impl() {
+    assert_error!(
+        r#"
+        struct MyBox {
+            value: i32,
+        }
+
+        fn show(value: &i32) {
+            println!("{}", *value);
+        }
+
+        fn main() {
+            let b = MyBox { value: 5 };
+            show(&b);
+        }
+        "#,
+        @"
+    Error: type mismatch: expected `&i32`, provided `&crate::MyBox`
+        ╭─[ main.rs:11:10 ]
+        │
+     11 │     show(&b);
+        │          ─┬
+        │           ╰── type mismatch
+    ────╯
+    "
+    );
+}
+
+#[test]
+fn no_deref_coercion_from_shared_to_mutable() {
+    assert_error!(
+        r#"
+        use core::ops::{Deref, DerefMut};
+
+        struct MyBox {
+            value: i32,
+        }
+
+        impl Deref for MyBox {
+            type Target = i32;
+            fn deref(&self) -> &i32 {
+                &self.value
+            }
+        }
+
+        impl DerefMut for MyBox {
+            fn deref_mut(&mut self) -> &mut i32 {
+                &mut self.value
+            }
+        }
+
+        fn bump(value: &mut i32) {
+            *value = *value + 1;
+        }
+
+        fn main() {
+            let b = MyBox { value: 5 };
+            bump(&b);
+        }
+        "#,
+        @"
+    Error: type mismatch: expected `&mut i32`, provided `&crate::MyBox`
+        ╭─[ main.rs:26:10 ]
+        │
+     26 │     bump(&b);
+        │          ─┬
+        │           ╰── type mismatch
+    ────╯
+    "
+    );
+}
+
+#[test]
+fn deref_coercion_for_plain_ref() {
+    assert_output(
+        r#"
+        fn show(value: &i32) {
+            println!("{}", *value);
+        }
+
+        fn main() {
+            let a = 1;
+            show(&&1);
+        }
+        "#,
+        "1",
+    );
+}

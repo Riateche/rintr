@@ -9,7 +9,7 @@ use {
             context::AnalysisContext,
             expression::{
                 Expression, ExpressionKind, FunctionPointerExpression, SynExprFunctionPointer,
-                unary::SynExprUnary,
+                deref::coerce_deref, unary::SynExprUnary,
             },
         },
     },
@@ -168,15 +168,17 @@ impl CallExpression {
         };
 
         if let Some(fn_type) = callable_fn_type {
-            if fn_type.arguments().len() != self.arguments.len() {
+            let expected_arguments = fn_type.arguments().to_vec();
+            let expected_return = fn_type.return_type().clone();
+
+            if expected_arguments.len() != self.arguments.len() {
                 let argument_count_adjustment = if self.syn_repr.is_method_call() { 1 } else { 0 };
                 results.add(Err(Error::new(
                     ErrorId::InvalidNumberOfArguments,
                     &self.syn_repr.span(),
                     format!(
                         "invalid number of arguments: expected {}, provided {}",
-                        fn_type
-                            .arguments()
+                        expected_arguments
                             .len()
                             .saturating_sub(argument_count_adjustment),
                         self.arguments
@@ -188,7 +190,26 @@ impl CallExpression {
                 )));
             } else {
                 // Pairing arguments up is only meaningful when the counts agree.
-                for (provided, expected) in self.arguments.iter().zip(fn_type.arguments()) {
+                for (index, expected) in expected_arguments.iter().enumerate() {
+                    // Don't equalize argument type right away if there is a chance
+                    // to apply deref coercion.
+                    if context.strength == 0
+                        && !context.ensure_full_resolution
+                        && expected.is_ref()
+                        && self.arguments[index].type_.has_inference_variables()
+                    {
+                        continue;
+                    }
+                    // An argument position is a coercion site: `&Smart<T>` is accepted
+                    // where `&T` is wanted.
+                    let coerced = results
+                        .add_value(coerce_deref(context, &self.arguments[index], expected))
+                        .flatten();
+                    if let Some(coerced) = coerced {
+                        self.arguments[index] = coerced;
+                        *context.had_progress = true;
+                    }
+                    let provided = &self.arguments[index];
                     results.add(context.equalize_types(
                         &provided.type_,
                         &provided.syn_repr.span(),
@@ -200,7 +221,7 @@ impl CallExpression {
             results.add(context.equalize_types(
                 self_type,
                 &self.syn_repr.span(),
-                fn_type.return_type(),
+                &expected_return,
                 // TODO: fetch fn return type declaration span
                 None,
             ));
