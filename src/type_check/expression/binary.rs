@@ -2,7 +2,7 @@ use {
     crate::{
         definitions::TraitInstance,
         error::{Context, Error, ErrorId, ErrorLevel, Result, ResultCollector, WithErrSpan},
-        operators::binary_op_to_trait,
+        operators::{OperandMode, binary_op_to_trait, is_compound_assign},
         packages::Definitions,
         packages::TraitRequest,
         type_::Type,
@@ -27,8 +27,14 @@ pub struct BinaryExpression {
 
 impl BinaryExpression {
     pub fn new(syn_repr: syn::ExprBinary, context: &mut AnalysisContext<'_>) -> Result<Self> {
+        let mut left = Expression::new((*syn_repr.left).clone(), context)?;
+        if is_compound_assign(&syn_repr.op) {
+            // `x += 1` writes through `x`, so -- as with `x = 1` -- that is what makes it a
+            // mutable place. Only the operators that assign mark it: `x + 1` reads `x`.
+            left.mark_mutable_place();
+        }
         Ok(Self {
-            left: Box::new(Expression::new((*syn_repr.left).clone(), context)?),
+            left: Box::new(left),
             right: Box::new(Expression::new((*syn_repr.right).clone(), context)?),
             syn_repr,
         })
@@ -59,7 +65,7 @@ impl BinaryExpression {
             ));
             return results.into();
         }
-        let Some((trait_path, _method_name, _take_ref)) =
+        let Some((trait_path, _method_name, operand_mode)) =
             results.add_value(binary_op_to_trait(&self.syn_repr.op, context.error_level))
         else {
             return results.into();
@@ -76,8 +82,33 @@ impl BinaryExpression {
             | syn::BinOp::BitAnd(_)
             | syn::BinOp::BitOr(_)
             | syn::BinOp::Shl(_)
-            | syn::BinOp::Shr(_) => {
+            | syn::BinOp::Shr(_)
+            | syn::BinOp::AddAssign(_)
+            | syn::BinOp::SubAssign(_)
+            | syn::BinOp::MulAssign(_)
+            | syn::BinOp::DivAssign(_)
+            | syn::BinOp::RemAssign(_)
+            | syn::BinOp::BitXorAssign(_)
+            | syn::BinOp::BitAndAssign(_)
+            | syn::BinOp::BitOrAssign(_)
+            | syn::BinOp::ShlAssign(_)
+            | syn::BinOp::ShrAssign(_) => {
+                // `x += 1` writes through `x` and evaluates to nothing, while `x + 1`
+                // evaluates to the sum. Everything below is shared: `AddAssign<Rhs>` takes
+                // the right operand as its one generic argument, exactly as `Add<Rhs>` does,
+                // so the same impl lookup infers the right operand for both.
+                if operand_mode == OperandMode::AssignInPlace {
+                    results.add(context.equalize_types(
+                        self_type,
+                        &self.syn_repr.span(),
+                        &Type::UNIT,
+                        None,
+                    ));
+                }
                 if context.strength >= 1 {
+                    // Inferring the left operand from the result only applies to the
+                    // value-producing operators; for a compound assignment the result is
+                    // `()`, which is not numeric, so this is already a no-op.
                     if self
                         .left
                         .type_
@@ -163,23 +194,6 @@ impl BinaryExpression {
                     None,
                 ));
             }
-            syn::BinOp::AddAssign(_)
-            | syn::BinOp::SubAssign(_)
-            | syn::BinOp::MulAssign(_)
-            | syn::BinOp::DivAssign(_)
-            | syn::BinOp::RemAssign(_)
-            | syn::BinOp::BitXorAssign(_)
-            | syn::BinOp::BitAndAssign(_)
-            | syn::BinOp::BitOrAssign(_)
-            | syn::BinOp::ShlAssign(_)
-            | syn::BinOp::ShrAssign(_) => {
-                results.add(context.equalize_types(
-                    self_type,
-                    &self.syn_repr.span(),
-                    &Type::UNIT,
-                    None,
-                ));
-            }
             _ => results.add(Err(Error::new(
                 ErrorId::Internal,
                 &self.syn_repr.op.span(),
@@ -201,7 +215,7 @@ impl BinaryExpression {
             return Ok(None);
         }
 
-        let (trait_path, method_name, take_ref) =
+        let (trait_path, method_name, operand_mode) =
             binary_op_to_trait(&self.syn_repr.op, context.error_level)?;
 
         let trait_instance = TraitInstance::new(
@@ -250,13 +264,18 @@ impl BinaryExpression {
             trait_instance,
             self.left.type_,
         );
-        let arguments = if take_ref {
-            vec![
+        let arguments = match operand_mode {
+            OperandMode::ByValue => vec![(*self.left).clone(), (*self.right).clone()],
+            OperandMode::ByRef => vec![
                 Expression::new_reference((*self.left).clone(), false),
                 Expression::new_reference((*self.right).clone(), false),
-            ]
-        } else {
-            vec![(*self.left).clone(), (*self.right).clone()]
+            ],
+            // `fn add_assign(&mut self, rhs: Rhs)`: the place is handed over by `&mut`,
+            // the operand by value. `new` already marked the place mutable.
+            OperandMode::AssignInPlace => vec![
+                Expression::new_reference((*self.left).clone(), true),
+                (*self.right).clone(),
+            ],
         };
         Ok(Some(CallExpression::from_method(
             &method,

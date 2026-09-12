@@ -187,6 +187,27 @@ fn check_unary(type_: &str, op: &str, a: &str, expected: &str) {
     assert_eq!(output.trim(), expected, "for `{op}{a}_{type_}`");
 }
 
+/// The compound-assignment twin of [`check_binary`]: `a op= b`, then print `a`.
+#[track_caller]
+fn check_compound_assign(type_: &str, a: &str, op: &str, b: &str, expected: &str) {
+    let code = format!(
+        r#"
+        fn main() {{
+            let mut a = {a}_{type_};
+            let b = {b}_{type_};
+            a {op} b;
+            println!("{{}}", a);
+        }}
+        "#
+    );
+    let output = execute(&code);
+    assert_eq!(
+        output.trim(),
+        expected,
+        "for `{a}_{type_} {op} {b}_{type_}`"
+    );
+}
+
 #[test]
 fn integer_arithmetic() {
     for type_ in INTEGER_TYPES {
@@ -416,4 +437,59 @@ fn unresolved_associated_const() {
     ───╯
     "#
     );
+}
+
+#[test]
+fn integer_compound_arithmetic() {
+    for type_ in INTEGER_TYPES {
+        check_compound_assign(type_, "7", "+=", "3", "10");
+        check_compound_assign(type_, "7", "-=", "3", "4");
+        check_compound_assign(type_, "7", "*=", "3", "21");
+        check_compound_assign(type_, "7", "/=", "3", "2");
+        check_compound_assign(type_, "7", "%=", "3", "1");
+    }
+}
+
+#[test]
+fn integer_compound_bitwise() {
+    for type_ in INTEGER_TYPES {
+        check_compound_assign(type_, "12", "&=", "10", "8");
+        check_compound_assign(type_, "12", "|=", "10", "14");
+        check_compound_assign(type_, "12", "^=", "10", "6");
+    }
+}
+
+#[test]
+fn integer_compound_shift() {
+    for type_ in INTEGER_TYPES {
+        check_compound_assign(type_, "1", "<<=", "3", "8");
+        check_compound_assign(type_, "16", ">>=", "2", "4");
+    }
+}
+
+/// A shift's right operand is independent of its left, so `core` implements every pairing
+/// and no single impl can hint the literal's type: an unsuffixed amount falls back to `i32`
+/// and lands on `ShlAssign<i32>`, while a same-typed one takes `ShlAssign<Self>`. Those are
+/// two different overrides, so both are worth pinning down.
+///
+/// Only those two amount types work. `1_u32 << 3_u8` overflows the stack today -- the
+/// override list covers `Shl<Self>` and `Shl<i32>` and nothing else, so any other pairing
+/// runs `core`'s `fn shl(self, other: u8) { self << other }` and recurses. Compound
+/// assignment inherits exactly that gap rather than widening it.
+#[test]
+fn integer_compound_shift_amount_types() {
+    for type_ in INTEGER_TYPES {
+        for amount in ["3", "3_i32", &format!("3_{type_}")] {
+            let code = format!(
+                r#"
+                fn main() {{
+                    let mut a = 1_{type_};
+                    a <<= {amount};
+                    println!("{{}}", a);
+                }}
+                "#
+            );
+            assert_eq!(execute(&code).trim(), "8", "for `1_{type_} <<= {amount}`");
+        }
+    }
 }

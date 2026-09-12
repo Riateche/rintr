@@ -25,7 +25,6 @@ fn trait_(path: &str) -> TraitPath {
 
 pub static WELL_KNOWN_TRAITS: LazyLock<WellKnownTraits> = LazyLock::new(WellKnownTraits::new);
 
-#[expect(dead_code)]
 pub struct WellKnownTraits {
     pub add: TraitPath,
     pub add_assign: TraitPath,
@@ -78,39 +77,39 @@ impl WellKnownTraits {
     pub fn new() -> Self {
         Self {
             add: trait_("core::ops::arith::Add"),
-            add_assign: trait_("core::ops::AddAssign"),
-            async_fn: trait_("core::ops::AsyncFn"),
-            async_fn_mut: trait_("core::ops::AsyncFnMut"),
-            async_fn_once: trait_("core::ops::AsyncFnOnce"),
+            add_assign: trait_("core::ops::arith::AddAssign"),
+            async_fn: trait_("core::ops::async_function::AsyncFn"),
+            async_fn_mut: trait_("core::ops::async_function::AsyncFnMut"),
+            async_fn_once: trait_("core::ops::async_function::AsyncFnOnce"),
             bit_and: trait_("core::ops::bit::BitAnd"),
-            bit_and_assign: trait_("core::ops::BitAndAssign"),
+            bit_and_assign: trait_("core::ops::bit::BitAndAssign"),
             bit_or: trait_("core::ops::bit::BitOr"),
-            bit_or_assign: trait_("core::ops::BitOrAssign"),
+            bit_or_assign: trait_("core::ops::bit::BitOrAssign"),
             bit_xor: trait_("core::ops::bit::BitXor"),
-            bit_xor_assign: trait_("core::ops::BitXorAssign"),
+            bit_xor_assign: trait_("core::ops::bit::BitXorAssign"),
             deref: trait_("core::ops::deref::Deref"),
             deref_mut: trait_("core::ops::deref::DerefMut"),
             div: trait_("core::ops::arith::Div"),
-            div_assign: trait_("core::ops::DivAssign"),
+            div_assign: trait_("core::ops::arith::DivAssign"),
             drop: trait_("core::ops::drop::Drop"),
             fn_: trait_("core::ops::function::Fn"),
             fn_mut: trait_("core::ops::function::FnMut"),
             fn_once: trait_("core::ops::function::FnOnce"),
-            index: trait_("core::ops::Index"),
-            index_mut: trait_("core::ops::IndexMut"),
+            index: trait_("core::ops::index::Index"),
+            index_mut: trait_("core::ops::index::IndexMut"),
             mul: trait_("core::ops::arith::Mul"),
-            mul_assign: trait_("core::ops::MulAssign"),
+            mul_assign: trait_("core::ops::arith::MulAssign"),
             neg: trait_("core::ops::arith::Neg"),
             not: trait_("core::ops::bit::Not"),
-            range_bounds: trait_("core::ops::RangeBounds"),
+            range_bounds: trait_("core::ops::range::RangeBounds"),
             rem: trait_("core::ops::arith::Rem"),
-            rem_assign: trait_("core::ops::RemAssign"),
+            rem_assign: trait_("core::ops::arith::RemAssign"),
             shl: trait_("core::ops::bit::Shl"),
             shl_assign: trait_("core::ops::bit::ShlAssign"),
             shr: trait_("core::ops::bit::Shr"),
             shr_assign: trait_("core::ops::bit::ShrAssign"),
             sub: trait_("core::ops::arith::Sub"),
-            sub_assign: trait_("core::ops::SubAssign"),
+            sub_assign: trait_("core::ops::arith::SubAssign"),
 
             partial_eq: trait_("core::cmp::PartialEq"),
             partial_ord: trait_("core::cmp::PartialOrd"),
@@ -124,42 +123,100 @@ impl WellKnownTraits {
             pointee_sized: trait_("core::marker::PointeeSized"),
         }
     }
+
+    pub fn all(&self) -> Vec<(&'static str, &TraitPath)> {
+        vec![
+            ("add", &self.add),
+            ("add_assign", &self.add_assign),
+            ("async_fn", &self.async_fn),
+            ("async_fn_mut", &self.async_fn_mut),
+            ("async_fn_once", &self.async_fn_once),
+            ("bit_and", &self.bit_and),
+            ("bit_and_assign", &self.bit_and_assign),
+            ("bit_or", &self.bit_or),
+            ("bit_or_assign", &self.bit_or_assign),
+            ("bit_xor", &self.bit_xor),
+            ("bit_xor_assign", &self.bit_xor_assign),
+            ("clone", &self.clone),
+            ("copy", &self.copy),
+            ("deref", &self.deref),
+            ("deref_mut", &self.deref_mut),
+            ("div", &self.div),
+            ("div_assign", &self.div_assign),
+            ("drop", &self.drop),
+            ("fn_", &self.fn_),
+            ("fn_mut", &self.fn_mut),
+            ("fn_once", &self.fn_once),
+            ("index", &self.index),
+            ("index_mut", &self.index_mut),
+            ("mul", &self.mul),
+            ("mul_assign", &self.mul_assign),
+            ("neg", &self.neg),
+            ("not", &self.not),
+            ("partial_eq", &self.partial_eq),
+            ("partial_ord", &self.partial_ord),
+            ("pointee_sized", &self.pointee_sized),
+            ("range_bounds", &self.range_bounds),
+            ("rem", &self.rem),
+            ("rem_assign", &self.rem_assign),
+            ("shl", &self.shl),
+            ("shl_assign", &self.shl_assign),
+            ("shr", &self.shr),
+            ("shr_assign", &self.shr_assign),
+            ("sized", &self.sized),
+            ("sub", &self.sub),
+            ("sub_assign", &self.sub_assign),
+            ("tuple", &self.tuple),
+        ]
+    }
 }
 
-/// Trait and method a binary operator dispatches to, and whether the operands are
-/// passed by reference.
+/// How a binary operator hands its operands to the trait method it dispatches to.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum OperandMode {
+    /// `a + b` -> `Add::add(a, b)` -- both operands by value.
+    ByValue,
+    /// `a == b` -> `PartialEq::eq(&a, &b)` -- both operands by shared reference.
+    ByRef,
+    /// `a += b` -> `AddAssign::add_assign(&mut a, b)` -- the place by `&mut`, the operand by value.
+    AssignInPlace,
+}
+
+/// Trait and method a binary operator dispatches to, and how its operands are passed.
 pub fn binary_op_to_trait(
     op: &syn::BinOp,
     error_level: ErrorLevel,
-) -> Result<(&'static TraitPath, &'static str, bool)> {
+) -> Result<(&'static TraitPath, &'static str, OperandMode)> {
+    use OperandMode::{AssignInPlace, ByRef, ByValue};
+
     let traits = &WELL_KNOWN_TRAITS;
-    let (trait_path, method_name, take_ref) = match op {
-        BinOp::Add(_) => (&traits.add, "add", false),
-        BinOp::Sub(_) => (&traits.sub, "sub", false),
-        BinOp::Mul(_) => (&traits.mul, "mul", false),
-        BinOp::Div(_) => (&traits.div, "div", false),
-        BinOp::Rem(_) => (&traits.rem, "rem", false),
-        BinOp::BitXor(_) => (&traits.bit_xor, "bitxor", false),
-        BinOp::BitAnd(_) => (&traits.bit_and, "bitand", false),
-        BinOp::BitOr(_) => (&traits.bit_or, "bitor", false),
-        BinOp::Shl(_) => (&traits.shl, "shl", false),
-        BinOp::Shr(_) => (&traits.shr, "shr", false),
-        BinOp::Eq(_) => (&traits.partial_eq, "eq", true),
-        BinOp::Ne(_) => (&traits.partial_eq, "ne", true),
-        BinOp::Lt(_) => (&traits.partial_ord, "lt", true),
-        BinOp::Le(_) => (&traits.partial_ord, "le", true),
-        BinOp::Ge(_) => (&traits.partial_ord, "ge", true),
-        BinOp::Gt(_) => (&traits.partial_ord, "gt", true),
-        BinOp::AddAssign(_) => (&traits.add_assign, "add_assign", false),
-        BinOp::SubAssign(_) => (&traits.sub_assign, "sub_assign", false),
-        BinOp::MulAssign(_) => (&traits.mul_assign, "mul_assign", false),
-        BinOp::DivAssign(_) => (&traits.div_assign, "div_assign", false),
-        BinOp::RemAssign(_) => (&traits.rem_assign, "rem_assign", false),
-        BinOp::BitXorAssign(_) => (&traits.bit_xor_assign, "bitxor_assign", false),
-        BinOp::BitAndAssign(_) => (&traits.bit_and_assign, "bitand_assign", false),
-        BinOp::BitOrAssign(_) => (&traits.bit_or_assign, "bitor_assign", false),
-        BinOp::ShlAssign(_) => (&traits.shl_assign, "shl_assign", false),
-        BinOp::ShrAssign(_) => (&traits.shr_assign, "shr_assign", false),
+    let (trait_path, method_name, operand_mode) = match op {
+        BinOp::Add(_) => (&traits.add, "add", ByValue),
+        BinOp::Sub(_) => (&traits.sub, "sub", ByValue),
+        BinOp::Mul(_) => (&traits.mul, "mul", ByValue),
+        BinOp::Div(_) => (&traits.div, "div", ByValue),
+        BinOp::Rem(_) => (&traits.rem, "rem", ByValue),
+        BinOp::BitXor(_) => (&traits.bit_xor, "bitxor", ByValue),
+        BinOp::BitAnd(_) => (&traits.bit_and, "bitand", ByValue),
+        BinOp::BitOr(_) => (&traits.bit_or, "bitor", ByValue),
+        BinOp::Shl(_) => (&traits.shl, "shl", ByValue),
+        BinOp::Shr(_) => (&traits.shr, "shr", ByValue),
+        BinOp::Eq(_) => (&traits.partial_eq, "eq", ByRef),
+        BinOp::Ne(_) => (&traits.partial_eq, "ne", ByRef),
+        BinOp::Lt(_) => (&traits.partial_ord, "lt", ByRef),
+        BinOp::Le(_) => (&traits.partial_ord, "le", ByRef),
+        BinOp::Ge(_) => (&traits.partial_ord, "ge", ByRef),
+        BinOp::Gt(_) => (&traits.partial_ord, "gt", ByRef),
+        BinOp::AddAssign(_) => (&traits.add_assign, "add_assign", AssignInPlace),
+        BinOp::SubAssign(_) => (&traits.sub_assign, "sub_assign", AssignInPlace),
+        BinOp::MulAssign(_) => (&traits.mul_assign, "mul_assign", AssignInPlace),
+        BinOp::DivAssign(_) => (&traits.div_assign, "div_assign", AssignInPlace),
+        BinOp::RemAssign(_) => (&traits.rem_assign, "rem_assign", AssignInPlace),
+        BinOp::BitXorAssign(_) => (&traits.bit_xor_assign, "bitxor_assign", AssignInPlace),
+        BinOp::BitAndAssign(_) => (&traits.bit_and_assign, "bitand_assign", AssignInPlace),
+        BinOp::BitOrAssign(_) => (&traits.bit_or_assign, "bitor_assign", AssignInPlace),
+        BinOp::ShlAssign(_) => (&traits.shl_assign, "shl_assign", AssignInPlace),
+        BinOp::ShrAssign(_) => (&traits.shr_assign, "shr_assign", AssignInPlace),
         BinOp::And(_) | BinOp::Or(_) => {
             bail!(Error::new(
                 ErrorId::Internal,
@@ -174,7 +231,16 @@ pub fn binary_op_to_trait(
         }
     };
 
-    Ok((trait_path, method_name, take_ref))
+    Ok((trait_path, method_name, operand_mode))
+}
+
+/// Whether `op` is a compound assignment (`+=`, `<<=`, ...), which writes through its
+/// left operand instead of producing a value.
+pub fn is_compound_assign(op: &syn::BinOp) -> bool {
+    matches!(
+        binary_op_to_trait(op, ErrorLevel::Minimal),
+        Ok((_, _, OperandMode::AssignInPlace))
+    )
 }
 
 /// Trait and method a unary operator dispatches to.

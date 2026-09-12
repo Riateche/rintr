@@ -171,6 +171,34 @@ where
     })
 }
 
+/// Create a built-in function with signature `fn(&mut T1, T2)`.
+///
+/// `f` computes the new value from the old one; it is written back through the reference.
+/// The output is `()`, so there is nothing to store into `output_memory`: it is zero-sized,
+/// and the caller discards the returned ref anyway.
+fn builtin_binary_assign_fn<T1, T2, F>(f: F) -> BuiltinFn
+where
+    T1: MemoryLoad + MemoryStore,
+    T2: MemoryLoad,
+    F: Fn(&T1, &T2) -> T1 + Send + Sync + 'static,
+{
+    Arc::new(move |input| {
+        input.ensure_arg_count(0, 2)?;
+
+        let arg1 = &input.arguments[0];
+        let arg1_ptr = arg1.value.load_value::<usize>()?;
+        let arg1_size = size_of::<T1>();
+        let arg1_target = input.context.memory().load_ref(arg1_ptr, arg1_size)?;
+        let arg1_value = arg1_target.load_value::<T1>().with_err_span(&arg1.span)?;
+
+        let arg2 = &input.arguments[1];
+        let arg2_value = arg2.value.load_value::<T2>()?;
+
+        arg1_target.store_value(&f(&arg1_value, &arg2_value))?;
+        Ok(input.output_memory.clone())
+    })
+}
+
 /// A record of a trait implementation that should be overrided.
 struct TraitImplOverride {
     trait_path: TraitPath,
@@ -295,6 +323,105 @@ impl TraitImplOverride {
             T1::RINTR_TYPE,
             method_name,
             builtin_binary_ref_fn(f),
+        )
+    }
+
+    /// Override a single method with signature `fn(&mut T1, T2)` in a trait implementation.
+    ///
+    /// The `Self` type is `T1`, not a reference to it: the impl being overridden is
+    /// `impl AddAssign<T2> for T1`, and only its *method* takes `&mut self`.
+    fn binary_assign<T1, T2, F>(
+        trait_path: &TraitPath,
+        trait_arguments: Vec<Type>,
+        method_name: &'static str,
+        f: F,
+    ) -> Self
+    where
+        T1: MemoryLoad + MemoryStore + TypeToConstRintrType,
+        T2: MemoryLoad,
+        F: Fn(&T1, &T2) -> T1 + Send + Sync + 'static,
+    {
+        Self::new(
+            trait_path,
+            trait_arguments,
+            T1::RINTR_TYPE,
+            method_name,
+            builtin_binary_assign_fn(f),
+        )
+    }
+
+    /// Override one of the type's compound assignment implementations, using either the
+    /// `checked` or the `wrapping` variant, determined by `overflow_checks`.
+    ///
+    /// The arithmetic and shift assignments differ only in which trait they belong to and
+    /// what they say on overflow, so they share this one constructor rather than repeating
+    /// the `add_alt`/`shl_alt` shape ten times over.
+    fn assign_alt<T1, T2>(
+        trait_path: &'static TraitPath,
+        method_name: &'static str,
+        overflow_message: &'static str,
+        overflow_checks: bool,
+        checked: impl Fn(T1, T2) -> Option<T1> + Copy + Send + Sync + 'static,
+        wrapping: impl Fn(T1, T2) -> T1 + Copy + Send + Sync + 'static,
+    ) -> Self
+    where
+        T1: MemoryLoad + MemoryStore + TypeToConstRintrType + Copy,
+        T2: MemoryLoad + TypeToConstRintrType + Copy,
+    {
+        let trait_args = vec![T2::RINTR_TYPE];
+        if overflow_checks {
+            Self::binary_assign(
+                trait_path,
+                trait_args,
+                method_name,
+                move |a: &T1, b: &T2| checked(*a, *b).expect(overflow_message),
+            )
+        } else {
+            Self::binary_assign(
+                trait_path,
+                trait_args,
+                method_name,
+                move |a: &T1, b: &T2| wrapping(*a, *b),
+            )
+        }
+    }
+
+    /// Override the type's `BitAndAssign` implementation.
+    fn bit_and_assign<T>() -> Self
+    where
+        T: MemoryLoad + MemoryStore + TypeToConstRintrType + BitAnd<Output = T> + Copy,
+    {
+        Self::binary_assign(
+            &WELL_KNOWN_TRAITS.bit_and_assign,
+            vec![T::RINTR_TYPE],
+            "bitand_assign",
+            |a: &T, b: &T| a.bitand(*b),
+        )
+    }
+
+    /// Override the type's `BitOrAssign` implementation.
+    fn bit_or_assign<T>() -> Self
+    where
+        T: MemoryLoad + MemoryStore + TypeToConstRintrType + BitOr<Output = T> + Copy,
+    {
+        Self::binary_assign(
+            &WELL_KNOWN_TRAITS.bit_or_assign,
+            vec![T::RINTR_TYPE],
+            "bitor_assign",
+            |a: &T, b: &T| a.bitor(*b),
+        )
+    }
+
+    /// Override the type's `BitXorAssign` implementation.
+    fn bit_xor_assign<T>() -> Self
+    where
+        T: MemoryLoad + MemoryStore + TypeToConstRintrType + BitXor<Output = T> + Copy,
+    {
+        Self::binary_assign(
+            &WELL_KNOWN_TRAITS.bit_xor_assign,
+            vec![T::RINTR_TYPE],
+            "bitxor_assign",
+            |a: &T, b: &T| a.bitxor(*b),
         )
     }
 
@@ -590,6 +717,36 @@ impl TraitImplOverride {
     }
 }
 
+/// Check that every path in [`WELL_KNOWN_TRAITS`] names the module its trait is *defined*
+/// in, rather than one that re-exports it.
+///
+/// A re-export path still resolves -- the re-exporting scope's namespace holds the item --
+/// so a wrong path fails silently rather than loudly: [`TraitRequest::Path`] compares a path
+/// for equality against the canonical one an impl carries, and so simply matches nothing.
+/// That is how the `*Assign` and `Index` paths stayed wrong while looking fine.
+///
+/// [`TraitRequest::Path`]: crate::packages::TraitRequest::Path
+fn validate_well_known_trait_paths(context: &InterpreterContext) -> Result<()> {
+    let mut wrong = Vec::new();
+    for (name, path) in WELL_KNOWN_TRAITS.all() {
+        match context.scopes.trait_item(path) {
+            Ok(item) if item.trait_path() == path => {}
+            Ok(item) => wrong.push(format!(
+                "`{name}`: declared as `{path}`, but the trait is defined at `{}`",
+                item.trait_path()
+            )),
+            Err(err) => wrong.push(format!("`{name}`: `{path}` does not resolve: {err}")),
+        }
+    }
+    ensure!(
+        wrong.is_empty(),
+        ErrorLevel::Detailed,
+        "invalid well-known trait paths:\n{}",
+        wrong.join("\n")
+    );
+    Ok(())
+}
+
 fn override_fn(
     context: &mut InterpreterContext,
     path: &str,
@@ -655,6 +812,8 @@ fn override_fn(
 /// As built-ins are not serializable, this function should also be called after
 /// deserializing packages.
 pub fn override_builtins(context: &mut InterpreterContext, overflow_checks: bool) -> Result<()> {
+    validate_well_known_trait_paths(context)?;
+
     macro_rules! integer_builtins {
         ($ty:ty) => {
             [
@@ -700,6 +859,66 @@ pub fn override_builtins(context: &mut InterpreterContext, overflow_checks: bool
                     |a, b| u32::try_from(b).ok().and_then(|b| <$ty>::checked_shr(a, b)),
                     |a, b| <$ty>::wrapping_shr(a, b as u32),
                 ),
+                // Compound assignments:
+                TraitImplOverride::assign_alt::<$ty, $ty>(
+                    &WELL_KNOWN_TRAITS.add_assign,
+                    "add_assign",
+                    "attempt to add with overflow",
+                    overflow_checks,
+                    <$ty>::checked_add,
+                    <$ty>::wrapping_add,
+                ),
+                TraitImplOverride::assign_alt::<$ty, $ty>(
+                    &WELL_KNOWN_TRAITS.sub_assign,
+                    "sub_assign",
+                    "attempt to subtract with overflow",
+                    overflow_checks,
+                    <$ty>::checked_sub,
+                    <$ty>::wrapping_sub,
+                ),
+                TraitImplOverride::assign_alt::<$ty, $ty>(
+                    &WELL_KNOWN_TRAITS.mul_assign,
+                    "mul_assign",
+                    "attempt to multiply with overflow",
+                    overflow_checks,
+                    <$ty>::checked_mul,
+                    <$ty>::wrapping_mul,
+                ),
+                TraitImplOverride::assign_alt::<$ty, $ty>(
+                    &WELL_KNOWN_TRAITS.div_assign,
+                    "div_assign",
+                    "attempt to divide by zero or with overflow",
+                    overflow_checks,
+                    <$ty>::checked_div,
+                    <$ty>::wrapping_div,
+                ),
+                TraitImplOverride::assign_alt::<$ty, $ty>(
+                    &WELL_KNOWN_TRAITS.rem_assign,
+                    "rem_assign",
+                    "attempt to calculate the remainder with a divisor of zero",
+                    overflow_checks,
+                    <$ty>::checked_rem,
+                    <$ty>::wrapping_rem,
+                ),
+                TraitImplOverride::assign_alt::<$ty, $ty>(
+                    &WELL_KNOWN_TRAITS.shl_assign,
+                    "shl_assign",
+                    "attempt to shift left with overflow",
+                    overflow_checks,
+                    |a, b| u32::try_from(b).ok().and_then(|b| <$ty>::checked_shl(a, b)),
+                    |a, b| <$ty>::wrapping_shl(a, b as u32),
+                ),
+                TraitImplOverride::assign_alt::<$ty, $ty>(
+                    &WELL_KNOWN_TRAITS.shr_assign,
+                    "shr_assign",
+                    "attempt to shift right with overflow",
+                    overflow_checks,
+                    |a, b| u32::try_from(b).ok().and_then(|b| <$ty>::checked_shr(a, b)),
+                    |a, b| <$ty>::wrapping_shr(a, b as u32),
+                ),
+                TraitImplOverride::bit_and_assign::<$ty>(),
+                TraitImplOverride::bit_or_assign::<$ty>(),
+                TraitImplOverride::bit_xor_assign::<$ty>(),
             ]
             .into_iter()
             .chain({
@@ -711,6 +930,22 @@ pub fn override_builtins(context: &mut InterpreterContext, overflow_checks: bool
                             |a, b| <$ty>::wrapping_shl(a, b as u32),
                         ),
                         TraitImplOverride::shr_alt::<$ty, i32>(
+                            overflow_checks,
+                            |a, b| u32::try_from(b).ok().and_then(|b| <$ty>::checked_shr(a, b)),
+                            |a, b| <$ty>::wrapping_shr(a, b as u32),
+                        ),
+                        TraitImplOverride::assign_alt::<$ty, i32>(
+                            &WELL_KNOWN_TRAITS.shl_assign,
+                            "shl_assign",
+                            "attempt to shift left with overflow",
+                            overflow_checks,
+                            |a, b| u32::try_from(b).ok().and_then(|b| <$ty>::checked_shl(a, b)),
+                            |a, b| <$ty>::wrapping_shl(a, b as u32),
+                        ),
+                        TraitImplOverride::assign_alt::<$ty, i32>(
+                            &WELL_KNOWN_TRAITS.shr_assign,
+                            "shr_assign",
+                            "attempt to shift right with overflow",
                             overflow_checks,
                             |a, b| u32::try_from(b).ok().and_then(|b| <$ty>::checked_shr(a, b)),
                             |a, b| <$ty>::wrapping_shr(a, b as u32),
@@ -735,29 +970,31 @@ pub fn override_builtins(context: &mut InterpreterContext, overflow_checks: bool
         };
     }
 
-    let overrides = [
+    let mut overrides: Vec<TraitImplOverride> = vec![
         TraitImplOverride::clone::<bool>(),
         TraitImplOverride::partial_eq::<bool>(),
         TraitImplOverride::partial_ord::<bool>(),
         TraitImplOverride::bit_and::<bool>(),
         TraitImplOverride::bit_or::<bool>(),
         TraitImplOverride::bit_xor::<bool>(),
+        TraitImplOverride::bit_and_assign::<bool>(),
+        TraitImplOverride::bit_or_assign::<bool>(),
+        TraitImplOverride::bit_xor_assign::<bool>(),
         TraitImplOverride::not::<bool>(),
         TraitImplOverride::div::<f32>(),
-    ]
-    .into_iter()
-    .chain(signed_integer_builtins!(i8))
-    .chain(signed_integer_builtins!(i16))
-    .chain(signed_integer_builtins!(i32))
-    .chain(signed_integer_builtins!(i64))
-    .chain(signed_integer_builtins!(i128))
-    .chain(signed_integer_builtins!(isize))
-    .chain(integer_builtins!(u8))
-    .chain(integer_builtins!(u16))
-    .chain(integer_builtins!(u32))
-    .chain(integer_builtins!(u64))
-    .chain(integer_builtins!(u128))
-    .chain(integer_builtins!(usize));
+    ];
+    overrides.extend(signed_integer_builtins!(i8));
+    overrides.extend(signed_integer_builtins!(i16));
+    overrides.extend(signed_integer_builtins!(i32));
+    overrides.extend(signed_integer_builtins!(i64));
+    overrides.extend(signed_integer_builtins!(i128));
+    overrides.extend(signed_integer_builtins!(isize));
+    overrides.extend(integer_builtins!(u8));
+    overrides.extend(integer_builtins!(u16));
+    overrides.extend(integer_builtins!(u32));
+    overrides.extend(integer_builtins!(u64));
+    overrides.extend(integer_builtins!(u128));
+    overrides.extend(integer_builtins!(usize));
 
     let mut overrides_map =
         IndexMap::<Type, IndexMap<(TraitPath, Vec<Type>), TraitImplOverride>>::new();
