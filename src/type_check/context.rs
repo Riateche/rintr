@@ -1,7 +1,7 @@
 use {
     crate::{
         Context, Error, ErrorId, ErrorLevel, Result, ScopePath, bail,
-        definitions::{ParamMapping, Parameter, ParameterValue, Parameters},
+        definitions::{ConstParameterValue, ParamMapping, Parameter, ParameterValue, Parameters},
         error::ErrorDetail,
         packages::Definitions,
         path_resolver::PathContext,
@@ -152,9 +152,7 @@ impl<'a> AnalysisContext<'a> {
             "added substitutions: {substitutions:?} from \n{}",
             std::backtrace::Backtrace::capture()
         );
-        for (from, to) in substitutions {
-            self.new_type_substitutions.insert_type_mapping(from, to);
-        }
+        self.new_type_substitutions.add_from(substitutions);
         Ok(())
     }
 
@@ -204,8 +202,8 @@ impl Drop for AnalysisContext<'_> {
 fn type_substitutions_multi<'a>(
     iter1: impl IntoIterator<Item = &'a Type>,
     iter2: impl IntoIterator<Item = &'a Type>,
-) -> Option<Vec<(Type, Type)>> {
-    let mut output = Vec::new();
+) -> Option<ParamMapping> {
+    let mut output = ParamMapping::new();
     let mut any_more_known = false;
     for item in iter1.into_iter().zip_longest(iter2) {
         let EitherOrBoth::Both(item1, item2) = item else {
@@ -214,10 +212,10 @@ fn type_substitutions_multi<'a>(
         };
         if item1 != item2 {
             if let Some(substitutions) = type_substitutions(item1, item2) {
-                output.extend(substitutions);
+                output.add_from(substitutions);
                 any_more_known = true;
             } else if let Some(substitutions) = type_substitutions(item2, item1) {
-                output.extend(substitutions);
+                output.add_from(substitutions);
                 any_more_known = true;
             } else {
                 // incompatible type
@@ -228,25 +226,75 @@ fn type_substitutions_multi<'a>(
     if any_more_known { Some(output) } else { None }
 }
 
+fn param_iter_substitutions<'a>(
+    iter1: impl IntoIterator<Item = &'a ParameterValue>,
+    iter2: impl IntoIterator<Item = &'a ParameterValue>,
+) -> Option<ParamMapping> {
+    let mut output = ParamMapping::new();
+    let mut any_more_known = false;
+    for item in iter1.into_iter().zip_longest(iter2) {
+        let EitherOrBoth::Both(item1, item2) = item else {
+            // iter length mismatch
+            return None;
+        };
+        if item1 != item2 {
+            match (item1, item2) {
+                (ParameterValue::Type(item1), ParameterValue::Type(item2)) => {
+                    if let Some(substitutions) = type_substitutions(item1, item2) {
+                        output.add_from(substitutions);
+                        any_more_known = true;
+                    } else if let Some(substitutions) = type_substitutions(item2, item1) {
+                        output.add_from(substitutions);
+                        any_more_known = true;
+                    } else {
+                        // incompatible type
+                        return None;
+                    }
+                }
+                (ParameterValue::Const(item1), ParameterValue::Const(item2)) => {
+                    if let Some(substitutions) = const_substitutions(item1, item2) {
+                        output.add_from(substitutions);
+                        any_more_known = true;
+                    } else if let Some(substitutions) = const_substitutions(item2, item1) {
+                        output.add_from(substitutions);
+                        any_more_known = true;
+                    } else {
+                        // incompatible type
+                        return None;
+                    }
+                }
+                (ParameterValue::Type(_), ParameterValue::Const(_))
+                | (ParameterValue::Const(_), ParameterValue::Type(_)) => {
+                    // param kind mismatch
+                    return None;
+                }
+            }
+        }
+    }
+    if any_more_known { Some(output) } else { None }
+}
+
 // type1 is assumed to be more narrow than type2
-pub fn type_substitutions(type1: &Type, type2: &Type) -> Option<Vec<(Type, Type)>> {
+pub fn type_substitutions(type1: &Type, type2: &Type) -> Option<ParamMapping> {
     if let (Type::Unknown(unknown1), Type::Unknown(unknown2)) = (type1, type2) {
         // Two inference variables: always rewrite the newer one to the older one. The
         // caller equalizes types in whichever order the expression happens to provide,
         // so without a fixed direction the two variables keep replacing each other and
         // the resolution loop never reaches a fixpoint.
         return Some(match unknown1.id().cmp(&unknown2.id()) {
-            std::cmp::Ordering::Less => vec![(type2.clone(), type1.clone())],
-            std::cmp::Ordering::Greater => vec![(type1.clone(), type2.clone())],
-            std::cmp::Ordering::Equal => Vec::new(),
+            std::cmp::Ordering::Less => ParamMapping::from_type_pair(type2.clone(), type1.clone()),
+            std::cmp::Ordering::Greater => {
+                ParamMapping::from_type_pair(type1.clone(), type2.clone())
+            }
+            std::cmp::Ordering::Equal => ParamMapping::new(),
         });
     }
     if type2.is_unknown() | type2.is_infer() {
-        return Some(vec![(type2.clone(), type1.clone())]);
+        return Some(ParamMapping::from_type_pair(type2.clone(), type1.clone()));
     }
     if !type1.is_never() && !type1.is_unknown() && !type1.is_infer() && type2.is_never() {
         // Never can coerce to any other type.
-        return Some(vec![]);
+        return Some(ParamMapping::new());
     }
 
     match (type1, type2) {
@@ -256,7 +304,7 @@ pub fn type_substitutions(type1: &Type, type2: &Type) -> Option<Vec<(Type, Type)
                 || ((inner_type1.is_known_float() || inner_type1.is_unknown_float())
                     && inner_type2.is_unknown_float())
             {
-                Some(vec![(type2.clone(), type1.clone())])
+                Some(ParamMapping::from_type_pair(type2.clone(), type1.clone()))
             } else {
                 None
             }
@@ -266,14 +314,12 @@ pub fn type_substitutions(type1: &Type, type2: &Type) -> Option<Vec<(Type, Type)
             type_substitutions_multi(type1.fields(), type2.fields())
         }
         // TODO: infer const parameters
-        (Type::Enum(type1), Type::Enum(type2)) => type_substitutions_multi(
-            type1.params().iter().filter_map(|t| t.as_type()),
-            type2.params().iter().filter_map(|t| t.as_type()),
-        ),
-        (Type::Struct(type1), Type::Struct(type2)) => type_substitutions_multi(
-            type1.params().iter().filter_map(|t| t.as_type()),
-            type2.params().iter().filter_map(|t| t.as_type()),
-        ),
+        (Type::Enum(type1), Type::Enum(type2)) => {
+            param_iter_substitutions(type1.params(), type2.params())
+        }
+        (Type::Struct(type1), Type::Struct(type2)) => {
+            param_iter_substitutions(type1.params(), type2.params())
+        }
         (Type::Fn(type1), Type::Fn(type2)) => type_substitutions_multi(
             once(type1.return_type()).chain(type1.arguments()),
             once(type2.return_type()).chain(type2.arguments()),
@@ -284,24 +330,56 @@ pub fn type_substitutions(type1: &Type, type2: &Type) -> Option<Vec<(Type, Type)
         (Type::AssociatedType(type1), Type::AssociatedType(type2)) => {
             if type1.ident() == type2.ident()
                 && type1.trait_().trait_() == type2.trait_().trait_()
-                && let Some(substitutions) = type_substitutions_multi(
+                && let Some(substitutions) = param_iter_substitutions(
                     once(&ParameterValue::Type(type1.self_type().clone()))
-                        .chain(type1.trait_().params())
-                        .filter_map(|t| t.as_type()),
+                        .chain(type1.trait_().params()),
                     once(&ParameterValue::Type(type2.self_type().clone()))
-                        .chain(type2.trait_().params())
-                        .filter_map(|t| t.as_type()),
+                        .chain(type2.trait_().params()),
                 )
             {
                 Some(substitutions)
             } else {
                 // They could be the same, but we don't have enough information yet.
-                Some(Vec::new())
+                Some(ParamMapping::new())
             }
         }
         // They could be the same, but we don't have enough information yet.
-        (Type::AssociatedType(_), _) | (_, Type::AssociatedType(_)) => Some(Vec::new()),
-        (Type::Unknown(_), Type::Never) => Some(vec![(type1.clone(), type2.clone())]),
+        (Type::AssociatedType(_), _) | (_, Type::AssociatedType(_)) => Some(ParamMapping::new()),
+        (Type::Unknown(_), Type::Never) => {
+            Some(ParamMapping::from_type_pair(type1.clone(), type2.clone()))
+        }
         _ => None,
     }
+}
+
+// value1 is assumed to be more narrow than value2
+pub fn const_substitutions(
+    value1: &ConstParameterValue,
+    value2: &ConstParameterValue,
+) -> Option<ParamMapping> {
+    if let (ConstParameterValue::Unknown(unknown1), ConstParameterValue::Unknown(unknown2)) =
+        (value1, value2)
+    {
+        // Two inference variables: always rewrite the newer one to the older one. The
+        // caller equalizes types in whichever order the expression happens to provide,
+        // so without a fixed direction the two variables keep replacing each other and
+        // the resolution loop never reaches a fixpoint.
+        return Some(match unknown1.id().cmp(&unknown2.id()) {
+            std::cmp::Ordering::Less => {
+                ParamMapping::from_const_pair(value2.clone(), value1.clone())
+            }
+            std::cmp::Ordering::Greater => {
+                ParamMapping::from_const_pair(value1.clone(), value2.clone())
+            }
+            std::cmp::Ordering::Equal => ParamMapping::new(),
+        });
+    }
+    if value2.is_unknown() | value2.is_infer() {
+        return Some(ParamMapping::from_const_pair(
+            value2.clone(),
+            value1.clone(),
+        ));
+    }
+
+    None
 }

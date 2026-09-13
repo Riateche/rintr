@@ -445,69 +445,62 @@ impl Packages {
 
         // not supported for type yet
         if !resolved_item.is_type() {
-            let method_mapping =
+            // Item's self/receiver type doesn't match exactly, but we'll try to find a substitution
+            // to bring them to equality.
+
+            // Insert unknowns in the item types. For example,
+            // `S<T>` becomes `S<_unknown1_>`.
+            let item_to_unknowns =
                 insert_unknowns_mapping(resolved_item.impl_or_trait_params()?, &[], &mut 0);
-            let method_unknown_type = item_self_or_receiver_type
-                .substitute_params(ctx, &method_mapping, error_level)
+            let item_self_or_receiver_type_with_unknowns = item_self_or_receiver_type
+                .substitute_params(ctx, &item_to_unknowns, error_level)
                 .or_err_span(resolved_item.ident().span())?;
-            let mut self_mapping = ParamMapping::new();
-            match self_type {
-                Type::Struct(self_type) => {
-                    self_mapping = insert_unknowns_mapping(
-                        self_type
-                            .struct_definition(ctx, error_level)
-                            .or_err_span(ident.span())?
-                            .type_params(),
-                        &[],
-                        &mut 0,
-                    );
-                }
-                Type::Enum(self_type) => {
-                    self_mapping = insert_unknowns_mapping(
-                        self_type
-                            .enum_definition(ctx, error_level)
-                            .or_err_span(ident.span())?
-                            .type_params(),
-                        &[],
-                        &mut 0,
-                    );
-                }
-                _ => {}
-            }
-            let self_unknown_type = self_type
-                .substitute_params(ctx, &self_mapping, error_level)
+
+            // Insert unknowns in requested self/receiver type.
+            let self_to_unknowns = match self_type {
+                Type::Struct(self_type) => insert_unknowns_mapping(
+                    self_type
+                        .struct_definition(ctx, error_level)
+                        .or_err_span(ident.span())?
+                        .type_params(),
+                    &[],
+                    &mut 0,
+                ),
+                Type::Enum(self_type) => insert_unknowns_mapping(
+                    self_type
+                        .enum_definition(ctx, error_level)
+                        .or_err_span(ident.span())?
+                        .type_params(),
+                    &[],
+                    &mut 0,
+                ),
+                _ => ParamMapping::new(),
+            };
+            let self_with_unknowns = self_type
+                .substitute_params(ctx, &self_to_unknowns, error_level)
                 .or_err_span(resolved_item.ident().span())?;
-            if type_substitutions(&item_self_or_receiver_type, &self_unknown_type).is_some() {
+            if type_substitutions(&item_self_or_receiver_type, &self_with_unknowns).is_some() {
+                // Item's self/receiver type is more narrow than requested.
+                // Example: requested method on `S<T>`, found method on `S<bool>`.
+                // In this case, we return found item as-is, so that the narrower type can
+                // drive type inference at call site.
                 return Ok(resolved_item);
             }
-            if let Some(mapping) = type_substitutions(self_type, &method_unknown_type) {
-                let reversed_method_mapping = ParamMapping::from_type_pairs(
-                    method_mapping
-                        .types()
-                        .iter()
-                        .map(|(a, b)| (b.clone(), a.clone())),
-                );
-                let mapping = mapping
-                    .into_iter()
-                    .map(|(a, b)| {
-                        let a = a
-                            .substitute_params(ctx, &reversed_method_mapping, error_level)
-                            .or_err_span(resolved_item.ident().span())?;
-                        let b = b
-                            .substitute_params(ctx, &reversed_method_mapping, error_level)
-                            .or_err_span(resolved_item.ident().span())?;
-                        Ok((a, b))
-                    })
-                    .collect::<Result<Vec<_>>>()?;
-                let r = resolved_item
-                    .substitute_params(
-                        ctx,
-                        &ParamMapping::from_type_pairs(mapping),
-                        None,
-                        error_level,
-                    )
-                    .or_err_span(resolved_item.ident().span())?;
-                return Ok(r);
+
+            if let Some(mapping) =
+                type_substitutions(self_type, &item_self_or_receiver_type_with_unknowns)
+            {
+                // Requested self/receiver type is more narrow than on the found item.
+                // Example: requested method on `S<bool>`, found method on `S<T>`.
+                // In this case, we substitute params in the item to match the requested type.
+
+                // `mapping` uses unknowns, so before we apply it to the item,
+                // we need to apply unknown mapping to the item.
+                return resolved_item
+                    .substitute_params(ctx, &item_to_unknowns, None, error_level)
+                    .or_err_span(resolved_item.ident().span())?
+                    .substitute_params(ctx, &mapping, None, error_level)
+                    .or_err_span(resolved_item.ident().span());
             }
         }
 

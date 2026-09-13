@@ -189,6 +189,14 @@ impl ConstParameterValue {
             ),
         }
     }
+
+    /// Returns `true` if the const parameter value is [`Unknown`].
+    ///
+    /// [`Unknown`]: ConstParameterValue::Unknown
+    #[must_use]
+    pub fn is_unknown(&self) -> bool {
+        matches!(self, Self::Unknown(..))
+    }
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
