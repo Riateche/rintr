@@ -1061,13 +1061,9 @@ fn disallows_const_param_in_tuple_struct_pattern() {
     );
 }
 
-// Turbofish on a *method call* is parsed and then discarded, so the argument below does
-// not reach `N` and inference has nothing to go on. This is not specific to const
-// parameters — `s.get::<u32>()` for a type parameter fails the same way, while the
-// equivalent associated-function path call `S::get::<u32>()` works.
 #[test]
 fn method_turbofish_with_const_arg() {
-    assert_error!(
+    assert_output(
         r#"
         struct S(u32);
 
@@ -1082,19 +1078,63 @@ fn method_turbofish_with_const_arg() {
             println!("{}", s.get::<3>());
         }
         "#,
+        "3",
+    );
+}
+
+#[test]
+fn method_turbofish_too_many_const_args() {
+    assert_error!(
+        r#"
+        struct S(u32);
+
+        impl S {
+            fn get<const N: usize>(&self) -> usize {
+                N
+            }
+        }
+
+        fn main() {
+            let s = S(0);
+            println!("{}", s.get::<1, 2>());
+        }
+        "#,
         @r#"
-    Error: cannot fully infer type `_unknown10_` of the const parameter `N` of this method
-        ╭─[ main.rs:11:20 ]
+    Error: expected 1 parameter, provided 2
+        ╭─[ main.rs:11:25 ]
         │
-     11 │     println!("{}", s.get::<3>());
-        │                    ──────┬─────
-        │                          ╰─────── unknown type
+     11 │     println!("{}", s.get::<1, 2>());
+        │                         ────┬───
+        │                             ╰───── invalid number of generic arguments
+    ────╯
+    "#
+    );
+}
+
+#[test]
+fn method_turbofish_const_arg_for_type_param() {
+    assert_error!(
+        r#"
+        struct S(u32);
+
+        impl S {
+            fn get<T>(&self, v: T) -> T {
+                v
+            }
+        }
+
+        fn main() {
+            let s = S(0);
+            println!("{}", s.get::<3>(5u32));
+        }
+        "#,
+        @r#"
+    Error: expected a type parameter, provided const
+        ╭─[ main.rs:11:28 ]
         │
-        ├─[ main.rs:11:20 ]
-        │
-      4 │     fn get<const N: usize>(&self) -> usize {
-        │                  ┬
-        │                  ╰── const parameter defined here
+     11 │     println!("{}", s.get::<3>(5u32));
+        │                            ┬
+        │                            ╰── parameter kind mismatch
     ────╯
     "#
     );
