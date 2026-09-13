@@ -313,7 +313,6 @@ pub fn type_substitutions(type1: &Type, type2: &Type) -> Option<ParamMapping> {
         (Type::Tuple(type1), Type::Tuple(type2)) => {
             type_substitutions_multi(type1.fields(), type2.fields())
         }
-        // TODO: infer const parameters
         (Type::Enum(type1), Type::Enum(type2)) => {
             param_iter_substitutions(type1.params(), type2.params())
         }

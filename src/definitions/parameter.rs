@@ -51,6 +51,14 @@ impl Parameter {
         }
     }
 
+    /// Names the parameter's kind for diagnostics that name the ident separately.
+    pub fn kind_for_error(&self) -> &'static str {
+        match self {
+            Parameter::Type(_) => "type parameter",
+            Parameter::Const(_) => "const parameter",
+        }
+    }
+
     pub fn as_type(&self) -> Option<&TypeParameter> {
         if let Self::Type(v) = self {
             Some(v)
@@ -465,13 +473,13 @@ impl Parameters {
                 Error::new_spanless_with_secondary(
                     ErrorId::CannotInferType,
                     "type annotation needed",
-                    format!(
-                        "cannot infer type of the type parameter `{}`",
-                        unset_param.ident(),
-                    ),
+                    format!("cannot infer {}", unset_param.description_for_error()),
                     error_level,
                 )
-                .with_detail(unset_param.ident(), "type parameter defined here")
+                .with_detail(
+                    unset_param.ident(),
+                    format!("{} defined here", unset_param.kind_for_error()),
+                )
             );
         }
         Ok(())

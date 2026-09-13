@@ -352,3 +352,177 @@ fn method_call_failed_to_parse() {
     "#
     );
 }
+
+// Only the first three failed impls are spelled out; the rest are summarized. The
+// candidates are indexed per item name, so all four impls below have to define `foo`.
+#[test]
+fn method_call_failed_to_parse_over_cap() {
+    assert_error!(
+        r#"
+        struct S(u32);
+
+        impl MissingA {
+            fn foo(&self) -> u32 {
+                1
+            }
+        }
+
+        impl MissingB {
+            fn foo(&self) -> u32 {
+                2
+            }
+        }
+
+        impl MissingC {
+            fn foo(&self) -> u32 {
+                3
+            }
+        }
+
+        impl MissingD {
+            fn foo(&self) -> u32 {
+                4
+            }
+        }
+
+        fn main() {
+            println!("{}", S(1).foo());
+        }
+        "#,
+        @r#"
+    Error: no method `foo` found for struct `crate::S` in the current scope
+        ╭─[ main.rs:28:25 ]
+        │
+     28 │     println!("{}", S(1).foo());
+        │                         ─┬─
+        │                          ╰─── unresolved name
+        │
+        ├─[ main.rs:28:25 ]
+        │
+      3 │ impl MissingA {
+        │ ──┬─ ────┬───
+        │   ╰──────────── note: this impl failed to parse
+        │          │
+        │          ╰───── cannot find `MissingA` in current scope
+        │
+      9 │ impl MissingB {
+        │ ──┬─ ────┬───
+        │   ╰──────────── note: this impl failed to parse
+        │          │
+        │          ╰───── cannot find `MissingB` in current scope
+        │
+     15 │ impl MissingC {
+        │ ──┬─ ────┬───
+        │   ╰──────────── note: this impl failed to parse
+        │          │
+        │          ╰───── cannot find `MissingC` in current scope
+        │
+        │ Note: 1 more matching impl failed to parse
+    ────╯
+    "#
+    );
+}
+
+// A failed impl is only mentioned when it defines an item of the name being looked up.
+#[test]
+fn method_call_unrelated_failed_impl_not_shown() {
+    assert_error!(
+        r#"
+        struct S(u32);
+
+        impl MissingA {
+            fn bar(&self) -> u32 {
+                1
+            }
+        }
+
+        fn main() {
+            println!("{}", S(1).foo());
+        }
+        "#,
+        @r#"
+    Error: no method `foo` found for struct `crate::S` in the current scope
+        ╭─[ main.rs:10:25 ]
+        │
+     10 │     println!("{}", S(1).foo());
+        │                         ─┬─
+        │                          ╰─── unresolved name
+    ────╯
+    "#
+    );
+}
+
+#[test]
+fn associated_const_from_failed_impl() {
+    assert_error!(
+        r#"
+        struct S(u32);
+
+        impl MissingA {
+            const LIMIT: u32 = 1;
+        }
+
+        fn main() {
+            println!("{}", S::LIMIT);
+        }
+        "#,
+        @r#"
+    Error: cannot find `LIMIT` in `crate::S`
+       ╭─[ main.rs:8:23 ]
+       │
+     8 │     println!("{}", S::LIMIT);
+       │                       ──┬──
+       │                         ╰──── not found
+       │
+       ├─[ main.rs:8:23 ]
+       │
+     3 │ impl MissingA {
+       │ ──┬─ ────┬───
+       │   ╰──────────── note: this impl failed to parse
+       │          │
+       │          ╰───── cannot find `MissingA` in current scope
+    ───╯
+    "#
+    );
+}
+
+#[test]
+fn associated_type_from_failed_impl() {
+    assert_error!(
+        r#"
+        struct S(u32);
+
+        impl MissingA {
+            type Item = u32;
+        }
+
+        fn main() {
+            let x: S::Item = 1;
+            println!("{}", x);
+        }
+        "#,
+        @"
+    Error: cannot find `Item` in `crate::S`
+            ╭─[ main.rs:8:15 ]
+            │
+          8 │     let x: S::Item = 1;
+            │               ──┬─
+            │                 ╰─── not found
+            │
+            ├─[ core.rs:198434:12 ]
+            │
+     198448 │             type Item = I::Item;
+            │                  ──┬─
+            │                    ╰─── associated type `Item` from trait `core::async_iter::async_iter::IntoAsyncIterator` is unavailable: this item is only available on type `I`, not `crate::S`
+            │
+            ├─[ main.rs:8:15 ]
+            │
+          3 │ impl MissingA {
+            │ ──┬─ ────┬───
+            │   ╰──────────── note: this impl failed to parse
+            │          │
+            │          ╰───── cannot find `MissingA` in current scope
+    ────────╯
+    "
+    );
+}

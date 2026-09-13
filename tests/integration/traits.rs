@@ -1379,3 +1379,69 @@ fn associated_type_used_as_value() {
     "
     );
 }
+
+// Trait impls are now keyed by `(TraitPath, Vec<ParameterValue>)`, so selecting between
+// two impls of the same generic trait has to discriminate on the argument value.
+#[test]
+fn generic_trait_impl_selected_by_argument() {
+    assert_output(
+        r#"
+        trait Convert<T> {
+            fn convert(&self) -> u32;
+        }
+
+        struct S(u32);
+
+        impl Convert<u32> for S {
+            fn convert(&self) -> u32 {
+                self.0
+            }
+        }
+
+        impl Convert<bool> for S {
+            fn convert(&self) -> u32 {
+                self.0 + 100
+            }
+        }
+
+        fn main() {
+            let s = S(1);
+            println!("{}", <S as Convert<u32>>::convert(&s));
+            println!("{}", <S as Convert<bool>>::convert(&s));
+        }
+        "#,
+        "
+        1
+        101
+        ",
+    );
+}
+
+#[test]
+fn associated_type_projected_through_generic_impl() {
+    assert_output(
+        r#"
+        trait Holder<T> {
+            type Out;
+
+            fn get(&self) -> Self::Out;
+        }
+
+        struct S(u32);
+
+        impl Holder<u32> for S {
+            type Out = u32;
+
+            fn get(&self) -> Self::Out {
+                self.0
+            }
+        }
+
+        fn main() {
+            let s = S(5);
+            println!("{}", <S as Holder<u32>>::get(&s));
+        }
+        "#,
+        "5",
+    );
+}

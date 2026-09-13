@@ -136,7 +136,10 @@ impl FunctionPointerExpression {
                             "unknown type",
                             context.error_level
                         )
-                        .with_detail(param.ident(), "type parameter defined here")
+                        .with_detail(
+                            param.ident(),
+                            format!("{} defined here", param.kind_for_error()),
+                        )
                     );
                 }
             }
@@ -166,7 +169,7 @@ impl FunctionPointerExpression {
                             )
                         } else {
                             format!(
-                                "cannot infer infer type `{}` of the {} of the {} containing this {}",
+                                "cannot fully infer type `{}` of the {} of the {} containing this {}",
                                 value,
                                 param.description_for_error(),
                                 impl_or_trait_text,
@@ -181,7 +184,10 @@ impl FunctionPointerExpression {
                                 "unknown type",
                                 context.error_level
                             )
-                            .with_detail(param.ident(), "type parameter defined here")
+                            .with_detail(
+                                param.ident(),
+                                format!("{} defined here", param.kind_for_error()),
+                            )
                         );
                     }
                 }
