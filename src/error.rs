@@ -296,6 +296,7 @@ pub enum ErrorId {
     MoveOutOfTypeImplementingDrop,
     AssertionFailed,
     InvalidConstParameterValue,
+    ExpectedTypeParameter,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]

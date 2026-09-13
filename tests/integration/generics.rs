@@ -1205,7 +1205,7 @@ fn struct_too_few_generics() {
         }
         "#,
         @"
-    Error: expected 2 type arguments, provided 1
+    Error: expected 2 parameters, provided 1
        ╭─[ main.rs:2:19 ]
        │
      2 │ fn x() -> Option<S<u32>> {
@@ -1229,7 +1229,7 @@ fn struct_too_many_generics() {
         }
         "#,
         @"
-    Error: expected 1 type arguments, provided 2
+    Error: expected 1 parameters, provided 2
        ╭─[ main.rs:2:19 ]
        │
      2 │ fn x() -> Option<S<u32, u32>> {
@@ -1250,7 +1250,7 @@ fn fn_too_few_generics() {
         }
         "#,
         @"
-    Error: expected 2 type arguments, provided 1
+    Error: expected 2 parameters, provided 1
        ╭─[ main.rs:3:6 ]
        │
      3 │     f::<u32>();
@@ -1271,7 +1271,7 @@ fn fn_too_many_generics() {
         }
         "#,
         @"
-    Error: expected 1 type arguments, provided 2
+    Error: expected 1 parameters, provided 2
        ╭─[ main.rs:3:6 ]
        │
      3 │     f::<u32, u32>();

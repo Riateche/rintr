@@ -3,7 +3,8 @@ use {
         bail,
         definitions::{
             EnumItem, ImplItemDefinition, ParamMapping, Parameter, ParameterValue, StructItem,
-            TraitInstance, TraitItem, TypeAliasItem,
+            TraitInstance, TraitItem, TypeAliasItem, evaluate_const_param_expr,
+            evaluate_const_param_expr_from_syn_type,
         },
         error::{Context, Error, ErrorId, ErrorLevel, Result, WithErrSpan, unsupported},
         namespace::{TypeNamespaceItemKind, ValueNamespaceItemKind},
@@ -21,7 +22,7 @@ use {
 
 pub fn parse_params(
     ctx: &SegmentContext,
-    item_generics: &[Parameter],
+    item_params: &[Parameter],
 ) -> Result<Vec<ParameterValue>> {
     let error_level = ctx.error_level;
     let arguments = match &ctx.segment.arguments {
@@ -41,22 +42,57 @@ pub fn parse_params(
             ))
         }
     };
-    let mut type_arguments = Vec::<ParameterValue>::new();
+    let mut params = Vec::<ParameterValue>::new();
+    let definitions = ctx
+        .interpreter
+        .require_definitions(ctx.path, ctx.error_level)?;
     for argument in &arguments.args {
+        let expected_const_type = item_params
+            .get(params.len())
+            .and_then(|p| p.as_const())
+            .map(|c| c.parse_type(definitions, error_level))
+            .transpose()?;
         match argument {
             syn::GenericArgument::Type(type_) => {
-                let type_ = syn_type_to_type(
-                    ctx.interpreter
-                        .require_definitions(ctx.path, ctx.error_level)?,
-                    ctx.original_scope_path,
-                    type_,
-                    ctx.path_context,
-                    error_level,
-                )?;
-                type_arguments.push(type_.into())
+                let param = if let Some(expected_const_type) = expected_const_type {
+                    let value = evaluate_const_param_expr_from_syn_type(
+                        definitions,
+                        ctx.original_scope_path,
+                        type_,
+                        &expected_const_type,
+                        ctx.error_level,
+                    )?;
+                    value.into()
+                } else {
+                    let type_ = syn_type_to_type(
+                        definitions,
+                        ctx.original_scope_path,
+                        type_,
+                        ctx.path_context,
+                        error_level,
+                    )?;
+                    type_.into()
+                };
+                params.push(param);
             }
-            syn::GenericArgument::Const(_) => {
-                // TODO
+            syn::GenericArgument::Const(expr) => {
+                let expected_const_type = expected_const_type.ok_or_else(|| {
+                    Error::new(
+                        ErrorId::ExpectedTypeParameter,
+                        argument,
+                        "expected a type parameter, provided const",
+                        "parameter kind mismatch",
+                        error_level,
+                    )
+                })?;
+                let value = evaluate_const_param_expr(
+                    definitions,
+                    ctx.original_scope_path,
+                    expr,
+                    &expected_const_type,
+                    ctx.error_level,
+                )?;
+                params.push(value.into());
             }
             // Ignore unsupported args for now.
             syn::GenericArgument::Lifetime(_)
@@ -66,27 +102,27 @@ pub fn parse_params(
             _ => {}
         }
     }
-    let min_generics = item_generics.iter().filter(|t| !t.has_default()).count();
-    let max_generics = item_generics.len();
-    if type_arguments.len() < min_generics || type_arguments.len() > max_generics {
+    let min_generics = item_params.iter().filter(|t| !t.has_default()).count();
+    let max_generics = item_params.len();
+    if params.len() < min_generics || params.len() > max_generics {
         bail!(Error::new(
             ErrorId::InvalidNumberOfGenericArguments,
             arguments,
             format!(
-                "expected {} type arguments, provided {}",
+                "expected {} parameters, provided {}",
                 if min_generics == max_generics {
                     format!("{min_generics}")
                 } else {
                     format!("from {min_generics} to {max_generics}")
                 },
-                type_arguments.len()
+                params.len()
             ),
             "invalid number of generic arguments",
             error_level,
         ));
     }
     let mut new_values = Vec::new();
-    for zipped in type_arguments.into_iter().zip_longest(item_generics) {
+    for zipped in params.into_iter().zip_longest(item_params) {
         let param_value = match zipped {
             EitherOrBoth::Both(arg, _) | EitherOrBoth::Left(arg) => arg,
             EitherOrBoth::Right(param) => param.default(

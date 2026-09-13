@@ -317,3 +317,38 @@ fn mutable_method_receiver_from_trait() {
         "6",
     );
 }
+
+#[test]
+fn method_call_failed_to_parse() {
+    assert_error!(
+        r#"
+        struct S(u32);
+        impl NotS {
+            fn foo(a: u32) -> u32 {
+                3 + a
+            }
+        }
+
+        fn main() {
+            println!("{}", S(1).foo(2));
+        }
+        "#,
+        @r#"
+    Error: no method `foo` found for struct `crate::S` in the current scope
+       ╭─[ main.rs:9:25 ]
+       │
+     9 │     println!("{}", S(1).foo(2));
+       │                         ─┬─
+       │                          ╰─── unresolved name
+       │
+       ├─[ main.rs:9:25 ]
+       │
+     2 │ impl NotS {
+       │ ──┬─ ──┬─
+       │   ╰──────── note: this impl failed to parse
+       │        │
+       │        ╰─── cannot find `NotS` in current scope
+    ───╯
+    "#
+    );
+}

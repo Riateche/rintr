@@ -40,14 +40,24 @@ pub fn register_impls<'a>(
                             &item_impl.self_ty.to_token_stream(),
                             err.message()
                         );
+                        context.scopes.add_failed_impl(
+                            scope_path.package_id(),
+                            item_impl.clone(),
+                            err,
+                        )?;
                         continue;
                     }
                 };
                 context.scopes.scope_mut(&impl_scope_path)?.self_type = Some(self_type.clone());
 
                 if let Some((negative, trait_path, _for)) = &item_impl.trait_ {
-                    if negative.is_some() {
-                        continue; // unsupported for now
+                    if let Some(negative) = negative {
+                        context.scopes.add_failed_impl(
+                            scope_path.package_id(),
+                            item_impl.clone(),
+                            unsupported(negative, "negative impl", ErrorLevel::Minimal),
+                        )?;
+                        continue;
                     }
 
                     match TraitImpl::parse(
@@ -73,6 +83,11 @@ pub fn register_impls<'a>(
                                 item_impl.self_ty.to_token_stream(),
                                 err.message()
                             );
+                            context.scopes.add_failed_impl(
+                                scope_path.package_id(),
+                                item_impl.clone(),
+                                err,
+                            )?;
                             continue;
                         }
                     }
@@ -95,6 +110,11 @@ pub fn register_impls<'a>(
                                 &item_impl.self_ty.to_token_stream(),
                                 err.message()
                             );
+                            context.scopes.add_failed_impl(
+                                scope_path.package_id(),
+                                item_impl.clone(),
+                                err,
+                            )?;
                             continue;
                         }
                     }

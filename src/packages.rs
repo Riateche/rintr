@@ -328,6 +328,22 @@ impl Packages {
         package.add_trait_impl(trait_impl)
     }
 
+    pub fn add_failed_impl(
+        &mut self,
+        package_id: &PackageId,
+        impl_: syn::ItemImpl,
+        error: Error,
+    ) -> Result<()> {
+        let package = self
+            .0
+            .get_mut(package_id)
+            .with_context(ErrorLevel::Detailed, || {
+                format!("unknown package id: {package_id:?}")
+            })?;
+        package.add_failed_impl(impl_, error);
+        Ok(())
+    }
+
     pub fn trait_item(&self, trait_path: &TraitPath) -> Result<&TraitItem> {
         self.scope(&trait_path.parent_scope_path)?
             .type_namespace
@@ -682,6 +698,36 @@ impl Packages {
         }
 
         if candidates.is_empty() {
+            if error_level == ErrorLevel::Detailed {
+                let owner_package = self
+                    .0
+                    .get(receiver_owner_package)
+                    .with_context(error_level, || {
+                        format!("unknown package id: {receiver_owner_package:?}")
+                    })?;
+                let failed_candidates = owner_package.failed_impls_by_item_name(query.ident);
+                const MAX_SHOWN: usize = 3;
+                for (impl_, error) in failed_candidates.iter().take(MAX_SHOWN) {
+                    error_details.push(ErrorDetail::new(
+                        error.id(),
+                        &impl_.impl_token,
+                        "note: this impl failed to parse",
+                        None,
+                        error_level,
+                    ));
+                    error_details.extend_from_slice(error.details());
+                }
+                if failed_candidates.len() > 3 {
+                    error_details.push(ErrorDetail::new_spanless(
+                        ErrorId::AssociatedItemNotFound,
+                        format!(
+                            "note: {} more matching impls failed to parse",
+                            failed_candidates.len() - MAX_SHOWN
+                        ),
+                        error_level,
+                    ));
+                }
+            }
             bail!(
                 Error::new(
                     ErrorId::AssociatedItemNotFound,

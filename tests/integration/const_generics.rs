@@ -7,7 +7,6 @@ fn struct_const_generics() {
         struct S<const C: usize>(u32);
 
         impl<const C: usize> S<C> {
-
             fn report(&self) {
                 println!("{}", C);
                 println!("{}", self.0);
