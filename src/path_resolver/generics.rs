@@ -10,6 +10,7 @@ use {
         namespace::{TypeNamespaceItemKind, ValueNamespaceItemKind},
         packages::Definitions,
         path_resolver::{
+            PathContext,
             errors::generics_not_allowed_err,
             types::{ResolvedPath, SegmentContext},
         },
@@ -24,7 +25,6 @@ pub fn parse_params(
     ctx: &SegmentContext,
     item_params: &[Parameter],
 ) -> Result<Vec<ParameterValue>> {
-    let error_level = ctx.error_level;
     let arguments = match &ctx.segment.arguments {
         syn::PathArguments::None => bail!(Error::new(
             ErrorId::Internal,
@@ -42,10 +42,31 @@ pub fn parse_params(
             ))
         }
     };
+    parse_param_values(
+        ctx.interpreter
+            .require_definitions(ctx.path, ctx.error_level)?,
+        ctx.original_scope_path,
+        ctx.path_context,
+        item_params,
+        arguments,
+        ctx.error_level,
+    )
+}
+
+/// Evaluate an explicit generic argument list against a declaration's parameters.
+///
+/// Arguments are matched positionally: a slot declared `const` evaluates its argument as a
+/// const value, every other slot as a type. Parameters left unprovided fall back to their
+/// defaults, so the result always has one value per declared parameter.
+pub fn parse_param_values(
+    definitions: Definitions<'_>,
+    scope_path: &ScopePath,
+    path_context: PathContext,
+    item_params: &[Parameter],
+    arguments: &syn::AngleBracketedGenericArguments,
+    error_level: ErrorLevel,
+) -> Result<Vec<ParameterValue>> {
     let mut params = Vec::<ParameterValue>::new();
-    let definitions = ctx
-        .interpreter
-        .require_definitions(ctx.path, ctx.error_level)?;
     for argument in &arguments.args {
         // `None` once the arguments outrun the declaration: the arity check below reports
         // that, so don't mistake it for a slot that expects a type.
@@ -59,18 +80,18 @@ pub fn parse_params(
                 let param = if let Some(expected_const_type) = expected_const_type {
                     let value = evaluate_const_param_expr_from_syn_type(
                         definitions,
-                        ctx.original_scope_path,
+                        scope_path,
                         type_,
                         &expected_const_type,
-                        ctx.error_level,
+                        error_level,
                     )?;
                     value.into()
                 } else {
                     let type_ = syn_type_to_type(
                         definitions,
-                        ctx.original_scope_path,
+                        scope_path,
                         type_,
-                        ctx.path_context,
+                        path_context,
                         error_level,
                     )?;
                     type_.into()
@@ -94,10 +115,10 @@ pub fn parse_params(
                 };
                 let value = evaluate_const_param_expr(
                     definitions,
-                    ctx.original_scope_path,
+                    scope_path,
                     expr,
                     &expected_const_type,
-                    ctx.error_level,
+                    error_level,
                 )?;
                 params.push(value.into());
             }
@@ -135,11 +156,7 @@ pub fn parse_params(
     for zipped in params.into_iter().zip_longest(item_params) {
         let param_value = match zipped {
             EitherOrBoth::Both(arg, _) | EitherOrBoth::Left(arg) => arg,
-            EitherOrBoth::Right(param) => param.default(
-                ctx.interpreter
-                    .require_definitions(&ctx.segment, ctx.error_level)?,
-                error_level,
-            )?,
+            EitherOrBoth::Right(param) => param.default(definitions, error_level)?,
         };
 
         new_values.push(param_value);

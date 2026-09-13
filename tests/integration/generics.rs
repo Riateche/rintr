@@ -1501,3 +1501,123 @@ fn struct_partially_defaulted_too_many_generics() {
     "
     );
 }
+
+// A method call's turbofish used to be parsed and then dropped, so a type parameter that
+// only the turbofish could pin down was reported as uninferrable. The equivalent
+// associated-function call `S::get::<u32>()` always worked.
+#[test]
+fn generic_method_turbofish_binds_type_param() {
+    assert_output(
+        r#"
+        trait Named {
+            fn name() -> u32;
+        }
+
+        impl Named for u32 {
+            fn name() -> u32 {
+                7
+            }
+        }
+
+        struct S;
+
+        impl S {
+            fn get<T: Named>(&self) -> u32 {
+                T::name()
+            }
+        }
+
+        fn main() {
+            let s = S;
+            println!("{}", s.get::<u32>());
+        }
+        "#,
+        "7",
+    );
+}
+
+#[test]
+fn generic_method_turbofish_infer_placeholder() {
+    assert_output(
+        r#"
+        struct S;
+
+        impl S {
+            fn get<T>(&self, v: T) -> T {
+                v
+            }
+        }
+
+        fn main() {
+            let s = S;
+            println!("{}", s.get::<_>(5u32));
+        }
+        "#,
+        "5",
+    );
+}
+
+#[test]
+fn generic_method_turbofish_unsatisfied_bound() {
+    assert_error!(
+        r#"
+        trait Named {
+            fn name() -> u32;
+        }
+
+        struct S;
+
+        impl S {
+            fn get<T: Named>(&self) -> u32 {
+                T::name()
+            }
+        }
+
+        fn main() {
+            let s = S;
+            println!("{}", s.get::<u32>());
+        }
+        "#,
+        @r#"
+    Error: the trait bound `u32: crate::Named` is not satisfied
+        ╭─[ main.rs:15:22 ]
+        │
+     15 │     println!("{}", s.get::<u32>());
+        │                      ─┬─
+        │                       ╰─── unsatisfied trait bound
+        │
+        ├─[ main.rs:15:22 ]
+        │
+      8 │     fn get<T: Named>(&self) -> u32 {
+        │            ────┬───
+        │                ╰───── trait bound introduced here
+        │
+     15 │     println!("{}", s.get::<u32>());
+        │                      ─┬─
+        │                       ╰─── trait `crate::Named` is not implemented for primitive type `u32`
+    ────╯
+    "#
+    );
+}
+
+// Empty turbofish is the same as no turbofish.
+#[test]
+fn generic_method_empty_turbofish() {
+    assert_output(
+        r#"
+        struct S;
+
+        impl S {
+            fn get<T>(&self, v: T) -> T {
+                v
+            }
+        }
+
+        fn main() {
+            let s = S;
+            println!("{}", s.get::<>(5u32));
+        }
+        "#,
+        "5",
+    );
+}

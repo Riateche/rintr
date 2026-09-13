@@ -4,6 +4,7 @@ use {
         definitions::{MethodDefinition, ParamMapping},
         error::{Context, ErrorLevel, Result, ResultCollector, VecErrorDetailExt, WithErrSpan},
         packages::{Definitions, find_matching_method},
+        path_resolver::{PathContext, parse_param_values},
         type_::{RefType, Type},
         type_check::{
             context::AnalysisContext,
@@ -23,32 +24,21 @@ use {
 };
 
 // Temporary representation, should be promoted to `CallExpression`.
+//
+// The turbofish arguments are deliberately not interpreted here: whether a given argument
+// is a type or a const value depends on the declaration it is matched against, and the
+// method is only known once the receiver type has been inferred. `promote` evaluates them.
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct MethodCallExpression {
     pub receiver: Box<Expression>,
-    pub generic_arguments: Vec<Type>,
     pub arguments: Vec<Expression>,
     pub syn_repr: syn::ExprMethodCall,
 }
 
 impl MethodCallExpression {
     pub fn new(syn_repr: syn::ExprMethodCall, context: &mut AnalysisContext<'_>) -> Result<Self> {
-        let mut generic_arguments = Vec::new();
-        if let Some(turbofish) = &syn_repr.turbofish {
-            for arg in &turbofish.args {
-                #[expect(clippy::single_match)]
-                match arg {
-                    syn::GenericArgument::Type(type_) => {
-                        generic_arguments.push(context.parse_type(type_)?);
-                    }
-                    // TODO: support other options
-                    _ => {}
-                }
-            }
-        }
         Ok(Self {
             receiver: Box::new(Expression::new((*syn_repr.receiver).clone(), context)?),
-            generic_arguments,
             arguments: syn_repr
                 .args
                 .iter()
@@ -60,20 +50,6 @@ impl MethodCallExpression {
 
     pub fn resolve(&mut self, context: &mut AnalysisContext<'_>, _self_type: &Type) -> Result<()> {
         let mut results = ResultCollector::new(context.error_level, &self.syn_repr.span());
-        for type_ in &mut self.generic_arguments {
-            let substituted = results.add_value(
-                type_
-                    .substitute_params(
-                        context.interpreter,
-                        context.current_type_substitutions,
-                        context.error_level,
-                    )
-                    .or_err_span(&self.syn_repr.span()),
-            );
-            if let Some(substituted) = substituted {
-                *type_ = substituted;
-            }
-        }
         results.add(self.receiver.resolve(context));
         for argument in &mut self.arguments {
             results.add(argument.resolve(context));
@@ -196,6 +172,38 @@ impl MethodCallExpression {
         })
     }
 
+    /// Bind the turbofish arguments to the method's own generic parameters.
+    ///
+    /// Arguments are matched against the declaration positionally, so this can only run
+    /// once the method is resolved. A parameter given `_` is left out of the mapping and
+    /// inferred like an omitted one.
+    fn explicit_param_mapping(
+        &self,
+        method: &MethodDefinition,
+        turbofish: &syn::AngleBracketedGenericArguments,
+        context: &mut AnalysisContext<'_>,
+    ) -> Result<ParamMapping> {
+        let params = method.as_function().params();
+        let values = parse_param_values(
+            context.interpreter,
+            &context.scope_path,
+            PathContext::Regular,
+            params.params(),
+            turbofish,
+            context.error_level,
+        )
+        .or_err_span(&turbofish.span())?;
+
+        let mut mapping = ParamMapping::new();
+        for (param, value) in params.params().iter().zip(&values) {
+            if value.is_infer() {
+                continue;
+            }
+            mapping.insert_param_mapping(param.clone(), value.clone());
+        }
+        Ok(mapping)
+    }
+
     pub fn promote(&self, context: &mut AnalysisContext<'_>) -> Result<Option<CallExpression>> {
         let Some((receiver_expr, receiver_type, method)) = self.find_method(context)? else {
             if context.ensure_full_resolution {
@@ -215,9 +223,24 @@ impl MethodCallExpression {
                 ErrorLevel::Detailed,
                 "missing impl or trait generics for method",
             )?);
-        let method = method
+        let mut method = method
             .substitute_params(context.interpreter, &mapping, None, context.error_level)
             .or_err_span(self.syn_repr.method.span())?;
+        if let Some(turbofish) = &self.syn_repr.turbofish
+            // `::<>`, or a turbofish carrying only lifetimes, provides nothing to match
+            // against the declaration, so everything stays inferred.
+            && turbofish.args.iter().any(|arg| {
+                matches!(
+                    arg,
+                    syn::GenericArgument::Type(_) | syn::GenericArgument::Const(_)
+                )
+            })
+        {
+            let mapping = self.explicit_param_mapping(&method, turbofish, context)?;
+            method = method
+                .substitute_params(context.interpreter, &mapping, None, context.error_level)
+                .or_err_span(self.syn_repr.method.span())?;
+        }
         let method_receiver_type = method
             .receiver_type()
             .context(context.error_level, "missing receiver type")?;
@@ -250,11 +273,6 @@ impl MethodCallExpression {
                 self.receiver
                     .substitute_params(context, mapping, error_level)?,
             ),
-            generic_arguments: self
-                .generic_arguments
-                .iter()
-                .map(|type_| type_.substitute_params(context, mapping, error_level))
-                .collect::<Result<Vec<_>>>()?,
             arguments: self
                 .arguments
                 .iter()

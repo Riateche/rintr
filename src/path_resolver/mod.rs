@@ -13,6 +13,7 @@ pub use self::{
         resolve_path_as_struct_variant_or_union, resolve_path_as_trait, resolve_path_as_type,
         resolve_path_as_value_definition,
     },
+    generics::parse_param_values,
     types::PathContext,
 };
 
