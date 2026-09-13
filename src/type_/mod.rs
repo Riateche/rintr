@@ -29,7 +29,7 @@ pub use self::{
 use {
     crate::{
         Error, ErrorId, PackageId, bail,
-        definitions::{ParamMapping, Parameter, ParameterValue},
+        definitions::{ConstParameterValue, ParamMapping, Parameter, ParameterValue},
         error::{ErrorLevel, Result, unsupported_spanless},
         execution::MemoryRef,
         package_id::LANGUAGE_PRELUDE_PACKAGE_ID,
@@ -151,6 +151,14 @@ impl Type {
         AllInnerTypes { stack: vec![self] }
     }
 
+    /// Every const parameter value nested anywhere inside this type, in unspecified order.
+    pub fn all_inner_const_params(&self) -> AllInnerConstParams<'_> {
+        AllInnerConstParams {
+            stack: vec![self],
+            values: Vec::new(),
+        }
+    }
+
     pub fn type_scope_path(&self) -> Option<ScopePath> {
         match self {
             Type::Numeric(type_) => type_.type_scope_path(),
@@ -194,6 +202,13 @@ impl Type {
             matches!(
                 type_,
                 Type::Parameter(_) | Type::AssociatedType(_) | Type::Unknown(_) | Type::Infer
+            )
+        }) || self.all_inner_const_params().any(|value| {
+            matches!(
+                value,
+                ConstParameterValue::Param(_)
+                    | ConstParameterValue::Infer
+                    | ConstParameterValue::Unknown(_)
             )
         })
     }
@@ -352,7 +367,9 @@ impl Type {
             Type::Unknown(_) | Type::Infer => true,
             Type::Parameter(param) => !known_params.contains(&Parameter::Type(param.clone())),
             _ => false,
-        })
+        }) || self
+            .all_inner_const_params()
+            .any(|value| value.has_unknowns(known_params))
     }
 
     /// Returns `true` if the type is [`Never`].
@@ -440,6 +457,37 @@ impl<'a> Iterator for AllInnerTypes<'a> {
 }
 
 impl<'a> FusedIterator for AllInnerTypes<'a> {}
+
+/// Iterator over every const parameter value nested inside a type.
+/// See [`Type::all_inner_const_params`].
+pub struct AllInnerConstParams<'a> {
+    stack: Vec<&'a Type>,
+    values: Vec<&'a ConstParameterValue>,
+}
+
+impl<'a> Iterator for AllInnerConstParams<'a> {
+    type Item = &'a ConstParameterValue;
+
+    fn next(&mut self) -> Option<&'a ConstParameterValue> {
+        loop {
+            if let Some(value) = self.values.pop() {
+                return Some(value);
+            }
+            // Nothing buffered, so descend one type further and collect what it carries.
+            let type_ = self.stack.pop()?;
+            let (params, first, second) = type_.inner_type_slices();
+            for param in params {
+                match param {
+                    ParameterValue::Type(type_) => self.stack.push(type_),
+                    ParameterValue::Const(value) => self.values.push(value),
+                }
+            }
+            self.stack.extend(first.iter().chain(second));
+        }
+    }
+}
+
+impl<'a> FusedIterator for AllInnerConstParams<'a> {}
 
 pub(crate) fn lang_type_scope(name: &str) -> ScopePath {
     ScopePath::new_package_root(LANGUAGE_PRELUDE_PACKAGE_ID.clone()).join(ScopePathComponent::Type(
