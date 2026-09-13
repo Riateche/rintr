@@ -509,9 +509,9 @@ fn associated_type_from_failed_impl() {
             │               ──┬─
             │                 ╰─── not found
             │
-            ├─[ core.rs:198434:12 ]
+            ├─[ core.rs:999:9 ]
             │
-     198448 │             type Item = I::Item;
+            │             type Item = I::Item;
             │                  ──┬─
             │                    ╰─── associated type `Item` from trait `core::async_iter::async_iter::IntoAsyncIterator` is unavailable: this item is only available on type `I`, not `crate::S`
             │

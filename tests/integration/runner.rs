@@ -4,6 +4,7 @@ use {
     panic_message::get_panic_message,
     parking_lot::{MappedMutexGuard, Mutex, MutexGuard},
     proc_macro2::Span,
+    regex::Regex,
     rintr::{
         ALLOC_PACKAGE_ID, CORE_PACKAGE_ID, DEFAULT_PACKAGE_ID, Error, ErrorId, ErrorLevel,
         Interpreter, PackageConfig, Result,
@@ -130,7 +131,11 @@ pub fn execute_expecting_error(code: &str) -> String {
         ),
         Err(err) => {
             println!("err: {err:?}");
-            with_thread_local_config_for_test(|| err.to_string())
+            let err_text = with_thread_local_config_for_test(|| err.to_string());
+
+            let regex1 = Regex::new(r#"├─\[ core\.rs:\d+:\d+ \]\n(\s*)│\s*\d+\s*│"#).unwrap();
+            let err_text = regex1.replace_all(&err_text, "├─[ core.rs:999:9 ]\n$1│\n$1│");
+            err_text.into_owned()
         }
     }
 }
