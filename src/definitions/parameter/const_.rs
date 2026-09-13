@@ -5,8 +5,8 @@ use {
         ensure,
         error::unsupported,
         packages::Definitions,
-        path_resolver::{ValueDefinition, resolve_path_as_value_definition},
-        type_::{IntegerType, IntegerValue, Type},
+        path_resolver::{PathContext, ValueDefinition, resolve_path_as_value_definition},
+        type_::{IntegerType, IntegerValue, Type, syn_type_to_type},
     },
     derive_more::From,
     serde::{Deserialize, Serialize},
@@ -62,6 +62,16 @@ impl ConstParameter {
     #[allow(dead_code)]
     pub fn type_(&self) -> &syn::Type {
         &self.0.type_
+    }
+
+    pub fn parse_type(&self, context: Definitions<'_>, error_level: ErrorLevel) -> Result<Type> {
+        syn_type_to_type(
+            context,
+            self.declaration_scope_path(),
+            &self.0.type_,
+            PathContext::Regular,
+            error_level,
+        )
     }
 
     pub fn declaration_scope_path(&self) -> &ScopePath {
@@ -168,6 +178,32 @@ impl ConstParameterValue {
     #[must_use]
     pub fn is_infer(&self) -> bool {
         matches!(self, Self::Infer)
+    }
+}
+
+pub fn evaluate_const_param_expr_from_syn_type(
+    context: Definitions<'_>,
+    parent_scope_path: &ScopePath,
+    expr: &syn::Type,
+    type_: &Type,
+    error_level: ErrorLevel,
+) -> Result<ConstParameterValue> {
+    match expr {
+        syn::Type::Path(expr) => {
+            let expr = syn::Expr::Path(syn::ExprPath {
+                attrs: Vec::new(),
+                qself: expr.qself.clone(),
+                path: expr.path.clone(),
+            });
+            evaluate_const_param_expr(context, parent_scope_path, &expr, type_, error_level)
+        }
+        _ => bail!(Error::new(
+            ErrorId::InvalidConstParameterValue,
+            expr,
+            "invalid const parameter value",
+            "not allowed",
+            error_level
+        )),
     }
 }
 

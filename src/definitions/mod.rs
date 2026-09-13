@@ -28,6 +28,7 @@ pub use {
     method::MethodDefinition,
     parameter::{
         ConstParameter, ConstParameterValue, ParamMapping, Parameter, ParameterValue, Parameters,
+        evaluate_const_param_expr, evaluate_const_param_expr_from_syn_type,
     },
     static_::StaticItem,
     struct_::{StructDefinition, StructItem, StructValueItem},

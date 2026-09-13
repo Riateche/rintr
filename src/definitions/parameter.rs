@@ -2,14 +2,15 @@
 
 mod const_;
 
-pub use self::const_::{ConstParameter, ConstParameterValue};
+pub use self::const_::{
+    ConstParameter, ConstParameterValue, evaluate_const_param_expr,
+    evaluate_const_param_expr_from_syn_type,
+};
 
 use {
     crate::{
         Context, ScopePath, bail,
-        definitions::{
-            TraitInstance, bounds::Bounds, parameter::const_::evaluate_const_param_expr,
-        },
+        definitions::{TraitInstance, bounds::Bounds},
         ensure,
         error::{Error, ErrorId, ErrorLevel, Result},
         packages::Definitions,
@@ -139,6 +140,18 @@ impl Parameter {
                 .map(Into::into)
             }
         }
+    }
+
+    #[must_use]
+    #[allow(dead_code)]
+    pub fn is_type(&self) -> bool {
+        matches!(self, Self::Type(..))
+    }
+
+    #[must_use]
+    #[allow(dead_code)]
+    pub fn is_const(&self) -> bool {
+        matches!(self, Self::Const(..))
     }
 }
 

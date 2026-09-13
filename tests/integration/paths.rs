@@ -214,6 +214,14 @@ fn disallows_type_as_trait() {
      7 │     S.f();
        │       ┬
        │       ╰── unresolved name
+       │
+       ├─[ main.rs:7:7 ]
+       │
+     3 │ impl X for S {
+       │ ──┬─ ┬
+       │   ╰───── note: this impl failed to parse
+       │      │
+       │      ╰── expected trait, provided enum `crate::X`
     ───╯
     "
     );
@@ -239,6 +247,14 @@ fn disallows_module_as_trait() {
      7 │     S.f();
        │       ┬
        │       ╰── unresolved name
+       │
+       ├─[ main.rs:7:7 ]
+       │
+     3 │ impl mod1 for S {
+       │ ──┬─ ──┬─
+       │   ╰──────── note: this impl failed to parse
+       │        │
+       │        ╰─── expected trait, provided module `crate::mod1`
     ───╯
     "
     );

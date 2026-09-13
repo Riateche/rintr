@@ -1,6 +1,6 @@
 use {
     crate::{
-        bail,
+        Error, bail,
         cache::Cache,
         context::Digest,
         definitions::{
@@ -20,10 +20,16 @@ use {
     indexmap::IndexMap,
     proc_macro2::Span,
     serde::{Deserialize, Serialize},
-    std::collections::{BTreeMap, btree_map},
+    serde_rc::SerdeRc,
+    std::{
+        collections::{BTreeMap, btree_map},
+        sync::Arc,
+    },
     syn::Ident,
     tracing::error,
 };
+
+pub type FailedImpl = (SerdeRc<Arc<syn::ItemImpl>>, SerdeRc<Arc<Error>>);
 
 #[derive(Debug, Serialize, Deserialize)]
 pub struct Package {
@@ -57,6 +63,8 @@ pub struct Package {
     /// This one answers "what declares this scope?" -- needed to find the generics that a
     /// method or associated type sits inside.
     impls_by_scope: IndexMap<ScopePath, ImplRef>,
+
+    failed_impls_by_item_name: IndexMap<Ident, Vec<FailedImpl>>,
     /// Definitions resolved so far for this package's items.
     ///
     /// Not serialized: the package cache stores the result of the eager stages only, and a
@@ -119,6 +127,7 @@ impl Package {
             impls: IndexMap::new(),
             trait_impls: IndexMap::new(),
             impls_by_scope: IndexMap::new(),
+            failed_impls_by_item_name: IndexMap::new(),
             definitions: PackageDefinitions::default(),
         })
     }
@@ -232,5 +241,31 @@ impl Package {
             .or_default()
             .push(trait_impl);
         Ok(())
+    }
+
+    pub fn add_failed_impl(&mut self, impl_: syn::ItemImpl, error: Error) {
+        let error = SerdeRc(Arc::new(error));
+        let impl_ = SerdeRc(Arc::new(impl_));
+        for item in &impl_.items {
+            let ident = match item {
+                syn::ImplItem::Fn(item) => item.sig.ident.clone(),
+                syn::ImplItem::Const(item) => item.ident.clone(),
+                syn::ImplItem::Type(item) => item.ident.clone(),
+                syn::ImplItem::Macro(_) | syn::ImplItem::Verbatim(_) | _ => {
+                    continue;
+                }
+            };
+            self.failed_impls_by_item_name
+                .entry(ident)
+                .or_default()
+                .push((impl_.clone(), error.clone()));
+        }
+    }
+
+    pub fn failed_impls_by_item_name(&self, name: &Ident) -> &[FailedImpl] {
+        self.failed_impls_by_item_name
+            .get(name)
+            .map(|v| &**v)
+            .unwrap_or_default()
     }
 }
