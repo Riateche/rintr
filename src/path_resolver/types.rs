@@ -243,15 +243,13 @@ impl ResolvedPath {
             ResolvedPath::ValueNamespaceItem(_)
             | ResolvedPath::MacroNamespaceItem(_)
             | ResolvedPath::Function(_)
-            | ResolvedPath::ImplItem(_) => bail!(
+            | ResolvedPath::ImplItem(_)
+            | ResolvedPath::ConstParameter(_) => bail!(
                 ErrorLevel::Detailed,
                 "expected ResolvedPath::TypeNamespaceItem for all segments except the last one"
             ),
             ResolvedPath::Type(type_) => ResolutionPos::Type(type_.clone()),
             ResolvedPath::Trait(trait_) => ResolutionPos::Trait(trait_.clone()),
-            ResolvedPath::ConstParameter(param) => {
-                bail!(cannot_descend_into(ctx, &param.description_for_error()));
-            }
         };
         Ok(pos)
     }

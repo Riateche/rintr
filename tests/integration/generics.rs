@@ -1229,7 +1229,7 @@ fn struct_too_many_generics() {
         }
         "#,
         @"
-    Error: expected 1 parameters, provided 2
+    Error: expected 1 parameter, provided 2
        ╭─[ main.rs:2:19 ]
        │
      2 │ fn x() -> Option<S<u32, u32>> {
@@ -1271,7 +1271,7 @@ fn fn_too_many_generics() {
         }
         "#,
         @"
-    Error: expected 1 parameters, provided 2
+    Error: expected 1 parameter, provided 2
        ╭─[ main.rs:3:6 ]
        │
      3 │     f::<u32, u32>();
@@ -1300,7 +1300,7 @@ fn struct_missing_generics() {
        │
      2 │ fn x() -> Option<S> {
        │                  ┬
-       │                  ╰── expected 1 generic arguments
+       │                  ╰── expected 1 generic argument
     ───╯
     "
     );
@@ -1431,6 +1431,73 @@ fn generic_impl_conflicting_inference() {
         │ ──┬─
         │   ╰─── this `impl` is not applicable (cannot infer generic params)
     ────╯
+    "
+    );
+}
+
+#[test]
+fn struct_partially_defaulted_generic_params() {
+    assert_output(
+        r#"
+        struct S<A, B = u32>(A, B);
+
+        fn main() {
+            let s = S::<u8>(1, 2);
+            println!("{}", s.0);
+            println!("{}", s.1);
+        }
+        "#,
+        "
+        1
+        2
+        ",
+    );
+}
+
+#[test]
+fn struct_partially_defaulted_too_few_generics() {
+    assert_error!(
+        r#"
+        struct S<A, B = u32>(A, B);
+
+        fn x() -> S<> {
+            S(1u8, 2)
+        }
+
+        fn main() {
+            println!("{}", x().0);
+        }
+        "#,
+        @"
+    Error: missing generics for struct `S`
+       ╭─[ main.rs:3:11 ]
+       │
+     3 │ fn x() -> S<> {
+       │           ─┬─
+       │            ╰─── expected from 1 to 2 generic arguments
+    ───╯
+    "
+    );
+}
+
+#[test]
+fn struct_partially_defaulted_too_many_generics() {
+    assert_error!(
+        r#"
+        struct S<A, B = u32>(A, B);
+
+        fn main() {
+            let s = S::<u8, u32, u64>(1, 2);
+        }
+        "#,
+        @"
+    Error: expected from 1 to 2 parameters, provided 3
+       ╭─[ main.rs:4:14 ]
+       │
+     4 │     let s = S::<u8, u32, u64>(1, 2);
+       │              ────────┬───────
+       │                      ╰───────── invalid number of generic arguments
+    ───╯
     "
     );
 }

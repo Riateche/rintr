@@ -228,6 +228,9 @@ pub fn evaluate_const_param_expr_from_syn_type(
             });
             evaluate_const_param_expr(context, parent_scope_path, &expr, type_, error_level)
         }
+        // `S<_>` parses as a type rather than as a const argument, so the inferred
+        // placeholder has to be recognized here as well as in `evaluate_const_param_expr`.
+        syn::Type::Infer(_) => Ok(ConstParameterValue::Infer),
         _ => bail!(Error::new(
             ErrorId::InvalidConstParameterValue,
             expr,
@@ -250,7 +253,7 @@ pub fn evaluate_const_param_expr(
             evaluate_const_param_expr(context, parent_scope_path, &expr.expr, type_, error_level)
         }
         syn::Expr::Block(expr) => {
-            if let [syn::Stmt::Expr(expr, semi)] = &expr.block.stmts[..] {
+            if let [syn::Stmt::Expr(inner_expr, semi)] = &expr.block.stmts[..] {
                 if semi.is_some() {
                     bail!(Error::new(
                         ErrorId::TypeMismatch,
@@ -260,7 +263,13 @@ pub fn evaluate_const_param_expr(
                         error_level
                     ));
                 }
-                evaluate_const_param_expr(context, parent_scope_path, expr, type_, error_level)
+                evaluate_const_param_expr(
+                    context,
+                    parent_scope_path,
+                    inner_expr,
+                    type_,
+                    error_level,
+                )
             } else {
                 bail!(unsupported(
                     expr,

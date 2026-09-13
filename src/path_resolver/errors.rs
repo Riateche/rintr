@@ -190,7 +190,10 @@ pub fn ensure_generics_set(
             last,
             format!("missing generics for {}", description()),
             if min == max {
-                format!("expected {min} generic arguments")
+                format!(
+                    "expected {min} generic argument{}",
+                    if min == 1 { "" } else { "s" }
+                )
             } else {
                 format!("expected from {min} to {max} generic arguments")
             },

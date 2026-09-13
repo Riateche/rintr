@@ -514,7 +514,7 @@ impl Packages {
         } else {
             bail!(
                 ErrorLevel::Detailed,
-                "this item is only available on type `{:?}`, not `{:?}`",
+                "this item is only available on type `{}`, not `{}`",
                 item_self_or_receiver_type,
                 self_type
             );
@@ -710,12 +710,14 @@ impl Packages {
                     ));
                     error_details.extend_from_slice(error.details());
                 }
-                if failed_candidates.len() > 3 {
+                if let Some(hidden) = failed_candidates.len().checked_sub(MAX_SHOWN)
+                    && hidden > 0
+                {
                     error_details.push(ErrorDetail::new_spanless(
                         ErrorId::AssociatedItemNotFound,
                         format!(
-                            "note: {} more matching impls failed to parse",
-                            failed_candidates.len() - MAX_SHOWN
+                            "{hidden} more matching impl{} failed to parse",
+                            if hidden == 1 { "" } else { "s" }
                         ),
                         error_level,
                     ));

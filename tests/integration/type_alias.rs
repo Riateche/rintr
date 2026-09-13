@@ -109,3 +109,45 @@ fn type_alias_cycle() {
     "
     );
 }
+
+#[test]
+fn type_alias_to_generic_struct() {
+    assert_output(
+        r#"
+        struct S<T>(T);
+        type Alias = S<u32>;
+
+        fn main() {
+            let a: Alias = S(1);
+            println!("{}", a.0);
+        }
+        "#,
+        "1",
+    );
+}
+
+#[test]
+fn type_alias_as_trait_impl_self_type() {
+    assert_output(
+        r#"
+        struct S<T>(T);
+        type Alias = S<u32>;
+
+        trait Get {
+            fn get(&self) -> u32;
+        }
+
+        impl Get for Alias {
+            fn get(&self) -> u32 {
+                self.0
+            }
+        }
+
+        fn main() {
+            let a: Alias = S(7);
+            println!("{}", a.get());
+        }
+        "#,
+        "7",
+    );
+}

@@ -2,9 +2,9 @@ use {
     crate::{
         bail,
         definitions::{
-            EnumItem, ImplItemDefinition, ParamMapping, Parameter, ParameterValue, StructItem,
-            TraitInstance, TraitItem, TypeAliasItem, evaluate_const_param_expr,
-            evaluate_const_param_expr_from_syn_type,
+            ConstParameterValue, EnumItem, ImplItemDefinition, ParamMapping, Parameter,
+            ParameterValue, StructItem, TraitInstance, TraitItem, TypeAliasItem,
+            evaluate_const_param_expr, evaluate_const_param_expr_from_syn_type,
         },
         error::{Context, Error, ErrorId, ErrorLevel, Result, WithErrSpan, unsupported},
         namespace::{TypeNamespaceItemKind, ValueNamespaceItemKind},
@@ -47,8 +47,10 @@ pub fn parse_params(
         .interpreter
         .require_definitions(ctx.path, ctx.error_level)?;
     for argument in &arguments.args {
-        let expected_const_type = item_params
-            .get(params.len())
+        // `None` once the arguments outrun the declaration: the arity check below reports
+        // that, so don't mistake it for a slot that expects a type.
+        let expected_param = item_params.get(params.len());
+        let expected_const_type = expected_param
             .and_then(|p| p.as_const())
             .map(|c| c.parse_type(definitions, error_level))
             .transpose()?;
@@ -76,15 +78,20 @@ pub fn parse_params(
                 params.push(param);
             }
             syn::GenericArgument::Const(expr) => {
-                let expected_const_type = expected_const_type.ok_or_else(|| {
-                    Error::new(
+                let Some(expected_const_type) = expected_const_type else {
+                    if expected_param.is_none() {
+                        // Too many arguments; let the arity check produce the error.
+                        params.push(ParameterValue::Const(ConstParameterValue::Infer));
+                        continue;
+                    }
+                    bail!(Error::new(
                         ErrorId::ExpectedTypeParameter,
                         argument,
                         "expected a type parameter, provided const",
                         "parameter kind mismatch",
                         error_level,
-                    )
-                })?;
+                    ));
+                };
                 let value = evaluate_const_param_expr(
                     definitions,
                     ctx.original_scope_path,
@@ -109,11 +116,14 @@ pub fn parse_params(
             ErrorId::InvalidNumberOfGenericArguments,
             arguments,
             format!(
-                "expected {} parameters, provided {}",
+                "expected {}, provided {}",
                 if min_generics == max_generics {
-                    format!("{min_generics}")
+                    format!(
+                        "{min_generics} parameter{}",
+                        if min_generics == 1 { "" } else { "s" }
+                    )
                 } else {
-                    format!("from {min_generics} to {max_generics}")
+                    format!("from {min_generics} to {max_generics} parameters")
                 },
                 params.len()
             ),
