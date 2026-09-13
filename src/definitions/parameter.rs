@@ -195,7 +195,8 @@ impl ParameterValue {
                 ConstParameterValue::Integer(_)
                 | ConstParameterValue::Bool(_)
                 | ConstParameterValue::Char(_)
-                | ConstParameterValue::Infer => false,
+                | ConstParameterValue::Infer
+                | ConstParameterValue::Unknown(_) => false,
                 ConstParameterValue::Param(self_param) => Some(self_param) == param.as_const(),
             },
         }
@@ -218,7 +219,8 @@ impl ParameterValue {
                 ConstParameterValue::Integer(_)
                 | ConstParameterValue::Bool(_)
                 | ConstParameterValue::Char(_)
-                | ConstParameterValue::Infer => None,
+                | ConstParameterValue::Infer
+                | ConstParameterValue::Unknown(_) => None,
                 ConstParameterValue::Param(self_param) => {
                     Some(Parameter::Const(self_param.clone()))
                 }
@@ -277,7 +279,7 @@ pub struct Parameters {
 #[derive(Debug, Clone, Default)]
 pub struct ParamMapping {
     types: IndexMap<Type, Type>,
-    consts: IndexMap<ConstParameter, ConstParameterValue>,
+    consts: IndexMap<ConstParameterValue, ConstParameterValue>,
 }
 
 impl ParamMapping {
@@ -290,13 +292,13 @@ impl ParamMapping {
         self.consts.clear();
     }
 
-    pub fn from_pairs(pairs: impl IntoIterator<Item = (Parameter, ParameterValue)>) -> Self {
+    pub fn from_param_pairs(pairs: impl IntoIterator<Item = (Parameter, ParameterValue)>) -> Self {
         let mut output = Self {
             types: IndexMap::new(),
             consts: IndexMap::new(),
         };
         for (param, value) in pairs {
-            output.insert(param, value);
+            output.insert_param_mapping(param, value);
         }
 
         output
@@ -309,13 +311,13 @@ impl ParamMapping {
         }
     }
 
-    pub fn insert(&mut self, param: Parameter, value: ParameterValue) {
+    pub fn insert_param_mapping(&mut self, param: Parameter, value: ParameterValue) {
         match (param, value) {
             (Parameter::Type(param), ParameterValue::Type(value)) => {
                 self.types.insert(param.into(), value);
             }
             (Parameter::Const(param), ParameterValue::Const(value)) => {
-                self.consts.insert(param, value);
+                self.consts.insert(param.into(), value);
             }
             (Parameter::Type(_), ParameterValue::Const(_))
             | (Parameter::Const(_), ParameterValue::Type(_)) => {
@@ -326,6 +328,10 @@ impl ParamMapping {
 
     pub fn insert_type_mapping(&mut self, from: Type, to: Type) {
         self.types.insert(from, to);
+    }
+
+    pub fn insert_const_mapping(&mut self, from: ConstParameterValue, to: ConstParameterValue) {
+        self.consts.insert(from, to);
     }
 
     pub fn add_from(&mut self, other: ParamMapping) {
@@ -351,18 +357,20 @@ impl ParamMapping {
     }
 
     #[allow(dead_code)]
-    pub fn consts(&self) -> &IndexMap<ConstParameter, ConstParameterValue> {
+    pub fn consts(&self) -> &IndexMap<ConstParameterValue, ConstParameterValue> {
         &self.consts
     }
 
-    pub fn consts_mut(&mut self) -> &mut IndexMap<ConstParameter, ConstParameterValue> {
+    pub fn consts_mut(&mut self) -> &mut IndexMap<ConstParameterValue, ConstParameterValue> {
         &mut self.consts
     }
 
     pub fn has_param(&self, param: &Parameter) -> bool {
         match param {
             Parameter::Type(param) => self.types.contains_key(&Type::Parameter(param.clone())),
-            Parameter::Const(param) => self.consts.contains_key(param),
+            Parameter::Const(param) => self
+                .consts
+                .contains_key(&ConstParameterValue::Param(param.clone())),
         }
     }
 }
@@ -448,7 +456,7 @@ impl Parameters {
                     .map(ParameterValue::Type),
                 Parameter::Const(param) => mapping
                     .consts
-                    .get(param)
+                    .get(&ConstParameterValue::Param(param.clone()))
                     .cloned()
                     .map(ParameterValue::Const),
             };
@@ -478,7 +486,7 @@ impl Parameters {
     }
 
     pub fn current_mapping(&self) -> ParamMapping {
-        ParamMapping::from_pairs(self.set_params().map(|(a, b)| (a.clone(), b.clone())))
+        ParamMapping::from_param_pairs(self.set_params().map(|(a, b)| (a.clone(), b.clone())))
     }
 
     pub fn create_mapping(&self, new_values: &[ParameterValue]) -> Result<ParamMapping> {
@@ -487,7 +495,7 @@ impl Parameters {
             ErrorLevel::Detailed,
             "parameter count mismatch"
         );
-        Ok(ParamMapping::from_pairs(
+        Ok(ParamMapping::from_param_pairs(
             self.params.iter().cloned().zip(new_values.iter().cloned()),
         ))
     }

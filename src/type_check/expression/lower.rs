@@ -139,6 +139,9 @@ impl Expression {
             ExpressionKind::Const(expression) => {
                 Ok(Lowered::Value(Rvalue::Const(expression.definition.clone())))
             }
+            ExpressionKind::ConstParameter(expression) => Ok(Lowered::Value(
+                Rvalue::ConstParameterValue(expression.value.clone()),
+            )),
             ExpressionKind::UnitStructOrVariantValue(expression) => {
                 Ok(Lowered::Value(Rvalue::Aggregate {
                     kind: AggregateKind::StructOrVariant(expression.definition.clone()),
@@ -165,13 +168,6 @@ impl Expression {
                 &span,
                 "index expression was not resolved during analysis",
                 "unresolved index",
-                ErrorLevel::Detailed,
-            )),
-            ExpressionKind::ConstParameter(expr) => bail!(Error::new(
-                ErrorId::Internal,
-                &span,
-                format!("{} is unset", expr.param.description_for_error()),
-                "unknown value",
                 ErrorLevel::Detailed,
             )),
             ExpressionKind::Array(_) => {

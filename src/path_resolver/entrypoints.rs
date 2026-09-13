@@ -294,7 +294,10 @@ impl ValueDefinition {
                 .substitute_params(context, mapping, None, error_level)?
                 .into(),
             ValueDefinition::ConstParameter(param) => {
-                if let Some(mapped) = mapping.consts().get(param) {
+                if let Some(mapped) = mapping
+                    .consts()
+                    .get(&ConstParameterValue::Param(param.clone()))
+                {
                     match mapped {
                         ConstParameterValue::Param(param) => {
                             ValueDefinition::ConstParameter(param.clone())

@@ -168,7 +168,7 @@ pub fn insert_unknowns_mapping(
         }
         let new_unknown_type = UnknownType::new(*next_unknown_type_id);
         *next_unknown_type_id += 1;
-        mapping.insert(key, ParameterValue::Type(new_unknown_type.into()));
+        mapping.insert_param_mapping(key, ParameterValue::Type(new_unknown_type.into()));
     }
     mapping
 }

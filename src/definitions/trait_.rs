@@ -206,7 +206,7 @@ impl TraitInstance {
         context: Definitions<'_>,
         error_level: ErrorLevel,
     ) -> Result<TraitDefinition> {
-        let mapping = ParamMapping::from_pairs(
+        let mapping = ParamMapping::from_param_pairs(
             self.trait_
                 .explicit_params()
                 .iter()

@@ -401,7 +401,7 @@ pub fn type_alias_to_type(
         } else {
             param.infer_value()
         };
-        mapping.insert(param.clone(), arg);
+        mapping.insert_param_mapping(param.clone(), arg);
     }
     item.definition(ctx, error_level)?
         .type_()
@@ -524,7 +524,7 @@ pub fn trait_to_instance(
         };
 
         arguments.push(arg.clone());
-        mapping.insert(param.clone(), arg);
+        mapping.insert_param_mapping(param.clone(), arg);
     }
 
     Ok(TraitInstance::new(trait_, arguments))
