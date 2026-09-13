@@ -1183,3 +1183,98 @@ fn trait_default_method_with_own_const_param() {
         "4",
     );
 }
+
+#[test]
+fn named_struct_literal_const_param_from_annotation() {
+    assert_output(
+        r#"
+        struct S<const N: usize> {
+            x: u32,
+        }
+
+        impl<const N: usize> S<N> {
+            fn n(&self) -> usize {
+                N
+            }
+        }
+
+        fn main() {
+            let s: S<3> = S { x: 1 };
+            println!("{}", s.n());
+        }
+        "#,
+        "3",
+    );
+}
+
+#[test]
+fn named_struct_literal_const_param_from_use() {
+    assert_output(
+        r#"
+        struct S<const N: usize> {
+            x: u32,
+        }
+
+        fn take(s: S<5>) -> u32 {
+            s.x
+        }
+
+        fn main() {
+            let s = S { x: 1 };
+            println!("{}", take(s));
+        }
+        "#,
+        "1",
+    );
+}
+
+// A const parameter that nothing pins down used to slip through: the literal type-checked
+// with the parameter still unresolved and only failed later, at execution time, and only
+// if the value was ever read.
+#[test]
+fn named_struct_literal_cannot_infer_const_param() {
+    assert_error!(
+        r#"
+        struct S<const N: usize> {
+            x: u32,
+        }
+
+        fn main() {
+            let s = S { x: 1 };
+            println!("{}", s.x);
+        }
+        "#,
+        @"
+    Error: cannot fully infer type `crate::S<_unknown3_>`
+       ╭─[ main.rs:6:13 ]
+       │
+     6 │     let s = S { x: 1 };
+       │             ─────┬────
+       │                  ╰────── unknown type
+    ───╯
+    "
+    );
+}
+
+#[test]
+fn tuple_struct_cannot_infer_const_param() {
+    assert_error!(
+        r#"
+        struct S<const N: usize>(u32);
+
+        fn main() {
+            let s = S(1);
+            println!("{}", s.0);
+        }
+        "#,
+        @"
+    Error: cannot fully infer type `fn(u32) -> crate::S<_unknown3_>`
+       ╭─[ main.rs:4:13 ]
+       │
+     4 │     let s = S(1);
+       │             ┬
+       │             ╰── unknown type
+    ───╯
+    "
+    );
+}
