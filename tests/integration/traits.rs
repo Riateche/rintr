@@ -1445,3 +1445,131 @@ fn associated_type_projected_through_generic_impl() {
         "5",
     );
 }
+
+#[test]
+fn trait_default_method_with_own_type_param() {
+    assert_output(
+        r#"
+        trait Tr {
+            fn get<T>(&self, v: T) -> T {
+                v
+            }
+        }
+
+        struct S;
+
+        impl Tr for S {}
+
+        fn main() {
+            let s = S;
+            println!("{}", s.get(5u32));
+        }
+        "#,
+        "5",
+    );
+}
+
+#[test]
+fn trait_default_method_with_own_type_param_overridden() {
+    assert_output(
+        r#"
+        trait Tr {
+            fn get<T>(&self, v: T) -> T {
+                v
+            }
+        }
+
+        struct S;
+
+        impl Tr for S {
+            fn get<T>(&self, v: T) -> T {
+                v
+            }
+        }
+
+        fn main() {
+            let s = S;
+            println!("{}", s.get(7u32));
+        }
+        "#,
+        "7",
+    );
+}
+
+#[test]
+fn trait_default_method_own_type_param_from_turbofish() {
+    assert_output(
+        r#"
+        trait Named {
+            fn name() -> u32;
+        }
+
+        impl Named for u32 {
+            fn name() -> u32 {
+                7
+            }
+        }
+
+        trait Tr {
+            fn get<T: Named>(&self) -> u32 {
+                T::name()
+            }
+        }
+
+        struct S;
+
+        impl Tr for S {}
+
+        fn main() {
+            let s = S;
+            println!("{}", s.get::<u32>());
+        }
+        "#,
+        "7",
+    );
+}
+
+#[test]
+fn trait_default_method_own_type_param_unsatisfied_bound() {
+    assert_error!(
+        r#"
+        trait Named {
+            fn name() -> u32;
+        }
+
+        trait Tr {
+            fn get<T: Named>(&self) -> u32 {
+                T::name()
+            }
+        }
+
+        struct S;
+
+        impl Tr for S {}
+
+        fn main() {
+            let s = S;
+            println!("{}", s.get::<u32>());
+        }
+        "#,
+        @r#"
+    Error: the trait bound `u32: crate::Named` is not satisfied
+        ╭─[ main.rs:17:22 ]
+        │
+     17 │     println!("{}", s.get::<u32>());
+        │                      ─┬─
+        │                       ╰─── unsatisfied trait bound
+        │
+        ├─[ main.rs:17:22 ]
+        │
+      6 │     fn get<T: Named>(&self) -> u32 {
+        │            ────┬───
+        │                ╰───── trait bound introduced here
+        │
+     17 │     println!("{}", s.get::<u32>());
+        │                      ─┬─
+        │                       ╰─── trait `crate::Named` is not implemented for primitive type `u32`
+    ────╯
+    "#
+    );
+}

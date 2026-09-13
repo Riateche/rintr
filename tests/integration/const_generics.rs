@@ -1160,3 +1160,26 @@ fn const_arg_inferred_placeholder() {
         "3",
     );
 }
+
+#[test]
+fn trait_default_method_with_own_const_param() {
+    assert_output(
+        r#"
+        trait Tr {
+            fn get<const N: usize>(&self) -> usize {
+                N
+            }
+        }
+
+        struct S;
+
+        impl Tr for S {}
+
+        fn main() {
+            let s = S;
+            println!("{}", s.get::<4>());
+        }
+        "#,
+        "4",
+    );
+}
