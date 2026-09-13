@@ -9,6 +9,7 @@ use {
             StructOrVariantDefinition, TraitInstance, parameter::Parameters,
             trait_::instantiated_trait,
         },
+        ensure,
         error::{Context, Error, ErrorId, ErrorLevel, Result, WithErrSpan},
         execution,
         packages::{Definitions, TraitRequest},
@@ -359,6 +360,22 @@ impl FunctionDefinition {
         known_impl: Option<&(Type, TraitInstance)>,
         error_level: ErrorLevel,
     ) -> Result<FunctionDefinition> {
+        self.substitute_params_only(context, mapping, known_impl, error_level)?
+            .trait_default_to_concrete(context, error_level)
+    }
+
+    /// Apply `mapping` without then looking up the implementation behind a trait item.
+    ///
+    /// Only [`Self::resolve_trait_item`] wants this: it has already decided which item
+    /// runs, and going through [`Self::substitute_params`] to instantiate that item would
+    /// make it decide again, forever.
+    fn substitute_params_only(
+        &self,
+        context: Definitions<'_>,
+        mapping: &ParamMapping,
+        known_impl: Option<&(Type, TraitInstance)>,
+        error_level: ErrorLevel,
+    ) -> Result<FunctionDefinition> {
         if mapping.is_empty() {
             return Ok(self.clone());
         }
@@ -391,16 +408,16 @@ impl FunctionDefinition {
             builtin: self.0.builtin.clone(),
         };
 
-        Self(Arc::new(inner)).resolve_trait_item(context, error_level)
+        Ok(Self(Arc::new(inner)))
     }
 
-    /// Replace a trait item with the one its implementation provides, once `Self` is
-    /// known.
-    ///
-    /// A trait item is a placeholder: the code that runs lives in the `impl` for the
-    /// concrete type. Doing this here means execution only ever sees items that have an
-    /// implementation behind them.
-    fn resolve_trait_item(self, context: Definitions<'_>, error_level: ErrorLevel) -> Result<Self> {
+    /// If `self` is a trait default method, convert it to a concrete method from a
+    /// matching trait implementation. Otherwise, return `self` unchanged.
+    fn trait_default_to_concrete(
+        self,
+        context: Definitions<'_>,
+        error_level: ErrorLevel,
+    ) -> Result<Self> {
         if !self.0.implementation.is_trait_default() {
             return Ok(self);
         }
@@ -417,12 +434,21 @@ impl FunctionDefinition {
             error_level,
         )?;
         match trait_impl.item(&self.0.ident) {
-            // The implementation overrides this item.
-            Ok(item) => Ok(item
-                .as_method()
-                .context(ErrorLevel::Detailed, "trait item is not a method")?
-                .as_function()
-                .clone()),
+            Ok(item) => {
+                let replacement = item
+                    .as_method()
+                    .context(ErrorLevel::Detailed, "trait item is not a method")?
+                    .as_function();
+                // Replace `replacement`'s own (always unset) generic params with
+                // `self`'s (possibly already set) generic params.
+                let known_impl = (self_type, trait_instance);
+                replacement.substitute_params_only(
+                    context,
+                    &map_fn_params_to_trait_fn_params(replacement, &self.0.params, error_level)?,
+                    Some(&known_impl),
+                    error_level,
+                )
+            }
             // It doesn't, so the trait's own default is what runs.
             Err(_) => Ok(self),
         }
@@ -562,4 +588,27 @@ impl FunctionImplementation {
             FunctionImplementation::NoBody(item) => Cow::Borrowed(item.sig.ident.span()),
         }
     }
+}
+
+/// Map `from`'s own generic parameters to the corresponding `to`'s parameters.
+///
+/// A trait method and the impl method that provides it declare separate parameters, so the
+/// two only correspond by position.
+fn map_fn_params_to_trait_fn_params(
+    from: &FunctionDefinition,
+    to: &Parameters,
+    error_level: ErrorLevel,
+) -> Result<ParamMapping> {
+    let replacement_params = from.params().params();
+    ensure!(
+        replacement_params.len() == to.params().len(),
+        error_level,
+        "trait item `{}` and its implementation declare a different number of parameters",
+        from.ident(),
+    );
+    let mut mapping = ParamMapping::new();
+    for (param, (_, value)) in replacement_params.iter().zip(to.pairs()) {
+        mapping.insert_param_mapping(param.clone(), value.clone());
+    }
+    Ok(mapping)
 }
