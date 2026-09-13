@@ -38,7 +38,9 @@ pub use self::{
 
 use {
     crate::{
-        definitions::{ParamMapping, Parameter, ParameterValue, Parameters},
+        definitions::{
+            ParamMapping, Parameter, ParameterValue, Parameters, UnknownConstParamValue,
+        },
         type_::UnknownType,
         type_check::{block::Block, expression::Expression},
     },
@@ -135,7 +137,7 @@ fn member_text(member: &syn::Member) -> String {
 pub fn insert_unknowns_mapping(
     params: &Parameters,
     known_params: &[Parameter],
-    next_unknown_type_id: &mut u64,
+    next_unknown_id: &mut u64,
 ) -> ParamMapping {
     let mut mapping = ParamMapping::new();
     for (param, value) in params.pairs() {
@@ -166,9 +168,21 @@ pub fn insert_unknowns_mapping(
         if mapping.has_param(&key) {
             continue;
         }
-        let new_unknown_type = UnknownType::new(*next_unknown_type_id);
-        *next_unknown_type_id += 1;
-        mapping.insert_param_mapping(key, ParameterValue::Type(new_unknown_type.into()));
+        match key {
+            Parameter::Type(key) => {
+                let new_unknown_type = UnknownType::new(*next_unknown_id);
+                *next_unknown_id += 1;
+                mapping.insert_param_mapping(
+                    key.into(),
+                    ParameterValue::Type(new_unknown_type.into()),
+                );
+            }
+            Parameter::Const(key) => {
+                let new_unknown_value = UnknownConstParamValue::new(*next_unknown_id);
+                *next_unknown_id += 1;
+                mapping.insert_const_mapping(key.into(), new_unknown_value.into());
+            }
+        }
     }
     mapping
 }

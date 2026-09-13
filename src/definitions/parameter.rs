@@ -3,7 +3,7 @@
 mod const_;
 
 pub use self::const_::{
-    ConstParameter, ConstParameterValue, evaluate_const_param_expr,
+    ConstParameter, ConstParameterValue, UnknownConstParamValue, evaluate_const_param_expr,
     evaluate_const_param_expr_from_syn_type,
 };
 
@@ -24,6 +24,7 @@ use {
     std::{
         borrow::Cow,
         fmt::{self, Display, Formatter},
+        iter::once,
     },
     syn::{Ident, spanned::Spanned},
     tracing::error,
@@ -311,6 +312,10 @@ impl ParamMapping {
         }
     }
 
+    pub fn from_type_pair(from: Type, to: Type) -> Self {
+        Self::from_type_pairs(once((from, to)))
+    }
+
     pub fn insert_param_mapping(&mut self, param: Parameter, value: ParameterValue) {
         match (param, value) {
             (Parameter::Type(param), ParameterValue::Type(value)) => {
@@ -332,6 +337,19 @@ impl ParamMapping {
 
     pub fn insert_const_mapping(&mut self, from: ConstParameterValue, to: ConstParameterValue) {
         self.consts.insert(from, to);
+    }
+
+    pub fn from_const_pairs(
+        pairs: impl IntoIterator<Item = (ConstParameterValue, ConstParameterValue)>,
+    ) -> Self {
+        Self {
+            types: IndexMap::new(),
+            consts: pairs.into_iter().collect(),
+        }
+    }
+
+    pub fn from_const_pair(from: ConstParameterValue, to: ConstParameterValue) -> Self {
+        Self::from_const_pairs(once((from, to)))
     }
 
     pub fn add_from(&mut self, other: ParamMapping) {
@@ -372,6 +390,45 @@ impl ParamMapping {
                 .consts
                 .contains_key(&ConstParameterValue::Param(param.clone())),
         }
+    }
+
+    #[allow(dead_code)]
+    pub fn inverse(&self) -> ParamMapping {
+        ParamMapping {
+            types: self
+                .types
+                .iter()
+                .map(|(a, b)| (b.clone(), a.clone()))
+                .collect(),
+            consts: self
+                .consts
+                .iter()
+                .map(|(a, b)| (b.clone(), a.clone()))
+                .collect(),
+        }
+    }
+
+    #[allow(dead_code)]
+    pub fn substitute_params(
+        &self,
+        context: Definitions<'_>,
+        mapping: &ParamMapping,
+        error_level: ErrorLevel,
+    ) -> Result<Self> {
+        let mut output = ParamMapping::new();
+        for (from, to) in &self.types {
+            output.insert_type_mapping(
+                from.substitute_params(context, mapping, error_level)?,
+                to.substitute_params(context, mapping, error_level)?,
+            );
+        }
+        for (from, to) in &self.consts {
+            output.insert_const_mapping(
+                from.substitute_params(mapping),
+                to.substitute_params(mapping),
+            );
+        }
+        Ok(output)
     }
 }
 
