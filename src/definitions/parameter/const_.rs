@@ -4,6 +4,7 @@ use {
         definitions::{ParamMapping, Parameter},
         ensure,
         error::unsupported,
+        execution::MemoryRef,
         packages::Definitions,
         path_resolver::{PathContext, ValueDefinition, resolve_path_as_value_definition},
         type_::{IntegerType, IntegerValue, Type, syn_type_to_type},
@@ -112,6 +113,7 @@ pub enum ConstParameterValue {
     Char(char),
     Param(ConstParameter),
     Infer,
+    Unknown(UnknownConstParamValue),
 }
 
 impl Display for ConstParameterValue {
@@ -122,6 +124,7 @@ impl Display for ConstParameterValue {
             ConstParameterValue::Char(value) => write!(f, "{value:?}"),
             ConstParameterValue::Param(value) => write!(f, "{}", value.ident()),
             ConstParameterValue::Infer => write!(f, "_"),
+            ConstParameterValue::Unknown(unknown) => write!(f, "_unknown{}_", unknown.id()),
         }
     }
 }
@@ -152,23 +155,15 @@ impl ConstParameterValue {
             ConstParameterValue::Param(param) => {
                 !known_params.contains(&Parameter::Const(param.clone()))
             }
-            ConstParameterValue::Infer => true,
+            ConstParameterValue::Infer | ConstParameterValue::Unknown(_) => true,
         }
     }
 
     pub fn substitute_params(&self, mapping: &ParamMapping) -> Self {
-        match self {
-            ConstParameterValue::Integer(_)
-            | ConstParameterValue::Bool(_)
-            | ConstParameterValue::Char(_)
-            | ConstParameterValue::Infer => self.clone(),
-            ConstParameterValue::Param(value) => {
-                if let Some(mapped) = mapping.consts.get(value) {
-                    mapped.clone()
-                } else {
-                    ConstParameterValue::Param(value.clone())
-                }
-            }
+        if let Some(mapped) = mapping.consts.get(self) {
+            mapped.clone()
+        } else {
+            self.clone()
         }
     }
 
@@ -178,6 +173,34 @@ impl ConstParameterValue {
     #[must_use]
     pub fn is_infer(&self) -> bool {
         matches!(self, Self::Infer)
+    }
+
+    pub fn store(&self, memory: &MemoryRef) -> Result<()> {
+        match self {
+            ConstParameterValue::Integer(value) => value.store(memory),
+            ConstParameterValue::Bool(value) => memory.store_value(value),
+            ConstParameterValue::Char(value) => memory.store_value(value),
+            ConstParameterValue::Param(_)
+            | ConstParameterValue::Infer
+            | ConstParameterValue::Unknown(_) => bail!(
+                ErrorLevel::Detailed,
+                "invalid const param value at execution time: {:?}",
+                self
+            ),
+        }
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+pub struct UnknownConstParamValue(u64);
+
+impl UnknownConstParamValue {
+    pub fn new(id: u64) -> Self {
+        Self(id)
+    }
+
+    pub fn id(self) -> u64 {
+        self.0
     }
 }
 

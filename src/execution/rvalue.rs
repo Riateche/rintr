@@ -1,7 +1,10 @@
 //! The things that produce a value.
 
 use crate::{
-    definitions::{ConstDefinition, FunctionDefinition, ParamMapping, StructOrVariantDefinition},
+    definitions::{
+        ConstDefinition, ConstParameterValue, FunctionDefinition, ParamMapping,
+        StructOrVariantDefinition,
+    },
     error::{ErrorLevel, Result},
     execution::place::{Operand, Place},
     packages::Definitions,
@@ -48,6 +51,7 @@ pub enum Rvalue {
     },
     /// A literal. Its type is the type of the place being assigned.
     Literal(syn::Lit),
+    ConstParameterValue(ConstParameterValue),
     FunctionPointer(FunctionDefinition),
     Const(ConstDefinition),
     /// One of the handful of macros the interpreter implements natively.
@@ -95,7 +99,10 @@ impl Rvalue {
                     argument.for_each_place(f);
                 }
             }
-            Rvalue::Literal(_) | Rvalue::FunctionPointer(_) | Rvalue::Const(_) => {}
+            Rvalue::Literal(_)
+            | Rvalue::FunctionPointer(_)
+            | Rvalue::Const(_)
+            | Rvalue::ConstParameterValue(_) => {}
         }
     }
 }
@@ -155,6 +162,9 @@ impl Rvalue {
             ),
             Rvalue::Const(definition) => {
                 Rvalue::Const(definition.substitute_params(context, mapping, None, error_level)?)
+            }
+            Rvalue::ConstParameterValue(param) => {
+                Rvalue::ConstParameterValue(param.substitute_params(mapping))
             }
             Rvalue::Macro { kind, arguments } => Rvalue::Macro {
                 kind: *kind,

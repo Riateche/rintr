@@ -424,7 +424,9 @@ impl ExpressionKind {
                 e.substitute_params(context, mapping, error_level)?.into()
             }
             ExpressionKind::Const(e) => e.substitute_params(context, mapping, error_level)?.into(),
-            ExpressionKind::ConstParameter(e) => e.substitute_params(mapping).into(),
+            ExpressionKind::ConstParameter(e) => {
+                e.substitute_params(context, mapping, error_level)?.into()
+            }
             ExpressionKind::Range(e) => e.substitute_params(context, mapping, error_level)?.into(),
             ExpressionKind::Reference(e) => {
                 e.substitute_params(context, mapping, error_level)?.into()

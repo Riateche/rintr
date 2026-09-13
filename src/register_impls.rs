@@ -12,10 +12,7 @@ use {
     std::sync::Arc,
 };
 
-/// Registers `impl` blocks, skipping the ones we can't parse yet.
-///
-/// The three skipped-on-error calls below discard their error, so they all ask for
-/// [`ErrorLevel::Minimal`]: no message or backtrace is built for an impl we just skip.
+/// Registers `impl` blocks, skipping the ones we can't parse.
 pub fn register_impls<'a>(
     context: &mut InterpreterContext,
     scope_path: &ScopePath,

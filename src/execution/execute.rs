@@ -508,6 +508,9 @@ impl Rvalue {
                 };
                 literal.value(memory, context.error_level)?;
             }
+            Rvalue::ConstParameterValue(value) => {
+                value.store(memory)?;
+            }
             Rvalue::FunctionPointer(function) => {
                 memory.store_fn(function, context.memory())?;
             }

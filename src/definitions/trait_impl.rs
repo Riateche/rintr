@@ -678,7 +678,7 @@ impl ResolvedTraitImpl {
         let param_values = once(ParameterValue::Type(self_type.clone()))
             .chain(trait_instance.params().iter().cloned());
         for (from, to) in params.zip(param_values) {
-            mapping.insert(from.clone(), to);
+            mapping.insert_param_mapping(from.clone(), to);
         }
 
         for item in &remaining_trait_items {

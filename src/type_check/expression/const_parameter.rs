@@ -1,7 +1,9 @@
 use {
     crate::{
+        ErrorLevel,
         definitions::{ConstParameter, ConstParameterValue, ParamMapping},
         error::Result,
+        packages::Definitions,
         type_::Type,
         type_check::context::AnalysisContext,
     },
@@ -11,18 +13,16 @@ use {
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct ConstParameterExpression {
-    pub param: ConstParameter,
     pub type_: Type,
-    pub value: Option<ConstParameterValue>,
+    pub value: ConstParameterValue,
     pub syn_repr: syn::ExprPath,
 }
 
 impl ConstParameterExpression {
     pub fn new(param: ConstParameter, type_: Type, syn_repr: syn::ExprPath) -> Self {
         Self {
-            param,
             type_,
-            value: None,
+            value: param.into(),
             syn_repr,
         }
     }
@@ -31,17 +31,18 @@ impl ConstParameterExpression {
         context.equalize_types(&self.type_, &self.syn_repr.span(), self_type, None)
     }
 
-    pub fn substitute_params(&self, mapping: &ParamMapping) -> Self {
-        let mut new_expr = self.clone();
-        if let Some(mapped) = mapping.consts().get(&self.param) {
-            match mapped {
-                ConstParameterValue::Param(param) => {
-                    new_expr.param = param.clone();
-                    new_expr.value = None;
-                }
-                _ => new_expr.value = Some(mapped.clone()),
-            }
-        }
-        new_expr
+    pub fn substitute_params(
+        &self,
+        context: Definitions<'_>,
+        mapping: &ParamMapping,
+        error_level: ErrorLevel,
+    ) -> Result<Self> {
+        Ok(Self {
+            type_: self
+                .type_
+                .substitute_params(context, mapping, error_level)?,
+            value: self.value.substitute_params(mapping),
+            syn_repr: self.syn_repr.clone(),
+        })
     }
 }

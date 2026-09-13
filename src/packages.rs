@@ -1730,7 +1730,7 @@ fn infer_params_from_const_param_and_other(
     out: &mut ParamMapping,
     error_level: ErrorLevel,
 ) -> Result<()> {
-    match out.consts_mut().entry(param.clone()) {
+    match out.consts_mut().entry(param.clone().into()) {
         indexmap::map::Entry::Vacant(entry) => {
             entry.insert(other.clone());
         }

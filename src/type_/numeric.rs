@@ -309,6 +309,23 @@ impl IntegerValue {
             IntegerValue::USize(_) => IntegerType::USize,
         }
     }
+
+    pub fn store(&self, memory: &MemoryRef) -> Result<()> {
+        match self {
+            IntegerValue::I8(value) => memory.store_value(value),
+            IntegerValue::I16(value) => memory.store_value(value),
+            IntegerValue::I32(value) => memory.store_value(value),
+            IntegerValue::I64(value) => memory.store_value(value),
+            IntegerValue::I128(value) => memory.store_value(value),
+            IntegerValue::U8(value) => memory.store_value(value),
+            IntegerValue::U16(value) => memory.store_value(value),
+            IntegerValue::U32(value) => memory.store_value(value),
+            IntegerValue::U64(value) => memory.store_value(value),
+            IntegerValue::U128(value) => memory.store_value(value),
+            IntegerValue::ISize(value) => memory.store_value(value),
+            IntegerValue::USize(value) => memory.store_value(value),
+        }
+    }
 }
 
 impl Display for IntegerValue {
