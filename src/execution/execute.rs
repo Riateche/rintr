@@ -18,7 +18,7 @@ use {
             rvalue::{AggregateKind, Callee, Rvalue},
             statement::Arm,
         },
-        type_::Type,
+        type_::{Type, load_pointee},
         type_check::{Label, Literal, MacroKind},
     },
     proc_macro2::Span,
@@ -376,20 +376,18 @@ impl Place {
                     type_ = field_type;
                 }
                 Projection::Deref => {
-                    let target = match &type_ {
-                        Type::Ref(reference) => reference.target().clone(),
-                        Type::Pointer(pointer) => pointer.target().clone(),
-                        _ => bail!(Error::new(
+                    let Some(target) = type_.pointee().cloned() else {
+                        bail!(Error::new(
                             ErrorId::Internal,
                             span,
                             format!("cannot dereference `{type_}`"),
                             "not a reference",
                             context.error_level,
-                        )),
+                        ));
                     };
-                    let size = target.byte_size(context.interpreter).or_err_span(span)?;
-                    let address = memory.load_value::<usize>().or_err_span(span)?;
-                    memory = context.memory().load_ref(address, size).or_err_span(span)?;
+                    // Load target memory of this thin or wide pointer.
+                    memory =
+                        load_pointee(&memory, &target, context.interpreter).or_err_span(span)?;
                     type_ = target;
                 }
                 Projection::Index(_) => {
@@ -455,7 +453,13 @@ impl Rvalue {
             Rvalue::Ref { place, .. } => {
                 context.frame.ensure_operand_initialized(place)?;
                 let (target, _) = place.resolve(body, context)?;
-                memory.store_value(&target.addr())?;
+                let word = size_of::<usize>();
+                memory.slice(..word)?.store_value(&target.addr())?;
+                if let Some(slice) = type_.pointee().and_then(Type::as_slice) {
+                    // Slice pointers are wide.
+                    let count = slice.element_count(&target, context.interpreter)?;
+                    memory.slice(word..2 * word)?.store_value(&count)?;
+                }
             }
             Rvalue::Call { callee, arguments } => {
                 let function = match callee {
@@ -486,6 +490,7 @@ impl Rvalue {
                     &from,
                     memory,
                     to,
+                    context.interpreter,
                     &operand.span,
                     context.error_level,
                 )?;

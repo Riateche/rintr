@@ -1,7 +1,10 @@
 use {
     crate::{
-        ErrorLevel, PackageId, Result, definitions::ParamMapping, execution::MemoryRef,
-        packages::Definitions, type_::Type,
+        ErrorLevel, PackageId, Result,
+        definitions::ParamMapping,
+        execution::MemoryRef,
+        packages::Definitions,
+        type_::{Type, pointer_byte_size},
     },
     serde::{Deserialize, Serialize},
     std::fmt,
@@ -51,12 +54,12 @@ impl PointerType {
     }
 
     pub fn try_byte_size(&self, _context: Definitions<'_>) -> Result<Option<usize>> {
-        // TODO: wide pointers?
-        Ok(Some(size_of::<usize>()))
+        Ok(Some(pointer_byte_size(&self.target)))
     }
 
     pub fn display_value(&self, memory: &MemoryRef, _context: Definitions<'_>) -> Result<String> {
-        let addr = memory.load_value::<usize>()?;
+        // Only the address: Metadata is normally not shown, not even in `{:p}`.
+        let addr = memory.slice(..size_of::<usize>())?.load_value::<usize>()?;
         Ok(format!("0x{addr:x?}"))
     }
 }
