@@ -175,6 +175,18 @@ impl ConstParameterValue {
         matches!(self, Self::Infer)
     }
 
+    /// The value as a `usize`, when it is an usize integer.
+    pub fn as_usize(&self) -> Option<usize> {
+        match self {
+            ConstParameterValue::Integer(value) => value.as_usize(),
+            ConstParameterValue::Bool(_)
+            | ConstParameterValue::Char(_)
+            | ConstParameterValue::Param(_)
+            | ConstParameterValue::Infer
+            | ConstParameterValue::Unknown(_) => None,
+        }
+    }
+
     pub fn store(&self, memory: &MemoryRef) -> Result<()> {
         match self {
             ConstParameterValue::Integer(value) => value.store(memory),

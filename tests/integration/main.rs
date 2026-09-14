@@ -4,6 +4,7 @@
 use insta::assert_snapshot;
 
 mod alloc;
+mod arrays;
 mod assert;
 mod assignments;
 mod bool;

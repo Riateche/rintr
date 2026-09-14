@@ -319,8 +319,12 @@ impl BodyDisplay<'_> {
                 write!(f, "({})", self.operands(arguments))
             }
             Rvalue::Cast { operand, to } => write!(f, "{} as {to}", self.operand(operand)),
+            Rvalue::Repeat { operand, count } => {
+                write!(f, "[{}; {count}]", self.operand(operand))
+            }
             Rvalue::Aggregate { kind, operands } => match kind {
                 AggregateKind::Tuple => write!(f, "({})", self.operands(operands)),
+                AggregateKind::Array => write!(f, "[{}]", self.operands(operands)),
                 AggregateKind::StructOrVariant(definition) => {
                     // Operands are in declaration order, so they line up with the
                     // definition's fields and can be shown with their names.

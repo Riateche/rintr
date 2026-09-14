@@ -118,6 +118,19 @@ impl<'a, 'b> ExecutionContext<'a, 'b> {
                     pos += size;
                 }
             }
+            Type::Array(type_) => {
+                let count = type_
+                    .length_value()
+                    .context(self.error_level, "array length is not a concrete value")?;
+                let size = type_.element_layout(self.interpreter)?;
+                for index in 0..count {
+                    let projection = Projection::unnamed_field(index);
+                    let item_state = state.project(&projection);
+                    let item_place = place.clone().project(projection);
+                    let item_memory = memory.slice(index * size..(index + 1) * size)?;
+                    self.drop_value(&item_place, &item_state, &item_memory, type_.item())?;
+                }
+            }
             Type::Enum(_) | Type::Struct(_) => {
                 // TODO: how to detect no impl or error?
                 let drop_impl = self.interpreter.trait_impl(

@@ -422,6 +422,7 @@ pub fn resolve_path_as_import(
                 ResolvedImportPath::TypeNamespaceItem(TypeNamespaceItemKind::PrimitiveType(type_)),
             ),
             Type::Slice(_)
+            | Type::Array(_)
             | Type::Tuple(_)
             | Type::Enum(..)
             | Type::Struct(..)

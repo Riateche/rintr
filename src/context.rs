@@ -181,7 +181,7 @@ impl InterpreterContext {
             && use_cache
         {
             let file_name = format!(
-                "{}_{}_v1.package.postcard",
+                "{}_{}_v2.package.postcard",
                 slugify(config.package_id.id()),
                 digest
             );

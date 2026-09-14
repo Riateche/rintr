@@ -3,6 +3,7 @@
 use {
     super::{
         Expression, ExpressionKind,
+        array::ArrayExpression,
         assign::AssignExpression,
         binary::BinaryExpression,
         block::BlockExpression,
@@ -15,6 +16,7 @@ use {
         macro_::MacroExpression,
         match_::MatchExpression,
         reference::ReferenceExpression,
+        repeat::RepeatExpression,
         return_::ReturnExpression,
         struct_or_variant::StructOrVariantExpression,
         tuple::TupleExpression,
@@ -152,6 +154,8 @@ impl Expression {
             ExpressionKind::Cast(expression) => expression.lower(ctx, out),
             ExpressionKind::Reference(expression) => expression.lower(ctx, out),
             ExpressionKind::Tuple(expression) => expression.lower(ctx, out),
+            ExpressionKind::Array(expression) => expression.lower(ctx, out),
+            ExpressionKind::Repeat(expression) => expression.lower(ctx, out),
             ExpressionKind::StructOrVariant(expression) => expression.lower(ctx, out),
             ExpressionKind::Macro(expression) => expression.lower(ctx, out),
 
@@ -170,9 +174,6 @@ impl Expression {
                 "unresolved index",
                 ErrorLevel::Detailed,
             )),
-            ExpressionKind::Array(_) => {
-                bail!(unsupported(&span, "array expression", ErrorLevel::Detailed))
-            }
             ExpressionKind::Range(_) => {
                 bail!(unsupported(&span, "range expression", ErrorLevel::Detailed))
             }
@@ -473,6 +474,24 @@ impl TupleExpression {
         Ok(Lowered::Value(Rvalue::Aggregate {
             kind: AggregateKind::Tuple,
             operands: lower_operands(&self.fields, ctx, out)?,
+        }))
+    }
+}
+
+impl RepeatExpression {
+    fn lower(&self, ctx: &mut LoweringContext, out: &mut Out) -> Result<Lowered> {
+        Ok(Lowered::Value(Rvalue::Repeat {
+            operand: self.value.lower_operand(ctx, out)?,
+            count: self.length.clone(),
+        }))
+    }
+}
+
+impl ArrayExpression {
+    fn lower(&self, ctx: &mut LoweringContext, out: &mut Out) -> Result<Lowered> {
+        Ok(Lowered::Value(Rvalue::Aggregate {
+            kind: AggregateKind::Array,
+            operands: lower_operands(&self.elements, ctx, out)?,
         }))
     }
 }

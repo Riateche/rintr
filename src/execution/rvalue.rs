@@ -49,6 +49,15 @@ pub enum Rvalue {
         kind: AggregateKind,
         operands: Vec<Operand>,
     },
+    /// Build an array by copying one value into every element, `[value; count]`.
+    ///
+    /// Not an `Aggregate` with `count` copies of the operand: the operand is evaluated and
+    /// consumed once, and `count` may still be a const parameter at lowering time, resolved
+    /// by `substitute_params` per call site.
+    Repeat {
+        operand: Operand,
+        count: ConstParameterValue,
+    },
     /// A literal. Its type is the type of the place being assigned.
     Literal(syn::Lit),
     ConstParameterValue(ConstParameterValue),
@@ -74,13 +83,16 @@ pub enum Callee {
 pub enum AggregateKind {
     Tuple,
     StructOrVariant(StructOrVariantDefinition),
+    Array,
 }
 
 impl Rvalue {
     /// Visit every place this rvalue mentions, including those in a short-circuit block.
     pub fn for_each_place(&self, f: &mut impl FnMut(&Place)) {
         match self {
-            Rvalue::Place(operand) | Rvalue::Cast { operand, .. } => operand.for_each_place(f),
+            Rvalue::Place(operand)
+            | Rvalue::Cast { operand, .. }
+            | Rvalue::Repeat { operand, .. } => operand.for_each_place(f),
             Rvalue::Ref { place, .. } => place.for_each_place(f),
             Rvalue::Call { callee, arguments } => {
                 if let Callee::Place(operand) = callee {
@@ -147,6 +159,7 @@ impl Rvalue {
             Rvalue::Aggregate { kind, operands } => Rvalue::Aggregate {
                 kind: match kind {
                     AggregateKind::Tuple => AggregateKind::Tuple,
+                    AggregateKind::Array => AggregateKind::Array,
                     AggregateKind::StructOrVariant(definition) => AggregateKind::StructOrVariant(
                         definition.substitute_params(context, mapping, error_level)?,
                     ),
@@ -155,6 +168,10 @@ impl Rvalue {
                     .iter()
                     .map(|v| v.substitute_params(context, mapping, error_level))
                     .collect::<Result<Vec<_>>>()?,
+            },
+            Rvalue::Repeat { operand, count } => Rvalue::Repeat {
+                operand: operand.substitute_params(context, mapping, error_level)?,
+                count: count.substitute_params(mapping),
             },
             Rvalue::Literal(literal) => Rvalue::Literal(literal.clone()),
             Rvalue::FunctionPointer(function) => Rvalue::FunctionPointer(

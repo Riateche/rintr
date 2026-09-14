@@ -1362,8 +1362,14 @@ impl<'a> Definitions<'a> {
     }
 
     pub fn is_copy(&self, type_: &Type) -> bool {
+        // There is no `impl Copy` for tuples in core source, so we have to hardcode it.
         if let Type::Tuple(type_) = type_ {
             return type_.fields().iter().all(|t| self.is_copy(t));
+        }
+
+        // TODO: it should recognize real `impl Copy for [T; N]` that exists in core source.
+        if let Type::Array(type_) = type_ {
+            return self.is_copy(type_.item());
         }
         // TODO: how to report errors?
         self.trait_impl(
@@ -1667,6 +1673,15 @@ fn infer_params_from_type_point(
                     infer_params_from_type_point(expected, provided, out, error_level)?;
                 }
             }
+        }
+        (Type::Array(expected), Type::Array(provided)) => {
+            infer_params_from_type_point(expected.item(), provided.item(), out, error_level)?;
+            infer_params_from_param_point(
+                &ParameterValue::Const(expected.length().clone()),
+                &ParameterValue::Const(provided.length().clone()),
+                out,
+                error_level,
+            )?;
         }
         (Type::Enum(expected), Type::Enum(provided)) => {
             if expected.enum_scope_path() == provided.enum_scope_path()

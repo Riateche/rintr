@@ -745,3 +745,131 @@ fn mutable_index_through_deref_uses_deref_mut() {
     "
     );
 }
+
+#[test]
+fn array_literal_becomes_an_aggregate() {
+    assert_body!(
+        r#"
+        fn build() -> [u8; 3] {
+            [1, 2, 3]
+        }
+
+        fn main() {}
+        "#,
+        "build",
+        @"
+    fn build() -> [u8; 3] {
+        let _return: [u8; 3];
+        let _low1: u8;
+        let _low2: u8;
+        let _low3: u8;
+
+        {
+            _low1 = 1;
+            _low2 = 2;
+            _low3 = 3;
+            _return = [_low1, _low2, _low3];
+            drop _low3, _low2, _low1;
+        }
+    }
+    "
+    );
+}
+
+#[test]
+fn repeat_becomes_a_repeat_rvalue() {
+    assert_body!(
+        r#"
+        fn build() -> [u8; 4] {
+            [7; 4]
+        }
+
+        fn main() {}
+        "#,
+        "build",
+        @"
+    fn build() -> [u8; 4] {
+        let _return: [u8; 4];
+        let _low1: u8;
+
+        {
+            _low1 = 7;
+            _return = [_low1; 4];
+            drop _low1;
+        }
+    }
+    "
+    );
+}
+
+/// The count is a `ConstParameterValue`, so a const-generic length survives lowering as the
+/// parameter itself and is only turned into a number when the call site substitutes it.
+#[test]
+fn repeat_keeps_a_const_generic_count() {
+    assert_body!(
+        r#"
+        fn build<const N: usize>() -> [u8; N] {
+            [7; N]
+        }
+
+        fn main() {
+            println!("{}", build::<3>());
+        }
+        "#,
+        "build",
+        @"
+    fn build() -> [u8; N] {
+        let _return: [u8; N];
+        let _low1: u8;
+
+        {
+            _low1 = 7;
+            _return = [_low1; N];
+            drop _low1;
+        }
+    }
+    "
+    );
+}
+
+/// An array is dropped by a single statement, like any other aggregate: the walk over its
+/// elements belongs to execution, which knows the length, not to the lowering.
+#[test]
+fn array_is_dropped_as_a_whole() {
+    assert_body!(
+        r#"
+        struct S(u32);
+
+        impl Drop for S {
+            fn drop(&mut self) {}
+        }
+
+        fn build() {
+            let a = [S(1), S(2)];
+        }
+
+        fn main() {}
+        "#,
+        "build",
+        @"
+    fn build() -> () {
+        let a: [crate::S; 2];
+        let _return: ();
+        let _low1: u32;
+        let _low2: crate::S;
+        let _low3: u32;
+        let _low4: crate::S;
+
+        {
+            _low1 = 1;
+            _low2 = crate::S(_low1);
+            _low3 = 2;
+            _low4 = crate::S(_low3);
+            a = [_low2, _low4];
+            drop _low4, _low3, _low2, _low1;
+        }
+        drop a;
+    }
+    "
+    );
+}
