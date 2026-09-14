@@ -131,13 +131,44 @@ pub fn execute_expecting_error(code: &str) -> String {
         ),
         Err(err) => {
             println!("err: {err:?}");
-            let err_text = with_thread_local_config_for_test(|| err.to_string());
-
-            let regex1 = Regex::new(r#"├─\[ core\.rs:\d+:\d+ \]\n(\s*)│\s*\d+\s*│"#).unwrap();
-            let err_text = regex1.replace_all(&err_text, "├─[ core.rs:999:9 ]\n$1│\n$1│");
-            err_text.into_owned()
+            hide_core_line_numbers(&with_thread_local_config_for_test(|| err.to_string()))
         }
     }
+}
+
+/// Replace every line number that points into `core` with a fixed one.
+///
+/// They move whenever the toolchain's standard library does, and they can also depend on
+/// current system.
+/// Both the header of a `core.rs` group and every source line quoted inside it are blanked;
+/// `main.rs` groups keep their numbers, since those are the ones a test is actually about.
+fn hide_core_line_numbers(text: &str) -> String {
+    let header = Regex::new(r"^(\s*[╭├]─\[ )([^:\]]+)(:)\d+:\d+( \])").unwrap();
+    let quoted_line = Regex::new(r"^(\s*)(\d+)( *│)").unwrap();
+    let mut in_core = false;
+    let mut output = String::with_capacity(text.len());
+    for line in text.split_inclusive('\n') {
+        if let Some(captures) = header.captures(line) {
+            in_core = &captures[2] == "core.rs";
+            if in_core {
+                output.push_str(&header.replace(line, "${1}${2}${3}999:9${4}"));
+                continue;
+            }
+        } else if in_core && let Some(captures) = quoted_line.captures(line) {
+            // Blanked rather than dropped, so the `│` column stays where it was and the
+            // annotations underneath still line up with the code they point at.
+            let blanked = format!(
+                "{}{}{}",
+                &captures[1],
+                " ".repeat(captures[2].len()),
+                &captures[3]
+            );
+            output.push_str(&quoted_line.replace(line, blanked.as_str()));
+            continue;
+        }
+        output.push_str(line);
+    }
+    output
 }
 
 /// Load `code` and render the lowered body of `fn_name` as Rust-like source.
