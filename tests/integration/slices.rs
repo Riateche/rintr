@@ -4,6 +4,10 @@
 //! is that the count lives in the pointer rather than in the type, so `&[T]` is two words --
 //! address and element count -- where every other reference is one.
 //!
+//! Following a pointer to a slice produces a place typed `[T; n]`, so the length travels with
+//! the place instead of being re-derived from its byte length -- which is what makes an
+//! element with no size at all work.
+//!
 //! Nothing here relies on a coercion: `&a` is still a `&[T; N]`, so an array reaches a slice
 //! through an explicit `as` cast until unsizing lands. `array_does_not_coerce_yet` pins that.
 
@@ -225,31 +229,39 @@ fn slice_has_no_size() {
     );
 }
 
-/// A wide pointer records how many elements there are, but the memory a slice place
-/// designates records only how many bytes -- so a zero-sized element loses the count.
-/// Refused at the cast, rather than silently producing a slice that fails at every use.
+/// The length lives in the pointer, so it survives an element with no size at all -- which
+/// is why following a pointer to a slice produces a `[T; n]` place rather than a `[T]` one.
 #[test]
-fn zero_sized_elements_are_not_supported() {
-    assert_error!(
+fn zero_sized_elements() {
+    assert_output(
         r#"
+        struct U;
+
         fn show(s: &[()]) {
-            println!("{}", 1);
+            println!("{}", s);
+        }
+
+        fn show_u(s: &[U]) {
+            println!("{}", s);
         }
 
         fn main() {
             let a = [(); 3];
+            let b = [(); 5];
+            let c: [(); 0] = [];
+            let d = [U, U];
             show(&a as &[()]);
+            show(&b as &[()]);
+            show(&c as &[()]);
+            show_u(&d as &[U]);
         }
         "#,
-        @"
-    Error: unsupported slice of zero-sized `()`
-       ╭─[ main.rs:7:10 ]
-       │
-     7 │     show(&a as &[()]);
-       │          ─┬
-       │           ╰── unsupported
-    ───╯
-    "
+        "
+        [(), (), ()]
+        [(), (), (), (), ()]
+        []
+        [U, U]
+        ",
     );
 }
 

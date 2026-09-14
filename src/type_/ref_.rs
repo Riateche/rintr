@@ -60,8 +60,11 @@ impl RefType {
     }
 
     pub fn display_value(&self, memory: &MemoryRef, context: Definitions<'_>) -> Result<String> {
-        let target_memory = load_pointee(memory, &self.target, context)?;
-        self.target.display_value(&target_memory, context)
+        // Note: `display_value` is not supported for `[T]`.
+        // For slices, `load_pointee` returns `[T; N]` type with known length,
+        // so it's more suitable for displaying.
+        let (target_memory, target) = load_pointee(memory, &self.target, context)?;
+        target.display_value(&target_memory, context)
     }
 }
 

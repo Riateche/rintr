@@ -130,6 +130,10 @@ impl Display for ConstParameterValue {
 }
 
 impl ConstParameterValue {
+    pub fn from_usize(value: usize) -> ConstParameterValue {
+        ConstParameterValue::Integer(IntegerValue::USize(value))
+    }
+
     /// Returns `true` if the const parameter value is [`Integer`].
     ///
     /// [`Integer`]: ConstParameterValue::Integer

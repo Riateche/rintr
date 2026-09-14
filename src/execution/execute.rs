@@ -385,10 +385,9 @@ impl Place {
                             context.error_level,
                         ));
                     };
-                    // Load target memory of this thin or wide pointer.
-                    memory =
+                    // A slice comes back as `[T; n]`: the length moves into the type.
+                    (memory, type_) =
                         load_pointee(&memory, &target, context.interpreter).or_err_span(span)?;
-                    type_ = target;
                 }
                 Projection::Index(_) => {
                     bail!(unsupported(span, "indexing", context.error_level))
@@ -452,12 +451,25 @@ impl Rvalue {
             }
             Rvalue::Ref { place, .. } => {
                 context.frame.ensure_operand_initialized(place)?;
-                let (target, _) = place.resolve(body, context)?;
+                let (target, target_type) = place.resolve(body, context)?;
                 let word = size_of::<usize>();
                 memory.slice(..word)?.store_value(&target.addr())?;
-                if let Some(slice) = type_.pointee().and_then(Type::as_slice) {
-                    // Slice pointers are wide.
-                    let count = slice.element_count(&target, context.interpreter)?;
+                if type_.pointee().is_some_and(Type::is_unsized) {
+                    // Slice pointers are wide. Every slice place is typed `[T; n]`, so the
+                    // length is there to be read whether it came from an array or a pointer.
+                    let Type::Array(array) = &target_type else {
+                        bail!(Error::new(
+                            ErrorId::Internal,
+                            span,
+                            format!("cannot take a reference to `{target_type}` as `{type_}`"),
+                            "not a slice",
+                            context.error_level,
+                        ));
+                    };
+                    let count = array
+                        .length_value()
+                        .context(context.error_level, "array length is not a concrete value")
+                        .or_err_span(span)?;
                     memory.slice(word..2 * word)?.store_value(&count)?;
                 }
             }
@@ -490,7 +502,6 @@ impl Rvalue {
                     &from,
                     memory,
                     to,
-                    context.interpreter,
                     &operand.span,
                     context.error_level,
                 )?;
