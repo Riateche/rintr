@@ -315,6 +315,29 @@ impl Type {
         }
     }
 
+    /// Target of a reference or pointer type.
+    pub fn pointee(&self) -> Option<&Type> {
+        match self {
+            Type::Ref(type_) => Some(type_.target()),
+            Type::Pointer(type_) => Some(type_.target()),
+            _ => None,
+        }
+    }
+
+    pub fn as_slice(&self) -> Option<&SliceType> {
+        if let Self::Slice(v) = self {
+            Some(v)
+        } else {
+            None
+        }
+    }
+
+    /// Whether a reference or pointer to this type has to carry metadata beside the address.
+    // TODO: `str` belongs here too, once it has a runtime representation at all.
+    pub fn is_unsized(&self) -> bool {
+        matches!(self, Type::Slice(_))
+    }
+
     /// Returns `true` if the type is [`Tuple`].
     ///
     /// [`Tuple`]: Type::Tuple
@@ -415,6 +438,12 @@ impl Type {
         matches!(self, Self::Ref(..))
     }
 
+    /// Returns `true` if the type is a `*mut` pointer.
+    #[must_use]
+    pub fn is_ptr_mut(&self) -> bool {
+        matches!(self, Self::Pointer(type_) if type_.is_mutable())
+    }
+
     /// Returns `true` if the type is [`GenericParameter`].
     ///
     /// [`GenericParameter`]: Type::GenericParameter
@@ -513,6 +542,36 @@ impl<'a> Iterator for AllInnerConstParams<'a> {
 }
 
 impl<'a> FusedIterator for AllInnerConstParams<'a> {}
+
+/// How wide a reference or pointer to `target` is: one word, plus one for a slice's length.
+pub fn pointer_byte_size(target: &Type) -> usize {
+    if target.is_unsized() {
+        2 * size_of::<usize>()
+    } else {
+        size_of::<usize>()
+    }
+}
+
+/// The memory a reference or pointer stored in `memory` designates.
+///
+/// For a thin pointer, target size in memory comes from the statically known target type.
+/// For a wide pointer (e.g. `&[T]` or `&dyn T`), it comes from the pointer's second part.
+pub fn load_pointee(
+    memory: &MemoryRef,
+    target: &Type,
+    context: Definitions<'_>,
+) -> Result<MemoryRef> {
+    let word = size_of::<usize>();
+    let addr = memory.slice(..word)?.load_value::<usize>()?;
+    let size = match target {
+        Type::Slice(slice) => {
+            let count = memory.slice(word..2 * word)?.load_value::<usize>()?;
+            slice.byte_size_for_count(count, context)?
+        }
+        _ => target.byte_size(context)?,
+    };
+    context.memory.load_ref(addr, size)
+}
 
 pub(crate) fn lang_type_scope(name: &str) -> ScopePath {
     ScopePath::new_package_root(LANGUAGE_PRELUDE_PACKAGE_ID.clone()).join(ScopePathComponent::Type(

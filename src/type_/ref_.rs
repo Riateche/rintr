@@ -5,7 +5,7 @@ use {
         error::{ErrorLevel, Result},
         execution::MemoryRef,
         packages::Definitions,
-        type_::Type,
+        type_::{Type, load_pointee, pointer_byte_size},
     },
     serde::{Deserialize, Serialize},
     std::fmt::{self, Display},
@@ -56,14 +56,11 @@ impl RefType {
     }
 
     pub fn try_byte_size(&self, _context: Definitions<'_>) -> Result<Option<usize>> {
-        // TODO: wide pointers
-        Ok(Some(size_of::<usize>()))
+        Ok(Some(pointer_byte_size(&self.target)))
     }
 
     pub fn display_value(&self, memory: &MemoryRef, context: Definitions<'_>) -> Result<String> {
-        let addr = memory.load_value::<usize>()?;
-        let size = self.target.byte_size(context)?;
-        let target_memory = context.memory.load_ref(addr, size)?;
+        let target_memory = load_pointee(memory, &self.target, context)?;
         self.target.display_value(&target_memory, context)
     }
 }

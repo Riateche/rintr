@@ -1,8 +1,9 @@
 use {
     crate::{
         bail,
-        error::{Error, ErrorId, ErrorLevel, Result},
+        error::{Context, Error, ErrorId, ErrorLevel, Result, WithErrSpan},
         execution::MemoryRef,
+        packages::Definitions,
         type_::{IntegerType, IntegerValue, Type},
     },
     syn::spanned::Spanned,
@@ -14,9 +15,23 @@ pub fn cast_value(
     source_type: &Type,
     output_memory: &MemoryRef,
     destination_type: &Type,
+    context: Definitions<'_>,
     span: &impl Spanned,
     error_level: ErrorLevel,
 ) -> Result<MemoryRef> {
+    if let Some(output) = cast_unsize(
+        source,
+        source_type,
+        output_memory,
+        destination_type,
+        context,
+        error_level,
+    )
+    .or_err_span(span)?
+    {
+        return Ok(output);
+    }
+
     if let Some(source_value) = CastSourceValue::load(source, source_type)? {
         if let Some(destination_int_type) =
             destination_type.as_numeric().and_then(|t| t.as_integer())
@@ -36,6 +51,48 @@ pub fn cast_value(
         "an `as` expression can only be used to convert between primitive types or to coerce to a specific trait object",
         error_level
     ));
+}
+
+/// `&[T; N] as &[T]`, and the same for `&mut`, `*const` and `*mut`.
+///
+/// Returns `None` when source and destination types are not eligible for this kind of cast.
+///
+/// Nothing behind the pointer is converted: the address is copied as it stands, and the
+/// array's length becomes the pointer's.
+fn cast_unsize(
+    source: &MemoryRef,
+    source_type: &Type,
+    output_memory: &MemoryRef,
+    destination_type: &Type,
+    context: Definitions<'_>,
+    error_level: ErrorLevel,
+) -> Result<Option<MemoryRef>> {
+    let (Some(Type::Array(array)), Some(Type::Slice(slice))) =
+        (source_type.pointee(), destination_type.pointee())
+    else {
+        return Ok(None);
+    };
+    if array.item() != slice.item() {
+        return Ok(None);
+    }
+    let source_is_mut = source_type.is_ref_mut() || source_type.is_ptr_mut();
+    let destination_is_mut = destination_type.is_ref_mut() || destination_type.is_ptr_mut();
+    if !source_is_mut && destination_is_mut {
+        return Ok(None);
+    }
+
+    // Asked for its refusal of a zero-sized element, not for the number. A slice of those
+    // could be built here and then fail at every use, and the cast is the better place to
+    // say so.
+    slice.element_size(context)?;
+    let count = array
+        .length_value()
+        .context(error_level, "array length is not a concrete value")?;
+    let word = size_of::<usize>();
+    let addr = source.slice(..word)?.load_value::<usize>()?;
+    output_memory.slice(..word)?.store_value(&addr)?;
+    output_memory.slice(word..2 * word)?.store_value(&count)?;
+    Ok(Some(output_memory.clone()))
 }
 
 type CastSourceValue = IntegerValue;
