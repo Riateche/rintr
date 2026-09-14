@@ -817,36 +817,50 @@ impl Packages {
                 error_level,
             )
         })?;
-        let trait_impl = trait_impl.substitute_params(ctx, &mapping, error_level)?;
-        if trait_impl.type_() == type_ && trait_.matches(trait_impl.trait_instance()) {
-            Ok(trait_impl)
-        } else if trait_impl.type_() != type_ {
+        // Whether the candidate applies is decided from its self type and trait instance
+        // alone, before the impl as a whole is substituted. Substituting it also substitutes
+        // its items, and resolving an associated type in an item's signature asks for an impl
+        // again -- so a candidate that was never going to match can send the search round in
+        // circles. `core`'s `impl<T> BitOr<NonZero<T>> for T where T: BitOr<Output = T>` is
+        // one: proving `i8: BitOr` offers it as a candidate, and substituting its
+        // `fn bitor(self, rhs: NonZero<T>) -> <T as BitOr>::Output` asks for `i8: BitOr`
+        // once more, forever. Checked here, it is rejected the moment its `Rhs` turns out to
+        // be `NonZero<i8>` rather than `i8`.
+        //
+        // `ResolvedTraitImpl::substitute_params` derives both the same way, so nothing is
+        // lost by asking before it rather than after.
+        let new_type = trait_impl
+            .type_()
+            .substitute_params(ctx, &mapping, error_level)?;
+        if new_type != *type_ {
             bail!(Error::new(
                 ErrorId::Internal,
                 &trait_impl.syn_item().impl_token,
                 format!(
                     "this `impl` is not applicable: type mismatch after substitution: \
-                     looking for `{}`, got `{}`",
-                    type_,
-                    trait_impl.type_()
-                ),
-                "not applicable",
-                error_level,
-            ));
-        } else {
-            bail!(Error::new(
-                ErrorId::Internal,
-                &trait_impl.syn_item().impl_token,
-                format!(
-                    "this `impl` is not applicable: trait mismatch after substitution: \
-                     looking for `{}`, got `{}`",
-                    trait_,
-                    trait_impl.trait_instance()
+                     looking for `{type_}`, got `{new_type}`"
                 ),
                 "not applicable",
                 error_level,
             ));
         }
+        let new_trait_instance =
+            trait_impl
+                .trait_instance()
+                .substitute_params(ctx, &mapping, error_level)?;
+        if !trait_.matches(&new_trait_instance) {
+            bail!(Error::new(
+                ErrorId::Internal,
+                &trait_impl.syn_item().impl_token,
+                format!(
+                    "this `impl` is not applicable: trait mismatch after substitution: \
+                     looking for `{trait_}`, got `{new_trait_instance}`"
+                ),
+                "not applicable",
+                error_level,
+            ));
+        }
+        trait_impl.substitute_params(ctx, &mapping, error_level)
     }
 
     fn trait_impls(

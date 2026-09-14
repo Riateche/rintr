@@ -15,18 +15,31 @@ fn unnightly(code: &str) -> String {
 
     let regex2 = Regex::new(r"\sconst impl").expect("invalid regex");
 
+    // `impl<..> const Trait for X` is `impl<..> Trait for X`. The `const` sits after the
+    // generic parameter list, so `impl const` never sees it, and the `const N: usize` of a
+    // const generic must survive -- hence the anchor on the closing `>` of the list. The
+    // match is stopped by `{`, `}` and `;` so it cannot wander out of an impl header, and
+    // the whitespace around `const` is preserved so that line numbers in `core` do not
+    // shift.
+    let impl_const = Regex::new(r"(?s)(\bimpl\b[^{};]*?>)(\s*)const[ \t]+").expect("invalid regex");
+
+    // `[const] Trait` is `Trait`, plus a promise about const contexts that means nothing
+    // here. It has to go rather than stay: `syn` parses it as a verbatim bound, which the
+    // bound parser drops -- so `trait DerefMut: [const] Deref` would lose its supertrait,
+    // and with it `Self::Target`. Only spaces and tabs after the token are taken with it,
+    // never a newline: a bound long enough to wrap puts the newline right there, and
+    // swallowing it would shift every line number in `core` after this point.
+    let bracket_const = Regex::new(r"\[const\][ \t]*").expect("invalid regex");
+
     let code = regex.replace_all(&code, "");
     let code = regex2.replace_all(&code, " impl");
+    let code = impl_const.replace_all(&code, "${1}${2}");
+    let code = bracket_const.replace_all(&code, "");
     code.replace("const trait", "trait")
         .replace("const unsafe trait", "unsafe trait")
         .replace(" + const ", " + ")
         .replace("impl const", "impl")
         .replace("is !null", "")
-        // `[const] Trait` is `Trait`, plus a promise about const contexts that means
-        // nothing here. It has to go rather than stay: `syn` parses it as a verbatim
-        // bound, which the bound parser drops -- so `trait DerefMut: [const] Deref`
-        // would lose its supertrait, and with it `Self::Target`.
-        .replace("[const] ", "")
 }
 
 // Tests are not supported in build scripts, so we'll just call it from `main`.
@@ -66,6 +79,33 @@ fn test_unnightly() {
     assert_eq!(
         unnightly(r"impl<T: PointeeSized, U: PointeeSized> CoerceUnsized<*const U is !null>"),
         "impl<T: PointeeSized, U: PointeeSized> CoerceUnsized<*const U>"
+    );
+    // `const` after the generic parameter list of an `impl`, in the three shapes `core`
+    // writes it in. The `const N : usize` of a const generic must survive all of them.
+    assert_eq!(
+        unnightly("unsafe impl<T> const SliceIndex<[T]> for usize {"),
+        "unsafe impl<T> SliceIndex<[T]> for usize {"
+    );
+    assert_eq!(
+        unnightly("impl<T, const N : usize> const Copy for [T; N] {"),
+        "impl<T, const N : usize> Copy for [T; N] {"
+    );
+    assert_eq!(
+        unnightly("impl<T, const N : usize> Copy for [T; N] {"),
+        "impl<T, const N : usize> Copy for [T; N] {"
+    );
+    // A header long enough to wrap keeps its line breaks, so that spans reported against
+    // `core` still point at the right line. Written with escapes rather than as a block
+    // string because the space `[const]` leaves behind at a line end is significant.
+    assert_eq!(
+        unnightly(
+            "impl<T, I, const N : usize> const Index<I> for [T; N] where [T]: [const]\n    Index<I> {"
+        ),
+        "impl<T, I, const N : usize> Index<I> for [T; N] where [T]: \n    Index<I> {"
+    );
+    assert_eq!(
+        unnightly("impl<T, I>\n    const ops::Index<I> for [T] where I: [const] SliceIndex<[T]> {"),
+        "impl<T, I>\n    ops::Index<I> for [T] where I: SliceIndex<[T]> {"
     );
     assert_eq!(
         unnightly(
