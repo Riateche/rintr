@@ -324,14 +324,6 @@ impl Type {
         }
     }
 
-    pub fn as_slice(&self) -> Option<&SliceType> {
-        if let Self::Slice(v) = self {
-            Some(v)
-        } else {
-            None
-        }
-    }
-
     /// Whether a reference or pointer to this type has to carry metadata beside the address.
     // TODO: `str` belongs here too, once it has a runtime representation at all.
     pub fn is_unsized(&self) -> bool {
@@ -552,25 +544,33 @@ pub fn pointer_byte_size(target: &Type) -> usize {
     }
 }
 
-/// The memory a reference or pointer stored in `memory` designates.
+/// The place a reference or pointer designates: its memory, and the type of what lives there.
 ///
 /// For a thin pointer, target size in memory comes from the statically known target type.
 /// For a wide pointer (e.g. `&[T]` or `&dyn T`), it comes from the pointer's second part.
+///
+/// For a slice the pointee type is returned as `[T; n]` rather than `[T]`,
+/// with `n` from the pointer's second word. Memory alone cannot carry the length
+/// because it wouldn't work for slices with zero-sized items.
 pub fn load_pointee(
     memory: &MemoryRef,
     target: &Type,
     context: Definitions<'_>,
-) -> Result<MemoryRef> {
+) -> Result<(MemoryRef, Type)> {
     let word = size_of::<usize>();
+    // Sliced rather than loaded whole: `load_value::<usize>` wants exactly one word.
     let addr = memory.slice(..word)?.load_value::<usize>()?;
-    let size = match target {
+    let (size, target) = match target {
         Type::Slice(slice) => {
             let count = memory.slice(word..2 * word)?.load_value::<usize>()?;
-            slice.byte_size_for_count(count, context)?
+            (
+                slice.byte_size_for_count(count, context)?,
+                ArrayType::new(slice.item().clone(), ConstParameterValue::from_usize(count)).into(),
+            )
         }
-        _ => target.byte_size(context)?,
+        _ => (target.byte_size(context)?, target.clone()),
     };
-    context.memory.load_ref(addr, size)
+    Ok((context.memory.load_ref(addr, size)?, target))
 }
 
 pub(crate) fn lang_type_scope(name: &str) -> ScopePath {

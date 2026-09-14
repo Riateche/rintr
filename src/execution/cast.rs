@@ -3,7 +3,6 @@ use {
         bail,
         error::{Context, Error, ErrorId, ErrorLevel, Result, WithErrSpan},
         execution::MemoryRef,
-        packages::Definitions,
         type_::{IntegerType, IntegerValue, Type},
     },
     syn::spanned::Spanned,
@@ -15,7 +14,6 @@ pub fn cast_value(
     source_type: &Type,
     output_memory: &MemoryRef,
     destination_type: &Type,
-    context: Definitions<'_>,
     span: &impl Spanned,
     error_level: ErrorLevel,
 ) -> Result<MemoryRef> {
@@ -24,7 +22,6 @@ pub fn cast_value(
         source_type,
         output_memory,
         destination_type,
-        context,
         error_level,
     )
     .or_err_span(span)?
@@ -64,7 +61,6 @@ fn cast_unsize(
     source_type: &Type,
     output_memory: &MemoryRef,
     destination_type: &Type,
-    context: Definitions<'_>,
     error_level: ErrorLevel,
 ) -> Result<Option<MemoryRef>> {
     let (Some(Type::Array(array)), Some(Type::Slice(slice))) =
@@ -81,10 +77,6 @@ fn cast_unsize(
         return Ok(None);
     }
 
-    // Asked for its refusal of a zero-sized element, not for the number. A slice of those
-    // could be built here and then fail at every use, and the cast is the better place to
-    // say so.
-    slice.element_size(context)?;
     let count = array
         .length_value()
         .context(error_level, "array length is not a concrete value")?;
