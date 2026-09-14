@@ -26,8 +26,11 @@ pub enum TypeKey {
     Str,
     Never,
     Slice(Box<TypeKey>),
+    /// The length is deliberately dropped.
+    Array(Box<TypeKey>),
     Tuple(Vec<TypeKey>),
-    /// Generic arguments are deliberately dropped -- the path alone identifies the enum.
+    /// Generic arguments are deliberately dropped --
+    /// the path alone identifies the enum or struct.
     Enum(ScopePath),
     Struct(ScopePath),
     Fn {
@@ -52,6 +55,7 @@ impl TypeKey {
             Type::Str => TypeKey::Str,
             Type::Never => TypeKey::Never,
             Type::Slice(type_) => TypeKey::Slice(Box::new(TypeKey::of(type_.item()))),
+            Type::Array(type_) => TypeKey::Array(Box::new(TypeKey::of(type_.item()))),
             Type::Tuple(type_) => TypeKey::Tuple(type_.fields().iter().map(TypeKey::of).collect()),
             Type::Enum(type_) => TypeKey::Enum(type_.enum_scope_path().clone()),
             Type::Struct(type_) => TypeKey::Struct(type_.struct_scope_path().clone()),

@@ -417,6 +417,10 @@ fn field_at(
                 .collect::<Result<_>>()?
         }
         Type::Tuple(tuple) => tuple.fields().to_vec(),
+        Type::Array(array) => {
+            let item_size = array.item().byte_size(context.interpreter)?;
+            return Ok((item_size * index, array.item().clone()));
+        }
         _ => bail!(context.error_level, "`{type_}` has no fields"),
     };
     let field_type = field_types
@@ -499,6 +503,26 @@ impl Rvalue {
                     let (value, _) = operand.resolve(body, context)?;
                     context.consume_operand(operand, &value)?;
                 }
+            }
+            Rvalue::Repeat { operand, count } => {
+                context.frame.ensure_operand_initialized(operand)?;
+                let (value, _) = operand.resolve(body, context)?;
+                let count = count
+                    .as_usize()
+                    .context(context.error_level, "array length is not a concrete value")
+                    .or_err_span(span)?;
+                let size = value.len();
+                for index in 0..count {
+                    memory
+                        .slice(index * size..(index + 1) * size)
+                        .or_err_span(span)?
+                        .set_from(&value)
+                        .or_err_span(span)?;
+                }
+                // Consumed once, however many copies were written: the operand had to be
+                // `Copy` for this to be allowed at all, so consuming is a no-op unless
+                // analysis let a one-element repeat of a move-only value through.
+                context.consume_operand(operand, &value)?;
             }
             Rvalue::Literal(literal) => {
                 // The literal's type is the type of the place it is going into.

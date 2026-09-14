@@ -310,6 +310,19 @@ pub fn type_substitutions(type1: &Type, type2: &Type) -> Option<ParamMapping> {
             }
         }
         (Type::Slice(type1), Type::Slice(type2)) => type_substitutions(type1.item(), type2.item()),
+        // The item and the length are unified together, as one parameter list, so that a
+        // length mismatch is reported the same way a type mismatch is and an unknown length
+        // is inferred from the other side.
+        (Type::Array(type1), Type::Array(type2)) => param_iter_substitutions(
+            &[
+                ParameterValue::Type(type1.item().clone()),
+                ParameterValue::Const(type1.length().clone()),
+            ],
+            &[
+                ParameterValue::Type(type2.item().clone()),
+                ParameterValue::Const(type2.length().clone()),
+            ],
+        ),
         (Type::Tuple(type1), Type::Tuple(type2)) => {
             type_substitutions_multi(type1.fields(), type2.fields())
         }

@@ -59,7 +59,8 @@ impl Place {
 /// A transformation of a place.
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
 pub enum Projection {
-    /// Access to a field of a struct, struct-like variant, or tuple value.
+    /// Access to a field of a struct, struct-like variant or tuple,
+    /// or access to an array element.
     Field {
         index: usize,
         /// Only for display purposes.

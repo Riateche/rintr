@@ -1,3 +1,4 @@
+mod array;
 mod associated_type;
 mod enum_;
 mod function;
@@ -12,6 +13,7 @@ mod tuple;
 mod type_parameter;
 
 pub use self::{
+    array::ArrayType,
     associated_type::UnresolvedAssociatedType,
     enum_::EnumType,
     function::FnType,
@@ -49,6 +51,7 @@ pub enum Type {
     Str,
     Never,
     Slice(SliceType),
+    Array(ArrayType),
     Tuple(TupleType),
     Enum(EnumType),
     Struct(StructType),
@@ -114,33 +117,46 @@ impl Type {
         Type::Ref(RefType::new(target, false))
     }
 
-    /// The directly nested types, as at most two contiguous runs.
+    /// The directly nested types and const values, as a few contiguous runs.
     ///
-    /// Two slices rather than one because some types -- `fn(A, B) -> R` and
+    /// Several slices rather than one because some types -- `fn(A, B) -> R` and
     /// `<T as Trait<A>>::Item` -- keep their children in separate places. Returning slices
     /// keeps [`Self::all_inner_types`] allocation-free.
-    fn inner_type_slices(&self) -> (&[ParameterValue], &[Type], &[Type]) {
+    ///
+    /// The last run is for const values that are not carried as a [`ParameterValue`]: an
+    /// array's length is a bare [`ConstParameterValue`], because a length can never be a
+    /// type and pretending otherwise would make the type able to represent a state that
+    /// cannot occur.
+    fn inner_type_slices(&self) -> (&[ParameterValue], &[Type], &[Type], &[ConstParameterValue]) {
         match self {
             Type::Numeric(_)
             | Type::Str
             | Type::Never
             | Type::Parameter(_)
             | Type::Infer
-            | Type::Unknown(_) => (&[], &[], &[]),
-            Type::Slice(type_) => (&[], std_slice::from_ref(type_.item()), &[]),
-            Type::Tuple(type_) => (&[], type_.fields(), &[]),
-            Type::Enum(type_) => (type_.params(), &[], &[]),
-            Type::Struct(type_) => (type_.params(), &[], &[]),
+            | Type::Unknown(_) => (&[], &[], &[], &[]),
+            Type::Slice(type_) => (&[], std_slice::from_ref(type_.item()), &[], &[]),
+            Type::Array(type_) => (
+                &[],
+                std_slice::from_ref(type_.item()),
+                &[],
+                std_slice::from_ref(type_.length()),
+            ),
+            Type::Tuple(type_) => (&[], type_.fields(), &[], &[]),
+            Type::Enum(type_) => (type_.params(), &[], &[], &[]),
+            Type::Struct(type_) => (type_.params(), &[], &[], &[]),
             Type::Fn(type_) => (
                 &[],
                 type_.arguments(),
                 std_slice::from_ref(type_.return_type()),
+                &[],
             ),
-            Type::Ref(type_) => (&[], std_slice::from_ref(type_.target()), &[]),
-            Type::Pointer(type_) => (&[], std_slice::from_ref(type_.target()), &[]),
+            Type::Ref(type_) => (&[], std_slice::from_ref(type_.target()), &[], &[]),
+            Type::Pointer(type_) => (&[], std_slice::from_ref(type_.target()), &[], &[]),
             Type::AssociatedType(type_) => (
                 type_.trait_().params(),
                 std_slice::from_ref(type_.self_type()),
+                &[],
                 &[],
             ),
         }
@@ -172,6 +188,7 @@ impl Type {
             | Type::Never
             | Type::Tuple(_)
             | Type::Slice(_)
+            | Type::Array(_)
             | Type::Fn(_)
             | Type::Ref(_)
             | Type::Pointer(_) => None,
@@ -185,6 +202,7 @@ impl Type {
             | Type::Str
             | Type::Never
             | Type::Slice(_)
+            | Type::Array(_)
             | Type::Fn(_)
             | Type::Unknown(_)
             | Type::Infer => &LANGUAGE_PRELUDE_PACKAGE_ID,
@@ -232,6 +250,9 @@ impl Type {
             Type::Slice(type_) => type_
                 .substitute_params(context, mapping, error_level)?
                 .into(),
+            Type::Array(type_) => type_
+                .substitute_params(context, mapping, error_level)?
+                .into(),
             Type::Tuple(type_) => type_
                 .substitute_params(context, mapping, error_level)?
                 .into(),
@@ -265,6 +286,7 @@ impl Type {
             Type::Str => "primitive type `str`".into(),
             Type::Never => "primitive type `!`".into(),
             Type::Slice(type_) => type_.description_for_error(),
+            Type::Array(type_) => type_.description_for_error(),
             Type::Tuple(type_) => type_.description_for_error(),
             Type::Enum(type_) => type_.description_for_error(),
             Type::Struct(type_) => type_.description_for_error(),
@@ -307,6 +329,7 @@ impl Type {
             Type::Str => Ok(None),
             Type::Never => Ok(Some(0)),
             Type::Slice(type_) => type_.try_byte_size(context),
+            Type::Array(type_) => type_.try_byte_size(context),
             Type::Tuple(type_) => type_.try_byte_size(context),
             Type::Enum(type_) => type_.try_byte_size(context),
             Type::Struct(type_) => type_.try_byte_size(context),
@@ -422,6 +445,7 @@ impl Type {
             Type::Str => bail!(unsupported_spanless("str type", ErrorLevel::Detailed)),
             Type::Never => bail!(ErrorLevel::Detailed, "never type is unobtainable"),
             Type::Slice(type_) => type_.display_value(memory, context),
+            Type::Array(type_) => type_.display_value(memory, context),
             Type::Tuple(type_) => type_.display_value(memory, context),
             Type::Enum(type_) => type_.display_value(memory, context),
             Type::Struct(type_) => type_.display_value(memory, context),
@@ -445,7 +469,7 @@ impl<'a> Iterator for AllInnerTypes<'a> {
 
     fn next(&mut self) -> Option<&'a Type> {
         let type_ = self.stack.pop()?;
-        let (params, first, second) = type_.inner_type_slices();
+        let (params, first, second, _consts) = type_.inner_type_slices();
         for param in params {
             if let ParameterValue::Type(type_) = param {
                 self.stack.push(type_);
@@ -475,13 +499,14 @@ impl<'a> Iterator for AllInnerConstParams<'a> {
             }
             // Nothing buffered, so descend one type further and collect what it carries.
             let type_ = self.stack.pop()?;
-            let (params, first, second) = type_.inner_type_slices();
+            let (params, first, second, consts) = type_.inner_type_slices();
             for param in params {
                 match param {
                     ParameterValue::Type(type_) => self.stack.push(type_),
                     ParameterValue::Const(value) => self.values.push(value),
                 }
             }
+            self.values.extend(consts);
             self.stack.extend(first.iter().chain(second));
         }
     }
@@ -502,6 +527,7 @@ impl fmt::Display for Type {
             Type::Str => write!(f, "str"),
             Type::Never => write!(f, "!"),
             Type::Slice(type_) => write!(f, "{type_}"),
+            Type::Array(type_) => write!(f, "{type_}"),
             Type::Tuple(type_) => write!(f, "{type_}"),
             Type::Enum(type_) => write!(f, "{type_}"),
             Type::Struct(type_) => write!(f, "{type_}"),

@@ -25,6 +25,7 @@ mod parenthesized;
 mod path;
 mod range;
 mod reference;
+mod repeat;
 mod return_;
 mod struct_or_variant;
 mod tuple;
@@ -62,6 +63,7 @@ use {
         path::parse_path_expression,
         range::RangeExpression,
         reference::{ReferenceExpression, SynReference},
+        repeat::RepeatExpression,
         return_::ReturnExpression,
         struct_or_variant::StructOrVariantExpression,
         tuple::TupleExpression,
@@ -110,6 +112,7 @@ pub enum ExpressionKind {
     Const(ConstExpression),
     ConstParameter(ConstParameterExpression),
     Range(RangeExpression),
+    Repeat(RepeatExpression),
     Reference(ReferenceExpression),
     Return(ReturnExpression),
     StructOrVariant(StructOrVariantExpression),
@@ -153,8 +156,13 @@ impl Expression {
                 syn::Expr::Group(expr) => GroupExpression::new(expr.clone(), context)?.into(),
                 syn::Expr::If(expr) => IfExpression::new(expr.clone(), context)?.into(),
                 syn::Expr::Index(expr) => IndexExpression::new(expr.clone(), context)?.into(),
-                syn::Expr::Infer(expr) => {
-                    bail!(unsupported(expr, "const generics", context.error_level))
+                syn::Expr::Infer(_) => {
+                    // It can only appear in a const generic value, and we process that through
+                    // `evaluate_const_param_expr`, not through type check representation (at least for now).
+                    bail!(
+                        context.error_level,
+                        "Expr::Infer outside const generic param"
+                    )
                 }
                 syn::Expr::Let(expr) => bail!(Error::new(
                     ErrorId::Internal,
@@ -185,9 +193,7 @@ impl Expression {
                 syn::Expr::Reference(expr) => {
                     ReferenceExpression::new(expr.clone(), context)?.into()
                 }
-                syn::Expr::Repeat(expr) => {
-                    bail!(unsupported(expr, "repeat expression", context.error_level))
-                }
+                syn::Expr::Repeat(expr) => RepeatExpression::new(expr.clone(), context)?.into(),
                 syn::Expr::Return(expr) => ReturnExpression::new(expr.clone(), context)?.into(),
                 syn::Expr::Struct(expr) => {
                     StructOrVariantExpression::new(expr.clone(), context)?.into()
@@ -344,6 +350,7 @@ impl Expression {
             ExpressionKind::ConstParameter(e) => e.resolve(context, &self.type_),
             ExpressionKind::Parenthesized(e) => e.resolve(context, &self.type_),
             ExpressionKind::Range(e) => e.resolve(context, &self.type_),
+            ExpressionKind::Repeat(e) => e.resolve(context, &self.type_),
             ExpressionKind::Reference(e) => e.resolve(context, &self.type_),
             ExpressionKind::Return(e) => e.resolve(context, &self.type_),
             ExpressionKind::StructOrVariant(e) => e.resolve(context, &self.type_),
@@ -428,6 +435,7 @@ impl ExpressionKind {
                 e.substitute_params(context, mapping, error_level)?.into()
             }
             ExpressionKind::Range(e) => e.substitute_params(context, mapping, error_level)?.into(),
+            ExpressionKind::Repeat(e) => e.substitute_params(context, mapping, error_level)?.into(),
             ExpressionKind::Reference(e) => {
                 e.substitute_params(context, mapping, error_level)?.into()
             }

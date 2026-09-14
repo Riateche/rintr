@@ -310,6 +310,17 @@ impl IntegerValue {
         }
     }
 
+    /// The value as a `usize`, when it is one.
+    ///
+    /// Deliberately not a widening conversion: a value of another integer type in a
+    /// `usize` position is a type error that should not be papered over here.
+    pub fn as_usize(self) -> Option<usize> {
+        match self {
+            IntegerValue::USize(value) => Some(value),
+            _ => None,
+        }
+    }
+
     pub fn store(&self, memory: &MemoryRef) -> Result<()> {
         match self {
             IntegerValue::I8(value) => memory.store_value(value),

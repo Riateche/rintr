@@ -1,9 +1,10 @@
 use crate::{
     ScopePath,
+    definitions::evaluate_const_param_expr,
     error::{ErrorLevel, Result, unsupported},
     packages::Definitions,
     path_resolver::{PathContext, resolve_path_as_type},
-    type_::{PointerType, RefType, TupleType, Type},
+    type_::{ArrayType, PointerType, RefType, TupleType, Type},
 };
 
 pub fn syn_type_to_type(
@@ -26,6 +27,18 @@ pub fn syn_type_to_type(
             let item =
                 syn_type_to_type(context, scope_path, &slice.elem, path_context, error_level)?;
             Ok(Type::new_slice(item))
+        }
+        syn::Type::Array(array) => {
+            let item =
+                syn_type_to_type(context, scope_path, &array.elem, path_context, error_level)?;
+            let length = evaluate_const_param_expr(
+                context,
+                scope_path,
+                &array.len,
+                &Type::USIZE,
+                error_level,
+            )?;
+            Ok(ArrayType::new(item, length).into())
         }
         syn::Type::Tuple(tuple) => {
             let fields = tuple
