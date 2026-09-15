@@ -56,6 +56,8 @@ pub fn parse_requirements(
                     &bound.path,
                     self_type,
                     PathContext::Regular,
+                    // TODO: do we need to pass previously parsed bounds on the item?
+                    &Bounds::EMPTY,
                     error_level,
                 )?;
                 requirements.push(Requirement::Trait(trait_));
@@ -83,6 +85,8 @@ impl Bound {
             scope_path,
             type_,
             PathContext::Regular,
+            // TODO: do we need to pass previously parsed bounds on the item?
+            &Bounds::EMPTY,
             error_level,
         )?;
 

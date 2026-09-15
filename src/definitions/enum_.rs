@@ -3,7 +3,8 @@ use {
     crate::{
         Error, ErrorId, bail,
         definitions::{
-            FieldsDefinitionKind, FunctionDefinition, Parameter, Parameters, SubstitutionContext,
+            Bounds, FieldsDefinitionKind, FunctionDefinition, Parameter, Parameters,
+            SubstitutionContext,
         },
         ensure,
         error::{Context, ErrorLevel, Result, WithErrSpan},
@@ -196,6 +197,7 @@ impl EnumDefinition {
                 variant_item,
                 discriminant_type,
                 previous_discriminant_value,
+                type_params.bounds(),
                 error_level,
             )?;
             if variants
@@ -630,10 +632,16 @@ impl EnumVariantDefinitionInfo {
         item: &syn::Variant,
         discriminant_type: IntegerType,
         previous_discriminant_value: Option<EnumVariantDiscriminantValue>,
+        current_bounds: &Bounds,
         error_level: ErrorLevel,
     ) -> Result<Self> {
-        let fields =
-            FieldsDefinitionKind::parse(context, enum_scope_path, &item.fields, error_level)?;
+        let fields = FieldsDefinitionKind::parse(
+            context,
+            enum_scope_path,
+            &item.fields,
+            current_bounds,
+            error_level,
+        )?;
 
         Ok(EnumVariantDefinitionInfo {
             ident: item.ident.clone(),

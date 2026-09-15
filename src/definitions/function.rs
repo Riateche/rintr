@@ -213,6 +213,10 @@ impl FunctionDefinition {
         item: &FunctionItemKind,
         error_level: ErrorLevel,
     ) -> Result<Self> {
+        // Resolved before the signature below, which needs them: an argument or return
+        // type may be an associated type such as `<T as Tr>::Item`, only resolvable under
+        // the function's own bounds.
+        let bounds = context.scope_bounds(fn_scope_path, error_level)?;
         let arguments = item
             .sig()
             .inputs
@@ -223,6 +227,7 @@ impl FunctionDefinition {
                     fn_scope_path,
                     &pat_type.ty,
                     PathContext::Regular,
+                    &bounds,
                     error_level,
                 ),
                 syn::FnArg::Receiver(receiver) => syn_type_to_type(
@@ -230,14 +235,19 @@ impl FunctionDefinition {
                     fn_scope_path,
                     &receiver.ty,
                     PathContext::Regular,
+                    &bounds,
                     error_level,
                 ),
             })
             .collect::<Result<Vec<_>>>()?;
-        let return_type =
-            syn_return_type_to_type(context, fn_scope_path, &item.sig().output, error_level)?;
+        let return_type = syn_return_type_to_type(
+            context,
+            fn_scope_path,
+            &item.sig().output,
+            &bounds,
+            error_level,
+        )?;
         let generics = context.scopes.get(fn_scope_path)?.params.clone();
-        let bounds = context.scope_bounds(fn_scope_path, error_level)?;
 
         let impl_or_trait_params = match item {
             FunctionItemKind::Regular(_) | FunctionItemKind::NoBody(_) => None,

@@ -83,6 +83,7 @@ fn resolve_path_as_type_single_stage(
                         .require_definitions(args.path, args.error_level)?,
                     &item,
                     true,
+                    args.current_bounds,
                     error_level,
                 )?))
             }
@@ -98,6 +99,7 @@ fn resolve_path_as_type_single_stage(
                         .require_definitions(args.path, args.error_level)?,
                     &item,
                     true,
+                    args.current_bounds,
                     error_level,
                 )?))
             }
@@ -117,6 +119,7 @@ fn resolve_path_as_type_single_stage(
                         .require_definitions(args.path, args.error_level)?,
                     &item,
                     true,
+                    args.current_bounds,
                     error_level,
                 )
                 .or_err_span(&args.path.span())
@@ -503,6 +506,7 @@ fn resolve_path_single_stage(
         path,
         namespace,
         path_context,
+        current_bounds,
         error_level,
     } = args;
     // `Definitions` is `Copy`; take it out of the `&mut` borrow of `args`.
@@ -527,6 +531,7 @@ fn resolve_path_single_stage(
             original_scope_path,
             &qself.ty,
             *path_context,
+            current_bounds,
             *error_level,
         )?;
         if qself.position == 0 {
@@ -544,6 +549,7 @@ fn resolve_path_single_stage(
                 &trait_path,
                 &qself_type,
                 *path_context,
+                current_bounds,
                 *error_level,
             )?;
             pos = ResolutionPos::Trait(trait_);
@@ -569,6 +575,7 @@ fn resolve_path_single_stage(
             interpreter: context,
             error_level: *error_level,
             path_context: *path_context,
+            current_bounds,
             path,
             original_scope_path,
             segment_namespace,

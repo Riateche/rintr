@@ -38,6 +38,7 @@ pub fn lookup_type_associated_item(
             only_in_scope: true,
             from_scope_path: ctx.original_scope_path,
             binding_frames: None,
+            current_bounds: ctx.current_bounds,
             error_level,
             namespace: Some(ctx.segment_namespace),
         };

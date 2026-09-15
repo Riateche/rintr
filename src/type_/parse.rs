@@ -1,6 +1,6 @@
 use crate::{
     ScopePath,
-    definitions::evaluate_const_param_expr,
+    definitions::{Bounds, evaluate_const_param_expr},
     error::{ErrorLevel, Result, unsupported},
     packages::Definitions,
     path_resolver::{PathContext, resolve_path_as_type},
@@ -12,6 +12,7 @@ pub fn syn_type_to_type(
     scope_path: &ScopePath,
     type_: &syn::Type,
     path_context: PathContext,
+    current_bounds: &Bounds,
     error_level: ErrorLevel,
 ) -> Result<Type> {
     match type_ {
@@ -21,21 +22,35 @@ pub fn syn_type_to_type(
             path.qself.as_ref(),
             &path.path,
             path_context,
+            current_bounds,
             error_level,
         ),
         syn::Type::Slice(slice) => {
-            let item =
-                syn_type_to_type(context, scope_path, &slice.elem, path_context, error_level)?;
+            let item = syn_type_to_type(
+                context,
+                scope_path,
+                &slice.elem,
+                path_context,
+                current_bounds,
+                error_level,
+            )?;
             Ok(Type::new_slice(item))
         }
         syn::Type::Array(array) => {
-            let item =
-                syn_type_to_type(context, scope_path, &array.elem, path_context, error_level)?;
+            let item = syn_type_to_type(
+                context,
+                scope_path,
+                &array.elem,
+                path_context,
+                current_bounds,
+                error_level,
+            )?;
             let length = evaluate_const_param_expr(
                 context,
                 scope_path,
                 &array.len,
                 &Type::USIZE,
+                current_bounds,
                 error_level,
             )?;
             Ok(ArrayType::new(item, length).into())
@@ -44,28 +59,49 @@ pub fn syn_type_to_type(
             let fields = tuple
                 .elems
                 .iter()
-                .map(|elem| syn_type_to_type(context, scope_path, elem, path_context, error_level))
+                .map(|elem| {
+                    syn_type_to_type(
+                        context,
+                        scope_path,
+                        elem,
+                        path_context,
+                        current_bounds,
+                        error_level,
+                    )
+                })
                 .collect::<Result<Vec<_>>>()?;
             Ok(TupleType::new(fields).into())
         }
         // `(T)` is a parenthesized type rather than a one-element tuple -- which is
         // `(T,)` -- so it is just the inner type.
-        syn::Type::Paren(paren) => {
-            syn_type_to_type(context, scope_path, &paren.elem, path_context, error_level)
-        }
+        syn::Type::Paren(paren) => syn_type_to_type(
+            context,
+            scope_path,
+            &paren.elem,
+            path_context,
+            current_bounds,
+            error_level,
+        ),
         syn::Type::Reference(reference) => {
             let target = syn_type_to_type(
                 context,
                 scope_path,
                 &reference.elem,
                 path_context,
+                current_bounds,
                 error_level,
             )?;
             Ok(RefType::new(target, reference.mutability.is_some()).into())
         }
         syn::Type::Ptr(type_) => {
-            let target =
-                syn_type_to_type(context, scope_path, &type_.elem, path_context, error_level)?;
+            let target = syn_type_to_type(
+                context,
+                scope_path,
+                &type_.elem,
+                path_context,
+                current_bounds,
+                error_level,
+            )?;
             Ok(PointerType::new(target, type_.mutability.is_some()).into())
         }
         syn::Type::Never(_) => Ok(Type::Never),
@@ -78,12 +114,18 @@ pub fn syn_return_type_to_type(
     context: Definitions<'_>,
     scope_path: &ScopePath,
     output: &syn::ReturnType,
+    current_bounds: &Bounds,
     error_level: ErrorLevel,
 ) -> Result<Type> {
     match output {
         syn::ReturnType::Default => Ok(Type::UNIT),
-        syn::ReturnType::Type(_, ty) => {
-            syn_type_to_type(context, scope_path, ty, PathContext::Regular, error_level)
-        }
+        syn::ReturnType::Type(_, ty) => syn_type_to_type(
+            context,
+            scope_path,
+            ty,
+            PathContext::Regular,
+            current_bounds,
+            error_level,
+        ),
     }
 }

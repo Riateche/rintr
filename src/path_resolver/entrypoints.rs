@@ -2,7 +2,7 @@ use {
     crate::{
         bail,
         definitions::{
-            ConstDefinition, ConstParameter, ConstParameterValue, EnumVariantDefinition,
+            Bounds, ConstDefinition, ConstParameter, ConstParameterValue, EnumVariantDefinition,
             FunctionDefinition, ImplItemDefinition, Parameters, StructDefinition,
             StructVariantOrUnionDefinition, SubstitutionContext, TraitInstance,
         },
@@ -35,6 +35,7 @@ pub fn resolve_path_as_type(
     qself: Option<&syn::QSelf>,
     path: &syn::Path,
     path_context: PathContext,
+    current_bounds: &Bounds,
     error_level: ErrorLevel,
 ) -> Result<Type> {
     let mut args = ResolvePathArgs {
@@ -44,6 +45,7 @@ pub fn resolve_path_as_type(
         path,
         path_context,
         namespace: NamespaceKind::Type,
+        current_bounds,
         error_level: ErrorLevel::Minimal,
     };
     match resolve_path_as_type_both_stages(&mut args) {
@@ -85,6 +87,8 @@ pub fn resolve_path_as_module(
         path,
         namespace: NamespaceKind::Type,
         path_context,
+        // A module path is always written in module scope, where no bounds are in effect.
+        current_bounds: &Bounds::EMPTY,
         error_level,
     })?;
     match resolved {
@@ -123,6 +127,7 @@ pub fn resolve_path_as_struct_variant_or_union(
     qself: Option<&syn::QSelf>,
     path: &syn::Path,
     path_context: PathContext,
+    current_bounds: &Bounds,
     error_level: ErrorLevel,
 ) -> Result<StructVariantOrUnionDefinition> {
     let resolved = resolve_path(&mut ResolvePathArgs {
@@ -132,12 +137,13 @@ pub fn resolve_path_as_struct_variant_or_union(
         path,
         namespace: NamespaceKind::Type,
         path_context,
+        current_bounds,
         error_level,
     })?;
     match &resolved {
         ResolvedPath::TypeNamespaceItem(resolved) => match resolved {
             TypeNamespaceItemKind::Struct(item) => Ok(StructVariantOrUnionDefinition::Struct(
-                struct_to_type(context, item, false, error_level)?
+                struct_to_type(context, item, false, current_bounds, error_level)?
                     .struct_definition(context, error_level)
                     .or_err_span(&path.span())?,
             )),
@@ -150,7 +156,7 @@ pub fn resolve_path_as_struct_variant_or_union(
                 ))
             }
             TypeNamespaceItemKind::TypeAlias(item) => {
-                let type_ = type_alias_to_type(context, item, true, error_level)
+                let type_ = type_alias_to_type(context, item, true, current_bounds, error_level)
                     .or_err_span(&path.span())?;
                 match type_ {
                     Type::Struct(struct_type) => Ok(StructVariantOrUnionDefinition::Struct(
@@ -215,6 +221,7 @@ pub fn resolve_path_as_trait(
     path: &syn::Path,
     self_type: &Type,
     path_context: PathContext,
+    current_bounds: &Bounds,
     error_level: ErrorLevel,
 ) -> Result<TraitInstance> {
     let resolved = resolve_path(&mut ResolvePathArgs {
@@ -224,12 +231,13 @@ pub fn resolve_path_as_trait(
         path,
         namespace: NamespaceKind::Type,
         path_context,
+        current_bounds,
         error_level,
     })?;
     match resolved {
         ResolvedPath::TypeNamespaceItem(resolved) => match resolved {
             TypeNamespaceItemKind::Trait(item) => {
-                trait_to_instance(context, item, self_type, true, error_level)
+                trait_to_instance(context, item, self_type, true, current_bounds, error_level)
             }
             _ => Err(expected_x_got_y_error(
                 ErrorId::ExpectedTrait,
@@ -316,6 +324,7 @@ pub fn resolve_path_as_value_definition(
     original_scope_path: &ScopePath,
     qself: Option<&syn::QSelf>,
     path: &syn::Path,
+    current_bounds: &Bounds,
     error_level: ErrorLevel,
 ) -> Result<ValueDefinition> {
     let resolved = resolve_path(&mut ResolvePathArgs {
@@ -325,6 +334,7 @@ pub fn resolve_path_as_value_definition(
         path,
         namespace: NamespaceKind::Value,
         path_context: PathContext::Regular,
+        current_bounds,
         error_level,
     })?;
     match resolved {
@@ -403,6 +413,8 @@ pub fn resolve_path_as_import(
         path,
         namespace,
         path_context: PathContext::Import,
+        // An import path is always written in module scope, where no bounds are in effect.
+        current_bounds: &Bounds::EMPTY,
         error_level,
     })?;
     match resolved {

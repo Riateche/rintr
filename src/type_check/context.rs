@@ -77,6 +77,7 @@ impl<'a> AnalysisContext<'a> {
             &self.scope_path,
             type_,
             PathContext::Regular,
+            self.bounds,
             self.error_level,
         )
     }

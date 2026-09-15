@@ -2,7 +2,7 @@ use {
     crate::{
         ScopePath, bail,
         context::InterpreterContext,
-        definitions::{InherentImpl, TraitImpl},
+        definitions::{Bounds, InherentImpl, TraitImpl},
         error::{ErrorLevel, Result, unsupported},
         path_resolver::PathContext,
         scope_path::ScopePathComponent,
@@ -28,6 +28,8 @@ pub fn register_impls<'a>(
                     &impl_scope_path,
                     &item_impl.self_ty,
                     PathContext::Regular,
+                    // Self type should be parse-able without use of bounds.
+                    &Bounds::EMPTY,
                     ErrorLevel::Minimal,
                 ) {
                     Ok(t) => t,

@@ -38,6 +38,7 @@ pub fn parse_ident_pattern(
         &context.scope_path,
         None,
         &fake_path,
+        context.bounds,
         context.error_level,
     );
     if let Ok(resolved) = &mut resolved {
