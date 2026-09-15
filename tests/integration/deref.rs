@@ -882,6 +882,46 @@ fn deref_coercion_in_function_argument() {
     );
 }
 
+/// A `let` with a type is a coercion site too, not only an argument position.
+#[test]
+fn deref_coercion_in_let_ascription() {
+    assert_output(
+        r#"
+        use core::ops::{Deref, DerefMut};
+
+        struct MyBox {
+            value: i32,
+        }
+
+        impl Deref for MyBox {
+            type Target = i32;
+            fn deref(&self) -> &i32 {
+                &self.value
+            }
+        }
+
+        impl DerefMut for MyBox {
+            fn deref_mut(&mut self) -> &mut i32 {
+                &mut self.value
+            }
+        }
+
+        fn main() {
+            let mut b = MyBox { value: 5 };
+            let r: &i32 = &b;
+            println!("{}", *r);
+            let m: &mut i32 = &mut b;
+            *m = 9;
+            println!("{}", b.value);
+        }
+        "#,
+        "
+        5
+        9
+        ",
+    );
+}
+
 #[test]
 fn mutable_deref_coercion_in_function_argument() {
     assert_output(

@@ -21,6 +21,7 @@ use {
         struct_or_variant::StructOrVariantExpression,
         tuple::TupleExpression,
         unary::UnaryExpression,
+        unsize::UnsizeExpression,
         while_loop::WhileLoopExpression,
     },
     crate::{
@@ -106,6 +107,7 @@ impl Expression {
             }
             ExpressionKind::FieldAccess(expression) => expression.lower(ctx, out),
             ExpressionKind::Unary(expression) => expression.lower(ctx, out),
+            ExpressionKind::Unsize(expression) => expression.lower(ctx, out),
 
             // Control flow, which writes its own destination.
             ExpressionKind::If(expression) => expression.lower(ctx, destination, out),
@@ -308,6 +310,15 @@ impl FieldAccessExpression {
             syn::Member::Named(ident) => Projection::named_field(index, ident.clone()),
             syn::Member::Unnamed(_) => Projection::unnamed_field(index),
         })))
+    }
+}
+
+impl UnsizeExpression {
+    /// An array seen as a slice is the same place: nothing to compute, nothing to write.
+    /// The length only becomes a value when a reference is taken, which `Rvalue::Ref` does
+    /// from the destination type.
+    fn lower(&self, ctx: &mut LoweringContext, out: &mut Out) -> Result<Lowered> {
+        Ok(Lowered::Place(self.base.lower_operand(ctx, out)?.place))
     }
 }
 

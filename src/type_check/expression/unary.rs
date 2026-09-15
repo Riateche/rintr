@@ -10,7 +10,7 @@ use {
             context::AnalysisContext,
             expression::{
                 CallExpression, Expression, ExpressionKind,
-                deref::{TypeDerefInfo, deref_lookup, deref_step_to_expression},
+                deref::{DerefPurpose, TypeDerefInfo, deref_lookup, deref_step_to_expression},
             },
         },
     },
@@ -96,6 +96,7 @@ impl UnaryExpression {
                         context,
                         &self.base.type_,
                         false,
+                        DerefPurpose::Explicit,
                         &self.syn_repr.span(),
                     ));
                     if let Some(type_deref_info) = type_deref_info {
@@ -170,6 +171,7 @@ impl UnaryExpression {
                 context,
                 &self.base.type_,
                 self.is_mutable_place,
+                DerefPurpose::Explicit,
                 &self.syn_repr.span(),
             )? {
                 TypeDerefInfo::Step(step) => step,

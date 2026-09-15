@@ -873,3 +873,50 @@ fn array_is_dropped_as_a_whole() {
     "
     );
 }
+
+/// Unsizing an array is a reborrow: `&a` becomes `&*(&a)`, the same shape every coercion
+/// takes. The inner one is the `&[T; N]` the source asked for, the `*` reaches the array's
+/// place, and the outer `&` is where the length is written -- no conversion of its own.
+#[test]
+fn unsizing_an_array_is_a_reborrow() {
+    assert_body!(
+        r#"
+        fn show(s: &[u32]) {
+            println!("{}", s);
+        }
+
+        fn main() {
+            let a = [1u32, 2, 3];
+            show(&a);
+        }
+        "#,
+        "main",
+        @"
+    fn main() -> () {
+        let a: [u32; 3];
+        let _return: ();
+        let _low1: u32;
+        let _low2: u32;
+        let _low3: u32;
+        let _low4: &[u32; 3];
+        let _low5: &[u32];
+        let _low6: ();
+
+        {
+            _low1 = 1u32;
+            _low2 = 2;
+            _low3 = 3;
+            a = [_low1, _low2, _low3];
+            drop _low3, _low2, _low1;
+        }
+        {
+            _low4 = &a;
+            _low5 = &(*_low4);
+            _low6 = crate::show(_low5);
+            drop _low6, _low5, _low4;
+        }
+        drop a;
+    }
+    "
+    );
+}
