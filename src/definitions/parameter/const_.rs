@@ -1,7 +1,7 @@
 use {
     crate::{
         Error, ErrorId, ErrorLevel, PackageId, Result, ScopePath, bail,
-        definitions::ParamMapping,
+        definitions::{Bounds, ParamMapping},
         ensure,
         error::unsupported,
         execution::MemoryRef,
@@ -65,12 +65,18 @@ impl ConstParameter {
         &self.0.type_
     }
 
-    pub fn parse_type(&self, context: Definitions<'_>, error_level: ErrorLevel) -> Result<Type> {
+    pub fn parse_type(
+        &self,
+        context: Definitions<'_>,
+        current_bounds: &Bounds,
+        error_level: ErrorLevel,
+    ) -> Result<Type> {
         syn_type_to_type(
             context,
             self.declaration_scope_path(),
             &self.0.type_,
             PathContext::Regular,
+            current_bounds,
             error_level,
         )
     }
@@ -231,6 +237,7 @@ pub fn evaluate_const_param_expr_from_syn_type(
     parent_scope_path: &ScopePath,
     expr: &syn::Type,
     type_: &Type,
+    current_bounds: &Bounds,
     error_level: ErrorLevel,
 ) -> Result<ConstParameterValue> {
     match expr {
@@ -240,7 +247,14 @@ pub fn evaluate_const_param_expr_from_syn_type(
                 qself: expr.qself.clone(),
                 path: expr.path.clone(),
             });
-            evaluate_const_param_expr(context, parent_scope_path, &expr, type_, error_level)
+            evaluate_const_param_expr(
+                context,
+                parent_scope_path,
+                &expr,
+                type_,
+                current_bounds,
+                error_level,
+            )
         }
         // `S<_>` parses as a type rather than as a const argument, so the inferred
         // placeholder has to be recognized here as well as in `evaluate_const_param_expr`.
@@ -260,12 +274,18 @@ pub fn evaluate_const_param_expr(
     parent_scope_path: &ScopePath,
     expr: &syn::Expr,
     type_: &Type,
+    current_bounds: &Bounds,
     error_level: ErrorLevel,
 ) -> Result<ConstParameterValue> {
     match expr {
-        syn::Expr::Group(expr) => {
-            evaluate_const_param_expr(context, parent_scope_path, &expr.expr, type_, error_level)
-        }
+        syn::Expr::Group(expr) => evaluate_const_param_expr(
+            context,
+            parent_scope_path,
+            &expr.expr,
+            type_,
+            current_bounds,
+            error_level,
+        ),
         syn::Expr::Block(expr) => {
             if let [syn::Stmt::Expr(inner_expr, semi)] = &expr.block.stmts[..] {
                 if semi.is_some() {
@@ -282,6 +302,7 @@ pub fn evaluate_const_param_expr(
                     parent_scope_path,
                     inner_expr,
                     type_,
+                    current_bounds,
                     error_level,
                 )
             } else {
@@ -346,15 +367,21 @@ pub fn evaluate_const_param_expr(
                 error_level
             )),
         },
-        syn::Expr::Paren(expr) => {
-            evaluate_const_param_expr(context, parent_scope_path, &expr.expr, type_, error_level)
-        }
+        syn::Expr::Paren(expr) => evaluate_const_param_expr(
+            context,
+            parent_scope_path,
+            &expr.expr,
+            type_,
+            current_bounds,
+            error_level,
+        ),
         syn::Expr::Path(expr) => {
             let resolved = resolve_path_as_value_definition(
                 context,
                 parent_scope_path,
                 expr.qself.as_ref(),
                 &expr.path,
+                current_bounds,
                 error_level,
             )?;
             match resolved {

@@ -92,6 +92,7 @@ impl MethodCallExpression {
                     Some(context.binding_frames),
                     &receiver_type,
                     &self.syn_repr.method,
+                    context.bounds,
                     context.error_level,
                 ) {
                     Ok(method) => method,
@@ -192,6 +193,7 @@ impl MethodCallExpression {
             PathContext::Regular,
             params.params(),
             turbofish,
+            context.bounds,
             context.error_level,
         )
         .or_err_span(&turbofish.span())?;

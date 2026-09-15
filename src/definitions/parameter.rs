@@ -113,6 +113,7 @@ impl Parameter {
     pub fn default(
         &self,
         context: Definitions<'_>,
+        current_bounds: &Bounds,
         error_level: ErrorLevel,
     ) -> Result<ParameterValue> {
         match self {
@@ -124,6 +125,7 @@ impl Parameter {
                         .default()
                         .context(ErrorLevel::Detailed, "missing expected default")?,
                     PathContext::Regular,
+                    current_bounds,
                     error_level,
                 )?;
                 Ok(type_.into())
@@ -134,6 +136,7 @@ impl Parameter {
                     param.declaration_scope_path(),
                     param.type_(),
                     PathContext::Regular,
+                    current_bounds,
                     error_level,
                 )?;
                 let expr = param
@@ -144,6 +147,7 @@ impl Parameter {
                     param.declaration_scope_path(),
                     expr,
                     &type_,
+                    current_bounds,
                     error_level,
                 )
                 .map(Into::into)

@@ -136,6 +136,8 @@ impl ConstDefinition {
             parent_scope_path,
             &item.ty,
             PathContext::Regular,
+            // A free-standing `const` has no generics and lives in module scope.
+            &Bounds::EMPTY,
             error_level,
         )?;
         let data = ConstDefinitionInner {
@@ -171,6 +173,7 @@ impl ConstDefinition {
             parent_scope_path,
             &item.ty,
             PathContext::Regular,
+            impl_params.bounds(),
             error_level,
         )?;
         let data = ConstDefinitionInner {
@@ -207,6 +210,7 @@ impl ConstDefinition {
             parent_scope_path,
             &item.ty,
             PathContext::Regular,
+            trait_params.bounds(),
             error_level,
         )?;
         let data = ConstDefinitionInner {

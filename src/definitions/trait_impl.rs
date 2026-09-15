@@ -144,6 +144,8 @@ impl TraitImpl {
             impl_scope_path,
             &item.self_ty,
             PathContext::Regular,
+            // Self type should be parse-able without use of bounds.
+            &Bounds::EMPTY,
             error_level,
         )?;
         let (negative, trait_path, _for) = item
@@ -159,6 +161,7 @@ impl TraitImpl {
             trait_path,
             &self_type,
             PathContext::Regular,
+            &Bounds::EMPTY,
             error_level,
         )?;
 
@@ -486,19 +489,22 @@ impl AssociatedTypeDefinition {
             error_level,
         } = input;
 
+        // Resolved before the type below, which needs them: a `type Item = <T as Tr>::X`
+        // is written under this associated type's own bounds.
+        let bounds = context.scope_bounds(type_scope_path, error_level)?;
         let type_ = if let Some(syn_type) = syn_type {
             Some(syn_type_to_type(
                 context,
                 type_scope_path,
                 syn_type,
                 PathContext::Regular,
+                &bounds,
                 error_level,
             )?)
         } else {
             None
         };
         let params = &context.scopes.get(type_scope_path)?.params;
-        let bounds = context.scope_bounds(type_scope_path, error_level)?;
         let type_params = Parameters::new(params.to_vec(), bounds.clone());
         Ok(Self(Arc::new(AssociatedTypeDefinitionInner {
             ident: ident.clone(),

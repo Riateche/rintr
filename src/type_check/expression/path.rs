@@ -58,6 +58,7 @@ pub fn parse_path_expression(
         &context.scope_path,
         syn_repr.qself.as_ref(),
         &syn_repr.path,
+        context.bounds,
         context.error_level,
     )?;
     let kind: ExpressionKind = match resolved {
@@ -141,6 +142,7 @@ pub fn parse_path_expression(
                 param.declaration_scope_path(),
                 param.type_(),
                 PathContext::Regular,
+                context.bounds,
                 context.error_level,
             )?;
             ConstParameterExpression::new(param, type_, syn_repr).into()

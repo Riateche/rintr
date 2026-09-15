@@ -367,6 +367,7 @@ impl Packages {
             from_scope_path,
             binding_frames: _,
             namespace,
+            current_bounds,
             error_level,
         } = query;
 
@@ -438,7 +439,7 @@ impl Packages {
             mapping.insert_type_mapping(item_self_or_receiver_type.clone(), self_type.clone());
             let m = resolved_item
                 .substitute_params(
-                    SubstitutionContext::new(ctx, &mapping, &Bounds::EMPTY, error_level),
+                    SubstitutionContext::new(ctx, &mapping, current_bounds, error_level),
                     None,
                 )
                 .or_err_span(resolved_item.ident().span())?;
@@ -458,7 +459,7 @@ impl Packages {
                 .substitute_params(SubstitutionContext::new(
                     ctx,
                     &item_to_unknowns,
-                    &Bounds::EMPTY,
+                    current_bounds,
                     error_level,
                 ))
                 .or_err_span(resolved_item.ident().span())?;
@@ -487,7 +488,7 @@ impl Packages {
                 .substitute_params(SubstitutionContext::new(
                     ctx,
                     &self_to_unknowns,
-                    &Bounds::EMPTY,
+                    current_bounds,
                     error_level,
                 ))
                 .or_err_span(resolved_item.ident().span())?;
@@ -513,14 +514,14 @@ impl Packages {
                         SubstitutionContext::new(
                             ctx,
                             &item_to_unknowns,
-                            &Bounds::EMPTY,
+                            current_bounds,
                             error_level,
                         ),
                         None,
                     )
                     .or_err_span(resolved_item.ident().span())?
                     .substitute_params(
-                        SubstitutionContext::new(ctx, &mapping, &Bounds::EMPTY, error_level),
+                        SubstitutionContext::new(ctx, &mapping, current_bounds, error_level),
                         None,
                     )
                     .or_err_span(resolved_item.ident().span());
@@ -554,6 +555,7 @@ impl Packages {
             from_scope_path,
             binding_frames,
             namespace: _,
+            current_bounds: _,
             error_level,
         } = query;
         let receiver_owner_package = self_type.owner_package();
@@ -1475,6 +1477,8 @@ pub struct AssociatedItemQuery<'a> {
     pub from_scope_path: &'a ScopePath,
     pub binding_frames: Option<&'a BindingFrames>,
     pub namespace: Option<NamespaceKind>,
+    /// Bounds in effect where the path is written.
+    pub current_bounds: &'a Bounds,
     pub error_level: ErrorLevel,
 }
 
@@ -1522,6 +1526,7 @@ pub fn find_matching_method(
     binding_frames: Option<&BindingFrames>,
     receiver_type: &Type,
     method_name: &Ident,
+    current_bounds: &Bounds,
     error_level: ErrorLevel,
 ) -> Result<MethodDefinition> {
     match find_matching_method_inner(
@@ -1530,6 +1535,7 @@ pub fn find_matching_method(
         binding_frames,
         receiver_type,
         method_name,
+        current_bounds,
         ErrorLevel::Minimal,
     ) {
         Ok(method) => Ok(method),
@@ -1546,6 +1552,7 @@ pub fn find_matching_method(
                         binding_frames,
                         receiver_type,
                         method_name,
+                        current_bounds,
                         error_level,
                     ) else {
                         bail!(error_level, "same find operation should return None again");
@@ -1575,6 +1582,7 @@ fn find_matching_method_inner(
     binding_frames: Option<&BindingFrames>,
     receiver_type: &Type,
     method_name: &Ident,
+    current_bounds: &Bounds,
     error_level: ErrorLevel,
 ) -> Result<MethodDefinition> {
     let item = context.associated_item(AssociatedItemQuery {
@@ -1586,6 +1594,7 @@ fn find_matching_method_inner(
         from_scope_path,
         binding_frames,
         namespace: None,
+        current_bounds,
         error_level,
     })?;
     let method = match item {

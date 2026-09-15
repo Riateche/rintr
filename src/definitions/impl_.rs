@@ -2,8 +2,8 @@ use {
     crate::{
         ScopePath,
         definitions::{
-            ConstDefinition, ImplItemDefinition, ImplItemDefinitionOrError, MethodDefinition,
-            Parameter, Parameters, SubstitutionContext,
+            Bounds, ConstDefinition, ImplItemDefinition, ImplItemDefinitionOrError,
+            MethodDefinition, Parameter, Parameters, SubstitutionContext,
         },
         error::{Context, Error, ErrorId, ErrorLevel, Result},
         init_scopes::parse_visibility,
@@ -141,6 +141,8 @@ impl InherentImpl {
             impl_scope_path,
             &item.self_ty,
             PathContext::Regular,
+            // Self-type should be parse-able without use of bounds.
+            &Bounds::EMPTY,
             error_level,
         )?;
 

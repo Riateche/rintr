@@ -159,6 +159,7 @@ impl TypeAliasDefinition {
             type_alias_scope_path,
             &item.ty,
             PathContext::Regular,
+            &bounds,
             error_level,
         )?;
         Ok(Self(Arc::new(TypeAliasDefinitionInner {

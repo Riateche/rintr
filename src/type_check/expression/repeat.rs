@@ -34,6 +34,7 @@ impl RepeatExpression {
             &context.scope_path,
             &syn_repr.len,
             &Type::USIZE,
+            context.bounds,
             context.error_level,
         )?;
         Ok(Self {

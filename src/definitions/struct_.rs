@@ -155,8 +155,13 @@ impl StructDefinition {
         error_level: ErrorLevel,
     ) -> Result<Self> {
         let bounds = context.scope_bounds(struct_scope_path, error_level)?;
-        let fields =
-            FieldsDefinitionKind::parse(context, struct_scope_path, &item.fields, error_level)?;
+        let fields = FieldsDefinitionKind::parse(
+            context,
+            struct_scope_path,
+            &item.fields,
+            &bounds,
+            error_level,
+        )?;
         Ok(Self(Arc::new(StructDefinitionInner {
             struct_scope_path: struct_scope_path.clone(),
             ident: item.ident.clone(),
