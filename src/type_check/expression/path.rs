@@ -67,14 +67,14 @@ pub fn parse_path_expression(
                 mapping.add_from(context.insert_unknowns_mapping(generics));
             }
             let definition = definition
-                .substitute_params(context.interpreter, &mapping, None, context.error_level)
+                .substitute_params(context.substitution(&mapping), None)
                 .or_err_span(&syn_repr.span())?;
             FunctionPointerExpression::new(definition, syn_repr).into()
         }
         ValueDefinition::Struct(definition) => {
             let mapping = context.insert_unknowns_mapping(definition.type_params());
             let definition = definition
-                .substitute_params(context.interpreter, &mapping, context.error_level)
+                .substitute_params(context.substitution(&mapping))
                 .or_err_span(&syn_repr.span())?;
 
             match definition.fields() {
@@ -104,7 +104,7 @@ pub fn parse_path_expression(
         ValueDefinition::Variant(definition) => {
             let mapping = context.insert_unknowns_mapping(definition.enum_().type_params());
             let definition = definition
-                .substitute_params(context.interpreter, &mapping, context.error_level)
+                .substitute_params(context.substitution(&mapping))
                 .or_err_span(&syn_repr.span())?;
 
             match definition.fields() {
@@ -129,7 +129,7 @@ pub fn parse_path_expression(
             if let Some(params) = definition.impl_or_trait_params() {
                 let mapping = context.insert_unknowns_mapping(params);
                 definition = definition
-                    .substitute_params(context.interpreter, &mapping, None, context.error_level)
+                    .substitute_params(context.substitution(&mapping), None)
                     .or_err_span(&syn_repr.span())?;
             }
 

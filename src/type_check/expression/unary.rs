@@ -1,10 +1,9 @@
 use {
     crate::{
         bail,
-        definitions::{ParamMapping, TraitInstance},
-        error::{Context, Error, ErrorId, ErrorLevel, Result, ResultCollector},
+        definitions::{SubstitutionContext, TraitInstance},
+        error::{Context, Error, ErrorId, Result, ResultCollector},
         operators::unary_op_to_trait,
-        packages::Definitions,
         type_::{RefType, Type},
         type_check::{
             context::AnalysisContext,
@@ -261,14 +260,9 @@ impl UnaryExpression {
         ))
     }
 
-    pub fn substitute_params(
-        &self,
-        context: Definitions<'_>,
-        mapping: &ParamMapping,
-        error_level: ErrorLevel,
-    ) -> Result<Self> {
+    pub fn substitute_params(&self, context: SubstitutionContext<'_>) -> Result<Self> {
         Ok(Self {
-            base: Box::new(self.base.substitute_params(context, mapping, error_level)?),
+            base: Box::new(self.base.substitute_params(context)?),
             is_mutable_place: self.is_mutable_place,
             syn_repr: self.syn_repr.clone(),
         })

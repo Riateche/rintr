@@ -3,8 +3,8 @@ use {
         bail,
         definitions::{
             ConstParameterValue, EnumItem, ImplItemDefinition, ParamMapping, Parameter,
-            ParameterValue, StructItem, TraitInstance, TraitItem, TypeAliasItem,
-            evaluate_const_param_expr, evaluate_const_param_expr_from_syn_type,
+            ParameterValue, StructItem, SubstitutionContext, TraitInstance, TraitItem,
+            TypeAliasItem, evaluate_const_param_expr, evaluate_const_param_expr_from_syn_type,
         },
         error::{Context, Error, ErrorId, ErrorLevel, Result, WithErrSpan, unsupported},
         namespace::{TypeNamespaceItemKind, ValueNamespaceItemKind},
@@ -253,20 +253,16 @@ pub fn apply_generic_arguments(
             match item {
                 ValueNamespaceItemKind::Function(item) => {
                     let mapping = params.create_mapping(&arguments)?;
+                    let definitions = ctx
+                        .interpreter
+                        .require_definitions(ctx.path, ctx.error_level)?;
                     ResolvedPath::Function(
-                        item.definition(
-                            ctx.interpreter
-                                .require_definitions(ctx.path, ctx.error_level)?,
-                            error_level,
-                        )?
-                        .substitute_params(
-                            ctx.interpreter
-                                .require_definitions(ctx.path, ctx.error_level)?,
-                            &mapping,
-                            None,
-                            error_level,
-                        )
-                        .or_err_span(&ctx.segment.arguments.span())?,
+                        item.definition(definitions, error_level)?
+                            .substitute_params(
+                                SubstitutionContext::new(definitions, &mapping, error_level),
+                                None,
+                            )
+                            .or_err_span(&ctx.segment.arguments.span())?,
                     )
                 }
                 ValueNamespaceItemKind::Struct(item) => ResolvedPath::Type(Type::Struct(
@@ -302,13 +298,13 @@ pub fn apply_generic_arguments(
             match item {
                 ImplItemDefinition::Method(method) => {
                     let mapping = method.as_function().params().create_mapping(&arguments)?;
+                    let definitions = ctx
+                        .interpreter
+                        .require_definitions(ctx.path, ctx.error_level)?;
                     let new_method = method
                         .substitute_params(
-                            ctx.interpreter
-                                .require_definitions(ctx.path, ctx.error_level)?,
-                            &mapping,
+                            SubstitutionContext::new(definitions, &mapping, error_level),
                             None,
-                            error_level,
                         )
                         .or_err_span(&ctx.segment.arguments.span())?;
                     ResolvedPath::ImplItem(ImplItemDefinition::Method(new_method))
@@ -320,13 +316,13 @@ pub fn apply_generic_arguments(
                 }
                 ImplItemDefinition::Type(type_) => {
                     let mapping = type_.type_params().create_mapping(&arguments)?;
+                    let definitions = ctx
+                        .interpreter
+                        .require_definitions(ctx.path, ctx.error_level)?;
                     let new_type = type_
                         .substitute_params(
-                            ctx.interpreter
-                                .require_definitions(ctx.path, ctx.error_level)?,
-                            &mapping,
+                            SubstitutionContext::new(definitions, &mapping, error_level),
                             None,
-                            error_level,
                         )
                         .or_err_span(&ctx.segment.arguments.span())?;
                     ResolvedPath::ImplItem(ImplItemDefinition::Type(new_type))
@@ -432,7 +428,7 @@ pub fn type_alias_to_type(
     }
     item.definition(ctx, error_level)?
         .type_()
-        .substitute_params(ctx, &mapping, error_level)
+        .substitute_params(SubstitutionContext::new(ctx, &mapping, error_level))
 }
 
 // Convert current position of path resolver from `ScopePath` to `Type`
@@ -545,7 +541,7 @@ pub fn trait_to_instance(
         let arg = if evaluate_default && param.has_default() {
             param
                 .default(context, error_level)?
-                .substitute_params(context, &mapping, error_level)
+                .substitute_params(SubstitutionContext::new(context, &mapping, error_level))
                 .or_err_span(&param.default_span().unwrap())?
         } else {
             param.to_value()

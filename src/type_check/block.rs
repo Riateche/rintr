@@ -1,8 +1,7 @@
 use {
     crate::{
-        definitions::ParamMapping,
-        error::{ErrorLevel, Result},
-        packages::Definitions,
+        definitions::SubstitutionContext,
+        error::Result,
         type_::Type,
         type_check::{context::AnalysisContext, statement::Statement},
     },
@@ -81,21 +80,16 @@ impl Block {
         once(self.last_expr_type())
     }
 
-    pub fn substitute_params(
-        &self,
-        context: Definitions<'_>,
-        mapping: &ParamMapping,
-        error_level: ErrorLevel,
-    ) -> Result<Self> {
+    pub fn substitute_params(&self, context: SubstitutionContext<'_>) -> Result<Self> {
         // Walking the whole statement tree would rebuild it unchanged.
-        if mapping.is_empty() {
+        if context.mapping.is_empty() {
             return Ok(self.clone());
         }
         Ok(Self {
             statements: self
                 .statements
                 .iter()
-                .map(|statement| statement.substitute_params(context, mapping, error_level))
+                .map(|statement| statement.substitute_params(context))
                 .collect::<Result<Vec<_>>>()?,
             syn_repr: self.syn_repr.clone(),
         })

@@ -1,9 +1,9 @@
 use {
     crate::{
-        definitions::{ParamMapping, TraitInstance},
-        error::{Context, Error, ErrorId, ErrorLevel, Result, ResultCollector, WithErrSpan},
+        definitions::{SubstitutionContext, TraitInstance},
+        error::{Context, Error, ErrorId, Result, ResultCollector, WithErrSpan},
         operators::{OperandMode, binary_op_to_trait, is_compound_assign},
-        packages::{Definitions, TraitRequest},
+        packages::TraitRequest,
         type_::Type,
         type_check::{
             context::AnalysisContext,
@@ -287,18 +287,10 @@ impl BinaryExpression {
         )?))
     }
 
-    pub fn substitute_params(
-        &self,
-        context: Definitions<'_>,
-        mapping: &ParamMapping,
-        error_level: ErrorLevel,
-    ) -> Result<Self> {
+    pub fn substitute_params(&self, context: SubstitutionContext<'_>) -> Result<Self> {
         Ok(Self {
-            left: Box::new(self.left.substitute_params(context, mapping, error_level)?),
-            right: Box::new(
-                self.right
-                    .substitute_params(context, mapping, error_level)?,
-            ),
+            left: Box::new(self.left.substitute_params(context)?),
+            right: Box::new(self.right.substitute_params(context)?),
             syn_repr: self.syn_repr.clone(),
         })
     }

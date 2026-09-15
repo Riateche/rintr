@@ -1,8 +1,7 @@
 use {
     crate::{
-        definitions::ParamMapping,
-        error::{ErrorLevel, Result, ResultCollector},
-        packages::Definitions,
+        definitions::SubstitutionContext,
+        error::{Result, ResultCollector},
         scope_path::ScopePathComponent,
         type_::Type,
         type_check::{block::Block, context::AnalysisContext},
@@ -42,16 +41,9 @@ impl BlockExpression {
         results.into()
     }
 
-    pub fn substitute_params(
-        &self,
-        context: Definitions<'_>,
-        mapping: &ParamMapping,
-        error_level: ErrorLevel,
-    ) -> Result<Self> {
+    pub fn substitute_params(&self, context: SubstitutionContext<'_>) -> Result<Self> {
         Ok(Self {
-            block: self
-                .block
-                .substitute_params(context, mapping, error_level)?,
+            block: self.block.substitute_params(context)?,
             syn_repr: self.syn_repr.clone(),
         })
     }

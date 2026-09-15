@@ -1,7 +1,10 @@
 use {
     crate::{
         Context, Error, ErrorId, ErrorLevel, Result, ScopePath, bail,
-        definitions::{ConstParameterValue, ParamMapping, Parameter, ParameterValue, Parameters},
+        definitions::{
+            ConstParameterValue, ParamMapping, Parameter, ParameterValue, Parameters,
+            SubstitutionContext,
+        },
         error::ErrorDetail,
         packages::Definitions,
         path_resolver::PathContext,
@@ -51,6 +54,14 @@ pub struct AnalysisContext<'a> {
 }
 
 impl<'a> AnalysisContext<'a> {
+    /// A [`SubstitutionContext`] applying `mapping` to these definitions.
+    pub fn substitution<'m>(&self, mapping: &'m ParamMapping) -> SubstitutionContext<'m>
+    where
+        'a: 'm,
+    {
+        SubstitutionContext::new(self.interpreter, mapping, self.error_level)
+    }
+
     pub fn create_unknown_type(&mut self) -> UnknownType {
         let value = UnknownType::new(*self.next_unknown_type_id);
         *self.next_unknown_type_id += 1;

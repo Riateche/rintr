@@ -2,12 +2,11 @@ use {
     crate::{
         bail,
         definitions::{
-            EnumVariantDiscriminantValue, FieldDefinition, FieldsDefinitionKind, ParamMapping,
-            StructOrVariantDefinition,
+            EnumVariantDiscriminantValue, FieldDefinition, FieldsDefinitionKind,
+            StructOrVariantDefinition, SubstitutionContext,
         },
-        error::{Error, ErrorId, ErrorLevel, Result, WithErrSpan},
+        error::{Error, ErrorId, Result, WithErrSpan},
         execution::{ExecutionContext, MemoryRef, Place, Projection},
-        packages::Definitions,
         type_::Type,
         type_check::{context::AnalysisContext, member_text, pattern::Pattern},
     },
@@ -49,11 +48,7 @@ impl StructOrVariantPattern {
     pub fn resolve(&mut self, context: &mut AnalysisContext<'_>, self_type: &Type) -> Result<()> {
         self.definition = self
             .definition
-            .substitute_params(
-                context.interpreter,
-                context.current_type_substitutions,
-                context.error_level,
-            )
+            .substitute_params(context.substitution(context.current_type_substitutions))
             .or_err_span(&self.syn_repr.span())?;
         for field in self.fields.fields_mut() {
             field.resolve(context)?;
@@ -127,19 +122,10 @@ impl StructOrVariantPattern {
         Ok(true)
     }
 
-    pub fn substitute_params(
-        &self,
-        context: Definitions<'_>,
-        mapping: &ParamMapping,
-        error_level: ErrorLevel,
-    ) -> Result<Self> {
+    pub fn substitute_params(&self, context: SubstitutionContext<'_>) -> Result<Self> {
         Ok(Self {
-            definition: self
-                .definition
-                .substitute_params(context, mapping, error_level)?,
-            fields: self
-                .fields
-                .substitute_params(context, mapping, error_level)?,
+            definition: self.definition.substitute_params(context)?,
+            fields: self.fields.substitute_params(context)?,
             syn_repr: self.syn_repr.clone(),
         })
     }
@@ -156,11 +142,7 @@ impl PatternField {
     pub fn resolve(&mut self, context: &mut AnalysisContext<'_>) -> Result<()> {
         self.field_definition = self
             .field_definition
-            .substitute_params(
-                context.interpreter,
-                context.current_type_substitutions,
-                context.error_level,
-            )
+            .substitute_params(context.substitution(context.current_type_substitutions))
             .or_err_span(&self.syn_repr.span())?;
         self.pattern.resolve(context)?;
         context.equalize_types(
@@ -171,22 +153,10 @@ impl PatternField {
         )
     }
 
-    pub fn substitute_params(
-        &self,
-        context: Definitions<'_>,
-        mapping: &ParamMapping,
-        error_level: ErrorLevel,
-    ) -> Result<Self> {
+    pub fn substitute_params(&self, context: SubstitutionContext<'_>) -> Result<Self> {
         Ok(Self {
-            pattern: Box::new(
-                self.pattern
-                    .substitute_params(context, mapping, error_level)?,
-            ),
-            field_definition: self.field_definition.substitute_params(
-                context,
-                mapping,
-                error_level,
-            )?,
+            pattern: Box::new(self.pattern.substitute_params(context)?),
+            field_definition: self.field_definition.substitute_params(context)?,
             syn_repr: self.syn_repr.clone(),
         })
     }
@@ -407,16 +377,11 @@ impl PatternFields {
         }
     }
 
-    pub fn substitute_params(
-        &self,
-        context: Definitions<'_>,
-        mapping: &ParamMapping,
-        error_level: ErrorLevel,
-    ) -> Result<Self> {
+    pub fn substitute_params(&self, context: SubstitutionContext<'_>) -> Result<Self> {
         let substitute_fields = |fields: &[PatternField]| {
             fields
                 .iter()
-                .map(|field| field.substitute_params(context, mapping, error_level))
+                .map(|field| field.substitute_params(context))
                 .collect::<Result<Vec<_>>>()
         };
         Ok(match self {

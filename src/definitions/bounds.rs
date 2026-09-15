@@ -1,7 +1,7 @@
 use {
     crate::{
         ScopePath,
-        definitions::{ParamMapping, TraitInstance},
+        definitions::{SubstitutionContext, TraitInstance},
         ensure,
         error::{Error, ErrorId, ErrorLevel, Result, unsupported},
         operators::WELL_KNOWN_TRAITS,
@@ -185,7 +185,7 @@ impl Bounds {
     }
 
     /// Create a clone of this set of bounds with all types within
-    /// substituted according to `mapping`.
+    /// substituted according to `context.mapping`.
     ///
     /// After substitution, any bounds that only contain concrete types
     /// are evaluated. If any bound fails, this function returns an error.
@@ -195,10 +195,8 @@ impl Bounds {
     /// kept in the output `Bounds`.
     pub fn substitute_params(
         &self,
-        context: Definitions<'_>,
-        mapping: &ParamMapping,
+        context: SubstitutionContext<'_>,
         known_impl: Option<&(Type, TraitInstance)>,
-        error_level: ErrorLevel,
     ) -> Result<Bounds> {
         let mut new_items = Vec::new();
         for bound in &self.items {
@@ -209,13 +207,12 @@ impl Bounds {
                     span,
                 } => (type_, requirements, span),
             };
-            let new_type = type_.substitute_params(context, mapping, error_level)?;
+            let new_type = type_.substitute_params(context)?;
             let mut new_requirements = Vec::new();
             for requirement in requirements {
                 match requirement {
                     Requirement::Trait(trait_instance) => {
-                        let new_trait_instance =
-                            trait_instance.substitute_params(context, mapping, error_level)?;
+                        let new_trait_instance = trait_instance.substitute_params(context)?;
                         if new_trait_instance.trait_().trait_path()
                             == &WELL_KNOWN_TRAITS.pointee_sized
                             || new_trait_instance.trait_().trait_path() == &WELL_KNOWN_TRAITS.sized
@@ -264,7 +261,12 @@ impl Bounds {
                             new_requirements.push(Requirement::Trait(new_trait_instance));
                         } else {
                             let trait_impl = context
-                                .trait_impl(&new_type, (&new_trait_instance).into(), error_level)
+                                .definitions
+                                .trait_impl(
+                                    &new_type,
+                                    (&new_trait_instance).into(),
+                                    context.error_level,
+                                )
                                 .map_err(|err| {
                                     Error::new_spanless_with_secondary(
                                         ErrorId::TraitBoundNotSatisfied,
@@ -273,7 +275,7 @@ impl Bounds {
                                             new_type, new_trait_instance
                                         ),
                                         "unsatisfied trait bound",
-                                        error_level,
+                                        context.error_level,
                                     )
                                     .with_detail(span, "trait bound introduced here")
                                     .with_details(err.details())

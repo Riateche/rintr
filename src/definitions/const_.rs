@@ -3,7 +3,10 @@
 use {
     crate::{
         ScopePath, bail,
-        definitions::{ParamMapping, Parameters, TraitInstance, trait_::instantiated_trait},
+        definitions::{
+            ParamMapping, Parameters, SubstitutionContext, TraitInstance,
+            trait_::instantiated_trait,
+        },
         error::{Context, Error, ErrorId, ErrorLevel, Result, WithErrSpan},
         execution,
         packages::{Definitions, TraitRequest},
@@ -254,34 +257,29 @@ impl ConstDefinition {
 
     pub fn substitute_params(
         &self,
-        context: Definitions<'_>,
-        mapping: &ParamMapping,
+        context: SubstitutionContext<'_>,
         known_impl: Option<&(Type, TraitInstance)>,
-        error_level: ErrorLevel,
     ) -> Result<ConstDefinition> {
         Self(Arc::new(ConstDefinitionInner {
             impl_or_trait_params: if let Some(g) = &self.0.impl_or_trait_params {
-                Some(g.substitute_params(context, mapping, known_impl, error_level)?)
+                Some(g.substitute_params(context, known_impl)?)
             } else {
                 None
             },
             parent_scope_path: self.0.parent_scope_path.clone(),
             ident: self.0.ident.clone(),
-            type_: self
-                .0
-                .type_
-                .substitute_params(context, mapping, error_level)?,
+            type_: self.0.type_.substitute_params(context)?,
             self_type: self
                 .0
                 .self_type
                 .as_ref()
-                .map(|t| t.substitute_params(context, mapping, error_level))
+                .map(|t| t.substitute_params(context))
                 .transpose()?,
             is_trait_item: self.0.is_trait_item,
             expr: self.0.expr.clone(),
             body: self.0.body.clone(),
         }))
-        .resolve_trait_item(context, known_impl, error_level)
+        .resolve_trait_item(context.definitions, known_impl, context.error_level)
     }
 
     /// Replace a trait const with the one its implementation provides, once `Self` is
@@ -336,8 +334,12 @@ impl ConstDefinition {
                 || self.cyclic_body_error(error_level),
                 || self.generic_body(context, error_level)?.lower(),
             )?;
-        body.substitute_params(context, &self.instantiation_mapping(), error_level)
-            .or_err_span(self.0.ident.span())
+        body.substitute_params(SubstitutionContext::new(
+            context,
+            &self.instantiation_mapping(),
+            error_level,
+        ))
+        .or_err_span(self.0.ident.span())
     }
 
     /// The analysed body before any type arguments are applied.

@@ -1,7 +1,7 @@
 use {
     crate::{
         ErrorLevel, Result, bail,
-        definitions::{Bounds, ParamMapping},
+        definitions::{Bounds, SubstitutionContext},
         error::WithErrSpan,
         execution::{Block, FrameLayout, format::BodyDisplay, frame_layout::DROP_ARG_MEMORY},
         packages::Definitions,
@@ -134,33 +134,21 @@ impl Body {
     /// Only three things mention a type: the `locals` map, the definitions an rvalue names,
     /// and the patterns. Places do not -- a place is a `LocalId` and a list of positions --
     /// which is what makes this a fraction of the size of the analysed IR's version.
-    pub fn substitute_params(
-        &self,
-        context: Definitions<'_>,
-        mapping: &ParamMapping,
-        error_level: ErrorLevel,
-    ) -> Result<Self> {
-        if mapping.is_empty() {
+    pub fn substitute_params(&self, context: SubstitutionContext<'_>) -> Result<Self> {
+        if context.mapping.is_empty() {
             return Ok(self.clone());
         }
         let mut locals = IndexMap::with_capacity(self.locals.len());
         for (local, type_) in &self.locals {
-            locals.insert(
-                local.clone(),
-                type_.substitute_params(context, mapping, error_level)?,
-            );
+            locals.insert(local.clone(), type_.substitute_params(context)?);
         }
         Ok(Self {
             name: self.name.clone(),
             locals,
             arguments: self.arguments.clone(),
             return_place: self.return_place.clone(),
-            block: self
-                .block
-                .substitute_params(context, mapping, error_level)?,
-            bounds: self
-                .bounds
-                .substitute_params(context, mapping, None, error_level)?,
+            block: self.block.substitute_params(context)?,
+            bounds: self.bounds.substitute_params(context, None)?,
         })
     }
 }

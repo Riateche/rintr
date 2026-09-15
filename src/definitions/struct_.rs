@@ -3,7 +3,7 @@
 use {
     crate::{
         definitions::{
-            FieldsDefinitionKind, FunctionDefinition, ParamMapping, Parameter, Parameters,
+            FieldsDefinitionKind, FunctionDefinition, Parameter, Parameters, SubstitutionContext,
         },
         error::{Error, ErrorId, ErrorLevel, Result},
         packages::Definitions,
@@ -217,23 +217,12 @@ impl StructDefinition {
         &self.0.struct_scope_path
     }
 
-    pub fn substitute_params(
-        &self,
-        context: Definitions<'_>,
-        mapping: &ParamMapping,
-        error_level: ErrorLevel,
-    ) -> Result<Self> {
+    pub fn substitute_params(&self, context: SubstitutionContext<'_>) -> Result<Self> {
         Ok(Self(Arc::new(StructDefinitionInner {
-            params: self
-                .0
-                .params
-                .substitute_params(context, mapping, None, error_level)?,
+            params: self.0.params.substitute_params(context, None)?,
             struct_scope_path: self.0.struct_scope_path.clone(),
             ident: self.0.ident.clone(),
-            fields: self
-                .0
-                .fields
-                .substitute_params(context, mapping, error_level)?,
+            fields: self.0.fields.substitute_params(context)?,
         })))
     }
 

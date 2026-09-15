@@ -1,10 +1,9 @@
 use {
     crate::{
-        definitions::ParamMapping,
+        definitions::SubstitutionContext,
         ensure,
-        error::{ErrorLevel, Result, WithErrSpan},
+        error::{Result, WithErrSpan},
         execution::{ExecutionContext, MemoryRef, Place, Projection},
-        packages::Definitions,
         type_::{TupleType, Type},
         type_check::{context::AnalysisContext, pattern::Pattern},
     },
@@ -87,17 +86,12 @@ impl TuplePattern {
         Ok(true)
     }
 
-    pub fn substitute_params(
-        &self,
-        context: Definitions<'_>,
-        mapping: &ParamMapping,
-        error_level: ErrorLevel,
-    ) -> Result<Self> {
+    pub fn substitute_params(&self, context: SubstitutionContext<'_>) -> Result<Self> {
         Ok(Self {
             fields: self
                 .fields
                 .iter()
-                .map(|field| field.substitute_params(context, mapping, error_level))
+                .map(|field| field.substitute_params(context))
                 .collect::<Result<Vec<_>>>()?,
             syn_repr: self.syn_repr.clone(),
         })

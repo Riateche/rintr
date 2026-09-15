@@ -1,8 +1,7 @@
 use {
     crate::{
-        definitions::ParamMapping,
-        error::{ErrorLevel, Result, ResultCollector, WithErrSpan},
-        packages::Definitions,
+        definitions::SubstitutionContext,
+        error::{Result, ResultCollector, WithErrSpan},
         type_::{FloatType, IntegerType, NumericType, Type},
         type_check::{context::AnalysisContext, literal::Literal},
     },
@@ -29,11 +28,7 @@ impl LiteralExpression {
         if let Some(new_type) = results.add_value(
             self.literal
                 .type_
-                .substitute_params(
-                    context.interpreter,
-                    context.current_type_substitutions,
-                    context.error_level,
-                )
+                .substitute_params(context.substitution(context.current_type_substitutions))
                 .or_err_span(&self.syn_repr.span()),
         ) {
             self.literal.type_ = new_type;
@@ -67,16 +62,9 @@ impl LiteralExpression {
         results.into()
     }
 
-    pub fn substitute_params(
-        &self,
-        context: Definitions<'_>,
-        mapping: &ParamMapping,
-        error_level: ErrorLevel,
-    ) -> Result<Self> {
+    pub fn substitute_params(&self, context: SubstitutionContext<'_>) -> Result<Self> {
         Ok(Self {
-            literal: self
-                .literal
-                .substitute_params(context, mapping, error_level)?,
+            literal: self.literal.substitute_params(context)?,
             syn_repr: self.syn_repr.clone(),
         })
     }

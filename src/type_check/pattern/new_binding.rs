@@ -1,9 +1,8 @@
 use {
     crate::{
-        definitions::ParamMapping,
-        error::{ErrorLevel, Result},
+        definitions::SubstitutionContext,
+        error::Result,
         execution::{ExecutionContext, MemoryRef, Place},
-        packages::Definitions,
         type_::Type,
         type_check::{Binding, LocalId, context::AnalysisContext, pattern::Pattern},
     },
@@ -104,12 +103,7 @@ impl NewBindingPattern {
         Ok(true)
     }
 
-    pub fn substitute_params(
-        &self,
-        context: Definitions<'_>,
-        mapping: &ParamMapping,
-        error_level: ErrorLevel,
-    ) -> Result<Self> {
+    pub fn substitute_params(&self, context: SubstitutionContext<'_>) -> Result<Self> {
         Ok(Self {
             // `LocalBindingIdent` has identity semantics, so the clone keeps
             // pointing at the same binding.
@@ -117,7 +111,7 @@ impl NewBindingPattern {
             subpattern: self
                 .subpattern
                 .as_ref()
-                .map(|subpattern| subpattern.substitute_params(context, mapping, error_level))
+                .map(|subpattern| subpattern.substitute_params(context))
                 .transpose()?
                 .map(Box::new),
             syn_repr: self.syn_repr.clone(),

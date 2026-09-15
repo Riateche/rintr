@@ -1,9 +1,8 @@
 use {
     crate::{
-        definitions::{ConstDefinition, ParamMapping},
-        error::{Context, ErrorLevel, Result, WithErrSpan},
+        definitions::{ConstDefinition, SubstitutionContext},
+        error::{Context, Result, WithErrSpan},
         execution::{ExecutionContext, MemoryRef},
-        packages::Definitions,
         type_::Type,
         type_check::{LocalId, context::AnalysisContext},
     },
@@ -46,10 +45,8 @@ impl ConstPattern {
         self.const_definition = self
             .const_definition
             .substitute_params(
-                context.interpreter,
-                context.current_type_substitutions,
+                context.substitution(context.current_type_substitutions),
                 None,
-                context.error_level,
             )
             .or_err_span(&self.syn_repr.span())?;
         context.equalize_types(
@@ -73,19 +70,9 @@ impl ConstPattern {
         expected.data_equals(value)
     }
 
-    pub fn substitute_params(
-        &self,
-        context: Definitions<'_>,
-        mapping: &ParamMapping,
-        error_level: ErrorLevel,
-    ) -> Result<Self> {
+    pub fn substitute_params(&self, context: SubstitutionContext<'_>) -> Result<Self> {
         Ok(Self {
-            const_definition: self.const_definition.substitute_params(
-                context,
-                mapping,
-                None,
-                error_level,
-            )?,
+            const_definition: self.const_definition.substitute_params(context, None)?,
             syn_repr: self.syn_repr.clone(),
             value: self.value.clone(),
         })

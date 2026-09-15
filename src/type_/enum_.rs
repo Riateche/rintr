@@ -1,7 +1,7 @@
 use {
     crate::{
         PackageId, ScopePath,
-        definitions::{EnumDefinition, ParamMapping, ParameterValue},
+        definitions::{EnumDefinition, ParameterValue, SubstitutionContext},
         error::{ErrorLevel, Result},
         execution::MemoryRef,
         packages::Definitions,
@@ -41,17 +41,12 @@ impl EnumType {
         self.enum_scope_path.package_id()
     }
 
-    pub fn substitute_params(
-        &self,
-        context: Definitions<'_>,
-        mapping: &ParamMapping,
-        error_level: ErrorLevel,
-    ) -> Result<Self> {
+    pub fn substitute_params(&self, context: SubstitutionContext<'_>) -> Result<Self> {
         Ok(Self::new(
             self.enum_scope_path.clone(),
             self.params
                 .iter()
-                .map(|g| g.substitute_params(context, mapping, error_level))
+                .map(|g| g.substitute_params(context))
                 .collect::<Result<Vec<_>>>()?,
         ))
     }
@@ -66,7 +61,7 @@ impl EnumType {
             .enum_item(&self.enum_scope_path)?
             .definition(context, error_level)?;
         let mapping = definition.type_params().create_mapping(&self.params)?;
-        definition.substitute_params(context, &mapping, error_level)
+        definition.substitute_params(SubstitutionContext::new(context, &mapping, error_level))
     }
 
     pub fn try_byte_size(&self, context: Definitions<'_>) -> Result<Option<usize>> {

@@ -28,7 +28,8 @@ pub use {
     method::MethodDefinition,
     parameter::{
         ConstParameter, ConstParameterValue, ParamMapping, Parameter, ParameterValue, Parameters,
-        UnknownConstParamValue, evaluate_const_param_expr, evaluate_const_param_expr_from_syn_type,
+        SubstitutionContext, UnknownConstParamValue, evaluate_const_param_expr,
+        evaluate_const_param_expr_from_syn_type,
     },
     static_::StaticItem,
     struct_::{StructDefinition, StructItem, StructValueItem},
@@ -205,30 +206,19 @@ impl ImplItemDefinition {
 
     pub fn substitute_params(
         &self,
-        context: Definitions<'_>,
-        mapping: &ParamMapping,
+        context: SubstitutionContext<'_>,
         known_impl: Option<&(Type, TraitInstance)>,
-        error_level: ErrorLevel,
     ) -> Result<Self> {
         match self {
-            Self::Method(definition) => Ok(Self::Method(definition.substitute_params(
-                context,
-                mapping,
-                known_impl,
-                error_level,
-            )?)),
-            Self::Const(definition) => Ok(Self::Const(definition.substitute_params(
-                context,
-                mapping,
-                known_impl,
-                error_level,
-            )?)),
-            Self::Type(definition) => Ok(Self::Type(definition.substitute_params(
-                context,
-                mapping,
-                known_impl,
-                error_level,
-            )?)),
+            Self::Method(definition) => Ok(Self::Method(
+                definition.substitute_params(context, known_impl)?,
+            )),
+            Self::Const(definition) => Ok(Self::Const(
+                definition.substitute_params(context, known_impl)?,
+            )),
+            Self::Type(definition) => Ok(Self::Type(
+                definition.substitute_params(context, known_impl)?,
+            )),
         }
     }
 
@@ -343,19 +333,14 @@ impl StructOrVariantDefinition {
         }
     }
 
-    pub fn substitute_params(
-        &self,
-        context: Definitions<'_>,
-        mapping: &ParamMapping,
-        error_level: ErrorLevel,
-    ) -> Result<Self> {
+    pub fn substitute_params(&self, context: SubstitutionContext<'_>) -> Result<Self> {
         match self {
-            StructOrVariantDefinition::Struct(definition) => definition
-                .substitute_params(context, mapping, error_level)
-                .map(Self::from),
-            StructOrVariantDefinition::Variant(definition) => definition
-                .substitute_params(context, mapping, error_level)
-                .map(Self::from),
+            StructOrVariantDefinition::Struct(definition) => {
+                definition.substitute_params(context).map(Self::from)
+            }
+            StructOrVariantDefinition::Variant(definition) => {
+                definition.substitute_params(context).map(Self::from)
+            }
         }
     }
 }

@@ -2,7 +2,7 @@ use {
     crate::{
         ScopePath,
         definitions::{
-            FunctionDefinition, ParamMapping, Parameters, TraitDefinition, TraitInstance,
+            FunctionDefinition, Parameters, SubstitutionContext, TraitDefinition, TraitInstance,
             function::FunctionItemKind,
         },
         error::{ErrorLevel, Result},
@@ -104,22 +104,12 @@ impl MethodDefinition {
 
     pub fn substitute_params(
         &self,
-        context: Definitions<'_>,
-        mapping: &ParamMapping,
+        context: SubstitutionContext<'_>,
         known_impl: Option<&(Type, TraitInstance)>,
-        error_level: ErrorLevel,
     ) -> Result<MethodDefinition> {
         let inner = MethodDefinitionInner {
-            function: self.0.function.substitute_params(
-                context,
-                mapping,
-                known_impl,
-                error_level,
-            )?,
-            self_type: self
-                .0
-                .self_type
-                .substitute_params(context, mapping, error_level)?,
+            function: self.0.function.substitute_params(context, known_impl)?,
+            self_type: self.0.self_type.substitute_params(context)?,
             trait_: self.0.trait_.clone(),
             has_receiver_argument: self.0.has_receiver_argument,
         };

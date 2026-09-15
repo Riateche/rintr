@@ -9,9 +9,8 @@
 
 use {
     crate::{
-        definitions::ParamMapping,
-        error::{ErrorLevel, Result},
-        packages::Definitions,
+        definitions::SubstitutionContext,
+        error::Result,
         type_::Type,
         type_check::{context::AnalysisContext, expression::Expression},
     },
@@ -41,14 +40,9 @@ impl UnsizeExpression {
         Ok(())
     }
 
-    pub fn substitute_params(
-        &self,
-        context: Definitions<'_>,
-        mapping: &ParamMapping,
-        error_level: ErrorLevel,
-    ) -> Result<Self> {
+    pub fn substitute_params(&self, context: SubstitutionContext<'_>) -> Result<Self> {
         Ok(Self {
-            base: Box::new(self.base.substitute_params(context, mapping, error_level)?),
+            base: Box::new(self.base.substitute_params(context)?),
         })
     }
 }

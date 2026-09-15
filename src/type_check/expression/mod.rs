@@ -78,9 +78,8 @@ use {
     },
     crate::{
         bail,
-        definitions::ParamMapping,
-        error::{Error, ErrorId, ErrorLevel, Result, ResultCollector, WithErrSpan, unsupported},
-        packages::Definitions,
+        definitions::SubstitutionContext,
+        error::{Error, ErrorId, Result, ResultCollector, WithErrSpan, unsupported},
         type_::{RefType, Type},
         type_check::{
             context::AnalysisContext, expression::const_parameter::ConstParameterExpression,
@@ -319,11 +318,7 @@ impl Expression {
         }
         let substituted_type = results.add_value(
             self.type_
-                .substitute_params(
-                    context.interpreter,
-                    context.current_type_substitutions,
-                    context.error_level,
-                )
+                .substitute_params(context.substitution(context.current_type_substitutions))
                 .or_err_span(&self.syn_repr.span()),
         );
         let Some(type_) = substituted_type else {
@@ -379,17 +374,10 @@ impl Expression {
         results.into()
     }
 
-    pub fn substitute_params(
-        &self,
-        context: Definitions<'_>,
-        mapping: &ParamMapping,
-        error_level: ErrorLevel,
-    ) -> Result<Self> {
+    pub fn substitute_params(&self, context: SubstitutionContext<'_>) -> Result<Self> {
         Ok(Self {
-            kind: self.kind.substitute_params(context, mapping, error_level)?,
-            type_: self
-                .type_
-                .substitute_params(context, mapping, error_level)?,
+            kind: self.kind.substitute_params(context)?,
+            type_: self.type_.substitute_params(context)?,
             syn_repr: self.syn_repr.clone(),
             // Old stack frame indexes no longer apply because type sizes change
             // during type substitution.
@@ -398,70 +386,41 @@ impl Expression {
 }
 
 impl ExpressionKind {
-    pub fn substitute_params(
-        &self,
-        context: Definitions<'_>,
-        mapping: &ParamMapping,
-        error_level: ErrorLevel,
-    ) -> Result<Self> {
+    pub fn substitute_params(&self, context: SubstitutionContext<'_>) -> Result<Self> {
         Ok(match self {
-            ExpressionKind::Array(e) => e.substitute_params(context, mapping, error_level)?.into(),
-            ExpressionKind::Assign(e) => e.substitute_params(context, mapping, error_level)?.into(),
-            ExpressionKind::Block(e) => e.substitute_params(context, mapping, error_level)?.into(),
-            ExpressionKind::Break(e) => e.substitute_params(context, mapping, error_level)?.into(),
-            ExpressionKind::Call(e) => e.substitute_params(context, mapping, error_level)?.into(),
-            ExpressionKind::Cast(e) => e.substitute_params(context, mapping, error_level)?.into(),
+            ExpressionKind::Array(e) => e.substitute_params(context)?.into(),
+            ExpressionKind::Assign(e) => e.substitute_params(context)?.into(),
+            ExpressionKind::Block(e) => e.substitute_params(context)?.into(),
+            ExpressionKind::Break(e) => e.substitute_params(context)?.into(),
+            ExpressionKind::Call(e) => e.substitute_params(context)?.into(),
+            ExpressionKind::Cast(e) => e.substitute_params(context)?.into(),
             ExpressionKind::Continue(e) => ExpressionKind::Continue(e.clone()),
-            ExpressionKind::FieldAccess(e) => {
-                e.substitute_params(context, mapping, error_level)?.into()
-            }
-            ExpressionKind::ForLoop(e) => {
-                e.substitute_params(context, mapping, error_level)?.into()
-            }
-            ExpressionKind::Group(e) => e.substitute_params(context, mapping, error_level)?.into(),
-            ExpressionKind::Parenthesized(e) => {
-                e.substitute_params(context, mapping, error_level)?.into()
-            }
-            ExpressionKind::Loop(e) => e.substitute_params(context, mapping, error_level)?.into(),
-            ExpressionKind::If(e) => e.substitute_params(context, mapping, error_level)?.into(),
-            ExpressionKind::Literal(e) => {
-                e.substitute_params(context, mapping, error_level)?.into()
-            }
-            ExpressionKind::Macro(e) => e.substitute_params(context, mapping, error_level)?.into(),
-            ExpressionKind::Match(e) => e.substitute_params(context, mapping, error_level)?.into(),
-            ExpressionKind::FunctionPointer(e) => {
-                e.substitute_params(context, mapping, error_level)?.into()
-            }
-            ExpressionKind::LocalBindingValue(e) => {
-                e.substitute_params(context, mapping, error_level)?.into()
-            }
-            ExpressionKind::UnitStructOrVariantValue(e) => {
-                e.substitute_params(context, mapping, error_level)?.into()
-            }
-            ExpressionKind::Const(e) => e.substitute_params(context, mapping, error_level)?.into(),
-            ExpressionKind::ConstParameter(e) => {
-                e.substitute_params(context, mapping, error_level)?.into()
-            }
-            ExpressionKind::Range(e) => e.substitute_params(context, mapping, error_level)?.into(),
-            ExpressionKind::Repeat(e) => e.substitute_params(context, mapping, error_level)?.into(),
-            ExpressionKind::Reference(e) => {
-                e.substitute_params(context, mapping, error_level)?.into()
-            }
-            ExpressionKind::Return(e) => e.substitute_params(context, mapping, error_level)?.into(),
-            ExpressionKind::StructOrVariant(e) => {
-                e.substitute_params(context, mapping, error_level)?.into()
-            }
-            ExpressionKind::Tuple(e) => e.substitute_params(context, mapping, error_level)?.into(),
-            ExpressionKind::WhileLoop(e) => {
-                e.substitute_params(context, mapping, error_level)?.into()
-            }
-            ExpressionKind::Binary(e) => e.substitute_params(context, mapping, error_level)?.into(),
-            ExpressionKind::Unary(e) => e.substitute_params(context, mapping, error_level)?.into(),
-            ExpressionKind::Unsize(e) => e.substitute_params(context, mapping, error_level)?.into(),
-            ExpressionKind::Index(e) => e.substitute_params(context, mapping, error_level)?.into(),
-            ExpressionKind::MethodCall(e) => {
-                e.substitute_params(context, mapping, error_level)?.into()
-            }
+            ExpressionKind::FieldAccess(e) => e.substitute_params(context)?.into(),
+            ExpressionKind::ForLoop(e) => e.substitute_params(context)?.into(),
+            ExpressionKind::Group(e) => e.substitute_params(context)?.into(),
+            ExpressionKind::Parenthesized(e) => e.substitute_params(context)?.into(),
+            ExpressionKind::Loop(e) => e.substitute_params(context)?.into(),
+            ExpressionKind::If(e) => e.substitute_params(context)?.into(),
+            ExpressionKind::Literal(e) => e.substitute_params(context)?.into(),
+            ExpressionKind::Macro(e) => e.substitute_params(context)?.into(),
+            ExpressionKind::Match(e) => e.substitute_params(context)?.into(),
+            ExpressionKind::FunctionPointer(e) => e.substitute_params(context)?.into(),
+            ExpressionKind::LocalBindingValue(e) => e.substitute_params(context)?.into(),
+            ExpressionKind::UnitStructOrVariantValue(e) => e.substitute_params(context)?.into(),
+            ExpressionKind::Const(e) => e.substitute_params(context)?.into(),
+            ExpressionKind::ConstParameter(e) => e.substitute_params(context)?.into(),
+            ExpressionKind::Range(e) => e.substitute_params(context)?.into(),
+            ExpressionKind::Repeat(e) => e.substitute_params(context)?.into(),
+            ExpressionKind::Reference(e) => e.substitute_params(context)?.into(),
+            ExpressionKind::Return(e) => e.substitute_params(context)?.into(),
+            ExpressionKind::StructOrVariant(e) => e.substitute_params(context)?.into(),
+            ExpressionKind::Tuple(e) => e.substitute_params(context)?.into(),
+            ExpressionKind::WhileLoop(e) => e.substitute_params(context)?.into(),
+            ExpressionKind::Binary(e) => e.substitute_params(context)?.into(),
+            ExpressionKind::Unary(e) => e.substitute_params(context)?.into(),
+            ExpressionKind::Unsize(e) => e.substitute_params(context)?.into(),
+            ExpressionKind::Index(e) => e.substitute_params(context)?.into(),
+            ExpressionKind::MethodCall(e) => e.substitute_params(context)?.into(),
         })
     }
 

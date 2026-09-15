@@ -3,7 +3,7 @@
 use {
     crate::{
         bail,
-        definitions::ParamMapping,
+        definitions::SubstitutionContext,
         error::{Context, ErrorLevel, Result, WithErrSpan},
         execution::MemoryRef,
         packages::Definitions,
@@ -123,27 +123,19 @@ impl FieldsDefinitionKind {
         Ok(Some(sum))
     }
 
-    pub fn substitute_params(
-        &self,
-        context: Definitions<'_>,
-        mapping: &ParamMapping,
-        error_level: ErrorLevel,
-    ) -> Result<Self> {
+    pub fn substitute_params(&self, context: SubstitutionContext<'_>) -> Result<Self> {
         match self {
             Self::Named(fields) => {
                 let fields = fields
                     .iter()
-                    .map(|(k, v)| {
-                        v.substitute_params(context, mapping, error_level)
-                            .map(|v| (k.clone(), v))
-                    })
+                    .map(|(k, v)| v.substitute_params(context).map(|v| (k.clone(), v)))
                     .collect::<Result<IndexMap<_, _>>>()?;
                 Ok(Self::Named(fields))
             }
             Self::Unnamed(fields) => {
                 let fields = fields
                     .iter()
-                    .map(|f| f.substitute_params(context, mapping, error_level))
+                    .map(|f| f.substitute_params(context))
                     .collect::<Result<Vec<_>>>()?;
                 Ok(Self::Unnamed(fields))
             }
@@ -350,17 +342,10 @@ impl FieldDefinition {
         &self.span
     }
 
-    pub fn substitute_params(
-        &self,
-        context: Definitions<'_>,
-        mapping: &ParamMapping,
-        error_level: ErrorLevel,
-    ) -> Result<Self> {
+    pub fn substitute_params(&self, context: SubstitutionContext<'_>) -> Result<Self> {
         Ok(Self {
             ident: self.ident.clone(),
-            type_: self
-                .type_
-                .substitute_params(context, mapping, error_level)?,
+            type_: self.type_.substitute_params(context)?,
             index: self.index,
             span: self.span.clone(),
         })

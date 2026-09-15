@@ -1,9 +1,8 @@
 use {
     crate::{
         bail,
-        definitions::{MethodDefinition, ParamMapping},
-        error::{Error, ErrorId, ErrorLevel, Result, ResultCollector, WithErrSpan},
-        packages::Definitions,
+        definitions::{MethodDefinition, SubstitutionContext},
+        error::{Error, ErrorId, Result, ResultCollector, WithErrSpan},
         type_::Type,
         type_check::{
             context::AnalysisContext,
@@ -125,7 +124,7 @@ impl CallExpression {
             mapping.add_from(context.insert_unknowns_mapping(generics));
         }
         let method = method
-            .substitute_params(context.interpreter, &mapping, None, context.error_level)
+            .substitute_params(context.substitution(&mapping), None)
             .or_err_span(&operation_span)?;
 
         let callable = FunctionPointerExpression {
@@ -245,21 +244,13 @@ impl CallExpression {
         results.into()
     }
 
-    pub fn substitute_params(
-        &self,
-        context: Definitions<'_>,
-        mapping: &ParamMapping,
-        error_level: ErrorLevel,
-    ) -> Result<Self> {
+    pub fn substitute_params(&self, context: SubstitutionContext<'_>) -> Result<Self> {
         Ok(Self {
-            callable: Box::new(
-                self.callable
-                    .substitute_params(context, mapping, error_level)?,
-            ),
+            callable: Box::new(self.callable.substitute_params(context)?),
             arguments: self
                 .arguments
                 .iter()
-                .map(|argument| argument.substitute_params(context, mapping, error_level))
+                .map(|argument| argument.substitute_params(context))
                 .collect::<Result<Vec<_>>>()?,
             syn_repr: self.syn_repr.clone(),
         })

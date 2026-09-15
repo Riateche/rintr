@@ -1,9 +1,7 @@
 use {
     crate::{
-        ErrorLevel,
-        definitions::{ConstParameter, ConstParameterValue, ParamMapping},
+        definitions::{ConstParameter, ConstParameterValue, SubstitutionContext},
         error::Result,
-        packages::Definitions,
         type_::Type,
         type_check::context::AnalysisContext,
     },
@@ -31,17 +29,10 @@ impl ConstParameterExpression {
         context.equalize_types(&self.type_, &self.syn_repr.span(), self_type, None)
     }
 
-    pub fn substitute_params(
-        &self,
-        context: Definitions<'_>,
-        mapping: &ParamMapping,
-        error_level: ErrorLevel,
-    ) -> Result<Self> {
+    pub fn substitute_params(&self, context: SubstitutionContext<'_>) -> Result<Self> {
         Ok(Self {
-            type_: self
-                .type_
-                .substitute_params(context, mapping, error_level)?,
-            value: self.value.substitute_params(mapping),
+            type_: self.type_.substitute_params(context)?,
+            value: self.value.substitute_params(context.mapping),
             syn_repr: self.syn_repr.clone(),
         })
     }

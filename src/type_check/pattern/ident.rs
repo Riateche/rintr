@@ -44,7 +44,7 @@ pub fn parse_ident_pattern(
         if let Some(type_params) = resolved.type_params() {
             let mapping = context.insert_unknowns_mapping(type_params);
             *resolved = resolved
-                .substitute_params(context.interpreter, &mapping, context.error_level)
+                .substitute_params(context.substitution(&mapping))
                 .or_err_span(&syn_repr.span())?;
         }
     }

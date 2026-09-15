@@ -3,7 +3,7 @@ use {
     crate::{
         Error, ErrorId, bail,
         definitions::{
-            FieldsDefinitionKind, FunctionDefinition, ParamMapping, Parameter, Parameters,
+            FieldsDefinitionKind, FunctionDefinition, Parameter, Parameters, SubstitutionContext,
         },
         ensure,
         error::{Context, ErrorLevel, Result, WithErrSpan},
@@ -345,17 +345,9 @@ impl EnumDefinition {
         )
     }
 
-    pub fn substitute_params(
-        &self,
-        context: Definitions<'_>,
-        mapping: &ParamMapping,
-        error_level: ErrorLevel,
-    ) -> Result<Self> {
+    pub fn substitute_params(&self, context: SubstitutionContext<'_>) -> Result<Self> {
         Ok(Self(Arc::new(EnumDefinitionInner {
-            params: self
-                .0
-                .params
-                .substitute_params(context, mapping, None, error_level)?,
+            params: self.0.params.substitute_params(context, None)?,
             enum_scope_path: self.0.enum_scope_path.clone(),
             ident: self.0.ident.clone(),
             discriminant_type: self.0.discriminant_type,
@@ -365,7 +357,7 @@ impl EnumDefinition {
                 .variants
                 .values()
                 .map(|v| {
-                    v.substitute_params(context, mapping, error_level)
+                    v.substitute_params(context)
                         .map(|v| (v.ident.clone(), SerdeRc(Arc::new(v))))
                 })
                 .collect::<Result<IndexMap<_, _>>>()?,
@@ -653,18 +645,11 @@ impl EnumVariantDefinitionInfo {
         })
     }
 
-    pub fn substitute_params(
-        &self,
-        context: Definitions<'_>,
-        mapping: &ParamMapping,
-        error_level: ErrorLevel,
-    ) -> Result<Self> {
+    pub fn substitute_params(&self, context: SubstitutionContext<'_>) -> Result<Self> {
         Ok(Self {
             ident: self.ident.clone(),
             discriminant: self.discriminant,
-            fields: self
-                .fields
-                .substitute_params(context, mapping, error_level)?,
+            fields: self.fields.substitute_params(context)?,
         })
     }
 }
@@ -728,15 +713,8 @@ impl EnumVariantDefinition {
         ))
     }
 
-    pub fn substitute_params(
-        &self,
-        context: Definitions<'_>,
-        mapping: &ParamMapping,
-        error_level: ErrorLevel,
-    ) -> Result<Self> {
-        let enum_ = self
-            .enum_
-            .substitute_params(context, mapping, error_level)?;
+    pub fn substitute_params(&self, context: SubstitutionContext<'_>) -> Result<Self> {
+        let enum_ = self.enum_.substitute_params(context)?;
         enum_.variant(&self.info.ident)
     }
 

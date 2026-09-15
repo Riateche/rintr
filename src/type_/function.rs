@@ -1,10 +1,7 @@
 use {
     crate::{
-        definitions::ParamMapping,
-        error::{ErrorLevel, Result},
-        execution::MemoryRef,
-        packages::Definitions,
-        type_::Type,
+        definitions::SubstitutionContext, error::Result, execution::MemoryRef,
+        packages::Definitions, type_::Type,
     },
     itertools::Itertools,
     serde::{Deserialize, Serialize},
@@ -37,19 +34,13 @@ impl FnType {
         &self.return_type
     }
 
-    pub fn substitute_params(
-        &self,
-        context: Definitions<'_>,
-        mapping: &ParamMapping,
-        error_level: ErrorLevel,
-    ) -> Result<Self> {
+    pub fn substitute_params(&self, context: SubstitutionContext<'_>) -> Result<Self> {
         Ok(Self::new(
             self.arguments
                 .iter()
-                .map(|arg| arg.substitute_params(context, mapping, error_level))
+                .map(|arg| arg.substitute_params(context))
                 .collect::<Result<Vec<_>>>()?,
-            self.return_type
-                .substitute_params(context, mapping, error_level)?,
+            self.return_type.substitute_params(context)?,
         ))
     }
 
