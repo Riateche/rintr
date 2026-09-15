@@ -494,17 +494,14 @@ impl Rvalue {
                     context.consume_operand(argument, &value)?;
                 }
             }
-            Rvalue::Cast { operand, to } => {
+            Rvalue::Cast {
+                operand,
+                to,
+                as_span,
+            } => {
                 context.frame.ensure_operand_initialized(operand)?;
                 let (value, from) = operand.resolve(body, context)?;
-                cast_value(
-                    &value,
-                    &from,
-                    memory,
-                    to,
-                    &operand.span,
-                    context.error_level,
-                )?;
+                cast_value(&value, &from, memory, to, as_span, context.error_level)?;
                 context.consume_operand(operand, &value)?;
             }
             Rvalue::Aggregate { kind, operands } => {

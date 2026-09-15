@@ -430,6 +430,12 @@ impl Type {
         matches!(self, Self::Ref(..))
     }
 
+    /// Returns `true` if the type is a `*const` or `*mut` pointer.
+    #[must_use]
+    pub fn is_pointer(&self) -> bool {
+        matches!(self, Self::Pointer(..))
+    }
+
     /// Returns `true` if the type is a `*mut` pointer.
     #[must_use]
     pub fn is_ptr_mut(&self) -> bool {

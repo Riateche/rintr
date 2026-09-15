@@ -9,7 +9,8 @@ use {
             context::AnalysisContext,
             expression::{
                 Expression, ExpressionKind, FunctionPointerExpression, SynExprFunctionPointer,
-                deref::coerce_deref, unary::SynExprUnary,
+                deref::{coerce_deref, coerce_pointer},
+                unary::SynExprUnary,
             },
         },
     },
@@ -194,7 +195,7 @@ impl CallExpression {
                     // to apply deref coercion.
                     if context.strength == 0
                         && !context.ensure_full_resolution
-                        && expected.is_ref()
+                        && (expected.is_ref() || expected.is_pointer())
                         && self.arguments[index].type_.has_inference_variables()
                     {
                         continue;
@@ -203,6 +204,14 @@ impl CallExpression {
                     // where `&T` is wanted.
                     let coerced = results
                         .add_value(coerce_deref(context, &self.arguments[index], expected))
+                        .flatten();
+                    if let Some(coerced) = coerced {
+                        self.arguments[index] = coerced;
+                        *context.had_progress = true;
+                    }
+                    // `&T` coerces to `*const T`.
+                    let coerced = results
+                        .add_value(coerce_pointer(&self.arguments[index], expected))
                         .flatten();
                     if let Some(coerced) = coerced {
                         self.arguments[index] = coerced;

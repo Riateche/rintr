@@ -45,6 +45,66 @@ fn reference_is_copy() {
     );
 }
 
+/// A reference coerces to a raw pointer where one is expected -- in an argument, and in a
+/// `let` with a type. `core` relies on it for `ptr::metadata(self)`.
+#[test]
+fn reference_coerces_to_pointer() {
+    assert_output(
+        r#"
+        fn show(p: *const u32) {
+            unsafe {
+                println!("{}", *p);
+            }
+        }
+
+        fn main() {
+            let x = 5u32;
+            show(&x);
+            let q: *const u32 = &x;
+            unsafe {
+                println!("{}", *q);
+            }
+            let mut y = 7u32;
+            let m: *mut u32 = &mut y;
+            unsafe {
+                *m = 9;
+            }
+            println!("{}", y);
+        }
+        "#,
+        "
+        5
+        5
+        9
+        ",
+    );
+}
+
+/// A shared reference is not a mutable pointer.
+#[test]
+fn shared_reference_does_not_coerce_to_mut_pointer() {
+    assert_error!(
+        r#"
+        fn main() {
+            let x = 5u32;
+            let p: *mut u32 = &x;
+            println!("{}", 1);
+        }
+        "#,
+        @"
+    Error: type mismatch: expected `&u32`, provided `*mut u32`
+       ╭─[ main.rs:3:9 ]
+       │
+     3 │     let p: *mut u32 = &x;
+       │         ┬             ─┬
+       │         ╰───────────────── type mismatch
+       │                        │
+       │                        ╰── expected type `&u32` based on this
+    ───╯
+    "
+    );
+}
+
 #[test]
 #[ignore]
 fn double_mutable_reference() {

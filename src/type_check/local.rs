@@ -6,7 +6,7 @@ use {
         type_::Type,
         type_check::{
             context::AnalysisContext,
-            expression::{Expression, coerce_deref},
+            expression::{Expression, coerce_deref, coerce_pointer},
             pattern::Pattern,
         },
     },
@@ -95,24 +95,28 @@ impl Local {
         // A `let` with a type is a coercion site, like an argument position: the ascription
         // is what the initializer has to reach, and it may need a `Deref` or an unsize to
         // get there.
+        let mut initializer_may_still_coerce = false;
         if let Some(type_ascription) = self.type_ascription.clone()
             && let Some(LocalInitValue::Expression(init_value)) = &self.init_value
         {
-            // Pinning the binding to the initializer's type while a coercion could still
-            // change it would commit to the wrong one, and there is no way back.
-            if context.strength == 0
+            // Binding the pattern to the initializer's type while a coercion could still
+            // change it would commit to the wrong one, and there is no way back. The
+            // ascription is still applied below -- it is the type the binding really has.
+            initializer_may_still_coerce = context.strength == 0
                 && !context.ensure_full_resolution
-                && type_ascription.is_ref()
-                && init_value.type_.has_inference_variables()
+                && (type_ascription.is_ref() || type_ascription.is_pointer())
+                && init_value.type_.has_inference_variables();
+            if !initializer_may_still_coerce
+                && let Some(coerced) = coerce_deref(context, init_value, &type_ascription)?
+                    .or(coerce_pointer(init_value, &type_ascription)?)
             {
-                return Ok(());
-            }
-            if let Some(coerced) = coerce_deref(context, init_value, &type_ascription)? {
                 self.init_value = Some(LocalInitValue::Expression(coerced));
                 *context.had_progress = true;
             }
         }
-        if let Some(LocalInitValue::Expression(init_value)) = &self.init_value {
+        if let Some(LocalInitValue::Expression(init_value)) = &self.init_value
+            && !initializer_may_still_coerce
+        {
             context.equalize_types(
                 &self.pattern.type_,
                 &self.pattern.syn_repr.span(),

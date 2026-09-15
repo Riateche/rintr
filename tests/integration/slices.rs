@@ -544,11 +544,11 @@ fn array_as_slice_disallows_shared_to_mut() {
         "#,
         @r#"
     Error: unable to cast from type `&[u32; 3]` to type `&mut [u32]`
-       ╭─[ main.rs:3:20 ]
+       ╭─[ main.rs:3:23 ]
        │
      3 │     println!("{}", &a as &mut [u32]);
-       │                    ─┬
-       │                     ╰── an `as` expression can only be used to convert between primitive types or to coerce to a specific trait object
+       │                       ─┬
+       │                        ╰── an `as` expression can only be used to convert between primitive types or to coerce to a specific trait object
     ───╯
     "#
     );
@@ -565,18 +565,17 @@ fn array_as_slice_disallows_shared_to_mut_ptr() {
         "#,
         @r#"
     Error: unable to cast from type `&[u32; 3]` to type `*mut [u32]`
-       ╭─[ main.rs:3:20 ]
+       ╭─[ main.rs:3:23 ]
        │
      3 │     println!("{}", &a as *mut [u32]);
-       │                    ─┬
-       │                     ╰── an `as` expression can only be used to convert between primitive types or to coerce to a specific trait object
+       │                       ─┬
+       │                        ╰── an `as` expression can only be used to convert between primitive types or to coerce to a specific trait object
     ───╯
     "#
     );
 }
 
 #[test]
-#[ignore = "requires &T as *const T or &mut T as *mut T"]
 fn array_as_slice_disallows_shared_ptr_to_mut() {
     assert_error!(
         r#"
@@ -585,14 +584,19 @@ fn array_as_slice_disallows_shared_ptr_to_mut() {
             println!("{}", &a as *const [u32; 3] as &mut [u32]);
         }
         "#,
-        @"
-
-    "
+        @r#"
+    Error: unable to cast from type `*const [u32; 3]` to type `&mut [u32]`
+       ╭─[ main.rs:3:42 ]
+       │
+     3 │     println!("{}", &a as *const [u32; 3] as &mut [u32]);
+       │                                          ─┬
+       │                                           ╰── an `as` expression can only be used to convert between primitive types or to coerce to a specific trait object
+    ───╯
+    "#
     );
 }
 
 #[test]
-#[ignore = "requires &T as *const T or &mut T as *mut T"]
 fn array_as_slice_disallows_shared_ptr_to_mut_ptr() {
     assert_error!(
         r#"
@@ -601,14 +605,19 @@ fn array_as_slice_disallows_shared_ptr_to_mut_ptr() {
             println!("{}", &a as *const [u32; 3] as *mut [u32]);
         }
         "#,
-        @"
-
-    "
+        @r#"
+    Error: unable to cast from type `*const [u32; 3]` to type `*mut [u32]`
+       ╭─[ main.rs:3:42 ]
+       │
+     3 │     println!("{}", &a as *const [u32; 3] as *mut [u32]);
+       │                                          ─┬
+       │                                           ╰── an `as` expression can only be used to convert between primitive types or to coerce to a specific trait object
+    ───╯
+    "#
     );
 }
 
 #[test]
-#[ignore = "requires &T as *const T or &mut T as *mut T"]
 fn array_as_slice_disallows_ptr_to_ref() {
     assert_error!(
         r#"
@@ -617,14 +626,19 @@ fn array_as_slice_disallows_ptr_to_ref() {
             println!("{}", &a as *const [u32; 3] as &[u32]);
         }
         "#,
-        @"
-
-    "
+        @r#"
+    Error: unable to cast from type `*const [u32; 3]` to type `&[u32]`
+       ╭─[ main.rs:3:42 ]
+       │
+     3 │     println!("{}", &a as *const [u32; 3] as &[u32]);
+       │                                          ─┬
+       │                                           ╰── an `as` expression can only be used to convert between primitive types or to coerce to a specific trait object
+    ───╯
+    "#
     );
 }
 
 #[test]
-#[ignore = "requires &T as *const T or &mut T as *mut T"]
 fn array_as_slice_disallows_ptr_mut_to_ref() {
     assert_error!(
         r#"
@@ -633,14 +647,19 @@ fn array_as_slice_disallows_ptr_mut_to_ref() {
             println!("{}", &mut a as *mut [u32; 3] as &[u32]);
         }
         "#,
-        @"
-
-    "
+        @r#"
+    Error: unable to cast from type `*mut [u32; 3]` to type `&[u32]`
+       ╭─[ main.rs:3:44 ]
+       │
+     3 │     println!("{}", &mut a as *mut [u32; 3] as &[u32]);
+       │                                            ─┬
+       │                                             ╰── an `as` expression can only be used to convert between primitive types or to coerce to a specific trait object
+    ───╯
+    "#
     );
 }
 
 #[test]
-#[ignore = "requires &T as *const T or &mut T as *mut T"]
 fn array_as_slice_disallows_ptr_mut_to_ref_mut() {
     assert_error!(
         r#"
@@ -649,8 +668,14 @@ fn array_as_slice_disallows_ptr_mut_to_ref_mut() {
             println!("{}", &mut a as *mut [u32; 3] as &mut [u32]);
         }
         "#,
-        @"
-
-    "
+        @r#"
+    Error: unable to cast from type `*mut [u32; 3]` to type `&mut [u32]`
+       ╭─[ main.rs:3:44 ]
+       │
+     3 │     println!("{}", &mut a as *mut [u32; 3] as &mut [u32]);
+       │                                            ─┬
+       │                                             ╰── an `as` expression can only be used to convert between primitive types or to coerce to a specific trait object
+    ───╯
+    "#
     );
 }

@@ -29,6 +29,15 @@ pub fn cast_value(
         return Ok(output);
     }
 
+    // `&T as *const T`: same representation, wide or thin.
+    if matches!(source_type, Type::Ref(_))
+        && let Some(destination) = destination_type.pointee()
+        && source_type.pointee() == Some(destination)
+    {
+        output_memory.set_from(source)?;
+        return Ok(output_memory.clone());
+    }
+
     if let Some(source_value) = CastSourceValue::load(source, source_type)? {
         if let Some(destination_int_type) =
             destination_type.as_numeric().and_then(|t| t.as_integer())
@@ -69,6 +78,9 @@ fn cast_unsize(
         return Ok(None);
     };
     if array.item() != slice.item() {
+        return Ok(None);
+    }
+    if source_type.is_pointer() && destination_type.is_ref() {
         return Ok(None);
     }
     let source_is_mut = source_type.is_ref_mut() || source_type.is_ptr_mut();
