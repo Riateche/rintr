@@ -299,6 +299,29 @@ fn array_coerces_to_slice_argument() {
     );
 }
 
+/// A slice reference is `Copy` like any other, so passing one on does not move the binding.
+#[test]
+fn slice_reference_is_copy() {
+    assert_output(
+        r#"
+        fn show(s: &[u32]) {
+            println!("{}", s);
+        }
+
+        fn main() {
+            let a = [1u32, 2, 3];
+            let s: &[u32] = &a;
+            show(s);
+            show(s);
+        }
+        "#,
+        "
+        [1, 2, 3]
+        [1, 2, 3]
+        ",
+    );
+}
+
 /// A `let` with a type is a coercion site too.
 #[test]
 fn let_ascription_unsizes() {

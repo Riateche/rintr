@@ -6,6 +6,7 @@ use {
         type_::{NumericType, Type},
     },
     serde::{Deserialize, Serialize},
+    std::iter::once,
 };
 
 /// The shape of a type, with every "could be anything" position erased.
@@ -86,6 +87,89 @@ impl TypeKey {
         match self {
             TypeKey::Ref(target) | TypeKey::RefMut(target) => Some(target),
             _ => None,
+        }
+    }
+
+    /// This key and every more general form of it, most specific first.
+    ///
+    /// An impl is registered under the key of the type it is written for, so a generic
+    /// position is already [`TypeKey::Any`] there: `impl<T> Index<I> for [T; N]` lands under
+    /// `Array(Any)`, while a lookup for `[u32; 3]` builds `Array(Numeric(U32))`. Asking only
+    /// for the exact key would never find it. A path or numeric key has nothing to erase, so
+    /// it yields itself and [`TypeKey::Any`].
+    ///
+    /// Erasure goes one nesting level at a time from the inside out, so `Ref(Slice(Numeric))`
+    /// also asks for `Ref(Slice(Any))` -- the key `impl<T> Trait for &[T]` is registered
+    /// under -- before giving up on the inner type entirely.
+    pub fn lookup_keys(&self) -> Vec<TypeKey> {
+        // One past the nesting depth is the key itself, erasing nothing; zero is `Any`.
+        let mut keys: Vec<TypeKey> = (0..=self.nesting_depth() + 1)
+            .rev()
+            .map(|depth| self.erased_below(depth))
+            .collect();
+        keys.dedup();
+        keys
+    }
+
+    /// How deeply this key nests. A leaf is 0.
+    fn nesting_depth(&self) -> usize {
+        self.children()
+            .map(|child| child.nesting_depth() + 1)
+            .max()
+            .unwrap_or(0)
+    }
+
+    /// This key with every sub-key nested `depth` levels or deeper replaced by
+    /// [`TypeKey::Any`]. At depth 0 that is the key itself.
+    fn erased_below(&self, depth: usize) -> TypeKey {
+        let Some(depth) = depth.checked_sub(1) else {
+            return TypeKey::Any;
+        };
+        match self {
+            TypeKey::Slice(item) => TypeKey::Slice(Box::new(item.erased_below(depth))),
+            TypeKey::Array(item) => TypeKey::Array(Box::new(item.erased_below(depth))),
+            TypeKey::Tuple(fields) => {
+                TypeKey::Tuple(fields.iter().map(|f| f.erased_below(depth)).collect())
+            }
+            TypeKey::Fn {
+                arguments,
+                return_type,
+            } => TypeKey::Fn {
+                arguments: arguments.iter().map(|a| a.erased_below(depth)).collect(),
+                return_type: Box::new(return_type.erased_below(depth)),
+            },
+            TypeKey::Ref(target) => TypeKey::Ref(Box::new(target.erased_below(depth))),
+            TypeKey::RefMut(target) => TypeKey::RefMut(Box::new(target.erased_below(depth))),
+            TypeKey::Pointer { target, is_mutable } => TypeKey::Pointer {
+                target: Box::new(target.erased_below(depth)),
+                is_mutable: *is_mutable,
+            },
+            TypeKey::Any
+            | TypeKey::Numeric(_)
+            | TypeKey::Str
+            | TypeKey::Never
+            | TypeKey::Enum(_)
+            | TypeKey::Struct(_) => self.clone(),
+        }
+    }
+
+    fn children(&self) -> Box<dyn Iterator<Item = &TypeKey> + '_> {
+        match self {
+            TypeKey::Slice(item) | TypeKey::Array(item) => Box::new(once(&**item)),
+            TypeKey::Tuple(fields) => Box::new(fields.iter()),
+            TypeKey::Fn {
+                arguments,
+                return_type,
+            } => Box::new(arguments.iter().chain(once(&**return_type))),
+            TypeKey::Ref(target) | TypeKey::RefMut(target) | TypeKey::Pointer { target, .. } => {
+                Box::new(once(&**target))
+            }
+            TypeKey::Any
+            | TypeKey::Numeric(_)
+            | TypeKey::Str
+            | TypeKey::Never
+            | TypeKey::Enum(_)
+            | TypeKey::Struct(_) => Box::new(std::iter::empty()),
         }
     }
 }

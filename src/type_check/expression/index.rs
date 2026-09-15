@@ -128,6 +128,66 @@ fn select_index_type(candidates: &[Type], index_type: &Type) -> Option<Type> {
     }
 }
 
+/// Every integer an unsuffixed literal could turn out to be, in declaration order.
+const INTEGER_TYPES: &[Type] = &[
+    Type::I8,
+    Type::I16,
+    Type::I32,
+    Type::I64,
+    Type::I128,
+    Type::ISIZE,
+    Type::U8,
+    Type::U16,
+    Type::U32,
+    Type::U64,
+    Type::U128,
+    Type::USIZE,
+];
+
+/// Which index types a generic `Index<I>` impl actually accepts.
+///
+/// `core` writes both of the impls that matter as `impl<T, I> Index<I> for [T] where
+/// I: SliceIndex<[T]>` and `impl<T, I, const N: usize> Index<I> for [T; N] where
+/// [T]: Index<I>`, so `I` is settled by nothing the impl itself says. The index expression
+/// proposes instead, and the `where` clause -- checked by `trait_impl` when it substitutes
+/// the impl -- is what accepts or rejects. For a slice only `usize` and the range types
+/// satisfy it, which is how an unsuffixed literal ends up a `usize`.
+fn accepted_index_types(
+    context: &mut AnalysisContext<'_>,
+    type_: &Type,
+    index_type: &Type,
+) -> Result<Vec<Type>> {
+    let proposals: &[Type] = if index_type
+        .as_numeric()
+        .is_some_and(|type_| type_.is_unknown_integer())
+    {
+        INTEGER_TYPES
+    } else if index_type.has_inference_variables() {
+        // Nothing to propose yet. Asking now would pick an impl on the strength of a type
+        // a later iteration could contradict.
+        return Ok(Vec::new());
+    } else {
+        std::slice::from_ref(index_type)
+    };
+
+    let mut accepted = Vec::new();
+    for proposal in proposals {
+        let instance = index_trait(context, false, proposal)?;
+        if context
+            .interpreter
+            .trait_impl(
+                type_,
+                TraitRequest::Instance(&instance),
+                ErrorLevel::Minimal,
+            )
+            .is_ok()
+        {
+            accepted.push(proposal.clone());
+        }
+    }
+    Ok(accepted)
+}
+
 /// How `type_` is indexed by `index_type`. `mutable` selects `IndexMut` over `Index`.
 fn index_lookup(
     context: &mut AnalysisContext<'_>,
@@ -207,11 +267,24 @@ fn index_lookup(
     ) else {
         return Ok(IndexInfo::NoIndex);
     };
-    let candidates: Vec<Type> = impls
-        .iter()
-        .filter_map(|impl_| impl_.trait_instance().params().first())
-        .filter_map(|p| p.as_type().cloned())
-        .collect();
+    let mut candidates: Vec<Type> = Vec::new();
+    for impl_ in &impls {
+        let Some(param) = impl_
+            .trait_instance()
+            .params()
+            .first()
+            .and_then(|param| param.as_type())
+        else {
+            continue;
+        };
+        if param.is_generic_parameter() {
+            // e.g. `impl Index<I>`. In this case we need to substitute
+            // candidate `I` types and see which of them satisfy the impl's bounds.
+            candidates.extend(accepted_index_types(context, type_, index_type)?);
+        } else {
+            candidates.push(param.clone());
+        }
+    }
     if candidates.is_empty() {
         return Ok(IndexInfo::NoIndex);
     }
