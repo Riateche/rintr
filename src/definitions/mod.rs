@@ -272,11 +272,7 @@ impl ImplItemDefinition {
             ImplItemDefinition::Const(item) => item
                 .impl_or_trait_params()
                 .context(ErrorLevel::Detailed, "missing impl generics for impl const"),
-            // TODO: fetch (possibly instantiated) `TraitDefinition` for params.
-            ImplItemDefinition::Type(_item) => bail!(
-                ErrorLevel::Detailed,
-                "unsupported impl_or_trait_params for associated type"
-            ),
+            ImplItemDefinition::Type(item) => Ok(item.impl_or_trait_params()),
         }
     }
 

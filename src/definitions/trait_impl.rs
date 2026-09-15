@@ -427,6 +427,17 @@ impl Hash for TraitImpl {
 struct AssociatedTypeDefinitionInner {
     ident: Ident,
     type_params: Parameters,
+    /// Parameters of the `impl` block or trait declaration this item belongs to, without
+    /// their bounds.
+    ///
+    /// They are what lets the item be matched against a self type written with different
+    /// parameters -- `<[T; N] as Index<I>>::Output` reached from the `IndexMut` impl next to
+    /// it, say. Without them an associated type only matches an exactly equal self type.
+    ///
+    /// The bounds are dropped because matching only needs something to turn into inference
+    /// variables: carrying them would have every substitution of an associated type re-verify
+    /// the enclosing impl's `where` clause, which is the impl's own business.
+    impl_or_trait_params: Parameters,
     /// Absent for trait item without default.
     /// Always present for trait impl items.
     type_: Option<Type>,
@@ -454,6 +465,8 @@ pub struct AssociatedTypeParseInput<'a> {
     pub context: Definitions<'a>,
     pub self_type: &'a Type,
     pub trait_: &'a TraitInstance,
+    /// Parameters of the enclosing `impl` block or trait declaration.
+    pub impl_or_trait_params: &'a Parameters,
     pub type_scope_path: &'a ScopePath,
     pub ident: &'a Ident,
     pub syn_type: Option<&'a syn::Type>,
@@ -466,6 +479,7 @@ impl AssociatedTypeDefinition {
             context,
             self_type,
             trait_,
+            impl_or_trait_params,
             type_scope_path,
             ident,
             syn_type,
@@ -489,6 +503,7 @@ impl AssociatedTypeDefinition {
         Ok(Self(Arc::new(AssociatedTypeDefinitionInner {
             ident: ident.clone(),
             type_params,
+            impl_or_trait_params: impl_or_trait_params.clone(),
             type_,
             self_type: self_type.clone(),
             trait_: trait_.clone(),
@@ -501,6 +516,10 @@ impl AssociatedTypeDefinition {
 
     pub fn type_params(&self) -> &Parameters {
         &self.0.type_params
+    }
+
+    pub fn impl_or_trait_params(&self) -> &Parameters {
+        &self.0.impl_or_trait_params
     }
 
     pub fn type_(&self) -> Option<&Type> {
@@ -523,6 +542,12 @@ impl AssociatedTypeDefinition {
         error_level: ErrorLevel,
     ) -> Result<Self> {
         let inner = AssociatedTypeDefinitionInner {
+            impl_or_trait_params: self.0.impl_or_trait_params.substitute_params(
+                context,
+                mapping,
+                known_impl,
+                error_level,
+            )?,
             type_params: self.0.type_params.substitute_params(
                 context,
                 mapping,
@@ -589,9 +614,9 @@ impl ResolvedTraitImpl {
         syn_item: Arc<syn::ItemImpl>,
         error_level: ErrorLevel,
     ) -> Result<Self> {
-        let type_params = context.scopes.get(impl_scope_path)?.params.clone();
+        let params = context.scopes.get(impl_scope_path)?.params.clone();
         let bounds = context.scope_bounds(impl_scope_path, error_level)?;
-        let type_params = Parameters::new(type_params, bounds);
+        let params = Parameters::new(params, bounds);
         let trait_parent_scope_path = trait_instance
             .trait_()
             .trait_path()
@@ -616,7 +641,7 @@ impl ResolvedTraitImpl {
             type_: self_type.clone(),
             trait_instance: trait_instance.clone(),
             trait_: trait_definition.clone(),
-            generics: type_params.clone(),
+            generics: params.clone(),
             items: Vec::new(),
             syn_item: syn_item.clone(),
             is_complete: false,
@@ -649,6 +674,7 @@ impl ResolvedTraitImpl {
                     context,
                     self_type,
                     trait_: trait_instance,
+                    impl_or_trait_params: &params,
                     type_scope_path: &type_scope_path,
                     ident: &item.ident,
                     syn_type: Some(&item.ty),
@@ -674,10 +700,10 @@ impl ResolvedTraitImpl {
             error_level,
             "trait generics count mismatch"
         );
-        let params = trait_instance.trait_().all_params().iter();
+        let params_iter = trait_instance.trait_().all_params().iter();
         let param_values = once(ParameterValue::Type(self_type.clone()))
             .chain(trait_instance.params().iter().cloned());
-        for (from, to) in params.zip(param_values) {
+        for (from, to) in params_iter.zip(param_values) {
             mapping.insert_param_mapping(from.clone(), to);
         }
 
@@ -730,7 +756,7 @@ impl ResolvedTraitImpl {
                     let item = match MethodDefinition::parse(
                         context,
                         impl_scope_path,
-                        type_params.clone(),
+                        params.clone(),
                         self_type,
                         Arc::new(item.clone()),
                         error_level,
@@ -767,7 +793,7 @@ impl ResolvedTraitImpl {
                         context,
                         impl_scope_path,
                         self_type,
-                        type_params.clone(),
+                        params.clone(),
                         item,
                         error_level,
                     ) {
@@ -804,7 +830,7 @@ impl ResolvedTraitImpl {
                         Err(err) => ImplItemDefinitionOrError::Error(item.ident().clone(), err),
                     };
                     if let ImplItemDefinitionOrError::Definition(item) = &mut item {
-                        item.append_bounds(type_params.bounds())?;
+                        item.append_bounds(params.bounds())?;
                     }
                     partial.update(error_level, |impl_| {
                         Arc::make_mut(&mut impl_.0).items.push(item);
