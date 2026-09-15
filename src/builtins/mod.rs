@@ -18,7 +18,7 @@ use {
         package_id::LANGUAGE_PRELUDE_PACKAGE_ID,
         path_resolver::{PathContext, resolve_path_as_module},
         scope_path::{ScopePath, ScopePathComponent},
-        type_::{IntegerType, Type},
+        type_::{IntegerType, Type, TypeKey},
     },
     indexmap::IndexMap,
     itertools::Itertools,
@@ -199,6 +199,26 @@ where
     })
 }
 
+/// Which trait implementation an override is for, as a shape rather than exact types.
+///
+/// An impl's parameters are erased to [`TypeKey::Any`] where they are generic, so
+/// `impl<T> SliceIndex<[T]> for usize` is `SliceIndex<Slice(Any)>` -- not equal to any
+/// concrete `Type` an override could name. Matching on the shape reaches it, while still
+/// telling it apart from `SliceIndex<str> for usize` and `SliceIndex<ByteStr> for usize`.
+///
+/// A const argument has no `TypeKey`, so it is `None`: matched positionally, not by value.
+type TraitImplShape = (TraitPath, Vec<Option<TypeKey>>);
+
+fn impl_shape(trait_path: &TraitPath, params: &[ParameterValue]) -> TraitImplShape {
+    (
+        trait_path.clone(),
+        params
+            .iter()
+            .map(|param| param.as_type().map(TypeKey::of))
+            .collect(),
+    )
+}
+
 /// A record of a trait implementation that should be overrided.
 struct TraitImplOverride {
     trait_path: TraitPath,
@@ -208,6 +228,16 @@ struct TraitImplOverride {
 }
 
 impl TraitImplOverride {
+    fn shape(&self) -> TraitImplShape {
+        (
+            self.trait_path.clone(),
+            self.trait_params
+                .iter()
+                .map(|t| Some(TypeKey::of(t)))
+                .collect(),
+        )
+    }
+
     /// Override a single method in a trait implementation.
     fn new(
         trait_path: &TraitPath,
@@ -996,24 +1026,12 @@ pub fn override_builtins(context: &mut InterpreterContext, overflow_checks: bool
     overrides.extend(integer_builtins!(u128));
     overrides.extend(integer_builtins!(usize));
 
-    let mut overrides_map =
-        IndexMap::<Type, IndexMap<(TraitPath, Vec<ParameterValue>), TraitImplOverride>>::new();
+    let mut overrides_map = IndexMap::<Type, IndexMap<TraitImplShape, TraitImplOverride>>::new();
     for override_ in overrides {
         let old = overrides_map
             .entry(override_.self_type.clone())
             .or_default()
-            .insert(
-                (
-                    override_.trait_path.clone(),
-                    override_
-                        .trait_params
-                        .iter()
-                        .cloned()
-                        .map(ParameterValue::Type)
-                        .collect(),
-                ),
-                override_,
-            );
+            .insert(override_.shape(), override_);
         if let Some(old) = old {
             bail!(
                 ErrorLevel::Detailed,
@@ -1030,9 +1048,9 @@ pub fn override_builtins(context: &mut InterpreterContext, overflow_checks: bool
         let definitions = context.definitions();
         let impls = definitions.trait_impls_for_type(&CORE_PACKAGE_ID, &self_type)?;
         for impl_ in impls {
-            if let Some(override_) = overrides.swap_remove(&(
-                impl_.trait_path().clone(),
-                impl_.trait_instance().params().to_vec(),
+            if let Some(override_) = overrides.swap_remove(&impl_shape(
+                impl_.trait_path(),
+                impl_.trait_instance().params(),
             )) {
                 impl_.modify_resolved(context.definitions(), ErrorLevel::Detailed, |resolved| {
                     for (name, f) in override_.methods {
@@ -1052,8 +1070,14 @@ pub fn override_builtins(context: &mut InterpreterContext, overflow_checks: bool
                 .map(|impl_| format!("`{}`", impl_.trait_instance()))
                 .join(", ");
             let missing = overrides
-                .keys()
-                .map(|(path, args)| format!("`{}<{}>`", path, args.iter().format(", ")))
+                .values()
+                .map(|override_| {
+                    format!(
+                        "`{}<{}>`",
+                        override_.trait_path,
+                        override_.trait_params.iter().format(", ")
+                    )
+                })
                 .join(", ");
             bail!(
                 ErrorLevel::Detailed,
