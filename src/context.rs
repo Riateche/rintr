@@ -2,7 +2,9 @@ use {
     crate::{
         ALLOC_PACKAGE_ID, CORE_PACKAGE_ID, bail,
         builder::InterpreterConfig,
-        builtins::{override_builtins, register_language_prelude},
+        builtins::{
+            override_builtins, register_compiler_generated_impls, register_language_prelude,
+        },
         error::{Context, ErrorLevel, Result, syntax_error},
         execution::Memory,
         import::resolve_imports,
@@ -156,6 +158,7 @@ impl InterpreterContext {
             config.enable_cache,
         )?;
 
+        register_compiler_generated_impls(&mut context)?;
         override_builtins(&mut context, config.overflow_checks)?;
 
         Ok(context)
