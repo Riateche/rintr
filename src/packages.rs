@@ -443,10 +443,6 @@ impl Packages {
         }
 
         // Substitution is not supported for Type items yet.
-        // An associated type has no impl generics to instantiate
-        // (`ImplItemDefinition::impl_or_trait_params`), so it only matches on an exact self
-        // type. That is why `<[T; N] as Index<I>>::Output` cannot be reached from the
-        // `IndexMut` impl next to it.
         if !resolved_item.is_type() {
             // Item's self/receiver type doesn't match exactly, but we'll try to find a substitution
             // to bring them to equality.

@@ -552,7 +552,7 @@ impl TraitDefinition {
 
         let params = trait_item.all_params();
         let bounds = context.scope_bounds(&trait_scope_path, error_level)?;
-        let type_params = Parameters::new(params.to_vec(), bounds.clone());
+        let params = Parameters::new(params.to_vec(), bounds.clone());
         let self_type = Type::Parameter(trait_item.self_param().clone());
         // First pass: types only.
         for item in &syn_item.items {
@@ -564,6 +564,7 @@ impl TraitDefinition {
                         context,
                         self_type: &self_type,
                         trait_: &trait_instance,
+                        impl_or_trait_params: &params,
                         type_scope_path: &type_scope_path,
                         ident: &item.ident,
                         syn_type: item.default.as_ref().map(|(_eq, t)| t),
@@ -584,7 +585,7 @@ impl TraitDefinition {
                         context,
                         &trait_scope_path,
                         &self_type,
-                        type_params.clone(),
+                        params.clone(),
                         item,
                         error_level,
                     )?;
@@ -594,7 +595,7 @@ impl TraitDefinition {
                     let method = MethodDefinition::parse(
                         context,
                         &trait_scope_path,
-                        type_params.clone(),
+                        params.clone(),
                         &self_type,
                         Arc::new(item.clone()),
                         error_level,
