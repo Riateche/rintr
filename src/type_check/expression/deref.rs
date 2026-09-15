@@ -12,12 +12,13 @@ use {
         error::{Context, ErrorLevel, Result},
         operators::WELL_KNOWN_TRAITS,
         packages::TraitRequest,
-        type_::{RefType, Type, UnresolvedAssociatedType},
+        type_::{PointerType, RefType, Type, UnresolvedAssociatedType},
         type_check::{
             context::AnalysisContext,
             expression::{
                 Expression, ExpressionKind,
                 call::{CallExpression, SynExprCall},
+                cast::CastExpression,
                 unary::{SynExprUnary, UnaryExpression},
                 unsize::UnsizeExpression,
             },
@@ -291,6 +292,50 @@ pub fn deref_steps_to_expression(
         )?;
     }
     Ok(base)
+}
+
+/// Coerce `provided` from `&T` to `*const T`, or from `&mut T` to `*mut T` or `*const T`.
+///
+/// Returns the rewritten expression, or `None` when this is not that coercion. A reference
+/// and a raw pointer to the same type have the same representation, wide or thin, so the
+/// rewrite is an `as` cast and the cast copies the bytes across.
+pub fn coerce_pointer(base: &Expression, expected: &Type) -> Result<Option<Expression>> {
+    if base.type_.has_inference_variables() {
+        return Ok(None);
+    }
+    let (Type::Ref(provided), Type::Pointer(expected_pointer)) = (&base.type_, expected) else {
+        return Ok(None);
+    };
+    // A shared reference never yields a mutable pointer.
+    if expected_pointer.is_mutable() && !provided.is_mutable() {
+        return Ok(None);
+    }
+
+    let target = provided.target().clone();
+    if !expected_pointer.target().has_inference_variables() && expected_pointer.target() != &target
+    {
+        return Ok(None);
+    }
+    let expected = Type::Pointer(PointerType::new(target, expected_pointer.is_mutable()));
+    let span = base.syn_repr.span().into_owned();
+    let syn_repr = syn::ExprCast {
+        attrs: Vec::new(),
+        expr: Box::new(base.syn_repr.clone()),
+        as_token: syn::Token![as](span.clone()),
+        // The real destination is `destination_type`; this is only ever read for its span.
+        ty: Box::new(syn::Type::Infer(syn::TypeInfer {
+            underscore_token: syn::Token![_](span),
+        })),
+    };
+    Ok(Some(Expression {
+        type_: expected.clone(),
+        syn_repr: base.syn_repr.clone(),
+        kind: ExpressionKind::Cast(CastExpression {
+            base: Box::new(base.clone()),
+            destination_type: expected.clone(),
+            syn_repr,
+        }),
+    }))
 }
 
 /// Coerce `provided` from `&A` to `&B`, where `A` dereferences to `B`.

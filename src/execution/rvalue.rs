@@ -1,15 +1,18 @@
 //! The things that produce a value.
 
-use crate::{
-    definitions::{
-        ConstDefinition, ConstParameterValue, FunctionDefinition, ParamMapping,
-        StructOrVariantDefinition,
+use {
+    crate::{
+        definitions::{
+            ConstDefinition, ConstParameterValue, FunctionDefinition, ParamMapping,
+            StructOrVariantDefinition,
+        },
+        error::{ErrorLevel, Result},
+        execution::place::{Operand, Place},
+        packages::Definitions,
+        type_::Type,
+        type_check::MacroKind,
     },
-    error::{ErrorLevel, Result},
-    execution::place::{Operand, Place},
-    packages::Definitions,
-    type_::Type,
-    type_check::MacroKind,
+    proc_macro2::Span,
 };
 
 /// A computation whose result is written into the place of the enclosing
@@ -36,6 +39,7 @@ pub enum Rvalue {
     },
     Cast {
         operand: Operand,
+        as_span: Span,
         to: Type,
     },
     /// Build a tuple, struct or enum variant.
@@ -152,9 +156,14 @@ impl Rvalue {
                     .map(|v| v.substitute_params(context, mapping, error_level))
                     .collect::<Result<Vec<_>>>()?,
             },
-            Rvalue::Cast { operand, to } => Rvalue::Cast {
+            Rvalue::Cast {
+                operand,
+                as_span,
+                to,
+            } => Rvalue::Cast {
                 operand: operand.substitute_params(context, mapping, error_level)?,
                 to: to.substitute_params(context, mapping, error_level)?,
+                as_span: as_span.clone(),
             },
             Rvalue::Aggregate { kind, operands } => Rvalue::Aggregate {
                 kind: match kind {

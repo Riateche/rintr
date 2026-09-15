@@ -464,6 +464,7 @@ impl CastExpression {
     fn lower(&self, ctx: &mut LoweringContext, out: &mut Out) -> Result<Lowered> {
         Ok(Lowered::Value(Rvalue::Cast {
             operand: self.base.lower_operand(ctx, out)?,
+            as_span: self.syn_repr.as_token.span.clone(),
             to: self.destination_type.clone(),
         }))
     }

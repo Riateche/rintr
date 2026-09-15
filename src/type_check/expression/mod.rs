@@ -34,7 +34,10 @@ mod unit_struct_or_variant_value;
 mod unsize;
 mod while_loop;
 
-pub use self::{deref::coerce_deref, macro_::MacroKind};
+pub use self::{
+    deref::{coerce_deref, coerce_pointer},
+    macro_::MacroKind,
+};
 
 // Every expression kind is named here to build `ExpressionKind`; the kinds themselves
 // stay inside this module.

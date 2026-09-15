@@ -5,11 +5,13 @@ use {
             Context, Error, ErrorDetail, ErrorId, ErrorLevel, Result, VecErrorDetailExt,
             WithErrSpan,
         },
+        namespace::NamespaceKind,
         packages::AssociatedItemQuery,
         path_resolver::{
             errors::unresolved_name_error,
             types::{ResolutionPos, ResolvedPath, SegmentContext},
         },
+        type_::UnresolvedAssociatedType,
     },
     syn::spanned::Spanned,
 };
@@ -70,6 +72,19 @@ pub fn lookup_trait_item(ctx: SegmentContext<'_>, pos: &ResolutionPos) -> Result
             .any(|item| item.ident == ctx.segment.ident)
     {
         if let Some(qself_type) = ctx.qself_type {
+            // `<T as Trait>::Assoc` where `T` is still generic: which impl applies is not
+            // knowable until the call site substitutes it, so the path resolves to the
+            // projection itself and `Type::substitute_params` finishes the job later.
+            if ctx.segment_namespace == NamespaceKind::Type && qself_type.has_type_params() {
+                return Ok(ResolvedPath::Type(
+                    UnresolvedAssociatedType::new(
+                        qself_type.clone(),
+                        trait_instance,
+                        ctx.segment.ident.clone(),
+                    )
+                    .into(),
+                ));
+            }
             // Fully qualified path with known self type, e.g. `<u32 as Add>::add`.
             tracing::trace!(
                 "segment lookup in trait {} for type {}",
