@@ -3,7 +3,7 @@ use {
         bail,
         error::{
             Context, Error, ErrorDetail, ErrorId, ErrorLevel, Result, VecErrorDetailExt,
-            WithErrSpan, unsupported,
+            WithErrSpan,
         },
         packages::AssociatedItemQuery,
         path_resolver::{
@@ -116,7 +116,25 @@ pub fn lookup_trait_item(ctx: SegmentContext<'_>, pos: &ResolutionPos) -> Result
                 ));
             }
         } else {
-            bail!(unsupported(ctx.path, "path to trait item", error_level));
+            // `Trait::method(receiver, ..)` -- no `Self` named, so the path resolves to the
+            // trait's own declaration. `Self` and the trait's parameters are returned as `Type::Infer`.
+            let definition = trait_instance.definition(definitions, error_level)?;
+            let item = definition.item(&ctx.segment.ident)?;
+            if item.namespace() == ctx.segment_namespace {
+                return Ok(ResolvedPath::ImplItem(item.clone()));
+            } else if error_level == ErrorLevel::Detailed {
+                error_details.push(ErrorDetail::new(
+                    ErrorId::UnresolvedName,
+                    item.ident(),
+                    format!(
+                        "expected {}, provided {}",
+                        ctx.segment_namespace.text_for_error(),
+                        item.description_for_error()
+                    ),
+                    None,
+                    error_level,
+                ));
+            }
         }
     }
 

@@ -483,9 +483,10 @@ pub fn scope_to_trait(
     let Some((parent_path, ScopePathComponent::Trait(ident))) = scope_path.split_last() else {
         return Ok(None);
     };
-    let Some(self_type) = ctx.qself_type else {
-        return Ok(None);
-    };
+    // Without a qself there is no `Self` yet: `Trait::method(receiver, ..)` leaves it to be
+    // inferred from the call's arguments. `Add<Self>`-style defaults become `Add<_>`, which
+    // is what inference expects to fill in.
+    let self_type = ctx.qself_type.unwrap_or(&Type::Infer);
     let item = ctx
         .interpreter
         .scopes()

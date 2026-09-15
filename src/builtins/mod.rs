@@ -9,7 +9,7 @@ use {
         context::InterpreterContext,
         definitions::{ParameterValue, TraitPath},
         ensure,
-        error::{Context, Error, ErrorId, ErrorLevel, Result, WithErrSpan},
+        error::{Context, Error, ErrorId, ErrorLevel, Result, WithErrSpan, unsupported},
         execution::{ExecutionContext, MemoryLoad, MemoryRef, MemoryStore, call_function},
         namespace::{TypeNamespaceItem, TypeNamespaceItemKind, Visibility},
         operators::WELL_KNOWN_TRAITS,
@@ -18,7 +18,7 @@ use {
         package_id::LANGUAGE_PRELUDE_PACKAGE_ID,
         path_resolver::{PathContext, resolve_path_as_module},
         scope_path::{ScopePath, ScopePathComponent},
-        type_::{IntegerType, Type, TypeKey},
+        type_::{FnType, IntegerType, Type, TypeKey},
     },
     indexmap::IndexMap,
     itertools::Itertools,
@@ -40,6 +40,9 @@ pub struct BuiltinFunctionArgument<'a> {
 
 #[derive(Debug)]
 pub struct BuiltinFunctionInput<'a, 'b, 'c> {
+    /// The signature this call was made with, fully substituted.
+    pub fn_type: &'a FnType,
+    /// Values of the function's own generic arguments.
     pub params: &'a [ParameterValue],
     pub arguments: Vec<BuiltinFunctionArgument<'a>>,
     pub output_memory: &'a MemoryRef,
@@ -1026,6 +1029,23 @@ pub fn override_builtins(context: &mut InterpreterContext, overflow_checks: bool
     overrides.extend(integer_builtins!(u128));
     overrides.extend(integer_builtins!(usize));
 
+    // `impl<T, I> Index<I> for [T]` delegates to `SliceIndex::index(index, self)`, and
+    // `<usize as SliceIndex<[T]>>::index` is `&(*slice)[self]` -- indexing a slice asking a
+    // trait to index a slice. Somewhere in that loop the operation has to be performed
+    // rather than delegated, and this is the outermost point where it can be: overriding
+    // here leaves every `SliceIndex` impl running its own real code.
+    for (trait_path, method) in [
+        (&WELL_KNOWN_TRAITS.index, "index"),
+        (&WELL_KNOWN_TRAITS.index_mut, "index_mut"),
+    ] {
+        overrides.push(TraitImplOverride::new(
+            trait_path,
+            vec![Type::Infer],
+            Type::new_slice(Type::Infer),
+            method,
+            Arc::new(index_by_usize),
+        ));
+    }
     let mut overrides_map = IndexMap::<Type, IndexMap<TraitImplShape, TraitImplOverride>>::new();
     for override_ in overrides {
         let old = overrides_map
@@ -1110,6 +1130,82 @@ pub fn override_builtins(context: &mut InterpreterContext, overflow_checks: bool
     override_fn(context, "core::intrinsics::transmute_unchecked", transmute)?;
 
     Ok(())
+}
+
+/// The element count and stride of the slice or array `type_` points at.
+fn indexed_length_and_stride(
+    type_: Option<&Type>,
+    memory: &MemoryRef,
+    context: &ExecutionContext<'_, '_>,
+) -> Result<(usize, usize)> {
+    let target = type_
+        .and_then(Type::pointee)
+        .context(ErrorLevel::Detailed, "expected a reference argument")?;
+    match target {
+        // A slice pointer is wide, so the count is the word after the address.
+        Type::Slice(slice) => Ok((
+            memory
+                .slice(size_of::<usize>()..2 * size_of::<usize>())?
+                .load_value::<usize>()?,
+            slice.element_size(context.interpreter)?,
+        )),
+        Type::Array(array) => Ok((
+            array
+                .length_value()
+                .context(ErrorLevel::Detailed, "array length is not a concrete value")?,
+            array.item().byte_size(context.interpreter)?,
+        )),
+        other => bail!(ErrorLevel::Detailed, "cannot index `{other}`"),
+    }
+}
+
+/// The address of element `index`, bounds-checked against `count`.
+fn element_address(
+    address: usize,
+    index: usize,
+    count: usize,
+    stride: usize,
+    span: &Span,
+) -> Result<usize> {
+    ensure!(
+        index < count,
+        Error::new(
+            ErrorId::IndexOutOfBounds,
+            span,
+            format!("index out of bounds: the len is {count} but the index is {index}"),
+            "out of bounds",
+            ErrorLevel::Detailed,
+        )
+    );
+    Ok(address + index * stride)
+}
+
+/// `<[T] as Index<I>>::index` and `<[T] as IndexMut<I>>::index_mut`.
+///
+/// Only `usize` is handled. A range indexes through the `SliceIndex` impls, which need
+/// `slice_get_unchecked` rather than this.
+fn index_by_usize(input: BuiltinFunctionInput<'_, '_, '_>) -> Result<MemoryRef> {
+    input.ensure_arg_count(0, 2)?;
+    let index_type = input.fn_type.arguments().get(1);
+    ensure!(
+        index_type == Some(&Type::USIZE),
+        unsupported(
+            input.call_span,
+            format!(
+                "indexing a slice by `{}`",
+                index_type.map_or_else(|| "?".to_owned(), Type::to_string)
+            ),
+            ErrorLevel::Detailed,
+        )
+    );
+    let slice = &input.arguments[0].value;
+    let index = input.arguments[1].value.load_value::<usize>()?;
+    let (count, stride) =
+        indexed_length_and_stride(input.fn_type.arguments().first(), slice, input.context)
+            .or_err_span(input.call_span)?;
+    let address = slice.slice(..size_of::<usize>())?.load_value::<usize>()?;
+    let address = element_address(address, index, count, stride, input.call_span)?;
+    input.output_memory.store_and_clone(&address)
 }
 
 fn ctpop(input: BuiltinFunctionInput<'_, '_, '_>) -> Result<MemoryRef> {

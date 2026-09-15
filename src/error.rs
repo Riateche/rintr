@@ -295,6 +295,7 @@ pub enum ErrorId {
     UninitializedPlace,
     MoveOutOfTypeImplementingDrop,
     AssertionFailed,
+    IndexOutOfBounds,
     InvalidConstParameterValue,
     ExpectedTypeParameter,
 }
