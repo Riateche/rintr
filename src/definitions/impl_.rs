@@ -417,6 +417,8 @@ impl ResolvedInherentImpl {
         }
 
         let type_params = self.0.type_params.substitute_params(context, None)?;
+        let current_bounds = context.extended_bounds(type_params.bounds());
+        let context = context.with_bounds(&current_bounds);
 
         let mut items = Vec::new();
         for item in &self.0.items {

@@ -128,6 +128,8 @@ pub struct Bounds {
 }
 
 impl Bounds {
+    pub const EMPTY: Self = Self { items: Vec::new() };
+
     pub fn empty() -> Self {
         Self { items: Vec::new() }
     }
@@ -193,6 +195,9 @@ impl Bounds {
     ///
     /// Bounds that still contain type parameters after substitution are
     /// kept in the output `Bounds`.
+    ///
+    /// `context.current_bounds` holds the bounds of the enclosing items, already
+    /// substituted.
     pub fn substitute_params(
         &self,
         context: SubstitutionContext<'_>,

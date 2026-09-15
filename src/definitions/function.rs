@@ -5,7 +5,7 @@ use {
         bail,
         builtins::BuiltinFn,
         definitions::{
-            EnumVariantDefinition, ParamMapping, Parameter, StructDefinition,
+            Bounds, EnumVariantDefinition, ParamMapping, Parameter, StructDefinition,
             StructOrVariantDefinition, SubstitutionContext, TraitInstance, parameter::Parameters,
             trait_::instantiated_trait,
         },
@@ -376,16 +376,26 @@ impl FunctionDefinition {
             return Ok(self.clone());
         }
         let new_generics = self.0.params.substitute_params(context, None)?;
+        let new_impl_or_trait_params = self
+            .0
+            .impl_or_trait_params
+            .as_ref()
+            .map(|params| params.substitute_params(context, known_impl))
+            .transpose()?;
+
+        // The function's own bounds and the bounds of the `impl` block or trait it
+        // belongs to both hold within it.
+        let mut own_bounds = new_generics.bounds().clone();
+        if let Some(params) = &new_impl_or_trait_params {
+            own_bounds.append(params.bounds());
+        }
+        let current_bounds = context.extended_bounds(&own_bounds);
+        let context = context.with_bounds(&current_bounds);
 
         let inner = FunctionDefinitionInner {
             ident: self.0.ident.clone(),
-            impl_or_trait_params: self
-                .0
-                .impl_or_trait_params
-                .as_ref()
-                .map(|params| params.substitute_params(context, known_impl))
-                .transpose()?,
-            params: new_generics.clone(),
+            impl_or_trait_params: new_impl_or_trait_params,
+            params: new_generics,
             is_test: self.is_test(),
             implementation: self.0.implementation.substitute_params(context)?,
             has_receiver_argument: self.0.has_receiver_argument,
@@ -431,7 +441,7 @@ impl FunctionDefinition {
                 let mapping =
                     map_fn_params_to_trait_fn_params(replacement, &self.0.params, error_level)?;
                 replacement.substitute_params_only(
-                    SubstitutionContext::new(context, &mapping, error_level),
+                    SubstitutionContext::new(context, &mapping, &Bounds::EMPTY, error_level),
                     Some(&known_impl),
                 )
             }
@@ -460,8 +470,13 @@ impl FunctionDefinition {
                 || self.cyclic_body_error(path, error_level),
                 || self.generic_body(context, input, error_level)?.lower(),
             )?;
-        body.substitute_params(SubstitutionContext::new(context, &mapping, error_level))
-            .or_err_span(self.0.ident.span())
+        body.substitute_params(SubstitutionContext::new(
+            context,
+            &mapping,
+            &Bounds::EMPTY,
+            error_level,
+        ))
+        .or_err_span(self.0.ident.span())
     }
 
     /// The analysed body before any type arguments are applied.

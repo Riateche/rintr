@@ -4,7 +4,7 @@ use {
     crate::{
         ScopePath, bail,
         definitions::{
-            ParamMapping, Parameters, SubstitutionContext, TraitInstance,
+            Bounds, ParamMapping, Parameters, SubstitutionContext, TraitInstance,
             trait_::instantiated_trait,
         },
         error::{Context, Error, ErrorId, ErrorLevel, Result, WithErrSpan},
@@ -260,12 +260,20 @@ impl ConstDefinition {
         context: SubstitutionContext<'_>,
         known_impl: Option<&(Type, TraitInstance)>,
     ) -> Result<ConstDefinition> {
+        let impl_or_trait_params = if let Some(g) = &self.0.impl_or_trait_params {
+            Some(g.substitute_params(context, known_impl)?)
+        } else {
+            None
+        };
+        // The bounds of the `impl` block or trait the const belongs to hold within it.
+        let current_bounds = match &impl_or_trait_params {
+            Some(params) => context.extended_bounds(params.bounds()),
+            None => context.current_bounds.clone(),
+        };
+        let context = context.with_bounds(&current_bounds);
+
         Self(Arc::new(ConstDefinitionInner {
-            impl_or_trait_params: if let Some(g) = &self.0.impl_or_trait_params {
-                Some(g.substitute_params(context, known_impl)?)
-            } else {
-                None
-            },
+            impl_or_trait_params,
             parent_scope_path: self.0.parent_scope_path.clone(),
             ident: self.0.ident.clone(),
             type_: self.0.type_.substitute_params(context)?,
@@ -337,6 +345,7 @@ impl ConstDefinition {
         body.substitute_params(SubstitutionContext::new(
             context,
             &self.instantiation_mapping(),
+            &Bounds::EMPTY,
             error_level,
         ))
         .or_err_span(self.0.ident.span())

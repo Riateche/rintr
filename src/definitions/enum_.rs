@@ -346,8 +346,12 @@ impl EnumDefinition {
     }
 
     pub fn substitute_params(&self, context: SubstitutionContext<'_>) -> Result<Self> {
+        let params = self.0.params.substitute_params(context, None)?;
+        let current_bounds = context.extended_bounds(params.bounds());
+        let context = context.with_bounds(&current_bounds);
+
         Ok(Self(Arc::new(EnumDefinitionInner {
-            params: self.0.params.substitute_params(context, None)?,
+            params,
             enum_scope_path: self.0.enum_scope_path.clone(),
             ident: self.0.ident.clone(),
             discriminant_type: self.0.discriminant_type,

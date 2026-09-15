@@ -138,6 +138,10 @@ impl Body {
         if context.mapping.is_empty() {
             return Ok(self.clone());
         }
+        let bounds = self.bounds.substitute_params(context, None)?;
+        let current_bounds = context.extended_bounds(&bounds);
+        let context = context.with_bounds(&current_bounds);
+
         let mut locals = IndexMap::with_capacity(self.locals.len());
         for (local, type_) in &self.locals {
             locals.insert(local.clone(), type_.substitute_params(context)?);
@@ -148,7 +152,7 @@ impl Body {
             arguments: self.arguments.clone(),
             return_place: self.return_place.clone(),
             block: self.block.substitute_params(context)?,
-            bounds: self.bounds.substitute_params(context, None)?,
+            bounds,
         })
     }
 }

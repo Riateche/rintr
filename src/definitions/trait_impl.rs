@@ -3,9 +3,9 @@ use {
         bail,
         cache::Partial,
         definitions::{
-            ConstDefinition, ImplItemDefinition, ImplItemDefinitionOrError, MethodDefinition,
-            ParamMapping, Parameter, ParameterValue, Parameters, SubstitutionContext,
-            TraitDefinition, TraitInstance, TraitPath,
+            Bounds, ConstDefinition, ImplItemDefinition, ImplItemDefinitionOrError,
+            MethodDefinition, ParamMapping, Parameter, ParameterValue, Parameters,
+            SubstitutionContext, TraitDefinition, TraitInstance, TraitPath,
         },
         ensure,
         error::{Context, Error, ErrorId, ErrorLevel, Result, WithErrSpan},
@@ -539,12 +539,22 @@ impl AssociatedTypeDefinition {
         context: SubstitutionContext<'_>,
         known_impl: Option<&(Type, TraitInstance)>,
     ) -> Result<Self> {
+        let impl_or_trait_params = self
+            .0
+            .impl_or_trait_params
+            .substitute_params(context, known_impl)?;
+        let type_params = self.0.type_params.substitute_params(context, known_impl)?;
+
+        // The associated type's own bounds and the bounds of the `impl` block or trait
+        // it belongs to both hold within it.
+        let mut own_bounds = type_params.bounds().clone();
+        own_bounds.append(impl_or_trait_params.bounds());
+        let current_bounds = context.extended_bounds(&own_bounds);
+        let context = context.with_bounds(&current_bounds);
+
         let inner = AssociatedTypeDefinitionInner {
-            impl_or_trait_params: self
-                .0
-                .impl_or_trait_params
-                .substitute_params(context, known_impl)?,
-            type_params: self.0.type_params.substitute_params(context, known_impl)?,
+            impl_or_trait_params,
+            type_params,
             trait_: self.0.trait_.substitute_params(context)?,
             ident: self.0.ident.clone(),
             type_: self
@@ -702,7 +712,12 @@ impl ResolvedTraitImpl {
                         .context(error_level, "missing default item in trait definition")?;
                     let item = match item
                         .substitute_params(
-                            SubstitutionContext::new(context, &mapping, error_level),
+                            SubstitutionContext::new(
+                                context,
+                                &mapping,
+                                &Bounds::EMPTY,
+                                error_level,
+                            ),
                             None,
                         )
                         .or_err_span(&syn_item.impl_token.span)
@@ -812,7 +827,12 @@ impl ResolvedTraitImpl {
                         .context(error_level, "missing default item in trait definition")?;
                     let mut item = match item
                         .substitute_params(
-                            SubstitutionContext::new(context, &mapping, error_level),
+                            SubstitutionContext::new(
+                                context,
+                                &mapping,
+                                &Bounds::EMPTY,
+                                error_level,
+                            ),
                             None,
                         )
                         .or_err_span(&syn_item.impl_token.span)
@@ -888,6 +908,8 @@ impl ResolvedTraitImpl {
         }
 
         let generics = self.0.generics.substitute_params(context, None)?;
+        let current_bounds = context.extended_bounds(generics.bounds());
+        let context = context.with_bounds(&current_bounds);
 
         let new_self_type = self.0.type_.substitute_params(context)?;
         let new_trait_instance = self.0.trait_instance.substitute_params(context)?;

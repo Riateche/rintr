@@ -433,11 +433,14 @@ impl ParamMapping {
 }
 
 /// Everything `substitute_params` needs: the definitions to resolve against, the parameter
-/// mapping to apply, and the error level.
+/// mapping to apply, the bounds already known to hold, and the error level.
 #[derive(Debug, Clone, Copy)]
 pub struct SubstitutionContext<'a> {
     pub definitions: Definitions<'a>,
     pub mapping: &'a ParamMapping,
+    /// Bounds already known to hold on the type parameters here: the substituted bounds
+    /// of every enclosing item.
+    pub current_bounds: &'a Bounds,
     pub error_level: ErrorLevel,
 }
 
@@ -445,12 +448,33 @@ impl<'a> SubstitutionContext<'a> {
     pub fn new(
         definitions: Definitions<'a>,
         mapping: &'a ParamMapping,
+        current_bounds: &'a Bounds,
         error_level: ErrorLevel,
     ) -> Self {
         Self {
             definitions,
             mapping,
+            current_bounds,
             error_level,
+        }
+    }
+
+    /// [`Self::current_bounds`] extended with `bounds`. Bind the result to a local, then
+    /// hand it to [`Self::with_bounds`].
+    pub fn extended_bounds(&self, bounds: &Bounds) -> Bounds {
+        let mut output = self.current_bounds.clone();
+        output.append(bounds);
+        output
+    }
+
+    /// The same context, with the bounds the inner items of an item see.
+    pub fn with_bounds<'b>(self, current_bounds: &'b Bounds) -> SubstitutionContext<'b>
+    where
+        'a: 'b,
+    {
+        SubstitutionContext {
+            current_bounds,
+            ..self
         }
     }
 }
@@ -522,6 +546,8 @@ impl Parameters {
         known_impl: Option<&(Type, TraitInstance)>,
     ) -> Result<Self> {
         let bounds = self.bounds.substitute_params(context, known_impl)?;
+        let current_bounds = context.extended_bounds(&bounds);
+        let context = context.with_bounds(&current_bounds);
         let mut values = Vec::new();
         for (i, param) in self.params.iter().enumerate() {
             let mapped = match param {

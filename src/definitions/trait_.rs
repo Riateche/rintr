@@ -211,7 +211,12 @@ impl TraitInstance {
         );
         self.trait_
             .definition(context, error_level)?
-            .substitute_params(SubstitutionContext::new(context, &mapping, error_level))
+            .substitute_params(SubstitutionContext::new(
+                context,
+                &mapping,
+                &Bounds::EMPTY,
+                error_level,
+            ))
     }
 }
 

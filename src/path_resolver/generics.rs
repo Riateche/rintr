@@ -2,7 +2,7 @@ use {
     crate::{
         bail,
         definitions::{
-            ConstParameterValue, EnumItem, ImplItemDefinition, ParamMapping, Parameter,
+            Bounds, ConstParameterValue, EnumItem, ImplItemDefinition, ParamMapping, Parameter,
             ParameterValue, StructItem, SubstitutionContext, TraitInstance, TraitItem,
             TypeAliasItem, evaluate_const_param_expr, evaluate_const_param_expr_from_syn_type,
         },
@@ -259,7 +259,12 @@ pub fn apply_generic_arguments(
                     ResolvedPath::Function(
                         item.definition(definitions, error_level)?
                             .substitute_params(
-                                SubstitutionContext::new(definitions, &mapping, error_level),
+                                SubstitutionContext::new(
+                                    definitions,
+                                    &mapping,
+                                    &Bounds::EMPTY,
+                                    error_level,
+                                ),
                                 None,
                             )
                             .or_err_span(&ctx.segment.arguments.span())?,
@@ -303,7 +308,12 @@ pub fn apply_generic_arguments(
                         .require_definitions(ctx.path, ctx.error_level)?;
                     let new_method = method
                         .substitute_params(
-                            SubstitutionContext::new(definitions, &mapping, error_level),
+                            SubstitutionContext::new(
+                                definitions,
+                                &mapping,
+                                &Bounds::EMPTY,
+                                error_level,
+                            ),
                             None,
                         )
                         .or_err_span(&ctx.segment.arguments.span())?;
@@ -321,7 +331,12 @@ pub fn apply_generic_arguments(
                         .require_definitions(ctx.path, ctx.error_level)?;
                     let new_type = type_
                         .substitute_params(
-                            SubstitutionContext::new(definitions, &mapping, error_level),
+                            SubstitutionContext::new(
+                                definitions,
+                                &mapping,
+                                &Bounds::EMPTY,
+                                error_level,
+                            ),
                             None,
                         )
                         .or_err_span(&ctx.segment.arguments.span())?;
@@ -428,7 +443,12 @@ pub fn type_alias_to_type(
     }
     item.definition(ctx, error_level)?
         .type_()
-        .substitute_params(SubstitutionContext::new(ctx, &mapping, error_level))
+        .substitute_params(SubstitutionContext::new(
+            ctx,
+            &mapping,
+            &Bounds::EMPTY,
+            error_level,
+        ))
 }
 
 // Convert current position of path resolver from `ScopePath` to `Type`
@@ -541,7 +561,12 @@ pub fn trait_to_instance(
         let arg = if evaluate_default && param.has_default() {
             param
                 .default(context, error_level)?
-                .substitute_params(SubstitutionContext::new(context, &mapping, error_level))
+                .substitute_params(SubstitutionContext::new(
+                    context,
+                    &mapping,
+                    &Bounds::EMPTY,
+                    error_level,
+                ))
                 .or_err_span(&param.default_span().unwrap())?
         } else {
             param.to_value()
