@@ -11,7 +11,8 @@ use {
             expression::{
                 CallExpression, Expression,
                 deref::{
-                    MAX_AUTODEREF_STEPS, TypeDerefInfo, deref_lookup, deref_step_to_expression,
+                    DerefPurpose, MAX_AUTODEREF_STEPS, TypeDerefInfo, deref_lookup,
+                    deref_step_to_expression,
                 },
                 unary::SynExprUnary,
             },
@@ -117,7 +118,7 @@ impl MethodCallExpression {
             // taken with `Deref` here because the search only needs the types; whether
             // the chain actually goes through `DerefMut` is settled once a method is
             // picked, by `adjusted_receiver`.
-            match deref_lookup(context, &current, false, &span)? {
+            match deref_lookup(context, &current, false, DerefPurpose::Auto, &span)? {
                 TypeDerefInfo::Step(step) => current = step.target,
                 TypeDerefInfo::Unknown | TypeDerefInfo::NoDeref | TypeDerefInfo::NoDerefMut => {
                     break;
@@ -145,7 +146,8 @@ impl MethodCallExpression {
             receiver.mark_mutable_place();
         }
         for _ in 0..depth {
-            let TypeDerefInfo::Step(step) = deref_lookup(context, &receiver.type_, mutable, span)?
+            let TypeDerefInfo::Step(step) =
+                deref_lookup(context, &receiver.type_, mutable, DerefPurpose::Auto, span)?
             else {
                 bail!(Error::new(
                     ErrorId::DerefMutFailed,

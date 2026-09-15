@@ -8,8 +8,10 @@
 //! the place instead of being re-derived from its byte length -- which is what makes an
 //! element with no size at all work.
 //!
-//! Nothing here relies on a coercion: `&a` is still a `&[T; N]`, so an array reaches a slice
-//! through an explicit `as` cast until unsizing lands. `array_does_not_coerce_yet` pins that.
+//! `&[T; N]` unsizes to `&[T]` wherever a coercion is allowed -- an argument position or a
+//! `let` with a type -- and through an explicit `as` cast anywhere else. `*a` is not one of
+//! those places: unsizing is not a dereference, and `explicit_deref_of_array_is_rejected`
+//! pins that.
 
 use crate::{assert_error, runner::assert_output};
 
@@ -265,26 +267,78 @@ fn zero_sized_elements() {
     );
 }
 
-/// `&[T; N]` does not yet coerce to `&[T]`; the `as` cast above is the only way across.
-/// This flips to working when unsizing lands -- at which point this test is the one to
-/// rewrite.
+/// `&a` reaches a `&[T]` parameter on its own, and the length still comes from the array.
 #[test]
-fn array_does_not_coerce_yet() {
+fn array_coerces_to_slice_argument() {
+    assert_output(
+        r#"
+        fn show(s: &[u32]) {
+            println!("{}", s);
+        }
+
+        fn show_mut(s: &mut [u32]) {
+            println!("{}", s);
+        }
+
+        fn main() {
+            let a = [1u32, 2];
+            let b = [3u32, 4, 5, 6];
+            let mut c = [7u32, 8, 9];
+            show(&a);
+            show(&b);
+            show(&[10u32, 11]);
+            show_mut(&mut c);
+        }
+        "#,
+        "
+        [1, 2]
+        [3, 4, 5, 6]
+        [10, 11]
+        [7, 8, 9]
+        ",
+    );
+}
+
+/// A `let` with a type is a coercion site too.
+#[test]
+fn let_ascription_unsizes() {
+    assert_output(
+        r#"
+        fn main() {
+            let a = [10u32, 20, 30];
+            let s: &[u32] = &a;
+            println!("{}", s);
+            let mut b = [1u32, 2];
+            let m: &mut [u32] = &mut b;
+            println!("{}", m);
+        }
+        "#,
+        "
+        [10, 20, 30]
+        [1, 2]
+        ",
+    );
+}
+
+/// Unsizing is available to the compiler's own searches, never to a `*` the user wrote --
+/// `[T; N]` has no `Deref`, and `*a` on an array is not Rust.
+#[test]
+fn explicit_deref_of_array_is_rejected() {
     assert_error!(
         r#"
         fn main() {
             let a = [1u32, 2, 3];
-            let s: &[u32] = &a;
-            println!("{}", s);
+            let x = *a;
+            println!("{}", x);
         }
         "#,
         @"
-    Error: type mismatch: expected `[u32]`, provided `[u32; 3]`
-       ╭─[ main.rs:2:13 ]
+    Error: array `[u32; 3]` cannot be dereferenced
+       ╭─[ main.rs:3:13 ]
        │
-     2 │     let a = [1u32, 2, 3];
-       │             ──────┬─────
-       │                   ╰─────── type mismatch
+     3 │     let x = *a;
+       │             ─┬
+       │              ╰── not a reference
     ───╯
     "
     );

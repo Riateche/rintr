@@ -4,7 +4,11 @@ use {
         error::{ErrorLevel, Result, WithErrSpan},
         packages::Definitions,
         type_::Type,
-        type_check::{context::AnalysisContext, expression::Expression, pattern::Pattern},
+        type_check::{
+            context::AnalysisContext,
+            expression::{Expression, coerce_deref},
+            pattern::Pattern,
+        },
     },
     derive_more::From,
     proc_macro2::Span,
@@ -88,6 +92,26 @@ impl Local {
             init_value.resolve(context)?;
         }
         self.pattern.resolve(context)?;
+        // A `let` with a type is a coercion site, like an argument position: the ascription
+        // is what the initializer has to reach, and it may need a `Deref` or an unsize to
+        // get there.
+        if let Some(type_ascription) = self.type_ascription.clone()
+            && let Some(LocalInitValue::Expression(init_value)) = &self.init_value
+        {
+            // Pinning the binding to the initializer's type while a coercion could still
+            // change it would commit to the wrong one, and there is no way back.
+            if context.strength == 0
+                && !context.ensure_full_resolution
+                && type_ascription.is_ref()
+                && init_value.type_.has_inference_variables()
+            {
+                return Ok(());
+            }
+            if let Some(coerced) = coerce_deref(context, init_value, &type_ascription)? {
+                self.init_value = Some(LocalInitValue::Expression(coerced));
+                *context.had_progress = true;
+            }
+        }
         if let Some(LocalInitValue::Expression(init_value)) = &self.init_value {
             context.equalize_types(
                 &self.pattern.type_,

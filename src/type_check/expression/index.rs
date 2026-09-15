@@ -22,7 +22,7 @@ use {
                 Expression, ExpressionKind,
                 call::{CallExpression, SynExprCall},
                 deref::{
-                    DerefStep, MAX_AUTODEREF_STEPS, TypeDerefInfo, deref_lookup,
+                    DerefPurpose, DerefStep, MAX_AUTODEREF_STEPS, TypeDerefInfo, deref_lookup,
                     deref_steps_to_expression,
                 },
                 unary::{SynExprUnary, UnaryExpression},
@@ -284,7 +284,7 @@ fn find_index_impl(
         if steps.len() >= MAX_AUTODEREF_STEPS {
             return Ok((steps, IndexInfo::NoIndex));
         }
-        match deref_lookup(context, &current, mutable, span)? {
+        match deref_lookup(context, &current, mutable, DerefPurpose::Auto, span)? {
             TypeDerefInfo::Step(step) => {
                 current = step.target.clone();
                 steps.push(step);

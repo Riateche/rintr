@@ -31,9 +31,10 @@ mod struct_or_variant;
 mod tuple;
 mod unary;
 mod unit_struct_or_variant_value;
+mod unsize;
 mod while_loop;
 
-pub use self::macro_::MacroKind;
+pub use self::{deref::coerce_deref, macro_::MacroKind};
 
 // Every expression kind is named here to build `ExpressionKind`; the kinds themselves
 // stay inside this module.
@@ -69,6 +70,7 @@ use {
         tuple::TupleExpression,
         unary::UnaryExpression,
         unit_struct_or_variant_value::UnitStructOrVariantValueExpression,
+        unsize::UnsizeExpression,
         while_loop::WhileLoopExpression,
     },
     crate::{
@@ -122,6 +124,7 @@ pub enum ExpressionKind {
     // should be promoted to `CallExpression` + `FunctionPointerExpression` (as `callable` field).
     Binary(BinaryExpression),
     Unary(UnaryExpression),
+    Unsize(UnsizeExpression),
     Index(IndexExpression),
     MethodCall(MethodCallExpression),
 }
@@ -260,6 +263,7 @@ impl Expression {
                 expression.is_mutable_place = true;
                 expression.base.mark_mutable_place();
             }
+            ExpressionKind::Unsize(expression) => expression.base.mark_mutable_place(),
             ExpressionKind::Group(expression) => expression.inner.mark_mutable_place(),
             ExpressionKind::Parenthesized(expression) => expression.inner.mark_mutable_place(),
             _ => {}
@@ -358,6 +362,7 @@ impl Expression {
             ExpressionKind::WhileLoop(e) => e.resolve(context, &self.type_),
             ExpressionKind::Binary(e) => e.resolve(context, &self.type_),
             ExpressionKind::Unary(e) => e.resolve(context, &self.type_),
+            ExpressionKind::Unsize(e) => e.resolve(context, &self.type_),
             ExpressionKind::Index(e) => e.resolve(context, &self.type_),
             ExpressionKind::MethodCall(e) => e.resolve(context, &self.type_),
         };
@@ -449,6 +454,7 @@ impl ExpressionKind {
             }
             ExpressionKind::Binary(e) => e.substitute_params(context, mapping, error_level)?.into(),
             ExpressionKind::Unary(e) => e.substitute_params(context, mapping, error_level)?.into(),
+            ExpressionKind::Unsize(e) => e.substitute_params(context, mapping, error_level)?.into(),
             ExpressionKind::Index(e) => e.substitute_params(context, mapping, error_level)?.into(),
             ExpressionKind::MethodCall(e) => {
                 e.substitute_params(context, mapping, error_level)?.into()

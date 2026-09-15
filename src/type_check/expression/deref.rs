@@ -19,6 +19,7 @@ use {
                 Expression, ExpressionKind,
                 call::{CallExpression, SynExprCall},
                 unary::{SynExprUnary, UnaryExpression},
+                unsize::UnsizeExpression,
             },
         },
     },
@@ -31,7 +32,7 @@ use {
 /// It guards against a cyclic `impl Deref for A { type Target = A; }`.
 pub const MAX_AUTODEREF_STEPS: usize = 16;
 
-/// How one `*` step is performed.
+/// How one `*` step (or unsize) is performed.
 #[derive(Debug, Clone, PartialEq)]
 pub enum DerefKind {
     /// `&T`, `&mut T` or `*const T`: the machine dereference, no trait involved.
@@ -41,6 +42,21 @@ pub enum DerefKind {
         method: MethodDefinition,
         mutable: bool,
     },
+    /// `[T; N]` seen as `[T]`. Rust calls this an unsizing coercion and has no `Deref` for
+    /// it, but it sits in the same position every search through a type does, so it is
+    /// carried here rather than in a walker of its own.
+    Unsize,
+}
+
+/// Why a dereference or unsize is being looked up.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum DerefPurpose {
+    /// A `*` the user wrote. Only real dereferences count.
+    /// Unsize coercion is not allowed, so `*arr` stays an error.
+    Explicit,
+    /// Method probing, coercion, field and index lookup.
+    /// Both dereference and unsize coercions are allowed.
+    Auto,
 }
 
 /// One dereference step: how to take it, and what it yields.
@@ -89,6 +105,7 @@ pub fn deref_lookup(
     context: &mut AnalysisContext<'_>,
     type_: &Type,
     mutable: bool,
+    purpose: DerefPurpose,
     span: &Span,
 ) -> Result<TypeDerefInfo> {
     // Built-in references never consult an impl. `core` does contain
@@ -105,6 +122,15 @@ pub fn deref_lookup(
         return Ok(TypeDerefInfo::Step(DerefStep {
             kind: DerefKind::Builtin,
             target,
+        }));
+    }
+
+    if purpose == DerefPurpose::Auto
+        && let Type::Array(array) = type_
+    {
+        return Ok(TypeDerefInfo::Step(DerefStep {
+            kind: DerefKind::Unsize,
+            target: Type::new_slice(array.item().clone()),
         }));
     }
 
@@ -202,8 +228,24 @@ pub fn deref_step_to_expression(
     is_mutable_place: bool,
     syn_repr: SynExprUnary,
 ) -> Result<Expression> {
+    // An array seen as a slice is the same place, so there is no `*` to append -- the node
+    // only changes what the place is called.
+    if let DerefKind::Unsize = step.kind {
+        let mut base = base;
+        if is_mutable_place {
+            base.mark_mutable_place();
+        }
+        return Ok(Expression {
+            type_: step.target.clone(),
+            syn_repr: base.syn_repr.clone(),
+            kind: ExpressionKind::Unsize(UnsizeExpression {
+                base: Box::new(base),
+            }),
+        });
+    }
     let base = match &step.kind {
         DerefKind::Builtin => base,
+        DerefKind::Unsize => unreachable!("handled above"),
         DerefKind::Trait { method, mutable } => {
             let call = CallExpression::from_method(
                 method,
@@ -289,7 +331,8 @@ pub fn coerce_deref(
         if steps.len() >= MAX_AUTODEREF_STEPS {
             return Ok(None);
         }
-        let TypeDerefInfo::Step(step) = deref_lookup(context, &current_type, mutable, &span)?
+        let TypeDerefInfo::Step(step) =
+            deref_lookup(context, &current_type, mutable, DerefPurpose::Auto, &span)?
         else {
             return Ok(None);
         };
@@ -332,6 +375,31 @@ pub fn coerce_deref(
                     syn_repr: expression_syn_repr,
                     kind: call.into(),
                 }
+            }
+            // `&[T; N]` -> `&[T]`. The deref reaches the array place, the unsize renames it
+            // to a slice, and the `&` is what writes the length into the new reference.
+            DerefKind::Unsize => {
+                let Type::Ref(reference) = &expression.type_ else {
+                    return Ok(None);
+                };
+                let array_type = reference.target().clone();
+                let deref = Expression {
+                    type_: array_type,
+                    syn_repr: expression_syn_repr.clone(),
+                    kind: ExpressionKind::Unary(UnaryExpression {
+                        base: Box::new(expression),
+                        is_mutable_place: mutable,
+                        syn_repr: syn_repr.clone(),
+                    }),
+                };
+                let unsized_ = Expression {
+                    type_: step.target.clone(),
+                    syn_repr: expression_syn_repr,
+                    kind: ExpressionKind::Unsize(UnsizeExpression {
+                        base: Box::new(deref),
+                    }),
+                };
+                Expression::new_reference(unsized_, mutable)
             }
         };
     }

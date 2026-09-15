@@ -9,7 +9,8 @@ use {
             expression::{
                 Expression,
                 deref::{
-                    MAX_AUTODEREF_STEPS, TypeDerefInfo, deref_lookup, deref_steps_to_expression,
+                    DerefPurpose, MAX_AUTODEREF_STEPS, TypeDerefInfo, deref_lookup,
+                    deref_steps_to_expression,
                 },
                 unary::SynExprUnary,
             },
@@ -107,6 +108,7 @@ impl FieldAccessExpression {
                 context,
                 &current,
                 self.is_mutable_place,
+                DerefPurpose::Auto,
                 &span,
             ));
             match step {
