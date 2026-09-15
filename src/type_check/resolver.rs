@@ -124,6 +124,7 @@ pub fn resolve_function_or_const(
         type_: &input.type_,
         binding_frames: &mut binding_frames,
         known_params: &known_params,
+        bounds: &bounds,
         strength: 0,
         pop_frame_on_drop: true,
         ensure_full_resolution: false,
@@ -320,6 +321,7 @@ fn resolve_locals_and_block(
                 .substitute_params(SubstitutionContext::new(
                     context.interpreter,
                     context.current_type_substitutions,
+                    context.bounds,
                     ErrorLevel::Detailed,
                 ))
                 .or_err_span(&ident.0.span()),

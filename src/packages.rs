@@ -437,7 +437,10 @@ impl Packages {
             let mut mapping = ParamMapping::new();
             mapping.insert_type_mapping(item_self_or_receiver_type.clone(), self_type.clone());
             let m = resolved_item
-                .substitute_params(SubstitutionContext::new(ctx, &mapping, error_level), None)
+                .substitute_params(
+                    SubstitutionContext::new(ctx, &mapping, &Bounds::EMPTY, error_level),
+                    None,
+                )
                 .or_err_span(resolved_item.ident().span())?;
             return Ok(m);
         }
@@ -455,6 +458,7 @@ impl Packages {
                 .substitute_params(SubstitutionContext::new(
                     ctx,
                     &item_to_unknowns,
+                    &Bounds::EMPTY,
                     error_level,
                 ))
                 .or_err_span(resolved_item.ident().span())?;
@@ -483,6 +487,7 @@ impl Packages {
                 .substitute_params(SubstitutionContext::new(
                     ctx,
                     &self_to_unknowns,
+                    &Bounds::EMPTY,
                     error_level,
                 ))
                 .or_err_span(resolved_item.ident().span())?;
@@ -505,11 +510,19 @@ impl Packages {
                 // we need to apply unknown mapping to the item.
                 return resolved_item
                     .substitute_params(
-                        SubstitutionContext::new(ctx, &item_to_unknowns, error_level),
+                        SubstitutionContext::new(
+                            ctx,
+                            &item_to_unknowns,
+                            &Bounds::EMPTY,
+                            error_level,
+                        ),
                         None,
                     )
                     .or_err_span(resolved_item.ident().span())?
-                    .substitute_params(SubstitutionContext::new(ctx, &mapping, error_level), None)
+                    .substitute_params(
+                        SubstitutionContext::new(ctx, &mapping, &Bounds::EMPTY, error_level),
+                        None,
+                    )
                     .or_err_span(resolved_item.ident().span());
             }
         }
@@ -841,7 +854,12 @@ impl Packages {
         // lost by asking before it rather than after.
         let new_type = trait_impl
             .type_()
-            .substitute_params(SubstitutionContext::new(ctx, &mapping, error_level))?;
+            .substitute_params(SubstitutionContext::new(
+                ctx,
+                &mapping,
+                &Bounds::EMPTY,
+                error_level,
+            ))?;
         if new_type != *type_ {
             bail!(Error::new(
                 ErrorId::Internal,
@@ -854,9 +872,15 @@ impl Packages {
                 error_level,
             ));
         }
-        let new_trait_instance = trait_impl
-            .trait_instance()
-            .substitute_params(SubstitutionContext::new(ctx, &mapping, error_level))?;
+        let new_trait_instance =
+            trait_impl
+                .trait_instance()
+                .substitute_params(SubstitutionContext::new(
+                    ctx,
+                    &mapping,
+                    &Bounds::EMPTY,
+                    error_level,
+                ))?;
         if !trait_.matches(&new_trait_instance) {
             bail!(Error::new(
                 ErrorId::Internal,
@@ -869,7 +893,12 @@ impl Packages {
                 error_level,
             ));
         }
-        trait_impl.substitute_params(SubstitutionContext::new(ctx, &mapping, error_level))
+        trait_impl.substitute_params(SubstitutionContext::new(
+            ctx,
+            &mapping,
+            &Bounds::EMPTY,
+            error_level,
+        ))
     }
 
     fn trait_impls(

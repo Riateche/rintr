@@ -1,7 +1,7 @@
 use {
     crate::{
         PackageId, ScopePath,
-        definitions::{ParameterValue, StructDefinition, SubstitutionContext},
+        definitions::{Bounds, ParameterValue, StructDefinition, SubstitutionContext},
         error::{ErrorLevel, Result},
         execution::MemoryRef,
         packages::Definitions,
@@ -61,7 +61,12 @@ impl StructType {
             .struct_item(&self.struct_scope_path)?
             .definition(context, error_level)?;
         let mapping = definition.type_params().create_mapping(&self.params)?;
-        definition.substitute_params(SubstitutionContext::new(context, &mapping, error_level))
+        definition.substitute_params(SubstitutionContext::new(
+            context,
+            &mapping,
+            &Bounds::EMPTY,
+            error_level,
+        ))
     }
 
     pub fn try_byte_size(&self, context: Definitions<'_>) -> Result<Option<usize>> {
