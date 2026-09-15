@@ -834,6 +834,30 @@ fn override_fn(
     )
 }
 
+/// Trait impls the compiler generates rather than `core` declaring them.
+///
+/// `Pointee` is `#[rustc_deny_explicit_impl]`: `rustc` knows every type's metadata and writes
+/// the impls itself, so there is nothing in the source to load. Only the slice one is here --
+/// a thin pointer's `Metadata = ()` would need a blanket impl, which would then be ambiguous
+/// with this one, and nothing asks for it yet.
+const COMPILER_GENERATED_IMPLS: &str = "\
+impl<T> crate::ptr::Pointee for [T] {
+    type Metadata = usize;
+}
+";
+
+/// Register the impls `rustc` generates, into `core` where they belong.
+///
+/// Called alongside [`override_builtins`], and for the same reason: a package restored from
+/// the cache has not been through impl registration.
+pub fn register_compiler_generated_impls(context: &mut InterpreterContext) -> Result<()> {
+    context.load_str_from_source(
+        &CORE_PACKAGE_ID.root_scope_path(),
+        "rintr_generated.rs",
+        COMPILER_GENERATED_IMPLS,
+    )
+}
+
 /// Insert overrides into existing function items in the context.
 ///
 /// This causes the interpreter to call native functions internally,

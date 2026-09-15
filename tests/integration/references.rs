@@ -80,6 +80,35 @@ fn reference_coerces_to_pointer() {
     );
 }
 
+/// A generic `*const T` parameter infers `T` from the pointer it is given, wide or thin.
+#[test]
+fn pointer_type_is_inferred() {
+    assert_output(
+        r#"
+        fn id<T>(p: *const T) -> *const T {
+            p
+        }
+
+        fn main() {
+            let x = 5u32;
+            let q = id(&x);
+            unsafe {
+                println!("{}", *q);
+            }
+            let a = [1u32, 2, 3];
+            let s = id(&a as &[u32] as *const [u32]);
+            unsafe {
+                println!("{}", *s);
+            }
+        }
+        "#,
+        "
+        5
+        [1, 2, 3]
+        ",
+    );
+}
+
 /// A shared reference is not a mutable pointer.
 #[test]
 fn shared_reference_does_not_coerce_to_mut_pointer() {

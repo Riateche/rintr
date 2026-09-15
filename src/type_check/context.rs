@@ -339,6 +339,11 @@ pub fn type_substitutions(type1: &Type, type2: &Type) -> Option<ParamMapping> {
         (Type::Ref(type1), Type::Ref(type2)) if type1.is_mutable() == type2.is_mutable() => {
             type_substitutions(type1.target(), type2.target())
         }
+        (Type::Pointer(type1), Type::Pointer(type2))
+            if type1.is_mutable() == type2.is_mutable() =>
+        {
+            type_substitutions(type1.target(), type2.target())
+        }
         (Type::AssociatedType(type1), Type::AssociatedType(type2)) => {
             if type1.ident() == type2.ident()
                 && type1.trait_().trait_() == type2.trait_().trait_()
