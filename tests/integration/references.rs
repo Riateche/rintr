@@ -18,6 +18,33 @@ fn double_immutable_reference() {
     );
 }
 
+/// A reference is `Copy`, so a binding holding one is not moved out of by a use. `core`
+/// says so with `impl<T: ?Sized> Copy for &T`, which is registered under an erased key --
+/// finding it at all is what [`TypeKey::lookup_keys`] is for.
+#[test]
+fn reference_is_copy() {
+    assert_output(
+        r#"
+        fn show(value: &i32) {
+            println!("{}", *value);
+        }
+
+        fn main() {
+            let x = 5;
+            let r = &x;
+            show(r);
+            show(r);
+            println!("{}", *r);
+        }
+        "#,
+        "
+        5
+        5
+        5
+        ",
+    );
+}
+
 #[test]
 #[ignore]
 fn double_mutable_reference() {

@@ -230,18 +230,6 @@ impl Bounds {
                             continue;
                         }
 
-                        // core's `impl<T: Copy, const N: usize> Copy for [T; N]` is registered under
-                        // `TypeKey::Array(Any)` and so is never a candidate for a concrete
-                        // element type, which would leave `T: Copy` unsatisfiable for every
-                        // array. `is_copy` answers it structurally instead.
-                        // TODO: it should recognize real `impl Copy for [T; N]` that exists in core source.
-                        if new_trait_instance.trait_().trait_path() == &WELL_KNOWN_TRAITS.copy
-                            && matches!(new_type, Type::Array(_))
-                            && context.is_copy(&new_type)
-                        {
-                            continue;
-                        }
-
                         if new_trait_instance.trait_().trait_path() == &WELL_KNOWN_TRAITS.tuple
                             && new_type.is_tuple()
                         {

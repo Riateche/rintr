@@ -28,7 +28,6 @@ use {
     std::{
         collections::{BTreeMap, HashSet},
         fmt::Display,
-        iter::once,
         sync::Arc,
     },
     syn::{Ident, spanned::Spanned},
@@ -541,9 +540,9 @@ impl Packages {
         let self_key = TypeKey::of(self_type);
         let mut candidates = Vec::new();
         let mut error_details = Vec::new();
-        let mut keys_to_search = vec![self_key.clone()];
+        let mut keys_to_search = self_key.lookup_keys();
         if only_methods_with_receiver && let Some(referent) = self_key.referent() {
-            keys_to_search.push(referent.clone());
+            keys_to_search.extend(referent.lookup_keys());
         }
         for package_id in possible_packages {
             let package = self.0.get(package_id).with_context(error_level, || {
@@ -881,14 +880,10 @@ impl Packages {
             let package = self.0.get(package_id).with_context(error_level, || {
                 format!("unknown package id: {package_id:?}")
             })?;
-            let key = TypeKey::of(type_);
-            let keys_to_search = once(&key).chain(if key == TypeKey::Any {
-                None
-            } else {
-                Some(&TypeKey::Any)
-            });
+            let keys_to_search = TypeKey::of(type_).lookup_keys();
 
             for impl_ in keys_to_search
+                .iter()
                 .flat_map(|key| package.trait_impls().get(key))
                 .flatten()
                 .filter(|impl_| impl_.trait_instance().trait_().trait_path() == trait_.trait_path())
@@ -1381,10 +1376,6 @@ impl<'a> Definitions<'a> {
             return type_.fields().iter().all(|t| self.is_copy(t));
         }
 
-        // TODO: it should recognize real `impl Copy for [T; N]` that exists in core source.
-        if let Type::Array(type_) = type_ {
-            return self.is_copy(type_.item());
-        }
         // TODO: how to report errors?
         self.trait_impl(
             type_,
@@ -1687,6 +1678,19 @@ fn infer_params_from_type_point(
                     infer_params_from_type_point(expected, provided, out, error_level)?;
                 }
             }
+        }
+        (Type::Slice(expected), Type::Slice(provided)) => {
+            infer_params_from_type_point(expected.item(), provided.item(), out, error_level)?;
+        }
+        (Type::Ref(expected), Type::Ref(provided))
+            if expected.is_mutable() == provided.is_mutable() =>
+        {
+            infer_params_from_type_point(expected.target(), provided.target(), out, error_level)?;
+        }
+        (Type::Pointer(expected), Type::Pointer(provided))
+            if expected.is_mutable() == provided.is_mutable() =>
+        {
+            infer_params_from_type_point(expected.target(), provided.target(), out, error_level)?;
         }
         (Type::Array(expected), Type::Array(provided)) => {
             infer_params_from_type_point(expected.item(), provided.item(), out, error_level)?;

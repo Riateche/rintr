@@ -177,6 +177,7 @@ impl TraitInstance {
         &self.trait_
     }
 
+    /// Generic arguments of the trait. Implicit `Self` type parameter is omitted.
     pub fn params(&self) -> &[ParameterValue] {
         &self.params
     }
