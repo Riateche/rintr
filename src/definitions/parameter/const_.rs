@@ -1,7 +1,7 @@
 use {
     crate::{
         Error, ErrorId, ErrorLevel, PackageId, Result, ScopePath, bail,
-        definitions::{ParamMapping, Parameter},
+        definitions::ParamMapping,
         ensure,
         error::unsupported,
         execution::MemoryRef,
@@ -151,14 +151,12 @@ impl ConstParameterValue {
         matches!(self, Self::Param(..))
     }
 
-    pub fn has_unknowns(&self, known_params: &[Parameter]) -> bool {
+    pub fn has_unknowns(&self) -> bool {
         match self {
             ConstParameterValue::Integer(_)
             | ConstParameterValue::Bool(_)
-            | ConstParameterValue::Char(_) => false,
-            ConstParameterValue::Param(param) => {
-                !known_params.contains(&Parameter::Const(param.clone()))
-            }
+            | ConstParameterValue::Char(_)
+            | ConstParameterValue::Param(_) => false,
             ConstParameterValue::Infer | ConstParameterValue::Unknown(_) => true,
         }
     }

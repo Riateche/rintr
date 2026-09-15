@@ -98,7 +98,7 @@ impl<'a> AnalysisContext<'a> {
         if self.ensure_full_resolution {
             let types_spans = [(type1, span1), (type2, span2.unwrap_or(span1))];
             for (type_, span) in types_spans {
-                if type_.has_unknowns(self.known_params) {
+                if type_.has_unknowns() {
                     let message = if type_.is_unknown() || type_.is_generic_parameter() {
                         "cannot infer type of this expression".to_owned()
                     } else {
