@@ -189,10 +189,10 @@ impl ParameterValue {
         }
     }
 
-    pub fn has_unknowns(&self, known_params: &[Parameter]) -> bool {
+    pub fn has_unknowns(&self) -> bool {
         match self {
-            ParameterValue::Type(type_) => type_.has_unknowns(known_params),
-            ParameterValue::Const(value) => value.has_unknowns(known_params),
+            ParameterValue::Type(type_) => type_.has_unknowns(),
+            ParameterValue::Const(value) => value.has_unknowns(),
         }
     }
 

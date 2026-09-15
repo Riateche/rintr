@@ -103,7 +103,7 @@ impl FunctionPointerExpression {
 
         if context.ensure_full_resolution {
             for (param, value) in self.definition.params().pairs() {
-                if value.has_unknowns(context.known_params) {
+                if value.has_unknowns() {
                     let fn_text = if self.definition.has_receiver_argument() {
                         "method"
                     } else {
@@ -154,7 +154,7 @@ impl FunctionPointerExpression {
                     } else {
                         "associated function"
                     };
-                    if value.has_unknowns(context.known_params) {
+                    if value.has_unknowns() {
                         let message = if value.as_type().is_some_and(|t| t.is_unknown())
                             || value.to_param().is_some()
                         {

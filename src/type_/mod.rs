@@ -31,7 +31,7 @@ pub use self::{
 use {
     crate::{
         Error, ErrorId, PackageId, bail,
-        definitions::{ConstParameterValue, Parameter, ParameterValue, SubstitutionContext},
+        definitions::{ConstParameterValue, ParameterValue, SubstitutionContext},
         error::{ErrorLevel, Result, unsupported_spanless},
         execution::MemoryRef,
         package_id::LANGUAGE_PRELUDE_PACKAGE_ID,
@@ -376,15 +376,14 @@ impl Type {
         })
     }
 
-    pub fn has_unknowns(&self, known_params: &[Parameter]) -> bool {
+    pub fn has_unknowns(&self) -> bool {
         self.all_inner_types().any(|type_| match type_ {
             Type::Numeric(type_) => type_.is_unknown(),
             Type::Unknown(_) | Type::Infer => true,
-            Type::Parameter(param) => !known_params.contains(&Parameter::Type(param.clone())),
             _ => false,
         }) || self
             .all_inner_const_params()
-            .any(|value| value.has_unknowns(known_params))
+            .any(|value| value.has_unknowns())
     }
 
     /// Returns `true` if the type is [`Never`].
