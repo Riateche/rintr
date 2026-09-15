@@ -1621,3 +1621,122 @@ fn generic_method_empty_turbofish() {
         "5",
     );
 }
+
+#[test]
+fn generic_call_with_satisfied_bound_on_param() {
+    assert_output(
+        r#"
+        struct S<T>(T);
+
+        trait Tr {
+            fn f2(self);
+        }
+
+        impl<T> Tr for S<T> {
+            fn f2(self) {
+                println!("{}", self.0);
+            }
+        }
+
+        fn f1<T>(value: T) {
+            S(value).f2();
+        }
+
+        fn main() {
+            f1(10);
+        }
+        "#,
+        "10",
+    );
+}
+
+#[test]
+fn generic_call_with_unsatisfied_bound_on_param() {
+    assert_error!(
+        r#"
+        struct S<T>(T);
+
+        trait Tr {
+            fn f2(self);
+        }
+
+        fn f1<T>(value: T) {
+            S(value).f2();
+        }
+
+        fn main() {
+            f1(10);
+        }
+        "#,
+        @"
+    Error: no method `f2` found for struct `crate::S<T>` in the current scope
+       ╭─[ main.rs:8:14 ]
+       │
+     8 │     S(value).f2();
+       │              ─┬
+       │               ╰── unresolved name
+    ───╯
+    "
+    );
+}
+
+#[test]
+fn generic_call_with_satisfied_fn_bound_on_param() {
+    assert_output(
+        r#"
+        struct S<T>(T);
+
+        trait Tr {
+            fn f2(self);
+        }
+
+        impl<T> Tr for S<T> {
+            fn f2(self) {
+                println!("{}", self.0);
+            }
+        }
+
+        fn f1<T>(value: T) {
+            f3(S(value));
+        }
+
+        fn f3<T: Tr>(value: T) {
+            value.f2();
+        }
+
+        fn main() {
+            f1(10);
+        }
+        "#,
+        "10",
+    );
+}
+
+#[test]
+#[ignore]
+fn generic_call_with_unsatisfied_fn_bound_on_param() {
+    assert_error!(
+        r#"
+        struct S<T>(T);
+
+        trait Tr {
+            fn f2(self);
+        }
+
+        fn f1<T>(value: T) {
+            f3(S(value));
+        }
+
+        fn f3<T: Tr>(value: T) {
+            value.f2();
+        }
+
+        fn main() {
+            f1(10);
+        }
+        "#,
+        @"
+    TODO: needs to happen during f1() analysis with proper error span
+    "
+    );
+}
