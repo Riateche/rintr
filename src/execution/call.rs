@@ -78,6 +78,7 @@ pub fn call_function(
     if let Some(builtin) = function.builtin() {
         let input = BuiltinFunctionInput {
             params: function.params().values(),
+            fn_type: function.fn_type(),
             arguments: arguments
                 .into_iter()
                 .map(|(span, value)| BuiltinFunctionArgument { span, value })

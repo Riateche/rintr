@@ -1037,6 +1037,48 @@ fn trait_default_param_chain() {
 }
 
 #[test]
+fn call_through_trait_path() {
+    assert_output(
+        r#"
+        trait Greet {
+            fn greet(&self) -> u32;
+            fn twice(&self) -> u32 {
+                Greet::greet(self) + Greet::greet(self)
+            }
+        }
+
+        struct A;
+        struct B;
+
+        impl Greet for A {
+            fn greet(&self) -> u32 {
+                7
+            }
+        }
+
+        impl Greet for B {
+            fn greet(&self) -> u32 {
+                10
+            }
+        }
+
+        fn main() {
+            println!("{}", Greet::greet(&A));
+            println!("{}", Greet::greet(&B));
+            println!("{}", Greet::twice(&A));
+            println!("{}", core::clone::Clone::clone(&5u32));
+        }
+        "#,
+        "
+        7
+        10
+        14
+        5
+        ",
+    );
+}
+
+#[test]
 fn trait_blanket_impl() {
     assert_output(
         r#"

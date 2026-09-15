@@ -211,6 +211,172 @@ fn raw_pointer_to_slice() {
     );
 }
 
+/// Indexing goes through `core`'s own `Index` impls, but not through their bodies: both are
+/// written in terms of an operation the compiler is expected to perform itself.
+#[test]
+fn index_array() {
+    assert_output(
+        r#"
+        fn main() {
+            let a = [10u32, 20, 30];
+            let i = 1;
+            let j: usize = 2;
+            println!("{}", a[0]);
+            println!("{}", a[i]);
+            println!("{}", a[j]);
+        }
+        "#,
+        "
+        10
+        20
+        30
+        ",
+    );
+}
+
+#[test]
+fn index_slice() {
+    assert_output(
+        r#"
+        fn sum(s: &[u32]) -> u32 {
+            let mut total = 0u32;
+            let mut i = 0usize;
+            while i < 3 {
+                total = total + s[i];
+                i = i + 1;
+            }
+            total
+        }
+
+        fn main() {
+            let a = [10u32, 20, 30];
+            println!("{}", sum(&a));
+        }
+        "#,
+        "60",
+    );
+}
+
+/// Writing through `IndexMut` works for a slice; an array cannot yet, see
+/// `array_element_cannot_be_assigned_yet`.
+#[test]
+fn index_slice_assignment() {
+    assert_output(
+        r#"
+        fn bump(s: &mut [u32]) {
+            s[0] = 9;
+            s[2] = 7;
+        }
+
+        fn main() {
+            let mut a = [1u32, 2, 3];
+            bump(&mut a);
+            println!("{}", a);
+        }
+        "#,
+        "[9, 2, 7]",
+    );
+}
+
+/// An indexed element is a place, so it can be referenced and indexed again.
+#[test]
+fn indexed_element_is_a_place() {
+    assert_output(
+        r#"
+        fn show(x: &u32) {
+            println!("{}", *x);
+        }
+
+        fn main() {
+            let a = [10u32, 20, 30];
+            show(&a[1]);
+            let n = [[1u32, 2], [3, 4]];
+            println!("{}", n[1][0]);
+        }
+        "#,
+        "
+        20
+        3
+        ",
+    );
+}
+
+#[test]
+fn index_out_of_bounds() {
+    // TODO: support #[track_caller] for better error message
+    assert_error!(
+        r#"
+        fn main() {
+            let a = [10u32, 20, 30];
+            println!("{}", a[5]);
+        }
+        "#,
+        @"
+    Error: index out of bounds: the len is 3 but the index is 5
+            ╭─[ core.rs:999:9 ]
+            │
+            │             Index::index(self as &[T], index)
+            │             ────────────────┬────────────────
+            │                             ╰────────────────── out of bounds
+    ────────╯
+    "
+    );
+}
+
+/// Indexing a slice reports against the indexing expression itself.
+#[test]
+fn slice_index_out_of_bounds() {
+    assert_error!(
+        r#"
+        fn show(s: &[u32]) {
+            println!("{}", s[5]);
+        }
+
+        fn main() {
+            let a = [10u32, 20, 30];
+            show(&a);
+        }
+        "#,
+        @r#"
+    Error: index out of bounds: the len is 3 but the index is 5
+       ╭─[ main.rs:2:20 ]
+       │
+     2 │     println!("{}", s[5]);
+       │                    ──┬─
+       │                      ╰─── out of bounds
+    ───╯
+    "#
+    );
+}
+
+/// `<[T; N] as IndexMut<I>>::index_mut` returns `&mut Self::Output`, and an associated type
+/// only resolves against an exactly equal self type -- `ImplItemDefinition::Type` carries no
+/// impl generics to instantiate with. So the `Output` declared next door on the `Index` impl
+/// is out of reach and the impl cannot be resolved at all. Slices are unaffected: their
+/// `IndexMut` impl resolves fine. This flips to working once an associated type can be looked
+/// up across impls.
+#[test]
+fn array_element_cannot_be_assigned_yet() {
+    assert_error!(
+        r#"
+        fn main() {
+            let mut a = [1u32, 2, 3];
+            a[0] = 9;
+            println!("{}", a[0]);
+        }
+        "#,
+        @"
+    Error: cannot find `Output` in array `[T; N]`
+            ╭─[ core.rs:999:9 ]
+            │
+            │         fn index_mut(&mut self, index: I) -> &mut Self::Output {
+            │                                                         ───┬──
+            │                                                            ╰──── not found
+    ────────╯
+    "
+    );
+}
+
 #[test]
 fn slice_has_no_size() {
     assert_error!(
