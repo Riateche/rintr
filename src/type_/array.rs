@@ -1,7 +1,7 @@
 use {
     crate::{
         bail,
-        definitions::{ConstParameterValue, ParamMapping},
+        definitions::{ConstParameterValue, SubstitutionContext},
         error::{Context, ErrorLevel, Result},
         execution::MemoryRef,
         packages::Definitions,
@@ -46,15 +46,10 @@ impl ArrayType {
         self.length.as_usize()
     }
 
-    pub fn substitute_params(
-        &self,
-        context: Definitions<'_>,
-        mapping: &ParamMapping,
-        error_level: ErrorLevel,
-    ) -> Result<Self> {
+    pub fn substitute_params(&self, context: SubstitutionContext<'_>) -> Result<Self> {
         Ok(Self::new(
-            self.item.substitute_params(context, mapping, error_level)?,
-            self.length.substitute_params(mapping),
+            self.item.substitute_params(context)?,
+            self.length.substitute_params(context.mapping),
         ))
     }
 

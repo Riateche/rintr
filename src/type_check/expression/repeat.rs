@@ -8,9 +8,8 @@
 use {
     crate::{
         Error, ErrorId,
-        definitions::{ConstParameterValue, ParamMapping, evaluate_const_param_expr},
-        error::{ErrorLevel, Result, ResultCollector},
-        packages::Definitions,
+        definitions::{ConstParameterValue, SubstitutionContext, evaluate_const_param_expr},
+        error::{Result, ResultCollector},
         type_::{ArrayType, Type},
         type_check::{context::AnalysisContext, expression::Expression},
     },
@@ -88,18 +87,10 @@ impl RepeatExpression {
         results.into()
     }
 
-    pub fn substitute_params(
-        &self,
-        context: Definitions<'_>,
-        mapping: &ParamMapping,
-        error_level: ErrorLevel,
-    ) -> Result<Self> {
+    pub fn substitute_params(&self, context: SubstitutionContext<'_>) -> Result<Self> {
         Ok(Self {
-            value: Box::new(
-                self.value
-                    .substitute_params(context, mapping, error_level)?,
-            ),
-            length: self.length.substitute_params(mapping),
+            value: Box::new(self.value.substitute_params(context)?),
+            length: self.length.substitute_params(context.mapping),
             syn_repr: self.syn_repr.clone(),
         })
     }

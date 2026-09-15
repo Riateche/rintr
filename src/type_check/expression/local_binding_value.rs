@@ -1,8 +1,7 @@
 use {
     crate::{
-        definitions::ParamMapping,
-        error::{ErrorLevel, Result},
-        packages::Definitions,
+        definitions::SubstitutionContext,
+        error::Result,
         type_::Type,
         type_check::{LocalId, context::AnalysisContext},
     },
@@ -40,12 +39,7 @@ impl LocalBindingValueExpression {
         context.equalize_types(&type_, &self.syn_repr.span(), self_type, None)
     }
 
-    pub fn substitute_params(
-        &self,
-        _context: Definitions<'_>,
-        _mapping: &ParamMapping,
-        _error_level: ErrorLevel,
-    ) -> Result<Self> {
+    pub fn substitute_params(&self, _context: SubstitutionContext<'_>) -> Result<Self> {
         // The binding's type lives in `FunctionAnalysisContext::locals`, not here, and
         // `LocalBindingIdent` has identity semantics, so there is nothing to substitute.
         Ok(self.clone())

@@ -11,10 +11,10 @@
 use {
     crate::{
         bail,
-        definitions::{MethodDefinition, ParamMapping, ParameterValue, TraitInstance},
+        definitions::{MethodDefinition, ParameterValue, SubstitutionContext, TraitInstance},
         error::{Context, Error, ErrorId, ErrorLevel, Result, ResultCollector},
         operators::WELL_KNOWN_TRAITS,
-        packages::{Definitions, TraitRequest},
+        packages::TraitRequest,
         type_::{RefType, Type, UnresolvedAssociatedType},
         type_check::{
             context::AnalysisContext,
@@ -534,18 +534,10 @@ impl IndexExpression {
         })))
     }
 
-    pub fn substitute_params(
-        &self,
-        context: Definitions<'_>,
-        mapping: &ParamMapping,
-        error_level: ErrorLevel,
-    ) -> Result<Self> {
+    pub fn substitute_params(&self, context: SubstitutionContext<'_>) -> Result<Self> {
         Ok(Self {
-            base: Box::new(self.base.substitute_params(context, mapping, error_level)?),
-            index: Box::new(
-                self.index
-                    .substitute_params(context, mapping, error_level)?,
-            ),
+            base: Box::new(self.base.substitute_params(context)?),
+            index: Box::new(self.index.substitute_params(context)?),
             is_mutable_place: self.is_mutable_place,
             syn_repr: self.syn_repr.clone(),
         })

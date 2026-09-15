@@ -1,8 +1,7 @@
 use crate::{
-    ErrorLevel, Result,
-    definitions::ParamMapping,
+    Result,
+    definitions::SubstitutionContext,
     execution::{Statement, place::Place},
-    packages::Definitions,
     type_check::LocalId,
 };
 
@@ -27,17 +26,12 @@ impl Block {
         }
     }
 
-    pub fn substitute_params(
-        &self,
-        context: Definitions<'_>,
-        mapping: &ParamMapping,
-        error_level: ErrorLevel,
-    ) -> Result<Self> {
+    pub fn substitute_params(&self, context: SubstitutionContext<'_>) -> Result<Self> {
         Ok(Self {
             statements: self
                 .statements
                 .iter()
-                .map(|statement| statement.substitute_params(context, mapping, error_level))
+                .map(|statement| statement.substitute_params(context))
                 .collect::<Result<_>>()?,
             temporaries: self.temporaries.clone(),
         })

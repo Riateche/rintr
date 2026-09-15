@@ -1,7 +1,7 @@
 use {
     crate::{
         Context, Error, ErrorId, ErrorLevel, Result, ScopePath, bail,
-        definitions::{ParamMapping, Parameters},
+        definitions::{ParamMapping, Parameters, SubstitutionContext},
         ensure,
         error::{ResultCollector, WithErrSpan},
         packages::Definitions,
@@ -317,11 +317,11 @@ fn resolve_locals_and_block(
     for (ident, local) in &mut *context.locals {
         if let Some(new_local) = results.add_value(
             local
-                .substitute_params(
+                .substitute_params(SubstitutionContext::new(
                     context.interpreter,
                     context.current_type_substitutions,
                     ErrorLevel::Detailed,
-                )
+                ))
                 .or_err_span(&ident.0.span()),
         ) {
             *local = new_local;

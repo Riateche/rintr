@@ -239,17 +239,12 @@ impl ParameterValue {
         }
     }
 
-    pub fn substitute_params(
-        &self,
-        context: Definitions<'_>,
-        mapping: &ParamMapping,
-        error_level: ErrorLevel,
-    ) -> Result<Self> {
+    pub fn substitute_params(&self, context: SubstitutionContext<'_>) -> Result<Self> {
         let value = match self {
-            ParameterValue::Type(type_) => {
-                ParameterValue::Type(type_.substitute_params(context, mapping, error_level)?)
+            ParameterValue::Type(type_) => ParameterValue::Type(type_.substitute_params(context)?),
+            ParameterValue::Const(value) => {
+                ParameterValue::Const(value.substitute_params(context.mapping))
             }
-            ParameterValue::Const(value) => ParameterValue::Const(value.substitute_params(mapping)),
         };
         Ok(value)
     }
@@ -419,26 +414,44 @@ impl ParamMapping {
     }
 
     #[allow(dead_code)]
-    pub fn substitute_params(
-        &self,
-        context: Definitions<'_>,
-        mapping: &ParamMapping,
-        error_level: ErrorLevel,
-    ) -> Result<Self> {
+    pub fn substitute_params(&self, context: SubstitutionContext<'_>) -> Result<Self> {
         let mut output = ParamMapping::new();
         for (from, to) in &self.types {
             output.insert_type_mapping(
-                from.substitute_params(context, mapping, error_level)?,
-                to.substitute_params(context, mapping, error_level)?,
+                from.substitute_params(context)?,
+                to.substitute_params(context)?,
             );
         }
         for (from, to) in &self.consts {
             output.insert_const_mapping(
-                from.substitute_params(mapping),
-                to.substitute_params(mapping),
+                from.substitute_params(context.mapping),
+                to.substitute_params(context.mapping),
             );
         }
         Ok(output)
+    }
+}
+
+/// Everything `substitute_params` needs: the definitions to resolve against, the parameter
+/// mapping to apply, and the error level.
+#[derive(Debug, Clone, Copy)]
+pub struct SubstitutionContext<'a> {
+    pub definitions: Definitions<'a>,
+    pub mapping: &'a ParamMapping,
+    pub error_level: ErrorLevel,
+}
+
+impl<'a> SubstitutionContext<'a> {
+    pub fn new(
+        definitions: Definitions<'a>,
+        mapping: &'a ParamMapping,
+        error_level: ErrorLevel,
+    ) -> Self {
+        Self {
+            definitions,
+            mapping,
+            error_level,
+        }
     }
 }
 
@@ -505,23 +518,21 @@ impl Parameters {
 
     pub fn substitute_params(
         &self,
-        context: Definitions<'_>,
-        mapping: &ParamMapping,
+        context: SubstitutionContext<'_>,
         known_impl: Option<&(Type, TraitInstance)>,
-        error_level: ErrorLevel,
     ) -> Result<Self> {
-        let bounds = self
-            .bounds
-            .substitute_params(context, mapping, known_impl, error_level)?;
+        let bounds = self.bounds.substitute_params(context, known_impl)?;
         let mut values = Vec::new();
         for (i, param) in self.params.iter().enumerate() {
             let mapped = match param {
-                Parameter::Type(param) => mapping
+                Parameter::Type(param) => context
+                    .mapping
                     .types
                     .get(&Type::Parameter(param.clone()))
                     .cloned()
                     .map(ParameterValue::Type),
-                Parameter::Const(param) => mapping
+                Parameter::Const(param) => context
+                    .mapping
                     .consts
                     .get(&ConstParameterValue::Param(param.clone()))
                     .cloned()
@@ -530,7 +541,7 @@ impl Parameters {
             let value = if let Some(mapped) = mapped {
                 mapped
             } else {
-                self.values[i].substitute_params(context, mapping, error_level)?
+                self.values[i].substitute_params(context)?
             };
             values.push(value);
         }

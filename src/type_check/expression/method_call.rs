@@ -1,9 +1,9 @@
 use {
     crate::{
         Error, ErrorId, bail,
-        definitions::{MethodDefinition, ParamMapping},
+        definitions::{MethodDefinition, ParamMapping, SubstitutionContext},
         error::{Context, ErrorLevel, Result, ResultCollector, VecErrorDetailExt, WithErrSpan},
-        packages::{Definitions, find_matching_method},
+        packages::find_matching_method,
         path_resolver::{PathContext, parse_param_values},
         type_::{RefType, Type},
         type_check::{
@@ -226,7 +226,7 @@ impl MethodCallExpression {
                 "missing impl or trait generics for method",
             )?);
         let mut method = method
-            .substitute_params(context.interpreter, &mapping, None, context.error_level)
+            .substitute_params(context.substitution(&mapping), None)
             .or_err_span(self.syn_repr.method.span())?;
         if let Some(turbofish) = &self.syn_repr.turbofish
             // `::<>`, or a turbofish carrying only lifetimes, provides nothing to match
@@ -240,7 +240,7 @@ impl MethodCallExpression {
         {
             let mapping = self.explicit_param_mapping(&method, turbofish, context)?;
             method = method
-                .substitute_params(context.interpreter, &mapping, None, context.error_level)
+                .substitute_params(context.substitution(&mapping), None)
                 .or_err_span(self.syn_repr.method.span())?;
         }
         let method_receiver_type = method
@@ -264,21 +264,13 @@ impl MethodCallExpression {
         .map(Some)
     }
 
-    pub fn substitute_params(
-        &self,
-        context: Definitions<'_>,
-        mapping: &ParamMapping,
-        error_level: ErrorLevel,
-    ) -> Result<Self> {
+    pub fn substitute_params(&self, context: SubstitutionContext<'_>) -> Result<Self> {
         Ok(Self {
-            receiver: Box::new(
-                self.receiver
-                    .substitute_params(context, mapping, error_level)?,
-            ),
+            receiver: Box::new(self.receiver.substitute_params(context)?),
             arguments: self
                 .arguments
                 .iter()
-                .map(|argument| argument.substitute_params(context, mapping, error_level))
+                .map(|argument| argument.substitute_params(context))
                 .collect::<Result<Vec<_>>>()?,
             syn_repr: self.syn_repr.clone(),
         })

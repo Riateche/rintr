@@ -6,7 +6,7 @@ use {
         builtins::BuiltinFn,
         definitions::{
             EnumVariantDefinition, ParamMapping, Parameter, StructDefinition,
-            StructOrVariantDefinition, TraitInstance, parameter::Parameters,
+            StructOrVariantDefinition, SubstitutionContext, TraitInstance, parameter::Parameters,
             trait_::instantiated_trait,
         },
         ensure,
@@ -355,34 +355,27 @@ impl FunctionDefinition {
 
     pub fn substitute_params(
         &self,
-        context: Definitions<'_>,
-        mapping: &ParamMapping,
+        context: SubstitutionContext<'_>,
         known_impl: Option<&(Type, TraitInstance)>,
-        error_level: ErrorLevel,
     ) -> Result<FunctionDefinition> {
-        self.substitute_params_only(context, mapping, known_impl, error_level)?
-            .trait_default_to_concrete(context, error_level)
+        self.substitute_params_only(context, known_impl)?
+            .trait_default_to_concrete(context.definitions, context.error_level)
     }
 
-    /// Apply `mapping` without then looking up the implementation behind a trait item.
+    /// Apply the mapping without then looking up the implementation behind a trait item.
     ///
     /// Only [`Self::resolve_trait_item`] wants this: it has already decided which item
     /// runs, and going through [`Self::substitute_params`] to instantiate that item would
     /// make it decide again, forever.
     fn substitute_params_only(
         &self,
-        context: Definitions<'_>,
-        mapping: &ParamMapping,
+        context: SubstitutionContext<'_>,
         known_impl: Option<&(Type, TraitInstance)>,
-        error_level: ErrorLevel,
     ) -> Result<FunctionDefinition> {
-        if mapping.is_empty() {
+        if context.mapping.is_empty() {
             return Ok(self.clone());
         }
-        let new_generics = self
-            .0
-            .params
-            .substitute_params(context, mapping, None, error_level)?;
+        let new_generics = self.0.params.substitute_params(context, None)?;
 
         let inner = FunctionDefinitionInner {
             ident: self.0.ident.clone(),
@@ -390,20 +383,13 @@ impl FunctionDefinition {
                 .0
                 .impl_or_trait_params
                 .as_ref()
-                .map(|params| params.substitute_params(context, mapping, known_impl, error_level))
+                .map(|params| params.substitute_params(context, known_impl))
                 .transpose()?,
             params: new_generics.clone(),
             is_test: self.is_test(),
-            implementation: self.0.implementation.substitute_params(
-                context,
-                mapping,
-                error_level,
-            )?,
+            implementation: self.0.implementation.substitute_params(context)?,
             has_receiver_argument: self.0.has_receiver_argument,
-            fn_type: self
-                .0
-                .fn_type
-                .substitute_params(context, mapping, error_level)?,
+            fn_type: self.0.fn_type.substitute_params(context)?,
             fn_scope_path: self.0.fn_scope_path.clone(),
             builtin: self.0.builtin.clone(),
         };
@@ -442,11 +428,11 @@ impl FunctionDefinition {
                 // Replace `replacement`'s own (always unset) generic params with
                 // `self`'s (possibly already set) generic params.
                 let known_impl = (self_type, trait_instance);
+                let mapping =
+                    map_fn_params_to_trait_fn_params(replacement, &self.0.params, error_level)?;
                 replacement.substitute_params_only(
-                    context,
-                    &map_fn_params_to_trait_fn_params(replacement, &self.0.params, error_level)?,
+                    SubstitutionContext::new(context, &mapping, error_level),
                     Some(&known_impl),
-                    error_level,
                 )
             }
             // It doesn't, so the trait's own default is what runs.
@@ -474,7 +460,7 @@ impl FunctionDefinition {
                 || self.cyclic_body_error(path, error_level),
                 || self.generic_body(context, input, error_level)?.lower(),
             )?;
-        body.substitute_params(context, &mapping, error_level)
+        body.substitute_params(SubstitutionContext::new(context, &mapping, error_level))
             .or_err_span(self.0.ident.span())
     }
 
@@ -537,19 +523,14 @@ pub enum FunctionImplementation {
 }
 
 impl FunctionImplementation {
-    pub fn substitute_params(
-        &self,
-        context: Definitions<'_>,
-        mapping: &ParamMapping,
-        error_level: ErrorLevel,
-    ) -> Result<Self> {
+    pub fn substitute_params(&self, context: SubstitutionContext<'_>) -> Result<Self> {
         match self {
             Self::Regular(input) => Ok(Self::Regular(input.clone())),
             Self::VariantConstructor(definition) => Ok(Self::VariantConstructor(
-                definition.substitute_params(context, mapping, error_level)?,
+                definition.substitute_params(context)?,
             )),
             Self::StructConstructor(definition) => Ok(Self::StructConstructor(
-                definition.substitute_params(context, mapping, error_level)?,
+                definition.substitute_params(context)?,
             )),
             Self::NoBody(item) => Ok(Self::NoBody(item.clone())),
         }

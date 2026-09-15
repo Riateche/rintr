@@ -1,6 +1,6 @@
 use {
     crate::{
-        definitions::{FieldsDefinitionKind, ParamMapping, StructDefinition},
+        definitions::{FieldsDefinitionKind, StructDefinition, SubstitutionContext},
         error::{Error, ErrorId, ErrorLevel, Result, ResultCollector, WithErrSpan},
         packages::Definitions,
         type_::{TupleType, Type},
@@ -29,18 +29,13 @@ pub enum FieldAccessKind {
 }
 
 impl FieldAccessKind {
-    pub fn substitute_params(
-        &self,
-        context: Definitions<'_>,
-        mapping: &ParamMapping,
-        error_level: ErrorLevel,
-    ) -> Result<Self> {
+    pub fn substitute_params(&self, context: SubstitutionContext<'_>) -> Result<Self> {
         Ok(match self {
-            FieldAccessKind::Struct(definition) => FieldAccessKind::Struct(
-                definition.substitute_params(context, mapping, error_level)?,
-            ),
+            FieldAccessKind::Struct(definition) => {
+                FieldAccessKind::Struct(definition.substitute_params(context)?)
+            }
             FieldAccessKind::Tuple(type_) => {
-                FieldAccessKind::Tuple(type_.substitute_params(context, mapping, error_level)?)
+                FieldAccessKind::Tuple(type_.substitute_params(context)?)
             }
         })
     }
@@ -167,19 +162,14 @@ impl FieldAccessExpression {
         results.into()
     }
 
-    pub fn substitute_params(
-        &self,
-        context: Definitions<'_>,
-        mapping: &ParamMapping,
-        error_level: ErrorLevel,
-    ) -> Result<Self> {
+    pub fn substitute_params(&self, context: SubstitutionContext<'_>) -> Result<Self> {
         Ok(Self {
             kind: self
                 .kind
                 .as_ref()
-                .map(|kind| kind.substitute_params(context, mapping, error_level))
+                .map(|kind| kind.substitute_params(context))
                 .transpose()?,
-            base: Box::new(self.base.substitute_params(context, mapping, error_level)?),
+            base: Box::new(self.base.substitute_params(context)?),
             is_mutable_place: self.is_mutable_place,
             syn_repr: self.syn_repr.clone(),
         })

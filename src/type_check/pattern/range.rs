@@ -1,10 +1,5 @@
 use {
-    crate::{
-        definitions::ParamMapping,
-        error::{ErrorLevel, Result},
-        packages::Definitions,
-        type_check::Expression,
-    },
+    crate::{definitions::SubstitutionContext, error::Result, type_check::Expression},
     serde::{Deserialize, Serialize},
 };
 
@@ -19,23 +14,18 @@ pub struct RangePattern {
 }
 
 impl RangePattern {
-    pub fn substitute_params(
-        &self,
-        context: Definitions<'_>,
-        mapping: &ParamMapping,
-        error_level: ErrorLevel,
-    ) -> Result<Self> {
+    pub fn substitute_params(&self, context: SubstitutionContext<'_>) -> Result<Self> {
         Ok(Self {
             start: self
                 .start
                 .as_ref()
-                .map(|start| start.substitute_params(context, mapping, error_level))
+                .map(|start| start.substitute_params(context))
                 .transpose()?
                 .map(Box::new),
             end: self
                 .end
                 .as_ref()
-                .map(|end| end.substitute_params(context, mapping, error_level))
+                .map(|end| end.substitute_params(context))
                 .transpose()?
                 .map(Box::new),
             syn_repr: self.syn_repr.clone(),

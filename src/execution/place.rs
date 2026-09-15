@@ -1,10 +1,7 @@
 //! Where a value lives.
 
 use {
-    crate::{
-        ErrorLevel, Result, definitions::ParamMapping, packages::Definitions, type_::Type,
-        type_check::LocalId,
-    },
+    crate::{Result, definitions::SubstitutionContext, type_::Type, type_check::LocalId},
     proc_macro2::Span,
     std::fmt::{Display, Write},
     syn::Ident,
@@ -121,18 +118,11 @@ impl Operand {
         self.place.for_each_place(f);
     }
 
-    pub fn substitute_params(
-        &self,
-        context: Definitions<'_>,
-        mapping: &ParamMapping,
-        error_level: ErrorLevel,
-    ) -> Result<Self> {
+    pub fn substitute_params(&self, context: SubstitutionContext<'_>) -> Result<Self> {
         Ok(Self {
             place: self.place.clone(),
             span: self.span.clone(),
-            type_: self
-                .type_
-                .substitute_params(context, mapping, error_level)?,
+            type_: self.type_.substitute_params(context)?,
         })
     }
 }

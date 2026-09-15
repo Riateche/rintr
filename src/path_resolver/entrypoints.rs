@@ -3,8 +3,8 @@ use {
         bail,
         definitions::{
             ConstDefinition, ConstParameter, ConstParameterValue, EnumVariantDefinition,
-            FunctionDefinition, ImplItemDefinition, ParamMapping, Parameters, StructDefinition,
-            StructVariantOrUnionDefinition, TraitInstance,
+            FunctionDefinition, ImplItemDefinition, Parameters, StructDefinition,
+            StructVariantOrUnionDefinition, SubstitutionContext, TraitInstance,
         },
         error::{ErrorId, ErrorLevel, Result, WithErrSpan, unsupported},
         namespace::{
@@ -274,27 +274,19 @@ impl ValueDefinition {
         }
     }
 
-    pub fn substitute_params(
-        &self,
-        context: Definitions<'_>,
-        mapping: &ParamMapping,
-        error_level: ErrorLevel,
-    ) -> Result<Self> {
+    pub fn substitute_params(&self, context: SubstitutionContext<'_>) -> Result<Self> {
         let output = match self {
-            ValueDefinition::Function(definition) => definition
-                .substitute_params(context, mapping, None, error_level)?
-                .into(),
-            ValueDefinition::Struct(definition) => definition
-                .substitute_params(context, mapping, error_level)?
-                .into(),
-            ValueDefinition::Variant(definition) => definition
-                .substitute_params(context, mapping, error_level)?
-                .into(),
-            ValueDefinition::Const(definition) => definition
-                .substitute_params(context, mapping, None, error_level)?
-                .into(),
+            ValueDefinition::Function(definition) => {
+                definition.substitute_params(context, None)?.into()
+            }
+            ValueDefinition::Struct(definition) => definition.substitute_params(context)?.into(),
+            ValueDefinition::Variant(definition) => definition.substitute_params(context)?.into(),
+            ValueDefinition::Const(definition) => {
+                definition.substitute_params(context, None)?.into()
+            }
             ValueDefinition::ConstParameter(param) => {
-                if let Some(mapped) = mapping
+                if let Some(mapped) = context
+                    .mapping
                     .consts()
                     .get(&ConstParameterValue::Param(param.clone()))
                 {
@@ -303,7 +295,7 @@ impl ValueDefinition {
                             ValueDefinition::ConstParameter(param.clone())
                         }
                         _ => bail!(
-                            error_level,
+                            context.error_level,
                             "cannot represent {mapped:?} as ValueDefinition"
                         ),
                     }

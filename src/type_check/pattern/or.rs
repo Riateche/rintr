@@ -1,9 +1,8 @@
 use {
     crate::{
-        definitions::ParamMapping,
-        error::{ErrorLevel, Result},
+        definitions::SubstitutionContext,
+        error::Result,
         execution::{ExecutionContext, MemoryRef, Place},
-        packages::Definitions,
         type_::Type,
         type_check::{context::AnalysisContext, pattern::Pattern},
     },
@@ -57,17 +56,12 @@ impl OrPattern {
         Ok(false)
     }
 
-    pub fn substitute_params(
-        &self,
-        context: Definitions<'_>,
-        mapping: &ParamMapping,
-        error_level: ErrorLevel,
-    ) -> Result<Self> {
+    pub fn substitute_params(&self, context: SubstitutionContext<'_>) -> Result<Self> {
         Ok(Self {
             cases: self
                 .cases
                 .iter()
-                .map(|case| case.substitute_params(context, mapping, error_level))
+                .map(|case| case.substitute_params(context))
                 .collect::<Result<Vec<_>>>()?,
             syn_repr: self.syn_repr.clone(),
         })

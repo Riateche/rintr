@@ -1,9 +1,9 @@
 use {
     crate::{
         PackageId,
-        definitions::{ParamMapping, TraitInstance},
-        error::{Context, ErrorLevel, Result},
-        packages::{Definitions, TraitRequest},
+        definitions::{SubstitutionContext, TraitInstance},
+        error::{Context, Result},
+        packages::TraitRequest,
         type_::Type,
     },
     serde::{Deserialize, Serialize},
@@ -36,24 +36,16 @@ impl UnresolvedAssociatedType {
         self.self_type.owner_package()
     }
 
-    pub fn substitute_params(
-        &self,
-        context: Definitions<'_>,
-        mapping: &ParamMapping,
-        error_level: ErrorLevel,
-    ) -> Result<Type> {
-        let new_self_type = self
-            .self_type
-            .substitute_params(context, mapping, error_level)?;
-        let new_trait = self
-            .trait_
-            .substitute_params(context, mapping, error_level)?;
+    pub fn substitute_params(&self, context: SubstitutionContext<'_>) -> Result<Type> {
+        let new_self_type = self.self_type.substitute_params(context)?;
+        let new_trait = self.trait_.substitute_params(context)?;
         if !new_self_type.has_type_params() {
             let impl_ = context
+                .definitions
                 .trait_impl(
                     &new_self_type,
                     TraitRequest::Instance(&new_trait),
-                    error_level,
+                    context.error_level,
                 )
                 .map_err(|err| {
                     err.with_first_message(
@@ -67,9 +59,12 @@ impl UnresolvedAssociatedType {
             let resolved = impl_
                 .item(&self.ident)?
                 .as_type()
-                .context(error_level, "item type mismatch: expected associated type")?
+                .context(
+                    context.error_level,
+                    "item type mismatch: expected associated type",
+                )?
                 .type_()
-                .context(error_level, "missing associated item type in impl")?
+                .context(context.error_level, "missing associated item type in impl")?
                 .clone();
             return Ok(resolved);
         }

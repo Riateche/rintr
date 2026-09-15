@@ -1,8 +1,7 @@
 use {
     crate::{
-        definitions::ParamMapping,
-        error::{ErrorLevel, Result, ResultCollector},
-        packages::Definitions,
+        definitions::SubstitutionContext,
+        error::{Result, ResultCollector},
         scope_path::ScopePathComponent,
         type_::Type,
         type_check::{context::AnalysisContext, expression::Expression, pattern::Pattern},
@@ -50,23 +49,16 @@ impl MatchArm {
         results.into()
     }
 
-    pub fn substitute_params(
-        &self,
-        context: Definitions<'_>,
-        mapping: &ParamMapping,
-        error_level: ErrorLevel,
-    ) -> Result<Self> {
+    pub fn substitute_params(&self, context: SubstitutionContext<'_>) -> Result<Self> {
         Ok(Self {
-            pattern: self
-                .pattern
-                .substitute_params(context, mapping, error_level)?,
+            pattern: self.pattern.substitute_params(context)?,
             guard: self
                 .guard
                 .as_ref()
-                .map(|guard| guard.substitute_params(context, mapping, error_level))
+                .map(|guard| guard.substitute_params(context))
                 .transpose()?
                 .map(Box::new),
-            body: Box::new(self.body.substitute_params(context, mapping, error_level)?),
+            body: Box::new(self.body.substitute_params(context)?),
             syn_repr: self.syn_repr.clone(),
         })
     }
@@ -113,18 +105,13 @@ impl MatchExpression {
         results.into()
     }
 
-    pub fn substitute_params(
-        &self,
-        context: Definitions<'_>,
-        mapping: &ParamMapping,
-        error_level: ErrorLevel,
-    ) -> Result<Self> {
+    pub fn substitute_params(&self, context: SubstitutionContext<'_>) -> Result<Self> {
         Ok(Self {
-            base: Box::new(self.base.substitute_params(context, mapping, error_level)?),
+            base: Box::new(self.base.substitute_params(context)?),
             arms: self
                 .arms
                 .iter()
-                .map(|arm| arm.substitute_params(context, mapping, error_level))
+                .map(|arm| arm.substitute_params(context))
                 .collect::<Result<Vec<_>>>()?,
             syn_repr: self.syn_repr.clone(),
         })

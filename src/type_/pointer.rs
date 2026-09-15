@@ -1,7 +1,7 @@
 use {
     crate::{
-        ErrorLevel, PackageId, Result,
-        definitions::ParamMapping,
+        PackageId, Result,
+        definitions::SubstitutionContext,
         execution::MemoryRef,
         packages::Definitions,
         type_::{Type, pointer_byte_size},
@@ -40,15 +40,9 @@ impl PointerType {
         self.target.owner_package()
     }
 
-    pub fn substitute_params(
-        &self,
-        context: Definitions<'_>,
-        mapping: &ParamMapping,
-        error_level: ErrorLevel,
-    ) -> Result<Self> {
+    pub fn substitute_params(&self, context: SubstitutionContext<'_>) -> Result<Self> {
         Ok(Self::new(
-            self.target
-                .substitute_params(context, mapping, error_level)?,
+            self.target.substitute_params(context)?,
             self.is_mutable,
         ))
     }

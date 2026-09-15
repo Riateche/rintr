@@ -1,8 +1,7 @@
 use {
     crate::{
-        definitions::ParamMapping,
-        error::{ErrorLevel, Result},
-        packages::Definitions,
+        definitions::SubstitutionContext,
+        error::Result,
         type_::Type,
         type_check::{context::AnalysisContext, pattern::Pattern},
     },
@@ -36,17 +35,12 @@ impl SlicePattern {
         Ok(())
     }
 
-    pub fn substitute_params(
-        &self,
-        context: Definitions<'_>,
-        mapping: &ParamMapping,
-        error_level: ErrorLevel,
-    ) -> Result<Self> {
+    pub fn substitute_params(&self, context: SubstitutionContext<'_>) -> Result<Self> {
         Ok(Self {
             elements: self
                 .elements
                 .iter()
-                .map(|element| element.substitute_params(context, mapping, error_level))
+                .map(|element| element.substitute_params(context))
                 .collect::<Result<Vec<_>>>()?,
             syn_repr: self.syn_repr.clone(),
         })

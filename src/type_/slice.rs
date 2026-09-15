@@ -1,7 +1,7 @@
 use {
     crate::{
         bail,
-        definitions::ParamMapping,
+        definitions::SubstitutionContext,
         error::{Context, ErrorLevel, Result},
         execution::MemoryRef,
         packages::Definitions,
@@ -27,17 +27,8 @@ impl SliceType {
         &self.item
     }
 
-    pub fn substitute_params(
-        &self,
-        context: Definitions<'_>,
-        mapping: &ParamMapping,
-        error_level: ErrorLevel,
-    ) -> Result<Self> {
-        Ok(Self::new(self.item.substitute_params(
-            context,
-            mapping,
-            error_level,
-        )?))
+    pub fn substitute_params(&self, context: SubstitutionContext<'_>) -> Result<Self> {
+        Ok(Self::new(self.item.substitute_params(context)?))
     }
 
     pub fn description_for_error(&self) -> String {

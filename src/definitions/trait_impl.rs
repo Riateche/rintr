@@ -4,8 +4,8 @@ use {
         cache::Partial,
         definitions::{
             ConstDefinition, ImplItemDefinition, ImplItemDefinitionOrError, MethodDefinition,
-            ParamMapping, Parameter, ParameterValue, Parameters, TraitDefinition, TraitInstance,
-            TraitPath,
+            ParamMapping, Parameter, ParameterValue, Parameters, SubstitutionContext,
+            TraitDefinition, TraitInstance, TraitPath,
         },
         ensure,
         error::{Context, Error, ErrorId, ErrorLevel, Result, WithErrSpan},
@@ -536,39 +536,24 @@ impl AssociatedTypeDefinition {
 
     pub fn substitute_params(
         &self,
-        context: Definitions<'_>,
-        mapping: &ParamMapping,
+        context: SubstitutionContext<'_>,
         known_impl: Option<&(Type, TraitInstance)>,
-        error_level: ErrorLevel,
     ) -> Result<Self> {
         let inner = AssociatedTypeDefinitionInner {
-            impl_or_trait_params: self.0.impl_or_trait_params.substitute_params(
-                context,
-                mapping,
-                known_impl,
-                error_level,
-            )?,
-            type_params: self.0.type_params.substitute_params(
-                context,
-                mapping,
-                known_impl,
-                error_level,
-            )?,
-            trait_: self
+            impl_or_trait_params: self
                 .0
-                .trait_
-                .substitute_params(context, mapping, error_level)?,
+                .impl_or_trait_params
+                .substitute_params(context, known_impl)?,
+            type_params: self.0.type_params.substitute_params(context, known_impl)?,
+            trait_: self.0.trait_.substitute_params(context)?,
             ident: self.0.ident.clone(),
             type_: self
                 .0
                 .type_
                 .as_ref()
-                .map(|t| t.substitute_params(context, mapping, error_level))
+                .map(|t| t.substitute_params(context))
                 .transpose()?,
-            self_type: self
-                .0
-                .self_type
-                .substitute_params(context, mapping, error_level)?,
+            self_type: self.0.self_type.substitute_params(context)?,
         };
         Ok(Self(Arc::new(inner)))
     }
@@ -716,7 +701,10 @@ impl ResolvedTraitImpl {
                         .find(|i| *i.ident() == item.ident && item.has_default)
                         .context(error_level, "missing default item in trait definition")?;
                     let item = match item
-                        .substitute_params(context, &mapping, None, error_level)
+                        .substitute_params(
+                            SubstitutionContext::new(context, &mapping, error_level),
+                            None,
+                        )
                         .or_err_span(&syn_item.impl_token.span)
                     {
                         Ok(item) => item.into(),
@@ -823,7 +811,10 @@ impl ResolvedTraitImpl {
                         .find(|i| *i.ident() == item.ident && item.has_default)
                         .context(error_level, "missing default item in trait definition")?;
                     let mut item = match item
-                        .substitute_params(context, &mapping, None, error_level)
+                        .substitute_params(
+                            SubstitutionContext::new(context, &mapping, error_level),
+                            None,
+                        )
                         .or_err_span(&syn_item.impl_token.span)
                     {
                         Ok(item) => item.into(),
@@ -887,33 +878,19 @@ impl ResolvedTraitImpl {
     }
 
     /// Create a clone of this `impl` with all types within
-    /// substituted according to `mapping`.
+    /// substituted according to `context.mapping`.
     ///
     /// Returns an error if the substitution definitely violates a bound
     /// on the `impl`'s type parameters.
-    pub fn substitute_params(
-        &self,
-        context: Definitions<'_>,
-        mapping: &ParamMapping,
-        error_level: ErrorLevel,
-    ) -> Result<ResolvedTraitImpl> {
-        if mapping.is_empty() && self.0.generics.params().is_empty() {
+    pub fn substitute_params(&self, context: SubstitutionContext<'_>) -> Result<ResolvedTraitImpl> {
+        if context.mapping.is_empty() && self.0.generics.params().is_empty() {
             return Ok(self.clone());
         }
 
-        let generics = self
-            .0
-            .generics
-            .substitute_params(context, mapping, None, error_level)?;
+        let generics = self.0.generics.substitute_params(context, None)?;
 
-        let new_self_type = self
-            .0
-            .type_
-            .substitute_params(context, mapping, error_level)?;
-        let new_trait_instance =
-            self.0
-                .trait_instance
-                .substitute_params(context, mapping, error_level)?;
+        let new_self_type = self.0.type_.substitute_params(context)?;
+        let new_trait_instance = self.0.trait_instance.substitute_params(context)?;
 
         // The previous `substitute_params` calls already verified bound requirements
         // of the current trait impl. By providing `known_impl` argument to the items' `substitute_params`,
@@ -925,7 +902,7 @@ impl ResolvedTraitImpl {
         for item in &self.0.items {
             let new_item: ImplItemDefinitionOrError = match item {
                 ImplItemDefinitionOrError::Definition(item) => {
-                    match item.substitute_params(context, mapping, Some(&known_impl), error_level) {
+                    match item.substitute_params(context, Some(&known_impl)) {
                         Ok(item) => item.into(),
                         Err(err) => ImplItemDefinitionOrError::Error(item.ident().clone(), err),
                     }

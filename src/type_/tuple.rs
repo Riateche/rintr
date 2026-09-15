@@ -1,7 +1,7 @@
 use {
     crate::{
         bail,
-        definitions::ParamMapping,
+        definitions::SubstitutionContext,
         error::{ErrorLevel, Result, WithErrSpan},
         execution::MemoryRef,
         packages::Definitions,
@@ -27,16 +27,11 @@ impl TupleType {
         &self.0
     }
 
-    pub fn substitute_params(
-        &self,
-        context: Definitions<'_>,
-        mapping: &ParamMapping,
-        error_level: ErrorLevel,
-    ) -> Result<TupleType> {
+    pub fn substitute_params(&self, context: SubstitutionContext<'_>) -> Result<TupleType> {
         Ok(TupleType(
             self.0
                 .iter()
-                .map(|t| t.substitute_params(context, mapping, error_level))
+                .map(|t| t.substitute_params(context))
                 .collect::<Result<Vec<_>>>()?,
         ))
     }

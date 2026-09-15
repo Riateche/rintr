@@ -3,12 +3,11 @@
 use {
     crate::{
         definitions::{
-            ConstDefinition, ConstParameterValue, FunctionDefinition, ParamMapping,
-            StructOrVariantDefinition,
+            ConstDefinition, ConstParameterValue, FunctionDefinition, StructOrVariantDefinition,
+            SubstitutionContext,
         },
-        error::{ErrorLevel, Result},
+        error::Result,
         execution::place::{Operand, Place},
-        packages::Definitions,
         type_::Type,
         type_check::MacroKind,
     },
@@ -124,36 +123,24 @@ impl Rvalue {
 }
 
 impl Rvalue {
-    pub(super) fn substitute_params(
-        &self,
-        context: Definitions<'_>,
-        mapping: &ParamMapping,
-        error_level: ErrorLevel,
-    ) -> Result<Self> {
+    pub(super) fn substitute_params(&self, context: SubstitutionContext<'_>) -> Result<Self> {
         Ok(match self {
             // Places carry no types: a local id, a list of positions, and a span.
-            Rvalue::Place(operand) => {
-                Rvalue::Place(operand.substitute_params(context, mapping, error_level)?)
-            }
+            Rvalue::Place(operand) => Rvalue::Place(operand.substitute_params(context)?),
             Rvalue::Ref { place, mutable } => Rvalue::Ref {
                 place: place.clone(),
                 mutable: *mutable,
             },
             Rvalue::Call { callee, arguments } => Rvalue::Call {
                 callee: match callee {
-                    Callee::Function(function) => Callee::Function(function.substitute_params(
-                        context,
-                        mapping,
-                        None,
-                        error_level,
-                    )?),
-                    Callee::Place(operand) => {
-                        Callee::Place(operand.substitute_params(context, mapping, error_level)?)
+                    Callee::Function(function) => {
+                        Callee::Function(function.substitute_params(context, None)?)
                     }
+                    Callee::Place(operand) => Callee::Place(operand.substitute_params(context)?),
                 },
                 arguments: arguments
                     .iter()
-                    .map(|v| v.substitute_params(context, mapping, error_level))
+                    .map(|v| v.substitute_params(context))
                     .collect::<Result<Vec<_>>>()?,
             },
             Rvalue::Cast {
@@ -161,42 +148,42 @@ impl Rvalue {
                 as_span,
                 to,
             } => Rvalue::Cast {
-                operand: operand.substitute_params(context, mapping, error_level)?,
-                to: to.substitute_params(context, mapping, error_level)?,
+                operand: operand.substitute_params(context)?,
+                to: to.substitute_params(context)?,
                 as_span: as_span.clone(),
             },
             Rvalue::Aggregate { kind, operands } => Rvalue::Aggregate {
                 kind: match kind {
                     AggregateKind::Tuple => AggregateKind::Tuple,
                     AggregateKind::Array => AggregateKind::Array,
-                    AggregateKind::StructOrVariant(definition) => AggregateKind::StructOrVariant(
-                        definition.substitute_params(context, mapping, error_level)?,
-                    ),
+                    AggregateKind::StructOrVariant(definition) => {
+                        AggregateKind::StructOrVariant(definition.substitute_params(context)?)
+                    }
                 },
                 operands: operands
                     .iter()
-                    .map(|v| v.substitute_params(context, mapping, error_level))
+                    .map(|v| v.substitute_params(context))
                     .collect::<Result<Vec<_>>>()?,
             },
             Rvalue::Repeat { operand, count } => Rvalue::Repeat {
-                operand: operand.substitute_params(context, mapping, error_level)?,
-                count: count.substitute_params(mapping),
+                operand: operand.substitute_params(context)?,
+                count: count.substitute_params(context.mapping),
             },
             Rvalue::Literal(literal) => Rvalue::Literal(literal.clone()),
-            Rvalue::FunctionPointer(function) => Rvalue::FunctionPointer(
-                function.substitute_params(context, mapping, None, error_level)?,
-            ),
+            Rvalue::FunctionPointer(function) => {
+                Rvalue::FunctionPointer(function.substitute_params(context, None)?)
+            }
             Rvalue::Const(definition) => {
-                Rvalue::Const(definition.substitute_params(context, mapping, None, error_level)?)
+                Rvalue::Const(definition.substitute_params(context, None)?)
             }
             Rvalue::ConstParameterValue(param) => {
-                Rvalue::ConstParameterValue(param.substitute_params(mapping))
+                Rvalue::ConstParameterValue(param.substitute_params(context.mapping))
             }
             Rvalue::Macro { kind, arguments } => Rvalue::Macro {
                 kind: *kind,
                 arguments: arguments
                     .iter()
-                    .map(|v| v.substitute_params(context, mapping, error_level))
+                    .map(|v| v.substitute_params(context))
                     .collect::<Result<Vec<_>>>()?,
             },
         })

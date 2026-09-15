@@ -31,7 +31,7 @@ pub use self::{
 use {
     crate::{
         Error, ErrorId, PackageId, bail,
-        definitions::{ConstParameterValue, ParamMapping, Parameter, ParameterValue},
+        definitions::{ConstParameterValue, Parameter, ParameterValue, SubstitutionContext},
         error::{ErrorLevel, Result, unsupported_spanless},
         execution::MemoryRef,
         package_id::LANGUAGE_PRELUDE_PACKAGE_ID,
@@ -231,13 +231,8 @@ impl Type {
         })
     }
 
-    pub fn substitute_params(
-        &self,
-        context: Definitions<'_>,
-        mapping: &ParamMapping,
-        error_level: ErrorLevel,
-    ) -> Result<Type> {
-        if let Some(new_type) = mapping.types().get(self) {
+    pub fn substitute_params(&self, context: SubstitutionContext<'_>) -> Result<Type> {
+        if let Some(new_type) = context.mapping.types().get(self) {
             return Ok(new_type.clone());
         }
         let output = match self {
@@ -247,35 +242,17 @@ impl Type {
             | Type::Unknown(_)
             | Type::Parameter(_)
             | Type::Infer => self.clone(),
-            Type::Slice(type_) => type_
-                .substitute_params(context, mapping, error_level)?
-                .into(),
-            Type::Array(type_) => type_
-                .substitute_params(context, mapping, error_level)?
-                .into(),
-            Type::Tuple(type_) => type_
-                .substitute_params(context, mapping, error_level)?
-                .into(),
-            Type::Enum(type_) => type_
-                .substitute_params(context, mapping, error_level)?
-                .into(),
-            Type::Struct(type_) => type_
-                .substitute_params(context, mapping, error_level)?
-                .into(),
-            Type::Fn(type_) => type_
-                .substitute_params(context, mapping, error_level)?
-                .into(),
-            Type::Ref(type_) => type_
-                .substitute_params(context, mapping, error_level)?
-                .into(),
-            Type::Pointer(type_) => type_
-                .substitute_params(context, mapping, error_level)?
-                .into(),
+            Type::Slice(type_) => type_.substitute_params(context)?.into(),
+            Type::Array(type_) => type_.substitute_params(context)?.into(),
+            Type::Tuple(type_) => type_.substitute_params(context)?.into(),
+            Type::Enum(type_) => type_.substitute_params(context)?.into(),
+            Type::Struct(type_) => type_.substitute_params(context)?.into(),
+            Type::Fn(type_) => type_.substitute_params(context)?.into(),
+            Type::Ref(type_) => type_.substitute_params(context)?.into(),
+            Type::Pointer(type_) => type_.substitute_params(context)?.into(),
             // Resolving an associated type can replace it with an unrelated type, so this
             // one returns a `Type` rather than a same-shaped inner type.
-            Type::AssociatedType(type_) => {
-                type_.substitute_params(context, mapping, error_level)?
-            }
+            Type::AssociatedType(type_) => type_.substitute_params(context)?,
         };
         Ok(output)
     }

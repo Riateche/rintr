@@ -1,8 +1,7 @@
 use {
     crate::{
-        definitions::ParamMapping,
-        error::{ErrorLevel, Result},
-        packages::Definitions,
+        definitions::SubstitutionContext,
+        error::Result,
         type_check::{context::AnalysisContext, expression::Expression, local::Local},
     },
     serde::{Deserialize, Serialize},
@@ -67,20 +66,13 @@ impl Statement {
         }
     }
 
-    pub fn substitute_params(
-        &self,
-        context: Definitions<'_>,
-        mapping: &ParamMapping,
-        error_level: ErrorLevel,
-    ) -> Result<Self> {
+    pub fn substitute_params(&self, context: SubstitutionContext<'_>) -> Result<Self> {
         Ok(match self {
-            Statement::Local(local) => Statement::Local(Box::new(local.substitute_params(
-                context,
-                mapping,
-                error_level,
-            )?)),
+            Statement::Local(local) => {
+                Statement::Local(Box::new(local.substitute_params(context)?))
+            }
             Statement::Expr(expression, semi) => Statement::Expr(
-                Box::new(expression.substitute_params(context, mapping, error_level)?),
+                Box::new(expression.substitute_params(context)?),
                 semi.clone(),
             ),
         })

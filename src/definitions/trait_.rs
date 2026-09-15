@@ -5,7 +5,7 @@ use {
         cache::Partial,
         definitions::{
             ConstDefinition, ImplItemDefinition, MethodDefinition, ParamMapping, Parameter,
-            ParameterValue, Parameters, TraitImplItemKind, TypeParameter,
+            ParameterValue, Parameters, SubstitutionContext, TraitImplItemKind, TypeParameter,
             bounds::{Bounds, Requirement, parse_requirements},
             trait_impl::{AssociatedTypeDefinition, AssociatedTypeParseInput},
         },
@@ -186,18 +186,13 @@ impl TraitInstance {
         format!("trait `{}`", self)
     }
 
-    pub fn substitute_params(
-        &self,
-        context: Definitions<'_>,
-        mapping: &ParamMapping,
-        error_level: ErrorLevel,
-    ) -> Result<Self> {
+    pub fn substitute_params(&self, context: SubstitutionContext<'_>) -> Result<Self> {
         Ok(Self {
             trait_: self.trait_.clone(),
             params: self
                 .params
                 .iter()
-                .map(|arg| arg.substitute_params(context, mapping, error_level))
+                .map(|arg| arg.substitute_params(context))
                 .collect::<Result<Vec<_>>>()?,
         })
     }
@@ -216,7 +211,7 @@ impl TraitInstance {
         );
         self.trait_
             .definition(context, error_level)?
-            .substitute_params(context, &mapping, error_level)
+            .substitute_params(SubstitutionContext::new(context, &mapping, error_level))
     }
 }
 
@@ -638,23 +633,14 @@ impl TraitDefinition {
             .context(ErrorLevel::Detailed, "trait item not found by name")
     }
 
-    pub fn substitute_params(
-        &self,
-        context: Definitions<'_>,
-        mapping: &ParamMapping,
-        error_level: ErrorLevel,
-    ) -> Result<Self> {
+    pub fn substitute_params(&self, context: SubstitutionContext<'_>) -> Result<Self> {
         Ok(TraitDefinition(Arc::new(TraitDefinitionInner {
-            trait_instance: self.0.trait_instance.substitute_params(
-                context,
-                mapping,
-                error_level,
-            )?,
+            trait_instance: self.0.trait_instance.substitute_params(context)?,
             items: self
                 .0
                 .items
                 .iter()
-                .map(|item| item.substitute_params(context, mapping, None, error_level))
+                .map(|item| item.substitute_params(context, None))
                 .collect::<Result<_>>()?,
             syn_item: self.0.syn_item.clone(),
             is_complete: self.0.is_complete,

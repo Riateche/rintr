@@ -1,8 +1,7 @@
 use {
     crate::{
-        definitions::{ParamMapping, StructOrVariantDefinition},
-        error::{ErrorLevel, Result, WithErrSpan},
-        packages::Definitions,
+        definitions::{StructOrVariantDefinition, SubstitutionContext},
+        error::{Result, WithErrSpan},
         type_::Type,
         type_check::context::AnalysisContext,
     },
@@ -20,11 +19,7 @@ impl UnitStructOrVariantValueExpression {
     pub fn resolve(&mut self, context: &mut AnalysisContext<'_>, self_type: &Type) -> Result<()> {
         self.definition = self
             .definition
-            .substitute_params(
-                context.interpreter,
-                context.current_type_substitutions,
-                context.error_level,
-            )
+            .substitute_params(context.substitution(context.current_type_substitutions))
             .or_err_span(&self.syn_repr.span())?;
 
         context.equalize_types(
@@ -35,16 +30,9 @@ impl UnitStructOrVariantValueExpression {
         )
     }
 
-    pub fn substitute_params(
-        &self,
-        context: Definitions<'_>,
-        mapping: &ParamMapping,
-        error_level: ErrorLevel,
-    ) -> Result<Self> {
+    pub fn substitute_params(&self, context: SubstitutionContext<'_>) -> Result<Self> {
         Ok(Self {
-            definition: self
-                .definition
-                .substitute_params(context, mapping, error_level)?,
+            definition: self.definition.substitute_params(context)?,
             syn_repr: self.syn_repr.clone(),
         })
     }
