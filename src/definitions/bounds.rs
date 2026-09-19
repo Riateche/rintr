@@ -181,6 +181,11 @@ fn verify_bound(
         return Ok(());
     }
 
+    // Every type implements `Destruct`.
+    if trait_instance.trait_().trait_path() == &WELL_KNOWN_TRAITS.destruct {
+        return Ok(());
+    }
+
     // `Copy`/`Clone` for tuples are derived by the compiler rather than written in `core`,
     // so there is no impl to find.
     if (trait_instance.trait_().trait_path() == &WELL_KNOWN_TRAITS.copy
