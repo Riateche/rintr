@@ -124,7 +124,7 @@ impl CallExpression {
             mapping.add_from(context.insert_unknowns_mapping(generics));
         }
         let method = method
-            .substitute_params(context.substitution(&mapping), None)
+            .substitute_params(context.substitution(&mapping))
             .or_err_span(&operation_span)?;
 
         let callable = FunctionPointerExpression {

@@ -1,7 +1,7 @@
 use {
     crate::{
         Error, ErrorId, ErrorLevel, PackageId, Result, ScopePath, bail,
-        definitions::{Bounds, ParamMapping},
+        definitions::{Knowns, ParamMapping},
         ensure,
         error::unsupported,
         execution::MemoryRef,
@@ -68,7 +68,7 @@ impl ConstParameter {
     pub fn parse_type(
         &self,
         context: Definitions<'_>,
-        current_bounds: &Bounds,
+        knowns: &Knowns,
         error_level: ErrorLevel,
     ) -> Result<Type> {
         syn_type_to_type(
@@ -76,7 +76,7 @@ impl ConstParameter {
             self.declaration_scope_path(),
             &self.0.type_,
             PathContext::Regular,
-            current_bounds,
+            knowns,
             error_level,
         )
     }
@@ -237,7 +237,7 @@ pub fn evaluate_const_param_expr_from_syn_type(
     parent_scope_path: &ScopePath,
     expr: &syn::Type,
     type_: &Type,
-    current_bounds: &Bounds,
+    knowns: &Knowns,
     error_level: ErrorLevel,
 ) -> Result<ConstParameterValue> {
     match expr {
@@ -252,7 +252,7 @@ pub fn evaluate_const_param_expr_from_syn_type(
                 parent_scope_path,
                 &expr,
                 type_,
-                current_bounds,
+                knowns,
                 error_level,
             )
         }
@@ -274,7 +274,7 @@ pub fn evaluate_const_param_expr(
     parent_scope_path: &ScopePath,
     expr: &syn::Expr,
     type_: &Type,
-    current_bounds: &Bounds,
+    knowns: &Knowns,
     error_level: ErrorLevel,
 ) -> Result<ConstParameterValue> {
     match expr {
@@ -283,7 +283,7 @@ pub fn evaluate_const_param_expr(
             parent_scope_path,
             &expr.expr,
             type_,
-            current_bounds,
+            knowns,
             error_level,
         ),
         syn::Expr::Block(expr) => {
@@ -302,7 +302,7 @@ pub fn evaluate_const_param_expr(
                     parent_scope_path,
                     inner_expr,
                     type_,
-                    current_bounds,
+                    knowns,
                     error_level,
                 )
             } else {
@@ -372,7 +372,7 @@ pub fn evaluate_const_param_expr(
             parent_scope_path,
             &expr.expr,
             type_,
-            current_bounds,
+            knowns,
             error_level,
         ),
         syn::Expr::Path(expr) => {
@@ -381,7 +381,7 @@ pub fn evaluate_const_param_expr(
                 parent_scope_path,
                 expr.qself.as_ref(),
                 &expr.path,
-                current_bounds,
+                knowns,
                 error_level,
             )?;
             match resolved {

@@ -2,7 +2,7 @@ use {
     crate::{
         Error, ErrorId, bail,
         context::StdoutSink,
-        definitions::{Bounds, EnumVariantDiscriminantValue},
+        definitions::{EnumVariantDiscriminantValue, Knowns},
         error::{Context, ErrorLevel, Result, WithErrSpan},
         execution::{
             CallFrame, LocalState, Memory, MemoryRef, call_function,
@@ -26,7 +26,6 @@ pub struct ExecutionContext<'a, 'b> {
     /// during item type resolution, long before the program does. Calls propagate the
     /// field, so a function reached from a const body cannot print either.
     pub stdout: Option<&'a StdoutSink>,
-    pub bounds: &'a Bounds,
     pub frame: &'b mut CallFrame<'a>,
     pub error_level: ErrorLevel,
 }
@@ -44,13 +43,8 @@ impl<'a, 'b> ExecutionContext<'a, 'b> {
     }
 
     pub fn consume_place(&mut self, place: &Place, memory: &MemoryRef, type_: &Type) -> Result<()> {
-        let is_copy = self.interpreter.is_copy(type_)
-            || self
-                .bounds
-                .trait_impls(type_)
-                .iter()
-                .any(|impl_| impl_.trait_().trait_path() == &WELL_KNOWN_TRAITS.copy);
-        if !is_copy {
+        // Type should be concrete - no `Knowns` needed.
+        if !self.interpreter.is_copy(type_, &Knowns::EMPTY) {
             self.frame.set_place_initialized(place, false);
             memory.unset()?;
         }
@@ -133,9 +127,11 @@ impl<'a, 'b> ExecutionContext<'a, 'b> {
             }
             Type::Enum(_) | Type::Struct(_) => {
                 // TODO: how to detect no impl or error?
+                // Type should be concrete - no `Knowns` needed.
                 let drop_impl = self.interpreter.trait_impl(
                     type_,
                     TraitRequest::Path(&WELL_KNOWN_TRAITS.drop),
+                    &Knowns::EMPTY,
                     self.error_level,
                 );
 
@@ -166,8 +162,12 @@ impl<'a, 'b> ExecutionContext<'a, 'b> {
                 }
                 let (fields_memory, fields_definition) = match type_ {
                     Type::Enum(type_) => {
-                        let definition =
-                            type_.enum_definition(self.interpreter, self.error_level)?;
+                        // Type should be concrete - no `Knowns` needed.
+                        let definition = type_.enum_definition(
+                            self.interpreter,
+                            &Knowns::EMPTY,
+                            self.error_level,
+                        )?;
                         if definition.has_discriminant_bytes() {
                             let byte_size = definition.discriminant_type().byte_size();
                             let discriminant_value =
@@ -194,8 +194,12 @@ impl<'a, 'b> ExecutionContext<'a, 'b> {
                         }
                     }
                     Type::Struct(type_) => {
-                        let definition =
-                            type_.struct_definition(self.interpreter, self.error_level)?;
+                        // Type should be concrete - no `Knowns` needed.
+                        let definition = type_.struct_definition(
+                            self.interpreter,
+                            &Knowns::EMPTY,
+                            self.error_level,
+                        )?;
                         (memory.clone(), definition.fields().clone())
                     }
                     _ => unreachable!(),

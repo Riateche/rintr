@@ -5,9 +5,9 @@ use {
         bail,
         builtins::BuiltinFn,
         definitions::{
-            Bounds, EnumVariantDefinition, ParamMapping, Parameter, StructDefinition,
-            StructOrVariantDefinition, SubstitutionContext, TraitInstance, parameter::Parameters,
-            trait_::instantiated_trait,
+            EnumVariantDefinition, ImplOrTraitInfo, Knowns, ParamMapping, Parameter,
+            StructDefinition, StructOrVariantDefinition, SubstitutionContext, TraitInstance,
+            parameter::Parameters,
         },
         ensure,
         error::{Context, Error, ErrorId, ErrorLevel, Result, WithErrSpan},
@@ -34,16 +34,8 @@ use {
 #[derive(Debug, Clone, PartialEq, From, Serialize, Deserialize)]
 pub enum FunctionItemKind {
     Regular(syn::ItemFn),
-    Associated {
-        #[serde(with = "serde_rc")]
-        item: Arc<syn::ImplItemFn>,
-        impl_params: Parameters,
-    },
-    TraitDefault {
-        #[serde(with = "serde_rc")]
-        item: Arc<syn::TraitItemFn>,
-        trait_params: Parameters,
-    },
+    Associated(#[serde(with = "serde_rc")] Arc<syn::ImplItemFn>),
+    TraitDefault(#[serde(with = "serde_rc")] Arc<syn::TraitItemFn>),
     NoBody(ItemFnNoBody),
 }
 
@@ -51,9 +43,9 @@ impl FunctionItemKind {
     pub fn sig(&self) -> &syn::Signature {
         match self {
             FunctionItemKind::Regular(item) => &item.sig,
-            FunctionItemKind::Associated { item, .. } => &item.sig,
+            FunctionItemKind::Associated(item) => &item.sig,
             FunctionItemKind::NoBody(item) => &item.sig,
-            FunctionItemKind::TraitDefault { item, .. } => &item.sig,
+            FunctionItemKind::TraitDefault(item) => &item.sig,
         }
     }
 
@@ -65,9 +57,9 @@ impl FunctionItemKind {
     pub fn attrs(&self) -> &[syn::Attribute] {
         match self {
             FunctionItemKind::Regular(item) => &item.attrs,
-            FunctionItemKind::Associated { item, .. } => &item.attrs,
+            FunctionItemKind::Associated(item) => &item.attrs,
             FunctionItemKind::NoBody(item) => &item.attrs,
-            FunctionItemKind::TraitDefault { item, .. } => &item.attrs,
+            FunctionItemKind::TraitDefault(item) => &item.attrs,
         }
     }
 }
@@ -137,7 +129,7 @@ impl FunctionItem {
                         error_level,
                     )
                 },
-                || FunctionDefinition::parse(context, path, &self.0.item, error_level),
+                || FunctionDefinition::parse(context, path, None, &self.0.item, error_level),
             )
     }
 
@@ -165,7 +157,7 @@ impl FunctionItem {
                         error_level,
                     )
                 },
-                || FunctionDefinition::parse(context, path, &self.0.item, error_level),
+                || FunctionDefinition::parse(context, path, None, &self.0.item, error_level),
                 f,
             )
     }
@@ -176,7 +168,10 @@ impl FunctionItem {
 struct FunctionDefinitionInner {
     ident: Ident,
     impl_or_trait_params: Option<Parameters>,
+    self_type: Option<Type>,
+    trait_instance: Option<TraitInstance>,
     params: Parameters,
+    knowns: Knowns,
     is_test: bool,
     implementation: FunctionImplementation,
     has_receiver_argument: bool,
@@ -210,13 +205,18 @@ impl FunctionDefinition {
     pub fn parse(
         context: Definitions<'_>,
         fn_scope_path: &ScopePath,
+        impl_or_trait_info: Option<&ImplOrTraitInfo>,
         item: &FunctionItemKind,
         error_level: ErrorLevel,
     ) -> Result<Self> {
         // Resolved before the signature below, which needs them: an argument or return
         // type may be an associated type such as `<T as Tr>::Item`, only resolvable under
         // the function's own bounds.
-        let bounds = context.scope_bounds(fn_scope_path, error_level)?;
+        let impl_or_trait_knowns = impl_or_trait_info
+            .map(|i| i.knowns.clone())
+            .unwrap_or_default();
+        let bounds = context.scope_bounds(fn_scope_path, &impl_or_trait_knowns, error_level)?;
+        let knowns = bounds.to_knowns_with(&impl_or_trait_knowns);
         let arguments = item
             .sig()
             .inputs
@@ -227,7 +227,7 @@ impl FunctionDefinition {
                     fn_scope_path,
                     &pat_type.ty,
                     PathContext::Regular,
-                    &bounds,
+                    &knowns,
                     error_level,
                 ),
                 syn::FnArg::Receiver(receiver) => syn_type_to_type(
@@ -235,7 +235,7 @@ impl FunctionDefinition {
                     fn_scope_path,
                     &receiver.ty,
                     PathContext::Regular,
-                    &bounds,
+                    &knowns,
                     error_level,
                 ),
             })
@@ -244,35 +244,30 @@ impl FunctionDefinition {
             context,
             fn_scope_path,
             &item.sig().output,
-            &bounds,
+            &knowns,
             error_level,
         )?;
         let generics = context.scopes.get(fn_scope_path)?.params.clone();
 
-        let impl_or_trait_params = match item {
-            FunctionItemKind::Regular(_) | FunctionItemKind::NoBody(_) => None,
-            FunctionItemKind::TraitDefault { trait_params, .. } => Some(trait_params.clone()),
-            FunctionItemKind::Associated { impl_params, .. } => Some(impl_params.clone()),
-        };
-
-        let generics = Parameters::new(generics, bounds);
+        let params = Parameters::new(generics, bounds);
         let fn_type = FnType::new(arguments, return_type);
         let implementation = match item {
             FunctionItemKind::Regular(_)
             | FunctionItemKind::Associated { .. }
             | FunctionItemKind::TraitDefault { .. } => {
                 let syn_repr: SynFn = match item {
-                    FunctionItemKind::Regular(item_fn) => item_fn.clone().into(),
-                    FunctionItemKind::Associated { item, .. } => (**item).clone().into(),
-                    FunctionItemKind::TraitDefault { item, .. } => (**item).clone().into(),
+                    FunctionItemKind::Regular(item) => item.clone().into(),
+                    FunctionItemKind::Associated(item) => (**item).clone().into(),
+                    FunctionItemKind::TraitDefault(item) => (**item).clone().into(),
                     FunctionItemKind::NoBody(_) => {
                         unreachable!()
                     }
                 };
                 let input = FunctionAnalysisInput::new(
                     Arc::new(syn_repr),
-                    generics.clone(),
-                    impl_or_trait_params.clone(),
+                    params.clone(),
+                    impl_or_trait_info.map(|i| i.params.clone()),
+                    knowns.clone(),
                     fn_type.clone(),
                     fn_scope_path.clone(),
                 );
@@ -283,8 +278,11 @@ impl FunctionDefinition {
 
         Ok(FunctionDefinition(Arc::new(FunctionDefinitionInner {
             ident: item.sig().ident.clone(),
-            impl_or_trait_params,
-            params: generics,
+            self_type: impl_or_trait_info.map(|i| i.self_type.clone()),
+            trait_instance: impl_or_trait_info.and_then(|i| i.trait_instance.cloned()),
+            impl_or_trait_params: impl_or_trait_info.map(|i| i.params.clone()),
+            params,
+            knowns,
             is_test: item.attrs().iter().any(|a| a.path().is_ident("test")),
             implementation,
             has_receiver_argument: item.has_receiver_argument(),
@@ -297,7 +295,7 @@ impl FunctionDefinition {
     // TODO: refactor
     pub fn new_from_struct_or_variant(
         ident: Ident,
-        generics: Parameters,
+        params: Parameters,
         is_test: bool,
         definition: StructOrVariantDefinition,
         fn_type: FnType,
@@ -313,8 +311,11 @@ impl FunctionDefinition {
                 }
             },
             ident,
+            self_type: None,
+            trait_instance: None,
             impl_or_trait_params: None,
-            params: generics,
+            knowns: params.bounds().clone().into_knowns(),
+            params,
             is_test,
             has_receiver_argument: false,
             fn_type,
@@ -351,7 +352,7 @@ impl FunctionDefinition {
         self.0.impl_or_trait_params.as_ref()
     }
 
-    pub fn impl_or_trait_generics_mut(&mut self) -> Option<&mut Parameters> {
+    pub fn impl_or_trait_params_mut(&mut self) -> Option<&mut Parameters> {
         Arc::make_mut(&mut self.0).impl_or_trait_params.as_mut()
     }
 
@@ -366,9 +367,8 @@ impl FunctionDefinition {
     pub fn substitute_params(
         &self,
         context: SubstitutionContext<'_>,
-        known_impl: Option<&(Type, TraitInstance)>,
     ) -> Result<FunctionDefinition> {
-        self.substitute_params_only(context, known_impl)?
+        self.substitute_params_only(context)?
             .trait_default_to_concrete(context.definitions, context.error_level)
     }
 
@@ -377,35 +377,44 @@ impl FunctionDefinition {
     /// Only [`Self::resolve_trait_item`] wants this: it has already decided which item
     /// runs, and going through [`Self::substitute_params`] to instantiate that item would
     /// make it decide again, forever.
-    fn substitute_params_only(
+    pub fn substitute_params_only(
         &self,
         context: SubstitutionContext<'_>,
-        known_impl: Option<&(Type, TraitInstance)>,
     ) -> Result<FunctionDefinition> {
         if context.mapping.is_empty() {
             return Ok(self.clone());
         }
-        let new_generics = self.0.params.substitute_params(context, None)?;
         let new_impl_or_trait_params = self
             .0
             .impl_or_trait_params
             .as_ref()
-            .map(|params| params.substitute_params(context, known_impl))
+            .map(|params| params.substitute_params(context))
             .transpose()?;
-
-        // The function's own bounds and the bounds of the `impl` block or trait it
-        // belongs to both hold within it.
-        let mut own_bounds = new_generics.bounds().clone();
-        if let Some(params) = &new_impl_or_trait_params {
-            own_bounds.append(params.bounds());
-        }
-        let current_bounds = context.extended_bounds(&own_bounds);
-        let context = context.with_bounds(&current_bounds);
+        let params = self.0.params.substitute_params(context)?;
+        let knowns = self
+            .0
+            .knowns
+            .substitute_params(context)?
+            .with(context.knowns.clone());
+        let context = context.with_knowns(&knowns);
 
         let inner = FunctionDefinitionInner {
             ident: self.0.ident.clone(),
+            self_type: self
+                .0
+                .self_type
+                .as_ref()
+                .map(|params| params.substitute_params(context))
+                .transpose()?,
+            trait_instance: self
+                .0
+                .trait_instance
+                .as_ref()
+                .map(|params| params.substitute_params(context))
+                .transpose()?,
             impl_or_trait_params: new_impl_or_trait_params,
-            params: new_generics,
+            params,
+            knowns: knowns.clone(),
             is_test: self.is_test(),
             implementation: self.0.implementation.substitute_params(context)?,
             has_receiver_argument: self.0.has_receiver_argument,
@@ -427,16 +436,20 @@ impl FunctionDefinition {
         if !self.0.implementation.is_trait_default() {
             return Ok(self);
         }
-        let Some(trait_generics) = &self.0.impl_or_trait_params else {
+        let (Some(self_type), Some(trait_instance)) = (&self.0.self_type, &self.0.trait_instance)
+        else {
             return Ok(self);
         };
-        let Some((self_type, trait_instance)) = instantiated_trait(context, trait_generics)? else {
+        // It's only important that the replacement happens before execution.
+        // Technically we could replace it earlier when it's provided by a generic impl,
+        // but attempting it too early can result in an error.
+        if self_type.has_type_params() {
             return Ok(self);
-        };
-
+        }
         let trait_impl = context.trait_impl(
-            &self_type,
-            TraitRequest::Instance(&trait_instance),
+            self_type,
+            TraitRequest::Instance(trait_instance),
+            &self.0.knowns,
             error_level,
         )?;
         match trait_impl.item(&self.0.ident) {
@@ -447,13 +460,14 @@ impl FunctionDefinition {
                     .as_function();
                 // Replace `replacement`'s own (always unset) generic params with
                 // `self`'s (possibly already set) generic params.
-                let known_impl = (self_type, trait_instance);
                 let mapping =
                     map_fn_params_to_trait_fn_params(replacement, &self.0.params, error_level)?;
-                replacement.substitute_params_only(
-                    SubstitutionContext::new(context, &mapping, &Bounds::EMPTY, error_level),
-                    Some(&known_impl),
-                )
+                replacement.substitute_params_only(SubstitutionContext::new(
+                    context,
+                    &mapping,
+                    &self.0.knowns,
+                    error_level,
+                ))
             }
             // It doesn't, so the trait's own default is what runs.
             Err(_) => Ok(self),
@@ -483,7 +497,7 @@ impl FunctionDefinition {
         body.substitute_params(SubstitutionContext::new(
             context,
             &mapping,
-            &Bounds::EMPTY,
+            &self.0.knowns,
             error_level,
         ))
         .or_err_span(self.0.ident.span())

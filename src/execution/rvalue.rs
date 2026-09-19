@@ -134,7 +134,7 @@ impl Rvalue {
             Rvalue::Call { callee, arguments } => Rvalue::Call {
                 callee: match callee {
                     Callee::Function(function) => {
-                        Callee::Function(function.substitute_params(context, None)?)
+                        Callee::Function(function.substitute_params(context)?)
                     }
                     Callee::Place(operand) => Callee::Place(operand.substitute_params(context)?),
                 },
@@ -171,11 +171,9 @@ impl Rvalue {
             },
             Rvalue::Literal(literal) => Rvalue::Literal(literal.clone()),
             Rvalue::FunctionPointer(function) => {
-                Rvalue::FunctionPointer(function.substitute_params(context, None)?)
+                Rvalue::FunctionPointer(function.substitute_params(context)?)
             }
-            Rvalue::Const(definition) => {
-                Rvalue::Const(definition.substitute_params(context, None)?)
-            }
+            Rvalue::Const(definition) => Rvalue::Const(definition.substitute_params(context)?),
             Rvalue::ConstParameterValue(param) => {
                 Rvalue::ConstParameterValue(param.substitute_params(context.mapping))
             }

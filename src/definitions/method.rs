@@ -1,9 +1,9 @@
 use {
+    super::ImplOrTraitInfo,
     crate::{
         ScopePath,
         definitions::{
-            FunctionDefinition, Parameters, SubstitutionContext, TraitDefinition, TraitInstance,
-            function::FunctionItemKind,
+            FunctionDefinition, SubstitutionContext, TraitDefinition, function::FunctionItemKind,
         },
         error::{ErrorLevel, Result},
         packages::Definitions,
@@ -69,8 +69,7 @@ impl MethodDefinition {
     pub fn parse(
         context: Definitions<'_>,
         impl_or_trait_scope_path: &ScopePath,
-        impl_or_trait_params: Parameters,
-        self_type: &Type,
+        impl_or_trait_info: &ImplOrTraitInfo,
         item: impl Into<TraitFnItem>,
         error_level: ErrorLevel,
     ) -> Result<Self> {
@@ -82,33 +81,37 @@ impl MethodDefinition {
         let function = FunctionDefinition::parse(
             context,
             &fn_scope_path,
+            Some(impl_or_trait_info),
             &match item {
-                TraitFnItem::Impl(item) => FunctionItemKind::Associated {
-                    item,
-                    impl_params: impl_or_trait_params,
-                },
-                TraitFnItem::Default(item) => FunctionItemKind::TraitDefault {
-                    item,
-                    trait_params: impl_or_trait_params,
-                },
+                TraitFnItem::Impl(item) => FunctionItemKind::Associated(item),
+                TraitFnItem::Default(item) => FunctionItemKind::TraitDefault(item),
             },
             error_level,
         )?;
         Ok(Self(Arc::new(MethodDefinitionInner {
             function,
-            self_type: self_type.clone(),
+            self_type: impl_or_trait_info.self_type.clone(),
             trait_: None,
             has_receiver_argument,
         })))
     }
 
-    pub fn substitute_params(
+    pub fn substitute_params(&self, context: SubstitutionContext<'_>) -> Result<MethodDefinition> {
+        let inner = MethodDefinitionInner {
+            function: self.0.function.substitute_params(context)?,
+            self_type: self.0.self_type.substitute_params(context)?,
+            trait_: self.0.trait_.clone(),
+            has_receiver_argument: self.0.has_receiver_argument,
+        };
+        Ok(MethodDefinition(Arc::new(inner)))
+    }
+
+    pub fn substitute_params_only(
         &self,
         context: SubstitutionContext<'_>,
-        known_impl: Option<&(Type, TraitInstance)>,
     ) -> Result<MethodDefinition> {
         let inner = MethodDefinitionInner {
-            function: self.0.function.substitute_params(context, known_impl)?,
+            function: self.0.function.substitute_params_only(context)?,
             self_type: self.0.self_type.substitute_params(context)?,
             trait_: self.0.trait_.clone(),
             has_receiver_argument: self.0.has_receiver_argument,

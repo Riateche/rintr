@@ -8,7 +8,7 @@
 use {
     crate::{
         bail,
-        definitions::StructOrVariantDefinition,
+        definitions::{Knowns, StructOrVariantDefinition},
         ensure,
         error::{Context, Error, ErrorId, Result, WithErrSpan, unsupported},
         execution::{
@@ -108,7 +108,6 @@ impl Body {
         let mut context = ExecutionContext {
             interpreter: context.interpreter,
             stdout: context.stdout,
-            bounds: self.bounds(),
             frame: &mut frame,
             error_level: context.error_level,
         };
@@ -406,8 +405,12 @@ fn field_at(
 ) -> Result<(usize, Type)> {
     let field_types: Vec<Type> = match type_ {
         Type::Struct(struct_type) => {
-            let definition =
-                struct_type.struct_definition(context.interpreter, context.error_level)?;
+            // Type should be concrete - no `Knowns` needed.
+            let definition = struct_type.struct_definition(
+                context.interpreter,
+                &Knowns::EMPTY,
+                context.error_level,
+            )?;
             let fields = definition.fields();
             (0..fields.len())
                 .map(|index| fields.field_type(index).cloned())

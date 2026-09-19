@@ -1,7 +1,7 @@
 use {
     crate::{
         PackageId, ScopePath,
-        definitions::{Bounds, EnumDefinition, ParameterValue, SubstitutionContext},
+        definitions::{EnumDefinition, Knowns, ParameterValue, SubstitutionContext},
         error::{ErrorLevel, Result},
         execution::MemoryRef,
         packages::Definitions,
@@ -54,6 +54,7 @@ impl EnumType {
     pub fn enum_definition(
         &self,
         context: Definitions<'_>,
+        knowns: &Knowns,
         error_level: ErrorLevel,
     ) -> Result<EnumDefinition> {
         let definition = context
@@ -64,13 +65,14 @@ impl EnumType {
         definition.substitute_params(SubstitutionContext::new(
             context,
             &mapping,
-            &Bounds::EMPTY,
+            knowns,
             error_level,
         ))
     }
 
     pub fn try_byte_size(&self, context: Definitions<'_>) -> Result<Option<usize>> {
-        self.enum_definition(context, ErrorLevel::Detailed)?
+        // Only supported for concrete types, so no `Knowns` should be needed.
+        self.enum_definition(context, &Knowns::EMPTY, ErrorLevel::Detailed)?
             .byte_size(context)
     }
 
@@ -79,7 +81,8 @@ impl EnumType {
     }
 
     pub fn display_value(&self, memory: &MemoryRef, context: Definitions<'_>) -> Result<String> {
-        self.enum_definition(context, ErrorLevel::Detailed)?
+        // Only supported for concrete types, so no `Knowns` should be needed.
+        self.enum_definition(context, &Knowns::EMPTY, ErrorLevel::Detailed)?
             .display(memory, context)
     }
 }

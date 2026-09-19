@@ -3,9 +3,9 @@ use {
         CORE_PACKAGE_ID, bail,
         definitions::{
             Bounds, ConstParameter, ConstParameterValue, EnumItem, ImplItem, ImplItemDefinition,
-            ImplRef, InherentImpl, MethodDefinition, ParamMapping, Parameter, ParameterValue,
-            ResolvedTraitImpl, StructItem, SubstitutionContext, TraitImpl, TraitInstance,
-            TraitItem, TraitItemItem, TraitPath,
+            ImplRef, InherentImpl, Knowns, MethodDefinition, ParamMapping, Parameter,
+            ParameterValue, ResolvedTraitImpl, StructItem, SubstitutionContext, TraitImpl,
+            TraitInstance, TraitItem, TraitItemItem, TraitPath,
         },
         ensure,
         error::{
@@ -17,11 +17,11 @@ use {
         package::{Package, PackageDefinitions},
         package_config::PackageDependencyConfig,
         package_id::{LANGUAGE_PRELUDE_PACKAGE_ID, PackageId},
-        scope::{Scope, ScopeKind},
+        scope::Scope,
         scope_path::{ScopePath, ScopePathComponent},
         scope_walker::ScopeWalker,
         type_::{Type, TypeKey, TypeParameter},
-        type_check::{BindingFrames, insert_unknowns_mapping, type_substitutions},
+        type_check::{insert_unknowns_mapping, type_substitutions},
     },
     derive_more::From,
     indexmap::IndexMap,
@@ -53,12 +53,13 @@ impl AssociatedItem {
     fn resolved(
         &self,
         context: Definitions<'_>,
+        knowns: &Knowns,
         error_level: ErrorLevel,
     ) -> Result<ImplItemDefinition> {
         match self {
             AssociatedItem::Impl(item) => item.resolved(context, error_level),
             AssociatedItem::Trait(trait_, item) => {
-                let trait_definition = trait_.definition(context, error_level)?;
+                let trait_definition = trait_.definition(context, knowns, error_level)?;
                 trait_definition.item(&item.ident).cloned()
             }
         }
@@ -365,9 +366,8 @@ impl Packages {
             only_methods_with_receiver,
             only_in_scope: _,
             from_scope_path,
-            binding_frames: _,
             namespace,
-            current_bounds,
+            knowns,
             error_level,
         } = query;
 
@@ -398,7 +398,9 @@ impl Packages {
             }
         }
 
-        let resolved_item = item.resolved(ctx, error_level).or_err_span(ident.span())?;
+        let resolved_item = item
+            .resolved(ctx, knowns, error_level)
+            .or_err_span(ident.span())?;
         if only_methods_with_receiver {
             if let ImplItemDefinition::Method(method) = &resolved_item {
                 ensure!(
@@ -438,10 +440,7 @@ impl Packages {
             let mut mapping = ParamMapping::new();
             mapping.insert_type_mapping(item_self_or_receiver_type.clone(), self_type.clone());
             let m = resolved_item
-                .substitute_params(
-                    SubstitutionContext::new(ctx, &mapping, current_bounds, error_level),
-                    None,
-                )
+                .substitute_params(SubstitutionContext::new(ctx, &mapping, knowns, error_level))
                 .or_err_span(resolved_item.ident().span())?;
             return Ok(m);
         }
@@ -459,7 +458,7 @@ impl Packages {
                 .substitute_params(SubstitutionContext::new(
                     ctx,
                     &item_to_unknowns,
-                    current_bounds,
+                    knowns,
                     error_level,
                 ))
                 .or_err_span(resolved_item.ident().span())?;
@@ -468,7 +467,7 @@ impl Packages {
             let self_to_unknowns = match self_type {
                 Type::Struct(self_type) => insert_unknowns_mapping(
                     self_type
-                        .struct_definition(ctx, error_level)
+                        .struct_definition(ctx, knowns, error_level)
                         .or_err_span(ident.span())?
                         .type_params(),
                     &[],
@@ -476,7 +475,7 @@ impl Packages {
                 ),
                 Type::Enum(self_type) => insert_unknowns_mapping(
                     self_type
-                        .enum_definition(ctx, error_level)
+                        .enum_definition(ctx, knowns, error_level)
                         .or_err_span(ident.span())?
                         .type_params(),
                     &[],
@@ -488,7 +487,7 @@ impl Packages {
                 .substitute_params(SubstitutionContext::new(
                     ctx,
                     &self_to_unknowns,
-                    current_bounds,
+                    knowns,
                     error_level,
                 ))
                 .or_err_span(resolved_item.ident().span())?;
@@ -510,20 +509,14 @@ impl Packages {
                 // `mapping` uses unknowns, so before we apply it to the item,
                 // we need to apply unknown mapping to the item.
                 return resolved_item
-                    .substitute_params(
-                        SubstitutionContext::new(
-                            ctx,
-                            &item_to_unknowns,
-                            current_bounds,
-                            error_level,
-                        ),
-                        None,
-                    )
+                    .substitute_params(SubstitutionContext::new(
+                        ctx,
+                        &item_to_unknowns,
+                        knowns,
+                        error_level,
+                    ))
                     .or_err_span(resolved_item.ident().span())?
-                    .substitute_params(
-                        SubstitutionContext::new(ctx, &mapping, current_bounds, error_level),
-                        None,
-                    )
+                    .substitute_params(SubstitutionContext::new(ctx, &mapping, knowns, error_level))
                     .or_err_span(resolved_item.ident().span());
             }
         }
@@ -553,9 +546,8 @@ impl Packages {
             only_methods_with_receiver,
             only_in_scope,
             from_scope_path,
-            binding_frames,
             namespace: _,
-            current_bounds: _,
+            knowns,
             error_level,
         } = query;
         let receiver_owner_package = self_type.owner_package();
@@ -603,19 +595,7 @@ impl Packages {
         // If there is an available inherent impl item, trait impls are never resolved
         // (even if they are in scope).
         if candidates.is_empty() {
-            let bounds = if let Some(binding_frames) = binding_frames {
-                binding_frames
-                    .iter()
-                    .rev()
-                    .find(|frame| !frame.kind().is_transparent())
-                    .context(error_level, "missing non-transparent frame")?
-                    .bounds()
-                    .clone()
-            } else {
-                self.bounds(ctx, from_scope_path, error_level)?
-            };
-
-            let items = bounds.trait_impls(self_type).into_iter().flat_map(|impl_| {
+            let items = knowns.trait_impls(self_type).into_iter().flat_map(|impl_| {
                 impl_
                     .trait_()
                     .items()
@@ -625,7 +605,7 @@ impl Packages {
             });
 
             for (trait_, item) in items {
-                if !found_trait_impls.insert(trait_.clone()) {
+                if found_trait_impls.contains(&trait_) {
                     continue;
                 }
                 match self.check_associated_item(
@@ -633,6 +613,11 @@ impl Packages {
                     AssociatedItem::Trait(trait_.clone(), item.clone()),
                 ) {
                     Ok(found_item) => {
+                        // Only a candidate that matched claims the trait instance. A bound
+                        // proves the trait holds, but the item it offers is the trait's own
+                        // declaration -- when that doesn't fit, the `impl` below is the one
+                        // that does, and it must not be deduplicated away.
+                        found_trait_impls.insert(trait_.clone());
                         candidates.push(found_item);
                     }
                     Err(err) => {
@@ -776,6 +761,7 @@ impl Packages {
         type_: &Type,
         trait_: TraitRequest<'_>,
         trait_impl: &TraitImpl,
+        knowns: &Knowns,
         error_level: ErrorLevel,
     ) -> Result<ResolvedTraitImpl> {
         let trait_impl = trait_impl.resolved(ctx, error_level)?;
@@ -856,12 +842,7 @@ impl Packages {
         // lost by asking before it rather than after.
         let new_type = trait_impl
             .type_()
-            .substitute_params(SubstitutionContext::new(
-                ctx,
-                &mapping,
-                &Bounds::EMPTY,
-                error_level,
-            ))?;
+            .substitute_params(SubstitutionContext::new(ctx, &mapping, knowns, error_level))?;
         if new_type != *type_ {
             bail!(Error::new(
                 ErrorId::Internal,
@@ -874,15 +855,9 @@ impl Packages {
                 error_level,
             ));
         }
-        let new_trait_instance =
-            trait_impl
-                .trait_instance()
-                .substitute_params(SubstitutionContext::new(
-                    ctx,
-                    &mapping,
-                    &Bounds::EMPTY,
-                    error_level,
-                ))?;
+        let new_trait_instance = trait_impl
+            .trait_instance()
+            .substitute_params(SubstitutionContext::new(ctx, &mapping, knowns, error_level))?;
         if !trait_.matches(&new_trait_instance) {
             bail!(Error::new(
                 ErrorId::Internal,
@@ -895,12 +870,7 @@ impl Packages {
                 error_level,
             ));
         }
-        trait_impl.substitute_params(SubstitutionContext::new(
-            ctx,
-            &mapping,
-            &Bounds::EMPTY,
-            error_level,
-        ))
+        trait_impl.substitute_params(SubstitutionContext::new(ctx, &mapping, knowns, error_level))
     }
 
     fn trait_impls(
@@ -908,6 +878,7 @@ impl Packages {
         ctx: Definitions<'_>,
         type_: &Type,
         trait_: TraitRequest<'_>,
+        knowns: &Knowns,
         error_level: ErrorLevel,
     ) -> Result<Vec<ResolvedTraitImpl>> {
         let mut package_ids = vec![type_.owner_package()];
@@ -929,7 +900,7 @@ impl Packages {
                 .flatten()
                 .filter(|impl_| impl_.trait_instance().trait_().trait_path() == trait_.trait_path())
             {
-                match self.check_trait_impl(ctx, type_, trait_, impl_, error_level) {
+                match self.check_trait_impl(ctx, type_, trait_, impl_, knowns, error_level) {
                     Ok(item) => {
                         candidates.push(item);
                     }
@@ -965,9 +936,10 @@ impl Packages {
         ctx: Definitions<'_>,
         type_: &Type,
         trait_: TraitRequest<'_>,
+        knowns: &Knowns,
         error_level: ErrorLevel,
     ) -> Result<ResolvedTraitImpl> {
-        let candidates = self.trait_impls(ctx, type_, trait_, error_level)?;
+        let candidates = self.trait_impls(ctx, type_, trait_, knowns, error_level)?;
         if candidates.len() > 1 {
             let mut error = Error::new_without_snippet(
                 ErrorId::ConflictingTraitImpl,
@@ -1052,49 +1024,6 @@ impl Packages {
             .context(ErrorLevel::Detailed, "invalid enum path (not an enum)")
     }
 
-    /// Bounds in effect at `scope_path`, including those inherited from an enclosing
-    /// `impl` or `trait` block.
-    fn bounds(
-        &self,
-        context: Definitions<'_>,
-        scope_path: &ScopePath,
-        error_level: ErrorLevel,
-    ) -> Result<Bounds> {
-        let mut walker = self.walker(scope_path.clone());
-        let mut bounds = Bounds::empty();
-        loop {
-            let scope = walker.current()?;
-            bounds.append(&self.scope_bounds(context, &scope.path, error_level)?);
-            match scope.kind {
-                ScopeKind::PackageRoot | ScopeKind::Module | ScopeKind::Impl | ScopeKind::Trait => {
-                    break;
-                }
-                ScopeKind::Function | ScopeKind::Type => {
-                    if !walker.go_to_parent() {
-                        break;
-                    }
-                    let next_scope = walker.current()?;
-                    if matches!(next_scope.kind, ScopeKind::Trait | ScopeKind::Impl) {
-                        let next_path = next_scope.path.clone();
-                        bounds.append(&self.scope_bounds(context, &next_path, error_level)?);
-                    }
-                    break;
-                }
-                ScopeKind::Closure
-                | ScopeKind::Block
-                | ScopeKind::MatchArm
-                | ScopeKind::ForLoop
-                | ScopeKind::IfThen
-                | ScopeKind::WhileLoop => {
-                    if !walker.go_to_parent() {
-                        break;
-                    }
-                }
-            }
-        }
-        Ok(bounds)
-    }
-
     /// Bounds declared directly by whatever owns `scope_path`, computed on first request.
     ///
     /// Bounds used to be a by-product: each `*Definition::parse` computed them and pushed
@@ -1106,6 +1035,7 @@ impl Packages {
         &self,
         context: Definitions<'_>,
         scope_path: &ScopePath,
+        knowns: &Knowns,
         error_level: ErrorLevel,
     ) -> Result<Bounds> {
         let Some(package) = self.0.get(scope_path.package_id()) else {
@@ -1122,7 +1052,7 @@ impl Packages {
                     error_level,
                 )
             },
-            || self.parse_scope_bounds(context, scope_path, error_level),
+            || self.parse_scope_bounds(context, scope_path, knowns, error_level),
         )
     }
 
@@ -1130,6 +1060,7 @@ impl Packages {
         &self,
         context: Definitions<'_>,
         scope_path: &ScopePath,
+        knowns: &Knowns,
         error_level: ErrorLevel,
     ) -> Result<Bounds> {
         let Some((parent_path, component)) = scope_path.split_last() else {
@@ -1143,7 +1074,7 @@ impl Packages {
                     .get(&ident)
                     .and_then(|item| item.kind.as_trait())
                     .context(error_level, "trait item not found for trait scope")?;
-                trait_item.declared_bounds(context, scope_path, error_level)
+                trait_item.bounds(context, error_level)
             }
             ScopePathComponent::Impl(_) => {
                 let Some(impl_ref) = self.impl_by_scope(scope_path) else {
@@ -1154,7 +1085,7 @@ impl Packages {
                 let Some(syn_item) = impl_ref.syn_item() else {
                     return Ok(Bounds::empty());
                 };
-                Bounds::parse(context, scope_path, &syn_item.generics, error_level)
+                Bounds::parse(context, scope_path, knowns, &syn_item.generics, error_level)
             }
             ScopePathComponent::Function(ident) => {
                 let generics = match self.enclosing_item_syn(&parent_path) {
@@ -1182,7 +1113,9 @@ impl Packages {
                         .map(|item| item.syn_generics().clone()),
                 };
                 match generics {
-                    Some(generics) => Bounds::parse(context, scope_path, &generics, error_level),
+                    Some(generics) => {
+                        Bounds::parse(context, scope_path, knowns, &generics, error_level)
+                    }
                     None => Ok(Bounds::empty()),
                 }
             }
@@ -1211,7 +1144,9 @@ impl Packages {
                         .and_then(|item| item.kind.syn_generics()),
                 };
                 match generics {
-                    Some(generics) => Bounds::parse(context, scope_path, &generics, error_level),
+                    Some(generics) => {
+                        Bounds::parse(context, scope_path, knowns, &generics, error_level)
+                    }
                     None => Ok(Bounds::empty()),
                 }
             }
@@ -1385,18 +1320,22 @@ impl<'a> Definitions<'a> {
         &self,
         type_: &Type,
         trait_: TraitRequest<'_>,
+        knowns: &Knowns,
         error_level: ErrorLevel,
     ) -> Result<Vec<ResolvedTraitImpl>> {
-        self.all().trait_impls(*self, type_, trait_, error_level)
+        self.all()
+            .trait_impls(*self, type_, trait_, knowns, error_level)
     }
 
     pub fn trait_impl(
         &self,
         type_: &Type,
         trait_: TraitRequest<'_>,
+        knowns: &Knowns,
         error_level: ErrorLevel,
     ) -> Result<ResolvedTraitImpl> {
-        self.all().trait_impl(*self, type_, trait_, error_level)
+        self.all()
+            .trait_impl(*self, type_, trait_, knowns, error_level)
     }
 
     pub fn trait_impls_for_type(
@@ -1411,29 +1350,31 @@ impl<'a> Definitions<'a> {
         self.all().all_trait_impls(type_)
     }
 
-    pub fn is_copy(&self, type_: &Type) -> bool {
+    pub fn is_copy(&self, type_: &Type, knowns: &Knowns) -> bool {
         // There is no `impl Copy` for tuples in core source, so we have to hardcode it.
         if let Type::Tuple(type_) = type_ {
-            return type_.fields().iter().all(|t| self.is_copy(t));
+            return type_.fields().iter().all(|t| self.is_copy(t, knowns));
         }
 
         // TODO: how to report errors?
         self.trait_impl(
             type_,
             TraitRequest::Path(&WELL_KNOWN_TRAITS.copy),
+            knowns,
             ErrorLevel::Detailed,
         )
         .is_ok()
     }
 
-    /// Bounds in effect at `scope_path`, including those from an enclosing `impl` or `trait`.
-    pub fn bounds(&self, scope_path: &ScopePath, error_level: ErrorLevel) -> Result<Bounds> {
-        self.all().bounds(*self, scope_path, error_level)
-    }
-
     /// Bounds declared directly by whatever owns `scope_path`.
-    pub fn scope_bounds(&self, scope_path: &ScopePath, error_level: ErrorLevel) -> Result<Bounds> {
-        self.all().scope_bounds(*self, scope_path, error_level)
+    pub fn scope_bounds(
+        &self,
+        scope_path: &ScopePath,
+        knowns: &Knowns,
+        error_level: ErrorLevel,
+    ) -> Result<Bounds> {
+        self.all()
+            .scope_bounds(*self, scope_path, knowns, error_level)
     }
 }
 
@@ -1475,10 +1416,8 @@ pub struct AssociatedItemQuery<'a> {
     pub only_methods_with_receiver: bool,
     pub only_in_scope: bool,
     pub from_scope_path: &'a ScopePath,
-    pub binding_frames: Option<&'a BindingFrames>,
     pub namespace: Option<NamespaceKind>,
-    /// Bounds in effect where the path is written.
-    pub current_bounds: &'a Bounds,
+    pub knowns: &'a Knowns,
     pub error_level: ErrorLevel,
 }
 
@@ -1523,19 +1462,17 @@ impl Display for TraitRequest<'_> {
 pub fn find_matching_method(
     context: Definitions<'_>,
     from_scope_path: &ScopePath,
-    binding_frames: Option<&BindingFrames>,
     receiver_type: &Type,
     method_name: &Ident,
-    current_bounds: &Bounds,
+    knowns: &Knowns,
     error_level: ErrorLevel,
 ) -> Result<MethodDefinition> {
     match find_matching_method_inner(
         context,
         from_scope_path,
-        binding_frames,
         receiver_type,
         method_name,
-        current_bounds,
+        knowns,
         ErrorLevel::Minimal,
     ) {
         Ok(method) => Ok(method),
@@ -1549,24 +1486,43 @@ pub fn find_matching_method(
                     let Err(error) = find_matching_method_inner(
                         context,
                         from_scope_path,
-                        binding_frames,
                         receiver_type,
                         method_name,
-                        current_bounds,
+                        knowns,
                         error_level,
                     ) else {
                         bail!(error_level, "same find operation should return None again");
                     };
 
                     if error.id() == ErrorId::AssociatedItemNotFound {
-                        bail!(error.with_first_message(
-                            format!(
-                                "no method `{}` found for {} in the current scope",
-                                method_name,
-                                receiver_type.description_for_error()
-                            ),
-                            Some("unresolved name".into())
-                        ));
+                        // A method that was rejected only because a bound on it does not
+                        // hold is not a missing method -- say so, the way rustc does,
+                        // rather than claiming the name was never found.
+                        let unsatisfied_bound = error
+                            .details()
+                            .iter()
+                            .any(|detail| detail.id() == ErrorId::TraitBoundNotSatisfied);
+                        let (message, secondary) = if unsatisfied_bound {
+                            (
+                                format!(
+                                    "the method `{}` exists for {}, \
+                                     but its trait bounds were not satisfied",
+                                    method_name,
+                                    receiver_type.description_for_error()
+                                ),
+                                "method cannot be called due to unsatisfied trait bounds",
+                            )
+                        } else {
+                            (
+                                format!(
+                                    "no method `{}` found for {} in the current scope",
+                                    method_name,
+                                    receiver_type.description_for_error()
+                                ),
+                                "unresolved name",
+                            )
+                        };
+                        bail!(error.with_first_message(message, Some(secondary.into())));
                     } else {
                         bail!(error);
                     }
@@ -1579,10 +1535,9 @@ pub fn find_matching_method(
 fn find_matching_method_inner(
     context: Definitions<'_>,
     from_scope_path: &ScopePath,
-    binding_frames: Option<&BindingFrames>,
     receiver_type: &Type,
     method_name: &Ident,
-    current_bounds: &Bounds,
+    knowns: &Knowns,
     error_level: ErrorLevel,
 ) -> Result<MethodDefinition> {
     let item = context.associated_item(AssociatedItemQuery {
@@ -1592,9 +1547,8 @@ fn find_matching_method_inner(
         only_methods_with_receiver: true,
         only_in_scope: true,
         from_scope_path,
-        binding_frames,
         namespace: None,
-        current_bounds,
+        knowns,
         error_level,
     })?;
     let method = match item {

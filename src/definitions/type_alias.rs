@@ -1,7 +1,7 @@
 use {
     crate::{
         Error, ErrorId, ErrorLevel, Result, ScopePath,
-        definitions::{Parameter, Parameters},
+        definitions::{Knowns, Parameter, Parameters},
         packages::Definitions,
         path_resolver::PathContext,
         type_::{Type, syn_type_to_type},
@@ -153,13 +153,14 @@ impl TypeAliasDefinition {
         params: Vec<Parameter>,
         error_level: ErrorLevel,
     ) -> Result<Self> {
-        let bounds = context.scope_bounds(type_alias_scope_path, error_level)?;
+        // Type aliases don't inherit knowns from outer items.
+        let bounds = context.scope_bounds(type_alias_scope_path, &Knowns::EMPTY, error_level)?;
         let type_ = syn_type_to_type(
             context,
             type_alias_scope_path,
             &item.ty,
             PathContext::Regular,
-            &bounds,
+            &bounds.clone().into_knowns(),
             error_level,
         )?;
         Ok(Self(Arc::new(TypeAliasDefinitionInner {

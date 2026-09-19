@@ -1,6 +1,5 @@
 use crate::{
     bail,
-    definitions::Bounds,
     error::{Context, ErrorLevel, Result},
     scope_path::ScopePath,
     type_check::LocalId,
@@ -45,7 +44,6 @@ pub struct BindingFrame {
     kind: BindingFrameKind,
     scope_path: ScopePath,
     bindings: Vec<Binding>,
-    bounds: Bounds,
 }
 
 impl BindingFrame {
@@ -54,7 +52,6 @@ impl BindingFrame {
             kind,
             scope_path,
             bindings: Vec::new(),
-            bounds: Bounds::empty(),
         }
     }
 
@@ -69,14 +66,6 @@ impl BindingFrame {
 
     pub fn add_binding(&mut self, binding: Binding) {
         self.bindings.push(binding);
-    }
-
-    pub fn add_bounds(&mut self, bounds: &Bounds) {
-        self.bounds.append(bounds);
-    }
-
-    pub fn bounds(&self) -> &Bounds {
-        &self.bounds
     }
 
     pub fn kind(&self) -> BindingFrameKind {

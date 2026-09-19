@@ -2,8 +2,8 @@ use {
     crate::{
         ScopePath,
         definitions::{
-            Bounds, ConstDefinition, ImplItemDefinition, ImplItemDefinitionOrError,
-            MethodDefinition, Parameter, Parameters, SubstitutionContext,
+            ConstDefinition, ImplItemDefinition, ImplItemDefinitionOrError, ImplOrTraitInfo,
+            Knowns, MethodDefinition, Parameter, Parameters, SubstitutionContext,
         },
         error::{Context, Error, ErrorId, ErrorLevel, Result},
         init_scopes::parse_visibility,
@@ -142,7 +142,7 @@ impl InherentImpl {
             &item.self_ty,
             PathContext::Regular,
             // Self-type should be parse-able without use of bounds.
-            &Bounds::EMPTY,
+            &Knowns::EMPTY,
             error_level,
         )?;
 
@@ -327,24 +327,31 @@ impl ResolvedInherentImpl {
         error_level: ErrorLevel,
     ) -> Result<Self> {
         let type_params = context.scopes.get(impl_scope_path)?.params.clone();
-        let bounds = context.scope_bounds(impl_scope_path, error_level)?;
-        let type_params = Parameters::new(type_params, bounds);
+        // Impls don't inherit knowns from outer items.
+        let bounds = context.scope_bounds(impl_scope_path, &Knowns::EMPTY, error_level)?;
+        let params = Parameters::new(type_params, bounds);
+        let knowns = params.bounds().to_knowns();
 
         let mut inner = ResolvedInherentImplInner {
             self_type: self_type.clone(),
-            type_params: type_params.clone(),
+            type_params: params.clone(),
             items: Vec::new(),
             syn_item: syn_item.clone(),
         };
 
+        let impl_info = ImplOrTraitInfo {
+            self_type,
+            trait_instance: None,
+            params: &params,
+            knowns: &knowns,
+        };
         for item in &syn_item.items {
             match item {
                 syn::ImplItem::Fn(item) => {
                     match MethodDefinition::parse(
                         context,
                         impl_scope_path,
-                        type_params.clone(),
-                        self_type,
+                        &impl_info,
                         Arc::new(item.clone()),
                         error_level,
                     ) {
@@ -359,11 +366,10 @@ impl ResolvedInherentImpl {
                     }
                 }
                 syn::ImplItem::Const(item) => {
-                    match ConstDefinition::parse_impl(
+                    match ConstDefinition::parse_in_impl(
                         context,
                         impl_scope_path,
-                        self_type,
-                        type_params.clone(),
+                        &impl_info,
                         item,
                         error_level,
                     ) {
@@ -418,32 +424,24 @@ impl ResolvedInherentImpl {
             return Ok(self.clone());
         }
 
-        let type_params = self.0.type_params.substitute_params(context, None)?;
-        let current_bounds = context.extended_bounds(type_params.bounds());
-        let context = context.with_bounds(&current_bounds);
+        let params = self.0.type_params.substitute_params(context)?;
+        let knowns = params.bounds().to_knowns().with(context.knowns.clone());
+        let context = context.with_knowns(&knowns);
 
         let mut items = Vec::new();
         for item in &self.0.items {
             let new_item: ImplItemDefinitionOrError = match item {
                 ImplItemDefinitionOrError::Definition(item) => match item {
-                    ImplItemDefinition::Method(method) => {
-                        match method.substitute_params(context, None) {
-                            Ok(new_method) => ImplItemDefinition::Method(new_method).into(),
-                            Err(err) => {
-                                ImplItemDefinitionOrError::Error(method.ident().clone(), err)
-                            }
-                        }
-                    }
-                    ImplItemDefinition::Const(const_) => {
-                        match const_.substitute_params(context, None) {
-                            Ok(new_const) => ImplItemDefinition::Const(new_const).into(),
-                            Err(err) => {
-                                ImplItemDefinitionOrError::Error(const_.ident().clone(), err)
-                            }
-                        }
-                    }
+                    ImplItemDefinition::Method(method) => match method.substitute_params(context) {
+                        Ok(new_method) => ImplItemDefinition::Method(new_method).into(),
+                        Err(err) => ImplItemDefinitionOrError::Error(method.ident().clone(), err),
+                    },
+                    ImplItemDefinition::Const(const_) => match const_.substitute_params(context) {
+                        Ok(new_const) => ImplItemDefinition::Const(new_const).into(),
+                        Err(err) => ImplItemDefinitionOrError::Error(const_.ident().clone(), err),
+                    },
                     ImplItemDefinition::Type(type_definition) => {
-                        match type_definition.substitute_params(context, None) {
+                        match type_definition.substitute_params(context) {
                             Ok(new_definition) => ImplItemDefinition::Type(new_definition).into(),
                             Err(err) => ImplItemDefinitionOrError::Error(
                                 type_definition.ident().clone(),
@@ -459,7 +457,7 @@ impl ResolvedInherentImpl {
 
         let inner = ResolvedInherentImplInner {
             self_type: self.0.self_type.substitute_params(context)?,
-            type_params,
+            type_params: params,
             items,
             syn_item: self.0.syn_item.clone(),
         };

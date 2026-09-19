@@ -1,6 +1,6 @@
 use crate::{
     ScopePath,
-    definitions::{Bounds, evaluate_const_param_expr},
+    definitions::{Knowns, evaluate_const_param_expr},
     error::{ErrorLevel, Result, unsupported},
     packages::Definitions,
     path_resolver::{PathContext, resolve_path_as_type},
@@ -12,7 +12,7 @@ pub fn syn_type_to_type(
     scope_path: &ScopePath,
     type_: &syn::Type,
     path_context: PathContext,
-    current_bounds: &Bounds,
+    knowns: &Knowns,
     error_level: ErrorLevel,
 ) -> Result<Type> {
     match type_ {
@@ -22,7 +22,7 @@ pub fn syn_type_to_type(
             path.qself.as_ref(),
             &path.path,
             path_context,
-            current_bounds,
+            knowns,
             error_level,
         ),
         syn::Type::Slice(slice) => {
@@ -31,7 +31,7 @@ pub fn syn_type_to_type(
                 scope_path,
                 &slice.elem,
                 path_context,
-                current_bounds,
+                knowns,
                 error_level,
             )?;
             Ok(Type::new_slice(item))
@@ -42,7 +42,7 @@ pub fn syn_type_to_type(
                 scope_path,
                 &array.elem,
                 path_context,
-                current_bounds,
+                knowns,
                 error_level,
             )?;
             let length = evaluate_const_param_expr(
@@ -50,7 +50,7 @@ pub fn syn_type_to_type(
                 scope_path,
                 &array.len,
                 &Type::USIZE,
-                current_bounds,
+                knowns,
                 error_level,
             )?;
             Ok(ArrayType::new(item, length).into())
@@ -60,14 +60,7 @@ pub fn syn_type_to_type(
                 .elems
                 .iter()
                 .map(|elem| {
-                    syn_type_to_type(
-                        context,
-                        scope_path,
-                        elem,
-                        path_context,
-                        current_bounds,
-                        error_level,
-                    )
+                    syn_type_to_type(context, scope_path, elem, path_context, knowns, error_level)
                 })
                 .collect::<Result<Vec<_>>>()?;
             Ok(TupleType::new(fields).into())
@@ -79,7 +72,7 @@ pub fn syn_type_to_type(
             scope_path,
             &paren.elem,
             path_context,
-            current_bounds,
+            knowns,
             error_level,
         ),
         syn::Type::Reference(reference) => {
@@ -88,7 +81,7 @@ pub fn syn_type_to_type(
                 scope_path,
                 &reference.elem,
                 path_context,
-                current_bounds,
+                knowns,
                 error_level,
             )?;
             Ok(RefType::new(target, reference.mutability.is_some()).into())
@@ -99,7 +92,7 @@ pub fn syn_type_to_type(
                 scope_path,
                 &type_.elem,
                 path_context,
-                current_bounds,
+                knowns,
                 error_level,
             )?;
             Ok(PointerType::new(target, type_.mutability.is_some()).into())
@@ -114,7 +107,7 @@ pub fn syn_return_type_to_type(
     context: Definitions<'_>,
     scope_path: &ScopePath,
     output: &syn::ReturnType,
-    current_bounds: &Bounds,
+    knowns: &Knowns,
     error_level: ErrorLevel,
 ) -> Result<Type> {
     match output {
@@ -124,7 +117,7 @@ pub fn syn_return_type_to_type(
             scope_path,
             ty,
             PathContext::Regular,
-            current_bounds,
+            knowns,
             error_level,
         ),
     }

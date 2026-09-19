@@ -2,7 +2,7 @@ use {
     crate::{
         bail,
         definitions::{
-            Bounds, ConstParameterValue, EnumItem, ImplItemDefinition, ParamMapping, Parameter,
+            ConstParameterValue, EnumItem, ImplItemDefinition, Knowns, ParamMapping, Parameter,
             ParameterValue, StructItem, SubstitutionContext, TraitInstance, TraitItem,
             TypeAliasItem, evaluate_const_param_expr, evaluate_const_param_expr_from_syn_type,
         },
@@ -49,7 +49,7 @@ pub fn parse_params(
         ctx.path_context,
         item_params,
         arguments,
-        ctx.current_bounds,
+        ctx.knowns,
         ctx.error_level,
     )
 }
@@ -65,7 +65,7 @@ pub fn parse_param_values(
     path_context: PathContext,
     item_params: &[Parameter],
     arguments: &syn::AngleBracketedGenericArguments,
-    current_bounds: &Bounds,
+    knowns: &Knowns,
     error_level: ErrorLevel,
 ) -> Result<Vec<ParameterValue>> {
     let mut params = Vec::<ParameterValue>::new();
@@ -75,7 +75,7 @@ pub fn parse_param_values(
         let expected_param = item_params.get(params.len());
         let expected_const_type = expected_param
             .and_then(|p| p.as_const())
-            .map(|c| c.parse_type(definitions, current_bounds, error_level))
+            .map(|c| c.parse_type(definitions, knowns, error_level))
             .transpose()?;
         match argument {
             syn::GenericArgument::Type(type_) => {
@@ -85,7 +85,7 @@ pub fn parse_param_values(
                         scope_path,
                         type_,
                         &expected_const_type,
-                        current_bounds,
+                        knowns,
                         error_level,
                     )?;
                     value.into()
@@ -95,7 +95,7 @@ pub fn parse_param_values(
                         scope_path,
                         type_,
                         path_context,
-                        current_bounds,
+                        knowns,
                         error_level,
                     )?;
                     type_.into()
@@ -122,7 +122,7 @@ pub fn parse_param_values(
                     scope_path,
                     expr,
                     &expected_const_type,
-                    current_bounds,
+                    knowns,
                     error_level,
                 )?;
                 params.push(value.into());
@@ -161,9 +161,7 @@ pub fn parse_param_values(
     for zipped in params.into_iter().zip_longest(item_params) {
         let param_value = match zipped {
             EitherOrBoth::Both(arg, _) | EitherOrBoth::Left(arg) => arg,
-            EitherOrBoth::Right(param) => {
-                param.default(definitions, current_bounds, error_level)?
-            }
+            EitherOrBoth::Right(param) => param.default(definitions, knowns, error_level)?,
         };
 
         new_values.push(param_value);
@@ -206,6 +204,7 @@ pub fn apply_generic_arguments(
                         .enum_definition(
                             ctx.interpreter
                                 .require_definitions(ctx.path, ctx.error_level)?,
+                            ctx.knowns,
                             ctx.error_level,
                         )
                         .or_err_span(&ctx.path.span())?
@@ -265,15 +264,12 @@ pub fn apply_generic_arguments(
                         .require_definitions(ctx.path, ctx.error_level)?;
                     ResolvedPath::Function(
                         item.definition(definitions, error_level)?
-                            .substitute_params(
-                                SubstitutionContext::new(
-                                    definitions,
-                                    &mapping,
-                                    ctx.current_bounds,
-                                    error_level,
-                                ),
-                                None,
-                            )
+                            .substitute_params(SubstitutionContext::new(
+                                definitions,
+                                &mapping,
+                                ctx.knowns,
+                                error_level,
+                            ))
                             .or_err_span(&ctx.segment.arguments.span())?,
                     )
                 }
@@ -287,6 +283,7 @@ pub fn apply_generic_arguments(
                             .enum_definition(
                                 ctx.interpreter
                                     .require_definitions(ctx.path, ctx.error_level)?,
+                                ctx.knowns,
                                 ctx.error_level,
                             )
                             .or_err_span(&ctx.path.span())?
@@ -314,15 +311,12 @@ pub fn apply_generic_arguments(
                         .interpreter
                         .require_definitions(ctx.path, ctx.error_level)?;
                     let new_method = method
-                        .substitute_params(
-                            SubstitutionContext::new(
-                                definitions,
-                                &mapping,
-                                ctx.current_bounds,
-                                error_level,
-                            ),
-                            None,
-                        )
+                        .substitute_params(SubstitutionContext::new(
+                            definitions,
+                            &mapping,
+                            ctx.knowns,
+                            error_level,
+                        ))
                         .or_err_span(&ctx.segment.arguments.span())?;
                     ResolvedPath::ImplItem(ImplItemDefinition::Method(new_method))
                 }
@@ -337,15 +331,12 @@ pub fn apply_generic_arguments(
                         .interpreter
                         .require_definitions(ctx.path, ctx.error_level)?;
                     let new_type = type_
-                        .substitute_params(
-                            SubstitutionContext::new(
-                                definitions,
-                                &mapping,
-                                ctx.current_bounds,
-                                error_level,
-                            ),
-                            None,
-                        )
+                        .substitute_params(SubstitutionContext::new(
+                            definitions,
+                            &mapping,
+                            ctx.knowns,
+                            error_level,
+                        ))
                         .or_err_span(&ctx.segment.arguments.span())?;
                     ResolvedPath::ImplItem(ImplItemDefinition::Type(new_type))
                 }
@@ -391,13 +382,13 @@ pub fn enum_to_type(
     ctx: Definitions<'_>,
     item: &EnumItem,
     evaluate_default: bool,
-    current_bounds: &Bounds,
+    knowns: &Knowns,
     error_level: ErrorLevel,
 ) -> Result<EnumType> {
     let mut arguments = Vec::new();
     for param in item.params() {
         let arg = if evaluate_default && param.has_default() {
-            param.default(ctx, current_bounds, error_level)?
+            param.default(ctx, knowns, error_level)?
         } else {
             param.infer_value()
         };
@@ -415,13 +406,13 @@ pub fn struct_to_type(
     ctx: Definitions<'_>,
     item: &StructItem,
     evaluate_default: bool,
-    current_bounds: &Bounds,
+    knowns: &Knowns,
     error_level: ErrorLevel,
 ) -> Result<StructType> {
     let mut arguments = Vec::new();
     for param in item.params() {
         let arg = if evaluate_default && param.has_default() {
-            param.default(ctx, current_bounds, error_level)?
+            param.default(ctx, knowns, error_level)?
         } else {
             param.infer_value()
         };
@@ -439,13 +430,13 @@ pub fn type_alias_to_type(
     ctx: Definitions<'_>,
     item: &TypeAliasItem,
     evaluate_default: bool,
-    current_bounds: &Bounds,
+    knowns: &Knowns,
     error_level: ErrorLevel,
 ) -> Result<Type> {
     let mut mapping = ParamMapping::new();
     for param in item.params() {
         let arg = if evaluate_default && param.has_default() {
-            param.default(ctx, current_bounds, error_level)?
+            param.default(ctx, knowns, error_level)?
         } else {
             param.infer_value()
         };
@@ -453,12 +444,7 @@ pub fn type_alias_to_type(
     }
     item.definition(ctx, error_level)?
         .type_()
-        .substitute_params(SubstitutionContext::new(
-            ctx,
-            &mapping,
-            current_bounds,
-            error_level,
-        ))
+        .substitute_params(SubstitutionContext::new(ctx, &mapping, knowns, error_level))
 }
 
 // Convert current position of path resolver from `ScopePath` to `Type`
@@ -466,7 +452,7 @@ pub fn type_alias_to_type(
 pub fn scope_to_type(
     ctx: Definitions<'_>,
     scope_path: &ScopePath,
-    current_bounds: &Bounds,
+    knowns: &Knowns,
     error_level: ErrorLevel,
 ) -> Result<Option<Type>> {
     let Some((parent_path, ScopePathComponent::Type(ident))) = scope_path.split_last() else {
@@ -483,14 +469,14 @@ pub fn scope_to_type(
             ctx,
             item,
             false,
-            current_bounds,
+            knowns,
             error_level,
         )?))),
         TypeNamespaceItemKind::Struct(item) => Ok(Some(Type::Struct(struct_to_type(
             ctx,
             item,
             false,
-            current_bounds,
+            knowns,
             error_level,
         )?))),
         TypeNamespaceItemKind::PrimitiveType(type_) => Ok(Some(type_.clone())),
@@ -532,7 +518,7 @@ pub fn scope_to_trait(
         item.clone(),
         self_type,
         true,
-        ctx.current_bounds,
+        ctx.knowns,
         ctx.error_level,
     )?))
 }
@@ -550,7 +536,7 @@ pub fn trait_to_instance(
     trait_: TraitItem,
     self_type: &Type,
     evaluate_default: bool,
-    current_bounds: &Bounds,
+    knowns: &Knowns,
     error_level: ErrorLevel,
 ) -> Result<TraitInstance> {
     let mut arguments = Vec::new();
@@ -575,11 +561,11 @@ pub fn trait_to_instance(
     for param in trait_.explicit_params() {
         let arg = if evaluate_default && param.has_default() {
             param
-                .default(context, current_bounds, error_level)?
+                .default(context, knowns, error_level)?
                 .substitute_params(SubstitutionContext::new(
                     context,
                     &mapping,
-                    current_bounds,
+                    knowns,
                     error_level,
                 ))
                 .or_err_span(&param.default_span().unwrap())?

@@ -178,6 +178,7 @@ fn accepted_index_types(
             .trait_impl(
                 type_,
                 TraitRequest::Instance(&instance),
+                context.knowns,
                 ErrorLevel::Minimal,
             )
             .is_ok()
@@ -204,10 +205,7 @@ fn index_lookup(
     }
     let error_level = context.error_level;
 
-    let impls_from_bounds = context
-        .interpreter
-        .bounds(&context.scope_path, error_level)?
-        .trait_impls(type_);
+    let impls_from_bounds = context.knowns.trait_impls(type_);
     let mut candidates_from_bounds: Vec<Type> = Vec::new();
     for instance in &impls_from_bounds {
         let path = instance.trait_().trait_path();
@@ -238,7 +236,7 @@ fn index_lookup(
             index.clone()
         };
         let method = wanted
-            .definition(context.interpreter, error_level)?
+            .definition(context.interpreter, context.knowns, error_level)?
             .item(&method_ident(mutable, span))?
             .as_method()
             .context(error_level, "trait item is not a method")?
@@ -263,6 +261,7 @@ fn index_lookup(
     let Ok(impls) = context.interpreter.trait_impls(
         type_,
         TraitRequest::Path(&WELL_KNOWN_TRAITS.index),
+        context.knowns,
         ErrorLevel::Minimal,
     ) else {
         return Ok(IndexInfo::NoIndex);
@@ -296,6 +295,7 @@ fn index_lookup(
     let index_impl = context.interpreter.trait_impl(
         type_,
         TraitRequest::Instance(&index),
+        context.knowns,
         ErrorLevel::Minimal,
     )?;
     // `Output` is declared on `Index`, so it is read from the `Index` impl even when the
@@ -313,6 +313,7 @@ fn index_lookup(
         let Ok(impl_) = context.interpreter.trait_impl(
             type_,
             TraitRequest::Instance(&wanted),
+            context.knowns,
             ErrorLevel::Minimal,
         ) else {
             return Ok(IndexInfo::NoIndexMut);

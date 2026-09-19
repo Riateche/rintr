@@ -1,6 +1,6 @@
 use {
     crate::{
-        definitions::{FieldsDefinitionKind, StructDefinition, SubstitutionContext},
+        definitions::{FieldsDefinitionKind, Knowns, StructDefinition, SubstitutionContext},
         error::{Error, ErrorId, ErrorLevel, Result, ResultCollector, WithErrSpan},
         packages::Definitions,
         type_::{TupleType, Type},
@@ -83,6 +83,7 @@ impl FieldAccessExpression {
         let found = loop {
             let field = field_of(
                 context.interpreter,
+                context.knowns,
                 context.error_level,
                 &current,
                 &self.syn_repr.member,
@@ -179,13 +180,14 @@ impl FieldAccessExpression {
 /// The kind and type of `member` on `type_`, or `None` if it has no such field.
 fn field_of(
     context: Definitions<'_>,
+    knowns: &Knowns,
     error_level: ErrorLevel,
     type_: &Type,
     member: &syn::Member,
 ) -> Result<Option<(FieldAccessKind, Type)>> {
     Ok(match type_ {
         Type::Struct(type_) => {
-            let definition = type_.struct_definition(context, error_level)?;
+            let definition = type_.struct_definition(context, knowns, error_level)?;
             let field_type = match definition.fields() {
                 FieldsDefinitionKind::Named(fields) => match member {
                     syn::Member::Named(ident) => {

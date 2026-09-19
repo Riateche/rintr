@@ -1,11 +1,11 @@
 use {
     super::Bound,
     crate::{
-        bail,
         cache::Partial,
         definitions::{
-            ConstDefinition, ImplItemDefinition, MethodDefinition, ParamMapping, Parameter,
-            ParameterValue, Parameters, SubstitutionContext, TraitImplItemKind, TypeParameter,
+            ConstDefinition, ImplItemDefinition, ImplOrTraitInfo, Knowns, MethodDefinition,
+            ParamMapping, Parameter, ParameterValue, Parameters, SubstitutionContext,
+            TraitImplItemKind, TypeParameter,
             bounds::{Bounds, Requirement, parse_requirements},
             trait_impl::{AssociatedTypeDefinition, AssociatedTypeParseInput},
         },
@@ -200,6 +200,7 @@ impl TraitInstance {
     pub fn definition(
         &self,
         context: Definitions<'_>,
+        knowns: &Knowns,
         error_level: ErrorLevel,
     ) -> Result<TraitDefinition> {
         let mapping = ParamMapping::from_param_pairs(
@@ -209,14 +210,22 @@ impl TraitInstance {
                 .cloned()
                 .zip(self.params.iter().cloned()),
         );
-        self.trait_
-            .definition(context, error_level)?
-            .substitute_params(SubstitutionContext::new(
-                context,
-                &mapping,
-                &Bounds::EMPTY,
-                error_level,
-            ))
+        let definition = self.trait_.definition(context, error_level)?;
+
+        definition.substitute_params(SubstitutionContext::new(
+            context,
+            &mapping,
+            knowns,
+            error_level,
+        ))
+    }
+
+    pub fn has_unknowns(&self) -> bool {
+        self.params.iter().any(|param| param.has_unknowns())
+    }
+
+    pub fn has_type_params(&self) -> bool {
+        self.params.iter().any(|param| param.has_params())
     }
 }
 
@@ -309,37 +318,29 @@ impl TraitItem {
         &self.0.syn_item
     }
 
-    /// Bounds declared by this trait's `impl`-level generics, plus the implicit
-    /// `Self: ThisTrait + <supertraits>` bound that every trait carries.
-    pub fn declared_bounds(
-        &self,
-        context: Definitions<'_>,
-        trait_scope_path: &ScopePath,
-        error_level: ErrorLevel,
-    ) -> Result<Bounds> {
+    /// Bounds declared by this trait's `impl`-level generics - most commonly supertraits.
+    pub fn bounds(&self, context: Definitions<'_>, error_level: ErrorLevel) -> Result<Bounds> {
         let syn_item = &self.0.syn_item;
         let self_param = self.self_param();
-        let mut bounds = Bounds::parse(context, trait_scope_path, &syn_item.generics, error_level)?;
-        let mut self_requirements = parse_requirements(
+        let trait_scope_path = self.trait_path().clone().into();
+        // TODO: what's the proper order of parsing for normal bounds and self bounds?
+        let bounds = Bounds::parse(
             context,
-            trait_scope_path,
+            &trait_scope_path,
+            // No prior knowledge: trait bounds cannot refer to any outer items.
+            &Knowns::EMPTY,
+            &syn_item.generics,
+            error_level,
+        )?;
+        let self_bounds = parse_requirements(
+            context,
+            &trait_scope_path,
+            &bounds.clone().into_knowns(),
             &Type::Parameter(self_param.clone()),
             &syn_item.supertraits,
             error_level,
         )?;
-        self_requirements.push(Requirement::Trait(TraitInstance::new(
-            self.clone(),
-            self.explicit_params()
-                .iter()
-                .map(|p| p.to_value())
-                .collect(),
-        )));
-        bounds.add(Bound::Type {
-            type_: Type::Parameter(self_param.clone()),
-            requirements: self_requirements,
-            span: syn_item.ident.span().clone(),
-        });
-        Ok(bounds)
+        Ok(bounds.with_bounds(self_bounds))
     }
 
     pub fn definition(
@@ -443,51 +444,6 @@ impl Display for TraitPath {
     }
 }
 
-/// The trait instance a trait item belongs to, together with its `Self` type, taken
-/// from the trait's generic parameters as they currently stand.
-///
-/// Returns `None` while `Self` is still generic: until it is known, there is no single
-/// implementation the item could refer to.
-// TODO: refactor
-pub fn instantiated_trait(
-    context: Definitions<'_>,
-    trait_generics: &Parameters,
-) -> Result<Option<(Type, TraitInstance)>> {
-    // `Self` is the first of a trait's generic parameters, and it is declared by the
-    // trait, so its declaration scope is the trait's own scope.
-    let Some((self_type, arguments)) = trait_generics.values().split_first() else {
-        return Ok(None);
-    };
-    if self_type.has_params() {
-        return Ok(None);
-    }
-    let (parent_scope_path, trait_component) = trait_generics
-        .params()
-        .first()
-        .context(ErrorLevel::Detailed, "trait without a `Self` parameter")?
-        .declaration_scope_path()
-        .split_last()
-        .context(ErrorLevel::Detailed, "trait scope without a parent")?;
-    let ScopePathComponent::Trait(ident) = trait_component else {
-        bail!(ErrorLevel::Detailed, "unexpected kind of trait scope");
-    };
-    let trait_instance = TraitInstance {
-        trait_: context
-            .scopes
-            .trait_item(&TraitPath {
-                parent_scope_path,
-                ident,
-            })?
-            .clone(),
-        params: arguments.to_vec(),
-    };
-    let self_type = self_type
-        .as_type()
-        .context(ErrorLevel::Detailed, "Self must be a type param")?
-        .clone();
-    Ok(Some((self_type, trait_instance)))
-}
-
 impl From<TraitPath> for ScopePath {
     fn from(value: TraitPath) -> Self {
         value
@@ -500,6 +456,10 @@ impl From<TraitPath> for ScopePath {
 #[derivative(Debug)]
 struct TraitDefinitionInner {
     trait_instance: TraitInstance,
+    // Trait's own bounds (e.g. supertraits).
+    bounds: Bounds,
+    // Trait items can assume that `Self` implements the trait.
+    knowns: Knowns,
     items: Vec<ImplItemDefinition>,
     #[serde(with = "serde_rc")]
     #[derivative(Debug = "ignore")]
@@ -541,19 +501,30 @@ impl TraitDefinition {
                 .collect(),
         );
 
+        let params = trait_item.all_params();
+        // Traits don't inherit knowns from outer items.
+        let bounds = context.scope_bounds(&trait_scope_path, &Knowns::EMPTY, error_level)?;
+        let params = Parameters::new(params.to_vec(), bounds.clone());
+        let self_type = Type::Parameter(trait_item.self_param().clone());
+        let mut knowns = params.bounds().clone().into_knowns();
+        // The trait's items can assume that `self_type` implements the trait.
+        knowns.add(Bound::Type {
+            type_: self_type.clone(),
+            requirements: vec![Requirement::Trait(trait_instance.clone())],
+            span: syn_item.ident.span().clone(),
+        });
+
         // Resolving the trait's own items can lead back to the trait, so publish a
         // skeleton first and fill it in as items are parsed.
         partial.publish(Self(Arc::new(TraitDefinitionInner {
             trait_instance: trait_instance.clone(),
+            bounds: bounds.clone(),
+            knowns: knowns.clone(),
             syn_item: syn_item.clone(),
             items: Vec::new(),
             is_complete: false,
         })));
 
-        let params = trait_item.all_params();
-        let bounds = context.scope_bounds(&trait_scope_path, error_level)?;
-        let params = Parameters::new(params.to_vec(), bounds.clone());
-        let self_type = Type::Parameter(trait_item.self_param().clone());
         // First pass: types only.
         for item in &syn_item.items {
             if let syn::TraitItem::Type(item) = item {
@@ -569,6 +540,7 @@ impl TraitDefinition {
                         ident: &item.ident,
                         syn_type: item.default.as_ref().map(|(_eq, t)| t),
                         error_level,
+                        impl_or_trait_knowns: &knowns,
                     },
                 )?);
                 partial.update(error_level, |definition| {
@@ -578,14 +550,19 @@ impl TraitDefinition {
             }
         }
         // Second pass: methods and consts.
+        let trait_info = ImplOrTraitInfo {
+            self_type: &self_type,
+            trait_instance: Some(&trait_instance),
+            params: &params,
+            knowns: &knowns,
+        };
         for item in &syn_item.items {
             let item = match item {
                 syn::TraitItem::Const(item) => {
-                    let const_ = ConstDefinition::parse_trait(
+                    let const_ = ConstDefinition::parse_in_trait(
                         context,
                         &trait_scope_path,
-                        &self_type,
-                        params.clone(),
+                        &trait_info,
                         item,
                         error_level,
                     )?;
@@ -595,8 +572,7 @@ impl TraitDefinition {
                     let method = MethodDefinition::parse(
                         context,
                         &trait_scope_path,
-                        params.clone(),
-                        &self_type,
+                        &trait_info,
                         Arc::new(item.clone()),
                         error_level,
                     )?;
@@ -639,16 +615,28 @@ impl TraitDefinition {
     }
 
     pub fn substitute_params(&self, context: SubstitutionContext<'_>) -> Result<Self> {
+        if context.mapping.is_empty() {
+            return Ok(self.clone());
+        }
+        let knowns = self
+            .0
+            .knowns
+            .substitute_params(context)?
+            .with(context.knowns.clone());
+        let context = context.with_knowns(&knowns);
+        let bounds = self.0.bounds.substitute_params(context)?;
         Ok(TraitDefinition(Arc::new(TraitDefinitionInner {
             trait_instance: self.0.trait_instance.substitute_params(context)?,
             items: self
                 .0
                 .items
                 .iter()
-                .map(|item| item.substitute_params(context, None))
+                .map(|item| item.substitute_params(context))
                 .collect::<Result<_>>()?,
             syn_item: self.0.syn_item.clone(),
             is_complete: self.0.is_complete,
+            bounds,
+            knowns,
         })))
     }
 }

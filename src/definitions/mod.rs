@@ -16,7 +16,7 @@ mod type_alias;
 
 #[expect(unused_imports)]
 pub use {
-    bounds::{Bound, Bounds},
+    bounds::{Bound, Bounds, Knowns},
     const_::{ConstDefinition, ConstItem},
     enum_::{
         EnumDefinition, EnumItem, EnumVariantDefinition, EnumVariantDiscriminantValue,
@@ -204,21 +204,22 @@ impl ImplItemDefinition {
         matches!(self, Self::Method(..))
     }
 
-    pub fn substitute_params(
-        &self,
-        context: SubstitutionContext<'_>,
-        known_impl: Option<&(Type, TraitInstance)>,
-    ) -> Result<Self> {
+    pub fn substitute_params(&self, context: SubstitutionContext<'_>) -> Result<Self> {
         match self {
-            Self::Method(definition) => Ok(Self::Method(
-                definition.substitute_params(context, known_impl)?,
-            )),
-            Self::Const(definition) => Ok(Self::Const(
-                definition.substitute_params(context, known_impl)?,
-            )),
-            Self::Type(definition) => Ok(Self::Type(
-                definition.substitute_params(context, known_impl)?,
-            )),
+            Self::Method(definition) => Ok(Self::Method(definition.substitute_params(context)?)),
+            Self::Const(definition) => Ok(Self::Const(definition.substitute_params(context)?)),
+            Self::Type(definition) => Ok(Self::Type(definition.substitute_params(context)?)),
+        }
+    }
+
+    // TODO: better naming
+    pub fn substitute_params_only(&self, context: SubstitutionContext<'_>) -> Result<Self> {
+        match self {
+            Self::Method(definition) => {
+                Ok(Self::Method(definition.substitute_params_only(context)?))
+            }
+            Self::Const(definition) => Ok(Self::Const(definition.substitute_params_only(context)?)),
+            Self::Type(definition) => Ok(Self::Type(definition.substitute_params(context)?)),
         }
     }
 
@@ -268,10 +269,11 @@ impl ImplItemDefinition {
 
     pub fn append_bounds(&mut self, bounds: &Bounds) -> Result<()> {
         let type_params = match self {
-            ImplItemDefinition::Method(item) => item
-                .as_function_mut()
-                .impl_or_trait_generics_mut()
-                .context(ErrorLevel::Detailed, "missing impl generics for method")?,
+            ImplItemDefinition::Method(item) => {
+                item.as_function_mut()
+                    .impl_or_trait_params_mut()
+                    .context(ErrorLevel::Detailed, "missing impl generics for method")?
+            }
             ImplItemDefinition::Const(item) => item
                 .impl_or_trait_params_mut()
                 .context(ErrorLevel::Detailed, "missing impl generics for impl const")?,
@@ -347,3 +349,10 @@ impl StructOrVariantDefinition {
 
 // Unions are not supported yet.
 pub type StructVariantOrUnionDefinition = StructOrVariantDefinition;
+
+pub struct ImplOrTraitInfo<'a> {
+    self_type: &'a Type,
+    trait_instance: Option<&'a TraitInstance>,
+    params: &'a Parameters,
+    knowns: &'a Knowns,
+}

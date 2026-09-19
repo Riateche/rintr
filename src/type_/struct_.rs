@@ -1,7 +1,7 @@
 use {
     crate::{
         PackageId, ScopePath,
-        definitions::{Bounds, ParameterValue, StructDefinition, SubstitutionContext},
+        definitions::{Knowns, ParameterValue, StructDefinition, SubstitutionContext},
         error::{ErrorLevel, Result},
         execution::MemoryRef,
         packages::Definitions,
@@ -54,6 +54,7 @@ impl StructType {
     pub fn struct_definition(
         &self,
         context: Definitions<'_>,
+        knowns: &Knowns,
         error_level: ErrorLevel,
     ) -> Result<StructDefinition> {
         let definition = context
@@ -64,13 +65,13 @@ impl StructType {
         definition.substitute_params(SubstitutionContext::new(
             context,
             &mapping,
-            &Bounds::EMPTY,
+            knowns,
             error_level,
         ))
     }
 
     pub fn try_byte_size(&self, context: Definitions<'_>) -> Result<Option<usize>> {
-        self.struct_definition(context, ErrorLevel::Detailed)?
+        self.struct_definition(context, &Knowns::EMPTY, ErrorLevel::Detailed)?
             .fields()
             .try_byte_size(context)
     }
@@ -80,7 +81,7 @@ impl StructType {
     }
 
     pub fn display_value(&self, memory: &MemoryRef, context: Definitions<'_>) -> Result<String> {
-        let definition = self.struct_definition(context, ErrorLevel::Detailed)?;
+        let definition = self.struct_definition(context, &Knowns::EMPTY, ErrorLevel::Detailed)?;
         let fields = definition.fields().display(memory, context)?;
         Ok(format!("{}{}", definition.ident(), fields))
     }

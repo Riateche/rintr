@@ -1136,12 +1136,12 @@ fn trait_blanket_impl_unsatisfied_bound() {
         }
         "#,
         @r#"
-    Error: no method `f2` found for struct `crate::S` in the current scope
+    Error: the method `f2` exists for struct `crate::S`, but its trait bounds were not satisfied
         ╭─[ main.rs:16:25 ]
         │
      16 │     println!("{}", S(3).f2());
         │                         ─┬
-        │                          ╰── unresolved name
+        │                          ╰── method cannot be called due to unsatisfied trait bounds
         │
         ├─[ main.rs:16:25 ]
         │
@@ -1154,8 +1154,8 @@ fn trait_blanket_impl_unsatisfied_bound() {
         ├─[ main.rs:16:25 ]
         │
       7 │ impl<T: Tr1> Tr2 for T {
-        │      ───┬──
-        │         ╰──── trait bound introduced here
+        │         ─┬─
+        │          ╰─── trait bound introduced here
       8 │     fn f2(self) -> u32 {
         │        ─┬
         │         ╰── trait `crate::Tr1` is not implemented for struct `crate::S`
@@ -1605,8 +1605,8 @@ fn trait_default_method_own_type_param_unsatisfied_bound() {
         ├─[ main.rs:17:22 ]
         │
       6 │     fn get<T: Named>(&self) -> u32 {
-        │            ────┬───
-        │                ╰───── trait bound introduced here
+        │               ──┬──
+        │                 ╰──── trait bound introduced here
         │
      17 │     println!("{}", s.get::<u32>());
         │                      ─┬─

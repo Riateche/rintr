@@ -10,7 +10,7 @@ pub use self::const_::{
 use {
     crate::{
         Context, ScopePath, bail,
-        definitions::{TraitInstance, bounds::Bounds},
+        definitions::{Knowns, bounds::Bounds},
         ensure,
         error::{Error, ErrorId, ErrorLevel, Result},
         packages::Definitions,
@@ -89,6 +89,7 @@ impl Parameter {
         }
     }
 
+    #[allow(dead_code)]
     pub fn declaration_scope_path(&self) -> &ScopePath {
         match self {
             Parameter::Type(param) => param.declaration_scope_path(),
@@ -113,7 +114,7 @@ impl Parameter {
     pub fn default(
         &self,
         context: Definitions<'_>,
-        current_bounds: &Bounds,
+        knowns: &Knowns,
         error_level: ErrorLevel,
     ) -> Result<ParameterValue> {
         match self {
@@ -125,7 +126,7 @@ impl Parameter {
                         .default()
                         .context(ErrorLevel::Detailed, "missing expected default")?,
                     PathContext::Regular,
-                    current_bounds,
+                    knowns,
                     error_level,
                 )?;
                 Ok(type_.into())
@@ -136,7 +137,7 @@ impl Parameter {
                     param.declaration_scope_path(),
                     param.type_(),
                     PathContext::Regular,
-                    current_bounds,
+                    knowns,
                     error_level,
                 )?;
                 let expr = param
@@ -147,7 +148,7 @@ impl Parameter {
                     param.declaration_scope_path(),
                     expr,
                     &type_,
-                    current_bounds,
+                    knowns,
                     error_level,
                 )
                 .map(Into::into)
@@ -325,6 +326,7 @@ impl ParamMapping {
         Self::from_type_pairs(once((from, to)))
     }
 
+    // TODO: skip equivalent mappings
     pub fn insert_param_mapping(&mut self, param: Parameter, value: ParameterValue) {
         match (param, value) {
             (Parameter::Type(param), ParameterValue::Type(value)) => {
@@ -444,7 +446,7 @@ pub struct SubstitutionContext<'a> {
     pub mapping: &'a ParamMapping,
     /// Bounds already known to hold on the type parameters here: the substituted bounds
     /// of every enclosing item.
-    pub current_bounds: &'a Bounds,
+    pub knowns: &'a Knowns,
     pub error_level: ErrorLevel,
 }
 
@@ -452,34 +454,23 @@ impl<'a> SubstitutionContext<'a> {
     pub fn new(
         definitions: Definitions<'a>,
         mapping: &'a ParamMapping,
-        current_bounds: &'a Bounds,
+        knowns: &'a Knowns,
         error_level: ErrorLevel,
     ) -> Self {
         Self {
             definitions,
             mapping,
-            current_bounds,
+            knowns,
             error_level,
         }
     }
 
-    /// [`Self::current_bounds`] extended with `bounds`. Bind the result to a local, then
-    /// hand it to [`Self::with_bounds`].
-    pub fn extended_bounds(&self, bounds: &Bounds) -> Bounds {
-        let mut output = self.current_bounds.clone();
-        output.append(bounds);
-        output
-    }
-
-    /// The same context, with the bounds the inner items of an item see.
-    pub fn with_bounds<'b>(self, current_bounds: &'b Bounds) -> SubstitutionContext<'b>
+    /// The same context, with the new knowns.
+    pub fn with_knowns<'b>(self, knowns: &'b Knowns) -> SubstitutionContext<'b>
     where
         'a: 'b,
     {
-        SubstitutionContext {
-            current_bounds,
-            ..self
-        }
+        SubstitutionContext { knowns, ..self }
     }
 }
 
@@ -544,14 +535,10 @@ impl Parameters {
         self.bounds.append(other);
     }
 
-    pub fn substitute_params(
-        &self,
-        context: SubstitutionContext<'_>,
-        known_impl: Option<&(Type, TraitInstance)>,
-    ) -> Result<Self> {
-        let bounds = self.bounds.substitute_params(context, known_impl)?;
-        let current_bounds = context.extended_bounds(&bounds);
-        let context = context.with_bounds(&current_bounds);
+    pub fn substitute_params(&self, context: SubstitutionContext<'_>) -> Result<Self> {
+        let bounds = self.bounds.substitute_params(context)?;
+        let knowns = bounds.clone().into_knowns().with(context.knowns.clone());
+        let context = context.with_knowns(&knowns);
         let mut values = Vec::new();
         for (i, param) in self.params.iter().enumerate() {
             let mapped = match param {
