@@ -42,6 +42,7 @@ pub struct WellKnownTraits {
     pub div: TraitPath,
     pub div_assign: TraitPath,
     pub drop: TraitPath,
+    pub destruct: TraitPath,
     pub fn_: TraitPath,
     pub fn_mut: TraitPath,
     pub fn_once: TraitPath,
@@ -76,6 +77,7 @@ pub struct WellKnownTraits {
 
 impl WellKnownTraits {
     pub fn new() -> Self {
+        String::new();
         Self {
             add: trait_("core::ops::arith::Add"),
             add_assign: trait_("core::ops::arith::AddAssign"),
@@ -93,6 +95,7 @@ impl WellKnownTraits {
             div: trait_("core::ops::arith::Div"),
             div_assign: trait_("core::ops::arith::DivAssign"),
             drop: trait_("core::ops::drop::Drop"),
+            destruct: trait_("core::marker::Destruct"),
             fn_: trait_("core::ops::function::Fn"),
             fn_mut: trait_("core::ops::function::FnMut"),
             fn_once: trait_("core::ops::function::FnOnce"),
@@ -146,6 +149,7 @@ impl WellKnownTraits {
             ("div", &self.div),
             ("div_assign", &self.div_assign),
             ("drop", &self.drop),
+            ("destruct", &self.destruct),
             ("fn_", &self.fn_),
             ("fn_mut", &self.fn_mut),
             ("fn_once", &self.fn_once),
