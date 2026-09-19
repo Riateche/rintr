@@ -2,8 +2,8 @@ use {
     crate::{
         bail,
         definitions::{
-            Bounds, ConstDefinition, ConstParameter, ConstParameterValue, EnumVariantDefinition,
-            FunctionDefinition, ImplItemDefinition, Parameters, StructDefinition,
+            ConstDefinition, ConstParameter, ConstParameterValue, EnumVariantDefinition,
+            FunctionDefinition, ImplItemDefinition, Knowns, Parameters, StructDefinition,
             StructVariantOrUnionDefinition, SubstitutionContext, TraitInstance,
         },
         error::{ErrorId, ErrorLevel, Result, WithErrSpan, unsupported},
@@ -35,7 +35,7 @@ pub fn resolve_path_as_type(
     qself: Option<&syn::QSelf>,
     path: &syn::Path,
     path_context: PathContext,
-    current_bounds: &Bounds,
+    knowns: &Knowns,
     error_level: ErrorLevel,
 ) -> Result<Type> {
     let mut args = ResolvePathArgs {
@@ -45,7 +45,7 @@ pub fn resolve_path_as_type(
         path,
         path_context,
         namespace: NamespaceKind::Type,
-        current_bounds,
+        knowns,
         error_level: ErrorLevel::Minimal,
     };
     match resolve_path_as_type_both_stages(&mut args) {
@@ -88,7 +88,7 @@ pub fn resolve_path_as_module(
         namespace: NamespaceKind::Type,
         path_context,
         // A module path is always written in module scope, where no bounds are in effect.
-        current_bounds: &Bounds::EMPTY,
+        knowns: &Knowns::EMPTY,
         error_level,
     })?;
     match resolved {
@@ -127,7 +127,7 @@ pub fn resolve_path_as_struct_variant_or_union(
     qself: Option<&syn::QSelf>,
     path: &syn::Path,
     path_context: PathContext,
-    current_bounds: &Bounds,
+    knowns: &Knowns,
     error_level: ErrorLevel,
 ) -> Result<StructVariantOrUnionDefinition> {
     let resolved = resolve_path(&mut ResolvePathArgs {
@@ -137,14 +137,14 @@ pub fn resolve_path_as_struct_variant_or_union(
         path,
         namespace: NamespaceKind::Type,
         path_context,
-        current_bounds,
+        knowns,
         error_level,
     })?;
     match &resolved {
         ResolvedPath::TypeNamespaceItem(resolved) => match resolved {
             TypeNamespaceItemKind::Struct(item) => Ok(StructVariantOrUnionDefinition::Struct(
-                struct_to_type(context, item, false, current_bounds, error_level)?
-                    .struct_definition(context, error_level)
+                struct_to_type(context, item, false, knowns, error_level)?
+                    .struct_definition(context, knowns, error_level)
                     .or_err_span(&path.span())?,
             )),
             TypeNamespaceItemKind::EnumVariant(item) => {
@@ -156,12 +156,12 @@ pub fn resolve_path_as_struct_variant_or_union(
                 ))
             }
             TypeNamespaceItemKind::TypeAlias(item) => {
-                let type_ = type_alias_to_type(context, item, true, current_bounds, error_level)
+                let type_ = type_alias_to_type(context, item, true, knowns, error_level)
                     .or_err_span(&path.span())?;
                 match type_ {
                     Type::Struct(struct_type) => Ok(StructVariantOrUnionDefinition::Struct(
                         struct_type
-                            .struct_definition(context, error_level)
+                            .struct_definition(context, knowns, error_level)
                             .or_err_span(&path.span())?,
                     )),
                     _ => Err(expected_x_got_y_error(
@@ -184,7 +184,7 @@ pub fn resolve_path_as_struct_variant_or_union(
         ResolvedPath::Type(type_) => match type_ {
             Type::Struct(struct_type) => Ok(StructVariantOrUnionDefinition::Struct(
                 struct_type
-                    .struct_definition(context, error_level)
+                    .struct_definition(context, knowns, error_level)
                     .or_err_span(&path.span())?,
             )),
             _ => Err(expected_x_got_y_error(
@@ -221,7 +221,7 @@ pub fn resolve_path_as_trait(
     path: &syn::Path,
     self_type: &Type,
     path_context: PathContext,
-    current_bounds: &Bounds,
+    knowns: &Knowns,
     error_level: ErrorLevel,
 ) -> Result<TraitInstance> {
     let resolved = resolve_path(&mut ResolvePathArgs {
@@ -231,13 +231,13 @@ pub fn resolve_path_as_trait(
         path,
         namespace: NamespaceKind::Type,
         path_context,
-        current_bounds,
+        knowns,
         error_level,
     })?;
     match resolved {
         ResolvedPath::TypeNamespaceItem(resolved) => match resolved {
             TypeNamespaceItemKind::Trait(item) => {
-                trait_to_instance(context, item, self_type, true, current_bounds, error_level)
+                trait_to_instance(context, item, self_type, true, knowns, error_level)
             }
             _ => Err(expected_x_got_y_error(
                 ErrorId::ExpectedTrait,
@@ -284,14 +284,10 @@ impl ValueDefinition {
 
     pub fn substitute_params(&self, context: SubstitutionContext<'_>) -> Result<Self> {
         let output = match self {
-            ValueDefinition::Function(definition) => {
-                definition.substitute_params(context, None)?.into()
-            }
+            ValueDefinition::Function(definition) => definition.substitute_params(context)?.into(),
             ValueDefinition::Struct(definition) => definition.substitute_params(context)?.into(),
             ValueDefinition::Variant(definition) => definition.substitute_params(context)?.into(),
-            ValueDefinition::Const(definition) => {
-                definition.substitute_params(context, None)?.into()
-            }
+            ValueDefinition::Const(definition) => definition.substitute_params(context)?.into(),
             ValueDefinition::ConstParameter(param) => {
                 if let Some(mapped) = context
                     .mapping
@@ -324,7 +320,7 @@ pub fn resolve_path_as_value_definition(
     original_scope_path: &ScopePath,
     qself: Option<&syn::QSelf>,
     path: &syn::Path,
-    current_bounds: &Bounds,
+    knowns: &Knowns,
     error_level: ErrorLevel,
 ) -> Result<ValueDefinition> {
     let resolved = resolve_path(&mut ResolvePathArgs {
@@ -334,7 +330,7 @@ pub fn resolve_path_as_value_definition(
         path,
         namespace: NamespaceKind::Value,
         path_context: PathContext::Regular,
-        current_bounds,
+        knowns,
         error_level,
     })?;
     match resolved {
@@ -366,7 +362,7 @@ pub fn resolve_path_as_value_definition(
         ResolvedPath::Function(value) => Ok(value.into()),
         ResolvedPath::Type(type_) => match type_ {
             Type::Struct(type_) => Ok(type_
-                .struct_definition(context, error_level)
+                .struct_definition(context, knowns, error_level)
                 .or_err_span(&path.span())?
                 .into()),
             _ => bail!(
@@ -414,7 +410,7 @@ pub fn resolve_path_as_import(
         namespace,
         path_context: PathContext::Import,
         // An import path is always written in module scope, where no bounds are in effect.
-        current_bounds: &Bounds::EMPTY,
+        knowns: &Knowns::EMPTY,
         error_level,
     })?;
     match resolved {

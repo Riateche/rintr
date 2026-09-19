@@ -30,7 +30,6 @@ pub fn execute_const_body(
         interpreter,
         // Const evaluation never prints -- see `ExecutionContext::stdout`.
         stdout: None,
-        bounds: body.bounds(),
         frame: &mut frame,
         error_level,
     };
@@ -48,8 +47,8 @@ pub fn evaluate_const(
     output_memory: &MemoryRef,
     span: &Span,
 ) -> Result<MemoryRef> {
-    if let Some(generics) = definition.impl_or_trait_params() {
-        generics
+    if let Some(params) = definition.impl_or_trait_params() {
+        params
             .ensure_all_set(context.error_level)
             .or_err_span(span)?;
     }

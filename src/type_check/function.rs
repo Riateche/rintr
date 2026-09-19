@@ -1,7 +1,7 @@
 use {
     crate::{
         ScopePath, bail,
-        definitions::{Bounds, Parameters},
+        definitions::{Knowns, Parameters},
         error::{ErrorLevel, Result},
         packages::Definitions,
         type_::{FnType, Type},
@@ -29,6 +29,10 @@ pub struct FunctionAnalysisInput {
     syn_repr: Arc<SynFn>,
     generics: Parameters,
     impl_or_trait_generics: Option<Parameters>,
+    /// The bounds as declared, never substituted. The body is analysed generically, so
+    /// these must still speak about the function's own parameters -- the `Knowns` on an
+    /// instantiated `FunctionDefinition` speak about the call site's types instead.
+    knowns: Knowns,
     fn_type: FnType,
     fn_scope_path: ScopePath,
 }
@@ -38,6 +42,7 @@ impl FunctionAnalysisInput {
         syn_repr: Arc<SynFn>,
         generics: Parameters,
         impl_or_trait_generics: Option<Parameters>,
+        knowns: Knowns,
         fn_type: FnType,
         fn_scope_path: ScopePath,
     ) -> Self {
@@ -45,6 +50,7 @@ impl FunctionAnalysisInput {
             syn_repr,
             generics,
             impl_or_trait_generics,
+            knowns,
             fn_type,
             fn_scope_path,
         }
@@ -153,7 +159,7 @@ pub struct FunctionBody {
     locals: IndexMap<LocalId, Type>,
     block: Block,
     return_type: Type,
-    bounds: Bounds,
+    knowns: Knowns,
     #[serde(with = "serde_rc")]
     syn_repr: Arc<SynFn>,
 }
@@ -163,14 +169,14 @@ impl FunctionBody {
         locals: IndexMap<LocalId, Type>,
         return_type: Type,
         block: Block,
-        bounds: Bounds,
+        knowns: Knowns,
         syn_repr: Arc<SynFn>,
     ) -> Self {
         Self {
             locals,
             return_type,
             block,
-            bounds,
+            knowns,
             syn_repr,
         }
     }
@@ -180,10 +186,11 @@ impl FunctionBody {
             context,
             &AnalysisInput {
                 syn_repr: input.syn_repr.clone().into(),
-                generics: input.generics.clone(),
-                impl_or_trait_generics: input.impl_or_trait_generics.clone(),
+                params: input.generics.clone(),
+                impl_or_trait_params: input.impl_or_trait_generics.clone(),
                 type_: input.fn_type.clone().into(),
                 scope_path: input.fn_scope_path.clone(),
+                knowns: input.knowns.clone(),
             },
         )?;
         let FunctionOrConstBody::Function(output) = output else {
@@ -208,7 +215,7 @@ impl FunctionBody {
         &self.return_type
     }
 
-    pub fn bounds(&self) -> &Bounds {
-        &self.bounds
+    pub fn knowns(&self) -> &Knowns {
+        &self.knowns
     }
 }

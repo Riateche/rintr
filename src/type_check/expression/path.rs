@@ -58,7 +58,7 @@ pub fn parse_path_expression(
         &context.scope_path,
         syn_repr.qself.as_ref(),
         &syn_repr.path,
-        context.bounds,
+        context.knowns,
         context.error_level,
     )?;
     let kind: ExpressionKind = match resolved {
@@ -68,7 +68,7 @@ pub fn parse_path_expression(
                 mapping.add_from(context.insert_unknowns_mapping(generics));
             }
             let definition = definition
-                .substitute_params(context.substitution(&mapping), None)
+                .substitute_params(context.substitution(&mapping))
                 .or_err_span(&syn_repr.span())?;
             FunctionPointerExpression::new(definition, syn_repr).into()
         }
@@ -130,7 +130,7 @@ pub fn parse_path_expression(
             if let Some(params) = definition.impl_or_trait_params() {
                 let mapping = context.insert_unknowns_mapping(params);
                 definition = definition
-                    .substitute_params(context.substitution(&mapping), None)
+                    .substitute_params(context.substitution(&mapping))
                     .or_err_span(&syn_repr.span())?;
             }
 
@@ -142,7 +142,7 @@ pub fn parse_path_expression(
                 param.declaration_scope_path(),
                 param.type_(),
                 PathContext::Regular,
-                context.bounds,
+                context.knowns,
                 context.error_level,
             )?;
             ConstParameterExpression::new(param, type_, syn_repr).into()

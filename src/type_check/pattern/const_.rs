@@ -44,10 +44,7 @@ impl ConstPattern {
     pub fn resolve(&mut self, context: &mut AnalysisContext<'_>, self_type: &Type) -> Result<()> {
         self.const_definition = self
             .const_definition
-            .substitute_params(
-                context.substitution(context.current_type_substitutions),
-                None,
-            )
+            .substitute_params(context.substitution(context.current_type_substitutions))
             .or_err_span(&self.syn_repr.span())?;
         context.equalize_types(
             self.const_definition.type_(),
@@ -72,7 +69,7 @@ impl ConstPattern {
 
     pub fn substitute_params(&self, context: SubstitutionContext<'_>) -> Result<Self> {
         Ok(Self {
-            const_definition: self.const_definition.substitute_params(context, None)?,
+            const_definition: self.const_definition.substitute_params(context)?,
             syn_repr: self.syn_repr.clone(),
             value: self.value.clone(),
         })

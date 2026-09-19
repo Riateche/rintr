@@ -480,7 +480,7 @@ mod tests {
     use {
         super::*,
         crate::{
-            definitions::Bounds,
+            definitions::Knowns,
             execution::{Block, Statement},
         },
         proc_macro2::Span,
@@ -533,7 +533,7 @@ mod tests {
             arguments.into_iter().map(|(local, _)| local).collect(),
             return_place,
             Block::new(statements, block_own_bindings),
-            Bounds::empty(),
+            Knowns::empty(),
         )
         .expect("invalid body")
     }
@@ -825,7 +825,7 @@ mod tests {
             vec![],
             return_place,
             Block::default(),
-            Bounds::empty(),
+            Knowns::empty(),
         )
         .expect_err("a body with an inference variable must be rejected");
         assert!(
@@ -846,7 +846,7 @@ mod tests {
             vec![stray],
             return_place,
             Block::default(),
-            Bounds::empty(),
+            Knowns::empty(),
         )
         .expect_err("an argument that is not a local must be rejected");
         assert!(

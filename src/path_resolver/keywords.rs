@@ -129,6 +129,7 @@ fn resolve_self_type_segment(ctx: SegmentContext<'_>) -> Result<ResolvedPath> {
                     .struct_definition(
                         ctx.interpreter
                             .require_definitions(ctx.path, ctx.error_level)?,
+                        ctx.knowns,
                         ctx.error_level,
                     )
                     .or_err_span(&ctx.path.span())?;

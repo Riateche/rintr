@@ -126,6 +126,7 @@ impl BinaryExpression {
                         .trait_impls(
                             &self.left.type_,
                             TraitRequest::Path(trait_path),
+                            context.knowns,
                             context.error_level,
                         )
                         .or_err_span(&self.syn_repr.op.span())
@@ -213,7 +214,10 @@ impl BinaryExpression {
             return Ok(None);
         }
 
-        if self.left.type_.is_unknown() {
+        // Binding the call to whatever impl happens to match a half-inferred type would
+        // commit to it; wait for the type instead. An unsuffixed literal is still
+        // `_integer_` here, and the only impl that matches it is a blanket one.
+        if self.left.type_.has_inference_variables() {
             return Ok(None);
         }
 
@@ -228,13 +232,12 @@ impl BinaryExpression {
         let method_ident = Ident::new(method_name, self.syn_repr.op.span().clone().into_owned());
 
         let method = if context
-            .interpreter
-            .bounds(&context.scope_path, context.error_level)?
+            .knowns
             .trait_impls(&self.left.type_)
             .contains(&trait_instance)
         {
             trait_instance
-                .definition(context.interpreter, context.error_level)?
+                .definition(context.interpreter, context.knowns, context.error_level)?
                 .item(&method_ident)?
                 .as_method()
                 .context(context.error_level, "trait item is not a method")?
@@ -245,6 +248,7 @@ impl BinaryExpression {
                 .trait_impl(
                     &self.left.type_,
                     TraitRequest::Instance(&trait_instance),
+                    context.knowns,
                     context.error_level,
                 )
                 .or_err_span(&self.syn_repr.op.span())

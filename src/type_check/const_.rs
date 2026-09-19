@@ -2,7 +2,7 @@ use {
     super::resolver::AnalysisInput,
     crate::{
         ErrorLevel, Result, ScopePath, bail,
-        definitions::{Bounds, Parameters},
+        definitions::{Knowns, Parameters},
         packages::Definitions,
         type_::Type,
         type_check::{
@@ -24,7 +24,7 @@ use {
 pub struct ConstBody {
     locals: IndexMap<LocalId, Type>,
     expression: Expression,
-    bounds: Bounds,
+    knowns: Knowns,
     #[serde(with = "serde_rc")]
     syn_repr: Arc<SynConst>,
 }
@@ -33,13 +33,13 @@ impl ConstBody {
     pub fn new(
         locals: IndexMap<LocalId, Type>,
         expression: Expression,
-        bounds: Bounds,
+        knowns: Knowns,
         syn_repr: Arc<SynConst>,
     ) -> Self {
         Self {
             locals,
             expression,
-            bounds,
+            knowns,
             syn_repr,
         }
     }
@@ -49,10 +49,11 @@ impl ConstBody {
             context,
             &AnalysisInput {
                 syn_repr: input.syn_repr.clone().into(),
-                generics: Parameters::empty(),
-                impl_or_trait_generics: input.impl_or_trait_generics.clone(),
+                params: Parameters::empty(),
+                impl_or_trait_params: input.impl_or_trait_params.clone(),
                 type_: input.type_.clone(),
                 scope_path: input.parent_scope_path.clone(),
+                knowns: input.knowns.clone(),
             },
         )?;
         let FunctionOrConstBody::Const(output) = output else {
@@ -73,8 +74,8 @@ impl ConstBody {
         &self.syn_repr
     }
 
-    pub fn bounds(&self) -> &Bounds {
-        &self.bounds
+    pub fn knowns(&self) -> &Knowns {
+        &self.knowns
     }
 }
 
@@ -115,6 +116,14 @@ impl SynConst {
             SynConst::Discriminant(item) => item.span(),
         }
     }
+
+    /// Returns `true` if the syn const is [`Trait`].
+    ///
+    /// [`Trait`]: SynConst::Trait
+    #[must_use]
+    pub fn is_trait(&self) -> bool {
+        matches!(self, Self::Trait(..))
+    }
 }
 
 /// Everything the analysis of one const needs to know about it.
@@ -122,7 +131,11 @@ impl SynConst {
 pub struct ConstAnalysisInput {
     #[serde(with = "serde_rc")]
     syn_repr: Arc<SynConst>,
-    impl_or_trait_generics: Option<Parameters>,
+    /// The enclosing `impl`'s or trait's parameters as declared, never substituted: the
+    /// body is analysed once, generically, and each use site substitutes into the result.
+    impl_or_trait_params: Option<Parameters>,
+    /// The bounds as declared, for the same reason.
+    knowns: Knowns,
     type_: Type,
     parent_scope_path: ScopePath,
 }
@@ -130,15 +143,21 @@ pub struct ConstAnalysisInput {
 impl ConstAnalysisInput {
     pub fn new(
         syn_repr: Arc<SynConst>,
-        impl_or_trait_generics: Option<Parameters>,
+        impl_or_trait_params: Option<Parameters>,
+        knowns: Knowns,
         type_: Type,
         parent_scope_path: ScopePath,
     ) -> Self {
         Self {
             syn_repr,
-            impl_or_trait_generics,
+            impl_or_trait_params,
+            knowns,
             type_,
             parent_scope_path,
         }
+    }
+
+    pub fn is_in_trait(&self) -> bool {
+        self.syn_repr.is_trait()
     }
 }

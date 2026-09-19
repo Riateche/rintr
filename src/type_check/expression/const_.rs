@@ -26,10 +26,7 @@ impl ConstExpression {
     pub fn resolve(&mut self, context: &mut AnalysisContext<'_>, self_type: &Type) -> Result<()> {
         self.definition = self
             .definition
-            .substitute_params(
-                context.substitution(context.current_type_substitutions),
-                None,
-            )
+            .substitute_params(context.substitution(context.current_type_substitutions))
             .or_err_span(&self.syn_repr.span())?;
 
         context.equalize_types(
@@ -42,7 +39,7 @@ impl ConstExpression {
 
     pub fn substitute_params(&self, context: SubstitutionContext<'_>) -> Result<Self> {
         Ok(Self {
-            definition: self.definition.substitute_params(context, None)?,
+            definition: self.definition.substitute_params(context)?,
             syn_repr: self.syn_repr.clone(),
         })
     }

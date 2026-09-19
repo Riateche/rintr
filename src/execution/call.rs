@@ -5,7 +5,7 @@ use {
         bail,
         builtins::{BuiltinFunctionArgument, BuiltinFunctionInput},
         context::InterpreterContext,
-        definitions::{Bounds, FunctionDefinition, FunctionImplementation},
+        definitions::{FunctionDefinition, FunctionImplementation},
         error::{Error, ErrorId, ErrorLevel, Result, WithErrSpan},
         execution::{CallFrame, ExecutionContext, MemoryRef},
     },
@@ -20,11 +20,9 @@ pub fn call_main_function(
 ) -> Result<()> {
     let locals_stack_memory = IndexMap::new();
     let local_types = IndexMap::new();
-    let bounds = Bounds::empty();
     let mut execution_context = ExecutionContext {
         interpreter: context.definitions(),
         stdout: Some(&context.stdout),
-        bounds: &bounds,
         frame: &mut CallFrame::new(
             context.memory.allocate(0, 1)?,
             &locals_stack_memory,

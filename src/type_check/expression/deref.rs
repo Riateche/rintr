@@ -152,16 +152,13 @@ pub fn deref_lookup(
     // A `T: Deref` bound proves the impl exists without there being one to look at: the
     // method comes from the trait declaration, and `Target` stays associated until the
     // body is instantiated.
-    let bounds = context
-        .interpreter
-        .bounds(&context.scope_path, error_level)?
-        .trait_impls(type_);
+    let bounds = context.knowns.trait_impls(type_);
     if bounds.contains(&deref) {
         if !bounds.contains(&wanted) {
             return Ok(TypeDerefInfo::NoDerefMut);
         }
         let method = wanted
-            .definition(context.interpreter, error_level)?
+            .definition(context.interpreter, context.knowns, error_level)?
             .item(&method_ident(mutable, span))?
             .as_method()
             .context(error_level, "trait item is not a method")?
@@ -178,11 +175,12 @@ pub fn deref_lookup(
     }
 
     // Not being derefable is an ordinary outcome here, not a failure worth a message.
-    let Ok(deref_impl) =
-        context
-            .interpreter
-            .trait_impl(type_, TraitRequest::Instance(&deref), ErrorLevel::Minimal)
-    else {
+    let Ok(deref_impl) = context.interpreter.trait_impl(
+        type_,
+        TraitRequest::Instance(&deref),
+        context.knowns,
+        ErrorLevel::Minimal,
+    ) else {
         return Ok(TypeDerefInfo::NoDeref);
     };
     // `Target` is declared on `Deref`, so it is read from the `Deref` impl even when the
@@ -199,6 +197,7 @@ pub fn deref_lookup(
         let Ok(impl_) = context.interpreter.trait_impl(
             type_,
             TraitRequest::Instance(&wanted),
+            context.knowns,
             ErrorLevel::Minimal,
         ) else {
             return Ok(TypeDerefInfo::NoDerefMut);

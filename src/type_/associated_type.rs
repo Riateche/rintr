@@ -45,13 +45,14 @@ impl UnresolvedAssociatedType {
                 .trait_impl(
                     &new_self_type,
                     TraitRequest::Instance(&new_trait),
+                    context.knowns,
                     context.error_level,
                 )
                 .map_err(|err| {
                     err.with_first_message(
                         format!(
                             "cannot resolve associated type: \
-                        missing `impl {new_trait} for {new_self_type}`"
+                            missing `impl {new_trait} for {new_self_type}`"
                         ),
                         Some("missing trait implementation".into()),
                     )

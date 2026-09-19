@@ -1,7 +1,7 @@
 use {
     crate::{
         Context, Error, ErrorId, ErrorLevel, Result, ScopePath, bail,
-        definitions::{ParamMapping, Parameters, SubstitutionContext},
+        definitions::{Knowns, ParamMapping, Parameters, SubstitutionContext},
         ensure,
         error::{ResultCollector, WithErrSpan},
         packages::Definitions,
@@ -59,8 +59,9 @@ impl SynFnOrConst {
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct AnalysisInput {
     pub syn_repr: SynFnOrConst,
-    pub generics: Parameters,
-    pub impl_or_trait_generics: Option<Parameters>,
+    pub params: Parameters,
+    pub impl_or_trait_params: Option<Parameters>,
+    pub knowns: Knowns,
     pub type_: Type,
     // fn scope for fn, parent scope for const
     pub scope_path: ScopePath,
@@ -85,16 +86,15 @@ pub fn resolve_function_or_const(
         SynFnOrConst::Fn(_) => BindingFrameKind::Function,
         SynFnOrConst::Const(_) => BindingFrameKind::Const,
     };
-    let frame = binding_frames.push_frame(frame_kind, input.scope_path.clone());
-    if !input.generics.current_mapping().is_empty() {
+    binding_frames.push_frame(frame_kind, input.scope_path.clone());
+    if !input.params.current_mapping().is_empty() {
         // not analysing already instantiated function
         bail!(
             ErrorLevel::Detailed,
             "function or const is already instantiated"
         );
     }
-    frame.add_bounds(input.generics.bounds());
-    if let Some(impl_generics) = &input.impl_or_trait_generics {
+    if let Some(impl_generics) = &input.impl_or_trait_params {
         if !impl_generics.current_mapping().is_empty() {
             // not analysing already instantiated function
             bail!(
@@ -102,19 +102,17 @@ pub fn resolve_function_or_const(
                 "function or const is already instantiated"
             );
         }
-        frame.add_bounds(impl_generics.bounds());
     }
-    let bounds = frame.bounds().clone();
     let mut current_type_substitutions = ParamMapping::new();
     let mut new_type_substitutions = ParamMapping::new();
     let mut locals = IndexMap::new();
     let mut details = Vec::new();
     let known_params = input
-        .impl_or_trait_generics
+        .impl_or_trait_params
         .as_ref()
         .into_iter()
         .flat_map(|g| g.params())
-        .chain(input.generics.params())
+        .chain(input.params.params())
         .cloned()
         .collect_vec();
 
@@ -124,7 +122,7 @@ pub fn resolve_function_or_const(
         type_: &input.type_,
         binding_frames: &mut binding_frames,
         known_params: &known_params,
-        bounds: &bounds,
+        knowns: &input.knowns,
         strength: 0,
         pop_frame_on_drop: true,
         ensure_full_resolution: false,
@@ -299,13 +297,20 @@ pub fn resolve_function_or_const(
                 .context(ErrorLevel::Detailed, "function type must be fn")?
                 .return_type()
                 .clone();
-            Ok(FunctionBody::new(locals, return_type, block, bounds, syn_repr.clone()).into())
+            Ok(FunctionBody::new(
+                locals,
+                return_type,
+                block,
+                input.knowns.clone(),
+                syn_repr.clone(),
+            )
+            .into())
         }
         SynFnOrConst::Const(syn_repr) => {
             let BlockOrExpression::Expression(expression) = block_or_expr else {
                 bail!(ErrorLevel::Detailed, "block_or_expr kind mismatch");
             };
-            Ok(ConstBody::new(locals, expression, bounds, syn_repr.clone()).into())
+            Ok(ConstBody::new(locals, expression, input.knowns.clone(), syn_repr.clone()).into())
         }
     }
 }
@@ -321,7 +326,7 @@ fn resolve_locals_and_block(
                 .substitute_params(SubstitutionContext::new(
                     context.interpreter,
                     context.current_type_substitutions,
-                    context.bounds,
+                    context.knowns,
                     ErrorLevel::Detailed,
                 ))
                 .or_err_span(&ident.0.span()),

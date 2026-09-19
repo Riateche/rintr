@@ -3,9 +3,9 @@ use {
         bail,
         cache::Partial,
         definitions::{
-            Bounds, ConstDefinition, ImplItemDefinition, ImplItemDefinitionOrError,
-            MethodDefinition, ParamMapping, Parameter, ParameterValue, Parameters,
-            SubstitutionContext, TraitDefinition, TraitInstance, TraitPath,
+            Bound, ConstDefinition, ImplItemDefinition, ImplItemDefinitionOrError, ImplOrTraitInfo,
+            Knowns, MethodDefinition, ParamMapping, Parameter, ParameterValue, Parameters,
+            SubstitutionContext, TraitDefinition, TraitInstance, TraitPath, bounds::Requirement,
         },
         ensure,
         error::{Context, Error, ErrorId, ErrorLevel, Result, WithErrSpan},
@@ -22,7 +22,7 @@ use {
         iter::once,
         sync::Arc,
     },
-    syn::Ident,
+    syn::{Ident, spanned::Spanned},
 };
 
 /// Information about a trait impl item.
@@ -145,7 +145,7 @@ impl TraitImpl {
             &item.self_ty,
             PathContext::Regular,
             // Self type should be parse-able without use of bounds.
-            &Bounds::EMPTY,
+            &Knowns::EMPTY,
             error_level,
         )?;
         let (negative, trait_path, _for) = item
@@ -155,13 +155,14 @@ impl TraitImpl {
         if negative.is_some() {
             bail!(error_level, "unsupported negative trait impl");
         }
+        // TODO: provide trait impl bounds?
         let trait_instance = resolve_path_as_trait(
             context,
             impl_scope_path,
             trait_path,
             &self_type,
             PathContext::Regular,
-            &Bounds::EMPTY,
+            &Knowns::EMPTY,
             error_level,
         )?;
 
@@ -429,7 +430,8 @@ impl Hash for TraitImpl {
 #[derive(Debug, Clone, Serialize, Deserialize)]
 struct AssociatedTypeDefinitionInner {
     ident: Ident,
-    type_params: Parameters,
+    params: Parameters,
+    knowns: Knowns,
     /// Parameters of the `impl` block or trait declaration this item belongs to, without
     /// their bounds.
     ///
@@ -470,6 +472,7 @@ pub struct AssociatedTypeParseInput<'a> {
     pub trait_: &'a TraitInstance,
     /// Parameters of the enclosing `impl` block or trait declaration.
     pub impl_or_trait_params: &'a Parameters,
+    pub impl_or_trait_knowns: &'a Knowns,
     pub type_scope_path: &'a ScopePath,
     pub ident: &'a Ident,
     pub syn_type: Option<&'a syn::Type>,
@@ -483,6 +486,7 @@ impl AssociatedTypeDefinition {
             self_type,
             trait_,
             impl_or_trait_params,
+            impl_or_trait_knowns,
             type_scope_path,
             ident,
             syn_type,
@@ -491,28 +495,30 @@ impl AssociatedTypeDefinition {
 
         // Resolved before the type below, which needs them: a `type Item = <T as Tr>::X`
         // is written under this associated type's own bounds.
-        let bounds = context.scope_bounds(type_scope_path, error_level)?;
+        let bounds = context.scope_bounds(type_scope_path, impl_or_trait_knowns, error_level)?;
+        let knowns = bounds.to_knowns_with(impl_or_trait_knowns);
         let type_ = if let Some(syn_type) = syn_type {
             Some(syn_type_to_type(
                 context,
                 type_scope_path,
                 syn_type,
                 PathContext::Regular,
-                &bounds,
+                &knowns,
                 error_level,
             )?)
         } else {
             None
         };
-        let params = &context.scopes.get(type_scope_path)?.params;
-        let type_params = Parameters::new(params.to_vec(), bounds.clone());
+        let params = context.scopes.get(type_scope_path)?.params.clone();
+        let params = Parameters::new(params, bounds.clone());
         Ok(Self(Arc::new(AssociatedTypeDefinitionInner {
             ident: ident.clone(),
-            type_params,
+            params,
             impl_or_trait_params: impl_or_trait_params.clone(),
             type_,
             self_type: self_type.clone(),
             trait_: trait_.clone(),
+            knowns,
         })))
     }
 
@@ -521,7 +527,7 @@ impl AssociatedTypeDefinition {
     }
 
     pub fn type_params(&self) -> &Parameters {
-        &self.0.type_params
+        &self.0.params
     }
 
     pub fn impl_or_trait_params(&self) -> &Parameters {
@@ -540,27 +546,19 @@ impl AssociatedTypeDefinition {
         &self.0.trait_
     }
 
-    pub fn substitute_params(
-        &self,
-        context: SubstitutionContext<'_>,
-        known_impl: Option<&(Type, TraitInstance)>,
-    ) -> Result<Self> {
-        let impl_or_trait_params = self
+    pub fn substitute_params(&self, context: SubstitutionContext<'_>) -> Result<Self> {
+        let impl_or_trait_params = self.0.impl_or_trait_params.substitute_params(context)?;
+        let params = self.0.params.substitute_params(context)?;
+        let knowns = self
             .0
-            .impl_or_trait_params
-            .substitute_params(context, known_impl)?;
-        let type_params = self.0.type_params.substitute_params(context, known_impl)?;
-
-        // The associated type's own bounds and the bounds of the `impl` block or trait
-        // it belongs to both hold within it.
-        let mut own_bounds = type_params.bounds().clone();
-        own_bounds.append(impl_or_trait_params.bounds());
-        let current_bounds = context.extended_bounds(&own_bounds);
-        let context = context.with_bounds(&current_bounds);
+            .knowns
+            .substitute_params(context)?
+            .with(context.knowns.clone());
+        let context = context.with_knowns(&knowns);
 
         let inner = AssociatedTypeDefinitionInner {
             impl_or_trait_params,
-            type_params,
+            params,
             trait_: self.0.trait_.substitute_params(context)?,
             ident: self.0.ident.clone(),
             type_: self
@@ -570,6 +568,7 @@ impl AssociatedTypeDefinition {
                 .map(|t| t.substitute_params(context))
                 .transpose()?,
             self_type: self.0.self_type.substitute_params(context)?,
+            knowns,
         };
         Ok(Self(Arc::new(inner)))
     }
@@ -581,7 +580,9 @@ struct ResolvedTraitImplInner {
     type_: Type,
     trait_instance: TraitInstance,
     trait_: TraitDefinition,
-    generics: Parameters,
+    params: Parameters,
+    // In trait impls, it's implicitly known that `Self` implements the trait.
+    knowns: Knowns,
     items: Vec<ImplItemDefinitionOrError>,
     #[serde(with = "serde_rc")]
     #[derivative(Debug = "ignore")]
@@ -616,7 +617,8 @@ impl ResolvedTraitImpl {
         error_level: ErrorLevel,
     ) -> Result<Self> {
         let params = context.scopes.get(impl_scope_path)?.params.clone();
-        let bounds = context.scope_bounds(impl_scope_path, error_level)?;
+        // Impls don't inherit knowns from outer items.
+        let bounds = context.scope_bounds(impl_scope_path, &Knowns::EMPTY, error_level)?;
         let params = Parameters::new(params, bounds);
         let trait_parent_scope_path = trait_instance
             .trait_()
@@ -636,13 +638,22 @@ impl ResolvedTraitImpl {
 
         let trait_definition = resolved_trait.definition(context, error_level)?;
 
+        let mut knowns = params.bounds().clone().into_knowns();
+        // The trait impl's items can assume that `self_type` implements the trait.
+        knowns.add(Bound::Type {
+            type_: self_type.clone(),
+            requirements: vec![Requirement::Trait(trait_instance.clone())],
+            span: syn_item.self_ty.span().clone().into_owned(),
+        });
+
         // Resolving this impl's items can lead back to the impl, so publish a skeleton
         // first and fill it in as items are parsed.
         partial.publish(Self(Arc::new(ResolvedTraitImplInner {
             type_: self_type.clone(),
             trait_instance: trait_instance.clone(),
             trait_: trait_definition.clone(),
-            generics: params.clone(),
+            params: params.clone(),
+            knowns: knowns.clone(),
             items: Vec::new(),
             syn_item: syn_item.clone(),
             is_complete: false,
@@ -680,6 +691,7 @@ impl ResolvedTraitImpl {
                     ident: &item.ident,
                     syn_type: Some(&item.ty),
                     error_level,
+                    impl_or_trait_knowns: &knowns,
                 }) {
                     Ok(item) => ImplItemDefinition::Type(item).into(),
                     Err(error) => {
@@ -708,6 +720,7 @@ impl ResolvedTraitImpl {
             mapping.insert_param_mapping(from.clone(), to);
         }
 
+        // Fill in default associated types.
         for item in &remaining_trait_items {
             if item.kind.is_type() {
                 if item.has_default {
@@ -717,15 +730,12 @@ impl ResolvedTraitImpl {
                         .find(|i| *i.ident() == item.ident && item.has_default)
                         .context(error_level, "missing default item in trait definition")?;
                     let item = match item
-                        .substitute_params(
-                            SubstitutionContext::new(
-                                context,
-                                &mapping,
-                                &Bounds::EMPTY,
-                                error_level,
-                            ),
-                            None,
-                        )
+                        .substitute_params(SubstitutionContext::new(
+                            context,
+                            &mapping,
+                            &knowns,
+                            error_level,
+                        ))
                         .or_err_span(&syn_item.impl_token.span)
                     {
                         Ok(item) => item.into(),
@@ -742,6 +752,12 @@ impl ResolvedTraitImpl {
             }
         }
 
+        let impl_info = ImplOrTraitInfo {
+            self_type,
+            trait_instance: Some(trait_instance),
+            params: &params,
+            knowns: &knowns,
+        };
         // Second pass: methods and consts.
         for item in &syn_item.items {
             match item {
@@ -765,8 +781,7 @@ impl ResolvedTraitImpl {
                     let item = match MethodDefinition::parse(
                         context,
                         impl_scope_path,
-                        params.clone(),
-                        self_type,
+                        &impl_info,
                         Arc::new(item.clone()),
                         error_level,
                     ) {
@@ -798,11 +813,10 @@ impl ResolvedTraitImpl {
                     }
 
                     // TODO: check conformance to trait
-                    let item = match ConstDefinition::parse_impl(
+                    let item = match ConstDefinition::parse_in_impl(
                         context,
                         impl_scope_path,
-                        self_type,
-                        params.clone(),
+                        &impl_info,
                         item,
                         error_level,
                     ) {
@@ -823,6 +837,7 @@ impl ResolvedTraitImpl {
             }
         }
 
+        // Fill in default methods and consts.
         for item in remaining_trait_items {
             if !item.kind.is_type() {
                 if item.has_default {
@@ -832,15 +847,12 @@ impl ResolvedTraitImpl {
                         .find(|i| *i.ident() == item.ident && item.has_default)
                         .context(error_level, "missing default item in trait definition")?;
                     let mut item = match item
-                        .substitute_params(
-                            SubstitutionContext::new(
-                                context,
-                                &mapping,
-                                &Bounds::EMPTY,
-                                error_level,
-                            ),
-                            None,
-                        )
+                        .substitute_params(SubstitutionContext::new(
+                            context,
+                            &mapping,
+                            &knowns,
+                            error_level,
+                        ))
                         .or_err_span(&syn_item.impl_token.span)
                     {
                         Ok(item) => item.into(),
@@ -891,7 +903,7 @@ impl ResolvedTraitImpl {
     }
 
     pub fn generics(&self) -> &Parameters {
-        &self.0.generics
+        &self.0.params
     }
 
     pub fn item(&self, ident: &Ident) -> Result<&ImplItemDefinition> {
@@ -909,28 +921,28 @@ impl ResolvedTraitImpl {
     /// Returns an error if the substitution definitely violates a bound
     /// on the `impl`'s type parameters.
     pub fn substitute_params(&self, context: SubstitutionContext<'_>) -> Result<ResolvedTraitImpl> {
-        if context.mapping.is_empty() && self.0.generics.params().is_empty() {
+        if context.mapping.is_empty() && self.0.params.params().is_empty() {
             return Ok(self.clone());
         }
 
-        let generics = self.0.generics.substitute_params(context, None)?;
-        let current_bounds = context.extended_bounds(generics.bounds());
-        let context = context.with_bounds(&current_bounds);
+        let params = self.0.params.substitute_params(context)?;
+        let knowns = self
+            .0
+            .knowns
+            .substitute_params(context)?
+            .with(context.knowns.clone());
+        let context = context.with_knowns(&knowns);
 
         let new_self_type = self.0.type_.substitute_params(context)?;
         let new_trait_instance = self.0.trait_instance.substitute_params(context)?;
-
-        // The previous `substitute_params` calls already verified bound requirements
-        // of the current trait impl. By providing `known_impl` argument to the items' `substitute_params`,
-        // we tell `Bounds::substitute_params` within the items to skip the trait impl check.
-        // Otherwise, it would try to resolve the current impl recursively, resulting in stack overflow.
-        let known_impl = (new_self_type.clone(), new_trait_instance.clone());
 
         let mut items = Vec::new();
         for item in &self.0.items {
             let new_item: ImplItemDefinitionOrError = match item {
                 ImplItemDefinitionOrError::Definition(item) => {
-                    match item.substitute_params(context, Some(&known_impl)) {
+                    // `trait_default_to_concrete` would cause infinite recursion and
+                    // is pointless here anyway.
+                    match item.substitute_params_only(context) {
                         Ok(item) => item.into(),
                         Err(err) => ImplItemDefinitionOrError::Error(item.ident().clone(), err),
                     }
@@ -944,7 +956,8 @@ impl ResolvedTraitImpl {
             type_: new_self_type,
             trait_instance: new_trait_instance,
             trait_: self.0.trait_.clone(),
-            generics,
+            params,
+            knowns,
             items,
             syn_item: self.0.syn_item.clone(),
             is_complete: self.0.is_complete,

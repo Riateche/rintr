@@ -1,7 +1,7 @@
 use {
     crate::{
         ScopePath,
-        definitions::{SubstitutionContext, TraitInstance},
+        definitions::{ParamMapping, SubstitutionContext, TraitInstance},
         ensure,
         error::{Error, ErrorId, ErrorLevel, Result, unsupported},
         operators::WELL_KNOWN_TRAITS,
@@ -32,12 +32,19 @@ pub enum Bound {
 pub fn parse_requirements(
     context: Definitions<'_>,
     scope_path: &ScopePath,
+    knowns: &Knowns,
     self_type: &Type,
     bounds: &Punctuated<syn::TypeParamBound, Token![+]>,
     error_level: ErrorLevel,
-) -> Result<Vec<Requirement>> {
-    let mut requirements = Vec::new();
+) -> Result<Vec<Bound>> {
+    let mut output = Vec::new();
     for bound in bounds {
+        let current_knowns = knowns.clone().with(
+            Bounds {
+                items: output.clone(),
+            }
+            .into_knowns(),
+        );
         #[expect(clippy::single_match)]
         match bound {
             syn::TypeParamBound::Trait(bound) => {
@@ -56,11 +63,44 @@ pub fn parse_requirements(
                     &bound.path,
                     self_type,
                     PathContext::Regular,
-                    // TODO: do we need to pass previously parsed bounds on the item?
-                    &Bounds::EMPTY,
+                    &current_knowns,
                     error_level,
                 )?;
-                requirements.push(Requirement::Trait(trait_));
+                output.push(Bound::Type {
+                    type_: self_type.clone(),
+                    requirements: vec![Requirement::Trait(trait_.clone())],
+                    span: bound.span().clone().into_owned(),
+                });
+                // Add the trait's extra requirements (most commonly supertraits)
+                // and translate them to the current types.
+                let mut trait_bounds_mapping = ParamMapping::from_param_pairs(
+                    trait_
+                        .trait_()
+                        .explicit_params()
+                        .iter()
+                        .cloned()
+                        .zip(trait_.params().iter().cloned()),
+                );
+                trait_bounds_mapping.insert_type_mapping(
+                    trait_.trait_().self_param().clone().into(),
+                    self_type.clone(),
+                );
+                let trait_bounds = trait_
+                    .trait_()
+                    .bounds(context, error_level)?
+                    .substitute_params_internal(
+                        SubstitutionContext::new(
+                            context,
+                            &trait_bounds_mapping,
+                            &current_knowns,
+                            error_level,
+                        ),
+                        // No need to verify: we're constructing an input requirement,
+                        // not something that's already known.
+                        false,
+                    )?;
+
+                output.extend(trait_bounds.items);
             }
             syn::TypeParamBound::Lifetime(_)
             | syn::TypeParamBound::PreciseCapture(_)
@@ -68,67 +108,146 @@ pub fn parse_requirements(
             | _ => {}
         }
     }
-    Ok(requirements)
+    Ok(output)
 }
 
-impl Bound {
-    pub fn parse(
-        context: Definitions<'_>,
-        scope_path: &ScopePath,
-        type_: &syn::Type,
-        bounds: &Punctuated<syn::TypeParamBound, Token![+]>,
-        span: Span,
-        error_level: ErrorLevel,
-    ) -> Result<Self> {
-        let type_ = syn_type_to_type(
-            context,
-            scope_path,
-            type_,
-            PathContext::Regular,
-            // TODO: do we need to pass previously parsed bounds on the item?
-            &Bounds::EMPTY,
-            error_level,
-        )?;
+pub fn parse_bound(
+    context: Definitions<'_>,
+    scope_path: &ScopePath,
+    knowns: &Knowns,
+    type_: &syn::Type,
+    bounds: &Punctuated<syn::TypeParamBound, Token![+]>,
+    error_level: ErrorLevel,
+) -> Result<Vec<Bound>> {
+    let type_ = syn_type_to_type(
+        context,
+        scope_path,
+        type_,
+        PathContext::Regular,
+        knowns,
+        error_level,
+    )?;
 
-        Ok(Bound::Type {
-            requirements: parse_requirements(context, scope_path, &type_, bounds, error_level)?,
-            type_,
-            span,
-        })
-    }
-
-    pub fn parse_type_param(
-        context: Definitions<'_>,
-        scope_path: &ScopePath,
-        param: &syn::TypeParam,
-        error_level: ErrorLevel,
-    ) -> Result<Self> {
-        let type_ = syn::Type::Path(syn::TypePath {
-            qself: None,
-            path: syn::Path {
-                leading_colon: None,
-                segments: [syn::PathSegment {
-                    ident: param.ident.clone(),
-                    arguments: syn::PathArguments::None,
-                }]
-                .into_iter()
-                .collect(),
-            },
-        });
-        Self::parse(
-            context,
-            scope_path,
-            &type_,
-            &param.bounds,
-            param.span().into_owned(),
-            error_level,
-        )
-    }
+    parse_requirements(context, scope_path, knowns, &type_, bounds, error_level)
+}
+pub fn parse_type_param(
+    context: Definitions<'_>,
+    scope_path: &ScopePath,
+    knowns: &Knowns,
+    param: &syn::TypeParam,
+    error_level: ErrorLevel,
+) -> Result<Vec<Bound>> {
+    let type_ = syn::Type::Path(syn::TypePath {
+        qself: None,
+        path: syn::Path {
+            leading_colon: None,
+            segments: [syn::PathSegment {
+                ident: param.ident.clone(),
+                arguments: syn::PathArguments::None,
+            }]
+            .into_iter()
+            .collect(),
+        },
+    });
+    parse_bound(
+        context,
+        scope_path,
+        knowns,
+        &type_,
+        &param.bounds,
+        error_level,
+    )
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Default, Serialize, Deserialize)]
 pub struct Bounds {
     items: Vec<Bound>,
+}
+
+fn verify_bound(
+    context: SubstitutionContext<'_>,
+    type_: &Type,
+    trait_instance: &TraitInstance,
+    span: &Span,
+) -> Result<()> {
+    // The sizedness traits are compiler builtins: `core` declares them with
+    // `#[rustc_deny_explicit_impl]` and carries no impl for any of them. Every `T: Sized`
+    // drags `T: MetaSized` and `T: PointeeSized` along as supertraits, so all three have
+    // to be taken on faith or nothing with a `Sized` bound resolves.
+    if trait_instance.trait_().trait_path() == &WELL_KNOWN_TRAITS.pointee_sized
+        || trait_instance.trait_().trait_path() == &WELL_KNOWN_TRAITS.meta_sized
+        || trait_instance.trait_().trait_path() == &WELL_KNOWN_TRAITS.sized
+    {
+        return Ok(());
+    }
+
+    // `Copy`/`Clone` for tuples are derived by the compiler rather than written in `core`,
+    // so there is no impl to find.
+    if (trait_instance.trait_().trait_path() == &WELL_KNOWN_TRAITS.copy
+        || trait_instance.trait_().trait_path() == &WELL_KNOWN_TRAITS.clone)
+        && type_.is_tuple()
+    {
+        return Ok(());
+    }
+
+    if trait_instance.trait_().trait_path() == &WELL_KNOWN_TRAITS.tuple && type_.is_tuple() {
+        return Ok(());
+    }
+    if trait_instance.trait_().trait_path() == &WELL_KNOWN_TRAITS.fn_once
+        && let Type::Fn(type_) = &type_
+        && trait_instance.params().len() == 1
+        && let Some(trait_fn_args) = trait_instance.params()[0]
+            .as_type()
+            .and_then(|t| t.as_tuple())
+        && type_.arguments().len() == trait_fn_args.fields().len()
+        && type_
+            .arguments()
+            .iter()
+            .zip(trait_fn_args.fields())
+            .all(|(type_arg, trait_arg)| type_arg == trait_arg)
+    {
+        // TODO: check FnOnce/Fn/FnMut calling requirements,
+        // check return type
+        return Ok(());
+    }
+
+    // Nothing to decide yet. An inference variable may still turn into anything, and a
+    // generic parameter is only filled in per call site -- the bound travels on as a
+    // requirement and is verified once the substitution that settles it happens.
+    if type_.has_unknowns()
+        || trait_instance.has_unknowns()
+        || type_.has_type_params()
+        || trait_instance.has_type_params()
+    {
+        return Ok(());
+    }
+    if context.knowns.trait_impls(type_).contains(trait_instance) {
+        return Ok(());
+    }
+
+    context
+        .definitions
+        .trait_impl(
+            type_,
+            (trait_instance).into(),
+            context.knowns,
+            context.error_level,
+        )
+        .map_err(|err| {
+            Error::new_spanless_with_secondary(
+                ErrorId::TraitBoundNotSatisfied,
+                format!(
+                    "the trait bound `{}: {}` is not satisfied",
+                    type_, trait_instance
+                ),
+                "unsatisfied trait bound",
+                context.error_level,
+            )
+            .with_detail(span, "trait bound introduced here")
+            .with_details(err.details())
+        })?;
+
+    Ok(())
 }
 
 impl Bounds {
@@ -149,16 +268,24 @@ impl Bounds {
     pub fn parse(
         context: Definitions<'_>,
         scope_path: &ScopePath,
+        knowns: &Knowns,
         syn_generics: &syn::Generics,
         error_level: ErrorLevel,
     ) -> Result<Self> {
         let mut items = Vec::new();
         for param in &syn_generics.params {
+            let current_knowns = knowns.clone().with(
+                Self {
+                    items: items.clone(),
+                }
+                .into_knowns(),
+            );
             match param {
                 syn::GenericParam::Type(param) => {
-                    items.push(Bound::parse_type_param(
+                    items.extend(parse_type_param(
                         context,
                         scope_path,
+                        &current_knowns,
                         param,
                         error_level,
                     )?);
@@ -168,6 +295,12 @@ impl Bounds {
             }
         }
         for item in syn_generics.where_clause.iter().flat_map(|w| &w.predicates) {
+            let current_knowns = knowns.clone().with(
+                Self {
+                    items: items.clone(),
+                }
+                .into_knowns(),
+            );
             match item {
                 syn::WherePredicate::Lifetime(_) => {}
                 syn::WherePredicate::Type(item) => {
@@ -175,12 +308,12 @@ impl Bounds {
                         item.lifetimes.is_none(),
                         unsupported(item, "for<> trait bound", error_level)
                     );
-                    items.push(Bound::parse(
+                    items.extend(parse_bound(
                         context,
                         scope_path,
+                        &current_knowns,
                         &item.bounded_ty,
                         &item.bounds,
-                        item.span().into_owned(),
                         error_level,
                     )?);
                 }
@@ -200,12 +333,16 @@ impl Bounds {
     /// Bounds that still contain type parameters after substitution are
     /// kept in the output `Bounds`.
     ///
-    /// `context.current_bounds` holds the bounds of the enclosing items, already
+    /// `context.knowns` holds the bounds of the enclosing items, already
     /// substituted.
-    pub fn substitute_params(
+    pub fn substitute_params(&self, context: SubstitutionContext<'_>) -> Result<Bounds> {
+        self.substitute_params_internal(context, true)
+    }
+
+    fn substitute_params_internal(
         &self,
         context: SubstitutionContext<'_>,
-        known_impl: Option<&(Type, TraitInstance)>,
+        verify_requirements: bool,
     ) -> Result<Bounds> {
         let mut new_items = Vec::new();
         for bound in &self.items {
@@ -222,75 +359,10 @@ impl Bounds {
                 match requirement {
                     Requirement::Trait(trait_instance) => {
                         let new_trait_instance = trait_instance.substitute_params(context)?;
-                        if new_trait_instance.trait_().trait_path()
-                            == &WELL_KNOWN_TRAITS.pointee_sized
-                            || new_trait_instance.trait_().trait_path() == &WELL_KNOWN_TRAITS.sized
-                        {
-                            continue;
+                        if verify_requirements {
+                            verify_bound(context, &new_type, &new_trait_instance, span)?;
                         }
-
-                        // TODO: replace with proper tuple support
-                        if new_trait_instance.trait_().trait_path() == &WELL_KNOWN_TRAITS.copy
-                            && new_type == Type::UNIT
-                        {
-                            continue;
-                        }
-
-                        if new_trait_instance.trait_().trait_path() == &WELL_KNOWN_TRAITS.tuple
-                            && new_type.is_tuple()
-                        {
-                            continue;
-                        }
-                        if new_trait_instance.trait_().trait_path() == &WELL_KNOWN_TRAITS.fn_once
-                            && let Type::Fn(type_) = &new_type
-                            && new_trait_instance.params().len() == 1
-                            && let Some(trait_fn_args) = new_trait_instance.params()[0]
-                                .as_type()
-                                .and_then(|t| t.as_tuple())
-                            && type_.arguments().len() == trait_fn_args.fields().len()
-                            && type_
-                                .arguments()
-                                .iter()
-                                .zip(trait_fn_args.fields())
-                                .all(|(type_arg, trait_arg)| type_arg == trait_arg)
-                        {
-                            // TODO: check FnOnce/Fn/FnMut calling requirements,
-                            // check return type
-                            continue;
-                        }
-                        if known_impl == Some(&(new_type.clone(), new_trait_instance.clone())) {
-                            continue;
-                        }
-                        if new_type.has_type_params()
-                            || new_trait_instance
-                                .params()
-                                .iter()
-                                .any(|p| p.as_type().is_some_and(|t| t.has_type_params()))
-                        {
-                            new_requirements.push(Requirement::Trait(new_trait_instance));
-                        } else {
-                            let trait_impl = context
-                                .definitions
-                                .trait_impl(
-                                    &new_type,
-                                    (&new_trait_instance).into(),
-                                    context.error_level,
-                                )
-                                .map_err(|err| {
-                                    Error::new_spanless_with_secondary(
-                                        ErrorId::TraitBoundNotSatisfied,
-                                        format!(
-                                            "the trait bound `{}: {}` is not satisfied",
-                                            new_type, new_trait_instance
-                                        ),
-                                        "unsatisfied trait bound",
-                                        context.error_level,
-                                    )
-                                    .with_detail(span, "trait bound introduced here")
-                                    .with_details(err.details())
-                                })?;
-                            new_items.extend_from_slice(trait_impl.generics().bounds().items());
-                        }
+                        new_requirements.push(Requirement::Trait(new_trait_instance.clone()));
                     }
                 }
             }
@@ -304,10 +376,6 @@ impl Bounds {
         }
 
         Ok(Bounds { items: new_items })
-    }
-
-    pub fn items(&self) -> &[Bound] {
-        &self.items
     }
 
     pub fn trait_impls(&self, type_: &Type) -> Vec<TraitInstance> {
@@ -327,5 +395,50 @@ impl Bounds {
             }
         }
         output
+    }
+
+    pub fn with_bounds(mut self, other: Vec<Bound>) -> Bounds {
+        self.items.extend(other);
+        self
+    }
+
+    pub fn to_knowns(&self) -> Knowns {
+        Knowns(self.clone())
+    }
+
+    pub fn into_knowns(self) -> Knowns {
+        Knowns(self)
+    }
+
+    pub fn to_knowns_with(&self, other: &Knowns) -> Knowns {
+        self.clone().into_knowns().with(other.clone())
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Default, Serialize, Deserialize)]
+pub struct Knowns(Bounds);
+
+impl Knowns {
+    pub const EMPTY: Self = Self(Bounds::EMPTY);
+
+    pub fn empty() -> Self {
+        Self(Bounds::empty())
+    }
+
+    pub fn with(mut self, other: Knowns) -> Knowns {
+        self.0.items.extend(other.0.items);
+        self
+    }
+
+    pub fn substitute_params(&self, context: SubstitutionContext<'_>) -> Result<Knowns> {
+        self.0.substitute_params_internal(context, false).map(Self)
+    }
+
+    pub fn trait_impls(&self, type_: &Type) -> Vec<TraitInstance> {
+        self.0.trait_impls(type_)
+    }
+
+    pub fn add(&mut self, bound: Bound) {
+        self.0.add(bound);
     }
 }

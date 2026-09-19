@@ -1,7 +1,7 @@
 use {
     crate::{
         ErrorLevel, Result, bail,
-        definitions::{Bounds, SubstitutionContext},
+        definitions::{Knowns, SubstitutionContext},
         error::WithErrSpan,
         execution::{Block, FrameLayout, format::BodyDisplay, frame_layout::DROP_ARG_MEMORY},
         packages::Definitions,
@@ -20,7 +20,8 @@ pub struct Body {
     arguments: Vec<LocalId>,
     return_place: LocalId,
     block: Block,
-    bounds: Bounds,
+    // TODO: remove?
+    knowns: Knowns,
 }
 
 impl Body {
@@ -31,7 +32,7 @@ impl Body {
         arguments: Vec<LocalId>,
         return_place: LocalId,
         block: Block,
-        bounds: Bounds,
+        knowns: Knowns,
     ) -> Result<Self> {
         for (local, type_) in &locals {
             if type_.has_inference_variables() {
@@ -74,7 +75,7 @@ impl Body {
             arguments,
             return_place,
             block,
-            bounds,
+            knowns,
         })
     }
 
@@ -108,10 +109,6 @@ impl Body {
         BodyDisplay::new(self)
     }
 
-    pub fn bounds(&self) -> &Bounds {
-        &self.bounds
-    }
-
     /// Lay the locals out end to end, in declaration order.
     pub fn frame_layout(&self, context: Definitions<'_>) -> Result<FrameLayout> {
         let mut offset = DROP_ARG_MEMORY.end;
@@ -138,9 +135,11 @@ impl Body {
         if context.mapping.is_empty() {
             return Ok(self.clone());
         }
-        let bounds = self.bounds.substitute_params(context, None)?;
-        let current_bounds = context.extended_bounds(&bounds);
-        let context = context.with_bounds(&current_bounds);
+        let knowns = self
+            .knowns
+            .substitute_params(context)?
+            .with(context.knowns.clone());
+        let context = context.with_knowns(&knowns);
 
         let mut locals = IndexMap::with_capacity(self.locals.len());
         for (local, type_) in &self.locals {
@@ -152,7 +151,7 @@ impl Body {
             arguments: self.arguments.clone(),
             return_place: self.return_place.clone(),
             block: self.block.substitute_params(context)?,
-            bounds,
+            knowns,
         })
     }
 }

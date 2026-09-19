@@ -10,7 +10,7 @@ use {
         scope::UnnamedScopeId,
     },
     serde::{Deserialize, Serialize},
-    std::fmt::Display,
+    std::fmt::{self, Debug, Display, Formatter},
     syn::{Ident, spanned::Spanned},
 };
 
@@ -54,7 +54,7 @@ pub enum ScopePathComponent {
 }
 
 impl Display for ScopePathComponent {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+    fn fmt(&self, f: &mut Formatter<'_>) -> fmt::Result {
         match self {
             Self::Module(ident) => write!(f, "Module({})", ident),
             Self::Type(ident) => write!(f, "Type({})", ident),
@@ -116,14 +116,28 @@ impl ScopePathComponent {
 /// For now, we consider each package to only have one target.
 /// For the current crate, it's the target currently being executed.
 /// For a dependency crate, it's the lib target.
-#[derive(Debug, Clone, PartialEq, Eq, Hash, PartialOrd, Ord, Serialize, Deserialize)]
+#[derive(Clone, PartialEq, Eq, Hash, PartialOrd, Ord, Serialize, Deserialize)]
 pub struct ScopePath {
     package_id: PackageId,
     components: Vec<ScopePathComponent>,
 }
 
+impl Debug for ScopePath {
+    fn fmt(&self, f: &mut Formatter<'_>) -> fmt::Result {
+        const VERBOSE_DEBUG: bool = false;
+        if VERBOSE_DEBUG {
+            f.debug_struct("ScopePath")
+                .field("package_id", &self.package_id)
+                .field("components", &self.components)
+                .finish()
+        } else {
+            write!(f, "{}", self)
+        }
+    }
+}
+
 impl Display for ScopePath {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+    fn fmt(&self, f: &mut Formatter<'_>) -> fmt::Result {
         write!(f, "{}", self.package_id.display())?;
         for (i, component) in self.components.iter().enumerate() {
             if !(i == 0 && self.package_id == *LANGUAGE_PRELUDE_PACKAGE_ID) {
@@ -283,7 +297,7 @@ pub struct EnumVariantPath {
 }
 
 impl Display for EnumVariantPath {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+    fn fmt(&self, f: &mut Formatter<'_>) -> fmt::Result {
         write!(f, "{}::{}", self.enum_scope, self.variant)
     }
 }

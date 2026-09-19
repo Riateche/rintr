@@ -2,7 +2,7 @@ use {
     crate::{
         bail,
         definitions::{
-            Bounds, ConstParameter, EnumVariantDefinition, FunctionDefinition, ImplItemDefinition,
+            ConstParameter, EnumVariantDefinition, FunctionDefinition, ImplItemDefinition, Knowns,
             TraitInstance,
         },
         error::{ErrorLevel, Result, WithErrSpan},
@@ -80,8 +80,7 @@ pub struct ResolvePathArgs<'a> {
     pub path: &'a syn::Path,
     pub namespace: NamespaceKind,
     pub path_context: PathContext,
-    /// Bounds in effect where the path is written.
-    pub current_bounds: &'a Bounds,
+    pub knowns: &'a Knowns,
     pub error_level: ErrorLevel,
 }
 
@@ -217,7 +216,7 @@ impl ResolvedPath {
                             .require_definitions(ctx.path, ctx.error_level)?,
                         item,
                         true,
-                        ctx.current_bounds,
+                        ctx.knowns,
                         ctx.error_level,
                     )
                     .or_err_span(&ctx.segment.span())?;
@@ -264,7 +263,7 @@ pub struct SegmentContext<'a> {
     pub interpreter: ResolverEnv<'a>,
     pub path_context: PathContext,
     /// Bounds in effect where the path is written.
-    pub current_bounds: &'a Bounds,
+    pub knowns: &'a Knowns,
     pub error_level: ErrorLevel,
     /// Scope that contains the original path (for visibility resolution
     /// and determining imported traits).
@@ -348,7 +347,7 @@ impl ResolutionPos {
                 ctx.interpreter
                     .require_definitions(ctx.path, ctx.error_level)?,
                 scope_path,
-                ctx.current_bounds,
+                ctx.knowns,
                 ctx.error_level,
             ),
             ResolutionPos::Type(type_) => Ok(Some(type_.clone())),

@@ -62,7 +62,7 @@ impl MethodCallExpression {
         &self,
         context: &mut AnalysisContext<'_>,
     ) -> Result<Option<(Expression, Type, MethodDefinition)>> {
-        if self.receiver.type_.is_unknown() {
+        if self.receiver.type_.has_inference_variables() {
             // Searching for the method now would match it against a type we haven't
             // inferred yet and bind the call to whatever turned up. Wait for the
             // receiver instead; if it never resolves, that is the error to report.
@@ -89,10 +89,9 @@ impl MethodCallExpression {
                 let method = match find_matching_method(
                     context.interpreter,
                     &context.scope_path,
-                    Some(context.binding_frames),
                     &receiver_type,
                     &self.syn_repr.method,
-                    context.bounds,
+                    context.knowns,
                     context.error_level,
                 ) {
                     Ok(method) => method,
@@ -193,7 +192,7 @@ impl MethodCallExpression {
             PathContext::Regular,
             params.params(),
             turbofish,
-            context.bounds,
+            context.knowns,
             context.error_level,
         )
         .or_err_span(&turbofish.span())?;
@@ -228,7 +227,7 @@ impl MethodCallExpression {
                 "missing impl or trait generics for method",
             )?);
         let mut method = method
-            .substitute_params(context.substitution(&mapping), None)
+            .substitute_params(context.substitution(&mapping))
             .or_err_span(self.syn_repr.method.span())?;
         if let Some(turbofish) = &self.syn_repr.turbofish
             // `::<>`, or a turbofish carrying only lifetimes, provides nothing to match
@@ -242,7 +241,7 @@ impl MethodCallExpression {
         {
             let mapping = self.explicit_param_mapping(&method, turbofish, context)?;
             method = method
-                .substitute_params(context.substitution(&mapping), None)
+                .substitute_params(context.substitution(&mapping))
                 .or_err_span(self.syn_repr.method.span())?;
         }
         let method_receiver_type = method

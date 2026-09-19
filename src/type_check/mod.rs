@@ -143,6 +143,12 @@ pub fn insert_unknowns_mapping(
     for (param, value) in params.pairs() {
         let key = if let Some(value_param) = value.to_param() {
             if &value_param == param {
+                if known_params.contains(param) {
+                    // The parameter is one of the parameters being analysed here, so it is
+                    // already pinned: `Self::N` inside a trait's default method names *this*
+                    // `Self`, not a fresh one to infer.
+                    continue;
+                }
                 // The parameter was never instantiated.
                 param.clone()
             } else if !known_params.contains(&value_param) {

@@ -3,7 +3,7 @@
 use {
     crate::{
         bail,
-        definitions::{Bounds, SubstitutionContext},
+        definitions::{Knowns, SubstitutionContext},
         error::{Context, ErrorLevel, Result, WithErrSpan},
         execution::MemoryRef,
         packages::Definitions,
@@ -34,7 +34,7 @@ impl FieldsDefinitionKind {
         context: Definitions<'_>,
         enum_scope_path: &ScopePath,
         item: &syn::Fields,
-        current_bounds: &Bounds,
+        knowns: &Knowns,
         error_level: ErrorLevel,
     ) -> Result<Self> {
         match item {
@@ -50,7 +50,7 @@ impl FieldsDefinitionKind {
                             enum_scope_path,
                             f,
                             index,
-                            current_bounds,
+                            knowns,
                             error_level,
                         )
                         .map(|f| (f.ident().expect("missing name for named field").clone(), f))
@@ -70,7 +70,7 @@ impl FieldsDefinitionKind {
                             enum_scope_path,
                             f,
                             index,
-                            current_bounds,
+                            knowns,
                             error_level,
                         )
                     })
@@ -325,7 +325,7 @@ impl FieldDefinition {
         scope_path: &ScopePath,
         item: &syn::Field,
         index: usize,
-        current_bounds: &Bounds,
+        knowns: &Knowns,
         error_level: ErrorLevel,
     ) -> Result<Self> {
         Ok(Self {
@@ -337,7 +337,7 @@ impl FieldDefinition {
                 scope_path,
                 &item.ty,
                 PathContext::Regular,
-                current_bounds,
+                knowns,
                 error_level,
             )?,
         })

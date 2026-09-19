@@ -37,8 +37,7 @@ pub fn lookup_type_associated_item(
             only_methods_with_receiver: false,
             only_in_scope: true,
             from_scope_path: ctx.original_scope_path,
-            binding_frames: None,
-            current_bounds: ctx.current_bounds,
+            knowns: ctx.knowns,
             error_level,
             namespace: Some(ctx.segment_namespace),
         };
@@ -93,7 +92,12 @@ pub fn lookup_trait_item(ctx: SegmentContext<'_>, pos: &ResolutionPos) -> Result
                 qself_type
             );
             let impl_ = definitions
-                .trait_impl(qself_type, (&trait_instance).into(), error_level)
+                .trait_impl(
+                    qself_type,
+                    (&trait_instance).into(),
+                    ctx.knowns,
+                    error_level,
+                )
                 .or_err_span(&ctx.segment.span())
                 .map_err(|err| {
                     if err.id() == ErrorId::ConflictingTraitImpl {
@@ -134,7 +138,7 @@ pub fn lookup_trait_item(ctx: SegmentContext<'_>, pos: &ResolutionPos) -> Result
         } else {
             // `Trait::method(receiver, ..)` -- no `Self` named, so the path resolves to the
             // trait's own declaration. `Self` and the trait's parameters are returned as `Type::Infer`.
-            let definition = trait_instance.definition(definitions, error_level)?;
+            let definition = trait_instance.definition(definitions, ctx.knowns, error_level)?;
             let item = definition.item(&ctx.segment.ident)?;
             if item.namespace() == ctx.segment_namespace {
                 return Ok(ResolvedPath::ImplItem(item.clone()));

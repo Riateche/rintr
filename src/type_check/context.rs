@@ -2,7 +2,7 @@ use {
     crate::{
         Context, Error, ErrorId, ErrorLevel, Result, ScopePath, bail,
         definitions::{
-            Bounds, ConstParameterValue, ParamMapping, Parameter, ParameterValue, Parameters,
+            ConstParameterValue, Knowns, ParamMapping, Parameter, ParameterValue, Parameters,
             SubstitutionContext,
         },
         error::ErrorDetail,
@@ -28,9 +28,9 @@ pub struct AnalysisContext<'a> {
     pub syn_repr: &'a SynFnOrConst,
     pub type_: &'a Type,
     pub known_params: &'a [Parameter],
-    /// Bounds declared on the function or const being analysed and on the `impl` block
-    /// or trait it belongs to.
-    pub bounds: &'a Bounds,
+    /// Information from bounds declared on the function or const being analysed
+    /// and on the `impl` block or trait it belongs to.
+    pub knowns: &'a Knowns,
     pub binding_frames: &'a mut BindingFrames,
     /// ```text
     /// ≥1 - infer left side of binary / base of unary based on return type;
@@ -62,7 +62,7 @@ impl<'a> AnalysisContext<'a> {
     where
         'a: 'm,
     {
-        SubstitutionContext::new(self.interpreter, mapping, self.bounds, self.error_level)
+        SubstitutionContext::new(self.interpreter, mapping, self.knowns, self.error_level)
     }
 
     pub fn create_unknown_type(&mut self) -> UnknownType {
@@ -77,7 +77,7 @@ impl<'a> AnalysisContext<'a> {
             &self.scope_path,
             type_,
             PathContext::Regular,
-            self.bounds,
+            self.knowns,
             self.error_level,
         )
     }
@@ -183,7 +183,7 @@ impl<'a> AnalysisContext<'a> {
             syn_repr: self.syn_repr,
             type_: self.type_,
             known_params: self.known_params,
-            bounds: self.bounds,
+            knowns: self.knowns,
             binding_frames: self.binding_frames,
             strength: self.strength,
             had_progress: self.had_progress,

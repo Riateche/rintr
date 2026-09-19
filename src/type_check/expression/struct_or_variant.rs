@@ -72,7 +72,7 @@ impl StructOrVariantExpression {
             syn_repr.qself.as_ref(),
             &syn_repr.path,
             PathContext::Regular,
-            context.bounds,
+            context.knowns,
             context.error_level,
         )?;
 

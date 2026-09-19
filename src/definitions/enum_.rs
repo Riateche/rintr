@@ -3,7 +3,7 @@ use {
     crate::{
         Error, ErrorId, bail,
         definitions::{
-            Bounds, FieldsDefinitionKind, FunctionDefinition, Parameter, Parameters,
+            FieldsDefinitionKind, FunctionDefinition, Knowns, Parameter, Parameters,
             SubstitutionContext,
         },
         ensure,
@@ -186,8 +186,10 @@ impl EnumDefinition {
     ) -> Result<Self> {
         let repr_discriminant_type = parse_repr(&item.0.syn_item.attrs)?;
         let discriminant_type = repr_discriminant_type.unwrap_or(IntegerType::ISize);
-        let bounds = context.scope_bounds(enum_scope_path, error_level)?;
-        let type_params = Parameters::new(item.params().to_vec(), bounds);
+        // Enums don't inherit knowns from outer items.
+        let bounds = context.scope_bounds(enum_scope_path, &Knowns::EMPTY, error_level)?;
+        let params = Parameters::new(item.params().to_vec(), bounds);
+        let knowns = params.bounds().clone().into_knowns();
         let mut variants = IndexMap::<_, SerdeRc<Arc<EnumVariantDefinitionInfo>>>::default();
         let mut previous_discriminant_value = None;
         for variant_item in &item.0.syn_item.variants {
@@ -197,7 +199,7 @@ impl EnumDefinition {
                 variant_item,
                 discriminant_type,
                 previous_discriminant_value,
-                type_params.bounds(),
+                &knowns,
                 error_level,
             )?;
             if variants
@@ -224,7 +226,7 @@ impl EnumDefinition {
             ident: item.0.syn_item.ident.clone(),
             repr_discriminant_type,
             discriminant_type,
-            params: type_params,
+            params,
             variants,
         })))
     }
@@ -348,9 +350,9 @@ impl EnumDefinition {
     }
 
     pub fn substitute_params(&self, context: SubstitutionContext<'_>) -> Result<Self> {
-        let params = self.0.params.substitute_params(context, None)?;
-        let current_bounds = context.extended_bounds(params.bounds());
-        let context = context.with_bounds(&current_bounds);
+        let params = self.0.params.substitute_params(context)?;
+        let knowns = params.bounds().to_knowns_with(context.knowns);
+        let context = context.with_knowns(&knowns);
 
         Ok(Self(Arc::new(EnumDefinitionInner {
             params,
@@ -632,14 +634,14 @@ impl EnumVariantDefinitionInfo {
         item: &syn::Variant,
         discriminant_type: IntegerType,
         previous_discriminant_value: Option<EnumVariantDiscriminantValue>,
-        current_bounds: &Bounds,
+        knowns: &Knowns,
         error_level: ErrorLevel,
     ) -> Result<Self> {
         let fields = FieldsDefinitionKind::parse(
             context,
             enum_scope_path,
             &item.fields,
-            current_bounds,
+            knowns,
             error_level,
         )?;
 
@@ -649,6 +651,7 @@ impl EnumVariantDefinitionInfo {
             discriminant: parse_discriminant_repr(
                 context,
                 enum_scope_path,
+                knowns,
                 item,
                 discriminant_type,
                 previous_discriminant_value,
@@ -763,6 +766,7 @@ impl EnumVariantDefinition {
 fn parse_discriminant_repr(
     context: Definitions<'_>,
     enum_scope_path: &ScopePath,
+    knowns: &Knowns,
     item: &syn::Variant,
     discriminant_type: IntegerType,
     previous: Option<EnumVariantDiscriminantValue>,
@@ -784,6 +788,7 @@ fn parse_discriminant_repr(
         &ConstAnalysisInput::new(
             Arc::new(SynConst::Discriminant(item.clone())),
             None,
+            knowns.clone(),
             discriminant_type.into(),
             enum_scope_path.clone(),
         ),

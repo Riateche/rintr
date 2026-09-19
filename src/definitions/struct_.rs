@@ -3,7 +3,8 @@
 use {
     crate::{
         definitions::{
-            FieldsDefinitionKind, FunctionDefinition, Parameter, Parameters, SubstitutionContext,
+            FieldsDefinitionKind, FunctionDefinition, Knowns, Parameter, Parameters,
+            SubstitutionContext,
         },
         error::{Error, ErrorId, ErrorLevel, Result},
         packages::Definitions,
@@ -154,12 +155,14 @@ impl StructDefinition {
         type_parameters: Vec<Parameter>,
         error_level: ErrorLevel,
     ) -> Result<Self> {
-        let bounds = context.scope_bounds(struct_scope_path, error_level)?;
+        // Structs don't inherit knowns from outer items.
+        let bounds = context.scope_bounds(struct_scope_path, &Knowns::EMPTY, error_level)?;
+        let knowns = bounds.to_knowns();
         let fields = FieldsDefinitionKind::parse(
             context,
             struct_scope_path,
             &item.fields,
-            &bounds,
+            &knowns,
             error_level,
         )?;
         Ok(Self(Arc::new(StructDefinitionInner {
@@ -223,9 +226,9 @@ impl StructDefinition {
     }
 
     pub fn substitute_params(&self, context: SubstitutionContext<'_>) -> Result<Self> {
-        let params = self.0.params.substitute_params(context, None)?;
-        let current_bounds = context.extended_bounds(params.bounds());
-        let context = context.with_bounds(&current_bounds);
+        let params = self.0.params.substitute_params(context)?;
+        let knowns = params.bounds().to_knowns().with(context.knowns.clone());
+        let context = context.with_knowns(&knowns);
 
         Ok(Self(Arc::new(StructDefinitionInner {
             params,

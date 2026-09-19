@@ -83,7 +83,7 @@ fn resolve_path_as_type_single_stage(
                         .require_definitions(args.path, args.error_level)?,
                     &item,
                     true,
-                    args.current_bounds,
+                    args.knowns,
                     error_level,
                 )?))
             }
@@ -99,7 +99,7 @@ fn resolve_path_as_type_single_stage(
                         .require_definitions(args.path, args.error_level)?,
                     &item,
                     true,
-                    args.current_bounds,
+                    args.knowns,
                     error_level,
                 )?))
             }
@@ -119,7 +119,7 @@ fn resolve_path_as_type_single_stage(
                         .require_definitions(args.path, args.error_level)?,
                     &item,
                     true,
-                    args.current_bounds,
+                    args.knowns,
                     error_level,
                 )
                 .or_err_span(&args.path.span())
@@ -225,6 +225,7 @@ fn lookup_explicit_segment_in_type_params_and_namespace(
                                 .enum_definition(
                                     ctx.interpreter
                                         .require_definitions(ctx.path, ctx.error_level)?,
+                                    ctx.knowns,
                                     ctx.error_level,
                                 )
                                 .or_err_span(&ctx.path.span())?
@@ -266,6 +267,7 @@ fn lookup_explicit_segment_in_type_params_and_namespace(
                                 .enum_definition(
                                     ctx.interpreter
                                         .require_definitions(ctx.path, ctx.error_level)?,
+                                    ctx.knowns,
                                     ctx.error_level,
                                 )
                                 .or_err_span(&ctx.path.span())?
@@ -506,7 +508,7 @@ fn resolve_path_single_stage(
         path,
         namespace,
         path_context,
-        current_bounds,
+        knowns,
         error_level,
     } = args;
     // `Definitions` is `Copy`; take it out of the `&mut` borrow of `args`.
@@ -531,7 +533,7 @@ fn resolve_path_single_stage(
             original_scope_path,
             &qself.ty,
             *path_context,
-            current_bounds,
+            knowns,
             *error_level,
         )?;
         if qself.position == 0 {
@@ -549,7 +551,7 @@ fn resolve_path_single_stage(
                 &trait_path,
                 &qself_type,
                 *path_context,
-                current_bounds,
+                knowns,
                 *error_level,
             )?;
             pos = ResolutionPos::Trait(trait_);
@@ -575,7 +577,7 @@ fn resolve_path_single_stage(
             interpreter: context,
             error_level: *error_level,
             path_context: *path_context,
-            current_bounds,
+            knowns,
             path,
             original_scope_path,
             segment_namespace,

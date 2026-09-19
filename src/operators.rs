@@ -70,6 +70,7 @@ pub struct WellKnownTraits {
     pub tuple: TraitPath,
 
     pub sized: TraitPath,
+    pub meta_sized: TraitPath,
     pub pointee_sized: TraitPath,
 }
 
@@ -120,6 +121,7 @@ impl WellKnownTraits {
             tuple: trait_("core::marker::Tuple"),
 
             sized: trait_("core::marker::Sized"),
+            meta_sized: trait_("core::marker::MetaSized"),
             pointee_sized: trait_("core::marker::PointeeSized"),
         }
     }
@@ -155,6 +157,7 @@ impl WellKnownTraits {
             ("not", &self.not),
             ("partial_eq", &self.partial_eq),
             ("partial_ord", &self.partial_ord),
+            ("meta_sized", &self.meta_sized),
             ("pointee_sized", &self.pointee_sized),
             ("range_bounds", &self.range_bounds),
             ("rem", &self.rem),

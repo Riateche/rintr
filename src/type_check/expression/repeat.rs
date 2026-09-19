@@ -34,7 +34,7 @@ impl RepeatExpression {
             &context.scope_path,
             &syn_repr.len,
             &Type::USIZE,
-            context.bounds,
+            context.knowns,
             context.error_level,
         )?;
         Ok(Self {
@@ -72,7 +72,9 @@ impl RepeatExpression {
         // at the call site rather than here.
         if context.ensure_full_resolution
             && !self.value.type_.has_type_params()
-            && !context.interpreter.is_copy(&self.value.type_)
+            && !context
+                .interpreter
+                .is_copy(&self.value.type_, context.knowns)
         {
             results.add(Err(Error::new(
                 ErrorId::TraitBoundNotSatisfied,

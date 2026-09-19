@@ -23,7 +23,7 @@ pub fn parse_tuple_struct_pattern(
         &context.scope_path,
         syn_repr.qself.as_ref(),
         &syn_repr.path,
-        context.bounds,
+        context.knowns,
         context.error_level,
     )?;
     if let Some(type_params) = resolved.type_params() {

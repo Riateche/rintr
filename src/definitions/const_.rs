@@ -4,8 +4,7 @@ use {
     crate::{
         ScopePath, bail,
         definitions::{
-            Bounds, ParamMapping, Parameters, SubstitutionContext, TraitInstance,
-            trait_::instantiated_trait,
+            ImplOrTraitInfo, Knowns, ParamMapping, Parameters, SubstitutionContext, TraitInstance,
         },
         error::{Context, Error, ErrorId, ErrorLevel, Result, WithErrSpan},
         execution,
@@ -82,7 +81,7 @@ impl ConstItem {
                         error_level,
                     )
                 },
-                || ConstDefinition::parse_non_impl(context, parent, &self.0.item, error_level),
+                || ConstDefinition::parse_free_standing(context, parent, &self.0.item, error_level),
             )
     }
 }
@@ -94,7 +93,10 @@ struct ConstDefinitionInner {
     ident: Ident,
     type_: Type,
     self_type: Option<Type>,
+    trait_instance: Option<TraitInstance>,
     impl_or_trait_params: Option<Parameters>,
+    // Knowns of the outer trait or impl (if any).
+    knowns: Knowns,
     /// Whether this const is declared in a `trait` rather than an `impl`. A trait const
     /// is a placeholder until `Self` is known.
     is_trait_item: bool,
@@ -124,8 +126,8 @@ impl Hash for ConstDefinition {
 }
 
 impl ConstDefinition {
-    /// Parse a `const` item outside of an `impl`.
-    pub fn parse_non_impl(
+    /// Parse a `const` item outside of an `impl` or `trait`.
+    pub fn parse_free_standing(
         context: Definitions<'_>,
         parent_scope_path: &ScopePath,
         item: &syn::ItemConst,
@@ -137,20 +139,23 @@ impl ConstDefinition {
             &item.ty,
             PathContext::Regular,
             // A free-standing `const` has no generics and lives in module scope.
-            &Bounds::EMPTY,
+            &Knowns::EMPTY,
             error_level,
         )?;
         let data = ConstDefinitionInner {
             parent_scope_path: parent_scope_path.clone(),
             ident: item.ident.clone(),
             self_type: None,
+            trait_instance: None,
             impl_or_trait_params: None,
+            knowns: Knowns::empty(),
             is_trait_item: false,
             type_: type_.clone(),
             expr: Some(Arc::new((*item.expr).clone())),
             body: Some(ConstAnalysisInput::new(
                 Arc::new(item.clone().into()),
                 None,
+                Knowns::empty(),
                 type_,
                 parent_scope_path.clone(),
             )),
@@ -160,11 +165,10 @@ impl ConstDefinition {
     }
 
     /// Parse a `const` item inside an `impl`.
-    pub fn parse_impl(
+    pub fn parse_in_impl(
         context: Definitions<'_>,
         parent_scope_path: &ScopePath,
-        self_type: &Type,
-        impl_params: Parameters,
+        impl_info: &ImplOrTraitInfo,
         item: &syn::ImplItemConst,
         error_level: ErrorLevel,
     ) -> Result<Self> {
@@ -173,20 +177,25 @@ impl ConstDefinition {
             parent_scope_path,
             &item.ty,
             PathContext::Regular,
-            impl_params.bounds(),
+            impl_info.knowns,
             error_level,
         )?;
         let data = ConstDefinitionInner {
             parent_scope_path: parent_scope_path.clone(),
             ident: item.ident.clone(),
-            self_type: Some(self_type.clone()),
-            impl_or_trait_params: Some(impl_params.clone()),
+            self_type: Some(impl_info.self_type.clone()),
+            trait_instance: impl_info.trait_instance.cloned(),
+            impl_or_trait_params: Some(impl_info.params.clone()),
+            // Consts cannot have generics of their own, so all knowns are from the parent block.
+            knowns: impl_info.knowns.clone(),
             is_trait_item: false,
             type_: type_.clone(),
             expr: Some(Arc::new(item.expr.clone())),
+            // TODO: remove duplicated fields from input
             body: Some(ConstAnalysisInput::new(
                 Arc::new(item.clone().into()),
-                Some(impl_params),
+                Some(impl_info.params.clone()),
+                impl_info.knowns.clone(),
                 type_,
                 parent_scope_path.clone(),
             )),
@@ -197,11 +206,10 @@ impl ConstDefinition {
 
     /// Parse a `const` item inside a `trait`.
     /// Note: `self_type` is always the trait's `Self` parameter.
-    pub fn parse_trait(
+    pub fn parse_in_trait(
         context: Definitions<'_>,
         parent_scope_path: &ScopePath,
-        self_type: &Type,
-        trait_params: Parameters,
+        trait_info: &ImplOrTraitInfo,
         item: &syn::TraitItemConst,
         error_level: ErrorLevel,
     ) -> Result<Self> {
@@ -210,24 +218,29 @@ impl ConstDefinition {
             parent_scope_path,
             &item.ty,
             PathContext::Regular,
-            trait_params.bounds(),
+            trait_info.knowns,
             error_level,
         )?;
         let data = ConstDefinitionInner {
             parent_scope_path: parent_scope_path.clone(),
             ident: item.ident.clone(),
-            self_type: Some(self_type.clone()),
-            impl_or_trait_params: Some(trait_params.clone()),
+            self_type: Some(trait_info.self_type.clone()),
+            trait_instance: trait_info.trait_instance.cloned(),
+            impl_or_trait_params: Some(trait_info.params.clone()),
+            // Consts cannot have generics of their own, so all bounds and knowns are from the parent block.
+            knowns: trait_info.knowns.clone(),
             is_trait_item: true,
             type_: type_.clone(),
             expr: item
                 .default
                 .as_ref()
                 .map(|(_eq, expr)| Arc::new(expr.clone())),
+            // TODO: avoid duplicating data in analysis input, but make sure the input is not substituted
             body: if item.default.is_some() {
                 Some(ConstAnalysisInput::new(
                     Arc::new(item.clone().into()),
-                    Some(trait_params),
+                    Some(trait_info.params.clone()),
+                    trait_info.knowns.clone(),
                     type_,
                     parent_scope_path.clone(),
                 ))
@@ -259,25 +272,40 @@ impl ConstDefinition {
         Arc::make_mut(&mut self.0).impl_or_trait_params.as_mut()
     }
 
-    pub fn substitute_params(
+    pub fn knowns(&self) -> &Knowns {
+        &self.0.knowns
+    }
+
+    pub fn substitute_params(&self, context: SubstitutionContext<'_>) -> Result<ConstDefinition> {
+        self.substitute_params_only(context)?
+            .trait_default_to_concrete(context.definitions, context.error_level)
+    }
+
+    /// Apply the mapping without then looking up the implementation behind a trait item.
+    ///
+    /// Only [`Self::resolve_trait_item`] wants this: it has already decided which item
+    /// runs, and going through [`Self::substitute_params`] to instantiate that item would
+    /// make it decide again, forever.
+    pub fn substitute_params_only(
         &self,
         context: SubstitutionContext<'_>,
-        known_impl: Option<&(Type, TraitInstance)>,
     ) -> Result<ConstDefinition> {
-        let impl_or_trait_params = if let Some(g) = &self.0.impl_or_trait_params {
-            Some(g.substitute_params(context, known_impl)?)
-        } else {
-            None
-        };
-        // The bounds of the `impl` block or trait the const belongs to hold within it.
-        let current_bounds = match &impl_or_trait_params {
-            Some(params) => context.extended_bounds(params.bounds()),
-            None => context.current_bounds.clone(),
-        };
-        let context = context.with_bounds(&current_bounds);
+        let impl_or_trait_params = self
+            .0
+            .impl_or_trait_params
+            .as_ref()
+            .map(|t| t.substitute_params(context))
+            .transpose()?;
+        let knowns = self
+            .0
+            .knowns
+            .substitute_params(context)?
+            .with(context.knowns.clone());
+        let context = context.with_knowns(&knowns);
 
-        Self(Arc::new(ConstDefinitionInner {
+        Ok(Self(Arc::new(ConstDefinitionInner {
             impl_or_trait_params,
+            knowns: knowns.clone(),
             parent_scope_path: self.0.parent_scope_path.clone(),
             ident: self.0.ident.clone(),
             type_: self.0.type_.substitute_params(context)?,
@@ -287,40 +315,55 @@ impl ConstDefinition {
                 .as_ref()
                 .map(|t| t.substitute_params(context))
                 .transpose()?,
+            trait_instance: self
+                .0
+                .trait_instance
+                .as_ref()
+                .map(|t| t.substitute_params(context))
+                .transpose()?,
             is_trait_item: self.0.is_trait_item,
             expr: self.0.expr.clone(),
             body: self.0.body.clone(),
-        }))
-        .resolve_trait_item(context.definitions, known_impl, context.error_level)
+        })))
     }
 
     /// Replace a trait const with the one its implementation provides, once `Self` is
     /// known. An implementation that doesn't override it keeps the trait's default.
-    fn resolve_trait_item(
+    fn trait_default_to_concrete(
         self,
         context: Definitions<'_>,
-        known_impl: Option<&(Type, TraitInstance)>,
         error_level: ErrorLevel,
     ) -> Result<Self> {
         if !self.0.is_trait_item {
             return Ok(self);
         }
-        if known_impl.is_some() {
-            // We're already in a trait impl, so there is no need to substitute.
+        if self
+            .0
+            .body
+            .as_ref()
+            .is_none_or(|input| !input.is_in_trait())
+        {
             return Ok(self);
         }
-        let Some(trait_generics) = &self.0.impl_or_trait_params else {
+        let (Some(self_type), Some(trait_instance)) = (&self.0.self_type, &self.0.trait_instance)
+        else {
             return Ok(self);
         };
-        let Some((self_type, trait_instance)) = instantiated_trait(context, trait_generics)? else {
+        // It's only important that the replacement happens before execution.
+        // Technically we could replace it earlier when it's provided by a generic impl,
+        // but attempting it too early can result in an error.
+        if self_type.has_type_params() {
             return Ok(self);
-        };
+        }
         let trait_impl = context.trait_impl(
-            &self_type,
-            TraitRequest::Instance(&trait_instance),
+            self_type,
+            TraitRequest::Instance(trait_instance),
+            &self.0.knowns,
             error_level,
         )?;
         match trait_impl.item(&self.0.ident) {
+            // Unlike `FunctionDefinition::trait_default_to_concrete`, no further substitution
+            // is needed here because consts cannot have their own generics.
             Ok(item) => Ok(item
                 .as_const()
                 .context(ErrorLevel::Detailed, "trait item is not a const")?
@@ -348,8 +391,8 @@ impl ConstDefinition {
             )?;
         body.substitute_params(SubstitutionContext::new(
             context,
-            &self.instantiation_mapping(),
-            &Bounds::EMPTY,
+            &self.impl_or_trait_param_mapping(),
+            self.knowns(),
             error_level,
         ))
         .or_err_span(self.0.ident.span())
@@ -392,11 +435,11 @@ impl ConstDefinition {
         )
     }
 
-    /// The type arguments this use site supplies for the enclosing impl's parameters.
-    fn instantiation_mapping(&self) -> ParamMapping {
+    /// Values of the generic arguments of the enclosing impl or trait.
+    fn impl_or_trait_param_mapping(&self) -> ParamMapping {
         let mut mapping = ParamMapping::new();
-        if let Some(impl_generics) = &self.0.impl_or_trait_params {
-            mapping.add_from(impl_generics.current_mapping());
+        if let Some(impl_or_trait_params) = &self.0.impl_or_trait_params {
+            mapping.add_from(impl_or_trait_params.current_mapping());
         }
         mapping
     }
