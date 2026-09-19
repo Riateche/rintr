@@ -13,7 +13,6 @@ use {
         type_::{Type, syn_type_to_type},
         type_check::{ConstAnalysisInput, ConstBody},
     },
-    derivative::Derivative,
     serde::{Deserialize, Serialize},
     std::{
         hash::{Hash, Hasher},
@@ -86,8 +85,7 @@ impl ConstItem {
     }
 }
 
-#[derive(Derivative, Clone, Serialize, Deserialize)]
-#[derivative(Debug)]
+#[derive(derive_more::Debug, Clone, Serialize, Deserialize)]
 struct ConstDefinitionInner {
     parent_scope_path: ScopePath,
     ident: Ident,
@@ -101,7 +99,7 @@ struct ConstDefinitionInner {
     /// is a placeholder until `Self` is known.
     is_trait_item: bool,
     #[serde(with = "serde_rc")]
-    #[derivative(Debug = "ignore")]
+    #[debug(skip)]
     expr: Option<Arc<syn::Expr>>,
     body: Option<ConstAnalysisInput>,
 }
