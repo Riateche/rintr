@@ -181,7 +181,7 @@ impl StructDefinition {
         &self.0.ident
     }
 
-    pub fn type_params(&self) -> &Parameters {
+    pub fn params(&self) -> &Parameters {
         &self.0.params
     }
 

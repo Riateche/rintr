@@ -76,7 +76,7 @@ impl StructOrVariantExpression {
             context.error_level,
         )?;
 
-        let mapping = context.insert_unknowns_mapping(definition.type_params());
+        let mapping = context.insert_unknowns_mapping(definition.params());
         let definition = definition
             .substitute_params(context.substitution(&mapping))
             .or_err_span(&syn_repr.span())?;

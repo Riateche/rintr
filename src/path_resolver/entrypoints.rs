@@ -273,11 +273,11 @@ pub enum ValueDefinition {
 }
 
 impl ValueDefinition {
-    pub fn type_params(&self) -> Option<&Parameters> {
+    pub fn params(&self) -> Option<&Parameters> {
         match self {
             ValueDefinition::Function(definition) => Some(definition.params()),
-            ValueDefinition::Struct(definition) => Some(definition.type_params()),
-            ValueDefinition::Variant(definition) => Some(definition.enum_().type_params()),
+            ValueDefinition::Struct(definition) => Some(definition.params()),
+            ValueDefinition::Variant(definition) => Some(definition.enum_().params()),
             ValueDefinition::Const(_) | ValueDefinition::ConstParameter(_) => None,
         }
     }

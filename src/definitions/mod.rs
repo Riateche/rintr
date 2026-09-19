@@ -231,11 +231,11 @@ impl ImplItemDefinition {
         }
     }
 
-    pub fn type_params(&self) -> Option<&Parameters> {
+    pub fn params(&self) -> Option<&Parameters> {
         match self {
             ImplItemDefinition::Method(item) => Some(item.as_function().params()),
             ImplItemDefinition::Const(_) => None,
-            ImplItemDefinition::Type(item) => Some(item.type_params()),
+            ImplItemDefinition::Type(item) => Some(item.params()),
         }
     }
 
@@ -328,10 +328,10 @@ impl StructOrVariantDefinition {
         }
     }
 
-    pub fn type_params(&self) -> &Parameters {
+    pub fn params(&self) -> &Parameters {
         match self {
-            StructOrVariantDefinition::Struct(definition) => definition.type_params(),
-            StructOrVariantDefinition::Variant(definition) => definition.enum_().type_params(),
+            StructOrVariantDefinition::Struct(definition) => definition.params(),
+            StructOrVariantDefinition::Variant(definition) => definition.enum_().params(),
         }
     }
 
