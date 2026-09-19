@@ -69,3 +69,25 @@ fn inferred_generic_argument_placeholder() {
         "1",
     );
 }
+
+#[test]
+#[ignore]
+fn infer_struct_fields_from_return_type() {
+    assert_output(
+        r#"
+        struct S<T> { field: T }
+
+        fn none<T>() -> Option<T> {
+            None
+        }
+
+        fn f() -> S<Option<u32>> {
+            S { field: none() }
+        }
+        fn main() {
+            println!("{}", f());
+        }
+        "#,
+        "S { field: None }",
+    );
+}
