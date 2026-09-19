@@ -42,7 +42,7 @@ pub fn parse_ident_pattern(
         context.error_level,
     );
     if let Ok(resolved) = &mut resolved {
-        if let Some(type_params) = resolved.type_params() {
+        if let Some(type_params) = resolved.params() {
             let mapping = context.insert_unknowns_mapping(type_params);
             *resolved = resolved
                 .substitute_params(context.substitution(&mapping))

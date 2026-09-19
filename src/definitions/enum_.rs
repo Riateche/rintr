@@ -297,7 +297,7 @@ impl EnumDefinition {
         Ok(format!("{}{}", variant.ident, fields))
     }
 
-    pub fn type_params(&self) -> &Parameters {
+    pub fn params(&self) -> &Parameters {
         &self.0.params
     }
 
@@ -720,7 +720,7 @@ impl EnumVariantDefinition {
         );
         Some(FunctionDefinition::new_from_struct_or_variant(
             self.ident().clone(),
-            self.enum_.type_params().clone(),
+            self.enum_.params().clone(),
             false,
             self.clone().into(),
             fn_type,

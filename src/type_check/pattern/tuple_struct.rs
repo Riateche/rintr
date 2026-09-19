@@ -26,7 +26,7 @@ pub fn parse_tuple_struct_pattern(
         context.knowns,
         context.error_level,
     )?;
-    if let Some(type_params) = resolved.type_params() {
+    if let Some(type_params) = resolved.params() {
         let mapping = context.insert_unknowns_mapping(type_params);
         resolved = resolved
             .substitute_params(context.substitution(&mapping))

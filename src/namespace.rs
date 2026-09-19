@@ -205,7 +205,7 @@ impl ValueNamespaceItemKind {
         }
     }
 
-    pub fn type_params(&self, context: Definitions<'_>) -> Result<Parameters> {
+    pub fn params(&self, context: Definitions<'_>) -> Result<Parameters> {
         match self {
             ValueNamespaceItemKind::Function(item) => Ok(item
                 .definition(context, ErrorLevel::Detailed)?
@@ -213,12 +213,12 @@ impl ValueNamespaceItemKind {
                 .clone()),
             ValueNamespaceItemKind::Struct(item) => Ok(item
                 .definition(context, ErrorLevel::Detailed)?
-                .type_params()
+                .params()
                 .clone()),
             ValueNamespaceItemKind::Variant(item) => Ok(item
                 .definition(context, ErrorLevel::Detailed)?
                 .enum_()
-                .type_params()
+                .params()
                 .clone()),
             ValueNamespaceItemKind::Const(_) | ValueNamespaceItemKind::Static(_) => {
                 Ok(Parameters::empty())

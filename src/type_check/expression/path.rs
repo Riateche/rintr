@@ -73,7 +73,7 @@ pub fn parse_path_expression(
             FunctionPointerExpression::new(definition, syn_repr).into()
         }
         ValueDefinition::Struct(definition) => {
-            let mapping = context.insert_unknowns_mapping(definition.type_params());
+            let mapping = context.insert_unknowns_mapping(definition.params());
             let definition = definition
                 .substitute_params(context.substitution(&mapping))
                 .or_err_span(&syn_repr.span())?;
@@ -103,7 +103,7 @@ pub fn parse_path_expression(
             }
         }
         ValueDefinition::Variant(definition) => {
-            let mapping = context.insert_unknowns_mapping(definition.enum_().type_params());
+            let mapping = context.insert_unknowns_mapping(definition.enum_().params());
             let definition = definition
                 .substitute_params(context.substitution(&mapping))
                 .or_err_span(&syn_repr.span())?;

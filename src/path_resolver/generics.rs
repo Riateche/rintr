@@ -250,7 +250,7 @@ pub fn apply_generic_arguments(
             }
         },
         ResolvedPath::ValueNamespaceItem(item) => {
-            let params = item.type_params(
+            let params = item.params(
                 ctx.interpreter
                     .require_definitions(ctx.path, ctx.error_level)?,
             )?;
@@ -299,7 +299,7 @@ pub fn apply_generic_arguments(
         }
         ResolvedPath::ImplItem(item) => {
             let params = item
-                .type_params()
+                .params()
                 .map(|params| params.params())
                 .unwrap_or_default();
             let arguments = parse_params(ctx, params)?;
@@ -326,7 +326,7 @@ pub fn apply_generic_arguments(
                     resolved.clone()
                 }
                 ImplItemDefinition::Type(type_) => {
-                    let mapping = type_.type_params().create_mapping(&arguments)?;
+                    let mapping = type_.params().create_mapping(&arguments)?;
                     let definitions = ctx
                         .interpreter
                         .require_definitions(ctx.path, ctx.error_level)?;

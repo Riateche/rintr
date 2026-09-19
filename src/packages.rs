@@ -469,7 +469,7 @@ impl Packages {
                     self_type
                         .struct_definition(ctx, knowns, error_level)
                         .or_err_span(ident.span())?
-                        .type_params(),
+                        .params(),
                     &[],
                     &mut 0,
                 ),
@@ -477,7 +477,7 @@ impl Packages {
                     self_type
                         .enum_definition(ctx, knowns, error_level)
                         .or_err_span(ident.span())?
-                        .type_params(),
+                        .params(),
                     &[],
                     &mut 0,
                 ),

@@ -77,7 +77,6 @@ pub struct WellKnownTraits {
 
 impl WellKnownTraits {
     pub fn new() -> Self {
-        String::new();
         Self {
             add: trait_("core::ops::arith::Add"),
             add_assign: trait_("core::ops::arith::AddAssign"),

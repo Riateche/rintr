@@ -61,7 +61,7 @@ impl EnumType {
             .scopes
             .enum_item(&self.enum_scope_path)?
             .definition(context, error_level)?;
-        let mapping = definition.type_params().create_mapping(&self.params)?;
+        let mapping = definition.params().create_mapping(&self.params)?;
         definition.substitute_params(SubstitutionContext::new(
             context,
             &mapping,
