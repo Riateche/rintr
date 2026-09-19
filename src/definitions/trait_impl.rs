@@ -15,7 +15,6 @@ use {
         scope_path::{ScopePath, ScopePathComponent},
         type_::{Type, syn_type_to_type},
     },
-    derivative::Derivative,
     serde::{Deserialize, Serialize},
     std::{
         hash::{Hash, Hasher},
@@ -574,8 +573,7 @@ impl AssociatedTypeDefinition {
     }
 }
 
-#[derive(Derivative, Clone, Serialize, Deserialize)]
-#[derivative(Debug)]
+#[derive(derive_more::Debug, Clone, Serialize, Deserialize)]
 struct ResolvedTraitImplInner {
     type_: Type,
     trait_instance: TraitInstance,
@@ -585,7 +583,7 @@ struct ResolvedTraitImplInner {
     knowns: Knowns,
     items: Vec<ImplItemDefinitionOrError>,
     #[serde(with = "serde_rc")]
-    #[derivative(Debug = "ignore")]
+    #[debug(skip)]
     syn_item: Arc<syn::ItemImpl>,
     is_complete: bool,
 }

@@ -11,7 +11,6 @@ use {
             resolver::{AnalysisInput, FunctionOrConstBody, resolve_function_or_const},
         },
     },
-    derivative::Derivative,
     derive_more::From,
     indexmap::IndexMap,
     proc_macro2::{Ident, Span},
@@ -21,11 +20,10 @@ use {
 };
 
 /// Everything the analysis of one function needs to know about it.
-#[derive(Derivative, Clone, Serialize, Deserialize)]
-#[derivative(Debug)]
+#[derive(derive_more::Debug, Clone, Serialize, Deserialize)]
 pub struct FunctionAnalysisInput {
     #[serde(with = "serde_rc")]
-    #[derivative(Debug = "ignore")]
+    #[debug(skip)]
     syn_repr: Arc<SynFn>,
     generics: Parameters,
     impl_or_trait_generics: Option<Parameters>,

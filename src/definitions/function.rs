@@ -19,7 +19,6 @@ use {
         type_::{FnType, Type, syn_return_type_to_type, syn_type_to_type},
         type_check::{FunctionAnalysisInput, FunctionBody, SynFn},
     },
-    derivative::Derivative,
     derive_more::From,
     proc_macro2::Span,
     serde::{Deserialize, Serialize},
@@ -163,8 +162,7 @@ impl FunctionItem {
     }
 }
 
-#[derive(Derivative, Clone, Serialize, Deserialize)]
-#[derivative(Debug)]
+#[derive(derive_more::Debug, Clone, Serialize, Deserialize)]
 struct FunctionDefinitionInner {
     ident: Ident,
     impl_or_trait_params: Option<Parameters>,
@@ -181,7 +179,7 @@ struct FunctionDefinitionInner {
     /// Native implementation of the method.
     /// `builtin` takes precedence over `implementation`.
     #[serde(skip)]
-    #[derivative(Debug = "ignore")]
+    #[debug(skip)]
     builtin: Option<BuiltinFn>,
 }
 

@@ -10,7 +10,6 @@ use {
         scope_path::ScopePathComponent,
         type_::Type,
     },
-    derivative::Derivative,
     derive_more::From,
     serde::{Deserialize, Serialize},
     std::{
@@ -20,8 +19,7 @@ use {
     syn::Ident,
 };
 
-#[derive(Derivative, Clone, Serialize, Deserialize)]
-#[derivative(Debug)]
+#[derive(derive_more::Debug, Clone, Serialize, Deserialize)]
 struct MethodDefinitionInner {
     /// Function representation of this method.
     function: FunctionDefinition,

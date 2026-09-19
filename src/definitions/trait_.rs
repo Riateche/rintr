@@ -16,7 +16,6 @@ use {
         scope_path::{ScopePath, ScopePathComponent},
         type_::Type,
     },
-    derivative::Derivative,
     derive_more::PartialEq,
     foldhash::HashSet,
     itertools::Itertools,
@@ -57,23 +56,22 @@ impl TraitItemItem {
     }
 }
 
-#[derive(Derivative, Clone, Serialize, Deserialize)]
-#[derivative(Debug)]
+#[derive(derive_more::Debug, Clone, Serialize, Deserialize)]
 pub enum TraitItemItemKind {
     Method {
         has_receiver_argument: bool,
         #[serde(with = "serde_rc")]
-        #[derivative(Debug = "ignore")]
+        #[debug(skip)]
         syn_item: Arc<syn::TraitItemFn>,
     },
     Const {
         #[serde(with = "serde_rc")]
-        #[derivative(Debug = "ignore")]
+        #[debug(skip)]
         syn_item: Arc<syn::TraitItemConst>,
     },
     Type {
         #[serde(with = "serde_rc")]
-        #[derivative(Debug = "ignore")]
+        #[debug(skip)]
         syn_item: Arc<syn::TraitItemType>,
     },
 }
@@ -123,11 +121,10 @@ impl From<TraitItemItemKind> for TraitImplItemKind {
     }
 }
 
-#[derive(Derivative, Serialize, Deserialize)]
-#[derivative(Debug)]
+#[derive(derive_more::Debug, Serialize, Deserialize)]
 struct TraitItemInner {
     trait_path: TraitPath,
-    #[derivative(Debug = "ignore")]
+    #[debug(skip)]
     syn_item: syn::ItemTrait,
     items: Vec<TraitItemItem>,
     params: Vec<Parameter>,
@@ -452,8 +449,7 @@ impl From<TraitPath> for ScopePath {
     }
 }
 
-#[derive(Derivative, Clone, Serialize, Deserialize)]
-#[derivative(Debug)]
+#[derive(derive_more::Debug, Clone, Serialize, Deserialize)]
 struct TraitDefinitionInner {
     trait_instance: TraitInstance,
     // Trait's own bounds (e.g. supertraits).
@@ -462,7 +458,7 @@ struct TraitDefinitionInner {
     knowns: Knowns,
     items: Vec<ImplItemDefinition>,
     #[serde(with = "serde_rc")]
-    #[derivative(Debug = "ignore")]
+    #[debug(skip)]
     syn_item: Arc<syn::ItemTrait>,
     is_complete: bool,
 }
