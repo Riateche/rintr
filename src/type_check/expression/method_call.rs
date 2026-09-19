@@ -62,7 +62,7 @@ impl MethodCallExpression {
         &self,
         context: &mut AnalysisContext<'_>,
     ) -> Result<Option<(Expression, Type, MethodDefinition)>> {
-        if self.receiver.type_.has_inference_variables() {
+        if self.receiver.type_.has_inference_variables() && context.strength < 4 {
             // Searching for the method now would match it against a type we haven't
             // inferred yet and bind the call to whatever turned up. Wait for the
             // receiver instead; if it never resolves, that is the error to report.
