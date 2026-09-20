@@ -1036,7 +1036,7 @@ fn struct_default_generic_param_cannot_infer_new() {
         }
         "#,
         @r#"
-    Error: cannot fully infer type `fn() -> crate::S<_unknown1_>`
+    Error: cannot fully infer type `fn() -> crate::S<_unknown2_>`
         ╭─[ main.rs:10:20 ]
         │
      10 │     println!("{}", S::new());

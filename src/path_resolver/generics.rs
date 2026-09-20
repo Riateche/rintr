@@ -389,6 +389,7 @@ pub fn enum_to_type(
     item: &EnumItem,
     evaluate_default: bool,
     knowns: &Knowns,
+    mut unknown_factory: Option<&mut UnknownFactory>,
     error_level: ErrorLevel,
 ) -> Result<EnumType> {
     let mut arguments = Vec::new();
@@ -396,7 +397,18 @@ pub fn enum_to_type(
         let arg = if evaluate_default && param.has_default() {
             param.default(ctx, knowns, error_level)?
         } else {
-            param.infer_value()
+            let unknown_factory = unknown_factory.as_deref_mut().ok_or_else(|| {
+                Error::new_spanless_with_secondary(
+                    ErrorId::MissingGenerics,
+                    format!(
+                        "missing generic arguments for {}",
+                        item.description_for_error()
+                    ),
+                    "missing generics",
+                    error_level,
+                )
+            })?;
+            param.unknown_value(unknown_factory)
         };
         arguments.push(arg);
     }
@@ -413,6 +425,7 @@ pub fn struct_to_type(
     item: &StructItem,
     evaluate_default: bool,
     knowns: &Knowns,
+    mut unknown_factory: Option<&mut UnknownFactory>,
     error_level: ErrorLevel,
 ) -> Result<StructType> {
     let mut arguments = Vec::new();
@@ -420,7 +433,18 @@ pub fn struct_to_type(
         let arg = if evaluate_default && param.has_default() {
             param.default(ctx, knowns, error_level)?
         } else {
-            param.infer_value()
+            let unknown_factory = unknown_factory.as_deref_mut().ok_or_else(|| {
+                Error::new_spanless_with_secondary(
+                    ErrorId::MissingGenerics,
+                    format!(
+                        "missing generic arguments for {}",
+                        item.description_for_error()
+                    ),
+                    "missing generics",
+                    error_level,
+                )
+            })?;
+            param.unknown_value(unknown_factory)
         };
         arguments.push(arg);
     }
@@ -437,6 +461,7 @@ pub fn type_alias_to_type(
     item: &TypeAliasItem,
     evaluate_default: bool,
     knowns: &Knowns,
+    mut unknown_factory: Option<&mut UnknownFactory>,
     error_level: ErrorLevel,
 ) -> Result<Type> {
     let mut mapping = ParamMapping::new();
@@ -444,7 +469,18 @@ pub fn type_alias_to_type(
         let arg = if evaluate_default && param.has_default() {
             param.default(ctx, knowns, error_level)?
         } else {
-            param.infer_value()
+            let unknown_factory = unknown_factory.as_deref_mut().ok_or_else(|| {
+                Error::new_spanless_with_secondary(
+                    ErrorId::MissingGenerics,
+                    format!(
+                        "missing generic arguments for {}",
+                        item.description_for_error()
+                    ),
+                    "missing generics",
+                    error_level,
+                )
+            })?;
+            param.unknown_value(unknown_factory)
         };
         mapping.insert_param_mapping(param.clone(), arg);
     }
@@ -459,6 +495,7 @@ pub fn scope_to_type(
     ctx: Definitions<'_>,
     scope_path: &ScopePath,
     knowns: &Knowns,
+    unknown_factory: Option<&mut UnknownFactory>,
     error_level: ErrorLevel,
 ) -> Result<Option<Type>> {
     let Some((parent_path, ScopePathComponent::Type(ident))) = scope_path.split_last() else {
@@ -476,6 +513,7 @@ pub fn scope_to_type(
             item,
             false,
             knowns,
+            unknown_factory,
             error_level,
         )?))),
         TypeNamespaceItemKind::Struct(item) => Ok(Some(Type::Struct(struct_to_type(
@@ -483,6 +521,7 @@ pub fn scope_to_type(
             item,
             false,
             knowns,
+            unknown_factory,
             error_level,
         )?))),
         TypeNamespaceItemKind::PrimitiveType(type_) => Ok(Some(type_.clone())),
@@ -498,7 +537,7 @@ pub fn scope_to_type(
 // It will be used for trait paths without qself (e.g. `Default::default()`), but we don't
 // support them yet.
 pub fn scope_to_trait(
-    ctx: &SegmentContext,
+    ctx: &mut SegmentContext<'_>,
     scope_path: &ScopePath,
 ) -> Result<Option<TraitInstance>> {
     let Some((parent_path, ScopePathComponent::Trait(ident))) = scope_path.split_last() else {
@@ -507,7 +546,20 @@ pub fn scope_to_trait(
     // Without a qself there is no `Self` yet: `Trait::method(receiver, ..)` leaves it to be
     // inferred from the call's arguments. `Add<Self>`-style defaults become `Add<_>`, which
     // is what inference expects to fill in.
-    let self_type = ctx.qself_type.unwrap_or(&Type::Infer);
+    let self_type = if let Some(qself_type) = ctx.qself_type {
+        qself_type.clone()
+    } else {
+        let unknown_factory = ctx.unknown_factory.as_deref_mut().ok_or_else(|| {
+            Error::new(
+                ErrorId::MissingQSelf,
+                ctx.segment,
+                "missing `Self` type in a fully qualified path",
+                "explicit `Self` type is required in this context",
+                ctx.error_level,
+            )
+        })?;
+        unknown_factory.create_unknown_type().into()
+    };
     let item = ctx
         .interpreter
         .scopes()
@@ -522,7 +574,7 @@ pub fn scope_to_trait(
         ctx.interpreter
             .require_definitions(ctx.path, ctx.error_level)?,
         item.clone(),
-        self_type,
+        &self_type,
         true,
         ctx.knowns,
         ctx.error_level,

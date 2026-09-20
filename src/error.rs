@@ -298,6 +298,7 @@ pub enum ErrorId {
     IndexOutOfBounds,
     InvalidConstParameterValue,
     ExpectedTypeParameter,
+    MissingQSelf,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]

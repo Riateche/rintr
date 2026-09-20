@@ -127,9 +127,17 @@ impl<'a> ResolutionContext<'a> {
         match &resolved {
             ResolvedPath::TypeNamespaceItem(resolved) => match resolved {
                 TypeNamespaceItemKind::Struct(item) => Ok(StructVariantOrUnionDefinition::Struct(
-                    struct_to_type(context, item, false, knowns, error_level)?
-                        .struct_definition(context, knowns, error_level)
-                        .or_err_span(&path.span())?,
+                    struct_to_type(
+                        context,
+                        item,
+                        false,
+                        knowns,
+                        Some(unknown_factory),
+                        error_level,
+                    )
+                    .or_err_span(path)?
+                    .struct_definition(context, knowns, error_level)
+                    .or_err_span(&path.span())?,
                 )),
                 TypeNamespaceItemKind::EnumVariant(item) => {
                     let enum_item = context.scopes.enum_item(&item.path().enum_scope)?;
@@ -140,8 +148,15 @@ impl<'a> ResolutionContext<'a> {
                     ))
                 }
                 TypeNamespaceItemKind::TypeAlias(item) => {
-                    let type_ = type_alias_to_type(context, item, true, knowns, error_level)
-                        .or_err_span(&path.span())?;
+                    let type_ = type_alias_to_type(
+                        context,
+                        item,
+                        true,
+                        knowns,
+                        Some(unknown_factory),
+                        error_level,
+                    )
+                    .or_err_span(&path.span())?;
                     match type_ {
                         Type::Struct(struct_type) => Ok(StructVariantOrUnionDefinition::Struct(
                             struct_type
