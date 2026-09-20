@@ -146,6 +146,7 @@ impl TraitImpl {
             PathContext::Regular,
             // Self type should be parse-able without use of bounds.
             &Knowns::EMPTY,
+            None,
             error_level,
         )?;
         let (negative, trait_path, _for) = item
@@ -163,6 +164,7 @@ impl TraitImpl {
             &self_type,
             PathContext::Regular,
             &Knowns::EMPTY,
+            None,
             error_level,
         )?;
 
@@ -504,6 +506,7 @@ impl AssociatedTypeDefinition {
                 syn_type,
                 PathContext::Regular,
                 &knowns,
+                None,
                 error_level,
             )?)
         } else {

@@ -16,13 +16,14 @@ use {
         },
         scope_path::{ScopePath, ScopePathComponent},
         type_::{EnumType, StructType, Type, syn_type_to_type},
+        type_check::UnknownFactory,
     },
     itertools::{EitherOrBoth, Itertools},
     syn::spanned::Spanned,
 };
 
 pub fn parse_params(
-    ctx: &SegmentContext,
+    ctx: &mut SegmentContext,
     item_params: &[Parameter],
 ) -> Result<Vec<ParameterValue>> {
     let arguments = match &ctx.segment.arguments {
@@ -50,6 +51,7 @@ pub fn parse_params(
         item_params,
         arguments,
         ctx.knowns,
+        ctx.unknown_factory.as_deref_mut(),
         ctx.error_level,
     )
 }
@@ -66,6 +68,7 @@ pub fn parse_param_values(
     item_params: &[Parameter],
     arguments: &syn::AngleBracketedGenericArguments,
     knowns: &Knowns,
+    mut unknown_factory: Option<&mut UnknownFactory>,
     error_level: ErrorLevel,
 ) -> Result<Vec<ParameterValue>> {
     let mut params = Vec::<ParameterValue>::new();
@@ -96,6 +99,7 @@ pub fn parse_param_values(
                         type_,
                         path_context,
                         knowns,
+                        unknown_factory.as_deref_mut(),
                         error_level,
                     )?;
                     type_.into()
@@ -171,7 +175,7 @@ pub fn parse_param_values(
 
 /// Parse generic parameters of the current segment and output modified `ResolvedPath`.
 pub fn apply_generic_arguments(
-    ctx: &SegmentContext<'_>,
+    ctx: &mut SegmentContext<'_>,
     resolved: ResolvedPath,
 ) -> Result<ResolvedPath> {
     let segment = ctx.segment;

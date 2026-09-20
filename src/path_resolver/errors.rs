@@ -25,7 +25,7 @@ pub fn expected_x_got_y_error(
     )
 }
 
-pub fn cannot_descend_into(ctx: SegmentContext<'_>, description: &str) -> Error {
+pub fn cannot_descend_into(ctx: &mut SegmentContext<'_>, description: &str) -> Error {
     let Some(next_segment) = ctx.next_segment else {
         return Error::new_spanless(
             ErrorId::Internal,
@@ -131,7 +131,7 @@ pub fn ensure_keyword_is_first_segment(
     Ok(())
 }
 
-pub fn unresolved_name_error(pos: &ResolutionPos, ctx: SegmentContext<'_>) -> Error {
+pub fn unresolved_name_error(pos: &ResolutionPos, ctx: &mut SegmentContext<'_>) -> Error {
     Error::new(
         ErrorId::UnresolvedNameInPath,
         &ctx.segment.ident,
@@ -150,7 +150,7 @@ pub fn unresolved_name_error(pos: &ResolutionPos, ctx: SegmentContext<'_>) -> Er
 }
 
 pub fn ensure_visible(
-    ctx: SegmentContext<'_>,
+    ctx: &mut SegmentContext<'_>,
     error_details: &mut Vec<ErrorDetail>,
     visibility: &Visibility,
     spanned: &impl Spanned,

@@ -23,6 +23,7 @@ pub fn parse_struct_pattern(
         &syn_repr.path,
         PathContext::Regular,
         context.knowns,
+        context.unknown_factory,
         context.error_level,
     )?;
 

@@ -19,7 +19,7 @@ use {
 ///
 /// Helper for `lookup_segment_in_glob_imports_in_scope`.
 fn lookup_segment_in_glob_import<'a>(
-    ctx: SegmentContext<'_>,
+    ctx: &mut SegmentContext<'_>,
     import: &'a ResolvedGlobImport,
     base_scope: &Scope,
     lookup_type: LookupType,
@@ -50,7 +50,7 @@ fn lookup_segment_in_glob_import<'a>(
 
 /// Search for an item provided by glob imports.
 pub fn lookup_segment_in_glob_imports_in_scope(
-    ctx: SegmentContext<'_>,
+    ctx: &mut SegmentContext<'_>,
     pos: &ResolutionPos,
     visited_scopes: &mut HashSet<ScopePath>,
 ) -> Result<ResolvedPath> {

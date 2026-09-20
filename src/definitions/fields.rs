@@ -338,6 +338,7 @@ impl FieldDefinition {
                 &item.ty,
                 PathContext::Regular,
                 knowns,
+                None,
                 error_level,
             )?,
         })

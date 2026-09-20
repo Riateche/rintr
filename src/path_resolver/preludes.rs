@@ -60,7 +60,7 @@ fn parse_builtin_type(name: &str) -> Option<Type> {
 }
 
 fn lookup_segment_in_prelude_scope(
-    ctx: SegmentContext<'_>,
+    ctx: &mut SegmentContext<'_>,
     prelude_scope: &Scope,
     lookup_type: LookupType,
     visited_scopes: &mut HashSet<ScopePath>,
@@ -86,7 +86,7 @@ fn lookup_segment_in_prelude_scope(
 
 /// Search for an item provided by preludes.
 pub fn lookup_segment_in_preludes(
-    ctx: SegmentContext<'_>,
+    ctx: &mut SegmentContext<'_>,
     pos: &ResolutionPos,
     visited_scopes: &mut HashSet<ScopePath>,
 ) -> Result<ResolvedPath> {
@@ -156,7 +156,7 @@ pub fn lookup_segment_in_preludes(
     bail!(unresolved_name_error(pos, ctx).with_details(&error_details));
 }
 
-pub fn resolve_extern_prelude_segment(ctx: SegmentContext<'_>) -> Result<ResolvedPath> {
+pub fn resolve_extern_prelude_segment(ctx: &mut SegmentContext<'_>) -> Result<ResolvedPath> {
     // Checked by caller.
     debug_assert!(ctx.is_first_segment && ctx.path.leading_colon.is_some());
     let package_id = ctx.original_scope_path.package_id();

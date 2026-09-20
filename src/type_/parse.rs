@@ -5,6 +5,7 @@ use crate::{
     packages::Definitions,
     path_resolver::{PathContext, resolve_path_as_type},
     type_::{ArrayType, PointerType, RefType, TupleType, Type},
+    type_check::UnknownFactory,
 };
 
 pub fn syn_type_to_type(
@@ -13,6 +14,7 @@ pub fn syn_type_to_type(
     type_: &syn::Type,
     path_context: PathContext,
     knowns: &Knowns,
+    mut unknown_factory: Option<&mut UnknownFactory>,
     error_level: ErrorLevel,
 ) -> Result<Type> {
     match type_ {
@@ -23,6 +25,7 @@ pub fn syn_type_to_type(
             &path.path,
             path_context,
             knowns,
+            unknown_factory,
             error_level,
         ),
         syn::Type::Slice(slice) => {
@@ -32,6 +35,7 @@ pub fn syn_type_to_type(
                 &slice.elem,
                 path_context,
                 knowns,
+                unknown_factory,
                 error_level,
             )?;
             Ok(Type::new_slice(item))
@@ -43,6 +47,7 @@ pub fn syn_type_to_type(
                 &array.elem,
                 path_context,
                 knowns,
+                unknown_factory,
                 error_level,
             )?;
             let length = evaluate_const_param_expr(
@@ -60,7 +65,15 @@ pub fn syn_type_to_type(
                 .elems
                 .iter()
                 .map(|elem| {
-                    syn_type_to_type(context, scope_path, elem, path_context, knowns, error_level)
+                    syn_type_to_type(
+                        context,
+                        scope_path,
+                        elem,
+                        path_context,
+                        knowns,
+                        unknown_factory.as_deref_mut(),
+                        error_level,
+                    )
                 })
                 .collect::<Result<Vec<_>>>()?;
             Ok(TupleType::new(fields).into())
@@ -73,6 +86,7 @@ pub fn syn_type_to_type(
             &paren.elem,
             path_context,
             knowns,
+            unknown_factory,
             error_level,
         ),
         syn::Type::Reference(reference) => {
@@ -82,6 +96,7 @@ pub fn syn_type_to_type(
                 &reference.elem,
                 path_context,
                 knowns,
+                unknown_factory,
                 error_level,
             )?;
             Ok(RefType::new(target, reference.mutability.is_some()).into())
@@ -93,6 +108,7 @@ pub fn syn_type_to_type(
                 &type_.elem,
                 path_context,
                 knowns,
+                unknown_factory,
                 error_level,
             )?;
             Ok(PointerType::new(target, type_.mutability.is_some()).into())
@@ -118,6 +134,7 @@ pub fn syn_return_type_to_type(
             ty,
             PathContext::Regular,
             knowns,
+            None,
             error_level,
         ),
     }

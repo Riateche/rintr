@@ -24,6 +24,7 @@ pub fn parse_path_pattern(
         syn_repr.qself.as_ref(),
         &syn_repr.path,
         context.knowns,
+        context.unknown_factory,
         context.error_level,
     )?;
     if let Some(type_params) = resolved.params() {

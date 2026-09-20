@@ -144,6 +144,7 @@ impl InherentImpl {
             PathContext::Regular,
             // Self-type should be parse-able without use of bounds.
             &Knowns::EMPTY,
+            None,
             error_level,
         )?;
 

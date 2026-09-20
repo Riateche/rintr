@@ -196,6 +196,7 @@ impl MethodCallExpression {
             params.params(),
             turbofish,
             context.knowns,
+            Some(context.unknown_factory),
             context.error_level,
         )
         .or_err_span(&turbofish.span())?;
