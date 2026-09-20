@@ -77,14 +77,18 @@ fn resolve_path_as_type_single_stage(
                     || item.description_for_error(),
                     args.error_level,
                 )?;
-                Ok(Type::Enum(enum_to_type(
-                    args.context
-                        .require_definitions(args.path, args.error_level)?,
-                    &item,
-                    true,
-                    args.knowns,
-                    error_level,
-                )?))
+                Ok(Type::Enum(
+                    enum_to_type(
+                        args.context
+                            .require_definitions(args.path, args.error_level)?,
+                        &item,
+                        true,
+                        args.knowns,
+                        args.unknown_factory.as_deref_mut(),
+                        error_level,
+                    )
+                    .with_err_span(args.path)?,
+                ))
             }
             TypeNamespaceItemKind::Struct(item) => {
                 ensure_generics_set(
@@ -93,14 +97,18 @@ fn resolve_path_as_type_single_stage(
                     || item.description_for_error(),
                     args.error_level,
                 )?;
-                Ok(Type::Struct(struct_to_type(
-                    args.context
-                        .require_definitions(args.path, args.error_level)?,
-                    &item,
-                    true,
-                    args.knowns,
-                    error_level,
-                )?))
+                Ok(Type::Struct(
+                    struct_to_type(
+                        args.context
+                            .require_definitions(args.path, args.error_level)?,
+                        &item,
+                        true,
+                        args.knowns,
+                        args.unknown_factory.as_deref_mut(),
+                        error_level,
+                    )
+                    .with_err_span(args.path)?,
+                ))
             }
             TypeNamespaceItemKind::Union(_scope_path) => {
                 Err(unsupported(args.path, "union", error_level))
@@ -119,6 +127,7 @@ fn resolve_path_as_type_single_stage(
                     &item,
                     true,
                     args.knowns,
+                    args.unknown_factory.as_deref_mut(),
                     error_level,
                 )
                 .or_err_span(&args.path.span())

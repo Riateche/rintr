@@ -16,6 +16,7 @@ use {
         packages::Definitions,
         path_resolver::PathContext,
         type_::{Type, TypeParameter, syn_type_to_type},
+        type_check::UnknownFactory,
     },
     derive_more::From,
     indexmap::IndexMap,
@@ -82,10 +83,14 @@ impl Parameter {
         }
     }
 
-    pub fn infer_value(&self) -> ParameterValue {
+    pub fn unknown_value(&self, unknown_factory: &mut UnknownFactory) -> ParameterValue {
         match self {
-            Parameter::Type(_) => ParameterValue::Type(Type::Infer),
-            Parameter::Const(_) => ParameterValue::Const(ConstParameterValue::Infer),
+            Parameter::Type(_) => {
+                ParameterValue::Type(unknown_factory.create_unknown_type().into())
+            }
+            Parameter::Const(_) => {
+                ParameterValue::Const(unknown_factory.create_unknown_const().into())
+            }
         }
     }
 

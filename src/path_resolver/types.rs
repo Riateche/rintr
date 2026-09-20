@@ -219,6 +219,7 @@ impl ResolvedPath {
                         item,
                         true,
                         ctx.knowns,
+                        ctx.unknown_factory.as_deref_mut(),
                         ctx.error_level,
                     )
                     .or_err_span(&ctx.segment.span())?;
@@ -351,8 +352,10 @@ impl ResolutionPos {
                     .require_definitions(ctx.path, ctx.error_level)?,
                 scope_path,
                 ctx.knowns,
+                ctx.unknown_factory.as_deref_mut(),
                 ctx.error_level,
-            ),
+            )
+            .with_err_span(ctx.segment),
             ResolutionPos::Type(type_) => Ok(Some(type_.clone())),
             ResolutionPos::Trait(_) => Ok(None),
         }
