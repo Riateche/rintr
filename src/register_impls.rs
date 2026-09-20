@@ -30,6 +30,7 @@ pub fn register_impls<'a>(
                     PathContext::Regular,
                     // Self type should be parse-able without use of bounds.
                     &Knowns::EMPTY,
+                    None,
                     ErrorLevel::Minimal,
                 ) {
                     Ok(t) => t,

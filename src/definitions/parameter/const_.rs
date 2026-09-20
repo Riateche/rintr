@@ -8,6 +8,7 @@ use {
         packages::Definitions,
         path_resolver::{PathContext, ValueDefinition, resolve_path_as_value_definition},
         type_::{IntegerType, IntegerValue, Type, syn_type_to_type},
+        type_check::UnknownFactory,
     },
     derive_more::From,
     serde::{Deserialize, Serialize},
@@ -80,6 +81,7 @@ impl ConstParameter {
             &self.0.type_,
             PathContext::Regular,
             knowns,
+            None,
             error_level,
         )
     }
@@ -385,6 +387,7 @@ pub fn evaluate_const_param_expr(
                 expr.qself.as_ref(),
                 &expr.path,
                 knowns,
+                &mut UnknownFactory::new(),
                 error_level,
             )?;
             match resolved {

@@ -56,7 +56,7 @@ fn self_type(context: Definitions<'_>, original_scope_path: &ScopePath) -> Resul
 fn resolve_super_segment(
     pos: ResolutionPos,
     super_allowed: bool,
-    ctx: SegmentContext<'_>,
+    ctx: &mut SegmentContext<'_>,
 ) -> Result<ResolvedPath> {
     // `super` is only allowed at the start of a path or following `self` or
     // another `super`.
@@ -105,7 +105,7 @@ fn resolve_super_segment(
     ))
 }
 
-fn resolve_self_type_segment(ctx: SegmentContext<'_>) -> Result<ResolvedPath> {
+fn resolve_self_type_segment(ctx: &mut SegmentContext<'_>) -> Result<ResolvedPath> {
     let self_type = self_type(
         ctx.interpreter
             .require_definitions(ctx.path, ctx.error_level)?,
@@ -159,7 +159,7 @@ fn resolve_self_type_segment(ctx: SegmentContext<'_>) -> Result<ResolvedPath> {
 }
 
 pub fn resolve_keyword_segment(
-    ctx: SegmentContext<'_>,
+    ctx: &mut SegmentContext<'_>,
     super_allowed: &mut bool,
     pos: &ResolutionPos,
 ) -> Result<Option<ResolvedPath>> {

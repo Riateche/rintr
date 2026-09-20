@@ -139,6 +139,7 @@ impl ConstDefinition {
             PathContext::Regular,
             // A free-standing `const` has no generics and lives in module scope.
             &Knowns::EMPTY,
+            None,
             error_level,
         )?;
         let data = ConstDefinitionInner {
@@ -177,6 +178,7 @@ impl ConstDefinition {
             &item.ty,
             PathContext::Regular,
             impl_info.knowns,
+            None,
             error_level,
         )?;
         let data = ConstDefinitionInner {
@@ -218,6 +220,7 @@ impl ConstDefinition {
             &item.ty,
             PathContext::Regular,
             trait_info.knowns,
+            None,
             error_level,
         )?;
         let data = ConstDefinitionInner {

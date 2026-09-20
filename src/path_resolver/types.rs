@@ -16,6 +16,7 @@ use {
         },
         scope_path::ScopePath,
         type_::Type,
+        type_check::UnknownFactory,
     },
     proc_macro2::Span,
     syn::spanned::Spanned,
@@ -81,6 +82,7 @@ pub struct ResolvePathArgs<'a> {
     pub namespace: NamespaceKind,
     pub path_context: PathContext,
     pub knowns: &'a Knowns,
+    pub unknown_factory: Option<&'a mut UnknownFactory>,
     pub error_level: ErrorLevel,
 }
 
@@ -186,7 +188,7 @@ impl ResolvedPath {
     /// Convert `ResolvedPath` to `ResolutionPos` if possible.
     ///
     /// This function should never be called for the last segment.
-    pub fn pos(&self, ctx: SegmentContext<'_>) -> Result<ResolutionPos> {
+    pub fn pos(&self, ctx: &mut SegmentContext<'_>) -> Result<ResolutionPos> {
         let pos = match self {
             ResolvedPath::TypeNamespaceItem(item) => match item {
                 TypeNamespaceItemKind::ExternCrate(package_id) => {
@@ -258,12 +260,13 @@ impl ResolvedPath {
 }
 
 /// Per-segment context.
-#[derive(Clone, Copy)]
+#[derive(Debug)]
 pub struct SegmentContext<'a> {
     pub interpreter: ResolverEnv<'a>,
     pub path_context: PathContext,
     /// Bounds in effect where the path is written.
     pub knowns: &'a Knowns,
+    pub unknown_factory: Option<&'a mut UnknownFactory>,
     pub error_level: ErrorLevel,
     /// Scope that contains the original path (for visibility resolution
     /// and determining imported traits).
@@ -341,7 +344,7 @@ impl ResolutionPos {
         }
     }
 
-    pub fn type_(&self, ctx: SegmentContext<'_>) -> Result<Option<Type>> {
+    pub fn type_(&self, ctx: &mut SegmentContext<'_>) -> Result<Option<Type>> {
         match self {
             ResolutionPos::Scope(scope_path) => scope_to_type(
                 ctx.interpreter
@@ -355,7 +358,7 @@ impl ResolutionPos {
         }
     }
 
-    pub fn trait_(&self, ctx: SegmentContext<'_>) -> Result<Option<TraitInstance>> {
+    pub fn trait_(&self, ctx: &mut SegmentContext<'_>) -> Result<Option<TraitInstance>> {
         match self {
             ResolutionPos::Scope(scope_path) => scope_to_trait(&ctx, scope_path),
             ResolutionPos::Trait(trait_) => Ok(Some(trait_.clone())),

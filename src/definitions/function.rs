@@ -242,6 +242,7 @@ impl FunctionDefinition {
                     &pat_type.ty,
                     PathContext::Regular,
                     &knowns,
+                    None,
                     error_level,
                 ),
                 syn::FnArg::Receiver(receiver) => syn_type_to_type(
@@ -250,6 +251,7 @@ impl FunctionDefinition {
                     &receiver.ty,
                     PathContext::Regular,
                     &knowns,
+                    None,
                     error_level,
                 ),
             })

@@ -21,6 +21,7 @@ use {
     std::iter::once,
 };
 
+#[derive(Debug)]
 pub struct UnknownFactory {
     next_unknown_id: u64,
 }
@@ -91,13 +92,14 @@ impl<'a> AnalysisContext<'a> {
         self.unknown_factory.create_unknown_type()
     }
 
-    pub fn parse_type(&self, type_: &syn::Type) -> Result<Type> {
+    pub fn parse_type(&mut self, type_: &syn::Type) -> Result<Type> {
         syn_type_to_type(
             self.interpreter,
             &self.scope_path,
             type_,
             PathContext::Regular,
             self.knowns,
+            Some(self.unknown_factory),
             self.error_level,
         )
     }

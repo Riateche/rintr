@@ -18,7 +18,7 @@ use {
 
 // Looks for items on the current type.
 pub fn lookup_type_associated_item(
-    ctx: SegmentContext<'_>,
+    ctx: &mut SegmentContext<'_>,
     pos: &ResolutionPos,
 ) -> Result<ResolvedPath> {
     let error_level = ctx.error_level;
@@ -57,7 +57,10 @@ pub fn lookup_type_associated_item(
 }
 
 // Looks for items on the current type.
-pub fn lookup_trait_item(ctx: SegmentContext<'_>, pos: &ResolutionPos) -> Result<ResolvedPath> {
+pub fn lookup_trait_item(
+    ctx: &mut SegmentContext<'_>,
+    pos: &ResolutionPos,
+) -> Result<ResolvedPath> {
     let error_level = ctx.error_level;
     let mut error_details = Vec::new();
 

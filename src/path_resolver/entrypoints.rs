@@ -20,6 +20,7 @@ use {
         },
         scope_path::ScopePath,
         type_::Type,
+        type_check::UnknownFactory,
     },
     derive_more::From,
     serde::{Deserialize, Serialize},
@@ -36,6 +37,7 @@ pub fn resolve_path_as_type(
     path: &syn::Path,
     path_context: PathContext,
     knowns: &Knowns,
+    unknown_factory: Option<&mut UnknownFactory>,
     error_level: ErrorLevel,
 ) -> Result<Type> {
     let mut args = ResolvePathArgs {
@@ -46,6 +48,7 @@ pub fn resolve_path_as_type(
         path_context,
         namespace: NamespaceKind::Type,
         knowns,
+        unknown_factory,
         error_level: ErrorLevel::Minimal,
     };
     match resolve_path_as_type_both_stages(&mut args) {
@@ -89,6 +92,7 @@ pub fn resolve_path_as_module(
         path_context,
         // A module path is always written in module scope, where no bounds are in effect.
         knowns: &Knowns::EMPTY,
+        unknown_factory: None,
         error_level,
     })?;
     match resolved {
@@ -128,6 +132,7 @@ pub fn resolve_path_as_struct_variant_or_union(
     path: &syn::Path,
     path_context: PathContext,
     knowns: &Knowns,
+    unknown_factory: &mut UnknownFactory,
     error_level: ErrorLevel,
 ) -> Result<StructVariantOrUnionDefinition> {
     let resolved = resolve_path(&mut ResolvePathArgs {
@@ -138,6 +143,7 @@ pub fn resolve_path_as_struct_variant_or_union(
         namespace: NamespaceKind::Type,
         path_context,
         knowns,
+        unknown_factory: Some(unknown_factory),
         error_level,
     })?;
     match &resolved {
@@ -222,6 +228,7 @@ pub fn resolve_path_as_trait(
     self_type: &Type,
     path_context: PathContext,
     knowns: &Knowns,
+    unknown_factory: Option<&mut UnknownFactory>,
     error_level: ErrorLevel,
 ) -> Result<TraitInstance> {
     let resolved = resolve_path(&mut ResolvePathArgs {
@@ -232,6 +239,7 @@ pub fn resolve_path_as_trait(
         namespace: NamespaceKind::Type,
         path_context,
         knowns,
+        unknown_factory,
         error_level,
     })?;
     match resolved {
@@ -321,6 +329,7 @@ pub fn resolve_path_as_value_definition(
     qself: Option<&syn::QSelf>,
     path: &syn::Path,
     knowns: &Knowns,
+    unknown_factory: &mut UnknownFactory,
     error_level: ErrorLevel,
 ) -> Result<ValueDefinition> {
     let resolved = resolve_path(&mut ResolvePathArgs {
@@ -331,6 +340,7 @@ pub fn resolve_path_as_value_definition(
         namespace: NamespaceKind::Value,
         path_context: PathContext::Regular,
         knowns,
+        unknown_factory: Some(unknown_factory),
         error_level,
     })?;
     match resolved {
@@ -411,6 +421,7 @@ pub fn resolve_path_as_import(
         path_context: PathContext::Import,
         // An import path is always written in module scope, where no bounds are in effect.
         knowns: &Knowns::EMPTY,
+        unknown_factory: None,
         error_level,
     })?;
     match resolved {

@@ -127,6 +127,7 @@ impl Parameter {
                         .context(ErrorLevel::Detailed, "missing expected default")?,
                     PathContext::Regular,
                     knowns,
+                    None,
                     error_level,
                 )?;
                 Ok(type_.into())
@@ -138,6 +139,7 @@ impl Parameter {
                     param.type_(),
                     PathContext::Regular,
                     knowns,
+                    None,
                     error_level,
                 )?;
                 let expr = param

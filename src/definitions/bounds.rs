@@ -64,6 +64,7 @@ pub fn parse_requirements(
                     self_type,
                     PathContext::Regular,
                     &current_knowns,
+                    None,
                     error_level,
                 )?;
                 output.push(Bound::Type {
@@ -125,6 +126,7 @@ pub fn parse_bound(
         type_,
         PathContext::Regular,
         knowns,
+        None,
         error_level,
     )?;
 

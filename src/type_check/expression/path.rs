@@ -60,6 +60,7 @@ pub fn parse_path_expression(
         syn_repr.qself.as_ref(),
         &syn_repr.path,
         context.knowns,
+        context.unknown_factory,
         context.error_level,
     )?;
     let kind: ExpressionKind = match resolved {
@@ -144,6 +145,7 @@ pub fn parse_path_expression(
                 param.type_(),
                 PathContext::Regular,
                 context.knowns,
+                Some(context.unknown_factory),
                 context.error_level,
             )?;
             ConstParameterExpression::new(param, type_, syn_repr).into()

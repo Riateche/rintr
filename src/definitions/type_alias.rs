@@ -162,6 +162,7 @@ impl TypeAliasDefinition {
             &item.ty,
             PathContext::Regular,
             &bounds.clone().into_knowns(),
+            None,
             error_level,
         )?;
         Ok(Self(Arc::new(TypeAliasDefinitionInner {

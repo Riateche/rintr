@@ -173,7 +173,7 @@ fn resolve_path_as_type_single_stage(
 /// the name isn't here (caller may walk to a parent scope), or an error if
 /// the name was found but didn't fit `ctx.lookup_query`.
 fn lookup_segment_in_scope(
-    ctx: SegmentContext<'_>,
+    ctx: &mut SegmentContext<'_>,
     pos: &ResolutionPos,
     lookup_type: LookupType,
     visited_scopes: &mut HashSet<ScopePath>,
@@ -189,7 +189,7 @@ fn lookup_segment_in_scope(
 
 /// Search for a matching type parameter or namespace item in `pos`.
 fn lookup_explicit_segment_in_type_params_and_namespace(
-    ctx: SegmentContext<'_>,
+    ctx: &mut SegmentContext<'_>,
     pos: &ResolutionPos,
 ) -> Result<ResolvedPath> {
     let mut error_details = Vec::new();
@@ -303,7 +303,7 @@ fn lookup_explicit_segment_in_type_params_and_namespace(
 /// Search for a matching item in `pos` that is either explicitly declared in
 /// the scope or explicitly imported into it.
 fn lookup_explicit_segment_in_scope(
-    ctx: SegmentContext<'_>,
+    ctx: &mut SegmentContext<'_>,
     pos: &ResolutionPos,
 ) -> Result<ResolvedPath> {
     let mut error_details = Vec::new();
@@ -349,7 +349,7 @@ fn lookup_explicit_segment_in_scope(
 /// using specified lookup type.
 fn resolve_regular_segment_with_lookup_type(
     pos: &ResolutionPos,
-    ctx: SegmentContext<'_>,
+    ctx: &mut SegmentContext<'_>,
     lookup_type: LookupType,
 ) -> Result<ResolvedPath> {
     if ctx.is_first_segment
@@ -392,7 +392,10 @@ fn resolve_regular_segment_with_lookup_type(
 
 /// Resolve a regular identifier path segment by searching `pos` and any
 /// enclosing scopes (for the first segment) or just `pos` itself (otherwise).
-fn resolve_regular_segment(pos: &ResolutionPos, ctx: SegmentContext<'_>) -> Result<ResolvedPath> {
+fn resolve_regular_segment(
+    pos: &ResolutionPos,
+    ctx: &mut SegmentContext<'_>,
+) -> Result<ResolvedPath> {
     let mut error_details = Vec::new();
 
     if ctx.is_first_segment && ctx.stage == ResolveStage::LangPreludeFallback {
@@ -509,6 +512,7 @@ fn resolve_path_single_stage(
         namespace,
         path_context,
         knowns,
+        unknown_factory,
         error_level,
     } = args;
     // `Definitions` is `Copy`; take it out of the `&mut` borrow of `args`.
@@ -534,6 +538,7 @@ fn resolve_path_single_stage(
             &qself.ty,
             *path_context,
             knowns,
+            unknown_factory.as_deref_mut(),
             *error_level,
         )?;
         if qself.position == 0 {
@@ -552,6 +557,7 @@ fn resolve_path_single_stage(
                 &qself_type,
                 *path_context,
                 knowns,
+                unknown_factory.as_deref_mut(),
                 *error_level,
             )?;
             pos = ResolutionPos::Trait(trait_);
@@ -573,11 +579,12 @@ fn resolve_path_single_stage(
             *namespace
         };
         let next_segment = path.segments.get(segment_index + 1);
-        let ctx = SegmentContext {
+        let ctx = &mut SegmentContext {
             interpreter: context,
             error_level: *error_level,
             path_context: *path_context,
             knowns,
+            unknown_factory: unknown_factory.as_deref_mut(),
             path,
             original_scope_path,
             segment_namespace,
@@ -604,7 +611,7 @@ fn resolve_path_single_stage(
             };
 
         if !ctx.segment.arguments.is_empty() {
-            resolved = apply_generic_arguments(&ctx, resolved)?;
+            resolved = apply_generic_arguments(ctx, resolved)?;
         }
 
         if ctx.is_last_segment {
