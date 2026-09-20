@@ -5,7 +5,7 @@ use {
             FieldDefinition, FieldsDefinitionKind, StructOrVariantDefinition, SubstitutionContext,
         },
         error::{Error, ErrorId, Result, ResultCollector, WithErrSpan},
-        path_resolver::{PathContext, resolve_path_as_struct_variant_or_union},
+        path_resolver::PathContext,
         type_::Type,
         type_check::{
             context::AnalysisContext, expression::Expression, member_text,
@@ -71,15 +71,12 @@ pub struct StructOrVariantExpression {
 
 impl StructOrVariantExpression {
     pub fn new(syn_repr: syn::ExprStruct, context: &mut AnalysisContext<'_>) -> Result<Self> {
-        let definition = resolve_path_as_struct_variant_or_union(
-            context.interpreter,
-            &context.scope_path,
+        let (resolution, unknown_factory) = context.resolution();
+        let definition = resolution.resolve_path_as_struct_variant_or_union(
             syn_repr.qself.as_ref(),
             &syn_repr.path,
             PathContext::Regular,
-            context.knowns,
-            context.unknown_factory,
-            context.error_level,
+            unknown_factory,
         )?;
 
         let mapping = context.insert_unknowns_mapping(definition.params());

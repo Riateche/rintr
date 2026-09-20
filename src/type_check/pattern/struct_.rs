@@ -3,7 +3,7 @@
 use {
     crate::{
         error::Result,
-        path_resolver::{PathContext, resolve_path_as_struct_variant_or_union},
+        path_resolver::PathContext,
         type_check::{
             context::AnalysisContext,
             pattern::{PatternFields, PatternKind, StructOrVariantPattern},
@@ -16,15 +16,12 @@ pub fn parse_struct_pattern(
     syn_repr: syn::PatStruct,
     context: &mut AnalysisContext<'_>,
 ) -> Result<PatternKind> {
-    let definition = resolve_path_as_struct_variant_or_union(
-        context.interpreter,
-        &context.scope_path,
+    let (resolution, unknown_factory) = context.resolution();
+    let definition = resolution.resolve_path_as_struct_variant_or_union(
         syn_repr.qself.as_ref(),
         &syn_repr.path,
         PathContext::Regular,
-        context.knowns,
-        context.unknown_factory,
-        context.error_level,
+        unknown_factory,
     )?;
 
     Ok(PatternKind::StructOrVariant(StructOrVariantPattern {

@@ -3,7 +3,7 @@ use crate::{
     definitions::{Knowns, evaluate_const_param_expr},
     error::{ErrorLevel, Result, unsupported},
     packages::Definitions,
-    path_resolver::{PathContext, resolve_path_as_type},
+    path_resolver::{PathContext, ResolutionContext},
     type_::{ArrayType, PointerType, RefType, TupleType, Type},
     type_check::UnknownFactory,
 };
@@ -18,15 +18,17 @@ pub fn syn_type_to_type(
     error_level: ErrorLevel,
 ) -> Result<Type> {
     match type_ {
-        syn::Type::Path(path) => resolve_path_as_type(
-            context,
+        syn::Type::Path(path) => ResolutionContext {
+            definitions: context,
             scope_path,
+            knowns,
+            error_level,
+        }
+        .resolve_path_as_type(
             path.qself.as_ref(),
             &path.path,
             path_context,
-            knowns,
             unknown_factory,
-            error_level,
         ),
         syn::Type::Slice(slice) => {
             let item = syn_type_to_type(
