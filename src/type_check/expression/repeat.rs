@@ -14,15 +14,18 @@ use {
         type_check::{context::AnalysisContext, expression::Expression},
     },
     serde::{Deserialize, Serialize},
+    std::sync::Arc,
     syn::spanned::Spanned,
 };
 
 /// An array literal constructed from one repeated element: `[0u8; N]`.
-#[derive(Debug, Clone, Serialize, Deserialize)]
+#[derive(derive_more::Debug, Clone, Serialize, Deserialize)]
 pub struct RepeatExpression {
     pub value: Box<Expression>,
     pub length: ConstParameterValue,
-    pub syn_repr: syn::ExprRepeat,
+    #[serde(with = "serde_rc")]
+    #[debug(skip)]
+    pub syn_repr: Arc<syn::ExprRepeat>,
 }
 
 impl RepeatExpression {
@@ -40,7 +43,7 @@ impl RepeatExpression {
         Ok(Self {
             value: Box::new(Expression::new((*syn_repr.expr).clone(), context)?),
             length,
-            syn_repr,
+            syn_repr: Arc::new(syn_repr),
         })
     }
 

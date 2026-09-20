@@ -15,6 +15,7 @@ use {
     cadd::convert::IntoType,
     itertools::Itertools,
     serde::{Deserialize, Serialize},
+    std::sync::Arc,
     syn::{Ident, spanned::Spanned},
 };
 
@@ -34,17 +35,19 @@ fn field_definition<'a>(
     }
 }
 
-#[derive(Debug, Clone, Serialize, Deserialize)]
+#[derive(derive_more::Debug, Clone, Serialize, Deserialize)]
 pub struct FieldValue {
     pub value: Box<Expression>,
-    pub syn_repr: syn::FieldValue,
+    #[serde(with = "serde_rc")]
+    #[debug(skip)]
+    pub syn_repr: Arc<syn::FieldValue>,
 }
 
 impl FieldValue {
     pub fn new(syn_repr: syn::FieldValue, context: &mut AnalysisContext<'_>) -> Result<Self> {
         Ok(Self {
             value: Box::new(Expression::new(syn_repr.expr.clone(), context)?),
-            syn_repr,
+            syn_repr: Arc::new(syn_repr),
         })
     }
 
@@ -56,12 +59,14 @@ impl FieldValue {
     }
 }
 
-#[derive(Debug, Clone, Serialize, Deserialize)]
+#[derive(derive_more::Debug, Clone, Serialize, Deserialize)]
 pub struct StructOrVariantExpression {
     pub definition: StructOrVariantDefinition,
     pub fields: Vec<FieldValue>,
     pub rest: Option<Box<Expression>>,
-    pub syn_repr: syn::ExprStruct,
+    #[serde(with = "serde_rc")]
+    #[debug(skip)]
+    pub syn_repr: Arc<syn::ExprStruct>,
 }
 
 impl StructOrVariantExpression {
@@ -94,7 +99,7 @@ impl StructOrVariantExpression {
                 .map(|expr| Expression::new((**expr).clone(), context))
                 .transpose()?
                 .map(Box::new),
-            syn_repr,
+            syn_repr: Arc::new(syn_repr),
         })
     }
 

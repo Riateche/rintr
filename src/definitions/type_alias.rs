@@ -15,11 +15,12 @@ use {
     syn::Ident,
 };
 
-#[derive(Debug, Serialize, Deserialize)]
+#[derive(derive_more::Debug, Serialize, Deserialize)]
 struct TypeAliasItemInner {
     type_alias_scope_path: ScopePath,
     params: Vec<Parameter>,
     #[serde(with = "serde_rc")]
+    #[debug(skip)]
     item: Arc<syn::ItemType>,
 }
 

@@ -21,10 +21,11 @@ use {
     syn::Ident,
 };
 
-#[derive(Debug, Serialize, Deserialize)]
+#[derive(derive_more::Debug, Serialize, Deserialize)]
 struct ConstItemInner {
     parent_scope_path: ScopePath,
     #[serde(with = "serde_rc")]
+    #[debug(skip)]
     item: Arc<syn::ItemConst>,
 }
 
@@ -151,7 +152,7 @@ impl ConstDefinition {
             type_: type_.clone(),
             expr: Some(Arc::new((*item.expr).clone())),
             body: Some(ConstAnalysisInput::new(
-                Arc::new(item.clone().into()),
+                Arc::new(item.clone()).into(),
                 None,
                 Knowns::empty(),
                 type_,
@@ -191,7 +192,7 @@ impl ConstDefinition {
             expr: Some(Arc::new(item.expr.clone())),
             // TODO: remove duplicated fields from input
             body: Some(ConstAnalysisInput::new(
-                Arc::new(item.clone().into()),
+                Arc::new(item.clone()).into(),
                 Some(impl_info.params.clone()),
                 impl_info.knowns.clone(),
                 type_,
@@ -236,7 +237,7 @@ impl ConstDefinition {
             // TODO: avoid duplicating data in analysis input, but make sure the input is not substituted
             body: if item.default.is_some() {
                 Some(ConstAnalysisInput::new(
-                    Arc::new(item.clone().into()),
+                    Arc::new(item.clone()).into(),
                     Some(trait_info.params.clone()),
                     trait_info.knowns.clone(),
                     type_,

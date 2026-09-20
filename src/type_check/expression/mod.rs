@@ -87,6 +87,7 @@ use {
     },
     derive_more::From,
     serde::{Deserialize, Serialize},
+    std::sync::Arc,
     syn::spanned::Spanned,
 };
 
@@ -131,11 +132,13 @@ pub enum ExpressionKind {
     MethodCall(MethodCallExpression),
 }
 
-#[derive(Debug, Clone, Serialize, Deserialize)]
+#[derive(derive_more::Debug, Clone, Serialize, Deserialize)]
 pub struct Expression {
     pub kind: ExpressionKind,
     pub type_: Type,
-    pub syn_repr: syn::Expr,
+    #[serde(with = "serde_rc")]
+    #[debug(skip)]
+    pub syn_repr: Arc<syn::Expr>,
 }
 
 impl Expression {
@@ -147,14 +150,18 @@ impl Expression {
                 syn::Expr::Async(expr) => bail!(unsupported(expr, "async", context.error_level)),
                 syn::Expr::Await(expr) => bail!(unsupported(expr, "await", context.error_level)),
                 syn::Expr::Binary(expr) => BinaryExpression::new(expr.clone(), context)?.into(),
-                syn::Expr::Block(expr) => BlockExpression::new(expr.clone(), context)?.into(),
+                syn::Expr::Block(expr) => {
+                    BlockExpression::new(Arc::new(expr.clone()), context)?.into()
+                }
                 syn::Expr::Break(expr) => BreakExpression::new(expr.clone(), context)?.into(),
                 syn::Expr::Call(expr) => CallExpression::from_call(expr.clone(), context)?.into(),
                 syn::Expr::Cast(expr) => CastExpression::new(expr.clone(), context)?.into(),
                 syn::Expr::Closure(expr) => {
                     bail!(unsupported(expr, "closure", context.error_level))
                 }
-                syn::Expr::Const(expr) => BlockExpression::new(expr.clone(), context)?.into(),
+                syn::Expr::Const(expr) => {
+                    BlockExpression::new(Arc::new(expr.clone()), context)?.into()
+                }
                 syn::Expr::Continue(expr) => expr.clone().into(),
                 syn::Expr::Field(expr) => FieldAccessExpression::new(expr.clone(), context)?.into(),
                 syn::Expr::ForLoop(expr) => ForLoopExpression::new(expr.clone(), context)?.into(),
@@ -211,7 +218,9 @@ impl Expression {
                 }
                 syn::Expr::Tuple(expr) => TupleExpression::new(expr.clone(), context)?.into(),
                 syn::Expr::Unary(expr) => UnaryExpression::new(expr.clone(), context)?.into(),
-                syn::Expr::Unsafe(expr) => BlockExpression::new(expr.clone(), context)?.into(),
+                syn::Expr::Unsafe(expr) => {
+                    BlockExpression::new(Arc::new(expr.clone()), context)?.into()
+                }
                 syn::Expr::While(expr) => WhileLoopExpression::new(expr.clone(), context)?.into(),
                 syn::Expr::Yield(expr) => bail!(unsupported(
                     expr,
@@ -223,7 +232,7 @@ impl Expression {
                 }
             },
             type_: Type::Unknown(context.create_unknown_type()),
-            syn_repr,
+            syn_repr: Arc::new(syn_repr),
         };
         Ok(expr)
     }

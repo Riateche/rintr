@@ -21,6 +21,7 @@ use {
     proc_macro2::Span,
     serde::{Deserialize, Serialize},
     std::iter::once,
+    std::sync::Arc,
     syn::spanned::Spanned,
 };
 
@@ -29,11 +30,13 @@ use {
 // The turbofish arguments are deliberately not interpreted here: whether a given argument
 // is a type or a const value depends on the declaration it is matched against, and the
 // method is only known once the receiver type has been inferred. `promote` evaluates them.
-#[derive(Debug, Clone, Serialize, Deserialize)]
+#[derive(derive_more::Debug, Clone, Serialize, Deserialize)]
 pub struct MethodCallExpression {
     pub receiver: Box<Expression>,
     pub arguments: Vec<Expression>,
-    pub syn_repr: syn::ExprMethodCall,
+    #[serde(with = "serde_rc")]
+    #[debug(skip)]
+    pub syn_repr: Arc<syn::ExprMethodCall>,
 }
 
 impl MethodCallExpression {
@@ -45,7 +48,7 @@ impl MethodCallExpression {
                 .iter()
                 .map(|element| Expression::new(element.clone(), context))
                 .collect::<Result<_>>()?,
-            syn_repr,
+            syn_repr: Arc::new(syn_repr),
         })
     }
 
@@ -165,7 +168,7 @@ impl MethodCallExpression {
                 receiver,
                 &step,
                 mutable,
-                SynExprUnary::AutoDeref((*self.syn_repr.receiver).clone()),
+                SynExprUnary::AutoDeref(Arc::new((*self.syn_repr.receiver).clone())),
             )?;
         }
         Ok(match autoref {

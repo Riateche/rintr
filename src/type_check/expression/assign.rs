@@ -9,13 +9,22 @@ use {
     proc_macro2::Span,
     serde::{Deserialize, Serialize},
     std::borrow::Cow,
+    std::sync::Arc,
     syn::spanned::Spanned,
 };
 
-#[derive(Debug, Clone, From, Serialize, Deserialize)]
+#[derive(derive_more::Debug, Clone, From, Serialize, Deserialize)]
 pub enum SynExprAssign {
-    ExprAssign(syn::ExprAssign),
-    Generated(syn::Expr),
+    ExprAssign(
+        #[serde(with = "serde_rc")]
+        #[debug(skip)]
+        Arc<syn::ExprAssign>,
+    ),
+    Generated(
+        #[serde(with = "serde_rc")]
+        #[debug(skip)]
+        Arc<syn::Expr>,
+    ),
 }
 
 impl SynExprAssign {
@@ -42,7 +51,7 @@ impl AssignExpression {
         Ok(Self {
             left: Box::new(left),
             right: Box::new(Expression::new((*syn_repr.right).clone(), context)?),
-            syn_repr: syn_repr.into(),
+            syn_repr: Arc::new(syn_repr).into(),
         })
     }
 

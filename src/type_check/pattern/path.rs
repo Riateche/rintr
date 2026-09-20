@@ -10,6 +10,7 @@ use {
             pattern::{ConstPattern, PatternFields, PatternKind, StructOrVariantPattern},
         },
     },
+    std::sync::Arc,
     syn::spanned::Spanned,
 };
 
@@ -50,7 +51,7 @@ pub fn parse_path_pattern(
                 Ok(PatternKind::StructOrVariant(StructOrVariantPattern {
                     definition: definition.clone().into(),
                     fields: PatternFields::Unit,
-                    syn_repr: syn_repr.clone().into(),
+                    syn_repr: Arc::new(syn_repr.clone()).into(),
                 }))
             } else {
                 bail!(Error::new(
@@ -70,7 +71,7 @@ pub fn parse_path_pattern(
                 Ok(PatternKind::StructOrVariant(StructOrVariantPattern {
                     definition: definition.clone().into(),
                     fields: PatternFields::Unit,
-                    syn_repr: syn_repr.clone().into(),
+                    syn_repr: Arc::new(syn_repr.clone()).into(),
                 }))
             } else {
                 bail!(Error::new(
@@ -87,7 +88,7 @@ pub fn parse_path_pattern(
         }
         ValueDefinition::Const(definition) => Ok(PatternKind::Const(ConstPattern {
             const_definition: definition.clone(),
-            syn_repr: syn_repr.clone().into(),
+            syn_repr: Arc::new(syn_repr.clone()).into(),
             value: None,
         })),
         ValueDefinition::ConstParameter(_) => bail!(Error::new(

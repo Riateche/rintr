@@ -1175,9 +1175,7 @@ impl Packages {
                     .get(ident)?
                     .kind
                     .as_trait()?;
-                Some(EnclosingItem::Trait(Box::new(
-                    trait_item.syn_item().clone(),
-                )))
+                Some(EnclosingItem::Trait(trait_item.syn_item().clone()))
             }
             _ => None,
         }
@@ -1561,7 +1559,7 @@ fn find_matching_method_inner(
 
 enum EnclosingItem {
     Impl(Arc<syn::ItemImpl>),
-    Trait(Box<syn::ItemTrait>),
+    Trait(Arc<syn::ItemTrait>),
 }
 
 #[derive(Debug, Clone)]

@@ -6,20 +6,23 @@ use {
         type_check::{context::AnalysisContext, literal::Literal},
     },
     serde::{Deserialize, Serialize},
+    std::sync::Arc,
     syn::spanned::Spanned,
 };
 
-#[derive(Debug, Clone, Serialize, Deserialize)]
+#[derive(derive_more::Debug, Clone, Serialize, Deserialize)]
 pub struct LiteralExpression {
     pub literal: Literal,
-    pub syn_repr: syn::ExprLit,
+    #[serde(with = "serde_rc")]
+    #[debug(skip)]
+    pub syn_repr: Arc<syn::ExprLit>,
 }
 
 impl LiteralExpression {
     pub fn new(syn_repr: syn::ExprLit, context: &mut AnalysisContext<'_>) -> Result<Self> {
         Ok(Self {
             literal: Literal::new(syn_repr.lit.clone(), context)?,
-            syn_repr,
+            syn_repr: Arc::new(syn_repr),
         })
     }
 

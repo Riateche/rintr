@@ -19,15 +19,18 @@ use {
     syn::Ident,
 };
 
-#[derive(Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(derive_more::Debug, PartialEq, Eq, Serialize, Deserialize)]
 struct ConstParameterInner {
     /// Scope in which the type parameter is declared. It can be any of:
     /// struct, enum, impl, fn, trait, type alias, associated type.
     declaration_scope_path: ScopePath,
     ident: Ident,
-    type_: syn::Type,
+    #[serde(with = "serde_rc")]
+    #[debug(skip)]
+    type_: Arc<syn::Type>,
     /// Default value provided at declaration, e.g. `trait Add<Rhs = Self>`.
     #[serde(with = "serde_rc")]
+    #[debug(skip)]
     default: Option<Arc<syn::Expr>>,
 }
 
@@ -51,7 +54,7 @@ impl ConstParameter {
         Self(Arc::new(ConstParameterInner {
             declaration_scope_path,
             ident,
-            type_,
+            type_: Arc::new(type_),
             default: default.map(Arc::new),
         }))
     }

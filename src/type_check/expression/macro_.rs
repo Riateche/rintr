@@ -13,6 +13,7 @@ use {
         type_check::{context::AnalysisContext, expression::Expression},
     },
     serde::{Deserialize, Serialize},
+    std::sync::Arc,
     syn::{punctuated::Punctuated, spanned::Spanned},
 };
 
@@ -26,13 +27,15 @@ pub enum MacroKind {
     AssertEq,
 }
 
-#[derive(Debug, Clone, Serialize, Deserialize)]
+#[derive(derive_more::Debug, Clone, Serialize, Deserialize)]
 pub struct MacroExpression {
     pub kind: MacroKind,
     /// Arguments that produce a value, in evaluation order. The format string of
     /// `println!` is validated during analysis and is not kept here.
     pub arguments: Vec<Expression>,
-    pub syn_repr: syn::Macro,
+    #[serde(with = "serde_rc")]
+    #[debug(skip)]
+    pub syn_repr: Arc<syn::Macro>,
 }
 
 impl MacroKind {
@@ -118,7 +121,7 @@ impl MacroExpression {
                 .into_iter()
                 .map(|arg| Expression::new(arg.clone(), context))
                 .collect::<Result<_>>()?,
-            syn_repr,
+            syn_repr: Arc::new(syn_repr),
         })
     }
 

@@ -9,13 +9,22 @@ use {
     proc_macro2::Span,
     serde::{Deserialize, Serialize},
     std::borrow::Cow,
+    std::sync::Arc,
     syn::spanned::Spanned,
 };
 
-#[derive(Debug, Clone, From, Serialize, Deserialize)]
+#[derive(derive_more::Debug, Clone, From, Serialize, Deserialize)]
 pub enum SynLocalBindingValue {
-    Path(syn::ExprPath),
-    Temporary(syn::Expr),
+    Path(
+        #[serde(with = "serde_rc")]
+        #[debug(skip)]
+        Arc<syn::ExprPath>,
+    ),
+    Temporary(
+        #[serde(with = "serde_rc")]
+        #[debug(skip)]
+        Arc<syn::Expr>,
+    ),
 }
 
 impl SynLocalBindingValue {

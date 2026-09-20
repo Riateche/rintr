@@ -6,13 +6,16 @@ use {
         type_check::{context::AnalysisContext, expression::Expression},
     },
     serde::{Deserialize, Serialize},
+    std::sync::Arc,
     syn::spanned::Spanned,
 };
 
-#[derive(Debug, Clone, Serialize, Deserialize)]
+#[derive(derive_more::Debug, Clone, Serialize, Deserialize)]
 pub struct TupleExpression {
     pub fields: Vec<Expression>,
-    pub syn_repr: syn::ExprTuple,
+    #[serde(with = "serde_rc")]
+    #[debug(skip)]
+    pub syn_repr: Arc<syn::ExprTuple>,
 }
 
 impl TupleExpression {
@@ -23,7 +26,7 @@ impl TupleExpression {
                 .iter()
                 .map(|element| Expression::new(element.clone(), context))
                 .collect::<Result<_>>()?,
-            syn_repr,
+            syn_repr: Arc::new(syn_repr),
         })
     }
 

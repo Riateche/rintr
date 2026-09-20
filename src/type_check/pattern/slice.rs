@@ -6,12 +6,15 @@ use {
         type_check::{context::AnalysisContext, pattern::Pattern},
     },
     serde::{Deserialize, Serialize},
+    std::sync::Arc,
 };
 
-#[derive(Debug, Clone, Serialize, Deserialize)]
+#[derive(derive_more::Debug, Clone, Serialize, Deserialize)]
 pub struct SlicePattern {
     pub elements: Vec<Pattern>,
-    pub syn_repr: syn::PatSlice,
+    #[serde(with = "serde_rc")]
+    #[debug(skip)]
+    pub syn_repr: Arc<syn::PatSlice>,
 }
 
 impl SlicePattern {
@@ -23,7 +26,7 @@ impl SlicePattern {
                 .cloned()
                 .map(|p| Pattern::new(p, context))
                 .collect::<Result<Vec<_>>>()?,
-            syn_repr,
+            syn_repr: Arc::new(syn_repr),
         })
     }
 

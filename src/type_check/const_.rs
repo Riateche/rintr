@@ -25,8 +25,7 @@ pub struct ConstBody {
     locals: IndexMap<LocalId, Type>,
     expression: Expression,
     knowns: Knowns,
-    #[serde(with = "serde_rc")]
-    syn_repr: Arc<SynConst>,
+    syn_repr: SynConst,
 }
 
 impl ConstBody {
@@ -34,7 +33,7 @@ impl ConstBody {
         locals: IndexMap<LocalId, Type>,
         expression: Expression,
         knowns: Knowns,
-        syn_repr: Arc<SynConst>,
+        syn_repr: SynConst,
     ) -> Self {
         Self {
             locals,
@@ -79,14 +78,30 @@ impl ConstBody {
     }
 }
 
-#[derive(Debug, Clone, From, Serialize, Deserialize)]
+#[derive(derive_more::Debug, Clone, From, Serialize, Deserialize)]
 pub enum SynConst {
-    Regular(syn::ItemConst),
-    Impl(syn::ImplItemConst),
-    Trait(syn::TraitItemConst),
+    Regular(
+        #[serde(with = "serde_rc")]
+        #[debug(skip)]
+        Arc<syn::ItemConst>,
+    ),
+    Impl(
+        #[serde(with = "serde_rc")]
+        #[debug(skip)]
+        Arc<syn::ImplItemConst>,
+    ),
+    Trait(
+        #[serde(with = "serde_rc")]
+        #[debug(skip)]
+        Arc<syn::TraitItemConst>,
+    ),
     /// Discriminant of an enum variant (`Variant = expr`). It is not a `const` item, but
     /// it is analyzed and evaluated exactly like one.
-    Discriminant(syn::Variant),
+    Discriminant(
+        #[serde(with = "serde_rc")]
+        #[debug(skip)]
+        Arc<syn::Variant>,
+    ),
 }
 
 impl SynConst {
@@ -129,8 +144,7 @@ impl SynConst {
 /// Everything the analysis of one const needs to know about it.
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct ConstAnalysisInput {
-    #[serde(with = "serde_rc")]
-    syn_repr: Arc<SynConst>,
+    syn_repr: SynConst,
     /// The enclosing `impl`'s or trait's parameters as declared, never substituted: the
     /// body is analysed once, generically, and each use site substitutes into the result.
     impl_or_trait_params: Option<Parameters>,
@@ -142,7 +156,7 @@ pub struct ConstAnalysisInput {
 
 impl ConstAnalysisInput {
     pub fn new(
-        syn_repr: Arc<SynConst>,
+        syn_repr: SynConst,
         impl_or_trait_params: Option<Parameters>,
         knowns: Knowns,
         type_: Type,

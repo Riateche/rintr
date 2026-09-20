@@ -9,15 +9,18 @@ use {
         },
     },
     serde::{Deserialize, Serialize},
+    std::sync::Arc,
     syn::spanned::Spanned,
 };
 
-#[derive(Debug, Clone, Serialize, Deserialize)]
+#[derive(derive_more::Debug, Clone, Serialize, Deserialize)]
 pub struct ForLoopExpression {
     pub pattern: Pattern,
     pub iterator: Box<Expression>,
     pub body: Block,
-    pub syn_repr: syn::ExprForLoop,
+    #[serde(with = "serde_rc")]
+    #[debug(skip)]
+    pub syn_repr: Arc<syn::ExprForLoop>,
 }
 
 impl ForLoopExpression {
@@ -30,7 +33,7 @@ impl ForLoopExpression {
             pattern,
             iterator,
             body,
-            syn_repr,
+            syn_repr: Arc::new(syn_repr),
         })
     }
 

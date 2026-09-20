@@ -109,7 +109,7 @@ pub enum InherentImplItemKind {
     Const,
 }
 
-#[derive(Debug, Serialize, Deserialize)]
+#[derive(derive_more::Debug, Serialize, Deserialize)]
 struct InherentImplInner {
     impl_scope_path: Option<ScopePath>,
     /// Type parameters declared in `impl<...>`.
@@ -118,6 +118,7 @@ struct InherentImplInner {
     self_type: Type,
     items: Vec<InherentImplItemInfo>,
     #[serde(with = "serde_rc")]
+    #[debug(skip)]
     syn_item: Option<Arc<syn::ItemImpl>>,
 }
 
@@ -289,7 +290,7 @@ impl InherentImpl {
     }
 }
 
-#[derive(Debug, Clone, Serialize, Deserialize)]
+#[derive(derive_more::Debug, Clone, Serialize, Deserialize)]
 struct ResolvedInherentImplInner {
     /// Type on which the `impl` is defined.
     self_type: Type,
@@ -299,6 +300,7 @@ struct ResolvedInherentImplInner {
     type_params: Parameters,
     items: Vec<ImplItemDefinitionOrError>,
     #[serde(with = "serde_rc")]
+    #[debug(skip)]
     syn_item: Arc<syn::ItemImpl>,
 }
 

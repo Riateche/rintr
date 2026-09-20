@@ -8,7 +8,7 @@ use {
     syn::Ident,
 };
 
-#[derive(Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(derive_more::Debug, PartialEq, Eq, Serialize, Deserialize)]
 struct TypeParameterInner {
     /// Scope in which the type parameter is declared. It can be any of:
     /// struct, enum, impl, fn, trait, type alias, associated type.
@@ -16,6 +16,7 @@ struct TypeParameterInner {
     ident: Ident,
     /// Default value provided at declaration, e.g. `trait Add<Rhs = Self>`.
     #[serde(with = "serde_rc")]
+    #[debug(skip)]
     default: Option<Arc<syn::Type>>,
 }
 

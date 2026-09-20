@@ -48,6 +48,7 @@ use {
     proc_macro2::Span,
     serde::{Deserialize, Serialize},
     std::borrow::Cow,
+    std::sync::Arc,
     syn::spanned::Spanned,
 };
 
@@ -68,10 +69,18 @@ pub enum PatternKind {
     Wild(syn::PatWild),
 }
 
-#[derive(Debug, Clone, From, Serialize, Deserialize)]
+#[derive(derive_more::Debug, Clone, From, Serialize, Deserialize)]
 pub enum SynPat {
-    Pat(syn::Pat),
-    Temporary(syn::Expr),
+    Pat(
+        #[serde(with = "serde_rc")]
+        #[debug(skip)]
+        Arc<syn::Pat>,
+    ),
+    Temporary(
+        #[serde(with = "serde_rc")]
+        #[debug(skip)]
+        Arc<syn::Expr>,
+    ),
 }
 
 impl quote::ToTokens for SynPat {
@@ -104,9 +113,9 @@ impl Pattern {
     /// doesn't spell out as a pattern (the `self` receiver).
     pub fn new_binding(ident: LocalId, type_: Type, syn_repr: syn::PatIdent) -> Self {
         Self {
-            kind: NewBindingPattern::new(ident, None, syn_repr.clone()).into(),
+            kind: NewBindingPattern::new(ident, None, Arc::new(syn_repr.clone())).into(),
             type_,
-            syn_repr: SynPat::Pat(syn::Pat::Ident(syn_repr)),
+            syn_repr: SynPat::Pat(Arc::new(syn::Pat::Ident(syn_repr))),
         }
     }
 
@@ -153,7 +162,7 @@ impl Pattern {
                 }
             },
             type_: Type::Unknown(context.create_unknown_type()),
-            syn_repr: syn_repr.into(),
+            syn_repr: Arc::new(syn_repr).into(),
         })
     }
 

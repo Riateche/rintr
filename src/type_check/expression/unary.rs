@@ -17,13 +17,22 @@ use {
     proc_macro2::Span,
     serde::{Deserialize, Serialize},
     std::borrow::Cow,
+    std::sync::Arc,
     syn::{Ident, UnOp, spanned::Spanned},
 };
 
-#[derive(Debug, Clone, From, Serialize, Deserialize)]
+#[derive(derive_more::Debug, Clone, From, Serialize, Deserialize)]
 pub enum SynExprUnary {
-    Regular(syn::ExprUnary),
-    AutoDeref(syn::Expr),
+    Regular(
+        #[serde(with = "serde_rc")]
+        #[debug(skip)]
+        Arc<syn::ExprUnary>,
+    ),
+    AutoDeref(
+        #[serde(with = "serde_rc")]
+        #[debug(skip)]
+        Arc<syn::Expr>,
+    ),
 }
 
 impl SynExprUnary {
@@ -70,7 +79,7 @@ impl UnaryExpression {
         Ok(Self {
             base: Box::new(Expression::new((*syn_repr.expr).clone(), context)?),
             is_mutable_place: false,
-            syn_repr: syn_repr.into(),
+            syn_repr: Arc::new(syn_repr).into(),
         })
     }
 

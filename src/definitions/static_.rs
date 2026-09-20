@@ -6,10 +6,12 @@ use {
     std::sync::Arc,
 };
 
-#[derive(Debug, Serialize, Deserialize)]
+#[derive(derive_more::Debug, Serialize, Deserialize)]
 struct StaticItemInner {
     parent_scope_path: ScopePath,
-    item: syn::ItemStatic,
+    #[serde(with = "serde_rc")]
+    #[debug(skip)]
+    item: Arc<syn::ItemStatic>,
     // definition and value - coming soon
 }
 
@@ -30,7 +32,7 @@ impl StaticItem {
     pub fn new(parent_scope_path: ScopePath, item: syn::ItemStatic) -> Self {
         Self(Arc::new(StaticItemInner {
             parent_scope_path,
-            item,
+            item: Arc::new(item),
         }))
     }
 

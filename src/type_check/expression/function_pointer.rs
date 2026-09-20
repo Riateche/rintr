@@ -10,16 +10,33 @@ use {
     proc_macro2::Span,
     serde::{Deserialize, Serialize},
     std::borrow::Cow,
+    std::sync::Arc,
     syn::spanned::Spanned,
 };
 
-#[derive(Debug, Clone, From, Serialize, Deserialize)]
+#[derive(derive_more::Debug, Clone, From, Serialize, Deserialize)]
 pub enum SynExprFunctionPointer {
-    Path(syn::ExprPath),
-    MethodCall(syn::ExprMethodCall),
-    Binary(syn::ExprBinary),
+    Path(
+        #[serde(with = "serde_rc")]
+        #[debug(skip)]
+        Arc<syn::ExprPath>,
+    ),
+    MethodCall(
+        #[serde(with = "serde_rc")]
+        #[debug(skip)]
+        Arc<syn::ExprMethodCall>,
+    ),
+    Binary(
+        #[serde(with = "serde_rc")]
+        #[debug(skip)]
+        Arc<syn::ExprBinary>,
+    ),
     Unary(SynExprUnary),
-    Index(syn::ExprIndex),
+    Index(
+        #[serde(with = "serde_rc")]
+        #[debug(skip)]
+        Arc<syn::ExprIndex>,
+    ),
 }
 
 impl SynExprFunctionPointer {

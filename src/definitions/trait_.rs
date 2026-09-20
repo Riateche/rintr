@@ -124,8 +124,9 @@ impl From<TraitItemItemKind> for TraitImplItemKind {
 #[derive(derive_more::Debug, Serialize, Deserialize)]
 struct TraitItemInner {
     trait_path: TraitPath,
+    #[serde(with = "serde_rc")]
     #[debug(skip)]
-    syn_item: syn::ItemTrait,
+    syn_item: Arc<syn::ItemTrait>,
     items: Vec<TraitItemItem>,
     params: Vec<Parameter>,
 }
@@ -275,7 +276,7 @@ impl TraitItem {
         Self(Arc::new(TraitItemInner {
             trait_path,
             params,
-            syn_item,
+            syn_item: Arc::new(syn_item),
             items,
         }))
     }
@@ -311,7 +312,7 @@ impl TraitItem {
         &self.0.items
     }
 
-    pub fn syn_item(&self) -> &syn::ItemTrait {
+    pub fn syn_item(&self) -> &Arc<syn::ItemTrait> {
         &self.0.syn_item
     }
 
@@ -365,7 +366,7 @@ impl TraitItem {
                         partial,
                         context,
                         self,
-                        Arc::new(self.0.syn_item.clone()),
+                        self.0.syn_item.clone(),
                         error_level,
                     )
                 },

@@ -6,13 +6,16 @@ use {
         type_check::{context::AnalysisContext, expression::Expression},
     },
     serde::{Deserialize, Serialize},
+    std::sync::Arc,
     syn::spanned::Spanned,
 };
 
-#[derive(Debug, Clone, Serialize, Deserialize)]
+#[derive(derive_more::Debug, Clone, Serialize, Deserialize)]
 pub struct ArrayExpression {
     pub elements: Vec<Expression>,
-    pub syn_repr: syn::ExprArray,
+    #[serde(with = "serde_rc")]
+    #[debug(skip)]
+    pub syn_repr: Arc<syn::ExprArray>,
 }
 
 impl ArrayExpression {
@@ -23,7 +26,7 @@ impl ArrayExpression {
                 .iter()
                 .map(|element| Expression::new(element.clone(), context))
                 .collect::<Result<_>>()?,
-            syn_repr,
+            syn_repr: Arc::new(syn_repr),
         })
     }
 

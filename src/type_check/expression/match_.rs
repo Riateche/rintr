@@ -7,15 +7,18 @@ use {
         type_check::{context::AnalysisContext, expression::Expression, pattern::Pattern},
     },
     serde::{Deserialize, Serialize},
+    std::sync::Arc,
     syn::spanned::Spanned,
 };
 
-#[derive(Debug, Clone, Serialize, Deserialize)]
+#[derive(derive_more::Debug, Clone, Serialize, Deserialize)]
 pub struct MatchArm {
     pub pattern: Pattern,
     pub guard: Option<Box<Expression>>,
     pub body: Box<Expression>,
-    pub syn_repr: syn::Arm,
+    #[serde(with = "serde_rc")]
+    #[debug(skip)]
+    pub syn_repr: Arc<syn::Arm>,
 }
 
 impl MatchArm {
@@ -34,7 +37,7 @@ impl MatchArm {
             pattern,
             guard,
             body,
-            syn_repr,
+            syn_repr: Arc::new(syn_repr),
         })
     }
 
@@ -64,11 +67,13 @@ impl MatchArm {
     }
 }
 
-#[derive(Debug, Clone, Serialize, Deserialize)]
+#[derive(derive_more::Debug, Clone, Serialize, Deserialize)]
 pub struct MatchExpression {
     pub base: Box<Expression>,
     pub arms: Vec<MatchArm>,
-    pub syn_repr: syn::ExprMatch,
+    #[serde(with = "serde_rc")]
+    #[debug(skip)]
+    pub syn_repr: Arc<syn::ExprMatch>,
 }
 
 impl MatchExpression {
@@ -80,7 +85,7 @@ impl MatchExpression {
                 .iter()
                 .map(|element| MatchArm::new(element.clone(), context))
                 .collect::<Result<_>>()?,
-            syn_repr,
+            syn_repr: Arc::new(syn_repr),
         })
     }
 

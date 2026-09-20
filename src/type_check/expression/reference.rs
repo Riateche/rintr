@@ -9,6 +9,7 @@ use {
     proc_macro2::Span,
     serde::{Deserialize, Serialize},
     std::borrow::Cow,
+    std::sync::Arc,
     syn::spanned::Spanned,
 };
 
@@ -19,11 +20,17 @@ pub struct ReferenceExpression {
     pub syn_repr: SynReference,
 }
 
-#[derive(Debug, Clone, From, Serialize, Deserialize)]
+#[derive(derive_more::Debug, Clone, From, Serialize, Deserialize)]
 pub enum SynReference {
-    Reference(syn::ExprReference),
+    Reference(
+        #[serde(with = "serde_rc")]
+        #[debug(skip)]
+        Arc<syn::ExprReference>,
+    ),
     MethodReceiver {
-        receiver_expression: syn::Expr,
+        #[serde(with = "serde_rc")]
+        #[debug(skip)]
+        receiver_expression: Arc<syn::Expr>,
         is_mutable: bool,
     },
 }
@@ -56,7 +63,7 @@ impl ReferenceExpression {
         }
         Ok(Self {
             base: Box::new(base),
-            syn_repr: syn_repr.into(),
+            syn_repr: Arc::new(syn_repr).into(),
         })
     }
 

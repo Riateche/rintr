@@ -8,13 +8,16 @@ use {
     proc_macro2::Span,
     serde::{Deserialize, Serialize},
     std::iter::once,
+    std::sync::Arc,
     syn::spanned::Spanned,
 };
 
-#[derive(Debug, Clone, Serialize, Deserialize)]
+#[derive(derive_more::Debug, Clone, Serialize, Deserialize)]
 pub struct Block {
     pub statements: Vec<Statement>,
-    pub syn_repr: syn::Block,
+    #[serde(with = "serde_rc")]
+    #[debug(skip)]
+    pub syn_repr: Arc<syn::Block>,
 }
 
 impl Block {
@@ -27,7 +30,7 @@ impl Block {
         }
         Ok(Self {
             statements,
-            syn_repr,
+            syn_repr: Arc::new(syn_repr),
         })
     }
 

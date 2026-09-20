@@ -19,6 +19,7 @@ use {
     },
     cadd::convert::IntoType,
     serde::{Deserialize, Serialize},
+    std::sync::Arc,
     syn::spanned::Spanned,
 };
 
@@ -41,7 +42,7 @@ impl FieldAccessKind {
     }
 }
 
-#[derive(Debug, Clone, Serialize, Deserialize)]
+#[derive(derive_more::Debug, Clone, Serialize, Deserialize)]
 pub struct FieldAccessExpression {
     // from syn_repr: member
     pub kind: Option<FieldAccessKind>,
@@ -53,7 +54,9 @@ pub struct FieldAccessExpression {
     /// else the flag cannot be set on them directly. It is recorded here at
     /// construction and handed to each step as it is built.
     pub is_mutable_place: bool,
-    pub syn_repr: syn::ExprField,
+    #[serde(with = "serde_rc")]
+    #[debug(skip)]
+    pub syn_repr: Arc<syn::ExprField>,
 }
 
 impl FieldAccessExpression {
@@ -62,7 +65,7 @@ impl FieldAccessExpression {
             base: Box::new(Expression::new((*syn_repr.base).clone(), context)?),
             kind: None,
             is_mutable_place: false,
-            syn_repr,
+            syn_repr: Arc::new(syn_repr),
         })
     }
 
@@ -151,7 +154,7 @@ impl FieldAccessExpression {
             (*self.base).clone(),
             &steps,
             self.is_mutable_place,
-            SynExprUnary::AutoDeref((*self.syn_repr.base).clone()),
+            SynExprUnary::AutoDeref(Arc::new((*self.syn_repr.base).clone())),
         );
         let Some(new_base) = results.add_value(new_base) else {
             return results.into();

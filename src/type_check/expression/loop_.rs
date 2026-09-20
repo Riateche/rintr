@@ -7,20 +7,26 @@ use {
         type_check::{block::Block, context::AnalysisContext},
     },
     serde::{Deserialize, Serialize},
+    std::sync::Arc,
     syn::spanned::Spanned,
 };
 
-#[derive(Debug, Clone, Serialize, Deserialize)]
+#[derive(derive_more::Debug, Clone, Serialize, Deserialize)]
 pub struct LoopExpression {
     pub body: Block,
-    pub syn_repr: syn::ExprLoop,
+    #[serde(with = "serde_rc")]
+    #[debug(skip)]
+    pub syn_repr: Arc<syn::ExprLoop>,
 }
 
 impl LoopExpression {
     pub fn new(syn_repr: syn::ExprLoop, context: &mut AnalysisContext<'_>) -> Result<Self> {
         let mut new_context = context.enter_scope(ScopePathComponent::block(&syn_repr.body));
         let body = Block::new(syn_repr.body.clone(), &mut new_context)?;
-        Ok(Self { body, syn_repr })
+        Ok(Self {
+            body,
+            syn_repr: Arc::new(syn_repr),
+        })
     }
 
     pub fn resolve(&mut self, context: &mut AnalysisContext<'_>, _self_type: &Type) -> Result<()> {

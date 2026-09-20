@@ -14,6 +14,7 @@ use {
             },
         },
     },
+    std::sync::Arc,
     syn::spanned::Spanned,
 };
 
@@ -47,7 +48,7 @@ pub fn parse_path_expression(
         if let Some(binding) = binding {
             return Ok(LocalBindingValueExpression {
                 binding_ident: binding.ident().clone(),
-                syn_repr: syn_repr.into(),
+                syn_repr: Arc::new(syn_repr).into(),
             }
             .into());
         }
@@ -70,7 +71,7 @@ pub fn parse_path_expression(
             let definition = definition
                 .substitute_params(context.substitution(&mapping))
                 .or_err_span(&syn_repr.span())?;
-            FunctionPointerExpression::new(definition, syn_repr).into()
+            FunctionPointerExpression::new(definition, Arc::new(syn_repr)).into()
         }
         ValueDefinition::Struct(definition) => {
             let mapping = context.insert_unknowns_mapping(definition.params());
@@ -93,11 +94,11 @@ pub fn parse_path_expression(
                     let definition = definition
                         .as_function()
                         .context(context.error_level, "expected function")?;
-                    FunctionPointerExpression::new(definition, syn_repr).into()
+                    FunctionPointerExpression::new(definition, Arc::new(syn_repr)).into()
                 }
                 FieldsDefinitionKind::Unit => UnitStructOrVariantValueExpression {
                     definition: definition.into(),
-                    syn_repr,
+                    syn_repr: Arc::new(syn_repr),
                 }
                 .into(),
             }
@@ -117,11 +118,11 @@ pub fn parse_path_expression(
                     let definition = definition
                         .as_function()
                         .context(context.error_level, "expected function")?;
-                    FunctionPointerExpression::new(definition, syn_repr).into()
+                    FunctionPointerExpression::new(definition, Arc::new(syn_repr)).into()
                 }
                 FieldsDefinitionKind::Unit => UnitStructOrVariantValueExpression {
                     definition: definition.into(),
-                    syn_repr,
+                    syn_repr: Arc::new(syn_repr),
                 }
                 .into(),
             }

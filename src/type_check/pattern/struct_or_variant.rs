@@ -14,16 +14,33 @@ use {
     derive_more::From,
     proc_macro2::Span,
     serde::{Deserialize, Serialize},
+    std::sync::Arc,
     std::{borrow::Cow, collections::HashSet},
     syn::spanned::Spanned,
 };
 
-#[derive(Debug, Clone, From, Serialize, Deserialize)]
+#[derive(derive_more::Debug, Clone, From, Serialize, Deserialize)]
 pub enum SynPatStructOrVariant {
-    Ident(syn::PatIdent),
-    Path(syn::PatPath),
-    Struct(syn::PatStruct),
-    Tuple(syn::PatTupleStruct),
+    Ident(
+        #[serde(with = "serde_rc")]
+        #[debug(skip)]
+        Arc<syn::PatIdent>,
+    ),
+    Path(
+        #[serde(with = "serde_rc")]
+        #[debug(skip)]
+        Arc<syn::PatPath>,
+    ),
+    Struct(
+        #[serde(with = "serde_rc")]
+        #[debug(skip)]
+        Arc<syn::PatStruct>,
+    ),
+    Tuple(
+        #[serde(with = "serde_rc")]
+        #[debug(skip)]
+        Arc<syn::PatTupleStruct>,
+    ),
 }
 
 impl SynPatStructOrVariant {
@@ -162,10 +179,18 @@ impl PatternField {
     }
 }
 
-#[derive(Debug, Clone, From, Serialize, Deserialize)]
+#[derive(derive_more::Debug, Clone, From, Serialize, Deserialize)]
 pub enum SynPatOrPatField {
-    Pat(syn::Pat),
-    PatField(syn::FieldPat),
+    Pat(
+        #[serde(with = "serde_rc")]
+        #[debug(skip)]
+        Arc<syn::Pat>,
+    ),
+    PatField(
+        #[serde(with = "serde_rc")]
+        #[debug(skip)]
+        Arc<syn::FieldPat>,
+    ),
 }
 
 impl SynPatOrPatField {
@@ -177,12 +202,14 @@ impl SynPatOrPatField {
     }
 }
 
-#[derive(Debug, Clone, Serialize, Deserialize)]
+#[derive(derive_more::Debug, Clone, Serialize, Deserialize)]
 pub enum PatternFields {
     Named {
         // in syn_repr: rest
         fields: Vec<PatternField>,
-        syn_repr: syn::PatStruct,
+        #[serde(with = "serde_rc")]
+        #[debug(skip)]
+        syn_repr: Arc<syn::PatStruct>,
     },
     Unnamed {
         fields: Vec<PatternField>,
@@ -191,15 +218,23 @@ pub enum PatternFields {
     Unit,
 }
 
-#[derive(Debug, Clone, From, Serialize, Deserialize)]
+#[derive(derive_more::Debug, Clone, From, Serialize, Deserialize)]
 pub enum SynPatTupleOrNamedStruct {
-    Tuple(syn::PatTupleStruct),
-    Named(syn::PatStruct),
+    Tuple(
+        #[serde(with = "serde_rc")]
+        #[debug(skip)]
+        Arc<syn::PatTupleStruct>,
+    ),
+    Named(
+        #[serde(with = "serde_rc")]
+        #[debug(skip)]
+        Arc<syn::PatStruct>,
+    ),
 }
 
 impl PatternFields {
     pub fn from_tuple_struct_pattern(
-        syn_repr: syn::PatTupleStruct,
+        syn_repr: Arc<syn::PatTupleStruct>,
         definition: &StructOrVariantDefinition,
         context: &mut AnalysisContext<'_>,
     ) -> Result<Self> {
@@ -223,7 +258,7 @@ impl PatternFields {
                 output_fields.push(PatternField {
                     pattern: Box::new(pattern),
                     field_definition: field_definition.clone(),
-                    syn_repr: syn_pattern.clone().into(),
+                    syn_repr: Arc::new(syn_pattern.clone()).into(),
                 });
             }
             Ok(PatternFields::Unnamed {
@@ -245,7 +280,7 @@ impl PatternFields {
     }
 
     pub fn from_struct_pattern(
-        syn_repr: syn::PatStruct,
+        syn_repr: Arc<syn::PatStruct>,
         definition: &StructOrVariantDefinition,
         context: &mut AnalysisContext<'_>,
     ) -> Result<Self> {
@@ -274,7 +309,7 @@ impl PatternFields {
                     output_fields.push(PatternField {
                         pattern: Box::new(Pattern::new((*field.pat).clone(), context)?),
                         field_definition,
-                        syn_repr: field.clone().into(),
+                        syn_repr: Arc::new(field.clone()).into(),
                     });
                     if !seen.insert(&field.member) {
                         bail!(Error::new(
@@ -322,7 +357,7 @@ impl PatternFields {
                     output_fields.push(PatternField {
                         pattern: Box::new(Pattern::new((*field.pat).clone(), context)?),
                         field_definition,
-                        syn_repr: field.clone().into(),
+                        syn_repr: Arc::new(field.clone()).into(),
                     });
                     if !seen.insert(&field.member) {
                         bail!(Error::new(
