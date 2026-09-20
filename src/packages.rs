@@ -356,31 +356,19 @@ impl Packages {
 
     fn check_associated_item(
         &self,
-        query: AssociatedItemQuery<'_>,
+        query: &mut AssociatedItemQuery<'_>,
         item: AssociatedItem,
     ) -> Result<ImplItemDefinition> {
-        let AssociatedItemQuery {
-            ctx,
-            self_type,
-            ident,
-            only_methods_with_receiver,
-            only_in_scope: _,
-            from_scope_path,
-            namespace,
-            knowns,
-            error_level,
-        } = query;
-
         if let AssociatedItem::Impl(ImplItem::Inherent(item)) = &item {
             match item.visibility() {
                 Ok(visibility) => {
-                    if !visibility.is_visible_in(from_scope_path) {
+                    if !visibility.is_visible_in(query.from_scope_path) {
                         bail!(Error::new(
                             ErrorId::PrivateItem,
-                            ident.span(),
+                            query.ident.span(),
                             format!("{} is private", item.description_for_error()),
                             "private item",
-                            error_level,
+                            query.error_level,
                         ));
                     }
                 }
@@ -388,7 +376,7 @@ impl Packages {
             }
         }
 
-        if let Some(namespace) = namespace {
+        if let Some(namespace) = query.namespace {
             if namespace != item.namespace() {
                 match namespace {
                     NamespaceKind::Type => bail!(ErrorLevel::Detailed, "this is not a type"),
@@ -399,9 +387,9 @@ impl Packages {
         }
 
         let resolved_item = item
-            .resolved(ctx, knowns, error_level)
-            .or_err_span(ident.span())?;
-        if only_methods_with_receiver {
+            .resolved(query.ctx, query.knowns, query.error_level)
+            .or_err_span(query.ident.span())?;
+        if query.only_methods_with_receiver {
             if let ImplItemDefinition::Method(method) = &resolved_item {
                 ensure!(
                     method.has_receiver_argument(),
@@ -413,7 +401,7 @@ impl Packages {
             }
         }
 
-        let item_self_or_receiver_type = if only_methods_with_receiver {
+        let item_self_or_receiver_type = if query.only_methods_with_receiver {
             resolved_item
                 .as_method()
                 .context(ErrorLevel::Detailed, "this is not a method")?
@@ -432,15 +420,23 @@ impl Packages {
             }
         };
 
-        if &item_self_or_receiver_type == self_type {
+        if &item_self_or_receiver_type == query.self_type {
             return Ok(resolved_item);
         }
 
-        if let (Type::Parameter(_), Type::Parameter(_)) = (self_type, &item_self_or_receiver_type) {
+        if let (Type::Parameter(_), Type::Parameter(_)) =
+            (query.self_type, &item_self_or_receiver_type)
+        {
             let mut mapping = ParamMapping::new();
-            mapping.insert_type_mapping(item_self_or_receiver_type.clone(), self_type.clone());
+            mapping
+                .insert_type_mapping(item_self_or_receiver_type.clone(), query.self_type.clone());
             let m = resolved_item
-                .substitute_params(SubstitutionContext::new(ctx, &mapping, knowns, error_level))
+                .substitute_params(SubstitutionContext::new(
+                    query.ctx,
+                    &mapping,
+                    query.knowns,
+                    query.error_level,
+                ))
                 .or_err_span(resolved_item.ident().span())?;
             return Ok(m);
         }
@@ -459,39 +455,40 @@ impl Packages {
             );
             let item_self_or_receiver_type_with_unknowns = item_self_or_receiver_type
                 .substitute_params(SubstitutionContext::new(
-                    ctx,
+                    query.ctx,
                     &item_to_unknowns,
-                    knowns,
-                    error_level,
+                    query.knowns,
+                    query.error_level,
                 ))
                 .or_err_span(resolved_item.ident().span())?;
 
             // Insert unknowns in requested self/receiver type.
-            let self_to_unknowns = match self_type {
+            let self_to_unknowns = match query.self_type {
                 Type::Struct(self_type) => insert_unknowns_mapping(
                     self_type
-                        .struct_definition(ctx, knowns, error_level)
-                        .or_err_span(ident.span())?
+                        .struct_definition(query.ctx, query.knowns, query.error_level)
+                        .or_err_span(query.ident.span())?
                         .params(),
                     &[],
                     &mut UnknownFactory::new(),
                 ),
                 Type::Enum(self_type) => insert_unknowns_mapping(
                     self_type
-                        .enum_definition(ctx, knowns, error_level)
-                        .or_err_span(ident.span())?
+                        .enum_definition(query.ctx, query.knowns, query.error_level)
+                        .or_err_span(query.ident.span())?
                         .params(),
                     &[],
                     &mut UnknownFactory::new(),
                 ),
                 _ => ParamMapping::new(),
             };
-            let self_with_unknowns = self_type
+            let self_with_unknowns = query
+                .self_type
                 .substitute_params(SubstitutionContext::new(
-                    ctx,
+                    query.ctx,
                     &self_to_unknowns,
-                    knowns,
-                    error_level,
+                    query.knowns,
+                    query.error_level,
                 ))
                 .or_err_span(resolved_item.ident().span())?;
             if type_substitutions(&item_self_or_receiver_type, &self_with_unknowns).is_some() {
@@ -503,7 +500,7 @@ impl Packages {
             }
 
             if let Some(mapping) =
-                type_substitutions(self_type, &item_self_or_receiver_type_with_unknowns)
+                type_substitutions(query.self_type, &item_self_or_receiver_type_with_unknowns)
             {
                 // Requested self/receiver type is more narrow than on the found item.
                 // Example: requested method on `S<bool>`, found method on `S<T>`.
@@ -513,67 +510,63 @@ impl Packages {
                 // we need to apply unknown mapping to the item.
                 return resolved_item
                     .substitute_params(SubstitutionContext::new(
-                        ctx,
+                        query.ctx,
                         &item_to_unknowns,
-                        knowns,
-                        error_level,
+                        query.knowns,
+                        query.error_level,
                     ))
                     .or_err_span(resolved_item.ident().span())?
-                    .substitute_params(SubstitutionContext::new(ctx, &mapping, knowns, error_level))
+                    .substitute_params(SubstitutionContext::new(
+                        query.ctx,
+                        &mapping,
+                        query.knowns,
+                        query.error_level,
+                    ))
                     .or_err_span(resolved_item.ident().span());
             }
         }
 
-        if resolved_item.is_method() && only_methods_with_receiver {
+        if resolved_item.is_method() && query.only_methods_with_receiver {
             bail!(
                 ErrorLevel::Detailed,
                 "this method can be called on a value of type `{}`, not `{}`",
                 item_self_or_receiver_type,
-                self_type
+                query.self_type
             );
         } else {
             bail!(
                 ErrorLevel::Detailed,
                 "this item is only available on type `{}`, not `{}`",
                 item_self_or_receiver_type,
-                self_type
+                query.self_type
             );
         }
     }
 
-    fn associated_item(&self, query: AssociatedItemQuery<'_>) -> Result<ImplItemDefinition> {
-        let AssociatedItemQuery {
-            ctx,
-            self_type,
-            ident,
-            only_methods_with_receiver,
-            only_in_scope,
-            from_scope_path,
-            namespace: _,
-            knowns,
-            error_level,
-        } = query;
-        let receiver_owner_package = self_type.owner_package();
+    fn associated_item(&self, query: &mut AssociatedItemQuery<'_>) -> Result<ImplItemDefinition> {
+        let receiver_owner_package = query.self_type.owner_package();
         let mut possible_packages = vec![receiver_owner_package];
         if receiver_owner_package == &*LANGUAGE_PRELUDE_PACKAGE_ID {
             possible_packages.push(&*CORE_PACKAGE_ID);
         }
-        let self_key = TypeKey::of(self_type);
+        let self_key = TypeKey::of(query.self_type);
         let mut candidates = Vec::new();
         let mut error_details = Vec::new();
         let mut keys_to_search = self_key.lookup_keys();
-        if only_methods_with_receiver && let Some(referent) = self_key.referent() {
+        if query.only_methods_with_receiver
+            && let Some(referent) = self_key.referent()
+        {
             keys_to_search.extend(referent.lookup_keys());
         }
         for package_id in possible_packages {
-            let package = self.0.get(package_id).with_context(error_level, || {
+            let package = self.0.get(package_id).with_context(query.error_level, || {
                 format!("unknown package id: {package_id:?}")
             })?;
             let items = keys_to_search
                 .iter()
-                .flat_map(|key| package.impls().get(&(key.clone(), ident.to_string())))
+                .flat_map(|key| package.impls().get(&(key.clone(), query.ident.to_string())))
                 .flatten()
-                .flat_map(|impl_| impl_.item(ident));
+                .flat_map(|impl_| impl_.item(query.ident));
 
             for item in items {
                 match self.check_associated_item(query, ImplItem::Inherent(item.clone()).into()) {
@@ -584,7 +577,7 @@ impl Packages {
                         push_error_detail(
                             &mut error_details,
                             &err,
-                            error_level,
+                            query.error_level,
                             &format!("{} is unavailable", item.description_for_error()),
                             item.ident(),
                         );
@@ -597,15 +590,20 @@ impl Packages {
 
         // If there is an available inherent impl item, trait impls are never resolved
         // (even if they are in scope).
+        let ident = query.ident.clone();
         if candidates.is_empty() {
-            let items = knowns.trait_impls(self_type).into_iter().flat_map(|impl_| {
-                impl_
-                    .trait_()
-                    .items()
-                    .iter()
-                    .find(|item| &item.ident == ident)
-                    .map(|item| (impl_.clone(), item.clone()))
-            });
+            let items = query
+                .knowns
+                .trait_impls(query.self_type)
+                .into_iter()
+                .flat_map(|impl_| {
+                    impl_
+                        .trait_()
+                        .items()
+                        .iter()
+                        .find(|item| item.ident == ident)
+                        .map(|item| (impl_.clone(), item.clone()))
+                });
 
             for (trait_, item) in items {
                 if found_trait_impls.contains(&trait_) {
@@ -627,7 +625,7 @@ impl Packages {
                         push_error_detail(
                             &mut error_details,
                             &err,
-                            error_level,
+                            query.error_level,
                             &format!(
                                 "{} from {} is unavailable",
                                 item.description_for_error(),
@@ -642,7 +640,9 @@ impl Packages {
 
         if candidates.is_empty() {
             let mut keys_to_search = vec![self_key.clone()];
-            if only_methods_with_receiver && let Some(referent) = self_key.referent() {
+            if query.only_methods_with_receiver
+                && let Some(referent) = self_key.referent()
+            {
                 keys_to_search.push(referent.clone());
             }
             // Blanket impls are registered under `Any`.
@@ -655,21 +655,21 @@ impl Packages {
                     .iter()
                     .flat_map(|key| package.trait_impls().get(key))
                     .flatten()
-                    .flat_map(|impl_| impl_.item(ident));
+                    .flat_map(|impl_| impl_.item(query.ident));
                 for item in items {
                     if !found_trait_impls.insert(item.trait_impl().trait_instance().clone()) {
                         continue;
                     }
                     match self.check_associated_item(query, ImplItem::Trait(item.clone()).into()) {
                         Ok(found_item) => {
-                            if only_in_scope
+                            if query.only_in_scope
                                 && !item
                                     .trait_impl()
                                     .trait_instance()
                                     .trait_()
-                                    .is_in_scope(ctx, from_scope_path)?
+                                    .is_in_scope(query.ctx, query.from_scope_path)?
                             {
-                                if error_level == ErrorLevel::Detailed {
+                                if query.error_level == ErrorLevel::Detailed {
                                     error_details.push(ErrorDetail::new(
                                         ErrorId::UnresolvedName,
                                         item.ident(),
@@ -678,7 +678,7 @@ impl Packages {
                                             item.trait_impl().trait_instance().trait_().ident()
                                         ),
                                         None,
-                                        error_level,
+                                        query.error_level,
                                     ));
                                 }
                                 continue;
@@ -689,7 +689,7 @@ impl Packages {
                             push_error_detail(
                                 &mut error_details,
                                 &err,
-                                error_level,
+                                query.error_level,
                                 &format!(
                                     "{} from {} is unavailable",
                                     item.description_for_error(),
@@ -704,11 +704,11 @@ impl Packages {
         }
 
         if candidates.is_empty() {
-            if error_level == ErrorLevel::Detailed {
+            if query.error_level == ErrorLevel::Detailed {
                 let owner_package = self
                     .0
                     .get(receiver_owner_package)
-                    .with_context(error_level, || {
+                    .with_context(query.error_level, || {
                         format!("unknown package id: {receiver_owner_package:?}")
                     })?;
                 let failed_candidates = owner_package.failed_impls_by_item_name(query.ident);
@@ -719,7 +719,7 @@ impl Packages {
                         &impl_.impl_token,
                         "note: this impl failed to parse",
                         None,
-                        error_level,
+                        query.error_level,
                     ));
                     error_details.extend_from_slice(error.details());
                 }
@@ -732,23 +732,26 @@ impl Packages {
                             "{hidden} more matching impl{} failed to parse",
                             if hidden == 1 { "" } else { "s" }
                         ),
-                        error_level,
+                        query.error_level,
                     ));
                 }
             }
             bail!(
                 Error::new(
                     ErrorId::AssociatedItemNotFound,
-                    &ident,
+                    query.ident,
                     "associated item not found",
                     "unresolved name",
-                    error_level,
+                    query.error_level,
                 )
                 .with_details(&error_details)
             );
         } else if candidates.len() > 1 {
-            let mut error =
-                unsupported(ident, "multiple impl items with the same name", error_level);
+            let mut error = unsupported(
+                query.ident,
+                "multiple impl items with the same name",
+                query.error_level,
+            );
             for candidate in candidates {
                 error = error.with_detail(candidate.ident(), "possible item here");
             }
@@ -1313,7 +1316,10 @@ impl<'a> Definitions<'a> {
         Ok(self.all().package(package_id)?.definitions())
     }
 
-    pub fn associated_item(&self, query: AssociatedItemQuery<'_>) -> Result<ImplItemDefinition> {
+    pub fn associated_item(
+        &self,
+        query: &mut AssociatedItemQuery<'_>,
+    ) -> Result<ImplItemDefinition> {
         self.all().associated_item(query)
     }
 
@@ -1409,7 +1415,7 @@ fn push_error_detail(
     }
 }
 
-#[derive(Debug, Clone, Copy)]
+#[derive(Debug)]
 pub struct AssociatedItemQuery<'a> {
     pub ctx: Definitions<'a>,
     pub self_type: &'a Type,
@@ -1419,6 +1425,7 @@ pub struct AssociatedItemQuery<'a> {
     pub from_scope_path: &'a ScopePath,
     pub namespace: Option<NamespaceKind>,
     pub knowns: &'a Knowns,
+    pub unknown_factory: Option<&'a mut UnknownFactory>,
     pub error_level: ErrorLevel,
 }
 
@@ -1466,6 +1473,7 @@ pub fn find_matching_method(
     receiver_type: &Type,
     method_name: &Ident,
     knowns: &Knowns,
+    unknown_factory: &mut UnknownFactory,
     error_level: ErrorLevel,
 ) -> Result<MethodDefinition> {
     match find_matching_method_inner(
@@ -1474,6 +1482,7 @@ pub fn find_matching_method(
         receiver_type,
         method_name,
         knowns,
+        Some(unknown_factory),
         ErrorLevel::Minimal,
     ) {
         Ok(method) => Ok(method),
@@ -1490,6 +1499,7 @@ pub fn find_matching_method(
                         receiver_type,
                         method_name,
                         knowns,
+                        Some(unknown_factory),
                         error_level,
                     ) else {
                         bail!(error_level, "same find operation should return None again");
@@ -1539,9 +1549,10 @@ fn find_matching_method_inner(
     receiver_type: &Type,
     method_name: &Ident,
     knowns: &Knowns,
+    unknown_factory: Option<&mut UnknownFactory>,
     error_level: ErrorLevel,
 ) -> Result<MethodDefinition> {
-    let item = context.associated_item(AssociatedItemQuery {
+    let item = context.associated_item(&mut AssociatedItemQuery {
         ctx: context,
         self_type: receiver_type,
         ident: method_name,
@@ -1550,6 +1561,7 @@ fn find_matching_method_inner(
         from_scope_path,
         namespace: None,
         knowns,
+        unknown_factory,
         error_level,
     })?;
     let method = match item {
