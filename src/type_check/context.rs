@@ -7,7 +7,7 @@ use {
         },
         error::ErrorDetail,
         packages::Definitions,
-        path_resolver::PathContext,
+        path_resolver::{PathContext, ResolutionContext},
         scope_path::ScopePathComponent,
         type_::{Type, UnknownType, syn_type_to_type},
         type_check::{
@@ -86,6 +86,20 @@ impl<'a> AnalysisContext<'a> {
         'a: 'm,
     {
         SubstitutionContext::new(self.interpreter, mapping, self.knowns, self.error_level)
+    }
+
+    /// A [`ResolutionContext`] for paths written in the body being analysed, along with the
+    /// factory the entrypoints take their inference variables from.
+    pub fn resolution(&mut self) -> (ResolutionContext<'_>, &mut UnknownFactory) {
+        (
+            ResolutionContext {
+                definitions: self.interpreter,
+                scope_path: &self.scope_path,
+                knowns: self.knowns,
+                error_level: self.error_level,
+            },
+            self.unknown_factory,
+        )
     }
 
     pub fn create_unknown_type(&mut self) -> UnknownType {

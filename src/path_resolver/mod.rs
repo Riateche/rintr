@@ -9,9 +9,8 @@ mod types;
 
 pub use self::{
     entrypoints::{
-        ResolvedImportPath, ValueDefinition, resolve_path_as_import, resolve_path_as_module,
-        resolve_path_as_struct_variant_or_union, resolve_path_as_trait, resolve_path_as_type,
-        resolve_path_as_value_definition,
+        ResolutionContext, ResolvedImportPath, ValueDefinition, resolve_path_as_import,
+        resolve_path_as_module,
     },
     generics::parse_param_values,
     types::PathContext,
@@ -550,15 +549,17 @@ fn resolve_path_single_stage(
                 leading_colon: path.leading_colon.clone(),
                 segments: path.segments.iter().take(qself.position).cloned().collect(),
             };
-            let trait_ = resolve_path_as_trait(
-                context.require_definitions(path, *error_level)?,
-                original_scope_path,
+            let trait_ = ResolutionContext {
+                definitions: context.require_definitions(path, *error_level)?,
+                scope_path: original_scope_path,
+                knowns,
+                error_level: *error_level,
+            }
+            .resolve_path_as_trait(
                 &trait_path,
                 &qself_type,
                 *path_context,
-                knowns,
                 unknown_factory.as_deref_mut(),
-                *error_level,
             )?;
             pos = ResolutionPos::Trait(trait_);
         }

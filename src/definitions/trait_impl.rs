@@ -11,7 +11,7 @@ use {
         error::{Context, Error, ErrorId, ErrorLevel, Result, WithErrSpan},
         namespace::NamespaceKind,
         packages::Definitions,
-        path_resolver::{PathContext, resolve_path_as_trait},
+        path_resolver::{PathContext, ResolutionContext},
         scope_path::{ScopePath, ScopePathComponent},
         type_::{Type, syn_type_to_type},
     },
@@ -157,16 +157,13 @@ impl TraitImpl {
             bail!(error_level, "unsupported negative trait impl");
         }
         // TODO: provide trait impl bounds?
-        let trait_instance = resolve_path_as_trait(
-            context,
-            impl_scope_path,
-            trait_path,
-            &self_type,
-            PathContext::Regular,
-            &Knowns::EMPTY,
-            None,
+        let trait_instance = ResolutionContext {
+            definitions: context,
+            scope_path: impl_scope_path,
+            knowns: &Knowns::EMPTY,
             error_level,
-        )?;
+        }
+        .resolve_path_as_trait(trait_path, &self_type, PathContext::Regular, None)?;
 
         let mut remaining_trait_items = trait_instance.trait_().items().to_vec();
         let mut items = Vec::new();

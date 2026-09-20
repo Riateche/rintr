@@ -3,7 +3,7 @@ use {
         bail,
         definitions::FieldsDefinitionKind,
         error::{Context, Error, ErrorId, Result, WithErrSpan},
-        path_resolver::{PathContext, ValueDefinition, resolve_path_as_value_definition},
+        path_resolver::{PathContext, ValueDefinition},
         type_::syn_type_to_type,
         type_check::{
             context::AnalysisContext,
@@ -54,14 +54,11 @@ pub fn parse_path_expression(
         }
     }
 
-    let resolved = resolve_path_as_value_definition(
-        context.interpreter,
-        &context.scope_path,
+    let (resolution, unknown_factory) = context.resolution();
+    let resolved = resolution.resolve_path_as_value_definition(
         syn_repr.qself.as_ref(),
         &syn_repr.path,
-        context.knowns,
-        context.unknown_factory,
-        context.error_level,
+        unknown_factory,
     )?;
     let kind: ExpressionKind = match resolved {
         ValueDefinition::Function(definition) => {

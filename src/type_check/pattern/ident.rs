@@ -6,7 +6,7 @@ use {
         bail,
         definitions::StructOrVariantDefinition,
         error::{Error, ErrorId, Result, WithErrSpan},
-        path_resolver::{ValueDefinition, resolve_path_as_value_definition},
+        path_resolver::ValueDefinition,
         type_::Type,
         type_check::{
             Binding, LocalId,
@@ -34,15 +34,9 @@ pub fn parse_ident_pattern(
         .into_iter()
         .collect(),
     };
-    let mut resolved = resolve_path_as_value_definition(
-        context.interpreter,
-        &context.scope_path,
-        None,
-        &fake_path,
-        context.knowns,
-        context.unknown_factory,
-        context.error_level,
-    );
+    let (resolution, unknown_factory) = context.resolution();
+    let mut resolved =
+        resolution.resolve_path_as_value_definition(None, &fake_path, unknown_factory);
     if let Ok(resolved) = &mut resolved {
         if let Some(type_params) = resolved.params() {
             let mapping = context.insert_unknowns_mapping(type_params);

@@ -4,7 +4,7 @@ use {
     crate::{
         bail,
         error::{Error, ErrorId, Result, WithErrSpan},
-        path_resolver::{ValueDefinition, resolve_path_as_value_definition},
+        path_resolver::ValueDefinition,
         type_check::{
             context::AnalysisContext,
             pattern::{ConstPattern, PatternFields, PatternKind, StructOrVariantPattern},
@@ -18,14 +18,11 @@ pub fn parse_path_pattern(
     syn_repr: syn::PatPath,
     context: &mut AnalysisContext<'_>,
 ) -> Result<PatternKind> {
-    let mut resolved = resolve_path_as_value_definition(
-        context.interpreter,
-        &context.scope_path,
+    let (resolution, unknown_factory) = context.resolution();
+    let mut resolved = resolution.resolve_path_as_value_definition(
         syn_repr.qself.as_ref(),
         &syn_repr.path,
-        context.knowns,
-        context.unknown_factory,
-        context.error_level,
+        unknown_factory,
     )?;
     if let Some(type_params) = resolved.params() {
         let mapping = context.insert_unknowns_mapping(type_params);

@@ -10,7 +10,7 @@ use {
         namespace::{TypeNamespaceItemKind, ValueNamespaceItemKind},
         packages::Definitions,
         path_resolver::{
-            PathContext,
+            PathContext, ResolutionContext,
             errors::generics_not_allowed_err,
             types::{ResolvedPath, SegmentContext},
         },
@@ -44,15 +44,18 @@ pub fn parse_params(
         }
     };
     parse_param_values(
-        ctx.interpreter
-            .require_definitions(ctx.path, ctx.error_level)?,
-        ctx.original_scope_path,
+        ResolutionContext {
+            definitions: ctx
+                .interpreter
+                .require_definitions(ctx.path, ctx.error_level)?,
+            scope_path: ctx.original_scope_path,
+            knowns: ctx.knowns,
+            error_level: ctx.error_level,
+        },
         ctx.path_context,
+        ctx.unknown_factory.as_deref_mut(),
         item_params,
         arguments,
-        ctx.knowns,
-        ctx.unknown_factory.as_deref_mut(),
-        ctx.error_level,
     )
 }
 
@@ -62,14 +65,11 @@ pub fn parse_params(
 /// const value, every other slot as a type. Parameters left unprovided fall back to their
 /// defaults, so the result always has one value per declared parameter.
 pub fn parse_param_values(
-    definitions: Definitions<'_>,
-    scope_path: &ScopePath,
+    context: ResolutionContext<'_>,
     path_context: PathContext,
+    mut unknown_factory: Option<&mut UnknownFactory>,
     item_params: &[Parameter],
     arguments: &syn::AngleBracketedGenericArguments,
-    knowns: &Knowns,
-    mut unknown_factory: Option<&mut UnknownFactory>,
-    error_level: ErrorLevel,
 ) -> Result<Vec<ParameterValue>> {
     let mut params = Vec::<ParameterValue>::new();
     for argument in &arguments.args {
@@ -78,29 +78,29 @@ pub fn parse_param_values(
         let expected_param = item_params.get(params.len());
         let expected_const_type = expected_param
             .and_then(|p| p.as_const())
-            .map(|c| c.parse_type(definitions, knowns, error_level))
+            .map(|c| c.parse_type(context.definitions, context.knowns, context.error_level))
             .transpose()?;
         match argument {
             syn::GenericArgument::Type(type_) => {
                 let param = if let Some(expected_const_type) = expected_const_type {
                     let value = evaluate_const_param_expr_from_syn_type(
-                        definitions,
-                        scope_path,
+                        context.definitions,
+                        context.scope_path,
                         type_,
                         &expected_const_type,
-                        knowns,
-                        error_level,
+                        context.knowns,
+                        context.error_level,
                     )?;
                     value.into()
                 } else {
                     let type_ = syn_type_to_type(
-                        definitions,
-                        scope_path,
+                        context.definitions,
+                        context.scope_path,
                         type_,
                         path_context,
-                        knowns,
+                        context.knowns,
                         unknown_factory.as_deref_mut(),
-                        error_level,
+                        context.error_level,
                     )?;
                     type_.into()
                 };
@@ -118,16 +118,16 @@ pub fn parse_param_values(
                         argument,
                         "expected a type parameter, provided const",
                         "parameter kind mismatch",
-                        error_level,
+                        context.error_level,
                     ));
                 };
                 let value = evaluate_const_param_expr(
-                    definitions,
-                    scope_path,
+                    context.definitions,
+                    context.scope_path,
                     expr,
                     &expected_const_type,
-                    knowns,
-                    error_level,
+                    context.knowns,
+                    context.error_level,
                 )?;
                 params.push(value.into());
             }
@@ -158,14 +158,16 @@ pub fn parse_param_values(
                 params.len()
             ),
             "invalid number of generic arguments",
-            error_level,
+            context.error_level,
         ));
     }
     let mut new_values = Vec::new();
     for zipped in params.into_iter().zip_longest(item_params) {
         let param_value = match zipped {
             EitherOrBoth::Both(arg, _) | EitherOrBoth::Left(arg) => arg,
-            EitherOrBoth::Right(param) => param.default(definitions, knowns, error_level)?,
+            EitherOrBoth::Right(param) => {
+                param.default(context.definitions, context.knowns, context.error_level)?
+            }
         };
 
         new_values.push(param_value);

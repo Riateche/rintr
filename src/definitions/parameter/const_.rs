@@ -6,7 +6,7 @@ use {
         error::unsupported,
         execution::MemoryRef,
         packages::Definitions,
-        path_resolver::{PathContext, ValueDefinition, resolve_path_as_value_definition},
+        path_resolver::{PathContext, ResolutionContext, ValueDefinition},
         type_::{IntegerType, IntegerValue, Type, syn_type_to_type},
         type_check::UnknownFactory,
     },
@@ -381,14 +381,16 @@ pub fn evaluate_const_param_expr(
             error_level,
         ),
         syn::Expr::Path(expr) => {
-            let resolved = resolve_path_as_value_definition(
-                context,
-                parent_scope_path,
+            let resolved = ResolutionContext {
+                definitions: context,
+                scope_path: parent_scope_path,
+                knowns,
+                error_level,
+            }
+            .resolve_path_as_value_definition(
                 expr.qself.as_ref(),
                 &expr.path,
-                knowns,
                 &mut UnknownFactory::new(),
-                error_level,
             )?;
             match resolved {
                 ValueDefinition::ConstParameter(param) => Ok(param.into()),

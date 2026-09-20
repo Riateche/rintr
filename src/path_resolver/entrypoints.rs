@@ -27,47 +27,293 @@ use {
     syn::spanned::Spanned,
 };
 
-/// Convert `syn::Path` (optionally with `syn::QSelf`) to `Type`.
-///
-/// Path is resolved relative to `original_scope_path`.
-pub fn resolve_path_as_type(
-    context: Definitions<'_>,
-    original_scope_path: &ScopePath,
-    qself: Option<&syn::QSelf>,
-    path: &syn::Path,
-    path_context: PathContext,
-    knowns: &Knowns,
-    unknown_factory: Option<&mut UnknownFactory>,
-    error_level: ErrorLevel,
-) -> Result<Type> {
-    let mut args = ResolvePathArgs {
-        context: context.into(),
-        original_scope_path,
-        qself,
-        path,
-        path_context,
-        namespace: NamespaceKind::Type,
-        knowns,
-        unknown_factory,
-        error_level: ErrorLevel::Minimal,
-    };
-    match resolve_path_as_type_both_stages(&mut args) {
-        Ok(value) => Ok(value),
-        Err(err) => {
-            // Fetch detailed error if requested.
-            if error_level == ErrorLevel::Minimal {
-                return Err(err);
+#[derive(Debug, Clone, Copy)]
+pub struct ResolutionContext<'a> {
+    pub definitions: Definitions<'a>,
+    /// Scope that contains the path being resolved.
+    pub scope_path: &'a ScopePath,
+    /// Bounds in effect where the path is written.
+    pub knowns: &'a Knowns,
+    pub error_level: ErrorLevel,
+}
+
+impl<'a> ResolutionContext<'a> {
+    fn args<'s>(
+        self,
+        qself: Option<&'s syn::QSelf>,
+        path: &'s syn::Path,
+        namespace: NamespaceKind,
+        path_context: PathContext,
+        unknown_factory: Option<&'s mut UnknownFactory>,
+    ) -> ResolvePathArgs<'s>
+    where
+        'a: 's,
+    {
+        ResolvePathArgs {
+            context: self.definitions.into(),
+            original_scope_path: self.scope_path,
+            qself,
+            path,
+            namespace,
+            path_context,
+            knowns: self.knowns,
+            unknown_factory,
+            error_level: self.error_level,
+        }
+    }
+
+    /// Convert `syn::Path` (optionally with `syn::QSelf`) to `Type`.
+    ///
+    /// Path is resolved relative to `self.scope_path`.
+    pub fn resolve_path_as_type(
+        self,
+        qself: Option<&syn::QSelf>,
+        path: &syn::Path,
+        path_context: PathContext,
+        unknown_factory: Option<&mut UnknownFactory>,
+    ) -> Result<Type> {
+        let error_level = self.error_level;
+        let mut args = self.args(
+            qself,
+            path,
+            NamespaceKind::Type,
+            path_context,
+            unknown_factory,
+        );
+        // Try with cheap errors first, then retry with detailed errors if requested.
+        args.error_level = ErrorLevel::Minimal;
+        match resolve_path_as_type_both_stages(&mut args) {
+            Ok(value) => Ok(value),
+            Err(err) => {
+                // Fetch detailed error if requested.
+                if error_level == ErrorLevel::Minimal {
+                    return Err(err);
+                }
+                args.error_level = error_level;
+                match resolve_path_as_type_both_stages(&mut args) {
+                    // TODO: this can happen if error was due to trait or impl resolution failure
+                    Ok(output) => bail!(
+                        error_level,
+                        "unexpected success on diagnostics run\n\
+                        previously errored with: {err}\n\
+                        new output: {output:?}"
+                    ),
+                    Err(err) => Err(err),
+                }
             }
-            args.error_level = error_level;
-            match resolve_path_as_type_both_stages(&mut args) {
-                // TODO: this can happen if error was due to trait or impl resolution failure
-                Ok(output) => bail!(
+        }
+    }
+
+    /// Convert `syn::Path` to an item that can appear in a struct constructor or struct pattern.
+    ///
+    /// Path is resolved relative to `self.scope_path`.
+    pub fn resolve_path_as_struct_variant_or_union(
+        self,
+        qself: Option<&syn::QSelf>,
+        path: &syn::Path,
+        path_context: PathContext,
+        unknown_factory: &mut UnknownFactory,
+    ) -> Result<StructVariantOrUnionDefinition> {
+        let context = self.definitions;
+        let knowns = self.knowns;
+        let error_level = self.error_level;
+        let resolved = resolve_path(&mut self.args(
+            qself,
+            path,
+            NamespaceKind::Type,
+            path_context,
+            Some(unknown_factory),
+        ))?;
+        match &resolved {
+            ResolvedPath::TypeNamespaceItem(resolved) => match resolved {
+                TypeNamespaceItemKind::Struct(item) => Ok(StructVariantOrUnionDefinition::Struct(
+                    struct_to_type(context, item, false, knowns, error_level)?
+                        .struct_definition(context, knowns, error_level)
+                        .or_err_span(&path.span())?,
+                )),
+                TypeNamespaceItemKind::EnumVariant(item) => {
+                    let enum_item = context.scopes.enum_item(&item.path().enum_scope)?;
+                    Ok(StructVariantOrUnionDefinition::Variant(
+                        enum_item
+                            .definition(context, error_level)?
+                            .variant(item.ident())?,
+                    ))
+                }
+                TypeNamespaceItemKind::TypeAlias(item) => {
+                    let type_ = type_alias_to_type(context, item, true, knowns, error_level)
+                        .or_err_span(&path.span())?;
+                    match type_ {
+                        Type::Struct(struct_type) => Ok(StructVariantOrUnionDefinition::Struct(
+                            struct_type
+                                .struct_definition(context, knowns, error_level)
+                                .or_err_span(&path.span())?,
+                        )),
+                        _ => Err(expected_x_got_y_error(
+                            ErrorId::ExpectedStructVariantOrUnion,
+                            "struct, variant or union",
+                            &resolved.description_for_error(),
+                            path,
+                            error_level,
+                        )),
+                    }
+                }
+                _ => Err(expected_x_got_y_error(
+                    ErrorId::ExpectedStructVariantOrUnion,
+                    "struct, variant or union",
+                    &resolved.description_for_error(),
+                    path,
                     error_level,
-                    "unexpected success on diagnostics run\n\
-                    previously errored with: {err}\n\
-                    new output: {output:?}"
+                )),
+            },
+            ResolvedPath::Type(type_) => match type_ {
+                Type::Struct(struct_type) => Ok(StructVariantOrUnionDefinition::Struct(
+                    struct_type
+                        .struct_definition(context, knowns, error_level)
+                        .or_err_span(&path.span())?,
+                )),
+                _ => Err(expected_x_got_y_error(
+                    ErrorId::ExpectedStructVariantOrUnion,
+                    "struct, variant or union",
+                    &resolved.description_for_error(),
+                    path,
+                    error_level,
+                )),
+            },
+            ResolvedPath::EnumVariant(variant) => {
+                Ok(StructVariantOrUnionDefinition::Variant(variant.clone()))
+            }
+            ResolvedPath::ValueNamespaceItem(_)
+            | ResolvedPath::MacroNamespaceItem(_)
+            | ResolvedPath::Trait(_)
+            | ResolvedPath::Function(_)
+            | ResolvedPath::ImplItem(_)
+            | ResolvedPath::ConstParameter(_) => {
+                bail!(
+                    error_level,
+                    "requested resolve path a struct, variant or union, got {resolved:?}"
+                );
+            }
+        }
+    }
+
+    /// Convert `syn::Path` to a trait.
+    ///
+    /// Path is resolved relative to `self.scope_path`.
+    pub fn resolve_path_as_trait(
+        self,
+        path: &syn::Path,
+        self_type: &Type,
+        path_context: PathContext,
+        unknown_factory: Option<&mut UnknownFactory>,
+    ) -> Result<TraitInstance> {
+        let context = self.definitions;
+        let knowns = self.knowns;
+        let error_level = self.error_level;
+        let resolved = resolve_path(&mut self.args(
+            None,
+            path,
+            NamespaceKind::Type,
+            path_context,
+            unknown_factory,
+        ))?;
+        match resolved {
+            ResolvedPath::TypeNamespaceItem(resolved) => match resolved {
+                TypeNamespaceItemKind::Trait(item) => {
+                    trait_to_instance(context, item, self_type, true, knowns, error_level)
+                }
+                _ => Err(expected_x_got_y_error(
+                    ErrorId::ExpectedTrait,
+                    "trait",
+                    &resolved.description_for_error(),
+                    path,
+                    error_level,
+                )),
+            },
+            ResolvedPath::Trait(instance) => Ok(instance),
+            ResolvedPath::ValueNamespaceItem(_)
+            | ResolvedPath::MacroNamespaceItem(_)
+            | ResolvedPath::Type(_)
+            | ResolvedPath::EnumVariant(_)
+            | ResolvedPath::Function(_)
+            | ResolvedPath::ImplItem(_)
+            | ResolvedPath::ConstParameter(_) => {
+                bail!(
+                    error_level,
+                    "requested resolve path as trait, got {resolved:?}"
+                );
+            }
+        }
+    }
+
+    /// Convert `syn::Path` to an item that can be used in value position.
+    ///
+    /// Path is resolved relative to `self.scope_path`.
+    pub fn resolve_path_as_value_definition(
+        self,
+        qself: Option<&syn::QSelf>,
+        path: &syn::Path,
+        unknown_factory: &mut UnknownFactory,
+    ) -> Result<ValueDefinition> {
+        let context = self.definitions;
+        let knowns = self.knowns;
+        let error_level = self.error_level;
+        let resolved = resolve_path(&mut self.args(
+            qself,
+            path,
+            NamespaceKind::Value,
+            PathContext::Regular,
+            Some(unknown_factory),
+        ))?;
+        match resolved {
+            ResolvedPath::ValueNamespaceItem(item) => match item {
+                ValueNamespaceItemKind::Function(item) => {
+                    Ok(item.definition(context, error_level)?.into())
+                }
+                ValueNamespaceItemKind::Struct(item) => {
+                    Ok(item.definition(context, error_level)?.into())
+                }
+                ValueNamespaceItemKind::Variant(item) => {
+                    Ok(item.definition(context, error_level)?.into())
+                }
+                ValueNamespaceItemKind::Const(item) => {
+                    Ok(item.definition(context, error_level)?.into())
+                }
+                ValueNamespaceItemKind::Static(_) => {
+                    Err(unsupported(path, "static item", error_level))
+                }
+            },
+            ResolvedPath::ImplItem(item) => match item {
+                ImplItemDefinition::Method(definition) => {
+                    Ok(definition.as_function().clone().into())
+                }
+                ImplItemDefinition::Const(definition) => Ok(definition.into()),
+                ImplItemDefinition::Type(..) => {
+                    bail!(
+                        error_level,
+                        "requested resolve path as value, got associated type"
+                    )
+                }
+            },
+            ResolvedPath::Function(value) => Ok(value.into()),
+            ResolvedPath::Type(type_) => match type_ {
+                Type::Struct(type_) => Ok(type_
+                    .struct_definition(context, knowns, error_level)
+                    .or_err_span(&path.span())?
+                    .into()),
+                _ => bail!(
+                    error_level,
+                    "requested resolve path as value, got {type_:?}"
                 ),
-                Err(err) => Err(err),
+            },
+            ResolvedPath::EnumVariant(variant) => Ok(variant.into()),
+            ResolvedPath::ConstParameter(value) => Ok(value.into()),
+            ResolvedPath::TypeNamespaceItem(_)
+            | ResolvedPath::MacroNamespaceItem(_)
+            | ResolvedPath::Trait(_) => {
+                bail!(
+                    error_level,
+                    "requested resolve path as value, got {resolved:?}"
+                );
             }
         }
     }
@@ -122,155 +368,6 @@ pub fn resolve_path_as_module(
     }
 }
 
-/// Convert `syn::Path` to an item that can appear in a struct constructor or struct pattern.
-///
-/// Path is resolved relative to `original_scope_path`.
-pub fn resolve_path_as_struct_variant_or_union(
-    context: Definitions<'_>,
-    original_scope_path: &ScopePath,
-    qself: Option<&syn::QSelf>,
-    path: &syn::Path,
-    path_context: PathContext,
-    knowns: &Knowns,
-    unknown_factory: &mut UnknownFactory,
-    error_level: ErrorLevel,
-) -> Result<StructVariantOrUnionDefinition> {
-    let resolved = resolve_path(&mut ResolvePathArgs {
-        context: context.into(),
-        original_scope_path,
-        qself,
-        path,
-        namespace: NamespaceKind::Type,
-        path_context,
-        knowns,
-        unknown_factory: Some(unknown_factory),
-        error_level,
-    })?;
-    match &resolved {
-        ResolvedPath::TypeNamespaceItem(resolved) => match resolved {
-            TypeNamespaceItemKind::Struct(item) => Ok(StructVariantOrUnionDefinition::Struct(
-                struct_to_type(context, item, false, knowns, error_level)?
-                    .struct_definition(context, knowns, error_level)
-                    .or_err_span(&path.span())?,
-            )),
-            TypeNamespaceItemKind::EnumVariant(item) => {
-                let enum_item = context.scopes.enum_item(&item.path().enum_scope)?;
-                Ok(StructVariantOrUnionDefinition::Variant(
-                    enum_item
-                        .definition(context, error_level)?
-                        .variant(item.ident())?,
-                ))
-            }
-            TypeNamespaceItemKind::TypeAlias(item) => {
-                let type_ = type_alias_to_type(context, item, true, knowns, error_level)
-                    .or_err_span(&path.span())?;
-                match type_ {
-                    Type::Struct(struct_type) => Ok(StructVariantOrUnionDefinition::Struct(
-                        struct_type
-                            .struct_definition(context, knowns, error_level)
-                            .or_err_span(&path.span())?,
-                    )),
-                    _ => Err(expected_x_got_y_error(
-                        ErrorId::ExpectedStructVariantOrUnion,
-                        "struct, variant or union",
-                        &resolved.description_for_error(),
-                        path,
-                        error_level,
-                    )),
-                }
-            }
-            _ => Err(expected_x_got_y_error(
-                ErrorId::ExpectedStructVariantOrUnion,
-                "struct, variant or union",
-                &resolved.description_for_error(),
-                path,
-                error_level,
-            )),
-        },
-        ResolvedPath::Type(type_) => match type_ {
-            Type::Struct(struct_type) => Ok(StructVariantOrUnionDefinition::Struct(
-                struct_type
-                    .struct_definition(context, knowns, error_level)
-                    .or_err_span(&path.span())?,
-            )),
-            _ => Err(expected_x_got_y_error(
-                ErrorId::ExpectedStructVariantOrUnion,
-                "struct, variant or union",
-                &resolved.description_for_error(),
-                path,
-                error_level,
-            )),
-        },
-        ResolvedPath::EnumVariant(variant) => {
-            Ok(StructVariantOrUnionDefinition::Variant(variant.clone()))
-        }
-        ResolvedPath::ValueNamespaceItem(_)
-        | ResolvedPath::MacroNamespaceItem(_)
-        | ResolvedPath::Trait(_)
-        | ResolvedPath::Function(_)
-        | ResolvedPath::ImplItem(_)
-        | ResolvedPath::ConstParameter(_) => {
-            bail!(
-                error_level,
-                "requested resolve path a struct, variant or union, got {resolved:?}"
-            );
-        }
-    }
-}
-
-/// Convert `syn::Path` to a trait.
-///
-/// Path is resolved relative to `original_scope_path`.
-pub fn resolve_path_as_trait(
-    context: Definitions<'_>,
-    original_scope_path: &ScopePath,
-    path: &syn::Path,
-    self_type: &Type,
-    path_context: PathContext,
-    knowns: &Knowns,
-    unknown_factory: Option<&mut UnknownFactory>,
-    error_level: ErrorLevel,
-) -> Result<TraitInstance> {
-    let resolved = resolve_path(&mut ResolvePathArgs {
-        context: context.into(),
-        original_scope_path,
-        qself: None,
-        path,
-        namespace: NamespaceKind::Type,
-        path_context,
-        knowns,
-        unknown_factory,
-        error_level,
-    })?;
-    match resolved {
-        ResolvedPath::TypeNamespaceItem(resolved) => match resolved {
-            TypeNamespaceItemKind::Trait(item) => {
-                trait_to_instance(context, item, self_type, true, knowns, error_level)
-            }
-            _ => Err(expected_x_got_y_error(
-                ErrorId::ExpectedTrait,
-                "trait",
-                &resolved.description_for_error(),
-                path,
-                error_level,
-            )),
-        },
-        ResolvedPath::Trait(instance) => Ok(instance),
-        ResolvedPath::ValueNamespaceItem(_)
-        | ResolvedPath::MacroNamespaceItem(_)
-        | ResolvedPath::Type(_)
-        | ResolvedPath::EnumVariant(_)
-        | ResolvedPath::Function(_)
-        | ResolvedPath::ImplItem(_)
-        | ResolvedPath::ConstParameter(_) => {
-            bail!(
-                error_level,
-                "requested resolve path as trait, got {resolved:?}"
-            );
-        }
-    }
-}
-
 #[derive(Debug, Clone, PartialEq, From)]
 pub enum ValueDefinition {
     Function(FunctionDefinition),
@@ -317,79 +414,6 @@ impl ValueDefinition {
             }
         };
         Ok(output)
-    }
-}
-
-/// Convert `syn::Path` to an item that can be used in value position.
-///
-/// Path is resolved relative to `original_scope_path`.
-pub fn resolve_path_as_value_definition(
-    context: Definitions<'_>,
-    original_scope_path: &ScopePath,
-    qself: Option<&syn::QSelf>,
-    path: &syn::Path,
-    knowns: &Knowns,
-    unknown_factory: &mut UnknownFactory,
-    error_level: ErrorLevel,
-) -> Result<ValueDefinition> {
-    let resolved = resolve_path(&mut ResolvePathArgs {
-        context: context.into(),
-        original_scope_path,
-        qself,
-        path,
-        namespace: NamespaceKind::Value,
-        path_context: PathContext::Regular,
-        knowns,
-        unknown_factory: Some(unknown_factory),
-        error_level,
-    })?;
-    match resolved {
-        ResolvedPath::ValueNamespaceItem(item) => match item {
-            ValueNamespaceItemKind::Function(item) => {
-                Ok(item.definition(context, error_level)?.into())
-            }
-            ValueNamespaceItemKind::Struct(item) => {
-                Ok(item.definition(context, error_level)?.into())
-            }
-            ValueNamespaceItemKind::Variant(item) => {
-                Ok(item.definition(context, error_level)?.into())
-            }
-            ValueNamespaceItemKind::Const(item) => {
-                Ok(item.definition(context, error_level)?.into())
-            }
-            ValueNamespaceItemKind::Static(_) => Err(unsupported(path, "static item", error_level)),
-        },
-        ResolvedPath::ImplItem(item) => match item {
-            ImplItemDefinition::Method(definition) => Ok(definition.as_function().clone().into()),
-            ImplItemDefinition::Const(definition) => Ok(definition.into()),
-            ImplItemDefinition::Type(..) => {
-                bail!(
-                    error_level,
-                    "requested resolve path as value, got associated type"
-                )
-            }
-        },
-        ResolvedPath::Function(value) => Ok(value.into()),
-        ResolvedPath::Type(type_) => match type_ {
-            Type::Struct(type_) => Ok(type_
-                .struct_definition(context, knowns, error_level)
-                .or_err_span(&path.span())?
-                .into()),
-            _ => bail!(
-                error_level,
-                "requested resolve path as value, got {type_:?}"
-            ),
-        },
-        ResolvedPath::EnumVariant(variant) => Ok(variant.into()),
-        ResolvedPath::ConstParameter(value) => Ok(value.into()),
-        ResolvedPath::TypeNamespaceItem(_)
-        | ResolvedPath::MacroNamespaceItem(_)
-        | ResolvedPath::Trait(_) => {
-            bail!(
-                error_level,
-                "requested resolve path as value, got {resolved:?}"
-            );
-        }
     }
 }
 

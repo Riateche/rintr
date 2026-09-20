@@ -6,7 +6,7 @@ use {
         error::{Error, ErrorId, ErrorLevel, Result, unsupported},
         operators::WELL_KNOWN_TRAITS,
         packages::Definitions,
-        path_resolver::{PathContext, resolve_path_as_trait},
+        path_resolver::{PathContext, ResolutionContext},
         type_::{Type, syn_type_to_type},
     },
     proc_macro2::Span,
@@ -57,15 +57,17 @@ pub fn parse_requirements(
                     bound.lifetimes.is_none(),
                     unsupported(bound, "for<> trait bound", error_level)
                 );
-                let trait_ = resolve_path_as_trait(
-                    context,
+                let trait_ = ResolutionContext {
+                    definitions: context,
                     scope_path,
+                    knowns: &current_knowns,
+                    error_level,
+                }
+                .resolve_path_as_trait(
                     &bound.path,
                     self_type,
                     PathContext::Regular,
-                    &current_knowns,
                     None,
-                    error_level,
                 )?;
                 output.push(Bound::Type {
                     type_: self_type.clone(),

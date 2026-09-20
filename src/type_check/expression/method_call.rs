@@ -4,7 +4,7 @@ use {
         definitions::{MethodDefinition, ParamMapping, SubstitutionContext},
         error::{Context, ErrorLevel, Result, ResultCollector, VecErrorDetailExt, WithErrSpan},
         packages::find_matching_method,
-        path_resolver::{PathContext, parse_param_values},
+        path_resolver::{PathContext, ResolutionContext, parse_param_values},
         type_::{RefType, Type},
         type_check::{
             context::AnalysisContext,
@@ -20,8 +20,7 @@ use {
     },
     proc_macro2::Span,
     serde::{Deserialize, Serialize},
-    std::iter::once,
-    std::sync::Arc,
+    std::{iter::once, sync::Arc},
     syn::spanned::Spanned,
 };
 
@@ -190,14 +189,16 @@ impl MethodCallExpression {
     ) -> Result<ParamMapping> {
         let params = method.as_function().params();
         let values = parse_param_values(
-            context.interpreter,
-            &context.scope_path,
+            ResolutionContext {
+                definitions: context.interpreter,
+                scope_path: &context.scope_path,
+                knowns: context.knowns,
+                error_level: context.error_level,
+            },
             PathContext::Regular,
+            Some(context.unknown_factory),
             params.params(),
             turbofish,
-            context.knowns,
-            Some(context.unknown_factory),
-            context.error_level,
         )
         .or_err_span(&turbofish.span())?;
 

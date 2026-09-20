@@ -360,7 +360,7 @@ impl ResolutionPos {
 
     pub fn trait_(&self, ctx: &mut SegmentContext<'_>) -> Result<Option<TraitInstance>> {
         match self {
-            ResolutionPos::Scope(scope_path) => scope_to_trait(&ctx, scope_path),
+            ResolutionPos::Scope(scope_path) => scope_to_trait(ctx, scope_path),
             ResolutionPos::Trait(trait_) => Ok(Some(trait_.clone())),
             ResolutionPos::Type(_) => Ok(None),
         }
