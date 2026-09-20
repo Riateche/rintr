@@ -10,13 +10,22 @@ use {
     proc_macro2::Span,
     serde::{Deserialize, Serialize},
     std::borrow::Cow,
+    std::sync::Arc,
     syn::spanned::Spanned,
 };
 
-#[derive(Debug, Clone, From, Serialize, Deserialize)]
+#[derive(derive_more::Debug, Clone, From, Serialize, Deserialize)]
 pub enum SynPatIdentOrPath {
-    Ident(syn::PatIdent),
-    Path(syn::PatPath),
+    Ident(
+        #[serde(with = "serde_rc")]
+        #[debug(skip)]
+        Arc<syn::PatIdent>,
+    ),
+    Path(
+        #[serde(with = "serde_rc")]
+        #[debug(skip)]
+        Arc<syn::PatPath>,
+    ),
 }
 
 impl SynPatIdentOrPath {

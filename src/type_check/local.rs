@@ -13,6 +13,7 @@ use {
     proc_macro2::Span,
     serde::{Deserialize, Serialize},
     std::borrow::Cow,
+    std::sync::Arc,
     syn::spanned::Spanned,
 };
 
@@ -22,12 +23,28 @@ pub enum LocalInitValue {
     Argument(usize),
 }
 
-#[derive(Debug, Clone, From, Serialize, Deserialize)]
+#[derive(derive_more::Debug, Clone, From, Serialize, Deserialize)]
 pub enum SynLocalOrArg {
-    Local(syn::Local),
-    Arg(syn::PatType),
-    Receiver(syn::Receiver),
-    Temporary(syn::Expr),
+    Local(
+        #[serde(with = "serde_rc")]
+        #[debug(skip)]
+        Arc<syn::Local>,
+    ),
+    Arg(
+        #[serde(with = "serde_rc")]
+        #[debug(skip)]
+        Arc<syn::PatType>,
+    ),
+    Receiver(
+        #[serde(with = "serde_rc")]
+        #[debug(skip)]
+        Arc<syn::Receiver>,
+    ),
+    Temporary(
+        #[serde(with = "serde_rc")]
+        #[debug(skip)]
+        Arc<syn::Expr>,
+    ),
 }
 
 impl SynLocalOrArg {
@@ -73,7 +90,7 @@ impl Local {
                 .and_then(|init| init.diverge.as_ref())
                 .map(|(_, expr)| Expression::new((**expr).clone(), context))
                 .transpose()?,
-            syn_repr: syn_repr.into(),
+            syn_repr: Arc::new(syn_repr).into(),
         })
     }
 

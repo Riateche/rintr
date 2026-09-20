@@ -30,12 +30,28 @@ use {
     syn::Ident,
 };
 
-#[derive(Debug, Clone, PartialEq, From, Serialize, Deserialize)]
+#[derive(derive_more::Debug, Clone, PartialEq, From, Serialize, Deserialize)]
 pub enum FunctionItemKind {
-    Regular(syn::ItemFn),
-    Associated(#[serde(with = "serde_rc")] Arc<syn::ImplItemFn>),
-    TraitDefault(#[serde(with = "serde_rc")] Arc<syn::TraitItemFn>),
-    NoBody(ItemFnNoBody),
+    Regular(
+        #[serde(with = "serde_rc")]
+        #[debug(skip)]
+        Arc<syn::ItemFn>,
+    ),
+    Associated(
+        #[serde(with = "serde_rc")]
+        #[debug(skip)]
+        Arc<syn::ImplItemFn>,
+    ),
+    TraitDefault(
+        #[serde(with = "serde_rc")]
+        #[debug(skip)]
+        Arc<syn::TraitItemFn>,
+    ),
+    NoBody(
+        #[serde(with = "serde_rc")]
+        #[debug(skip)]
+        Arc<ItemFnNoBody>,
+    ),
 }
 
 impl FunctionItemKind {
@@ -255,14 +271,14 @@ impl FunctionDefinition {
             | FunctionItemKind::TraitDefault { .. } => {
                 let syn_repr: SynFn = match item {
                     FunctionItemKind::Regular(item) => item.clone().into(),
-                    FunctionItemKind::Associated(item) => (**item).clone().into(),
-                    FunctionItemKind::TraitDefault(item) => (**item).clone().into(),
+                    FunctionItemKind::Associated(item) => item.clone().into(),
+                    FunctionItemKind::TraitDefault(item) => item.clone().into(),
                     FunctionItemKind::NoBody(_) => {
                         unreachable!()
                     }
                 };
                 let input = FunctionAnalysisInput::new(
-                    Arc::new(syn_repr),
+                    syn_repr,
                     params.clone(),
                     impl_or_trait_info.map(|i| i.params.clone()),
                     knowns.clone(),
@@ -271,7 +287,7 @@ impl FunctionDefinition {
                 );
                 FunctionImplementation::Regular(input)
             }
-            FunctionItemKind::NoBody(item) => FunctionImplementation::NoBody(item.clone().into()),
+            FunctionItemKind::NoBody(item) => FunctionImplementation::NoBody(item.clone()),
         };
 
         Ok(FunctionDefinition(Arc::new(FunctionDefinitionInner {
@@ -550,13 +566,17 @@ impl FunctionDefinition {
     }
 }
 
-#[derive(Debug, Clone, Serialize, Deserialize)]
+#[derive(derive_more::Debug, Clone, Serialize, Deserialize)]
 #[allow(clippy::large_enum_variant)]
 pub enum FunctionImplementation {
     Regular(FunctionAnalysisInput),
     VariantConstructor(EnumVariantDefinition),
     StructConstructor(StructDefinition),
-    NoBody(#[serde(with = "serde_rc")] Arc<ItemFnNoBody>),
+    NoBody(
+        #[serde(with = "serde_rc")]
+        #[debug(skip)]
+        Arc<ItemFnNoBody>,
+    ),
 }
 
 impl FunctionImplementation {

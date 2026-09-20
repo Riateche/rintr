@@ -7,15 +7,18 @@ use {
         type_check::{block::Block, context::AnalysisContext, expression::Expression},
     },
     serde::{Deserialize, Serialize},
+    std::sync::Arc,
     syn::spanned::Spanned,
 };
 
-#[derive(Debug, Clone, Serialize, Deserialize)]
+#[derive(derive_more::Debug, Clone, Serialize, Deserialize)]
 pub struct IfExpression {
     pub condition: Box<Expression>,
     pub then: Block,
     pub else_: Option<Box<Expression>>,
-    pub syn_repr: syn::ExprIf,
+    #[serde(with = "serde_rc")]
+    #[debug(skip)]
+    pub syn_repr: Arc<syn::ExprIf>,
 }
 
 impl IfExpression {
@@ -33,7 +36,7 @@ impl IfExpression {
                 .map(|(_, expr)| Expression::new((**expr).clone(), context))
                 .transpose()?
                 .map(Box::new),
-            syn_repr,
+            syn_repr: Arc::new(syn_repr),
         })
     }
 

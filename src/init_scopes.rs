@@ -271,7 +271,7 @@ fn init_scopes_for_item(
                     kind: ValueNamespaceItemKind::Function(FunctionItem::new(
                         fn_scope_path.clone(),
                         params,
-                        item.clone(),
+                        Arc::new(item.clone()),
                     )),
                 },
             )?;
@@ -618,7 +618,7 @@ fn init_scopes_for_item(
                         kind: ValueNamespaceItemKind::Function(FunctionItem::new(
                             fn_scope_path,
                             generics,
-                            fn_no_body.clone(),
+                            Arc::new(fn_no_body.clone()),
                         )),
                     },
                 )?;

@@ -6,20 +6,23 @@ use {
         type_check::context::AnalysisContext,
     },
     serde::{Deserialize, Serialize},
+    std::sync::Arc,
     syn::spanned::Spanned,
 };
 
-#[derive(Debug, Clone, Serialize, Deserialize)]
+#[derive(derive_more::Debug, Clone, Serialize, Deserialize)]
 pub struct ConstExpression {
     pub definition: ConstDefinition,
-    pub syn_repr: syn::ExprPath,
+    #[serde(with = "serde_rc")]
+    #[debug(skip)]
+    pub syn_repr: Arc<syn::ExprPath>,
 }
 
 impl ConstExpression {
     pub fn new(definition: ConstDefinition, syn_repr: syn::ExprPath) -> Self {
         Self {
             definition,
-            syn_repr,
+            syn_repr: Arc::new(syn_repr),
         }
     }
 

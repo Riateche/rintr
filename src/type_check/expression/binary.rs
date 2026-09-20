@@ -12,15 +12,18 @@ use {
     },
     itertools::Itertools,
     serde::{Deserialize, Serialize},
+    std::sync::Arc,
     syn::{BinOp, Ident, spanned::Spanned},
 };
 
 // Temporary representation, should be promoted to `CallExpression`.
-#[derive(Debug, Clone, Serialize, Deserialize)]
+#[derive(derive_more::Debug, Clone, Serialize, Deserialize)]
 pub struct BinaryExpression {
     pub left: Box<Expression>,
     pub right: Box<Expression>,
-    pub syn_repr: syn::ExprBinary,
+    #[serde(with = "serde_rc")]
+    #[debug(skip)]
+    pub syn_repr: Arc<syn::ExprBinary>,
 }
 
 impl BinaryExpression {
@@ -34,7 +37,7 @@ impl BinaryExpression {
         Ok(Self {
             left: Box::new(left),
             right: Box::new(Expression::new((*syn_repr.right).clone(), context)?),
-            syn_repr,
+            syn_repr: Arc::new(syn_repr),
         })
     }
 

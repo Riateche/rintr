@@ -17,6 +17,7 @@ use {
             },
         },
     },
+    std::sync::Arc,
     syn::spanned::Spanned,
 };
 
@@ -60,7 +61,7 @@ pub fn parse_ident_pattern(
                 Some(PatternKind::StructOrVariant(StructOrVariantPattern {
                     definition: definition.clone().into(),
                     fields: PatternFields::Unit,
-                    syn_repr: syn_repr.clone().into(),
+                    syn_repr: Arc::new(syn_repr.clone()).into(),
                 }))
             } else {
                 None
@@ -71,7 +72,7 @@ pub fn parse_ident_pattern(
                 Some(PatternKind::StructOrVariant(StructOrVariantPattern {
                     definition: definition.clone().into(),
                     fields: PatternFields::Unit,
-                    syn_repr: syn_repr.clone().into(),
+                    syn_repr: Arc::new(syn_repr.clone()).into(),
                 }))
             } else {
                 None
@@ -79,7 +80,7 @@ pub fn parse_ident_pattern(
         }
         Ok(ValueDefinition::Const(definition)) => Some(PatternKind::Const(ConstPattern {
             const_definition: definition.clone(),
-            syn_repr: syn_repr.clone().into(),
+            syn_repr: Arc::new(syn_repr.clone()).into(),
             value: None,
         })),
         Ok(ValueDefinition::ConstParameter(_)) => bail!(Error::new(
@@ -128,7 +129,7 @@ pub fn parse_ident_pattern(
         Ok(PatternKind::NewBinding(NewBindingPattern::new(
             binding_ident,
             subpattern,
-            syn_repr,
+            Arc::new(syn_repr),
         )))
     }
 }

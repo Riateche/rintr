@@ -31,11 +31,12 @@ use {
     },
     proc_macro2::Span,
     serde::{Deserialize, Serialize},
+    std::sync::Arc,
     syn::{Ident, spanned::Spanned},
 };
 
 // Temporary representation, should be promoted to `CallExpression`.
-#[derive(Debug, Clone, Serialize, Deserialize)]
+#[derive(derive_more::Debug, Clone, Serialize, Deserialize)]
 pub struct IndexExpression {
     pub base: Box<Expression>,
     pub index: Box<Expression>,
@@ -45,7 +46,9 @@ pub struct IndexExpression {
     /// Neither the call nor the deref nodes exist until `promote` builds them, so the flag is
     /// recorded here at construction and handed to them when they are built.
     pub is_mutable_place: bool,
-    pub syn_repr: syn::ExprIndex,
+    #[serde(with = "serde_rc")]
+    #[debug(skip)]
+    pub syn_repr: Arc<syn::ExprIndex>,
 }
 
 /// How one `Index` dispatch is performed, and what it yields.
@@ -378,7 +381,7 @@ impl IndexExpression {
             base: Box::new(Expression::new((*syn_repr.expr).clone(), context)?),
             index: Box::new(Expression::new((*syn_repr.index).clone(), context)?),
             is_mutable_place: false,
-            syn_repr,
+            syn_repr: Arc::new(syn_repr),
         })
     }
 
@@ -507,7 +510,7 @@ impl IndexExpression {
             (*self.base).clone(),
             &steps,
             self.is_mutable_place,
-            SynExprUnary::AutoDeref((*self.syn_repr.expr).clone()),
+            SynExprUnary::AutoDeref(Arc::new((*self.syn_repr.expr).clone())),
         )?;
         let call = CallExpression::from_method(
             &found.method,
@@ -527,11 +530,11 @@ impl IndexExpression {
                 // `Index<Idx>` bound the declaration returns `&Self::Output`, and `Self` is
                 // not this type until the body is instantiated.
                 type_: RefType::new(found.output, found.mutable).into(),
-                syn_repr: SynExprCall::Index(self.syn_repr.clone()).into(),
+                syn_repr: Arc::new(SynExprCall::Index(self.syn_repr.clone()).into()),
                 kind: call.into(),
             }),
             is_mutable_place: self.is_mutable_place,
-            syn_repr: SynExprUnary::AutoDeref(syn::Expr::Index(self.syn_repr.clone())),
+            syn_repr: SynExprUnary::AutoDeref(Arc::new(syn::Expr::Index((*self.syn_repr).clone()))),
         })))
     }
 

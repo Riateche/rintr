@@ -6,20 +6,23 @@ use {
         type_check::{context::AnalysisContext, expression::Expression},
     },
     serde::{Deserialize, Serialize},
+    std::sync::Arc,
     syn::spanned::Spanned,
 };
 
-#[derive(Debug, Clone, Serialize, Deserialize)]
+#[derive(derive_more::Debug, Clone, Serialize, Deserialize)]
 pub struct GroupExpression {
     pub inner: Box<Expression>,
-    pub syn_repr: syn::ExprGroup,
+    #[serde(with = "serde_rc")]
+    #[debug(skip)]
+    pub syn_repr: Arc<syn::ExprGroup>,
 }
 
 impl GroupExpression {
     pub fn new(syn_repr: syn::ExprGroup, context: &mut AnalysisContext<'_>) -> Result<Self> {
         Ok(Self {
             inner: Box::new(Expression::new((*syn_repr.expr).clone(), context)?),
-            syn_repr,
+            syn_repr: Arc::new(syn_repr),
         })
     }
 

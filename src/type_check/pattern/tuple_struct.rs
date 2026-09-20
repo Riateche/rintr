@@ -11,6 +11,7 @@ use {
             pattern::{PatternFields, PatternKind, StructOrVariantPattern},
         },
     },
+    std::sync::Arc,
     syn::spanned::Spanned,
 };
 
@@ -70,8 +71,8 @@ pub fn parse_tuple_struct_pattern(
         )),
     };
     Ok(PatternKind::StructOrVariant(StructOrVariantPattern {
-        syn_repr: syn_repr.clone().into(),
-        fields: PatternFields::from_tuple_struct_pattern(syn_repr, &definition, context)?,
+        syn_repr: Arc::new(syn_repr.clone()).into(),
+        fields: PatternFields::from_tuple_struct_pattern(Arc::new(syn_repr), &definition, context)?,
         definition,
     }))
 }

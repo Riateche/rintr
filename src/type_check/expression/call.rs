@@ -17,29 +17,46 @@ use {
     proc_macro2::Span,
     serde::{Deserialize, Serialize},
     std::borrow::Cow,
+    std::sync::Arc,
     syn::spanned::Spanned,
 };
 
-#[derive(Debug, Clone, From, Serialize, Deserialize)]
+#[derive(derive_more::Debug, Clone, From, Serialize, Deserialize)]
 pub enum SynExprCall {
-    Call(syn::ExprCall),
-    MethodCall(syn::ExprMethodCall),
-    Binary(syn::ExprBinary),
+    Call(
+        #[serde(with = "serde_rc")]
+        #[debug(skip)]
+        Arc<syn::ExprCall>,
+    ),
+    MethodCall(
+        #[serde(with = "serde_rc")]
+        #[debug(skip)]
+        Arc<syn::ExprMethodCall>,
+    ),
+    Binary(
+        #[serde(with = "serde_rc")]
+        #[debug(skip)]
+        Arc<syn::ExprBinary>,
+    ),
     Unary(SynExprUnary),
-    Index(syn::ExprIndex),
+    Index(
+        #[serde(with = "serde_rc")]
+        #[debug(skip)]
+        Arc<syn::ExprIndex>,
+    ),
 }
 
 impl From<SynExprCall> for syn::Expr {
     fn from(value: SynExprCall) -> Self {
         match value {
-            SynExprCall::Call(expr) => syn::Expr::Call(expr),
-            SynExprCall::MethodCall(expr) => syn::Expr::MethodCall(expr),
-            SynExprCall::Binary(expr) => syn::Expr::Binary(expr),
+            SynExprCall::Call(expr) => syn::Expr::Call(Arc::unwrap_or_clone(expr)),
+            SynExprCall::MethodCall(expr) => syn::Expr::MethodCall(Arc::unwrap_or_clone(expr)),
+            SynExprCall::Binary(expr) => syn::Expr::Binary(Arc::unwrap_or_clone(expr)),
             SynExprCall::Unary(expr) => match expr {
-                SynExprUnary::Regular(expr) => syn::Expr::Unary(expr),
-                SynExprUnary::AutoDeref(expr) => expr,
+                SynExprUnary::Regular(expr) => syn::Expr::Unary(Arc::unwrap_or_clone(expr)),
+                SynExprUnary::AutoDeref(expr) => Arc::unwrap_or_clone(expr),
             },
-            SynExprCall::Index(expr) => syn::Expr::Index(expr),
+            SynExprCall::Index(expr) => syn::Expr::Index(Arc::unwrap_or_clone(expr)),
         }
     }
 }
@@ -80,7 +97,7 @@ impl CallExpression {
                 .iter()
                 .map(|element| Expression::new(element.clone(), context))
                 .collect::<Result<_>>()?,
-            syn_repr: syn_repr.into(),
+            syn_repr: Arc::new(syn_repr).into(),
         })
     }
 
@@ -100,13 +117,13 @@ impl CallExpression {
         };
         let callable_syn_expr = match &syn_repr {
             SynExprCall::Call(expr) => (*expr.func).clone(),
-            SynExprCall::MethodCall(expr) => syn::Expr::MethodCall(expr.clone()),
-            SynExprCall::Binary(expr) => syn::Expr::Binary(expr.clone()),
+            SynExprCall::MethodCall(expr) => syn::Expr::MethodCall((**expr).clone()),
+            SynExprCall::Binary(expr) => syn::Expr::Binary((**expr).clone()),
             SynExprCall::Unary(expr) => match expr {
-                SynExprUnary::Regular(expr) => syn::Expr::Unary(expr.clone()),
-                SynExprUnary::AutoDeref(expr) => expr.clone(),
+                SynExprUnary::Regular(expr) => syn::Expr::Unary((**expr).clone()),
+                SynExprUnary::AutoDeref(expr) => (**expr).clone(),
             },
-            SynExprCall::Index(expr) => syn::Expr::Index(expr.clone()),
+            SynExprCall::Index(expr) => syn::Expr::Index((**expr).clone()),
         };
         let operation_repr = match &syn_repr {
             SynExprCall::Call(_) => bail!(
@@ -136,7 +153,7 @@ impl CallExpression {
             callable: Box::new(Expression {
                 kind: callable.into(),
                 type_: method.as_function().fn_type().clone().into(),
-                syn_repr: callable_syn_expr,
+                syn_repr: Arc::new(callable_syn_expr),
             }),
             arguments,
             syn_repr,

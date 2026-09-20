@@ -6,14 +6,17 @@ use {
         type_check::{context::AnalysisContext, expression::Expression},
     },
     serde::{Deserialize, Serialize},
+    std::sync::Arc,
     syn::spanned::Spanned,
 };
 
-#[derive(Debug, Clone, Serialize, Deserialize)]
+#[derive(derive_more::Debug, Clone, Serialize, Deserialize)]
 pub struct CastExpression {
     pub base: Box<Expression>,
     pub destination_type: Type,
-    pub syn_repr: syn::ExprCast,
+    #[serde(with = "serde_rc")]
+    #[debug(skip)]
+    pub syn_repr: Arc<syn::ExprCast>,
 }
 
 impl CastExpression {
@@ -21,7 +24,7 @@ impl CastExpression {
         Ok(Self {
             base: Box::new(Expression::new((*syn_repr.expr).clone(), context)?),
             destination_type: context.parse_type(&syn_repr.ty)?,
-            syn_repr,
+            syn_repr: Arc::new(syn_repr),
         })
     }
 

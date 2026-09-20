@@ -7,21 +7,24 @@ use {
         type_check::{context::AnalysisContext, pattern::Pattern},
     },
     serde::{Deserialize, Serialize},
+    std::sync::Arc,
     syn::spanned::Spanned,
 };
 
-#[derive(Debug, Clone, Serialize, Deserialize)]
+#[derive(derive_more::Debug, Clone, Serialize, Deserialize)]
 pub struct ReferencePattern {
     // from syn_repr: mutability
     pub inner: Box<Pattern>,
-    pub syn_repr: syn::PatReference,
+    #[serde(with = "serde_rc")]
+    #[debug(skip)]
+    pub syn_repr: Arc<syn::PatReference>,
 }
 
 impl ReferencePattern {
     pub fn new(syn_repr: syn::PatReference, context: &mut AnalysisContext<'_>) -> Result<Self> {
         Ok(Self {
             inner: Box::new(Pattern::new((*syn_repr.pat).clone(), context)?),
-            syn_repr,
+            syn_repr: Arc::new(syn_repr),
         })
     }
 

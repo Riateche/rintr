@@ -109,7 +109,7 @@ impl TraitImplItem {
     }
 }
 
-#[derive(Debug, Serialize, Deserialize)]
+#[derive(derive_more::Debug, Serialize, Deserialize)]
 struct TraitImplInner {
     impl_scope_path: Option<ScopePath>,
     /// Type parameters declared in `impl<...>`.
@@ -120,6 +120,7 @@ struct TraitImplInner {
     trait_instance: TraitInstance,
     items: Vec<TraitImplItemInfo>,
     #[serde(with = "serde_rc")]
+    #[debug(skip)]
     syn_item: Option<Arc<syn::ItemImpl>>,
 }
 

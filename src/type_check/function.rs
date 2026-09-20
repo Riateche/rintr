@@ -22,9 +22,7 @@ use {
 /// Everything the analysis of one function needs to know about it.
 #[derive(derive_more::Debug, Clone, Serialize, Deserialize)]
 pub struct FunctionAnalysisInput {
-    #[serde(with = "serde_rc")]
-    #[debug(skip)]
-    syn_repr: Arc<SynFn>,
+    syn_repr: SynFn,
     generics: Parameters,
     impl_or_trait_generics: Option<Parameters>,
     /// The bounds as declared, never substituted. The body is analysed generically, so
@@ -37,7 +35,7 @@ pub struct FunctionAnalysisInput {
 
 impl FunctionAnalysisInput {
     pub fn new(
-        syn_repr: Arc<SynFn>,
+        syn_repr: SynFn,
         generics: Parameters,
         impl_or_trait_generics: Option<Parameters>,
         knowns: Knowns,
@@ -76,11 +74,23 @@ impl FunctionAnalysisInput {
     }
 }
 
-#[derive(Debug, Clone, From, Serialize, Deserialize)]
+#[derive(derive_more::Debug, Clone, From, Serialize, Deserialize)]
 pub enum SynFn {
-    Regular(syn::ItemFn),
-    Associated(syn::ImplItemFn),
-    TraitDefault(syn::TraitItemFn),
+    Regular(
+        #[serde(with = "serde_rc")]
+        #[debug(skip)]
+        Arc<syn::ItemFn>,
+    ),
+    Associated(
+        #[serde(with = "serde_rc")]
+        #[debug(skip)]
+        Arc<syn::ImplItemFn>,
+    ),
+    TraitDefault(
+        #[serde(with = "serde_rc")]
+        #[debug(skip)]
+        Arc<syn::TraitItemFn>,
+    ),
 }
 
 impl SynFn {
@@ -158,8 +168,7 @@ pub struct FunctionBody {
     block: Block,
     return_type: Type,
     knowns: Knowns,
-    #[serde(with = "serde_rc")]
-    syn_repr: Arc<SynFn>,
+    syn_repr: SynFn,
 }
 
 impl FunctionBody {
@@ -168,7 +177,7 @@ impl FunctionBody {
         return_type: Type,
         block: Block,
         knowns: Knowns,
-        syn_repr: Arc<SynFn>,
+        syn_repr: SynFn,
     ) -> Self {
         Self {
             locals,

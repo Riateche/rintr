@@ -6,14 +6,17 @@ use {
         type_check::context::AnalysisContext,
     },
     serde::{Deserialize, Serialize},
+    std::sync::Arc,
     syn::spanned::Spanned,
 };
 
-#[derive(Debug, Clone, Serialize, Deserialize)]
+#[derive(derive_more::Debug, Clone, Serialize, Deserialize)]
 pub struct ConstParameterExpression {
     pub type_: Type,
     pub value: ConstParameterValue,
-    pub syn_repr: syn::ExprPath,
+    #[serde(with = "serde_rc")]
+    #[debug(skip)]
+    pub syn_repr: Arc<syn::ExprPath>,
 }
 
 impl ConstParameterExpression {
@@ -21,7 +24,7 @@ impl ConstParameterExpression {
         Self {
             type_,
             value: param.into(),
-            syn_repr,
+            syn_repr: Arc::new(syn_repr),
         }
     }
 

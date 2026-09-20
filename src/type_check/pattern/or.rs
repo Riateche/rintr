@@ -7,13 +7,16 @@ use {
         type_check::{context::AnalysisContext, pattern::Pattern},
     },
     serde::{Deserialize, Serialize},
+    std::sync::Arc,
     syn::spanned::Spanned,
 };
 
-#[derive(Debug, Clone, Serialize, Deserialize)]
+#[derive(derive_more::Debug, Clone, Serialize, Deserialize)]
 pub struct OrPattern {
     pub cases: Vec<Pattern>,
-    pub syn_repr: syn::PatOr,
+    #[serde(with = "serde_rc")]
+    #[debug(skip)]
+    pub syn_repr: Arc<syn::PatOr>,
 }
 
 impl OrPattern {
@@ -25,7 +28,7 @@ impl OrPattern {
                 .cloned()
                 .map(|p| Pattern::new(p, context))
                 .collect::<Result<Vec<_>>>()?,
-            syn_repr,
+            syn_repr: Arc::new(syn_repr),
         })
     }
 

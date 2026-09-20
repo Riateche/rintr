@@ -8,6 +8,7 @@ use {
     },
     derive_more::From,
     serde::{Deserialize, Serialize},
+    std::sync::Arc,
     syn::spanned::Spanned,
 };
 
@@ -49,11 +50,23 @@ impl BlockExpression {
     }
 }
 
-#[derive(Debug, Clone, From, Serialize, Deserialize)]
+#[derive(derive_more::Debug, Clone, From, Serialize, Deserialize)]
 pub enum SynExprBlock {
-    Block(syn::ExprBlock),
-    Const(syn::ExprConst),
-    Unsafe(syn::ExprUnsafe),
+    Block(
+        #[serde(with = "serde_rc")]
+        #[debug(skip)]
+        Arc<syn::ExprBlock>,
+    ),
+    Const(
+        #[serde(with = "serde_rc")]
+        #[debug(skip)]
+        Arc<syn::ExprConst>,
+    ),
+    Unsafe(
+        #[serde(with = "serde_rc")]
+        #[debug(skip)]
+        Arc<syn::ExprUnsafe>,
+    ),
 }
 
 impl SynExprBlock {

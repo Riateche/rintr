@@ -6,13 +6,16 @@ use {
         type_check::{context::AnalysisContext, expression::Expression},
     },
     serde::{Deserialize, Serialize},
+    std::sync::Arc,
     syn::spanned::Spanned,
 };
 
-#[derive(Debug, Clone, Serialize, Deserialize)]
+#[derive(derive_more::Debug, Clone, Serialize, Deserialize)]
 pub struct BreakExpression {
     pub value: Option<Box<Expression>>,
-    pub syn_repr: syn::ExprBreak,
+    #[serde(with = "serde_rc")]
+    #[debug(skip)]
+    pub syn_repr: Arc<syn::ExprBreak>,
 }
 
 impl BreakExpression {
@@ -24,7 +27,7 @@ impl BreakExpression {
                 .map(|expr| Expression::new((**expr).clone(), context))
                 .transpose()?
                 .map(Box::new),
-            syn_repr,
+            syn_repr: Arc::new(syn_repr),
         })
     }
 

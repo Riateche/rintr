@@ -46,12 +46,12 @@ impl Hash for MethodDefinition {
     }
 }
 
-#[derive(Debug, From)]
+#[derive(derive_more::Debug, From)]
 pub enum TraitFnItem {
     /// Method or associated function in an inherent impl or a trait impl.
-    Impl(Arc<syn::ImplItemFn>),
+    Impl(#[debug(skip)] Arc<syn::ImplItemFn>),
     /// Default implementation of a trait method provided within the trait body.
-    Default(Arc<syn::TraitItemFn>),
+    Default(#[debug(skip)] Arc<syn::TraitItemFn>),
 }
 
 impl TraitFnItem {

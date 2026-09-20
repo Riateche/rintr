@@ -20,11 +20,12 @@ use {
     syn::Ident,
 };
 
-#[derive(Debug, Serialize, Deserialize)]
+#[derive(derive_more::Debug, Serialize, Deserialize)]
 struct StructItemInner {
     struct_scope_path: ScopePath,
     params: Vec<Parameter>,
     #[serde(with = "serde_rc")]
+    #[debug(skip)]
     item: Arc<syn::ItemStruct>,
 }
 
@@ -243,10 +244,11 @@ impl StructDefinition {
     }
 }
 
-#[derive(Debug, Serialize, Deserialize)]
+#[derive(derive_more::Debug, Serialize, Deserialize)]
 struct StructValueItemInner {
     struct_scope_path: ScopePath,
     #[serde(with = "serde_rc")]
+    #[debug(skip)]
     item: Arc<syn::ItemStruct>,
     params: Vec<Parameter>,
 }

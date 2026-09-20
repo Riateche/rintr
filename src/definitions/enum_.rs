@@ -27,10 +27,12 @@ use {
     syn::Ident,
 };
 
-#[derive(Debug, Serialize, Deserialize)]
+#[derive(derive_more::Debug, Serialize, Deserialize)]
 struct EnumItemInner {
     enum_scope_path: ScopePath,
-    syn_item: syn::ItemEnum,
+    #[serde(with = "serde_rc")]
+    #[debug(skip)]
+    syn_item: Arc<syn::ItemEnum>,
     params: Vec<Parameter>,
 }
 
@@ -58,7 +60,7 @@ impl EnumItem {
         Self(Arc::new(EnumItemInner {
             enum_scope_path,
             params,
-            syn_item: item,
+            syn_item: Arc::new(item),
         }))
     }
 
@@ -379,13 +381,15 @@ impl Display for EnumDefinition {
     }
 }
 
-#[derive(Debug, Serialize, Deserialize)]
+#[derive(derive_more::Debug, Serialize, Deserialize)]
 struct EnumVariantItemInner {
     path: EnumVariantPath,
     #[serde(with = "serde_rc")]
+    #[debug(skip)]
     item: Arc<syn::Variant>,
     enum_params: Vec<Parameter>,
     #[serde(with = "serde_rc")]
+    #[debug(skip)]
     enum_syn_generics: Arc<syn::Generics>,
 }
 
@@ -786,7 +790,7 @@ fn parse_discriminant_repr(
     let body = ConstBody::parse(
         context,
         &ConstAnalysisInput::new(
-            Arc::new(SynConst::Discriminant(item.clone())),
+            SynConst::Discriminant(Arc::new(item.clone())),
             None,
             knowns.clone(),
             discriminant_type.into(),

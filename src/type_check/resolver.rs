@@ -28,8 +28,8 @@ use {
 
 #[derive(Debug, Clone, From, Serialize, Deserialize)]
 pub enum SynFnOrConst {
-    Fn(#[serde(with = "serde_rc")] Arc<SynFn>),
-    Const(#[serde(with = "serde_rc")] Arc<SynConst>),
+    Fn(SynFn),
+    Const(SynConst),
 }
 
 impl SynFnOrConst {
@@ -179,7 +179,7 @@ pub fn resolve_function_or_const(
                         type_ascription: Some(type_.clone()),
                         init_value: Some(LocalInitValue::Argument(pos)),
                         diverge: None,
-                        syn_repr: receiver.clone().into(),
+                        syn_repr: Arc::new(receiver.clone()).into(),
                     });
                 }
                 syn::FnArg::Typed(pat_type) => {
@@ -188,7 +188,7 @@ pub fn resolve_function_or_const(
                         type_ascription: Some(type_.clone()),
                         init_value: Some(LocalInitValue::Argument(pos)),
                         diverge: None,
-                        syn_repr: pat_type.clone().into(),
+                        syn_repr: Arc::new(pat_type.clone()).into(),
                     };
                     arg_locals.push(local);
                 }

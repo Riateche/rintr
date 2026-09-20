@@ -1,12 +1,15 @@
 //! Parsing of `syn::Pat::Struct`, i.e. `Foo { .. }`.
 
-use crate::{
-    error::Result,
-    path_resolver::{PathContext, resolve_path_as_struct_variant_or_union},
-    type_check::{
-        context::AnalysisContext,
-        pattern::{PatternFields, PatternKind, StructOrVariantPattern},
+use {
+    crate::{
+        error::Result,
+        path_resolver::{PathContext, resolve_path_as_struct_variant_or_union},
+        type_check::{
+            context::AnalysisContext,
+            pattern::{PatternFields, PatternKind, StructOrVariantPattern},
+        },
     },
+    std::sync::Arc,
 };
 
 pub fn parse_struct_pattern(
@@ -24,8 +27,12 @@ pub fn parse_struct_pattern(
     )?;
 
     Ok(PatternKind::StructOrVariant(StructOrVariantPattern {
-        fields: PatternFields::from_struct_pattern(syn_repr.clone(), &definition, context)?,
+        fields: PatternFields::from_struct_pattern(
+            Arc::new(syn_repr.clone()),
+            &definition,
+            context,
+        )?,
         definition,
-        syn_repr: syn_repr.clone().into(),
+        syn_repr: Arc::new(syn_repr.clone()).into(),
     }))
 }

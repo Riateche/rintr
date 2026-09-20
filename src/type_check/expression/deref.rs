@@ -25,6 +25,7 @@ use {
         },
     },
     proc_macro2::Span,
+    std::sync::Arc,
     syn::{Ident, spanned::Spanned},
 };
 
@@ -258,7 +259,7 @@ pub fn deref_step_to_expression(
                 // `T: Deref` bound the declaration returns `&Self::Target`, and `Self` is
                 // not this type until the body is instantiated.
                 type_: RefType::new(step.target.clone(), *mutable).into(),
-                syn_repr: SynExprCall::Unary(syn_repr.clone()).into(),
+                syn_repr: Arc::new(SynExprCall::Unary(syn_repr.clone()).into()),
                 kind: call.into(),
             }
         }
@@ -319,7 +320,7 @@ pub fn coerce_pointer(base: &Expression, expected: &Type) -> Result<Option<Expre
     let span = base.syn_repr.span().into_owned();
     let syn_repr = syn::ExprCast {
         attrs: Vec::new(),
-        expr: Box::new(base.syn_repr.clone()),
+        expr: Box::new((*base.syn_repr).clone()),
         as_token: syn::Token![as](span.clone()),
         // The real destination is `destination_type`; this is only ever read for its span.
         ty: Box::new(syn::Type::Infer(syn::TypeInfer {
@@ -332,7 +333,7 @@ pub fn coerce_pointer(base: &Expression, expected: &Type) -> Result<Option<Expre
         kind: ExpressionKind::Cast(CastExpression {
             base: Box::new(base.clone()),
             destination_type: expected.clone(),
-            syn_repr,
+            syn_repr: Arc::new(syn_repr),
         }),
     }))
 }
