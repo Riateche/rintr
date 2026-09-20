@@ -28,7 +28,7 @@ mod statement;
 pub use self::{
     binding::{Binding, BindingFrameKind, BindingFrames},
     const_::{ConstAnalysisInput, ConstBody, SynConst},
-    context::type_substitutions,
+    context::{UnknownFactory, type_substitutions},
     expression::MacroKind,
     function::{FunctionAnalysisInput, FunctionBody, SynFn},
     label::Label,
@@ -38,10 +38,7 @@ pub use self::{
 
 use {
     crate::{
-        definitions::{
-            ParamMapping, Parameter, ParameterValue, Parameters, UnknownConstParamValue,
-        },
-        type_::UnknownType,
+        definitions::{ParamMapping, Parameter, ParameterValue, Parameters},
         type_check::{block::Block, expression::Expression},
     },
     derive_more::From,
@@ -137,7 +134,7 @@ fn member_text(member: &syn::Member) -> String {
 pub fn insert_unknowns_mapping(
     params: &Parameters,
     known_params: &[Parameter],
-    next_unknown_id: &mut u64,
+    unknown_factory: &mut UnknownFactory,
 ) -> ParamMapping {
     let mut mapping = ParamMapping::new();
     for (param, value) in params.pairs() {
@@ -176,16 +173,14 @@ pub fn insert_unknowns_mapping(
         }
         match key {
             Parameter::Type(key) => {
-                let new_unknown_type = UnknownType::new(*next_unknown_id);
-                *next_unknown_id += 1;
+                let new_unknown_type = unknown_factory.create_unknown_type();
                 mapping.insert_param_mapping(
                     key.into(),
                     ParameterValue::Type(new_unknown_type.into()),
                 );
             }
             Parameter::Const(key) => {
-                let new_unknown_value = UnknownConstParamValue::new(*next_unknown_id);
-                *next_unknown_id += 1;
+                let new_unknown_value = unknown_factory.create_unknown_const();
                 mapping.insert_const_mapping(key.into(), new_unknown_value.into());
             }
         }

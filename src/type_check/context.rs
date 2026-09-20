@@ -3,7 +3,7 @@ use {
         Context, Error, ErrorId, ErrorLevel, Result, ScopePath, bail,
         definitions::{
             ConstParameterValue, Knowns, ParamMapping, Parameter, ParameterValue, Parameters,
-            SubstitutionContext,
+            SubstitutionContext, UnknownConstParamValue,
         },
         error::ErrorDetail,
         packages::Definitions,
@@ -20,6 +20,28 @@ use {
     proc_macro2::Span,
     std::iter::once,
 };
+
+pub struct UnknownFactory {
+    next_unknown_id: u64,
+}
+
+impl UnknownFactory {
+    pub fn new() -> Self {
+        Self { next_unknown_id: 1 }
+    }
+
+    pub fn create_unknown_type(&mut self) -> UnknownType {
+        let value = UnknownType::new(self.next_unknown_id);
+        self.next_unknown_id += 1;
+        value
+    }
+
+    pub fn create_unknown_const(&mut self) -> UnknownConstParamValue {
+        let value = UnknownConstParamValue::new(self.next_unknown_id);
+        self.next_unknown_id += 1;
+        value
+    }
+}
 
 pub const MAX_STRENGTH: u32 = 4;
 
@@ -44,7 +66,7 @@ pub struct AnalysisContext<'a> {
     /// ```
     pub strength: u32,
     pub had_progress: &'a mut bool,
-    pub next_unknown_type_id: &'a mut u64,
+    pub unknown_factory: &'a mut UnknownFactory,
     pub current_type_substitutions: &'a mut ParamMapping,
     pub new_type_substitutions: &'a mut ParamMapping,
     pub details: &'a mut Vec<ErrorDetail>,
@@ -66,9 +88,7 @@ impl<'a> AnalysisContext<'a> {
     }
 
     pub fn create_unknown_type(&mut self) -> UnknownType {
-        let value = UnknownType::new(*self.next_unknown_type_id);
-        *self.next_unknown_type_id += 1;
-        value
+        self.unknown_factory.create_unknown_type()
     }
 
     pub fn parse_type(&self, type_: &syn::Type) -> Result<Type> {
@@ -187,7 +207,7 @@ impl<'a> AnalysisContext<'a> {
             binding_frames: self.binding_frames,
             strength: self.strength,
             had_progress: self.had_progress,
-            next_unknown_type_id: self.next_unknown_type_id,
+            unknown_factory: self.unknown_factory,
             current_type_substitutions: self.current_type_substitutions,
             new_type_substitutions: self.new_type_substitutions,
             details: self.details,
@@ -200,7 +220,7 @@ impl<'a> AnalysisContext<'a> {
     /// Turn the placeholder type parameters of a referenced item into fresh unknowns,
     /// so that they can be inferred at this use site.
     pub fn insert_unknowns_mapping(&mut self, params: &Parameters) -> ParamMapping {
-        insert_unknowns_mapping(params, self.known_params, self.next_unknown_type_id)
+        insert_unknowns_mapping(params, self.known_params, self.unknown_factory)
     }
 }
 
