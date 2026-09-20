@@ -21,7 +21,7 @@ use {
         scope_path::{ScopePath, ScopePathComponent},
         scope_walker::ScopeWalker,
         type_::{Type, TypeKey, TypeParameter},
-        type_check::{insert_unknowns_mapping, type_substitutions},
+        type_check::{UnknownFactory, insert_unknowns_mapping, type_substitutions},
     },
     derive_more::From,
     indexmap::IndexMap,
@@ -452,8 +452,11 @@ impl Packages {
 
             // Insert unknowns in the item types. For example,
             // `S<T>` becomes `S<_unknown1_>`.
-            let item_to_unknowns =
-                insert_unknowns_mapping(resolved_item.impl_or_trait_params()?, &[], &mut 0);
+            let item_to_unknowns = insert_unknowns_mapping(
+                resolved_item.impl_or_trait_params()?,
+                &[],
+                &mut UnknownFactory::new(),
+            );
             let item_self_or_receiver_type_with_unknowns = item_self_or_receiver_type
                 .substitute_params(SubstitutionContext::new(
                     ctx,
@@ -471,7 +474,7 @@ impl Packages {
                         .or_err_span(ident.span())?
                         .params(),
                     &[],
-                    &mut 0,
+                    &mut UnknownFactory::new(),
                 ),
                 Type::Enum(self_type) => insert_unknowns_mapping(
                     self_type
@@ -479,7 +482,7 @@ impl Packages {
                         .or_err_span(ident.span())?
                         .params(),
                     &[],
-                    &mut 0,
+                    &mut UnknownFactory::new(),
                 ),
                 _ => ParamMapping::new(),
             };

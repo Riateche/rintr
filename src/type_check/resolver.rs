@@ -8,7 +8,7 @@ use {
         type_::Type,
         type_check::{
             Binding, BindingFrameKind, BindingFrames, Block, BlockOrExpression, FunctionBody,
-            LocalId, SynFn,
+            LocalId, SynFn, UnknownFactory,
             const_::{ConstBody, SynConst},
             context::{AnalysisContext, MAX_STRENGTH},
             expression::Expression,
@@ -80,7 +80,7 @@ pub fn resolve_function_or_const(
     input: &AnalysisInput,
 ) -> Result<FunctionOrConstBody> {
     let mut had_progress = false;
-    let mut next_unknown_type_id = 1;
+    let mut unknown_factory = UnknownFactory::new();
     let mut binding_frames = BindingFrames::new();
     let frame_kind = match &input.syn_repr {
         SynFnOrConst::Fn(_) => BindingFrameKind::Function,
@@ -132,7 +132,7 @@ pub fn resolve_function_or_const(
         locals: &mut locals,
         scope_path: input.scope_path.clone(),
         had_progress: &mut had_progress,
-        next_unknown_type_id: &mut next_unknown_type_id,
+        unknown_factory: &mut unknown_factory,
         // Building the expression tree below happens once and its errors are reported
         // directly, so it needs full detail. The resolution loop lowers this to
         // `Minimal` for its iterations.
