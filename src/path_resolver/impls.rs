@@ -30,7 +30,7 @@ pub fn lookup_type_associated_item(
         && let Some(definitions) = ctx.interpreter.definitions()
         && let Some(type_) = pos.type_(ctx)?
     {
-        let query = AssociatedItemQuery {
+        let mut query = AssociatedItemQuery {
             ctx: definitions,
             self_type: &type_,
             ident: &ctx.segment.ident,
@@ -38,10 +38,11 @@ pub fn lookup_type_associated_item(
             only_in_scope: true,
             from_scope_path: ctx.original_scope_path,
             knowns: ctx.knowns,
+            unknown_factory: ctx.unknown_factory.as_deref_mut(),
             error_level,
             namespace: Some(ctx.segment_namespace),
         };
-        match definitions.associated_item(query) {
+        match definitions.associated_item(&mut query) {
             Ok(impl_item) => return Ok(ResolvedPath::ImplItem(impl_item)),
             Err(err) => {
                 error_details.add_details_filtering_first(

@@ -94,6 +94,7 @@ impl MethodCallExpression {
                     &receiver_type,
                     &self.syn_repr.method,
                     context.knowns,
+                    context.unknown_factory,
                     context.error_level,
                 ) {
                     Ok(method) => method,
