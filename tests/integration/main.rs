@@ -9,6 +9,7 @@ mod assert;
 mod assignments;
 mod bool;
 mod builtins;
+mod casts;
 mod const_generics;
 mod core_tests;
 mod crates;

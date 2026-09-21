@@ -147,8 +147,8 @@ fn enum_const_is_not_method() {
 #[test]
 fn enum_discriminants() {
     // Discriminants are analyzed and evaluated like consts, so they can name other
-    // consts and do arithmetic. Their values are not observable yet — casting an enum
-    // to an integer is unsupported — but evaluating them must still succeed.
+    // consts and do arithmetic. Casting the variant is what makes the computed value
+    // observable; [`crate::casts`] covers the cast itself.
     assert_output(
         r#"
         const BASE: isize = 10;
@@ -162,12 +162,20 @@ fn enum_discriminants() {
             println!("{}", E::A);
             println!("{}", E::C);
             println!("{}", E::D);
+            println!("{}", E::A as isize);
+            println!("{}", E::B as isize);
+            println!("{}", E::C as isize);
+            println!("{}", E::D as isize);
         }
         "#,
         "
         A
         C
         D
+        5
+        6
+        10
+        7
         ",
     );
 }
@@ -291,8 +299,7 @@ fn single_variant_enum_has_no_discriminant() {
 }
 
 // `#[repr]` sets the discriminant's integer type, which decides the enum's size and the
-// offset of every payload field, so it is observable through construction and matching
-// even though `E::A as u8` is not supported.
+// offset of every payload field, so it is observable through construction and matching.
 #[test]
 fn enum_repr_u8() {
     assert_output(

@@ -164,12 +164,7 @@ impl fmt::Display for NumericType {
             NumericType::Bool => write!(f, "bool"),
             NumericType::Char => write!(f, "char"),
             NumericType::Integer(type_) => write!(f, "{type_}"),
-            NumericType::Float(type_) => match type_ {
-                FloatType::F16 => write!(f, "f16"),
-                FloatType::F32 => write!(f, "f32"),
-                FloatType::F64 => write!(f, "f64"),
-                FloatType::F128 => write!(f, "f128"),
-            },
+            NumericType::Float(type_) => write!(f, "{type_}"),
             NumericType::UnknownInteger(_) => write!(f, "_integer_"),
             NumericType::UnknownFloat(_) => write!(f, "_float_"),
         }
@@ -253,6 +248,17 @@ pub enum FloatType {
     F32,
     F64,
     F128,
+}
+
+impl fmt::Display for FloatType {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            FloatType::F16 => write!(f, "f16"),
+            FloatType::F32 => write!(f, "f32"),
+            FloatType::F64 => write!(f, "f64"),
+            FloatType::F128 => write!(f, "f128"),
+        }
+    }
 }
 
 impl FloatType {

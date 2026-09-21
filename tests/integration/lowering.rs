@@ -920,3 +920,79 @@ fn unsizing_an_array_is_a_reborrow() {
     "
     );
 }
+
+/// Each `as` arrives here as the one conversion analysis chose, so the rendering names the
+/// action and not the destination type: `bits` copies the bytes, `thin` keeps an address and
+/// drops the metadata, `slice[n]` writes an address and a length, `addr` turns an integer
+/// into an address, and every other numeric cast is shown as the scalar it produces. The
+/// type each result lands in is in its `let` above.
+#[test]
+fn a_cast_lowers_to_the_action_analysis_chose() {
+    assert_body!(
+        r#"
+        fn main() {
+            let a = [1u32, 2, 3];
+            let narrow = 300i32 as u8;
+            let slice = &a as &[u32];
+            let pointer = &a as *const [u32; 3];
+            let address = pointer as usize;
+            let back = address as *const u32;
+            let wide = &a as *const [u32];
+            let thin = wide as *const u32;
+        }
+        "#,
+        "main",
+        @"
+    fn main() -> () {
+        let a: [u32; 3];
+        let narrow: u8;
+        let slice: &[u32];
+        let pointer: *const [u32; 3];
+        let address: usize;
+        let back: *const u32;
+        let wide: *const [u32];
+        let thin: *const u32;
+        let _return: ();
+        let _low1: u32;
+        let _low2: u32;
+        let _low3: u32;
+        let _low4: i32;
+        let _low5: &[u32; 3];
+        let _low6: &[u32; 3];
+        let _low7: &[u32; 3];
+
+        {
+            _low1 = 1u32;
+            _low2 = 2;
+            _low3 = 3;
+            a = [_low1, _low2, _low3];
+            drop _low3, _low2, _low1;
+        }
+        {
+            _low4 = 300i32;
+            narrow = _low4 as u8;
+            drop _low4;
+        }
+        {
+            _low5 = &a;
+            slice = _low5 as slice[3];
+            drop _low5;
+        }
+        {
+            _low6 = &a;
+            pointer = _low6 as bits;
+            drop _low6;
+        }
+        address = pointer as usize;
+        back = address as addr;
+        {
+            _low7 = &a;
+            wide = _low7 as slice[3];
+            drop _low7;
+        }
+        thin = wide as thin;
+        drop thin, wide, back, address, pointer, slice, narrow, a;
+    }
+    "
+    );
+}

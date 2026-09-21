@@ -26,7 +26,7 @@ use {
     },
     crate::{
         bail, ensure,
-        error::{Error, ErrorId, ErrorLevel, Result, unsupported},
+        error::{Context, Error, ErrorId, ErrorLevel, Result, unsupported},
         execution::{
             self, AggregateKind, Callee, Guard, Operand, Place, Projection, Rvalue, Statement,
         },
@@ -462,10 +462,17 @@ impl ReturnExpression {
 
 impl CastExpression {
     fn lower(&self, ctx: &mut LoweringContext, out: &mut Out) -> Result<Lowered> {
+        // Action should always be present after successful type check.
+        let action = self.action.clone().with_context(ErrorLevel::Detailed, || {
+            format!(
+                "cast from `{}` to `{}` was never resolved",
+                self.base.type_, self.destination_type
+            )
+        })?;
         Ok(Lowered::Value(Rvalue::Cast {
             operand: self.base.lower_operand(ctx, out)?,
-            as_span: self.syn_repr.as_token.span.clone(),
-            to: self.destination_type.clone(),
+            span: self.syn_repr.as_token.span.clone(),
+            action,
         }))
     }
 }

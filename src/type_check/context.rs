@@ -66,6 +66,10 @@ pub struct AnalysisContext<'a> {
     ///     only resolve an iteration after the fallback ran.
     /// ```
     pub strength: u32,
+    /// A flag indicating that type check has advanced. It's set automatically when
+    /// `equalize_types` produces a new type mapping, but needs to be set explicitly
+    /// after other transformations, such as successful resolution of a method or cast,
+    /// or successful promotion of an expression to another expression.
     pub had_progress: &'a mut bool,
     pub unknown_factory: &'a mut UnknownFactory,
     pub current_type_substitutions: &'a mut ParamMapping,

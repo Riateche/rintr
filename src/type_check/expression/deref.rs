@@ -18,7 +18,7 @@ use {
             expression::{
                 Expression, ExpressionKind,
                 call::{CallExpression, SynExprCall},
-                cast::CastExpression,
+                cast::{CastAction, CastExpression},
                 unary::{SynExprUnary, UnaryExpression},
                 unsize::UnsizeExpression,
             },
@@ -333,6 +333,10 @@ pub fn coerce_pointer(base: &Expression, expected: &Type) -> Result<Option<Expre
         kind: ExpressionKind::Cast(CastExpression {
             base: Box::new(base.clone()),
             destination_type: expected.clone(),
+            // A reference and a raw pointer to the same type have the same representation,
+            // and both types are known here, so the action is settled now rather than left
+            // to a `resolve` pass a coercion made on the last iteration would never get.
+            action: Some(CastAction::Bits),
             syn_repr: Arc::new(syn_repr),
         }),
     }))

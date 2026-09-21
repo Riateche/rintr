@@ -35,6 +35,7 @@ mod unsize;
 mod while_loop;
 
 pub use self::{
+    cast::{CastAction, NumberSource, NumberTarget},
     deref::{coerce_deref, coerce_pointer},
     macro_::MacroKind,
 };
