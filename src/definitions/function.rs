@@ -14,11 +14,12 @@ use {
         ensure,
         error::{Context, Error, ErrorId, ErrorLevel, Result, WithErrSpan},
         execution,
+        package_id::CORE_PACKAGE_ID,
         packages::{Definitions, TraitRequest},
         parser::ItemFnNoBody,
         path_resolver::PathContext,
-        scope_path::ScopePath,
-        type_::{FnType, Type, syn_return_type_to_type, syn_type_to_type},
+        scope_path::{ScopePath, ScopePathComponent},
+        type_::{FnType, PointerType, Type, syn_return_type_to_type, syn_type_to_type},
         type_check::{FunctionAnalysisInput, FunctionBody, SynFn},
     },
     derive_more::From,
@@ -27,7 +28,7 @@ use {
     std::{
         borrow::Cow,
         hash::{Hash, Hasher},
-        sync::Arc,
+        sync::{Arc, LazyLock},
     },
     syn::Ident,
 };
@@ -217,6 +218,18 @@ impl Hash for FunctionDefinition {
     }
 }
 
+static DROP_IN_PLACE_SCOPE_PATH: LazyLock<ScopePath> = LazyLock::new(|| {
+    ScopePath::new_package_root(CORE_PACKAGE_ID.clone())
+        .join(ScopePathComponent::Module(Ident::new(
+            "ptr",
+            Span::call_site(),
+        )))
+        .join(ScopePathComponent::Function(Ident::new(
+            "drop_in_place",
+            Span::call_site(),
+        )))
+});
+
 impl FunctionDefinition {
     pub fn parse(
         context: Definitions<'_>,
@@ -362,6 +375,33 @@ impl FunctionDefinition {
             has_receiver_argument: false,
             fn_type,
             fn_scope_path,
+            builtin: None,
+        }))
+    }
+
+    /// The function that drops a value of `type_`, given a pointer to it.
+    ///
+    /// The concrete type is baked into the definition rather than left as a generic
+    /// parameter: `drop_in_place::<T>` is one function per `T` as far as execution is
+    /// concerned, and a definition with no parameters is one that `call_function` can run
+    /// without any of them being set.
+    pub fn new_drop_code(type_: Type, span: &Span) -> Self {
+        let fn_type = FnType::new(
+            vec![Type::Pointer(PointerType::new(type_.clone(), true))],
+            Type::UNIT,
+        );
+        Self(Arc::new(FunctionDefinitionInner {
+            ident: Ident::new("drop_in_place", span.clone()),
+            impl_or_trait_params: None,
+            self_type: None,
+            trait_instance: None,
+            params: Parameters::empty(),
+            knowns: Knowns::EMPTY,
+            is_test: false,
+            implementation: FunctionImplementation::DropCode(type_),
+            has_receiver_argument: false,
+            fn_type,
+            fn_scope_path: DROP_IN_PLACE_SCOPE_PATH.clone(),
             builtin: None,
         }))
     }
@@ -600,6 +640,9 @@ pub enum FunctionImplementation {
     Regular(FunctionAnalysisInput),
     VariantConstructor(EnumVariantDefinition),
     StructConstructor(StructDefinition),
+    /// Drops a value of a concrete type: runs its `Drop` implementation if it has one,
+    /// then drops each of its fields.
+    DropCode(Type),
     NoBody(
         #[serde(with = "serde_rc")]
         #[debug(skip)]
@@ -617,6 +660,7 @@ impl FunctionImplementation {
             Self::StructConstructor(definition) => Ok(Self::StructConstructor(
                 definition.substitute_params(context)?,
             )),
+            Self::DropCode(type_) => Ok(Self::DropCode(type_.substitute_params(context)?)),
             Self::NoBody(item) => Ok(Self::NoBody(item.clone())),
         }
     }
@@ -638,6 +682,7 @@ impl FunctionImplementation {
             FunctionImplementation::StructConstructor(definition) => {
                 Cow::Borrowed(definition.ident().span())
             }
+            FunctionImplementation::DropCode(_) => Cow::Owned(Span::call_site()),
             FunctionImplementation::NoBody(item) => Cow::Borrowed(item.sig.ident.span()),
         }
     }
@@ -651,6 +696,7 @@ impl FunctionImplementation {
             FunctionImplementation::StructConstructor(definition) => {
                 Cow::Borrowed(definition.ident().span())
             }
+            FunctionImplementation::DropCode(_) => Cow::Owned(Span::call_site()),
             FunctionImplementation::NoBody(item) => Cow::Borrowed(item.sig.ident.span()),
         }
     }

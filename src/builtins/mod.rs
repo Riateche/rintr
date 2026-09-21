@@ -1382,7 +1382,7 @@ fn drop_in_place(input: BuiltinFunctionInput<'_, '_, '_>) -> Result<MemoryRef> {
             .or_err_span(input.call_span)?;
     input
         .context
-        .drop_value_in_place(&memory, &target, input.call_span)?;
+        .call_drop_code(&memory, &target, input.call_span)?;
     Ok(input.output_memory.clone())
 }
 
