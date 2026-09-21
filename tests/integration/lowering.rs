@@ -996,3 +996,40 @@ fn a_cast_lowers_to_the_action_analysis_chose() {
     "
     );
 }
+
+/// `if let` lowers to a two-armed `match`.
+#[test]
+fn if_let() {
+    assert_body!(
+        r#"
+        enum E { A(u32), B }
+
+        fn get(e: E) -> u32 {
+            if let E::A(inner) = e {
+                inner
+            } else {
+                7u32
+            }
+        }
+
+        fn main() {}
+        "#,
+        "get",
+        @"
+    fn get(e: crate::E) -> u32 {
+        let inner: u32;
+        let _return: u32;
+
+        match e {
+            E::A (inner) => {
+                _return = inner;
+            },
+            _ => {
+                _return = 7u32;
+            },
+        }
+        drop e;
+    }
+    "
+    );
+}

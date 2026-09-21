@@ -4,8 +4,8 @@ use {
         context::InterpreterContext,
         definitions::{
             ConstItem, ConstParameter, EnumItem, EnumVariantItem, EnumVariantValueItem,
-            FunctionItem, Parameter, StaticItem, StructItem, StructValueItem, TraitItem, TraitPath,
-            TypeAliasItem,
+            FunctionItem, Parameter, StaticItem, StructItem, StructValueItem, TraitAliasItem,
+            TraitItem, TraitPath, TypeAliasItem, impl_trait_params,
         },
         ensure,
         error::{Error, ErrorId, ErrorLevel, Result},
@@ -257,7 +257,7 @@ fn init_scopes_for_item(
                 ScopePathComponent::Function(item.sig.ident.clone()),
             )?;
             let fn_scope = context.scopes.scope_mut(&fn_scope_path)?;
-            let params = register_params(fn_scope, &item.sig.generics)?;
+            let params = register_fn_params(fn_scope, &item.sig)?;
             let visibility = parse_visibility(
                 ItemGraph::new(&context.scopes),
                 scope_path,
@@ -459,7 +459,7 @@ fn init_scopes_for_item(
                             ScopePathComponent::Function(item.sig.ident.clone()),
                         )?;
                         let fn_scope = context.scopes.scope_mut(&fn_scope_path)?;
-                        register_params(fn_scope, &item.sig.generics)?;
+                        register_fn_params(fn_scope, &item.sig)?;
                         if let Some(default) = &item.default {
                             for statement in &default.stmts {
                                 init_scopes_for_statement(context, &fn_scope_path, statement)?;
@@ -480,7 +480,17 @@ fn init_scopes_for_item(
         }
         syn::Item::TraitAlias(item) => {
             // Nightly only.
-            let trait_scope = scope_path.join(ScopePathComponent::Trait(item.ident.clone()));
+            //
+            // The alias gets a scope of its own, as a trait does: it declares an implicit
+            // `Self` and may declare generic parameters, and the bounds it names are
+            // resolved there.
+            let trait_alias_scope_path = context
+                .scopes
+                .add_scope(scope_path, ScopePathComponent::Trait(item.ident.clone()))?;
+            let params = register_params(
+                context.scopes.scope_mut(&trait_alias_scope_path)?,
+                &item.generics,
+            )?;
             let visibility = parse_visibility(
                 ItemGraph::new(&context.scopes),
                 scope_path,
@@ -491,10 +501,14 @@ fn init_scopes_for_item(
                 &item.ident,
                 TypeNamespaceItem {
                     visibility,
-                    kind: TypeNamespaceItemKind::TraitAlias(trait_scope),
+                    kind: TypeNamespaceItemKind::TraitAlias(TraitAliasItem::new(
+                        trait_alias_scope_path,
+                        params,
+                        Arc::new(item.clone()),
+                    )),
                 },
             )?;
-            tracing::trace!("registered trait {} in {}", item.ident, scope_path);
+            tracing::trace!("registered trait alias {} in {}", item.ident, scope_path);
         }
         syn::Item::Type(item) => {
             let type_alias_scope_path = context
@@ -601,10 +615,8 @@ fn init_scopes_for_item(
                     scope_path,
                     ScopePathComponent::Function(fn_no_body.sig.ident.clone()),
                 )?;
-                let generics = register_params(
-                    context.scopes.scope_mut(&fn_scope_path)?,
-                    &fn_no_body.sig.generics,
-                )?;
+                let generics =
+                    register_fn_params(context.scopes.scope_mut(&fn_scope_path)?, &fn_no_body.sig)?;
                 let visibility = parse_visibility(
                     ItemGraph::new(&context.scopes),
                     scope_path,
@@ -857,10 +869,7 @@ fn init_scopes_for_impl_item(
                 scope_path,
                 ScopePathComponent::Function(item.sig.ident.clone()),
             )?;
-            register_params(
-                context.scopes.scope_mut(&fn_scope_path)?,
-                &item.sig.generics,
-            )?;
+            register_fn_params(context.scopes.scope_mut(&fn_scope_path)?, &item.sig)?;
 
             for statement in &item.block.stmts {
                 init_scopes_for_statement(context, &fn_scope_path, statement)?;
@@ -877,6 +886,18 @@ fn init_scopes_for_impl_item(
         other => warn!(?other, "unknown item"),
     }
     Ok(())
+}
+
+/// Register the generic parameters of a function scope.
+///
+/// A function has the parameters written in its angle brackets, and one more for each of
+/// its `impl Trait` arguments -- see [`impl_trait_params`]. The latter come last, after
+/// every parameter a caller can name.
+fn register_fn_params(scope: &mut Scope, signature: &syn::Signature) -> Result<Vec<Parameter>> {
+    let mut params = register_params(scope, &signature.generics)?;
+    params.extend(impl_trait_params(&scope.path, signature));
+    scope.params = params.clone();
+    Ok(params)
 }
 
 fn register_params(scope: &mut Scope, generics: &syn::Generics) -> Result<Vec<Parameter>> {

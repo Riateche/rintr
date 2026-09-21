@@ -1768,3 +1768,132 @@ fn generic_call_with_unsatisfied_fn_bound_on_param() {
     "
     );
 }
+
+#[test]
+fn impl_trait_argument() {
+    assert_output(
+        r#"
+        trait Named {
+            fn name(&self) -> u32;
+        }
+
+        struct A;
+        struct B;
+
+        impl Named for A {
+            fn name(&self) -> u32 {
+                1
+            }
+        }
+
+        impl Named for B {
+            fn name(&self) -> u32 {
+                2
+            }
+        }
+
+        fn show(value: impl Named) -> u32 {
+            value.name()
+        }
+
+        fn show_ref(value: &impl Named) -> u32 {
+            value.name()
+        }
+
+        fn show_both(first: impl Named, second: impl Named) -> u32 {
+            first.name() * 10 + second.name()
+        }
+
+        fn main() {
+            println!("{}", show(A));
+            println!("{}", show(B));
+            println!("{}", show_ref(&A));
+            println!("{}", show_both(A, B));
+        }
+        "#,
+        "
+        1
+        2
+        1
+        12
+        ",
+    );
+}
+
+/// A parameter whose type is a projection of another parameter (`<T as Tr>::A`) is not an
+/// inference variable: the binding it introduces takes the projection as its type, and the
+/// call site is what settles it.
+#[test]
+fn associated_type_parameter() {
+    assert_output(
+        r#"
+        trait Carrier {
+            type Item;
+        }
+
+        struct Wrapper;
+
+        impl Carrier for Wrapper {
+            type Item = u32;
+        }
+
+        fn take<T: Carrier>(item: <T as Carrier>::Item) -> <T as Carrier>::Item {
+            item
+        }
+
+        fn main() {
+            println!("{}", take::<Wrapper>(7));
+        }
+        "#,
+        "7",
+    );
+}
+
+/// A method offered by a bound is reached through the same autoref as any other: `&self`
+/// is called on a value of the parameter's own type.
+#[test]
+fn bound_method_is_called_through_a_reference() {
+    assert_output(
+        r#"
+        trait Counter {
+            fn get(&self) -> u32;
+            fn bump(&mut self);
+        }
+
+        struct Cell {
+            value: u32,
+        }
+
+        impl Counter for Cell {
+            fn get(&self) -> u32 {
+                self.value
+            }
+
+            fn bump(&mut self) {
+                self.value = self.value + 1;
+            }
+        }
+
+        struct Holder<C> {
+            inner: C,
+        }
+
+        impl<C: Counter> Holder<C> {
+            fn show(&self) -> u32 {
+                self.inner.get()
+            }
+
+            fn bump(&mut self) {
+                self.inner.bump();
+            }
+        }
+
+        fn main() {
+            let mut holder = Holder { inner: Cell { value: 7 } };
+            holder.bump();
+            println!("{}", holder.show());
+        }
+        "#,
+        "8",
+    );
+}

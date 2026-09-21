@@ -416,6 +416,9 @@ pub fn type_substitutions(type1: &Type, type2: &Type) -> Option<ParamMapping> {
                 Some(ParamMapping::new())
             }
         }
+        // An inference variable can take the projection as its value,
+        // but the inverse is forbidden.
+        (Type::Unknown(_) | Type::Infer, Type::AssociatedType(_)) => None,
         // They could be the same, but we don't have enough information yet.
         (Type::AssociatedType(_), _) | (_, Type::AssociatedType(_)) => Some(ParamMapping::new()),
         (Type::Unknown(_), Type::Never) => {

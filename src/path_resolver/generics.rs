@@ -3,8 +3,9 @@ use {
         bail,
         definitions::{
             ConstParameterValue, EnumItem, ImplItemDefinition, Knowns, ParamMapping, Parameter,
-            ParameterValue, StructItem, SubstitutionContext, TraitInstance, TraitItem,
-            TypeAliasItem, evaluate_const_param_expr, evaluate_const_param_expr_from_syn_type,
+            ParameterValue, StructItem, SubstitutionContext, TraitAliasItem, TraitInstance,
+            TraitItem, TypeAliasItem, evaluate_const_param_expr,
+            evaluate_const_param_expr_from_syn_type,
         },
         error::{Context, Error, ErrorId, ErrorLevel, Result, WithErrSpan, unsupported},
         namespace::{TypeNamespaceItemKind, ValueNamespaceItemKind},
@@ -487,6 +488,50 @@ pub fn type_alias_to_type(
     item.definition(ctx, error_level)?
         .type_()
         .substitute_params(SubstitutionContext::new(ctx, &mapping, knowns, error_level))
+}
+
+/// The traits a trait alias stands for, with its generic arguments filled in.
+pub fn trait_alias_to_traits(
+    ctx: Definitions<'_>,
+    item: &TraitAliasItem,
+    self_type: &Type,
+    evaluate_default: bool,
+    knowns: &Knowns,
+    mut unknown_factory: Option<&mut UnknownFactory>,
+    error_level: ErrorLevel,
+) -> Result<Vec<TraitInstance>> {
+    let definition = item.definition(ctx, error_level)?;
+    let mut mapping = ParamMapping::new();
+    mapping.insert_type_mapping(
+        Type::Parameter(definition.self_param().clone()),
+        self_type.clone(),
+    );
+    for param in item.explicit_params() {
+        let arg = if evaluate_default && param.has_default() {
+            param.default(ctx, knowns, error_level)?
+        } else {
+            let unknown_factory = unknown_factory.as_deref_mut().ok_or_else(|| {
+                Error::new_spanless_with_secondary(
+                    ErrorId::MissingGenerics,
+                    format!(
+                        "missing generic arguments for {}",
+                        item.description_for_error()
+                    ),
+                    "missing generics",
+                    error_level,
+                )
+            })?;
+            param.unknown_value(unknown_factory)
+        };
+        mapping.insert_param_mapping(param.clone(), arg);
+    }
+    definition
+        .traits()
+        .iter()
+        .map(|trait_| {
+            trait_.substitute_params(SubstitutionContext::new(ctx, &mapping, knowns, error_level))
+        })
+        .collect()
 }
 
 // Convert current position of path resolver from `ScopePath` to `Type`

@@ -12,7 +12,7 @@ use {
             Context, Error, ErrorDetail, ErrorId, ErrorLevel, Result, WithErrSpan, unsupported,
         },
         execution::Memory,
-        namespace::NamespaceKind,
+        namespace::{NamespaceKind, TypeNamespaceItemKind},
         operators::WELL_KNOWN_TRAITS,
         package::{Package, PackageDefinitions},
         package_config::PackageDependencyConfig,
@@ -592,13 +592,24 @@ impl Packages {
         let mut found_trait_impls = HashSet::new();
 
         // If there is an available inherent impl item, trait impls are never resolved
-        // (even if they are in scope).
+        // (even if they are in scope). If no inherent impl items are found, we proceed to
+        // trait impl search.
         let ident = query.ident.clone();
         if candidates.is_empty() {
-            let items = query
-                .knowns
-                .trait_impls(query.self_type)
-                .into_iter()
+            // Types that can lead to a matching method if they implement some trait.
+            // We always look for traits `self_type` implements. When `self_type`
+            // is a reference (`&T` or `&mut T`), we also look for traits `T` implements.
+            // If any such implementation has a method that takes `&self` or `&mut self`,
+            // that method's receiver type would match `self_type`.
+            let mut possible_trait_implementors = vec![query.self_type.clone()];
+            if query.only_methods_with_receiver
+                && let Type::Ref(reference) = query.self_type
+            {
+                possible_trait_implementors.push(reference.target().clone());
+            }
+            let items = possible_trait_implementors
+                .iter()
+                .flat_map(|type_| query.knowns.trait_impls(type_))
                 .flat_map(|impl_| {
                     impl_
                         .trait_()
@@ -1077,13 +1088,25 @@ impl Packages {
         };
         match component {
             ScopePathComponent::Trait(ident) => {
-                let trait_item = self
+                let item = self
                     .scope(&parent_path)?
                     .type_namespace
                     .get(&ident)
-                    .and_then(|item| item.kind.as_trait())
-                    .context(error_level, "trait item not found for trait scope")?;
-                trait_item.bounds(context, error_level)
+                    .context(error_level, "item not found for trait scope")?;
+                match &item.kind {
+                    TypeNamespaceItemKind::Trait(item) => item.bounds(context, error_level),
+                    // A trait alias shares the shape of a trait's scope, but its own bounds
+                    // are only those of its generic parameters: what it names is not a bound
+                    // on it, it is what it stands for.
+                    TypeNamespaceItemKind::TraitAlias(item) => Bounds::parse(
+                        context,
+                        scope_path,
+                        knowns,
+                        item.syn_generics(),
+                        error_level,
+                    ),
+                    _ => bail!(error_level, "trait item not found for trait scope"),
+                }
             }
             ScopePathComponent::Impl(_) => {
                 let Some(impl_ref) = self.impl_by_scope(scope_path) else {

@@ -1615,3 +1615,60 @@ fn trait_default_method_own_type_param_unsatisfied_bound() {
     "#
     );
 }
+
+#[test]
+fn trait_alias_bound() {
+    assert_output(
+        r#"
+        #![feature(trait_alias)]
+
+        trait Carrier {
+            type Item;
+            fn get(&self) -> Self::Item;
+        }
+
+        trait Counter = Carrier<Item = u32>;
+
+        struct Cell;
+
+        impl Carrier for Cell {
+            type Item = u32;
+
+            fn get(&self) -> u32 {
+                7
+            }
+        }
+
+        fn show<C: Counter>(value: &C) -> u32 {
+            value.get()
+        }
+
+        fn main() {
+            println!("{}", show(&Cell));
+        }
+        "#,
+        "7",
+    );
+}
+
+/// `Pointee` is one of the traits `rustc` implements for every type rather than `core`
+/// declaring the impls. The two the interpreter generates -- the thin one for everything
+/// sized and the one that gives a slice its length -- coexist because `Sized` is decided
+/// from the shape of the type, which keeps the blanket impl off `[T]`.
+#[test]
+fn pointer_metadata_is_known_for_every_type() {
+    assert_output(
+        r#"
+        fn main() {
+            let thin: <u32 as core::ptr::Pointee>::Metadata = ();
+            let wide: <[u32] as core::ptr::Pointee>::Metadata = 3;
+            println!("{}", thin);
+            println!("{}", wide);
+        }
+        "#,
+        "
+        ()
+        3
+        ",
+    );
+}

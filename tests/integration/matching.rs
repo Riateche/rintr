@@ -687,3 +687,73 @@ fn const_pattern_type_mismatch() {
     "
     );
 }
+
+#[test]
+fn if_let() {
+    assert_output(
+        r#"
+        enum E {
+            A(u32),
+            B,
+        }
+
+        fn show(value: E) -> u32 {
+            if let E::A(inner) = value {
+                inner
+            } else {
+                100
+            }
+        }
+
+        fn main() {
+            println!("{}", show(E::A(7)));
+            println!("{}", show(E::B));
+            if let E::A(inner) = E::A(3) {
+                println!("{}", inner);
+            }
+            // No `else`: the expression is `()` whether or not the pattern matched.
+            if let E::A(inner) = E::B {
+                println!("{}", inner);
+            }
+            println!("{}", 0);
+        }
+        "#,
+        "
+        7
+        100
+        3
+        0
+        ",
+    );
+}
+
+/// The branches of an `if let` may hold `if let`s of their own.
+#[test]
+fn nested_if_let() {
+    assert_output(
+        r#"
+        fn show(outer: Option<u32>, inner: Option<u32>) -> u32 {
+            if let Some(a) = outer {
+                if let Some(b) = inner {
+                    a + b
+                } else {
+                    a
+                }
+            } else {
+                0
+            }
+        }
+
+        fn main() {
+            println!("{}", show(Some(1), Some(2)));
+            println!("{}", show(Some(1), None));
+            println!("{}", show(None, Some(2)));
+        }
+        "#,
+        "
+        3
+        1
+        0
+        ",
+    );
+}

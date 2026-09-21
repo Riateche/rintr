@@ -12,6 +12,7 @@ use {
         cast::CastExpression,
         field_access::{FieldAccessExpression, FieldAccessKind},
         if_::IfExpression,
+        if_let::IfLetExpression,
         loop_::LoopExpression,
         macro_::MacroExpression,
         match_::MatchExpression,
@@ -111,6 +112,7 @@ impl Expression {
 
             // Control flow, which writes its own destination.
             ExpressionKind::If(expression) => expression.lower(ctx, destination, out),
+            ExpressionKind::IfLet(expression) => expression.lower(ctx, destination, out),
             ExpressionKind::Match(expression) => expression.lower(ctx, destination, out),
             ExpressionKind::Block(expression) => {
                 expression.lower(ctx, destination, &span, &self.type_, out)
@@ -685,6 +687,75 @@ impl IfExpression {
         self.else_
             .as_ref()
             .map_or(Type::UNIT, |else_| else_.type_.clone())
+    }
+}
+
+impl IfLetExpression {
+    /// An `if let` is a two-armed `match`: the pattern, then a wildcard for everything else.
+    ///
+    /// That second arm is what makes it exhaustive, and it is where the `else` branch goes --
+    /// or nothing at all, which is the `()` an `if let` without one produces.
+    fn lower(
+        &self,
+        ctx: &mut LoweringContext,
+        destination: Destination<'_>,
+        out: &mut Out,
+    ) -> Result<Lowered> {
+        let scrutinee = self.scrutinee.lower_operand(ctx, out)?;
+        let span = self.syn_repr.span().into_owned();
+        let place = destination.place(ctx, &span, &self.type_of_branches());
+
+        // The values a pattern compares against are materialized before the match, and
+        // belong to the statement rather than to the arm.
+        ctx.push_temp_scope();
+        let mut pattern_statements = Vec::new();
+        let pattern = self.pattern.lower(ctx, &mut pattern_statements);
+        let pattern_temporaries = ctx.pop_temp_scope()?;
+        let pattern = pattern?;
+
+        ctx.push_temp_scope();
+        let then_block = ctx.lower_block(&self.then, place.as_ref());
+        let then_temporaries = ctx.pop_temp_scope()?;
+        let mut then_block = then_block?;
+        then_block.temporaries.extend(then_temporaries);
+
+        ctx.push_temp_scope();
+        let else_statements = self.lower_else(ctx, place.as_ref());
+        let else_temporaries = ctx.pop_temp_scope()?;
+
+        let arms = vec![
+            execution::Arm {
+                pattern,
+                guard: None,
+                body: then_block,
+            },
+            execution::Arm {
+                pattern: Pattern::new_wild(scrutinee.type_.clone(), &span),
+                guard: None,
+                body: execution::Block::new(else_statements?, else_temporaries),
+            },
+        ];
+        let statements = pattern_statements
+            .into_iter()
+            .chain(once(execution::Statement::Match { scrutinee, arms }))
+            .collect_vec();
+        if pattern_temporaries.is_empty() {
+            out.extend(statements);
+        } else {
+            out.push(execution::Statement::TemporaryFrame {
+                statements,
+                temporaries: pattern_temporaries,
+            });
+        }
+        Ok(Lowered::Written(place))
+    }
+
+    fn lower_else(&self, ctx: &mut LoweringContext, place: Option<&Place>) -> Result<Out> {
+        let mut out = Vec::new();
+        if let Some(else_) = self.else_branch()? {
+            else_.lower_into(ctx, place, &mut out)?;
+        }
+        Ok(out)
     }
 }
 

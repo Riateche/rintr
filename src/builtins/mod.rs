@@ -18,7 +18,7 @@ use {
         package_id::LANGUAGE_PRELUDE_PACKAGE_ID,
         path_resolver::{PathContext, resolve_path_as_module},
         scope_path::{ScopePath, ScopePathComponent},
-        type_::{FnType, IntegerType, Type, TypeKey},
+        type_::{FnType, IntegerType, Type, TypeKey, load_pointee},
     },
     indexmap::IndexMap,
     itertools::Itertools,
@@ -844,6 +844,9 @@ const COMPILER_GENERATED_IMPLS: &str = "\
 impl<T> crate::ptr::Pointee for [T] {
     type Metadata = usize;
 }
+impl<T: crate::marker::Sized> crate::ptr::Pointee for T {
+    type Metadata = ();
+}
 ";
 
 /// Register the impls `rustc` generates, into `core` where they belong.
@@ -1150,6 +1153,12 @@ pub fn override_builtins(context: &mut InterpreterContext, overflow_checks: bool
         "core::intrinsics::const_eval_select",
         const_eval_select,
     )?;
+    override_fn(
+        context,
+        "core::intrinsics::aggregate_raw_ptr",
+        aggregate_raw_ptr,
+    )?;
+    override_fn(context, "core::ptr::drop_in_place", drop_in_place)?;
     override_fn(context, "core::intrinsics::transmute", transmute)?;
     override_fn(context, "core::intrinsics::transmute_unchecked", transmute)?;
 
@@ -1324,6 +1333,57 @@ fn const_eval_select(input: BuiltinFunctionInput<'_, '_, '_>) -> Result<MemoryRe
         input.output_memory,
         input.call_span,
     )
+}
+
+/// `aggregate_raw_ptr(data, meta)` intrinsic: assemble a pointer from its parts.
+///
+/// A pointer is its address followed by its metadata, so the two arguments laid end to end
+/// already are the result: nothing for a thin pointer, whose `Metadata = ()` occupies no
+/// bytes, and the element count for a pointer to a slice. This is what makes
+/// `ptr::from_raw_parts` and `slice_from_raw_parts` work; `rustc` lowers it to a cast.
+fn aggregate_raw_ptr(input: BuiltinFunctionInput<'_, '_, '_>) -> Result<MemoryRef> {
+    input.ensure_arg_count(3, 2)?;
+    let values = input
+        .arguments
+        .iter()
+        .map(|argument| argument.value.clone())
+        .collect_vec();
+    let expected_size = values.iter().map(MemoryRef::len).sum::<usize>();
+    if input.output_memory.len() != expected_size {
+        bail!(Error::new(
+            ErrorId::InvalidMonomorphization,
+            input.call_span,
+            format!(
+                "invalid monomorphization of `aggregate_raw_ptr` intrinsic: \
+                 a pointer of {} bytes cannot be assembled from {expected_size} bytes",
+                input.output_memory.len(),
+            ),
+            "size mismatch",
+            ErrorLevel::Detailed,
+        ));
+    }
+    input.output_memory.set_from_multiple(&values)?;
+    Ok(input.output_memory.clone())
+}
+
+/// `drop_in_place(to_drop)`: run the necessary drop actions for the value the pointer points at.
+///
+/// `core` declares it as a function that calls itself, so we have to override it.
+fn drop_in_place(input: BuiltinFunctionInput<'_, '_, '_>) -> Result<MemoryRef> {
+    input.ensure_arg_count(1, 1)?;
+    let target = input.params[0]
+        .as_type()
+        .context(ErrorLevel::Detailed, "expected type parameter")
+        .or_err_span(input.call_span)?;
+    // A pointer to a slice is wide, and following it yields the `[T; n]`,
+    // which is what makes dropping the elements of a slice possible.
+    let (memory, target) =
+        load_pointee(&input.arguments[0].value, target, input.context.interpreter)
+            .or_err_span(input.call_span)?;
+    input
+        .context
+        .drop_value_in_place(&memory, &target, input.call_span)?;
+    Ok(input.output_memory.clone())
 }
 
 fn transmute(input: BuiltinFunctionInput<'_, '_, '_>) -> Result<MemoryRef> {

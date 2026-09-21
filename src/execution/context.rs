@@ -13,6 +13,7 @@ use {
         type_::Type,
         type_check::LocalId,
     },
+    proc_macro2::Span,
     std::borrow::Cow,
     syn::Ident,
 };
@@ -42,7 +43,14 @@ impl<'a, 'b> ExecutionContext<'a, 'b> {
         self.interpreter.memory
     }
 
+    /// Mark the place as uninitialized unless it's `Copy`, without dropping the value.
     pub fn consume_place(&mut self, place: &Place, memory: &MemoryRef, type_: &Type) -> Result<()> {
+        // `&mut T` is not `Copy`. However, using the same `&mut T` multiple times work because
+        // Rust inserts an implicit reborrow wherever a `&mut` is handed on.
+        // For now, instead of implementing this reborrow, we just skip dropping it.
+        if type_.is_ref_mut() {
+            return Ok(());
+        }
         // Type should be concrete - no `Knowns` needed.
         if !self.interpreter.is_copy(type_, &Knowns::EMPTY) {
             self.frame.set_place_initialized(place, false);
@@ -62,9 +70,25 @@ impl<'a, 'b> ExecutionContext<'a, 'b> {
         memory: &MemoryRef,
     ) -> Result<()> {
         let state = self.frame.state_of_place(place);
-        self.drop_value(place, &state, memory, type_)?;
+        let span = place.local.ident().span().clone();
+        self.drop_value(Some(place), &span, &state, memory, type_)?;
         self.frame.set_place_initialized(place, false);
         Ok(())
+    }
+
+    /// Run the drop glue for the value at `memory`, as `ptr::drop_in_place` does.
+    ///
+    /// Unlike [`Self::execute_drop_for_place`] the value is not a place of this frame -- it
+    /// is whatever a raw pointer points at -- so there is no initialization state to consult
+    /// and none to clear. The caller is the one promising the value is there and is not
+    /// dropped twice, exactly as `drop_in_place`'s own contract requires.
+    pub fn drop_value_in_place(
+        &mut self,
+        memory: &MemoryRef,
+        type_: &Type,
+        span: &Span,
+    ) -> Result<()> {
+        self.drop_value(None, span, &LocalState::Initialized, memory, type_)
     }
 
     pub fn execute_drop(&mut self, local: &LocalId) -> Result<()> {
@@ -74,14 +98,22 @@ impl<'a, 'b> ExecutionContext<'a, 'b> {
             // Fully uninitialized, nothing to do.
             return Ok(());
         };
-        self.drop_value(&Place::local(local.clone()), &state, &memory, &type_)?;
+        let span = local.ident().span().clone();
+        self.drop_value(
+            Some(&Place::local(local.clone())),
+            &span,
+            &state,
+            &memory,
+            &type_,
+        )?;
         memory.unset()?;
         Ok(())
     }
 
     fn drop_value(
         &mut self,
-        place: &Place,
+        place: Option<&Place>,
+        span: &Span,
         state: &LocalState,
         memory: &MemoryRef,
         type_: &Type,
@@ -89,7 +121,6 @@ impl<'a, 'b> ExecutionContext<'a, 'b> {
         if state.is_uninitialized() {
             return Ok(());
         }
-        let span = place.local.ident().span();
         match type_ {
             Type::Numeric(_)
             | Type::Str
@@ -106,9 +137,15 @@ impl<'a, 'b> ExecutionContext<'a, 'b> {
                     let size = field.byte_size(self.interpreter)?;
                     let projection = Projection::Field { index, name: None };
                     let field_state = state.project(&projection);
-                    let field_place = place.clone().project(projection);
+                    let field_place = place.map(|place| place.clone().project(projection));
                     let field_memory = memory.slice(pos..pos + size)?;
-                    self.drop_value(&field_place, &field_state, &field_memory, field)?;
+                    self.drop_value(
+                        field_place.as_ref(),
+                        span,
+                        &field_state,
+                        &field_memory,
+                        field,
+                    )?;
                     pos += size;
                 }
             }
@@ -120,9 +157,15 @@ impl<'a, 'b> ExecutionContext<'a, 'b> {
                 for index in 0..count {
                     let projection = Projection::unnamed_field(index);
                     let item_state = state.project(&projection);
-                    let item_place = place.clone().project(projection);
+                    let item_place = place.map(|place| place.clone().project(projection));
                     let item_memory = memory.slice(index * size..(index + 1) * size)?;
-                    self.drop_value(&item_place, &item_state, &item_memory, type_.item())?;
+                    self.drop_value(
+                        item_place.as_ref(),
+                        span,
+                        &item_state,
+                        &item_memory,
+                        type_.item(),
+                    )?;
                 }
             }
             Type::Enum(_) | Type::Struct(_) => {
@@ -172,12 +215,10 @@ impl<'a, 'b> ExecutionContext<'a, 'b> {
                             let byte_size = definition.discriminant_type().byte_size();
                             let discriminant_value =
                                 EnumVariantDiscriminantValue::load_from_memory(
-                                    &memory
-                                        .slice(..byte_size)
-                                        .with_err_span(place.local.ident().span())?,
+                                    &memory.slice(..byte_size).with_err_span(span)?,
                                     definition.discriminant_type(),
                                 )
-                                .with_err_span(place.local.ident().span())?;
+                                .with_err_span(span)?;
                             let variant =
                                 definition.variant_by_discriminant(&discriminant_value)?;
                             let fields_memory =
@@ -213,9 +254,15 @@ impl<'a, 'b> ExecutionContext<'a, 'b> {
                         name: field.ident().cloned(),
                     };
                     let field_state = state.project(&projection);
-                    let field_place = place.clone().project(projection);
+                    let field_place = place.map(|place| place.clone().project(projection));
                     let field_memory = fields_memory.slice(pos..pos + size)?;
-                    self.drop_value(&field_place, &field_state, &field_memory, field.type_())?;
+                    self.drop_value(
+                        field_place.as_ref(),
+                        span,
+                        &field_state,
+                        &field_memory,
+                        field.type_(),
+                    )?;
                     pos += size;
                 }
             }
