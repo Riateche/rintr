@@ -318,7 +318,9 @@ impl BodyDisplay<'_> {
                 }
                 write!(f, "({})", self.operands(arguments))
             }
-            Rvalue::Cast { operand, to, .. } => write!(f, "{} as {to}", self.operand(operand)),
+            Rvalue::Cast {
+                operand, action, ..
+            } => write!(f, "{} as {action}", self.operand(operand)),
             Rvalue::Repeat { operand, count } => {
                 write!(f, "[{}; {count}]", self.operand(operand))
             }

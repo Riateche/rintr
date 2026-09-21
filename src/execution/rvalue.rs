@@ -8,8 +8,7 @@ use {
         },
         error::Result,
         execution::place::{Operand, Place},
-        type_::Type,
-        type_check::MacroKind,
+        type_check::{CastAction, MacroKind},
     },
     proc_macro2::Span,
 };
@@ -36,10 +35,11 @@ pub enum Rvalue {
         callee: Callee,
         arguments: Vec<Operand>,
     },
+    /// Convert a value, in the one way analysis chose: see [`CastAction`].
     Cast {
         operand: Operand,
-        as_span: Span,
-        to: Type,
+        action: CastAction,
+        span: Span,
     },
     /// Build a tuple, struct or enum variant.
     ///
@@ -145,12 +145,12 @@ impl Rvalue {
             },
             Rvalue::Cast {
                 operand,
-                as_span,
-                to,
+                action,
+                span,
             } => Rvalue::Cast {
                 operand: operand.substitute_params(context)?,
-                to: to.substitute_params(context)?,
-                as_span: as_span.clone(),
+                action: action.substitute_params(context.mapping),
+                span: span.clone(),
             },
             Rvalue::Aggregate { kind, operands } => Rvalue::Aggregate {
                 kind: match kind {

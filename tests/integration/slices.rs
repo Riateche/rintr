@@ -548,7 +548,7 @@ fn array_as_slice_disallows_shared_to_mut() {
        │
      3 │     println!("{}", &a as &mut [u32]);
        │                       ─┬
-       │                        ╰── an `as` expression can only be used to convert between primitive types or to coerce to a specific trait object
+       │                        ╰── a shared reference cannot be cast to a mutable reference or pointer
     ───╯
     "#
     );
@@ -569,7 +569,7 @@ fn array_as_slice_disallows_shared_to_mut_ptr() {
        │
      3 │     println!("{}", &a as *mut [u32]);
        │                       ─┬
-       │                        ╰── an `as` expression can only be used to convert between primitive types or to coerce to a specific trait object
+       │                        ╰── a shared reference cannot be cast to a mutable reference or pointer
     ───╯
     "#
     );
@@ -590,7 +590,7 @@ fn array_as_slice_disallows_shared_ptr_to_mut() {
        │
      3 │     println!("{}", &a as *const [u32; 3] as &mut [u32]);
        │                                          ─┬
-       │                                           ╰── an `as` expression can only be used to convert between primitive types or to coerce to a specific trait object
+       │                                           ╰── a raw pointer cannot be cast to a reference; dereference it instead
     ───╯
     "#
     );
@@ -611,7 +611,7 @@ fn array_as_slice_disallows_shared_ptr_to_mut_ptr() {
        │
      3 │     println!("{}", &a as *const [u32; 3] as *mut [u32]);
        │                                          ─┬
-       │                                           ╰── an `as` expression can only be used to convert between primitive types or to coerce to a specific trait object
+       │                                           ╰── cannot cast a thin pointer to a wide one: the element count has nowhere to come from
     ───╯
     "#
     );
@@ -632,7 +632,7 @@ fn array_as_slice_disallows_ptr_to_ref() {
        │
      3 │     println!("{}", &a as *const [u32; 3] as &[u32]);
        │                                          ─┬
-       │                                           ╰── an `as` expression can only be used to convert between primitive types or to coerce to a specific trait object
+       │                                           ╰── a raw pointer cannot be cast to a reference; dereference it instead
     ───╯
     "#
     );
@@ -653,7 +653,7 @@ fn array_as_slice_disallows_ptr_mut_to_ref() {
        │
      3 │     println!("{}", &mut a as *mut [u32; 3] as &[u32]);
        │                                            ─┬
-       │                                             ╰── an `as` expression can only be used to convert between primitive types or to coerce to a specific trait object
+       │                                             ╰── a raw pointer cannot be cast to a reference; dereference it instead
     ───╯
     "#
     );
@@ -674,7 +674,7 @@ fn array_as_slice_disallows_ptr_mut_to_ref_mut() {
        │
      3 │     println!("{}", &mut a as *mut [u32; 3] as &mut [u32]);
        │                                            ─┬
-       │                                             ╰── an `as` expression can only be used to convert between primitive types or to coerce to a specific trait object
+       │                                             ╰── a raw pointer cannot be cast to a reference; dereference it instead
     ───╯
     "#
     );

@@ -168,11 +168,15 @@ impl UnaryExpression {
 
     pub fn promote(&self, context: &mut AnalysisContext<'_>) -> Result<Option<ExpressionKind>> {
         if matches!(self.syn_repr.op(), UnOp::Deref(_)) {
-            // A built-in reference dereferences without a trait. The second guard also
-            // covers the pass right after this one promoted: the call we produced is
-            // typed `&Target`, but an operand's type only catches up on the next
-            // iteration, so without it we would promote our own output.
-            if self.base.type_.is_ref() || self.base.type_.has_inference_variables() {
+            // A reference and a raw pointer both dereference without a trait, which is
+            // what `deref_lookup` calls a built-in step -- and a built-in step is not a
+            // promotion at all: `resolve` has already taken the type from it, and
+            // rebuilding the node here would only hand back the node we started with, as
+            // progress, on every pass. The second guard covers the pass right after this
+            // one promoted: the call we produced is typed `&Target`, but an operand's type
+            // only catches up on the next iteration, so without it we would promote our
+            // own output.
+            if self.base.type_.pointee().is_some() || self.base.type_.has_inference_variables() {
                 return Ok(None);
             }
             let step = match deref_lookup(

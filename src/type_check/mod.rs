@@ -29,7 +29,7 @@ pub use self::{
     binding::{Binding, BindingFrameKind, BindingFrames},
     const_::{ConstAnalysisInput, ConstBody, SynConst},
     context::{UnknownFactory, type_substitutions},
-    expression::MacroKind,
+    expression::{CastAction, MacroKind, NumberSource, NumberTarget},
     function::{FunctionAnalysisInput, FunctionBody, SynFn},
     label::Label,
     literal::Literal,
