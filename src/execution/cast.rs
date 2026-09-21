@@ -29,6 +29,12 @@ pub fn cast_value(
         return Ok(output);
     }
 
+    // `*[const|mut] T as *[const|mut] U`
+    if source_type.is_pointer() && destination_type.is_pointer() {
+        output_memory.set_from(source)?;
+        return Ok(output_memory.clone());
+    }
+
     // `&T as *const T`: same representation, wide or thin.
     if matches!(source_type, Type::Ref(_))
         && let Some(destination) = destination_type.pointee()
