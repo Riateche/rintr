@@ -71,7 +71,6 @@ fn inferred_generic_argument_placeholder() {
 }
 
 #[test]
-#[ignore]
 fn infer_struct_fields_from_return_type() {
     assert_output(
         r#"

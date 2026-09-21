@@ -442,17 +442,20 @@ impl Packages {
         }
 
         // Substitution is not supported for Type items yet.
-        if !resolved_item.is_type() {
+        if !resolved_item.is_type() && query.unknown_factory.is_some() {
             // Item's self/receiver type doesn't match exactly, but we'll try to find a substitution
             // to bring them to equality.
 
             // Insert unknowns in the item types. For example,
             // `S<T>` becomes `S<_unknown1_>`.
+            // Note: we don't need to handle the method's own generic params here
+            // because the method's self/receiver type cannot depend on them.
             let item_to_unknowns = insert_unknowns_mapping(
                 resolved_item.impl_or_trait_params()?,
                 &[],
-                &mut UnknownFactory::new(),
+                query.unknown_factory.as_deref_mut().unwrap(),
             );
+
             let item_self_or_receiver_type_with_unknowns = item_self_or_receiver_type
                 .substitute_params(SubstitutionContext::new(
                     query.ctx,
@@ -470,7 +473,7 @@ impl Packages {
                         .or_err_span(query.ident.span())?
                         .params(),
                     &[],
-                    &mut UnknownFactory::new(),
+                    query.unknown_factory.as_deref_mut().unwrap(),
                 ),
                 Type::Enum(self_type) => insert_unknowns_mapping(
                     self_type
@@ -478,7 +481,7 @@ impl Packages {
                         .or_err_span(query.ident.span())?
                         .params(),
                     &[],
-                    &mut UnknownFactory::new(),
+                    query.unknown_factory.as_deref_mut().unwrap(),
                 ),
                 _ => ParamMapping::new(),
             };
