@@ -7,7 +7,7 @@ use {
         context::InterpreterContext,
         definitions::{FunctionDefinition, FunctionImplementation},
         error::{Error, ErrorId, ErrorLevel, Result, WithErrSpan},
-        execution::{CallFrame, ExecutionContext, MemoryRef},
+        execution::{CallFrame, ExecutionContext, MemoryRef, execute_drop_code},
     },
     indexmap::IndexMap,
     proc_macro2::Span,
@@ -116,6 +116,10 @@ pub fn call_function(
         }
         FunctionImplementation::StructConstructor(_) => {
             output_memory.set_from_multiple(&arguments)?;
+            Ok(output_memory.clone())
+        }
+        FunctionImplementation::DropCode(type_) => {
+            execute_drop_code(context, type_, &arguments[0], span)?;
             Ok(output_memory.clone())
         }
         FunctionImplementation::NoBody(item) => {

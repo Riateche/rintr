@@ -2,20 +2,19 @@ use {
     crate::{
         Error, ErrorId, bail,
         context::StdoutSink,
-        definitions::{EnumVariantDiscriminantValue, Knowns},
+        definitions::{EnumVariantDiscriminantValue, FunctionDefinition, Knowns},
         error::{Context, ErrorLevel, Result, WithErrSpan},
         execution::{
             CallFrame, LocalState, Memory, MemoryRef, call_function,
+            drop_code::find_drop_impl,
             place::{Operand, Place, Projection},
         },
-        operators::WELL_KNOWN_TRAITS,
-        packages::{Definitions, TraitRequest},
+        packages::Definitions,
         type_::Type,
         type_check::LocalId,
     },
     proc_macro2::Span,
     std::borrow::Cow,
-    syn::Ident,
 };
 
 #[derive(Debug)]
@@ -76,19 +75,26 @@ impl<'a, 'b> ExecutionContext<'a, 'b> {
         Ok(())
     }
 
-    /// Run the drop glue for the value at `memory`, as `ptr::drop_in_place` does.
+    /// Drop the value at `memory` by calling the drop code for its type.
+    /// Equivalent to `core::ptr::drop_in_place` in Rust code.
+    /// `memory` must contain an initialized value of type `type_`.
     ///
-    /// Unlike [`Self::execute_drop_for_place`] the value is not a place of this frame -- it
-    /// is whatever a raw pointer points at -- so there is no initialization state to consult
-    /// and none to clear. The caller is the one promising the value is there and is not
-    /// dropped twice, exactly as `drop_in_place`'s own contract requires.
-    pub fn drop_value_in_place(
-        &mut self,
-        memory: &MemoryRef,
-        type_: &Type,
-        span: &Span,
-    ) -> Result<()> {
-        self.drop_value(None, span, &LocalState::Initialized, memory, type_)
+    // The pointer is handed over in the frame's one-word drop argument slot, which every
+    /// nested drop reuses. That works because
+    /// [`execute_drop_code`](crate::execution::execute_drop_code) reads the slot before it
+    /// does anything else, leaving a nested call free to overwrite it.
+    pub fn call_drop_code(&mut self, memory: &MemoryRef, type_: &Type, span: &Span) -> Result<()> {
+        let drop_fn = FunctionDefinition::new_drop_code(type_.clone(), span);
+        let drop_arg_memory = self.frame.drop_arg_memory()?;
+        drop_arg_memory.store_value(&memory.addr())?;
+        call_function(
+            self,
+            &drop_fn,
+            vec![(Cow::Borrowed(span), drop_arg_memory.clone())],
+            &MemoryRef::empty(),
+            span,
+        )?;
+        Ok(())
     }
 
     pub fn execute_drop(&mut self, local: &LocalId) -> Result<()> {
@@ -121,16 +127,27 @@ impl<'a, 'b> ExecutionContext<'a, 'b> {
         if state.is_uninitialized() {
             return Ok(());
         }
+        if state.is_fully_initialized() {
+            return self.call_drop_code(memory, type_, span);
+        }
+        self.drop_partially_initialized_value(place, span, state, memory, type_)
+    }
+
+    /// Drop what is left of a value some of whose fields have been moved away.
+    ///
+    /// The drop code of a type cannot do this on its own: it is written per type, while
+    /// which fields are still there is per place. So the walk down to the initialized
+    /// sub-places stays here, and only those reach the drop code. Deciding it during
+    /// lowering, where the drops are scheduled, is where this belongs eventually.
+    fn drop_partially_initialized_value(
+        &mut self,
+        place: Option<&Place>,
+        span: &Span,
+        state: &LocalState,
+        memory: &MemoryRef,
+        type_: &Type,
+    ) -> Result<()> {
         match type_ {
-            Type::Numeric(_)
-            | Type::Str
-            | Type::Never
-            | Type::Slice(_)
-            | Type::Fn(_)
-            | Type::Ref(_)
-            | Type::Pointer(_) => {
-                // No drop needed.
-            }
             Type::Tuple(type_) => {
                 let mut pos = 0;
                 for (index, field) in type_.fields().iter().enumerate() {
@@ -169,39 +186,19 @@ impl<'a, 'b> ExecutionContext<'a, 'b> {
                 }
             }
             Type::Enum(_) | Type::Struct(_) => {
-                // TODO: how to detect no impl or error?
-                // Type should be concrete - no `Knowns` needed.
-                let drop_impl = self.interpreter.trait_impl(
-                    type_,
-                    TraitRequest::Path(&WELL_KNOWN_TRAITS.drop),
-                    &Knowns::EMPTY,
-                    self.error_level,
-                );
-
-                let drop_impl = drop_impl.ok();
-                if let Some(drop_impl) = drop_impl {
-                    if !state.is_fully_initialized() {
-                        bail!(Error::new(
-                            ErrorId::MoveOutOfTypeImplementingDrop,
-                            span,
-                            format!(
-                                "cannot partially move out of {} that implements `Drop`",
-                                type_.description_for_error()
-                            ),
-                            "partially uninitialized",
-                            self.error_level
-                        ));
-                    }
-                    let drop_fn = drop_impl.method(&Ident::new("drop", span.clone()))?;
-                    let drop_arg_memory = self.frame.drop_arg_memory()?;
-                    drop_arg_memory.store_value(&memory.addr())?;
-                    call_function(
-                        self,
-                        drop_fn.as_function(),
-                        vec![(Cow::Borrowed(span), drop_arg_memory.clone())],
-                        &MemoryRef::empty(),
+                // Running `Drop::drop` needs the whole value, so there is nothing sensible
+                // to do once a field has been moved away.
+                if find_drop_impl(self, type_).is_some() {
+                    bail!(Error::new(
+                        ErrorId::MoveOutOfTypeImplementingDrop,
                         span,
-                    )?;
+                        format!(
+                            "cannot partially move out of {} that implements `Drop`",
+                            type_.description_for_error()
+                        ),
+                        "partially uninitialized",
+                        self.error_level
+                    ));
                 }
                 let (fields_memory, fields_definition) = match type_ {
                     Type::Enum(type_) => {
@@ -221,8 +218,7 @@ impl<'a, 'b> ExecutionContext<'a, 'b> {
                                 .with_err_span(span)?;
                             let variant =
                                 definition.variant_by_discriminant(&discriminant_value)?;
-                            let fields_memory =
-                                memory.slice(definition.discriminant_type().byte_size()..)?;
+                            let fields_memory = memory.slice(byte_size..)?;
                             (fields_memory, variant.fields().clone())
                         } else {
                             let fields = definition
@@ -266,10 +262,8 @@ impl<'a, 'b> ExecutionContext<'a, 'b> {
                     pos += size;
                 }
             }
-            Type::Parameter(_) | Type::Infer | Type::Unknown(_) | Type::AssociatedType(_) => bail!(
-                self.error_level,
-                "unresolved type {type_:?} during execution"
-            ),
+            // Type has no fields, so we can drop it as a whole.
+            _ => self.call_drop_code(memory, type_, span)?,
         }
         Ok(())
     }

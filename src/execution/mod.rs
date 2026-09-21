@@ -19,7 +19,8 @@
 //!   bodies -- stay nested, because lifting them would evaluate what should have been skipped.
 //! * Every value has a destination. [`Statement::Assign`] names it; nothing depends on a
 //!   separate pass stamping byte ranges onto nodes.
-//! * Drops are explicit [`Statement::Drop`]s rather than an implicit epilogue.//!
+//! * Drops are explicit: a scope names the locals it drops, and dropping one is a call to
+//!   the [drop code](crate::definitions::FunctionImplementation::DropCode) of its type.
 //!
 //! This module also contains runtime implementation: memory, call frames, and casts.
 //! Everything a body needs was decided by analysis and
@@ -33,6 +34,7 @@ mod call_frame;
 mod cast;
 mod const_;
 mod context;
+mod drop_code;
 mod execute;
 mod format;
 mod frame_layout;
@@ -49,6 +51,7 @@ pub use self::{
     cast::cast_value,
     const_::{evaluate_const, execute_const_body},
     context::ExecutionContext,
+    drop_code::execute_drop_code,
     frame_layout::FrameLayout,
     memory::{Memory, MemoryLoad, MemoryRef, MemoryStore},
     place::{Operand, Place, Projection},
