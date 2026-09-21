@@ -13,6 +13,7 @@ mod for_loop;
 mod function_pointer;
 mod group;
 mod if_;
+mod if_let;
 mod index;
 mod literal;
 mod local_binding_value;
@@ -57,6 +58,7 @@ use {
         function_pointer::{FunctionPointerExpression, SynExprFunctionPointer},
         group::GroupExpression,
         if_::IfExpression,
+        if_let::IfLetExpression,
         index::IndexExpression,
         literal::LiteralExpression,
         local_binding_value::LocalBindingValueExpression,
@@ -109,6 +111,7 @@ pub enum ExpressionKind {
 
     Loop(LoopExpression),
     If(IfExpression),
+    IfLet(IfLetExpression),
     Literal(LiteralExpression),
     Macro(MacroExpression),
     Match(MatchExpression),
@@ -167,7 +170,15 @@ impl Expression {
                 syn::Expr::Field(expr) => FieldAccessExpression::new(expr.clone(), context)?.into(),
                 syn::Expr::ForLoop(expr) => ForLoopExpression::new(expr.clone(), context)?.into(),
                 syn::Expr::Group(expr) => GroupExpression::new(expr.clone(), context)?.into(),
-                syn::Expr::If(expr) => IfExpression::new(expr.clone(), context)?.into(),
+                // Two different expressions share the `if` keyword: one tests a condition,
+                // the other matches a pattern.
+                syn::Expr::If(expr) => {
+                    if matches!(&*expr.cond, syn::Expr::Let(_)) {
+                        IfLetExpression::new(expr.clone(), context)?.into()
+                    } else {
+                        IfExpression::new(expr.clone(), context)?.into()
+                    }
+                }
                 syn::Expr::Index(expr) => IndexExpression::new(expr.clone(), context)?.into(),
                 syn::Expr::Infer(_) => {
                     // It can only appear in a const generic value, and we process that through
@@ -352,6 +363,7 @@ impl Expression {
             ExpressionKind::Group(e) => e.resolve(context, &self.type_),
             ExpressionKind::Loop(e) => e.resolve(context, &self.type_),
             ExpressionKind::If(e) => e.resolve(context, &self.type_),
+            ExpressionKind::IfLet(e) => e.resolve(context, &self.type_),
             ExpressionKind::Literal(e) => e.resolve(context, &self.type_),
             ExpressionKind::Macro(e) => e.resolve(context, &self.type_),
             ExpressionKind::Match(e) => e.resolve(context, &self.type_),
@@ -411,6 +423,7 @@ impl ExpressionKind {
             ExpressionKind::Parenthesized(e) => e.substitute_params(context)?.into(),
             ExpressionKind::Loop(e) => e.substitute_params(context)?.into(),
             ExpressionKind::If(e) => e.substitute_params(context)?.into(),
+            ExpressionKind::IfLet(e) => e.substitute_params(context)?.into(),
             ExpressionKind::Literal(e) => e.substitute_params(context)?.into(),
             ExpressionKind::Macro(e) => e.substitute_params(context)?.into(),
             ExpressionKind::Match(e) => e.substitute_params(context)?.into(),
@@ -442,11 +455,11 @@ impl ExpressionKind {
         matches!(self, Self::Block(..))
     }
 
-    /// Returns `true` if the expression kind is [`If`].
+    /// Returns `true` if the expression kind is one of the two kinds of `if`.
     ///
-    /// [`If`]: ExpressionKind::If
+    /// Both are what an `else` branch is allowed to be, which is all this answers.
     #[must_use]
     pub fn is_if(&self) -> bool {
-        matches!(self, Self::If(..))
+        matches!(self, Self::If(..) | Self::IfLet(..))
     }
 }

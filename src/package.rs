@@ -5,8 +5,8 @@ use {
         context::Digest,
         definitions::{
             Bounds, ConstDefinition, EnumDefinition, FunctionDefinition, ImplRef, InherentImpl,
-            ResolvedInherentImpl, ResolvedTraitImpl, StructDefinition, TraitDefinition, TraitImpl,
-            TypeAliasDefinition,
+            ResolvedInherentImpl, ResolvedTraitImpl, StructDefinition, TraitAliasDefinition,
+            TraitDefinition, TraitImpl, TypeAliasDefinition,
         },
         error::{ErrorLevel, Result},
         execution,
@@ -84,6 +84,7 @@ pub struct PackageDefinitions {
     pub enums: Cache<ScopePath, EnumDefinition>,
     pub functions: Cache<ScopePath, FunctionDefinition>,
     pub type_aliases: Cache<ScopePath, TypeAliasDefinition>,
+    pub trait_aliases: Cache<ScopePath, TraitAliasDefinition>,
     pub consts: Cache<(ScopePath, Ident), ConstDefinition>,
     pub traits: Cache<ScopePath, TraitDefinition>,
     pub inherent_impls: Cache<ScopePath, ResolvedInherentImpl>,

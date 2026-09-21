@@ -357,3 +357,67 @@ fn triple_deref_assign() {
         "2",
     );
 }
+
+/// Handing a `&mut` to a function reborrows it rather than moving it, so the binding it
+/// came from is still usable afterwards.
+#[test]
+fn mutable_reference_is_reborrowed() {
+    assert_output(
+        r#"
+        fn take(value: &mut i32) -> i32 {
+            *value += 1;
+            *value
+        }
+
+        fn twice(value: &mut i32) -> i32 {
+            let first = take(value);
+            let second = take(value);
+            first + second
+        }
+
+        fn main() {
+            let mut x = 1;
+            println!("{}", twice(&mut x));
+            println!("{}", x);
+        }
+        "#,
+        "
+        5
+        3
+        ",
+    );
+}
+
+/// A method taking `&mut self` reborrows the receiver when it is already a `&mut`, so the
+/// fields of the pointee can still be read afterwards.
+#[test]
+fn mutable_receiver_is_reborrowed() {
+    assert_output(
+        r#"
+        struct Counter {
+            value: i32,
+        }
+
+        impl Counter {
+            fn bump(&mut self) -> i32 {
+                self.value += 1;
+                self.value
+            }
+
+            fn bump_and_report(&mut self) -> i32 {
+                sum(self.bump(), self.value)
+            }
+        }
+
+        fn sum(a: i32, b: i32) -> i32 {
+            a + b
+        }
+
+        fn main() {
+            let mut counter = Counter { value: 1 };
+            println!("{}", counter.bump_and_report());
+        }
+        "#,
+        "4",
+    );
+}

@@ -386,12 +386,16 @@ fn slice_has_no_size() {
         }
         "#,
         @"
-    Error: slice `[u32]` has no known size
+    Error: the size for values of type `[u32]` cannot be known at compilation time
             ╭─[ core.rs:999:9 ]
             │
-            │         const SIZE: usize = intrinsics::size_of::<Self>();
-            │                             ──────────────┬──────────────
-            │                                           ╰──────────────── unsized type
+            │     pub const fn size_of<T>() -> usize { <T as SizedTypeProperties>::SIZE }
+            │                  ───┬───
+            │                     ╰───── doesn't have a size known at compile-time
+            │
+            │     pub trait SizedTypeProperties: Sized {
+            │                                    ──┬──
+            │                                      ╰──── trait bound introduced here
     ────────╯
     "
     );

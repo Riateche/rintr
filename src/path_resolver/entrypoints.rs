@@ -14,7 +14,9 @@ use {
         path_resolver::{
             PathContext,
             errors::expected_x_got_y_error,
-            generics::{struct_to_type, trait_to_instance, type_alias_to_type},
+            generics::{
+                struct_to_type, trait_alias_to_traits, trait_to_instance, type_alias_to_type,
+            },
             resolve_path, resolve_path_as_type_both_stages,
             types::{ResolvePathArgs, ResolvedPath},
         },
@@ -213,6 +215,11 @@ impl<'a> ResolutionContext<'a> {
 
     /// Convert `syn::Path` to a trait.
     ///
+    /// Trait aliases are rejected: they are only allowed in a bound or in a trait object
+    /// type, because an alias may stand for a combination of several traits, and every
+    /// other context (e.g. `impl Trait for Type` or a qualified path) needs exactly one.
+    /// Use [`Self::resolve_path_as_trait_bound`] where they are allowed.
+    ///
     /// Path is resolved relative to `self.scope_path`.
     pub fn resolve_path_as_trait(
         self,
@@ -255,6 +262,73 @@ impl<'a> ResolutionContext<'a> {
                 bail!(
                     error_level,
                     "requested resolve path as trait, got {resolved:?}"
+                );
+            }
+        }
+    }
+
+    /// Convert `syn::Path` written in bound position to the traits it requires.
+    ///
+    /// If `path` refers to a trait, it returns a single trait instance.
+    /// If it uses a trait alias, it can resolve to a combination of multiple trait instances.
+    ///
+    /// Path is resolved relative to `self.scope_path`.
+    pub fn resolve_path_as_trait_bound(
+        self,
+        path: &syn::Path,
+        self_type: &Type,
+        path_context: PathContext,
+        unknown_factory: Option<&mut UnknownFactory>,
+    ) -> Result<Vec<TraitInstance>> {
+        let context = self.definitions;
+        let knowns = self.knowns;
+        let error_level = self.error_level;
+        let mut args = self.args(
+            None,
+            path,
+            NamespaceKind::Type,
+            path_context,
+            unknown_factory,
+        );
+        let resolved = resolve_path(&mut args)?;
+        match resolved {
+            ResolvedPath::TypeNamespaceItem(resolved) => match resolved {
+                TypeNamespaceItemKind::Trait(item) => Ok(vec![trait_to_instance(
+                    context,
+                    item,
+                    self_type,
+                    true,
+                    knowns,
+                    error_level,
+                )?]),
+                TypeNamespaceItemKind::TraitAlias(item) => trait_alias_to_traits(
+                    context,
+                    &item,
+                    self_type,
+                    true,
+                    knowns,
+                    args.unknown_factory.as_deref_mut(),
+                    error_level,
+                ),
+                _ => Err(expected_x_got_y_error(
+                    ErrorId::ExpectedTrait,
+                    "trait",
+                    &resolved.description_for_error(),
+                    path,
+                    error_level,
+                )),
+            },
+            ResolvedPath::Trait(instance) => Ok(vec![instance]),
+            ResolvedPath::ValueNamespaceItem(_)
+            | ResolvedPath::MacroNamespaceItem(_)
+            | ResolvedPath::Type(_)
+            | ResolvedPath::EnumVariant(_)
+            | ResolvedPath::Function(_)
+            | ResolvedPath::ImplItem(_)
+            | ResolvedPath::ConstParameter(_) => {
+                bail!(
+                    error_level,
+                    "requested resolve path as trait bound, got {resolved:?}"
                 );
             }
         }

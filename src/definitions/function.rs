@@ -7,7 +7,9 @@ use {
         definitions::{
             EnumVariantDefinition, ImplOrTraitInfo, Knowns, ParamMapping, Parameter,
             StructDefinition, StructOrVariantDefinition, SubstitutionContext, TraitInstance,
+            impl_trait::{impl_trait_param_ident, replace_impl_trait},
             parameter::Parameters,
+            parse_requirements,
         },
         ensure,
         error::{Context, Error, ErrorId, ErrorLevel, Result, WithErrSpan},
@@ -229,43 +231,67 @@ impl FunctionDefinition {
         let impl_or_trait_knowns = impl_or_trait_info
             .map(|i| i.knowns.clone())
             .unwrap_or_default();
-        let bounds = context.scope_bounds(fn_scope_path, &impl_or_trait_knowns, error_level)?;
-        let knowns = bounds.to_knowns_with(&impl_or_trait_knowns);
+        let mut bounds = context.scope_bounds(fn_scope_path, &impl_or_trait_knowns, error_level)?;
+        let declared_knowns = bounds.to_knowns_with(&impl_or_trait_knowns);
+        // Each `impl Trait` argument is replaced by the parameter that stands for it as the
+        // signature is read, so nothing below ever sees one. Scope initialization declared
+        // those parameters, so the rewritten type resolves to them by name.
+        let mut impl_traits = Vec::new();
         let arguments = item
             .sig()
             .inputs
             .iter()
-            .map(|arg| match arg {
-                syn::FnArg::Typed(pat_type) => syn_type_to_type(
+            .map(|arg| {
+                let type_ = match arg {
+                    syn::FnArg::Typed(pat_type) => {
+                        replace_impl_trait(&pat_type.ty, &mut impl_traits)
+                    }
+                    syn::FnArg::Receiver(receiver) => Cow::Borrowed(&*receiver.ty),
+                };
+                syn_type_to_type(
                     context,
                     fn_scope_path,
-                    &pat_type.ty,
+                    &type_,
                     PathContext::Regular,
-                    &knowns,
+                    &declared_knowns,
                     None,
                     error_level,
-                ),
-                syn::FnArg::Receiver(receiver) => syn_type_to_type(
-                    context,
-                    fn_scope_path,
-                    &receiver.ty,
-                    PathContext::Regular,
-                    &knowns,
-                    None,
-                    error_level,
-                ),
+                )
             })
             .collect::<Result<Vec<_>>>()?;
         let return_type = syn_return_type_to_type(
             context,
             fn_scope_path,
             &item.sig().output,
-            &knowns,
+            &declared_knowns,
             error_level,
         )?;
-        let generics = context.scopes.get(fn_scope_path)?.params.clone();
+        let scope = context.scopes.get(fn_scope_path)?;
+        let params = scope.params.clone();
+        // The bounds an `impl Trait` was written with are requirements on the parameter it
+        // became, and are resolved under the ones the signature declared -- exactly as a
+        // bound written in the generic parameter list is.
+        for (index, impl_trait) in impl_traits.iter().enumerate() {
+            let span = impl_trait.impl_token.span.clone();
+            let param = scope
+                .find_type_param(&impl_trait_param_ident(index, span))
+                .context(
+                    error_level,
+                    "`impl Trait` parameter was not declared during scope initialization",
+                )?
+                .clone();
+            bounds = bounds.with_bounds(parse_requirements(
+                context,
+                fn_scope_path,
+                &declared_knowns,
+                &Type::Parameter(param),
+                &impl_trait.bounds,
+                error_level,
+            )?);
+        }
+        let knowns = bounds.to_knowns_with(&impl_or_trait_knowns);
 
-        let params = Parameters::new(generics, bounds);
+        let params = Parameters::new(params, bounds);
         let fn_type = FnType::new(arguments, return_type);
         let implementation = match item {
             FunctionItemKind::Regular(_)

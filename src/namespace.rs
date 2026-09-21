@@ -3,7 +3,7 @@ use {
         PackageId,
         definitions::{
             ConstItem, EnumItem, EnumVariantItem, EnumVariantValueItem, FunctionItem, Parameters,
-            StaticItem, StructItem, StructValueItem, TraitItem, TypeAliasItem,
+            StaticItem, StructItem, StructValueItem, TraitAliasItem, TraitItem, TypeAliasItem,
         },
         ensure,
         error::{Error, ErrorId, ErrorLevel, Result},
@@ -32,7 +32,7 @@ pub enum TypeNamespaceItemKind {
     Union(ScopePath),
     PrimitiveType(Type),
     Trait(TraitItem),
-    TraitAlias(ScopePath),
+    TraitAlias(TraitAliasItem),
     TypeAlias(TypeAliasItem),
     EnumVariant(EnumVariantItem),
 }
@@ -83,8 +83,8 @@ impl TypeNamespaceItemKind {
             TypeNamespaceItemKind::Trait(item) => {
                 format!("trait `{}`", item.trait_path())
             }
-            TypeNamespaceItemKind::TraitAlias(scope_path) => {
-                format!("trait alias `{}`", scope_path)
+            TypeNamespaceItemKind::TraitAlias(item) => {
+                format!("trait alias `{}`", item.trait_alias_scope_path())
             }
             TypeNamespaceItemKind::EnumVariant(item) => {
                 format!(

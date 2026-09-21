@@ -209,8 +209,11 @@ impl ResolvedPath {
                 TypeNamespaceItemKind::Trait(item) => {
                     ResolutionPos::Scope(item.trait_path().clone().into())
                 }
-                TypeNamespaceItemKind::TraitAlias(scope_path) => {
-                    ResolutionPos::Scope(scope_path.clone())
+                TypeNamespaceItemKind::TraitAlias(item) => {
+                    // A trait alias has no items of its own, and items of the target trait
+                    // are unavailable, as a trait alias may refers to
+                    // multiple traits. There is nothing a further segment could name.
+                    bail!(cannot_descend_into(ctx, &item.description_for_error()));
                 }
                 TypeNamespaceItemKind::TypeAlias(item) => {
                     let type_ = type_alias_to_type(

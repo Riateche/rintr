@@ -119,6 +119,21 @@ impl Pattern {
         }
     }
 
+    /// A pattern that matches anything and binds nothing.
+    pub fn new_wild(type_: Type, span: &Span) -> Self {
+        let syn_repr = syn::PatWild {
+            attrs: Vec::new(),
+            underscore_token: syn::token::Underscore {
+                spans: [span.clone()],
+            },
+        };
+        Self {
+            kind: PatternKind::Wild(syn_repr.clone()),
+            type_,
+            syn_repr: SynPat::Pat(Arc::new(syn::Pat::Wild(syn_repr))),
+        }
+    }
+
     pub fn new(syn_repr: syn::Pat, context: &mut AnalysisContext<'_>) -> Result<Self> {
         Ok(Self {
             kind: match &syn_repr {

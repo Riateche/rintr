@@ -6,17 +6,19 @@ mod enum_;
 mod fields;
 mod function;
 mod impl_;
+mod impl_trait;
 mod method;
 mod parameter;
 mod static_;
 mod struct_;
 mod trait_;
+mod trait_alias;
 mod trait_impl;
 mod type_alias;
 
 #[expect(unused_imports)]
 pub use {
-    bounds::{Bound, Bounds, Knowns},
+    bounds::{Bound, Bounds, Knowns, parse_requirements},
     const_::{ConstDefinition, ConstItem},
     enum_::{
         EnumDefinition, EnumItem, EnumVariantDefinition, EnumVariantDiscriminantValue,
@@ -25,6 +27,7 @@ pub use {
     fields::{FieldDefinition, FieldsDefinitionKind},
     function::{FunctionDefinition, FunctionImplementation, FunctionItem},
     impl_::{InherentImpl, ResolvedInherentImpl},
+    impl_trait::{impl_trait_param_ident, impl_trait_params},
     method::MethodDefinition,
     parameter::{
         ConstParameter, ConstParameterValue, ParamMapping, Parameter, ParameterValue, Parameters,
@@ -36,6 +39,7 @@ pub use {
     trait_::{
         TraitDefinition, TraitInstance, TraitItem, TraitItemItem, TraitItemItemKind, TraitPath,
     },
+    trait_alias::{TraitAliasDefinition, TraitAliasItem},
     trait_impl::{
         ResolvedTraitImpl, TraitImpl, TraitImplItem, TraitImplItemInfo, TraitImplItemKind,
     },

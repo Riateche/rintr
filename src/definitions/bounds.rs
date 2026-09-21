@@ -57,53 +57,57 @@ pub fn parse_requirements(
                     bound.lifetimes.is_none(),
                     unsupported(bound, "for<> trait bound", error_level)
                 );
-                let trait_ = ResolutionContext {
+                // A path in bound position names one trait, or -- if it is a trait alias --
+                // every trait that alias stands for.
+                let traits = ResolutionContext {
                     definitions: context,
                     scope_path,
                     knowns: &current_knowns,
                     error_level,
                 }
-                .resolve_path_as_trait(
+                .resolve_path_as_trait_bound(
                     &bound.path,
                     self_type,
                     PathContext::Regular,
                     None,
                 )?;
-                output.push(Bound::Type {
-                    type_: self_type.clone(),
-                    requirements: vec![Requirement::Trait(trait_.clone())],
-                    span: bound.span().clone().into_owned(),
-                });
-                // Add the trait's extra requirements (most commonly supertraits)
-                // and translate them to the current types.
-                let mut trait_bounds_mapping = ParamMapping::from_param_pairs(
-                    trait_
+                for trait_ in traits {
+                    output.push(Bound::Type {
+                        type_: self_type.clone(),
+                        requirements: vec![Requirement::Trait(trait_.clone())],
+                        span: bound.span().clone().into_owned(),
+                    });
+                    // Add the trait's extra requirements (most commonly supertraits)
+                    // and translate them to the current types.
+                    let mut trait_bounds_mapping = ParamMapping::from_param_pairs(
+                        trait_
+                            .trait_()
+                            .explicit_params()
+                            .iter()
+                            .cloned()
+                            .zip(trait_.params().iter().cloned()),
+                    );
+                    trait_bounds_mapping.insert_type_mapping(
+                        trait_.trait_().self_param().clone().into(),
+                        self_type.clone(),
+                    );
+                    let trait_bounds = trait_
                         .trait_()
-                        .explicit_params()
-                        .iter()
-                        .cloned()
-                        .zip(trait_.params().iter().cloned()),
-                );
-                trait_bounds_mapping.insert_type_mapping(
-                    trait_.trait_().self_param().clone().into(),
-                    self_type.clone(),
-                );
-                let trait_bounds = trait_
-                    .trait_()
-                    .bounds(context, error_level)?
-                    .substitute_params_internal(
-                        SubstitutionContext::new(
-                            context,
-                            &trait_bounds_mapping,
-                            &current_knowns,
-                            error_level,
-                        ),
-                        // No need to verify: we're constructing an input requirement,
-                        // not something that's already known.
-                        false,
-                    )?;
+                        .bounds(context, error_level)?
+                        .substitute_params_internal(
+                            SubstitutionContext::new(
+                                context,
+                                &trait_bounds_mapping,
+                                &current_knowns,
+                                error_level,
+                            ),
+                            // No need to verify: we're constructing an input requirement,
+                            // not something that's already known.
+                            false,
+                        )?;
 
-                output.extend(trait_bounds.items);
+                    output.extend(trait_bounds.items);
+                }
             }
             syn::TypeParamBound::Lifetime(_)
             | syn::TypeParamBound::PreciseCapture(_)
@@ -176,12 +180,29 @@ fn verify_bound(
 ) -> Result<()> {
     // The sizedness traits are compiler builtins: `core` declares them with
     // `#[rustc_deny_explicit_impl]` and carries no impl for any of them. Every `T: Sized`
-    // drags `T: MetaSized` and `T: PointeeSized` along as supertraits, so all three have
-    // to be taken on faith or nothing with a `Sized` bound resolves.
+    // drags `T: MetaSized` and `T: PointeeSized` along as supertraits, and those two hold
+    // for everything rintr can represent, so they are taken on faith.
     if trait_instance.trait_().trait_path() == &WELL_KNOWN_TRAITS.pointee_sized
         || trait_instance.trait_().trait_path() == &WELL_KNOWN_TRAITS.meta_sized
-        || trait_instance.trait_().trait_path() == &WELL_KNOWN_TRAITS.sized
     {
+        return Ok(());
+    }
+    // `Sized` is decided from the shape of the type rather than from an impl. Deciding it
+    // is what keeps a blanket `impl<T: Sized> Pointee for T` from being a candidate for
+    // `[u8]`, which the slice impl is for.
+    if trait_instance.trait_().trait_path() == &WELL_KNOWN_TRAITS.sized {
+        ensure!(
+            !type_.is_unsized(),
+            Error::new_spanless_with_secondary(
+                ErrorId::TraitBoundNotSatisfied,
+                format!(
+                    "the size for values of type `{type_}` cannot be known at compilation time"
+                ),
+                "doesn't have a size known at compile-time",
+                context.error_level,
+            )
+            .with_detail(span, "trait bound introduced here")
+        );
         return Ok(());
     }
 
