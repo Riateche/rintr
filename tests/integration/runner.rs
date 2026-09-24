@@ -81,6 +81,18 @@ pub fn assert_output(code: &str, stdout: &str) {
     assert_output_with(execute, code, stdout)
 }
 
+#[track_caller]
+pub fn assert_output_with_limits(code: &str, stdout: &str, limits: ExecutionLimits) {
+    assert_output_with(
+        |code| {
+            try_execute_common_with("main.rs", code, false, false, true, limits)
+                .expect("execution failed")
+        },
+        code,
+        stdout,
+    )
+}
+
 /// Remove empty line from start/end (if any) and remove indentation
 /// (based on indentation of the first line).
 pub fn strip_code_block(code: &str) -> String {
@@ -119,9 +131,33 @@ pub fn try_execute(code: &str) -> anyhow::Result<String> {
     try_execute_common("main.rs", code, false, false, true)
 }
 
+/// Interpreter limits a test wants to run under.
+///
+/// One `Interpreter` is shared by every test, so these are applied on every run, not only
+/// when a test asks for them -- otherwise one test's tiny stack would leak into the next.
+#[derive(Debug, Clone, Copy)]
+pub struct ExecutionLimits {
+    pub stack_size: usize,
+    pub max_call_depth: usize,
+}
+
+impl Default for ExecutionLimits {
+    fn default() -> Self {
+        Self {
+            stack_size: rintr::DEFAULT_STACK_SIZE,
+            max_call_depth: rintr::DEFAULT_MAX_CALL_DEPTH,
+        }
+    }
+}
+
 #[track_caller]
 pub fn execute_expecting_error(code: &str) -> String {
-    match try_execute(code) {
+    execute_expecting_error_with(code, ExecutionLimits::default())
+}
+
+#[track_caller]
+pub fn execute_expecting_error_with(code: &str, limits: ExecutionLimits) -> String {
+    match try_execute_common_with("main.rs", code, false, false, true, limits) {
         Ok(stdout) => panic!(
             "expected failure, but execute was successful\n\
             ----------\n\
@@ -217,6 +253,12 @@ macro_rules! assert_error {
     ($code:literal, @$snapshot:literal) => {
         $crate::assert_snapshot!($crate::runner::execute_expecting_error($code), @$snapshot);
     };
+    ($code:literal, $limits:expr, @$snapshot:literal) => {
+        $crate::assert_snapshot!(
+            $crate::runner::execute_expecting_error_with($code, $limits),
+            @$snapshot
+        );
+    };
 }
 
 pub fn execute_file(path: impl AsRef<Path>) -> anyhow::Result<String> {
@@ -238,6 +280,25 @@ pub fn try_execute_common(
     test: bool,
     capture_stdout: bool,
 ) -> anyhow::Result<String> {
+    try_execute_common_with(
+        file_name,
+        code,
+        overflow_checks,
+        test,
+        capture_stdout,
+        ExecutionLimits::default(),
+    )
+}
+
+#[track_caller]
+pub fn try_execute_common_with(
+    file_name: &str,
+    code: &str,
+    overflow_checks: bool,
+    test: bool,
+    capture_stdout: bool,
+    limits: ExecutionLimits,
+) -> anyhow::Result<String> {
     let code = strip_code_block(code);
     let mut interpreter = init();
     interpreter.set_capture_stdout(capture_stdout);
@@ -250,6 +311,8 @@ pub fn try_execute_common(
     }
 
     interpreter.set_overflow_checks_enabled(overflow_checks);
+    interpreter.set_stack_size(limits.stack_size);
+    interpreter.set_max_call_depth(limits.max_call_depth);
     let core_dependency_config = interpreter.package_as_dependency_config(&CORE_PACKAGE_ID)?;
     let alloc_dependency_config = interpreter.package_as_dependency_config(&ALLOC_PACKAGE_ID)?;
     interpreter.load_package(

@@ -6,7 +6,7 @@ use {
             override_builtins, register_compiler_generated_impls, register_language_prelude,
         },
         error::{Context, ErrorLevel, Result, syntax_error},
-        execution::Memory,
+        execution::{Memory, StackConfig},
         import::resolve_imports,
         init_scopes::init_scopes_for_items,
         package::Package,
@@ -38,6 +38,10 @@ pub struct InterpreterContext {
     pub package_id: PackageId,
 
     pub memory: Memory,
+
+    /// How much room a program gets to run in. The stack itself belongs to the execution,
+    /// not to the interpreter -- see [`Stack`](crate::execution::Stack).
+    pub stack_config: StackConfig,
 
     pub overflow_checks: bool,
 
@@ -80,7 +84,7 @@ impl StdoutSink {
 impl InterpreterContext {
     /// Narrow this context to what item resolution and later stages may use.
     pub fn definitions(&self) -> Definitions<'_> {
-        Definitions::new(&self.scopes, &self.memory)
+        Definitions::new(&self.scopes, &self.memory, self.stack_config)
     }
 }
 
@@ -119,6 +123,7 @@ impl InterpreterContext {
         let mut context = InterpreterContext {
             scopes: Packages::new(),
             memory: Memory::new(),
+            stack_config: StackConfig::default(),
             package_id: DEFAULT_PACKAGE_ID.clone(),
             overflow_checks: config.overflow_checks,
             cache_dir: cache_dir.clone(),

@@ -58,6 +58,7 @@ pub use crate::error::with_thread_local_config;
 pub use crate::{
     builder::InterpreterBuilder,
     error::{Context, Error, ErrorId, ErrorLevel, Result, ThreadLocalConfig, WithErrSpan},
+    execution::{DEFAULT_MAX_CALL_DEPTH, DEFAULT_STACK_SIZE},
     package_config::{PackageConfig, PackageDependencyConfig},
     package_id::{
         ALLOC_PACKAGE_ID, CORE_PACKAGE_ID, DEFAULT_PACKAGE_ID, PackageId, STD_PACKAGE_ID,
@@ -352,6 +353,20 @@ impl Interpreter {
             self.context.overflow_checks = value;
             override_builtins(&mut self.context, value).expect("failed to override builtins");
         }
+    }
+
+    /// Run interpreted code with a stack of `value` bytes instead of [`DEFAULT_STACK_SIZE`].
+    ///
+    /// This doesn't apply to a program that's already running in the interpreter.
+    pub fn set_stack_size(&mut self, value: usize) {
+        self.context.stack_config.size = value;
+    }
+
+    /// Limit how deep interpreted calls may nest. See [`DEFAULT_MAX_CALL_DEPTH`].
+    ///
+    /// This doesn't apply to a program that's already running in the interpreter.
+    pub fn set_max_call_depth(&mut self, value: usize) {
+        self.context.stack_config.max_call_depth = value;
     }
 }
 

@@ -5,7 +5,7 @@ use {
         definitions::{EnumVariantDiscriminantValue, FunctionDefinition, Knowns},
         error::{Context, ErrorLevel, Result, WithErrSpan},
         execution::{
-            CallFrame, LocalState, Memory, MemoryRef, call_function,
+            CallFrame, LocalState, Memory, MemoryRef, Stack, call_function,
             drop_code::find_drop_impl,
             place::{Operand, Place, Projection},
         },
@@ -27,6 +27,9 @@ pub struct ExecutionContext<'a, 'b> {
     /// field, so a function reached from a const body cannot print either.
     pub stdout: Option<&'a StdoutSink>,
     pub frame: &'b mut CallFrame<'a>,
+    /// Where this execution's call frames come from. Owned by whoever set the execution up;
+    /// every nested call borrows it from its caller.
+    pub stack: &'b mut Stack,
     pub error_level: ErrorLevel,
 }
 

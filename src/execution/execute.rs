@@ -12,8 +12,8 @@ use {
         ensure,
         error::{Context, Error, ErrorId, Result, WithErrSpan, unsupported},
         execution::{
-            Block, Body, CallFrame, ExecutionContext, MemoryRef, Statement, call_function,
-            cast_value, evaluate_const,
+            Block, Body, CallFrame, ExecutionContext, FrameLayout, MemoryRef, StackFrame,
+            Statement, call_function, cast_value, evaluate_const,
             place::{Operand, Place, Projection},
             rvalue::{AggregateKind, Callee, Rvalue},
             statement::Arm,
@@ -90,8 +90,37 @@ impl Body {
         kind: BodyKind,
     ) -> Result<()> {
         let layout = self.frame_layout(context.interpreter)?;
-        let stack_memory = context.memory().allocate(layout.size, 1)?;
-        let mut frame = CallFrame::new(stack_memory, &layout.locals, self.locals());
+        // The body's own name is a better location for a stack overflow than the call site,
+        // which is only wherever the recursion happened to run out.
+        let stack_frame = context
+            .stack
+            .push_frame(layout.size, context.error_level)
+            .or_err_span(self.name())?;
+        let outcome = self.execute_in_frame(
+            context,
+            &stack_frame,
+            &layout,
+            arguments,
+            output_memory,
+            kind,
+        );
+        // The frame goes back whether the body finished or failed, and the body's own error
+        // is the one worth reporting if both went wrong.
+        let popped = context.stack.pop_frame(stack_frame);
+        outcome.and(popped)
+    }
+
+    /// Run the body in a frame that has already been pushed.
+    fn execute_in_frame(
+        &self,
+        context: &mut ExecutionContext<'_, '_>,
+        stack_frame: &StackFrame,
+        layout: &FrameLayout,
+        arguments: &[MemoryRef],
+        output_memory: &MemoryRef,
+        kind: BodyKind,
+    ) -> Result<()> {
+        let mut frame = CallFrame::new(stack_frame.memory().clone(), &layout.locals, self.locals());
 
         ensure!(
             arguments.len() == self.arguments().len(),
@@ -109,6 +138,7 @@ impl Body {
             interpreter: context.interpreter,
             stdout: context.stdout,
             frame: &mut frame,
+            stack: context.stack,
             error_level: context.error_level,
         };
         // In a function, `Return` is ordinary completion: the return place was assigned

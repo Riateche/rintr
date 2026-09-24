@@ -11,7 +11,7 @@ use {
         error::{
             Context, Error, ErrorDetail, ErrorId, ErrorLevel, Result, WithErrSpan, unsupported,
         },
-        execution::Memory,
+        execution::{Memory, StackConfig},
         namespace::{NamespaceKind, TypeNamespaceItemKind},
         operators::WELL_KNOWN_TRAITS,
         package::{Package, PackageDefinitions},
@@ -1323,13 +1323,15 @@ pub struct Definitions<'a> {
     /// Named `scopes` because that is what the vast majority of uses are: scope lookups.
     pub scopes: ItemGraph<'a>,
     pub memory: &'a Memory,
+    pub stack_config: StackConfig,
 }
 
 impl<'a> Definitions<'a> {
-    pub fn new(scopes: &'a Packages, memory: &'a Memory) -> Self {
+    pub fn new(scopes: &'a Packages, memory: &'a Memory, stack_config: StackConfig) -> Self {
         Self {
             scopes: ItemGraph::new(scopes),
             memory,
+            stack_config,
         }
     }
 
