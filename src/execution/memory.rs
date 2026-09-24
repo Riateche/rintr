@@ -135,6 +135,15 @@ impl ByteStateTracker {
         Ok(())
     }
 
+    /// Uninitialize `start..` and clean up breakpoints.
+    /// It's useful when freeing up stack space for later use.
+    fn set_uninitialized_from(&mut self, start: usize) {
+        self.map.split_off(&start);
+        if start < self.len {
+            self.map.insert(start, ByteState::Uninitialized);
+        }
+    }
+
     fn is_initialized(&self, range: Range<usize>) -> bool {
         for (index, state) in self.map.range(range.start..) {
             if *index >= range.end {
@@ -221,6 +230,19 @@ impl MemoryBuffer {
             buffer_range: self.range.clone(),
             range: 0..(self.range.end - self.range.start),
         }
+    }
+
+    /// Uninitialize `start..` and clean up breakpoints.
+    /// It's useful when freeing up stack space for later use.
+    pub fn set_uninitialized_from(&self, start: usize) -> Result<()> {
+        let mut inner = self.inner.lock();
+        ensure!(
+            start <= inner.state.len,
+            ErrorLevel::Detailed,
+            "memory: range out of bounds"
+        );
+        inner.state.set_uninitialized_from(start);
+        Ok(())
     }
 
     pub fn create_ref(&self, range: Range<usize>) -> Result<MemoryRef> {
@@ -541,7 +563,7 @@ struct MemoryInner {
     function_pointers: BTreeMap<usize, FunctionDefinition>,
 }
 
-#[derive(Debug)]
+#[derive(Debug, Clone)]
 pub struct Memory(Arc<Mutex<MemoryInner>>);
 
 impl Memory {
@@ -553,28 +575,38 @@ impl Memory {
     }
 
     pub fn allocate(&self, size: usize, alignment: usize) -> Result<MemoryRef> {
-        let mut inner = self.0.lock();
         if size == 0 {
             return Ok(MemoryRef::empty());
         }
-        let allocation_size = size + alignment;
-        let data = vec![0; allocation_size];
-        let ptr = data.as_ptr().addr();
+        let buffer = self.allocate_buffer(size + alignment)?;
+        let ptr = buffer.range.start;
         let offset = ptr
             .checked_next_multiple_of(alignment)
             .context(crate::ErrorLevel::Detailed, "Memory::allocate ptr overflow")?
             - ptr;
+        buffer.create_ref(offset..offset + size)
+    }
 
+    pub fn allocate_buffer(&self, size: usize) -> Result<MemoryBuffer> {
+        let mut inner = self.0.lock();
+        let data = vec![0; size];
+        let ptr = data.as_ptr().addr();
         let buffer = MemoryBuffer::new(data);
         match inner.buffers.entry(ptr) {
             btree_map::Entry::Vacant(entry) => {
                 entry.insert(buffer.clone());
-                buffer.create_ref(offset..offset + size)
+                Ok(buffer)
             }
             btree_map::Entry::Occupied(_) => {
                 bail!(ErrorLevel::Detailed, "Memory::allocate ptr collision");
             }
         }
+    }
+
+    /// Delete a buffer, freeing associated host memory.
+    /// Every [`MemoryRef`] into it dangles afterwards.
+    pub fn deallocate_buffer(&self, buffer: &MemoryBuffer) {
+        self.0.lock().buffers.remove(&buffer.range.start);
     }
 
     pub fn load_ref(&self, addr: usize, size: usize) -> Result<MemoryRef> {

@@ -41,6 +41,7 @@ mod frame_layout;
 mod memory;
 mod place;
 mod rvalue;
+mod stack;
 mod statement;
 
 pub use self::{
@@ -53,8 +54,12 @@ pub use self::{
     context::ExecutionContext,
     drop_code::execute_drop_code,
     frame_layout::FrameLayout,
-    memory::{Memory, MemoryLoad, MemoryRef, MemoryStore},
+    memory::{Memory, MemoryBuffer, MemoryLoad, MemoryRef, MemoryStore},
     place::{Operand, Place, Projection},
     rvalue::{AggregateKind, Callee, Rvalue},
+    stack::{
+        DEFAULT_MAX_CALL_DEPTH, DEFAULT_STACK_SIZE, Stack, StackConfig, StackFrame,
+        with_execution_stack,
+    },
     statement::{Arm, Guard, Statement},
 };

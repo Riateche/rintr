@@ -1,0 +1,192 @@
+//! The interpreted call stack.
+//!
+//! One buffer per interpreted thread, bump-allocated per call. A frame is
+//! released when the call that pushed it returns.
+//!
+//! The region is allocated through [`Memory`]. That is
+//! what keeps interpreted pointers working: a `&T` into a local is stored as the real host
+//! address of a byte in this buffer, and [`Memory::load_ref`] resolves such an address by
+//! looking up the buffer that contains it.
+
+use {
+    crate::{
+        Error, ErrorId, ErrorLevel, Result, ensure,
+        error::Context,
+        execution::{Memory, MemoryBuffer, MemoryRef},
+    },
+    std::{panic::resume_unwind, thread},
+};
+
+/// Bytes reserved for the interpreted call stack.
+pub const DEFAULT_STACK_SIZE: usize = 8 * 1024 * 1024;
+
+/// Native stack for the thread interpreted code runs on.
+///
+/// Executing a call recurses in Rust (`Rvalue::execute` -> `call_function` ->
+/// `Body::execute_inner` -> `Block::execute` -> ...), and that costs far more host stack than
+/// the interpreted frame itself: measured at ~51 KB per interpreted call in a debug
+/// build and ~5.5 KB in release. On the default 8 MB thread stack that would cap interpreted
+/// recursion at ~160 frames in a debug build, so execution gets a thread of its own. This is
+/// virtual address space; pages are committed only as they are touched.
+const EXECUTION_STACK_SIZE: usize = 256 * 1024 * 1024;
+
+/// How deep interpreted calls may nest.
+///
+/// It provides some protection against native stack overflow in the interpreter.
+pub const DEFAULT_MAX_CALL_DEPTH: usize = 2000;
+
+/// Run `f` on a thread with a stack big enough to interpret deeply nested calls.
+///
+/// A panic in `f` -- how arithmetic overflow and division by zero are reported today -- is
+/// resumed on the calling thread, so callers see it as if `f` had run inline.
+pub fn with_execution_stack<T: Send>(f: impl FnOnce() -> T + Send) -> Result<T> {
+    thread::scope(|scope| {
+        let handle = thread::Builder::new()
+            .stack_size(EXECUTION_STACK_SIZE)
+            .spawn_scoped(scope, f)
+            .context(ErrorLevel::Detailed, "failed to spawn the execution thread")?;
+        match handle.join() {
+            Ok(value) => Ok(value),
+            Err(panic) => resume_unwind(panic),
+        }
+    })
+}
+
+/// Frames start on this boundary. Locals themselves are packed unaligned (see
+/// `Body::frame_layout`) and every load and store goes through `from_ne_bytes`/`to_ne_bytes`,
+/// so this is for tidiness, not for correctness.
+const FRAME_ALIGNMENT: usize = 16;
+
+/// How much room a program gets to run in.
+///
+/// Configuration, not state: a [`Stack`] is built from this every time execution starts.
+#[derive(Debug, Clone, Copy)]
+pub struct StackConfig {
+    pub size: usize,
+    pub max_call_depth: usize,
+}
+
+impl Default for StackConfig {
+    fn default() -> Self {
+        Self {
+            size: DEFAULT_STACK_SIZE,
+            max_call_depth: DEFAULT_MAX_CALL_DEPTH,
+        }
+    }
+}
+
+/// The interpreted call stack.
+///
+/// Belongs to the execution it was set up for, not to the interpreter, and is reached through
+/// [`ExecutionContext`](crate::execution::ExecutionContext) while that execution runs.
+#[derive(Debug)]
+pub struct Stack {
+    owner: Memory,
+    memory: MemoryBuffer,
+    /// Offset in the buffer of the first byte no live frame uses.
+    free_stack_space_start_pos: usize,
+    /// Bytes still available for new frames.
+    free_stack_space_len: usize,
+    /// Live frames.
+    call_depth: usize,
+    max_call_depth: usize,
+}
+
+impl Stack {
+    /// Reserve the room a program runs in.
+    pub fn new(owner: &Memory, config: StackConfig) -> Result<Self> {
+        ensure!(
+            config.size > 0,
+            ErrorLevel::Detailed,
+            "stack size must not be zero"
+        );
+        Ok(Self {
+            memory: owner.allocate_buffer(config.size)?,
+            owner: owner.clone(),
+            free_stack_space_start_pos: 0,
+            free_stack_space_len: config.size,
+            call_depth: 0,
+            max_call_depth: config.max_call_depth,
+        })
+    }
+
+    /// Reserve `size` bytes for a call frame.
+    ///
+    /// The frame's bytes are zeroed and marked uninitialized, so a call cannot observe what
+    /// the call that previously occupied those bytes left behind. Hand the frame back to
+    /// [`pop_frame`](Self::pop_frame) when the call returns.
+    pub fn push_frame(&mut self, size: usize, error_level: ErrorLevel) -> Result<StackFrame> {
+        let start = self
+            .free_stack_space_start_pos
+            .next_multiple_of(FRAME_ALIGNMENT);
+        let needed = (start - self.free_stack_space_start_pos) + size;
+        ensure!(
+            needed <= self.free_stack_space_len && self.call_depth < self.max_call_depth,
+            self.overflow_error(error_level)
+        );
+
+        let memory = self.memory.create_ref(start..start + size)?;
+        memory.unset()?;
+
+        let frame = StackFrame {
+            memory,
+            previous_free_stack_space_start_pos: self.free_stack_space_start_pos,
+            previous_free_stack_space_len: self.free_stack_space_len,
+        };
+        self.free_stack_space_start_pos = start + size;
+        self.free_stack_space_len -= needed;
+        self.call_depth += 1;
+        Ok(frame)
+    }
+
+    /// Release a frame, and with it anything still pushed on top of it.
+    pub fn pop_frame(&mut self, frame: StackFrame) -> Result<()> {
+        self.free_stack_space_start_pos = frame.previous_free_stack_space_start_pos;
+        self.free_stack_space_len = frame.previous_free_stack_space_len;
+        self.call_depth -= 1;
+        // Nothing from here up is live any more, so what was written there stops counting as
+        // initialized -- and the boundaries recording it stop accumulating.
+        self.memory
+            .set_uninitialized_from(frame.previous_free_stack_space_start_pos)
+    }
+
+    /// Both limits report the same thing to the program being run: it recursed too deep.
+    fn overflow_error(&self, error_level: ErrorLevel) -> Error {
+        let message = if self.call_depth >= self.max_call_depth {
+            format!(
+                "stack overflow: maximum call depth ({}) reached",
+                self.max_call_depth
+            )
+        } else {
+            "stack overflow".to_owned()
+        };
+        Error::new_spanless_with_secondary(
+            ErrorId::StackOverflow,
+            message,
+            "stack overflow",
+            error_level,
+        )
+    }
+}
+
+impl Drop for Stack {
+    fn drop(&mut self) {
+        self.owner.deallocate_buffer(&self.memory);
+    }
+}
+
+/// A live call frame, handed back to [`Stack::pop_frame`] when the call returns.
+#[derive(Debug)]
+#[must_use]
+pub struct StackFrame {
+    memory: MemoryRef,
+    // Values before adding this frame.
+    previous_free_stack_space_start_pos: usize,
+    previous_free_stack_space_len: usize,
+}
+
+impl StackFrame {
+    pub fn memory(&self) -> &MemoryRef {
+        &self.memory
+    }
+}

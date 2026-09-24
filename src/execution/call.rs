@@ -7,27 +7,40 @@ use {
         context::InterpreterContext,
         definitions::{FunctionDefinition, FunctionImplementation},
         error::{Error, ErrorId, ErrorLevel, Result, WithErrSpan},
-        execution::{CallFrame, ExecutionContext, MemoryRef, execute_drop_code},
+        execution::{
+            CallFrame, ExecutionContext, MemoryRef, Stack, execute_drop_code, with_execution_stack,
+        },
     },
     indexmap::IndexMap,
     proc_macro2::Span,
     std::borrow::Cow,
 };
 
+/// Run an interpreted program's entry point -- `main`, or one `#[test]` function.
 pub fn call_main_function(
     context: &InterpreterContext,
     function: &FunctionDefinition,
 ) -> Result<()> {
+    // Set up a thread with a stack deep enough to recurse on.
+    with_execution_stack(|| call_main_function_inner(context, function))?
+}
+
+fn call_main_function_inner(
+    context: &InterpreterContext,
+    function: &FunctionDefinition,
+) -> Result<()> {
+    let interpreter = context.definitions();
     let locals_stack_memory = IndexMap::new();
     let local_types = IndexMap::new();
+    let mut stack = Stack::new(interpreter.memory, interpreter.stack_config)?;
+    // The first `CallFrame` is always empty. `Body::execute` builds the real one
+    // from the body's own locals.
+    let mut frame = CallFrame::new(MemoryRef::empty(), &locals_stack_memory, &local_types);
     let mut execution_context = ExecutionContext {
-        interpreter: context.definitions(),
+        interpreter,
         stdout: Some(&context.stdout),
-        frame: &mut CallFrame::new(
-            context.memory.allocate(0, 1)?,
-            &locals_stack_memory,
-            &local_types,
-        ),
+        frame: &mut frame,
+        stack: &mut stack,
         error_level: ErrorLevel::Detailed,
     };
     call_function(

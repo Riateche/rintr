@@ -296,6 +296,7 @@ pub enum ErrorId {
     MoveOutOfTypeImplementingDrop,
     AssertionFailed,
     IndexOutOfBounds,
+    StackOverflow,
     InvalidConstParameterValue,
     ExpectedTypeParameter,
     MissingQSelf,

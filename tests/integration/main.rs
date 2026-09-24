@@ -38,6 +38,7 @@ mod runner;
 mod scopes;
 mod self_type;
 mod slices;
+mod stack;
 mod structs;
 mod tests;
 mod token_error;
