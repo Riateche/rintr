@@ -196,11 +196,29 @@ pub struct Operand {
     pub place: Place,
     pub span: Span,
     pub type_: Type,
+    pub is_copy: bool,
 }
 
 impl Operand {
-    pub fn new(place: Place, span: Span, type_: Type) -> Self {
-        Self { place, span, type_ }
+    pub fn new(place: Place, span: Span, type_: Type, context: Definitions<'_>) -> Self {
+        // During execution, type should be concrete - no `Knowns` needed.
+        // Outside of execution, `is_copy` field is unused.
+        Self {
+            is_copy: context.is_copy(&type_, &Knowns::EMPTY),
+            place,
+            span,
+            type_,
+        }
+    }
+
+    #[cfg(test)]
+    pub fn new_for_test(place: Place, span: Span, type_: Type, is_copy: bool) -> Self {
+        Self {
+            place,
+            span,
+            type_,
+            is_copy,
+        }
     }
 
     pub fn try_for_each_place(&self, f: &mut impl FnMut(&Place) -> Result<()>) -> Result<()> {
@@ -208,10 +226,13 @@ impl Operand {
     }
 
     pub fn substitute_params(&self, context: SubstitutionContext<'_>) -> Result<Self> {
+        let type_ = self.type_.substitute_params(context)?;
+
         Ok(Self {
+            is_copy: context.definitions.is_copy(&type_, &Knowns::EMPTY),
             place: self.place.clone(),
             span: self.span.clone(),
-            type_: self.type_.substitute_params(context)?,
+            type_,
         })
     }
 }

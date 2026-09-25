@@ -495,6 +495,7 @@ mod tests {
         crate::{
             definitions::Knowns,
             execution::{Block, InitFlags, InitFlagsBuilder, Statement},
+            packages::Definitions,
         },
         proc_macro2::Span,
         syn::Ident,
@@ -510,7 +511,7 @@ mod tests {
 
     /// An operand reading a place, with a placeholder span.
     fn operand(place: Place) -> Operand {
-        Operand::new(place, Span::call_site(), Type::UNIT)
+        Operand::new_for_test(place, Span::call_site(), Type::UNIT, true)
     }
 
     fn assign(place: Place, value: Rvalue) -> Statement {
@@ -553,7 +554,7 @@ mod tests {
         locals.insert(return_place.clone(), return_type);
         let block = Block::new(statements, block_own_bindings);
         let flags = flags(&locals);
-        Body::new(
+        Body::new_for_test(
             ident(name),
             locals.clone(),
             arguments.into_iter().map(|(local, _)| local).collect(),
@@ -847,7 +848,7 @@ mod tests {
         let return_place = local("_ret");
         locals.insert(return_place.clone(), Type::UNIT);
         let flags = flags(&locals);
-        let error = Body::new(
+        let error = Body::new_for_test(
             ident("bad"),
             locals,
             vec![],
@@ -870,7 +871,7 @@ mod tests {
         let mut locals = IndexMap::new();
         locals.insert(return_place.clone(), Type::UNIT);
         let flags = flags(&locals);
-        let error = Body::new(
+        let error = Body::new_for_test(
             ident("bad"),
             locals,
             vec![stray],

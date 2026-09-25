@@ -215,7 +215,7 @@ impl Type {
         }
     }
 
-    pub fn has_type_params(&self) -> bool {
+    pub fn has_params(&self) -> bool {
         self.all_inner_types().any(|type_| {
             matches!(
                 type_,

@@ -50,7 +50,8 @@ struct LoopFrame {
     in_condition: bool,
 }
 
-pub struct LoweringContext {
+pub struct LoweringContext<'a> {
+    definitions: Definitions<'a>,
     locals: IndexMap<LocalId, Type>,
     next_temp_id: u64,
     loops: Vec<LoopFrame>,
@@ -78,11 +79,17 @@ impl Display for JumpKind {
     }
 }
 
-impl LoweringContext {
-    pub fn new(mut locals: IndexMap<LocalId, Type>, return_type: Type, span: Span) -> Self {
+impl<'a> LoweringContext<'a> {
+    pub fn new(
+        definitions: Definitions<'a>,
+        mut locals: IndexMap<LocalId, Type>,
+        return_type: Type,
+        span: Span,
+    ) -> Self {
         let return_local = LocalId::new(Ident::new("_return", span));
         locals.insert(return_local.clone(), return_type);
         Self {
+            definitions,
             locals,
             next_temp_id: 0,
             loops: Vec::new(),
@@ -356,6 +363,10 @@ impl LoweringContext {
         });
         Ok(())
     }
+
+    pub fn definitions(&self) -> Definitions<'a> {
+        self.definitions
+    }
 }
 
 fn collect_bindings(pattern: &Pattern, out: &mut Vec<LocalId>) {
@@ -372,6 +383,7 @@ impl FunctionBody {
     /// expression both resolve to an assignment to it.
     pub fn lower(&self, context: Definitions<'_>) -> Result<execution::Body> {
         let mut ctx = LoweringContext::new(
+            context,
             self.locals().clone(),
             self.return_type().clone(),
             self.syn_repr().ident().span().clone(),
@@ -409,6 +421,7 @@ impl FunctionBody {
             block,
             flags,
             self.knowns().clone(),
+            context,
         )
     }
 }
@@ -421,6 +434,7 @@ impl ConstBody {
     /// other statement's.
     pub fn lower(&self, context: Definitions<'_>) -> Result<execution::Body> {
         let mut ctx = LoweringContext::new(
+            context,
             self.locals().clone(),
             self.expression().type_().clone(),
             self.syn_repr().ident().span().clone(),
@@ -447,6 +461,7 @@ impl ConstBody {
             block,
             flags,
             self.knowns().clone(),
+            context,
         )
     }
 }

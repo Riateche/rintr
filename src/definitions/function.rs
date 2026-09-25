@@ -525,7 +525,7 @@ impl FunctionDefinition {
         // It's only important that the replacement happens before execution.
         // Technically we could replace it earlier when it's provided by a generic impl,
         // but attempting it too early can result in an error.
-        if self_type.has_type_params() {
+        if self_type.has_params() {
             return Ok(self);
         }
         let trait_impl = context.trait_impl(

@@ -79,7 +79,7 @@ pub fn lookup_trait_item(
             // `<T as Trait>::Assoc` where `T` is still generic: which impl applies is not
             // knowable until the call site substitutes it, so the path resolves to the
             // projection itself and `Type::substitute_params` finishes the job later.
-            if ctx.segment_namespace == NamespaceKind::Type && qself_type.has_type_params() {
+            if ctx.segment_namespace == NamespaceKind::Type && qself_type.has_params() {
                 return Ok(ResolvedPath::Type(
                     UnresolvedAssociatedType::new(
                         qself_type.clone(),

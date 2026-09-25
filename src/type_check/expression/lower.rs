@@ -216,6 +216,7 @@ impl Expression {
                             source,
                             span.clone(),
                             self.type_().clone(),
+                            ctx.definitions(),
                         )),
                         span,
                     });
@@ -261,7 +262,12 @@ impl Expression {
                 Place::local(ctx.new_temp(span.clone(), self.type_.clone()))
             }
         };
-        Ok(Operand::new(place, span, self.type_().clone()))
+        Ok(Operand::new(
+            place,
+            span,
+            self.type_().clone(),
+            ctx.definitions(),
+        ))
     }
 
     /// Returns `Place` representation of this expression, or an error if it's not
@@ -404,11 +410,12 @@ impl AssignExpression {
         self.right.lower_into(ctx, Some(&temp), out)?;
         out.push(Statement::Assign {
             place,
-            value: Rvalue::Place(Operand {
-                place: temp,
-                span: self.right.syn_repr.span().into_owned(),
-                type_: self.right.type_.clone(),
-            }),
+            value: Rvalue::Place(Operand::new(
+                temp,
+                self.right.syn_repr.span().into_owned(),
+                self.right.type_.clone(),
+                ctx.definitions(),
+            )),
             span: self.syn_repr.span().into_owned(),
         });
         // An assignment's own value is `()`, which is zero-sized.
@@ -579,7 +586,7 @@ impl BinaryExpression {
             (execution::Block::default(), Some(right))
         };
         out.push(execution::Statement::If {
-            condition: Operand::new(place.clone(), span, Type::BOOL),
+            condition: Operand::new(place.clone(), span, Type::BOOL, ctx.definitions()),
             then_block,
             else_block,
         });
@@ -730,7 +737,7 @@ impl IfLetExpression {
                 body: then_block,
             },
             execution::Arm {
-                pattern: Pattern::new_wild(scrutinee.type_.clone(), &span),
+                pattern: Pattern::new_wild(scrutinee.type_.clone(), &span, ctx.definitions()),
                 guard: None,
                 body: execution::Block::new(else_statements?, else_temporaries),
             },
@@ -873,6 +880,7 @@ impl StructOrVariantExpression {
                         rest.place.clone().project(projection),
                         rest.span.clone(),
                         fields.field_at_index(index)?.type_().clone(),
+                        ctx.definitions(),
                     ));
                 }
             }

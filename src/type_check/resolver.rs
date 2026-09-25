@@ -175,7 +175,12 @@ pub fn resolve_function_or_const(
                         subpat: None,
                     };
                     arg_locals.push(Local {
-                        pattern: Pattern::new_binding(self_binding, type_.clone(), syn_pattern),
+                        pattern: Pattern::new_binding(
+                            self_binding,
+                            type_.clone(),
+                            syn_pattern,
+                            context.interpreter,
+                        ),
                         type_ascription: Some(type_.clone()),
                         init_value: Some(LocalInitValue::Argument(pos)),
                         diverge: None,
