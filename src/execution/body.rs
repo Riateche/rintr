@@ -32,6 +32,7 @@ pub struct Body {
 
 impl Body {
     /// Build a body, checking the invariants that cannot be expressed in the types.
+    #[allow(clippy::too_many_arguments)] // TODO: fix
     pub fn new(
         name: Ident,
         locals: IndexMap<LocalId, Type>,
@@ -76,6 +77,7 @@ impl Body {
         )
     }
 
+    #[allow(clippy::too_many_arguments)] // TODO: fix
     fn new_inner(
         name: Ident,
         locals: IndexMap<LocalId, Type>,
