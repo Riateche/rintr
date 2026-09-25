@@ -20,7 +20,7 @@ use {
 /// through `interpreter` -- const evaluation and execution share one, so a const evaluated
 /// during item resolution leaves its values addressable later.
 pub fn execute_const_body(
-    interpreter: Definitions<'_>,
+    definitions: Definitions<'_>,
     body: &execution::Body,
     output_memory: &MemoryRef,
     error_level: ErrorLevel,
@@ -28,7 +28,7 @@ pub fn execute_const_body(
     let locals_stack_memory = IndexMap::new();
     let local_types = IndexMap::new();
     let flags = InitFlags::default();
-    let mut stack = Stack::new(interpreter.memory, interpreter.stack_config)?;
+    let mut stack = Stack::new(definitions.memory, definitions.stack_config)?;
     // The first `CallFrame` is always empty. `Body::execute` builds the real one
     // from the body's own locals.
     let mut frame = CallFrame::new(
@@ -39,7 +39,7 @@ pub fn execute_const_body(
         0..0,
     );
     let mut context = ExecutionContext {
-        interpreter,
+        definitions,
         // Const evaluation never prints -- see `ExecutionContext::stdout`.
         stdout: None,
         frame: &mut frame,
@@ -65,7 +65,7 @@ pub fn evaluate_const(
             .ensure_all_set(context.error_level)
             .or_err_span(span)?;
     }
-    let body = definition.lowered_body(context.interpreter, context.error_level)?;
+    let body = definition.lowered_body(context.definitions, context.error_level)?;
     let locals_stack_memory = IndexMap::new();
     let local_types = IndexMap::new();
     let flags = InitFlags::default();
@@ -77,7 +77,7 @@ pub fn evaluate_const(
         0..0,
     );
     let mut const_context = ExecutionContext {
-        interpreter: context.interpreter,
+        definitions: context.definitions,
         stdout: None,
         frame: &mut frame,
         stack: context.stack,

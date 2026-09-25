@@ -145,7 +145,7 @@ impl Body {
         }
 
         let mut context = ExecutionContext {
-            interpreter: context.interpreter,
+            definitions: context.definitions,
             stdout: context.stdout,
             frame: &mut frame,
             stack: context.stack,
@@ -408,10 +408,10 @@ impl Place {
             match projection {
                 Projection::Field { index, .. } => {
                     let (offset, field_type) =
-                        field_at(&type_, *index, context.interpreter, context.error_level)
+                        field_at(&type_, *index, context.definitions, context.error_level)
                             .or_err_span(span)?;
                     let size = field_type
-                        .byte_size(context.interpreter)
+                        .byte_size(context.definitions)
                         .or_err_span(span)?;
                     memory = memory.slice(offset..offset + size).or_err_span(span)?;
                     type_ = field_type;
@@ -428,7 +428,7 @@ impl Place {
                     };
                     // A slice comes back as `[T; n]`: the length moves into the type.
                     (memory, type_) =
-                        load_pointee(&memory, &target, context.interpreter).or_err_span(span)?;
+                        load_pointee(&memory, &target, context.definitions).or_err_span(span)?;
                 }
                 Projection::Index(_) => {
                     bail!(unsupported(span, "indexing", context.error_level))
@@ -605,7 +605,7 @@ fn execute_macro(
         let (value, type_) = argument.resolve(body, context)?;
         displayed.push(
             type_
-                .display_value(&value, context.interpreter)
+                .display_value(&value, context.definitions)
                 .or_err_span(&argument.span)?,
         );
     }

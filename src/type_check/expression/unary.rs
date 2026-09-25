@@ -221,11 +221,11 @@ impl UnaryExpression {
             unary_op_to_trait(&self.syn_repr.op(), context.error_level)?;
 
         let trait_instance = TraitInstance::new(
-            context.interpreter.scopes.trait_item(trait_path)?.clone(),
+            context.definitions.scopes.trait_item(trait_path)?.clone(),
             Vec::new(),
         );
         let trait_impl = context
-            .interpreter
+            .definitions
             .all_trait_impls(&self.base.type_)
             .find(|impl_| impl_.trait_instance() == &trait_instance);
         let Some(trait_impl) = trait_impl else {
@@ -244,7 +244,7 @@ impl UnaryExpression {
         // Missing method here is an internal error because we validate the impl
         // before adding it to `package.trait_impls`.
         let method = trait_impl
-            .resolved(context.interpreter, context.error_level)?
+            .resolved(context.definitions, context.error_level)?
             .method(&Ident::new(
                 method_name,
                 self.syn_repr.op().span().clone().into_owned(),

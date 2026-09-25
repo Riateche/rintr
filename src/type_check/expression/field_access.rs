@@ -85,7 +85,7 @@ impl FieldAccessExpression {
         let mut current = self.base.type_().clone();
         let found = loop {
             let field = field_of(
-                context.interpreter,
+                context.definitions,
                 context.knowns,
                 context.error_level,
                 &current,

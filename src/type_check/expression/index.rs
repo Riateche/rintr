@@ -87,7 +87,7 @@ fn index_trait(
         &WELL_KNOWN_TRAITS.index
     };
     Ok(TraitInstance::new(
-        context.interpreter.scopes.trait_item(path)?.clone(),
+        context.definitions.scopes.trait_item(path)?.clone(),
         vec![index_type.clone().into()],
     ))
 }
@@ -177,7 +177,7 @@ fn accepted_index_types(
     for proposal in proposals {
         let instance = index_trait(context, false, proposal)?;
         if context
-            .interpreter
+            .definitions
             .trait_impl(
                 type_,
                 TraitRequest::Instance(&instance),
@@ -239,7 +239,7 @@ fn index_lookup(
             index.clone()
         };
         let method = wanted
-            .definition(context.interpreter, context.knowns, error_level)?
+            .definition(context.definitions, context.knowns, error_level)?
             .item(&method_ident(mutable, span))?
             .as_method()
             .context(error_level, "trait item is not a method")?
@@ -261,7 +261,7 @@ fn index_lookup(
 
     // Not being indexable is an ordinary outcome here, not a failure worth a message: the
     // caller may simply be looking one `Deref` step further along.
-    let Ok(impls) = context.interpreter.trait_impls(
+    let Ok(impls) = context.definitions.trait_impls(
         type_,
         TraitRequest::Path(&WELL_KNOWN_TRAITS.index),
         context.knowns,
@@ -295,7 +295,7 @@ fn index_lookup(
     };
 
     let index = index_trait(context, false, &index_type)?;
-    let index_impl = context.interpreter.trait_impl(
+    let index_impl = context.definitions.trait_impl(
         type_,
         TraitRequest::Instance(&index),
         context.knowns,
@@ -313,7 +313,7 @@ fn index_lookup(
 
     let wanted_impl = if mutable {
         let wanted = index_trait(context, true, &index_type)?;
-        let Ok(impl_) = context.interpreter.trait_impl(
+        let Ok(impl_) = context.definitions.trait_impl(
             type_,
             TraitRequest::Instance(&wanted),
             context.knowns,

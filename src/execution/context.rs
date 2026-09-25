@@ -19,7 +19,7 @@ use {
 
 #[derive(Debug)]
 pub struct ExecutionContext<'a, 'b> {
-    pub interpreter: Definitions<'a>,
+    pub definitions: Definitions<'a>,
     /// Where `println!` writes, or `None` if this execution may not print.
     ///
     /// Const evaluation gets `None`: a const must not have side effects, and it can run
@@ -42,7 +42,7 @@ impl<'a, 'b> ExecutionContext<'a, 'b> {
     /// next. It comes from [`Definitions`] because being able to run code is exactly
     /// what that handle grants.
     pub fn memory(&self) -> &'a Memory {
-        self.interpreter.memory
+        self.definitions.memory
     }
 
     /// Mark the place as uninitialized unless it's `Copy`, without dropping the value.
@@ -54,7 +54,7 @@ impl<'a, 'b> ExecutionContext<'a, 'b> {
             return Ok(());
         }
         // Type should be concrete - no `Knowns` needed.
-        if !self.interpreter.is_copy(type_, &Knowns::EMPTY) {
+        if !self.definitions.is_copy(type_, &Knowns::EMPTY) {
             self.frame.set_place_initialized(place, false)?;
             memory.unset()?;
         }
@@ -147,7 +147,7 @@ impl<'a, 'b> ExecutionContext<'a, 'b> {
             Type::Tuple(type_) => {
                 let mut pos = 0;
                 for (index, field) in type_.fields().iter().enumerate() {
-                    let size = field.byte_size(self.interpreter)?;
+                    let size = field.byte_size(self.definitions)?;
                     let projection = Projection::Field { index, name: None };
                     let field_place = place.clone().project(projection);
                     let field_memory = memory.slice(pos..pos + size)?;
@@ -159,7 +159,7 @@ impl<'a, 'b> ExecutionContext<'a, 'b> {
                 let count = type_
                     .length_value()
                     .context(self.error_level, "array length is not a concrete value")?;
-                let size = type_.element_layout(self.interpreter)?;
+                let size = type_.element_layout(self.definitions)?;
                 for index in 0..count {
                     let projection = Projection::unnamed_field(index);
                     let item_place = place.clone().project(projection);
@@ -171,7 +171,7 @@ impl<'a, 'b> ExecutionContext<'a, 'b> {
                 // Running `Drop::drop` needs the whole value, so there is nothing sensible to
                 // do once a field has been moved away. `collect_drop_flags` rejects a body that
                 // could get here, so reaching it means the two disagree.
-                if find_drop_impl(self.interpreter, type_, &Knowns::EMPTY, self.error_level)
+                if find_drop_impl(self.definitions, type_, &Knowns::EMPTY, self.error_level)
                     .is_some()
                 {
                     bail!(Error::new(
@@ -190,7 +190,7 @@ impl<'a, 'b> ExecutionContext<'a, 'b> {
                     Type::Enum(type_) => {
                         // Type should be concrete - no `Knowns` needed.
                         let definition = type_.enum_definition(
-                            self.interpreter,
+                            self.definitions,
                             &Knowns::EMPTY,
                             self.error_level,
                         )?;
@@ -219,7 +219,7 @@ impl<'a, 'b> ExecutionContext<'a, 'b> {
                     Type::Struct(type_) => {
                         // Type should be concrete - no `Knowns` needed.
                         let definition = type_.struct_definition(
-                            self.interpreter,
+                            self.definitions,
                             &Knowns::EMPTY,
                             self.error_level,
                         )?;
@@ -230,7 +230,7 @@ impl<'a, 'b> ExecutionContext<'a, 'b> {
 
                 let mut pos = 0;
                 for field in fields_definition.fields() {
-                    let size = field.type_().byte_size(self.interpreter)?;
+                    let size = field.type_().byte_size(self.definitions)?;
                     let projection = Projection::Field {
                         index: field.index(),
                         name: field.ident().cloned(),

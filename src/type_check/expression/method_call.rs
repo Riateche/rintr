@@ -89,7 +89,7 @@ impl MethodCallExpression {
                     Some(is_mutable) => RefType::new(current.clone(), is_mutable).into(),
                 };
                 let method = match find_matching_method(
-                    context.interpreter,
+                    context.definitions,
                     &context.scope_path,
                     &receiver_type,
                     &self.syn_repr.method,
@@ -191,7 +191,7 @@ impl MethodCallExpression {
         let params = method.as_function().params();
         let values = parse_param_values(
             ResolutionContext {
-                definitions: context.interpreter,
+                definitions: context.definitions,
                 scope_path: &context.scope_path,
                 knowns: context.knowns,
                 error_level: context.error_level,
