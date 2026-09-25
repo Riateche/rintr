@@ -3,7 +3,9 @@ use {
         ErrorLevel, Result, bail,
         definitions::{Knowns, SubstitutionContext},
         error::WithErrSpan,
-        execution::{Block, FrameLayout, format::BodyDisplay, frame_layout::DROP_ARG_MEMORY},
+        execution::{
+            Block, FrameLayout, InitFlags, format::BodyDisplay, frame_layout::DROP_ARG_MEMORY,
+        },
         packages::Definitions,
         type_::Type,
         type_check::LocalId,
@@ -20,6 +22,9 @@ pub struct Body {
     arguments: Vec<LocalId>,
     return_place: LocalId,
     block: Block,
+    /// Places that need initialization status tracking at runtime.
+    /// Storage for them is decided per instantiation by [`Body::frame_layout`].
+    flags: InitFlags,
     // TODO: remove?
     knowns: Knowns,
 }
@@ -32,6 +37,7 @@ impl Body {
         arguments: Vec<LocalId>,
         return_place: LocalId,
         block: Block,
+        flags: InitFlags,
         knowns: Knowns,
     ) -> Result<Self> {
         for (local, type_) in &locals {
@@ -56,25 +62,23 @@ impl Body {
         }
         // Locals are compared by identity, not by name, so a place built from a
         // same-named-but-different local is a silent bug without this check.
-        let mut unknown = None;
-        block.for_each_place(&mut |place| {
-            if unknown.is_none() && !locals.contains_key(&place.local) {
-                unknown = Some(place.local.clone());
+        block.try_for_each_place(&mut |place| {
+            if !locals.contains_key(&place.local) {
+                bail!(
+                    ErrorLevel::Detailed,
+                    "`{}` is used in the body but is not among its locals",
+                    place.local.ident()
+                );
             }
-        });
-        if let Some(local) = unknown {
-            bail!(
-                ErrorLevel::Detailed,
-                "`{}` is used in the body but is not among its locals",
-                local.ident()
-            );
-        }
+            Ok(())
+        })?;
         Ok(Self {
             name,
             locals,
             arguments,
             return_place,
             block,
+            flags,
             knowns,
         })
     }
@@ -104,14 +108,24 @@ impl Body {
         self.locals.get(local)
     }
 
+    pub fn flags(&self) -> &InitFlags {
+        &self.flags
+    }
+
     /// Render as Rust-like source. For debugging and for snapshot tests.
     pub fn display(&self) -> BodyDisplay<'_> {
         BodyDisplay::new(self)
     }
 
-    /// Lay the locals out end to end, in declaration order.
+    /// Lay the flags out, then the locals end to end in declaration order.
+    ///
+    /// One byte per flag, in flag order, so a flag's subtree -- which is a contiguous range of
+    /// [`FlagId`](crate::execution::FlagId)s -- is a contiguous range of bytes, and setting a
+    /// whole value's state is one write rather than one per part. Flags come first so they form
+    /// a single range a new frame can zero in one go.
     pub fn frame_layout(&self, context: Definitions<'_>) -> Result<FrameLayout> {
-        let mut offset = DROP_ARG_MEMORY.end;
+        let flags_memory = DROP_ARG_MEMORY.end..DROP_ARG_MEMORY.end + self.flags.len();
+        let mut offset = flags_memory.end;
         let mut locals = IndexMap::new();
         for (local, type_) in &self.locals {
             // The local's own name is a better location for an unsized-type error than
@@ -122,6 +136,7 @@ impl Body {
         }
         Ok(FrameLayout {
             locals,
+            init_flags_memory: flags_memory,
             size: offset,
         })
     }
@@ -151,6 +166,8 @@ impl Body {
             arguments: self.arguments.clone(),
             return_place: self.return_place.clone(),
             block: self.block.substitute_params(context)?,
+            // Places mention no types, so the flag table survives substitution unchanged.
+            flags: self.flags.clone(),
             knowns,
         })
     }

@@ -17,6 +17,7 @@ mod const_;
 mod context;
 mod expression;
 mod function;
+mod init_flags;
 mod label;
 mod literal;
 mod local;
@@ -31,6 +32,7 @@ pub use self::{
     context::{UnknownFactory, type_substitutions},
     expression::{CastAction, MacroKind, NumberSource, NumberTarget},
     function::{FunctionAnalysisInput, FunctionBody, SynFn},
+    init_flags::collect_init_flags,
     label::Label,
     literal::Literal,
     pattern::Pattern,

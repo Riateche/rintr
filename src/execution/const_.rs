@@ -3,7 +3,7 @@ use {
         definitions::ConstDefinition,
         error::{ErrorLevel, Result, WithErrSpan},
         execution,
-        execution::{CallFrame, ExecutionContext, MemoryRef, Stack},
+        execution::{CallFrame, ExecutionContext, InitFlags, MemoryRef, Stack},
         packages::Definitions,
     },
     indexmap::IndexMap,
@@ -27,10 +27,17 @@ pub fn execute_const_body(
 ) -> Result<MemoryRef> {
     let locals_stack_memory = IndexMap::new();
     let local_types = IndexMap::new();
+    let flags = InitFlags::default();
     let mut stack = Stack::new(interpreter.memory, interpreter.stack_config)?;
     // The first `CallFrame` is always empty. `Body::execute` builds the real one
     // from the body's own locals.
-    let mut frame = CallFrame::new(MemoryRef::empty(), &locals_stack_memory, &local_types);
+    let mut frame = CallFrame::new(
+        MemoryRef::empty(),
+        &locals_stack_memory,
+        &local_types,
+        &flags,
+        0..0,
+    );
     let mut context = ExecutionContext {
         interpreter,
         // Const evaluation never prints -- see `ExecutionContext::stdout`.
@@ -61,7 +68,14 @@ pub fn evaluate_const(
     let body = definition.lowered_body(context.interpreter, context.error_level)?;
     let locals_stack_memory = IndexMap::new();
     let local_types = IndexMap::new();
-    let mut frame = CallFrame::new(MemoryRef::empty(), &locals_stack_memory, &local_types);
+    let flags = InitFlags::default();
+    let mut frame = CallFrame::new(
+        MemoryRef::empty(),
+        &locals_stack_memory,
+        &local_types,
+        &flags,
+        0..0,
+    );
     let mut const_context = ExecutionContext {
         interpreter: context.interpreter,
         stdout: None,

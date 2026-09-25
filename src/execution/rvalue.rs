@@ -91,18 +91,18 @@ pub enum AggregateKind {
 
 impl Rvalue {
     /// Visit every place this rvalue mentions, including those in a short-circuit block.
-    pub fn for_each_place(&self, f: &mut impl FnMut(&Place)) {
+    pub fn try_for_each_place(&self, f: &mut impl FnMut(&Place) -> Result<()>) -> Result<()> {
         match self {
             Rvalue::Place(operand)
             | Rvalue::Cast { operand, .. }
-            | Rvalue::Repeat { operand, .. } => operand.for_each_place(f),
-            Rvalue::Ref { place, .. } => place.for_each_place(f),
+            | Rvalue::Repeat { operand, .. } => operand.try_for_each_place(f)?,
+            Rvalue::Ref { place, .. } => place.try_for_each_place(f)?,
             Rvalue::Call { callee, arguments } => {
                 if let Callee::Place(operand) = callee {
-                    operand.for_each_place(f);
+                    operand.try_for_each_place(f)?;
                 }
                 for argument in arguments {
-                    argument.for_each_place(f);
+                    argument.try_for_each_place(f)?;
                 }
             }
             Rvalue::Aggregate {
@@ -111,7 +111,7 @@ impl Rvalue {
             }
             | Rvalue::Macro { arguments, .. } => {
                 for argument in arguments {
-                    argument.for_each_place(f);
+                    argument.try_for_each_place(f)?;
                 }
             }
             Rvalue::Literal(_)
@@ -119,6 +119,7 @@ impl Rvalue {
             | Rvalue::Const(_)
             | Rvalue::ConstParameterValue(_) => {}
         }
+        Ok(())
     }
 }
 

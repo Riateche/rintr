@@ -22,10 +22,12 @@ use {
         Context, bail, ensure,
         error::{Error, ErrorId, ErrorLevel, Result},
         execution::{self, Place},
+        packages::Definitions,
         type_::Type,
         type_check::{
             ConstBody, FunctionBody, Label, LocalId,
             block::Block,
+            collect_init_flags,
             local::{Local, LocalInitValue},
             pattern::{Pattern, PatternKind},
             statement::Statement,
@@ -368,7 +370,7 @@ impl FunctionBody {
     /// Arguments become [`execution::Body::arguments`] rather than statements, and the
     /// return local becomes the body's return place -- so `return x` and the trailing
     /// expression both resolve to an assignment to it.
-    pub fn lower(&self) -> Result<execution::Body> {
+    pub fn lower(&self, context: Definitions<'_>) -> Result<execution::Body> {
         let mut ctx = LoweringContext::new(
             self.locals().clone(),
             self.return_type().clone(),
@@ -397,12 +399,15 @@ impl FunctionBody {
         let block = ctx.lower_block(self.block(), Some(&return_place))?;
         ctx.ensure_balanced()?;
         let return_local = ctx.return_local.clone();
+        let locals = ctx.locals();
+        let flags = collect_init_flags(&block, &locals, self.knowns(), context)?;
         execution::Body::new(
             self.syn_repr().ident().clone(),
-            ctx.locals(),
+            locals,
             arguments,
             return_local,
             block,
+            flags,
             self.knowns().clone(),
         )
     }
@@ -414,7 +419,7 @@ impl ConstBody {
     /// A const is a body with no arguments whose whole content is one expression, assigned
     /// to the return place. Temporaries the expression needs are dropped after it, like any
     /// other statement's.
-    pub fn lower(&self) -> Result<execution::Body> {
+    pub fn lower(&self, context: Definitions<'_>) -> Result<execution::Body> {
         let mut ctx = LoweringContext::new(
             self.locals().clone(),
             self.expression().type_().clone(),
@@ -431,12 +436,16 @@ impl ConstBody {
         result?;
         ctx.ensure_balanced()?;
         let return_local = ctx.return_local.clone();
+        let locals = ctx.locals();
+        let block = execution::Block::new(statements, temporaries);
+        let flags = collect_init_flags(&block, &locals, self.knowns(), context)?;
         execution::Body::new(
             self.syn_repr().ident().clone(),
-            ctx.locals(),
+            locals,
             Vec::new(),
             return_local,
-            execution::Block::new(statements, temporaries),
+            block,
+            flags,
             self.knowns().clone(),
         )
     }

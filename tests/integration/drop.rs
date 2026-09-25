@@ -1474,49 +1474,14 @@ fn field_reassigned_after_a_move_is_dropped_again() {
     );
 }
 
+/// Rust has no way to build a struct, variant or tuple one field at a time, so a field can only
+/// be written into a value that is already there. Writing one into a value that is not is
+/// rejected, which is also why an assignment needs no initialization flag of its own.
 #[test]
-fn partially_initialized_struct_drops_only_the_initialized_field() {
-    // NOTE: real Rust doesn't allow this.
-    assert_output(
+fn field_by_field_initialization_is_rejected() {
+    assert_error!(
         r#"
         struct S(u32);
-
-        impl Drop for S {
-            fn drop(&mut self) {
-                println!("{}", self.0);
-            }
-        }
-
-        struct P {
-            a: S,
-            b: u32,
-        }
-
-        fn main() {
-            let mut p: P;
-            p.a = S(1);
-            println!("{}", 100);
-        }
-        "#,
-        "
-        100
-        1
-        ",
-    );
-}
-
-#[test]
-fn field_by_field_initialization_drops_every_field() {
-    // NOTE: real Rust doesn't allow this.
-    assert_output(
-        r#"
-        struct S(u32);
-
-        impl Drop for S {
-            fn drop(&mut self) {
-                println!("{}", self.0);
-            }
-        }
 
         struct P {
             a: S,
@@ -1527,14 +1492,17 @@ fn field_by_field_initialization_drops_every_field() {
             let mut p: P;
             p.a = S(1);
             p.b = S(2);
-            println!("{}", 100);
         }
         "#,
-        "
-        100
-        1
-        2
-        ",
+        @"
+    Error: cannot assign to `p.a` while binding `p` is uninitialized
+        ╭─[ main.rs:10:5 ]
+        │
+     10 │     p.a = S(1);
+        │     ─────┬────
+        │          ╰────── uninitialized
+    ────╯
+    "
     );
 }
 
@@ -1702,13 +1670,84 @@ fn move_out_of_type_implementing_drop() {
         "#,
         @"
     Error: cannot partially move out of struct `crate::P` that implements `Drop`
-        ╭─[ main.rs:16:9 ]
+        ╭─[ main.rs:17:7 ]
         │
-     16 │     let p = P { a: S(1) };
-        │         ┬
-        │         ╰── partially uninitialized
+     17 │     f(p.a);
+        │       ─┬─
+        │        ╰─── partially uninitialized
     ────╯
     "
+    );
+}
+
+/// Assigning a field of a value that is whole is not taking it apart: the old field is dropped,
+/// the new one takes its place, and the value is still whole when its own `Drop` runs.
+#[test]
+fn field_assignment_on_a_whole_value_implementing_drop() {
+    assert_output(
+        r#"
+        struct S(u32);
+
+        impl Drop for S {
+            fn drop(&mut self) {
+                println!("{}", self.0);
+            }
+        }
+
+        struct P {
+            a: S,
+        }
+
+        impl Drop for P {
+            fn drop(&mut self) {
+                println!("{}", 9);
+            }
+        }
+
+        fn main() {
+            let mut p = P { a: S(1) };
+            p.a = S(2);
+            println!("{}", 100);
+        }
+        "#,
+        "
+        1
+        100
+        9
+        2
+        ",
+    );
+}
+
+#[test]
+fn generic_local_is_dropped_once_instantiated() {
+    assert_output(
+        r#"
+        struct S(u32);
+
+        impl Drop for S {
+            fn drop(&mut self) {
+                println!("{}", self.0);
+            }
+        }
+
+        fn hold<T>(value: T) {
+            let kept = value;
+            println!("{}", 50);
+        }
+
+        fn main() {
+            hold(S(1));
+            hold(7_u32);
+            println!("{}", 100);
+        }
+        "#,
+        "
+        50
+        1
+        50
+        100
+        ",
     );
 }
 

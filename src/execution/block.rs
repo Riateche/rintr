@@ -20,10 +20,11 @@ impl Block {
     }
 
     /// Visit every place mentioned anywhere in this block, including nested blocks.
-    pub fn for_each_place(&self, f: &mut impl FnMut(&Place)) {
+    pub fn try_for_each_place(&self, f: &mut impl FnMut(&Place) -> Result<()>) -> Result<()> {
         for statement in &self.statements {
-            statement.for_each_place(f);
+            statement.try_for_each_place(f)?;
         }
+        Ok(())
     }
 
     pub fn substitute_params(&self, context: SubstitutionContext<'_>) -> Result<Self> {

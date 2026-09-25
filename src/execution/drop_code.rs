@@ -4,10 +4,10 @@ use {
     crate::{
         bail,
         definitions::{EnumVariantDiscriminantValue, Knowns, ResolvedTraitImpl},
-        error::{Context, Result, WithErrSpan},
+        error::{Context, ErrorLevel, Result, WithErrSpan},
         execution::{ExecutionContext, MemoryRef, call_function},
         operators::WELL_KNOWN_TRAITS,
-        packages::TraitRequest,
+        packages::{Definitions, TraitRequest},
         type_::{Type, load_pointee},
     },
     proc_macro2::Span,
@@ -80,7 +80,13 @@ fn drop_aggregate(
     memory: &MemoryRef,
     span: &Span,
 ) -> Result<()> {
-    if let Some(drop_impl) = find_drop_impl(context, type_) {
+    // Type should be concrete - no `Knowns` needed.
+    if let Some(drop_impl) = find_drop_impl(
+        context.interpreter,
+        type_,
+        &Knowns::EMPTY,
+        context.error_level,
+    ) {
         let drop_fn = drop_impl.method(&Ident::new("drop", span.clone()))?;
         let drop_arg_memory = context.frame.drop_arg_memory()?;
         drop_arg_memory.store_value(&memory.addr())?;
@@ -141,20 +147,19 @@ fn drop_aggregate(
 }
 
 /// The `Drop` implementation for `type_`, if it has one.
-/// implementation" means.
 pub fn find_drop_impl(
-    context: &ExecutionContext<'_, '_>,
+    context: Definitions<'_>,
     type_: &Type,
+    knowns: &Knowns,
+    error_level: ErrorLevel,
 ) -> Option<ResolvedTraitImpl> {
     // TODO: how to detect no impl or error?
-    // Type should be concrete - no `Knowns` needed.
     context
-        .interpreter
         .trait_impl(
             type_,
             TraitRequest::Path(&WELL_KNOWN_TRAITS.drop),
-            &Knowns::EMPTY,
-            context.error_level,
+            knowns,
+            error_level,
         )
         .ok()
 }

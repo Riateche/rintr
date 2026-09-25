@@ -5,7 +5,7 @@ use {
         definitions::{EnumVariantDiscriminantValue, FunctionDefinition, Knowns},
         error::{Context, ErrorLevel, Result, WithErrSpan},
         execution::{
-            CallFrame, LocalState, Memory, MemoryRef, Stack, call_function,
+            CallFrame, Memory, MemoryRef, Stack, call_function,
             drop_code::find_drop_impl,
             place::{Operand, Place, Projection},
         },
@@ -55,7 +55,7 @@ impl<'a, 'b> ExecutionContext<'a, 'b> {
         }
         // Type should be concrete - no `Knowns` needed.
         if !self.interpreter.is_copy(type_, &Knowns::EMPTY) {
-            self.frame.set_place_initialized(place, false);
+            self.frame.set_place_initialized(place, false)?;
             memory.unset()?;
         }
         Ok(())
@@ -65,16 +65,16 @@ impl<'a, 'b> ExecutionContext<'a, 'b> {
         self.consume_place(&operand.place, memory, &operand.type_)
     }
 
+    /// Drop whatever is already at `place`, so an assignment can overwrite it.
     pub fn execute_drop_for_place(
         &mut self,
         place: &Place,
         type_: &Type,
         memory: &MemoryRef,
     ) -> Result<()> {
-        let state = self.frame.state_of_place(place);
         let span = place.local.ident().span().clone();
-        self.drop_value(Some(place), &span, &state, memory, type_)?;
-        self.frame.set_place_initialized(place, false);
+        self.drop_value(place, &span, memory, type_)?;
+        self.frame.set_place_initialized(place, false)?;
         Ok(())
     }
 
@@ -103,50 +103,40 @@ impl<'a, 'b> ExecutionContext<'a, 'b> {
     pub fn execute_drop(&mut self, local: &LocalId) -> Result<()> {
         let type_ = self.frame.local_type(local)?.clone();
         let memory = self.frame.local_memory(local)?;
-        let Some(state) = self.frame.set_uninitialized(local) else {
-            // Fully uninitialized, nothing to do.
-            return Ok(());
-        };
+        let place = Place::local(local.clone());
         let span = local.ident().span().clone();
-        self.drop_value(
-            Some(&Place::local(local.clone())),
-            &span,
-            &state,
-            &memory,
-            &type_,
-        )?;
+        self.drop_value(&place, &span, &memory, &type_)?;
+        self.frame.set_place_initialized(&place, false)?;
         memory.unset()?;
         Ok(())
     }
 
+    /// Drop what is still initialized at `place`, as determined by the init flags.
     fn drop_value(
         &mut self,
-        place: Option<&Place>,
+        place: &Place,
         span: &Span,
-        state: &LocalState,
         memory: &MemoryRef,
         type_: &Type,
     ) -> Result<()> {
-        if state.is_uninitialized() {
+        if !self.frame.is_place_partially_initialized(place)? {
             return Ok(());
         }
-        if state.is_fully_initialized() {
+        if self.frame.is_place_initialized(place)? {
             return self.call_drop_code(memory, type_, span);
         }
-        self.drop_partially_initialized_value(place, span, state, memory, type_)
+        self.drop_partially_initialized_value(place, span, memory, type_)
     }
 
     /// Drop what is left of a value some of whose fields have been moved away.
     ///
-    /// The drop code of a type cannot do this on its own: it is written per type, while
-    /// which fields are still there is per place. So the walk down to the initialized
-    /// sub-places stays here, and only those reach the drop code. Deciding it during
-    /// lowering, where the drops are scheduled, is where this belongs eventually.
+    /// The drop code of a type cannot do this on its own: it is written per type, while which
+    /// fields are still there is per place. So the walk down to the still-owned sub-places
+    /// stays here; which of them those are is now a flag rather than a guess.
     fn drop_partially_initialized_value(
         &mut self,
-        place: Option<&Place>,
+        place: &Place,
         span: &Span,
-        state: &LocalState,
         memory: &MemoryRef,
         type_: &Type,
     ) -> Result<()> {
@@ -156,16 +146,9 @@ impl<'a, 'b> ExecutionContext<'a, 'b> {
                 for (index, field) in type_.fields().iter().enumerate() {
                     let size = field.byte_size(self.interpreter)?;
                     let projection = Projection::Field { index, name: None };
-                    let field_state = state.project(&projection);
-                    let field_place = place.map(|place| place.clone().project(projection));
+                    let field_place = place.clone().project(projection);
                     let field_memory = memory.slice(pos..pos + size)?;
-                    self.drop_value(
-                        field_place.as_ref(),
-                        span,
-                        &field_state,
-                        &field_memory,
-                        field,
-                    )?;
+                    self.drop_value(&field_place, span, &field_memory, field)?;
                     pos += size;
                 }
             }
@@ -176,27 +159,24 @@ impl<'a, 'b> ExecutionContext<'a, 'b> {
                 let size = type_.element_layout(self.interpreter)?;
                 for index in 0..count {
                     let projection = Projection::unnamed_field(index);
-                    let item_state = state.project(&projection);
-                    let item_place = place.map(|place| place.clone().project(projection));
+                    let item_place = place.clone().project(projection);
                     let item_memory = memory.slice(index * size..(index + 1) * size)?;
-                    self.drop_value(
-                        item_place.as_ref(),
-                        span,
-                        &item_state,
-                        &item_memory,
-                        type_.item(),
-                    )?;
+                    self.drop_value(&item_place, span, &item_memory, type_.item())?;
                 }
             }
             Type::Enum(_) | Type::Struct(_) => {
-                // Running `Drop::drop` needs the whole value, so there is nothing sensible
-                // to do once a field has been moved away.
-                if find_drop_impl(self, type_).is_some() {
+                // Running `Drop::drop` needs the whole value, so there is nothing sensible to
+                // do once a field has been moved away. `collect_drop_flags` rejects a body that
+                // could get here, so reaching it means the two disagree.
+                if find_drop_impl(self.interpreter, type_, &Knowns::EMPTY, self.error_level)
+                    .is_some()
+                {
                     bail!(Error::new(
-                        ErrorId::MoveOutOfTypeImplementingDrop,
+                        ErrorId::Internal,
                         span,
                         format!(
-                            "cannot partially move out of {} that implements `Drop`",
+                            "`{}` is partially initialized but implements `Drop`; \
+                             analysis should have rejected this",
                             type_.description_for_error()
                         ),
                         "partially uninitialized",
@@ -252,16 +232,9 @@ impl<'a, 'b> ExecutionContext<'a, 'b> {
                         index: field.index(),
                         name: field.ident().cloned(),
                     };
-                    let field_state = state.project(&projection);
-                    let field_place = place.map(|place| place.clone().project(projection));
+                    let field_place = place.clone().project(projection);
                     let field_memory = fields_memory.slice(pos..pos + size)?;
-                    self.drop_value(
-                        field_place.as_ref(),
-                        span,
-                        &field_state,
-                        &field_memory,
-                        field.type_(),
-                    )?;
+                    self.drop_value(&field_place, span, &field_memory, field.type_())?;
                     pos += size;
                 }
             }

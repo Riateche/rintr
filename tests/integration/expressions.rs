@@ -400,6 +400,32 @@ fn read_of_uninitialized_binding() {
     );
 }
 
+/// A zero-sized value has no bytes to mark uninitialized, and a `Copy` one is never moved out
+/// of, so neither the memory nor the move machinery would notice. Its initialization flag is
+/// what does -- which is why every local gets one, `Copy` or not.
+#[test]
+fn read_of_uninitialized_zero_sized_copy_binding() {
+    assert_error!(
+        r#"
+        fn take(unit: ()) {}
+
+        fn main() {
+            let u: ();
+            take(u);
+        }
+        "#,
+        @"
+    Error: attempt to use binding `u` without initializing it
+       ╭─[ main.rs:5:10 ]
+       │
+     5 │     take(u);
+       │          ┬
+       │          ╰── uninitialized
+    ───╯
+    "
+    );
+}
+
 #[test]
 fn read_of_conditionally_initialized_binding() {
     assert_error!(

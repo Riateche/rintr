@@ -8,7 +8,8 @@ use {
         definitions::{FunctionDefinition, FunctionImplementation},
         error::{Error, ErrorId, ErrorLevel, Result, WithErrSpan},
         execution::{
-            CallFrame, ExecutionContext, MemoryRef, Stack, execute_drop_code, with_execution_stack,
+            CallFrame, ExecutionContext, InitFlags, MemoryRef, Stack, execute_drop_code,
+            with_execution_stack,
         },
     },
     indexmap::IndexMap,
@@ -32,10 +33,17 @@ fn call_main_function_inner(
     let interpreter = context.definitions();
     let locals_stack_memory = IndexMap::new();
     let local_types = IndexMap::new();
+    let flags = InitFlags::default();
     let mut stack = Stack::new(interpreter.memory, interpreter.stack_config)?;
     // The first `CallFrame` is always empty. `Body::execute` builds the real one
     // from the body's own locals.
-    let mut frame = CallFrame::new(MemoryRef::empty(), &locals_stack_memory, &local_types);
+    let mut frame = CallFrame::new(
+        MemoryRef::empty(),
+        &locals_stack_memory,
+        &local_types,
+        &flags,
+        0..0,
+    );
     let mut execution_context = ExecutionContext {
         interpreter,
         stdout: Some(&context.stdout),

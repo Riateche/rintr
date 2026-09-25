@@ -3,92 +3,17 @@ use {
         Error, ErrorId, bail,
         error::{Context, ErrorLevel, Result},
         execution::{
-            MemoryRef,
+            InitFlagId, InitFlags, MemoryRef,
             frame_layout::DROP_ARG_MEMORY,
-            place::{Operand, Place, Projection},
+            place::{Operand, Place},
         },
         type_::Type,
         type_check::LocalId,
     },
     indexmap::IndexMap,
-    std::{borrow::Cow, ops::Range},
+    proc_macro2::Span,
+    std::ops::Range,
 };
-
-#[derive(Debug, Clone)]
-#[allow(dead_code)]
-pub enum LocalState {
-    Uninitialized,
-    Initialized,
-    Partial {
-        states: IndexMap<Projection, LocalState>,
-        other_initialized: bool,
-    },
-}
-
-#[allow(dead_code)]
-impl LocalState {
-    pub fn new(initialized: bool) -> Self {
-        if initialized {
-            LocalState::Initialized
-        } else {
-            LocalState::Uninitialized
-        }
-    }
-
-    pub fn is_fully_initialized(&self) -> bool {
-        match self {
-            LocalState::Uninitialized => false,
-            LocalState::Initialized => true,
-            LocalState::Partial {
-                states,
-                other_initialized,
-            } => {
-                // TODO: what if all sub-places are initialized but `other_initialized` is false?
-                *other_initialized && states.values().all(|s| s.is_fully_initialized())
-            }
-        }
-    }
-
-    /// Returns `true` if the local state is [`Uninitialized`].
-    ///
-    /// [`Uninitialized`]: LocalState::Uninitialized
-    #[must_use]
-    pub fn is_uninitialized(&self) -> bool {
-        matches!(self, Self::Uninitialized)
-    }
-
-    /// Returns `true` if the local state is [`Initialized`].
-    ///
-    /// [`Initialized`]: LocalState::Initialized
-    #[must_use]
-    pub fn is_initialized(&self) -> bool {
-        matches!(self, Self::Initialized)
-    }
-
-    /// Returns `true` if the local state is [`Partial`].
-    ///
-    /// [`Partial`]: LocalState::Partial
-    #[must_use]
-    pub fn is_partial(&self) -> bool {
-        matches!(self, Self::Partial { .. })
-    }
-
-    pub fn project(&self, projection: &Projection) -> Cow<'_, LocalState> {
-        match self {
-            LocalState::Uninitialized | LocalState::Initialized => Cow::Borrowed(self),
-            LocalState::Partial {
-                states,
-                other_initialized,
-            } => {
-                if let Some(state) = states.get(projection) {
-                    Cow::Borrowed(state)
-                } else {
-                    Cow::Owned(LocalState::new(*other_initialized))
-                }
-            }
-        }
-    }
-}
 
 /// Locals of a single function or const invocation.
 #[derive(Debug)]
@@ -99,7 +24,11 @@ pub struct CallFrame<'a> {
     /// collide, and a recursive call gets a fresh frame.
     locals_stack_memory: &'a IndexMap<LocalId, Range<usize>>,
     local_types: &'a IndexMap<LocalId, Type>,
-    local_states: IndexMap<LocalId, LocalState>,
+    /// Places that need initialization tracking. The state
+    /// itself is stored in the stack memory.
+    init_flags: &'a InitFlags,
+    /// One byte per flag, in flag order, so a flag's subtree is a sub-range of this.
+    init_flags_memory: Range<usize>,
 }
 
 impl<'a> CallFrame<'a> {
@@ -107,12 +36,15 @@ impl<'a> CallFrame<'a> {
         stack_memory: MemoryRef,
         locals_stack_memory: &'a IndexMap<LocalId, Range<usize>>,
         local_types: &'a IndexMap<LocalId, Type>,
+        init_flags: &'a InitFlags,
+        init_flags_memory: Range<usize>,
     ) -> Self {
         Self {
             stack_memory,
             locals_stack_memory,
             local_types,
-            local_states: IndexMap::new(),
+            init_flags,
+            init_flags_memory,
         }
     }
 
@@ -130,128 +62,139 @@ impl<'a> CallFrame<'a> {
         self.stack_memory.slice(range.clone())
     }
 
-    pub fn set_initialized(&mut self, ident: LocalId) {
-        self.local_states.insert(ident, LocalState::Initialized);
+    pub fn set_all_uninitialized(&mut self) -> Result<()> {
+        self.init_flag_memory(0..self.init_flags_memory.len())?
+            .fill(0)
     }
 
-    /// Mark local as uninitialized and return its previous state.
-    pub fn set_uninitialized(&mut self, ident: &LocalId) -> Option<LocalState> {
-        self.local_states.swap_remove(ident)
+    /// The bytes of the flags numbered `flags`, which is a range of [`FlagId`] indices -- not
+    /// of frame offsets.
+    fn init_flag_memory(&self, flags: Range<usize>) -> Result<MemoryRef> {
+        let base = self.init_flags_memory.start;
+        self.stack_memory
+            .slice(base + flags.start..base + flags.end)
     }
 
-    #[allow(dead_code)]
-    pub fn is_fully_initialized(&self, ident: &LocalId) -> bool {
-        self.local_states
-            .get(ident)
-            .is_some_and(|s| s.is_fully_initialized())
+    /// Returns true if the corresponding place has been marked as initialized.
+    /// Ignores child flags.
+    pub fn init_flag_value(&self, id: InitFlagId) -> Result<bool> {
+        self.init_flag_memory(id.index()..id.index() + 1)?
+            .load_value::<bool>()
     }
 
-    pub fn set_place_initialized(&mut self, place: &Place, initialized: bool) {
-        let mut state = self
-            .local_states
-            .entry(place.local.clone())
-            .or_insert(LocalState::Uninitialized);
-        for projection in &place.projections {
-            match state {
-                LocalState::Uninitialized => {
-                    *state = LocalState::Partial {
-                        other_initialized: false,
-                        states: IndexMap::new(),
-                    };
-                }
-                LocalState::Initialized => {
-                    *state = LocalState::Partial {
-                        other_initialized: true,
-                        states: IndexMap::new(),
-                    };
-                }
-                LocalState::Partial { .. } => {}
-            }
-
-            let LocalState::Partial {
-                states,
-                other_initialized,
-            } = state
-            else {
-                unreachable!()
-            };
-            state = states
-                .entry(projection.clone())
-                .or_insert_with(|| LocalState::new(*other_initialized));
+    /// Set this place's flag and every flag nested in it.
+    ///
+    /// Writing a whole value initializes its fields with it; moving it away takes them with it.
+    /// Both are one write, because a subtree of flags is a contiguous range of bytes.
+    ///
+    /// Each local has a corresdponding init flag. Other places only have an init flag if
+    /// there is a statement that moves out of that place. A write *through* a place (`*r = v`)
+    /// doesn't require an init flag. The flag path stops at the deref.
+    pub fn set_place_initialized(&mut self, place: &Place, initialized: bool) -> Result<()> {
+        if !place.is_init_flag_path() {
+            return Ok(());
         }
-        *state = if initialized {
-            LocalState::Initialized
-        } else {
-            LocalState::Uninitialized
+        let Some(id) = self.init_flags.exact(place) else {
+            return Ok(());
         };
+        self.init_flag_memory(self.init_flags.subtree(id))?
+            .fill(u8::from(initialized))
     }
 
-    pub fn is_place_fully_initialized(&self, place: &Place) -> bool {
-        let Some(mut state) = self.local_states.get(&place.local) else {
-            return false;
-        };
-        for projection in &place.projections {
-            match state {
-                LocalState::Uninitialized => {
-                    return false;
-                }
-                LocalState::Initialized => {
-                    return true;
-                }
-                LocalState::Partial {
-                    states,
-                    other_initialized,
-                } => {
-                    if let Some(next_state) = states.get(projection) {
-                        state = next_state;
-                    } else {
-                        return *other_initialized;
-                    };
-                }
-            }
+    /// Mark a whole local, and everything in it, initialized.
+    pub fn set_initialized(&mut self, ident: LocalId) -> Result<()> {
+        self.set_place_initialized(&Place::local(ident), true)
+    }
+
+    /// Whether every part of this place is initialized.
+    pub fn is_place_initialized(&self, place: &Place) -> Result<bool> {
+        let path = place.flag_path();
+        // For a place reached through a deref, we only need to check init flag
+        // for the pointer that reaches it.
+        if path.projections.len() == place.projections.len()
+            && let Some(id) = self.init_flags.exact(&path)
+        {
+            return self
+                .init_flag_memory(self.init_flags.subtree(id))?
+                .are_all_bytes_equal_to(1);
         }
-
-        state.is_fully_initialized()
+        match self.init_flags.closest_parent(&path) {
+            Some(id) => self.init_flag_value(id),
+            None => Ok(true),
+        }
     }
 
-    pub fn ensure_operand_initialized(&mut self, operand: &Operand) -> Result<()> {
-        if !self.is_place_fully_initialized(&operand.place) {
-            bail!(Error::new(
-                ErrorId::UninitializedPlace,
-                &operand.span,
-                format!(
-                    "attempt to use {}`{}` without initializing it",
-                    if operand.place.projections.is_empty() {
-                        "binding "
-                    } else {
-                        ""
-                    },
-                    operand.place
-                ),
-                "uninitialized",
-                ErrorLevel::Detailed
-            ));
+    /// Whether any part of this place is initialized, i.e. whether there is anything to drop.
+    pub fn is_place_partially_initialized(&self, place: &Place) -> Result<bool> {
+        let Some(id) = self.init_flags.exact(&place.flag_path()) else {
+            // Nothing tracks part of it, so it is all or nothing.
+            return self.is_place_initialized(place);
+        };
+        let all_clear = self
+            .init_flag_memory(self.init_flags.subtree(id))?
+            .are_all_bytes_equal_to(0)?;
+        Ok(!all_clear)
+    }
+
+    /// The place-level check behind every read.
+    pub fn ensure_operand_initialized(&self, operand: &Operand) -> Result<()> {
+        if self.is_place_initialized(&operand.place)? {
+            return Ok(());
+        }
+        bail!(Error::new(
+            ErrorId::UninitializedPlace,
+            &operand.span,
+            format!(
+                "attempt to use {}`{}` without initializing it",
+                if operand.place.projections.is_empty() {
+                    "binding "
+                } else {
+                    ""
+                },
+                operand.place
+            ),
+            "uninitialized",
+            ErrorLevel::Detailed
+        ));
+    }
+
+    /// The check behind writing part of a value: `p.a = v` needs a `p` to write into.
+    ///
+    /// Rust has no way to build a struct, variant or tuple one field at a time, so the only
+    /// reason a field can be written on its own is that the value is already there -- possibly
+    /// minus that very field, which is what makes `p.a = v` after `drop(p.a)` legal.
+    ///
+    /// So every value the write reaches *through* has to be there, one flag each: `p`'s own flag
+    /// speaks for the part of `p` nothing was moved out of, and a tracked `p.a` speaks for
+    /// itself. An untracked prefix has nothing of its own to say -- whichever tracked ancestor
+    /// covers it is checked by the same walk.
+    pub fn ensure_place_writable(&self, place: &Place, span: &Span) -> Result<()> {
+        let mut prefix = place.flag_path().parent();
+        while let Some(current) = prefix {
+            if let Some(id) = self.init_flags.exact(&current)
+                && !self.init_flag_value(id)?
+            {
+                bail!(Error::new(
+                    ErrorId::UninitializedPlace,
+                    span,
+                    format!(
+                        "cannot assign to `{place}` while {}`{current}` is uninitialized",
+                        if current.projections.is_empty() {
+                            "binding "
+                        } else {
+                            ""
+                        }
+                    ),
+                    "uninitialized",
+                    ErrorLevel::Detailed
+                ));
+            }
+            prefix = current.parent();
         }
         Ok(())
     }
 
-    #[allow(dead_code)]
-    pub fn state_of_place(&self, place: &Place) -> LocalState {
-        let Some(mut state) = self.local_states.get(&place.local).cloned() else {
-            return LocalState::Uninitialized;
-        };
-        for projection in &place.projections {
-            state = state.project(projection).into_owned();
-        }
-        state
-    }
-
     pub fn drop_arg_memory(&self) -> Result<MemoryRef> {
         self.stack_memory.slice(DROP_ARG_MEMORY)
-    }
-
-    #[allow(dead_code)]
-    pub fn local_states(&self) -> &IndexMap<LocalId, LocalState> {
-        &self.local_states
     }
 }

@@ -389,7 +389,7 @@ impl ConstDefinition {
             .get_or_parse(
                 &(parent.clone(), ident.clone()),
                 || self.cyclic_body_error(error_level),
-                || self.generic_body(context, error_level)?.lower(),
+                || self.generic_body(context, error_level)?.lower(context),
             )?;
         body.substitute_params(SubstitutionContext::new(
             context,

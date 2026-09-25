@@ -40,7 +40,7 @@ use {
         bail,
         definitions::SubstitutionContext,
         error::{Error, ErrorId, Result, WithErrSpan, unsupported},
-        execution::{ExecutionContext, MemoryRef, Place},
+        execution::{ExecutionContext, MemoryRef, Place, Projection},
         type_::Type,
         type_check::{LocalId, context::AnalysisContext},
     },
@@ -239,6 +239,55 @@ impl Pattern {
             )),
             PatternKind::Tuple(pattern) => pattern.match_value(place, value, context),
             PatternKind::Wild(_) => Ok(true),
+        }
+    }
+
+    /// Visit every place this pattern moves out of when it matches a value at `base`.
+    ///
+    /// Mirrors the projections [`match_value`](Self::match_value) builds.
+    ///
+    /// `f` also receives the type of what lives at each place.
+    pub fn for_each_consumed_place(&self, base: &Place, f: &mut impl FnMut(&Place, &Type)) {
+        match &self.kind {
+            PatternKind::NewBinding(pattern) => {
+                if let Some(subpattern) = pattern.subpattern() {
+                    subpattern.for_each_consumed_place(base, f);
+                }
+                // A pattern's type is the type of the value it matches.
+                f(base, &self.type_);
+            }
+            PatternKind::StructOrVariant(pattern) => {
+                for field in pattern.fields.fields() {
+                    let place = base.clone().project(Projection::Field {
+                        index: field.field_definition.index(),
+                        name: field.field_definition.ident().cloned(),
+                    });
+                    field.pattern.for_each_consumed_place(&place, f);
+                }
+            }
+            PatternKind::Tuple(pattern) => {
+                for (index, field) in pattern.fields.iter().enumerate() {
+                    let place = base
+                        .clone()
+                        .project(Projection::Field { index, name: None });
+                    field.for_each_consumed_place(&place, f);
+                }
+            }
+            // Only one case ever runs, but any of them might, so every place they name has to
+            // be tracked.
+            PatternKind::Or(pattern) => {
+                for case in &pattern.cases {
+                    case.for_each_consumed_place(base, f);
+                }
+            }
+            PatternKind::Parenthesized(pattern) => pattern.inner.for_each_consumed_place(base, f),
+            PatternKind::Const(_)
+            | PatternKind::Literal(_)
+            | PatternKind::Range(_)
+            | PatternKind::Reference(_)
+            | PatternKind::Rest(_)
+            | PatternKind::Slice(_)
+            | PatternKind::Wild(_) => {}
         }
     }
 

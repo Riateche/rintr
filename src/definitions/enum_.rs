@@ -804,7 +804,7 @@ fn parse_discriminant_repr(
     // stay usable as memory references in the next.
     // TODO: deallocate
     let output_memory = context.memory.allocate(discriminant_type.byte_size(), 1)?;
-    let body = body.lower()?;
+    let body = body.lower(context)?;
     let value = execute_const_body(context, &body, &output_memory, error_level)
         .or_err_span(item.ident.span())?;
     let value = match discriminant_type {

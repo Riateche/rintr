@@ -8,13 +8,13 @@
 use {
     crate::{
         bail,
-        definitions::{Knowns, StructOrVariantDefinition},
+        definitions::StructOrVariantDefinition,
         ensure,
         error::{Context, Error, ErrorId, Result, WithErrSpan, unsupported},
         execution::{
             Block, Body, CallFrame, ExecutionContext, FrameLayout, MemoryRef, StackFrame,
             Statement, call_function, cast_value, evaluate_const,
-            place::{Operand, Place, Projection},
+            place::{Operand, Place, Projection, field_at},
             rvalue::{AggregateKind, Callee, Rvalue},
             statement::Arm,
         },
@@ -120,7 +120,14 @@ impl Body {
         output_memory: &MemoryRef,
         kind: BodyKind,
     ) -> Result<()> {
-        let mut frame = CallFrame::new(stack_frame.memory().clone(), &layout.locals, self.locals());
+        let mut frame = CallFrame::new(
+            stack_frame.memory().clone(),
+            &layout.locals,
+            self.locals(),
+            self.flags(),
+            layout.init_flags_memory.clone(),
+        );
+        frame.set_all_uninitialized()?;
 
         ensure!(
             arguments.len() == self.arguments().len(),
@@ -131,7 +138,7 @@ impl Body {
         );
         for (local, value) in self.arguments().iter().zip(arguments) {
             frame.local_memory(local)?.set_from(value)?;
-            frame.set_initialized(local.clone());
+            frame.set_initialized(local.clone())?;
         }
 
         let mut context = ExecutionContext {
@@ -206,12 +213,13 @@ impl Statement {
     fn execute(&self, body: &Body, context: &mut ExecutionContext<'_, '_>) -> Result<Flow> {
         match self {
             Statement::Assign { place, value, span } => {
+                context.frame.ensure_place_writable(place, span)?;
                 let (memory, type_) = place.resolve(body, span, context)?;
                 context.execute_drop_for_place(place, &type_, &memory)?;
                 // The statement's span is not attached here: an rvalue that fails already
                 // reports where, and adding the assignment on top buries it.
                 value.execute(body, &memory, &type_, span, context)?;
-                context.frame.set_place_initialized(place, true);
+                context.frame.set_place_initialized(place, true)?;
                 Ok(Flow::Normal)
             }
             Statement::Bind {
@@ -397,7 +405,8 @@ impl Place {
             match projection {
                 Projection::Field { index, .. } => {
                     let (offset, field_type) =
-                        field_at(&type_, *index, context).or_err_span(span)?;
+                        field_at(&type_, *index, context.interpreter, context.error_level)
+                            .or_err_span(span)?;
                     let size = field_type
                         .byte_size(context.interpreter)
                         .or_err_span(span)?;
@@ -425,44 +434,6 @@ impl Place {
         }
         Ok((memory, type_))
     }
-}
-
-/// The offset and type of the field at `index`, for a struct or a tuple.
-fn field_at(
-    type_: &Type,
-    index: usize,
-    context: &mut ExecutionContext<'_, '_>,
-) -> Result<(usize, Type)> {
-    let field_types: Vec<Type> = match type_ {
-        Type::Struct(struct_type) => {
-            // Type should be concrete - no `Knowns` needed.
-            let definition = struct_type.struct_definition(
-                context.interpreter,
-                &Knowns::EMPTY,
-                context.error_level,
-            )?;
-            let fields = definition.fields();
-            (0..fields.len())
-                .map(|index| fields.field_type(index).cloned())
-                .collect::<Result<_>>()?
-        }
-        Type::Tuple(tuple) => tuple.fields().to_vec(),
-        Type::Array(array) => {
-            let item_size = array.item().byte_size(context.interpreter)?;
-            return Ok((item_size * index, array.item().clone()));
-        }
-        _ => bail!(context.error_level, "`{type_}` has no fields"),
-    };
-    let field_type = field_types
-        .get(index)
-        .context(context.error_level, "no such field")?
-        .clone();
-    // A field's offset is the sum of the sizes of the fields declared before it.
-    let mut offset = 0;
-    for field in &field_types[..index] {
-        offset += field.byte_size(context.interpreter)?;
-    }
-    Ok((offset, field_type))
 }
 
 impl Rvalue {
