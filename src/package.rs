@@ -71,7 +71,7 @@ pub struct Package {
     /// definition is a lazy-stage result. It is also not always serializable -- native
     /// implementations are function pointers installed over `core`'s definitions at startup.
     #[serde(skip)]
-    definitions: PackageDefinitions,
+    definitions: PackageCaches,
 }
 
 /// Memoized definitions for one package's items, keyed by the item's scope path.
@@ -79,7 +79,7 @@ pub struct Package {
 /// Consts are keyed by their parent scope and name instead, because a free-standing const
 /// introduces no scope of its own.
 #[derive(Debug, Default)]
-pub struct PackageDefinitions {
+pub struct PackageCaches {
     pub structs: Cache<ScopePath, StructDefinition>,
     pub enums: Cache<ScopePath, EnumDefinition>,
     pub functions: Cache<ScopePath, FunctionDefinition>,
@@ -129,7 +129,7 @@ impl Package {
             trait_impls: IndexMap::new(),
             impls_by_scope: IndexMap::new(),
             failed_impls_by_item_name: IndexMap::new(),
-            definitions: PackageDefinitions::default(),
+            definitions: PackageCaches::default(),
         })
     }
 
@@ -141,7 +141,7 @@ impl Package {
         &self.config
     }
 
-    pub fn definitions(&self) -> &PackageDefinitions {
+    pub fn definitions(&self) -> &PackageCaches {
         &self.definitions
     }
 
