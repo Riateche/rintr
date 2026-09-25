@@ -1139,7 +1139,7 @@ pub fn override_builtins(context: &mut InterpreterContext, overflow_checks: bool
             .as_type()
             .context(ErrorLevel::Detailed, "expected type parameter")
             .or_err_span(input.call_span)?
-            .byte_size(input.context.interpreter)
+            .byte_size(input.context.definitions)
             .or_err_span(input.call_span)?;
         input.output_memory.store_and_clone(&output)
     })?;
@@ -1180,13 +1180,13 @@ fn indexed_length_and_stride(
             memory
                 .slice(size_of::<usize>()..2 * size_of::<usize>())?
                 .load_value::<usize>()?,
-            slice.element_size(context.interpreter)?,
+            slice.element_size(context.definitions)?,
         )),
         Type::Array(array) => Ok((
             array
                 .length_value()
                 .context(ErrorLevel::Detailed, "array length is not a concrete value")?,
-            array.item().byte_size(context.interpreter)?,
+            array.item().byte_size(context.definitions)?,
         )),
         other => bail!(ErrorLevel::Detailed, "cannot index `{other}`"),
     }
@@ -1304,7 +1304,7 @@ fn const_eval_select(input: BuiltinFunctionInput<'_, '_, '_>) -> Result<MemoryRe
     let mut pos = 0;
     for field in args_type.fields() {
         let size = field
-            .byte_size(input.context.interpreter)
+            .byte_size(input.context.definitions)
             .or_err_span(input.call_span)?;
         split_args.push(args.slice(pos..pos + size)?);
         pos += size;
@@ -1378,7 +1378,7 @@ fn drop_in_place(input: BuiltinFunctionInput<'_, '_, '_>) -> Result<MemoryRef> {
     // A pointer to a slice is wide, and following it yields the `[T; n]`,
     // which is what makes dropping the elements of a slice possible.
     let (memory, target) =
-        load_pointee(&input.arguments[0].value, target, input.context.interpreter)
+        load_pointee(&input.arguments[0].value, target, input.context.definitions)
             .or_err_span(input.call_span)?;
     input
         .context
@@ -1399,10 +1399,10 @@ fn transmute(input: BuiltinFunctionInput<'_, '_, '_>) -> Result<MemoryRef> {
         .context(ErrorLevel::Detailed, "expected type parameter")
         .or_err_span(input.call_span)?;
     let src_size = src_type
-        .byte_size(input.context.interpreter)
+        .byte_size(input.context.definitions)
         .or_err_span(input.call_span)?;
     let dst_size = dst_type
-        .byte_size(input.context.interpreter)
+        .byte_size(input.context.definitions)
         .or_err_span(input.call_span)?;
     if src_size != dst_size {
         bail!(Error::new(

@@ -93,7 +93,7 @@ fn deref_trait(context: &AnalysisContext<'_>, mutable: bool) -> Result<TraitInst
         &WELL_KNOWN_TRAITS.deref
     };
     Ok(TraitInstance::new(
-        context.interpreter.scopes.trait_item(path)?.clone(),
+        context.definitions.scopes.trait_item(path)?.clone(),
         Vec::new(),
     ))
 }
@@ -159,7 +159,7 @@ pub fn deref_lookup(
             return Ok(TypeDerefInfo::NoDerefMut);
         }
         let method = wanted
-            .definition(context.interpreter, context.knowns, error_level)?
+            .definition(context.definitions, context.knowns, error_level)?
             .item(&method_ident(mutable, span))?
             .as_method()
             .context(error_level, "trait item is not a method")?
@@ -176,7 +176,7 @@ pub fn deref_lookup(
     }
 
     // Not being derefable is an ordinary outcome here, not a failure worth a message.
-    let Ok(deref_impl) = context.interpreter.trait_impl(
+    let Ok(deref_impl) = context.definitions.trait_impl(
         type_,
         TraitRequest::Instance(&deref),
         context.knowns,
@@ -195,7 +195,7 @@ pub fn deref_lookup(
         .clone();
 
     let wanted_impl = if mutable {
-        let Ok(impl_) = context.interpreter.trait_impl(
+        let Ok(impl_) = context.definitions.trait_impl(
             type_,
             TraitRequest::Instance(&wanted),
             context.knowns,

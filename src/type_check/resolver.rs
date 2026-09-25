@@ -117,7 +117,7 @@ pub fn resolve_function_or_const(
         .collect_vec();
 
     let mut context = AnalysisContext {
-        interpreter: context,
+        definitions: context,
         syn_repr: &input.syn_repr,
         type_: &input.type_,
         binding_frames: &mut binding_frames,
@@ -179,7 +179,7 @@ pub fn resolve_function_or_const(
                             self_binding,
                             type_.clone(),
                             syn_pattern,
-                            context.interpreter,
+                            context.definitions,
                         ),
                         type_ascription: Some(type_.clone()),
                         init_value: Some(LocalInitValue::Argument(pos)),
@@ -329,7 +329,7 @@ fn resolve_locals_and_block(
         if let Some(new_local) = results.add_value(
             local
                 .substitute_params(SubstitutionContext::new(
-                    context.interpreter,
+                    context.definitions,
                     context.current_type_substitutions,
                     context.knowns,
                     ErrorLevel::Detailed,

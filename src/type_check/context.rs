@@ -47,7 +47,7 @@ impl UnknownFactory {
 pub const MAX_STRENGTH: u32 = 4;
 
 pub struct AnalysisContext<'a> {
-    pub interpreter: Definitions<'a>,
+    pub definitions: Definitions<'a>,
     pub syn_repr: &'a SynFnOrConst,
     pub type_: &'a Type,
     pub known_params: &'a [Parameter],
@@ -89,7 +89,7 @@ impl<'a> AnalysisContext<'a> {
     where
         'a: 'm,
     {
-        SubstitutionContext::new(self.interpreter, mapping, self.knowns, self.error_level)
+        SubstitutionContext::new(self.definitions, mapping, self.knowns, self.error_level)
     }
 
     /// A [`ResolutionContext`] for paths written in the body being analysed, along with the
@@ -97,7 +97,7 @@ impl<'a> AnalysisContext<'a> {
     pub fn resolution(&mut self) -> (ResolutionContext<'_>, &mut UnknownFactory) {
         (
             ResolutionContext {
-                definitions: self.interpreter,
+                definitions: self.definitions,
                 scope_path: &self.scope_path,
                 knowns: self.knowns,
                 error_level: self.error_level,
@@ -112,7 +112,7 @@ impl<'a> AnalysisContext<'a> {
 
     pub fn parse_type(&mut self, type_: &syn::Type) -> Result<Type> {
         syn_type_to_type(
-            self.interpreter,
+            self.definitions,
             &self.scope_path,
             type_,
             PathContext::Regular,
@@ -219,7 +219,7 @@ impl<'a> AnalysisContext<'a> {
             scope_path: new_scope_path,
             pop_frame_on_drop: true,
 
-            interpreter: self.interpreter,
+            definitions: self.definitions,
             syn_repr: self.syn_repr,
             type_: self.type_,
             known_params: self.known_params,

@@ -45,7 +45,7 @@ fn call_main_function_inner(
         0..0,
     );
     let mut execution_context = ExecutionContext {
-        interpreter,
+        definitions: interpreter,
         stdout: Some(&context.stdout),
         frame: &mut frame,
         stack: &mut stack,
@@ -128,7 +128,7 @@ pub fn call_function(
                     context.error_level,
                 ));
             }
-            let body = function.lowered_body(context.interpreter, context.error_level)?;
+            let body = function.lowered_body(context.definitions, context.error_level)?;
             body.execute(context, &arguments, output_memory)?;
             Ok(output_memory.clone())
         }

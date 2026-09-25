@@ -33,7 +33,7 @@ impl RepeatExpression {
         // Evaluated here rather than in `resolve`, which runs once per iteration of the
         // resolution loop: the length is fixed by the syntax and must not be re-derived.
         let length = evaluate_const_param_expr(
-            context.interpreter,
+            context.definitions,
             &context.scope_path,
             &syn_repr.len,
             &Type::USIZE,
@@ -76,7 +76,7 @@ impl RepeatExpression {
         if context.ensure_full_resolution
             && !self.value.type_.has_params()
             && !context
-                .interpreter
+                .definitions
                 .is_copy(&self.value.type_, context.knowns)
         {
             results.add(Err(Error::new(

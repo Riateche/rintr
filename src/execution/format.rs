@@ -495,7 +495,6 @@ mod tests {
         crate::{
             definitions::Knowns,
             execution::{Block, InitFlags, InitFlagsBuilder, Statement},
-            packages::Definitions,
         },
         proc_macro2::Span,
         syn::Ident,

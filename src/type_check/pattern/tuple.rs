@@ -74,7 +74,7 @@ impl TuplePattern {
         for (index, field) in self.fields.iter().enumerate() {
             let size = field
                 .type_
-                .byte_size(context.interpreter)
+                .byte_size(context.definitions)
                 .or_err_span(&field.syn_repr.span())?;
             let field_value = value.slice(pos..pos + size)?;
             let field_place = place

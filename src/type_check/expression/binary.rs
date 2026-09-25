@@ -125,7 +125,7 @@ impl BinaryExpression {
                         ));
                     }
                     let impls = context
-                        .interpreter
+                        .definitions
                         .trait_impls(
                             &self.left.type_,
                             TraitRequest::Path(trait_path),
@@ -228,7 +228,7 @@ impl BinaryExpression {
             binary_op_to_trait(&self.syn_repr.op, context.error_level)?;
 
         let trait_instance = TraitInstance::new(
-            context.interpreter.scopes.trait_item(trait_path)?.clone(),
+            context.definitions.scopes.trait_item(trait_path)?.clone(),
             vec![self.right.type_.clone().into()],
         );
 
@@ -240,14 +240,14 @@ impl BinaryExpression {
             .contains(&trait_instance)
         {
             trait_instance
-                .definition(context.interpreter, context.knowns, context.error_level)?
+                .definition(context.definitions, context.knowns, context.error_level)?
                 .item(&method_ident)?
                 .as_method()
                 .context(context.error_level, "trait item is not a method")?
                 .clone()
         } else {
             context
-                .interpreter
+                .definitions
                 .trait_impl(
                     &self.left.type_,
                     TraitRequest::Instance(&trait_instance),

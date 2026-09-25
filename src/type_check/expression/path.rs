@@ -137,7 +137,7 @@ pub fn parse_path_expression(
         }
         ValueDefinition::ConstParameter(param) => {
             let type_ = syn_type_to_type(
-                context.interpreter,
+                context.definitions,
                 param.declaration_scope_path(),
                 param.type_(),
                 PathContext::Regular,

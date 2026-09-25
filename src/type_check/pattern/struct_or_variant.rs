@@ -117,11 +117,11 @@ impl StructOrVariantPattern {
                     span: field.syn_repr.span().into_owned(),
                 })
             };
-            let offset = fields_definition.field_offset(&member, context.interpreter)?;
+            let offset = fields_definition.field_offset(&member, context.definitions)?;
             let size = field
                 .field_definition
                 .type_()
-                .byte_size(context.interpreter)
+                .byte_size(context.definitions)
                 .or_err_span(&field.syn_repr.span())?;
             let value_slice = fields_value.slice(offset..offset + size)?;
             let field_place = place.clone().project(Projection::Field {

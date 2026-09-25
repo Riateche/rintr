@@ -488,7 +488,7 @@ fn enum_as_scalar_source(
         ));
     }
     let definition =
-        enum_type.enum_definition(context.interpreter, &Knowns::EMPTY, ErrorLevel::Detailed)?;
+        enum_type.enum_definition(context.definitions, &Knowns::EMPTY, ErrorLevel::Detailed)?;
     let variants = definition.variants();
     if !variants.iter().all(|variant| variant.fields().is_unit()) {
         return Err(invalid(
