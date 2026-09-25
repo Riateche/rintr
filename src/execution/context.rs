@@ -62,7 +62,10 @@ impl<'a, 'b> ExecutionContext<'a, 'b> {
     }
 
     pub fn consume_operand(&mut self, operand: &Operand, memory: &MemoryRef) -> Result<()> {
-        self.consume_place(&operand.place, memory, &operand.type_)
+        if !operand.is_copy {
+            self.consume_place(&operand.place, memory, &operand.type_)?;
+        }
+        Ok(())
     }
 
     /// Drop whatever is already at `place`, so an assignment can overwrite it.

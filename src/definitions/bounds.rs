@@ -246,7 +246,7 @@ fn verify_bound(
     // requirement and is verified once the substitution that settles it happens.
     if type_.has_unknowns()
         || trait_instance.has_unknowns()
-        || type_.has_type_params()
+        || type_.has_params()
         || trait_instance.has_type_params()
     {
         return Ok(());

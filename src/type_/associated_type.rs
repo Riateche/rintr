@@ -39,7 +39,7 @@ impl UnresolvedAssociatedType {
     pub fn substitute_params(&self, context: SubstitutionContext<'_>) -> Result<Type> {
         let new_self_type = self.self_type.substitute_params(context)?;
         let new_trait = self.trait_.substitute_params(context)?;
-        if !new_self_type.has_type_params() {
+        if !new_self_type.has_params() {
             let impl_ = context
                 .definitions
                 .trait_impl(

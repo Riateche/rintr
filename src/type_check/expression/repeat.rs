@@ -74,7 +74,7 @@ impl RepeatExpression {
         // generic element type is skipped entirely, so `fn f<T>(x: T) { [x; 2]; }` is caught
         // at the call site rather than here.
         if context.ensure_full_resolution
-            && !self.value.type_.has_type_params()
+            && !self.value.type_.has_params()
             && !context
                 .interpreter
                 .is_copy(&self.value.type_, context.knowns)

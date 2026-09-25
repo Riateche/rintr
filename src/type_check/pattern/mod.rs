@@ -38,17 +38,17 @@ use {
     },
     crate::{
         bail,
-        definitions::SubstitutionContext,
+        definitions::{Knowns, SubstitutionContext},
         error::{Error, ErrorId, Result, WithErrSpan, unsupported},
         execution::{ExecutionContext, MemoryRef, Place, Projection},
+        packages::Definitions,
         type_::Type,
         type_check::{LocalId, context::AnalysisContext},
     },
     derive_more::From,
     proc_macro2::Span,
     serde::{Deserialize, Serialize},
-    std::borrow::Cow,
-    std::sync::Arc,
+    std::{borrow::Cow, sync::Arc},
     syn::spanned::Spanned,
 };
 
@@ -105,22 +105,31 @@ impl SynPat {
 pub struct Pattern {
     kind: PatternKind,
     pub type_: Type,
+    is_copy: bool,
     pub syn_repr: SynPat,
 }
 
 impl Pattern {
     /// A pattern introducing one binding of a known type, for an argument the source
     /// doesn't spell out as a pattern (the `self` receiver).
-    pub fn new_binding(ident: LocalId, type_: Type, syn_repr: syn::PatIdent) -> Self {
+    pub fn new_binding(
+        ident: LocalId,
+        type_: Type,
+        syn_repr: syn::PatIdent,
+        definitions: Definitions<'_>,
+    ) -> Self {
         Self {
             kind: NewBindingPattern::new(ident, None, Arc::new(syn_repr.clone())).into(),
+            // During execution, type should be concrete - no `Knowns` needed.
+            // Outside of execution, `is_copy` field is unused.
+            is_copy: definitions.is_copy(&type_, &Knowns::EMPTY),
             type_,
             syn_repr: SynPat::Pat(Arc::new(syn::Pat::Ident(syn_repr))),
         }
     }
 
     /// A pattern that matches anything and binds nothing.
-    pub fn new_wild(type_: Type, span: &Span) -> Self {
+    pub fn new_wild(type_: Type, span: &Span, definitions: Definitions<'_>) -> Self {
         let syn_repr = syn::PatWild {
             attrs: Vec::new(),
             underscore_token: syn::token::Underscore {
@@ -129,6 +138,7 @@ impl Pattern {
         };
         Self {
             kind: PatternKind::Wild(syn_repr.clone()),
+            is_copy: definitions.is_copy(&type_, &Knowns::EMPTY),
             type_,
             syn_repr: SynPat::Pat(Arc::new(syn::Pat::Wild(syn_repr))),
         }
@@ -177,6 +187,7 @@ impl Pattern {
                 }
             },
             type_: Type::Unknown(context.create_unknown_type()),
+            is_copy: false,
             syn_repr: Arc::new(syn_repr).into(),
         })
     }
@@ -218,7 +229,7 @@ impl Pattern {
             PatternKind::Const(pattern) => pattern.match_value(value, context),
             PatternKind::StructOrVariant(pattern) => pattern.match_value(place, value, context),
             PatternKind::NewBinding(pattern) => {
-                pattern.match_value(&self.type_, place, value, context)
+                pattern.match_value(&self.type_, self.is_copy, place, value, context)
             }
             PatternKind::Literal(pattern) => pattern.match_value(value, context),
             PatternKind::Or(pattern) => pattern.match_value(place, value, context),
@@ -398,9 +409,14 @@ impl Pattern {
     }
 
     pub fn substitute_params(&self, context: SubstitutionContext<'_>) -> Result<Self> {
+        let type_ = self.type_.substitute_params(context)?;
+        // During execution, type should be concrete - no `Knowns` needed.
+        // Outside of execution, `is_copy` field is unused.
+        let is_copy = context.definitions.is_copy(&type_, &Knowns::EMPTY);
         Ok(Self {
             kind: self.kind.substitute_params(context)?,
-            type_: self.type_.substitute_params(context)?,
+            type_,
+            is_copy,
             syn_repr: self.syn_repr.clone(),
         })
     }

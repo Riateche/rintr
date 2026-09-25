@@ -194,7 +194,7 @@ impl Display for ParameterValue {
 impl ParameterValue {
     pub fn has_params(&self) -> bool {
         match self {
-            ParameterValue::Type(type_) => type_.has_type_params(),
+            ParameterValue::Type(type_) => type_.has_params(),
             ParameterValue::Const(value) => {
                 value.is_param() || value.is_infer() || value.is_unknown()
             }

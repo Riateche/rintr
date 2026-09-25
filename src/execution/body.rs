@@ -25,6 +25,7 @@ pub struct Body {
     /// Places that need initialization status tracking at runtime.
     /// Storage for them is decided per instantiation by [`Body::frame_layout`].
     flags: InitFlags,
+    frame_layout: Option<FrameLayout>,
     // TODO: remove?
     knowns: Knowns,
 }
@@ -39,6 +40,51 @@ impl Body {
         block: Block,
         flags: InitFlags,
         knowns: Knowns,
+        context: Definitions<'_>,
+    ) -> Result<Self> {
+        Self::new_inner(
+            name,
+            locals,
+            arguments,
+            return_place,
+            block,
+            flags,
+            knowns,
+            Some(context),
+        )
+    }
+
+    #[cfg(test)]
+    pub fn new_for_test(
+        name: Ident,
+        locals: IndexMap<LocalId, Type>,
+        arguments: Vec<LocalId>,
+        return_place: LocalId,
+        block: Block,
+        flags: InitFlags,
+        knowns: Knowns,
+    ) -> Result<Self> {
+        Self::new_inner(
+            name,
+            locals,
+            arguments,
+            return_place,
+            block,
+            flags,
+            knowns,
+            None,
+        )
+    }
+
+    fn new_inner(
+        name: Ident,
+        locals: IndexMap<LocalId, Type>,
+        arguments: Vec<LocalId>,
+        return_place: LocalId,
+        block: Block,
+        flags: InitFlags,
+        knowns: Knowns,
+        context: Option<Definitions<'_>>,
     ) -> Result<Self> {
         for (local, type_) in &locals {
             if type_.has_inference_variables() {
@@ -73,6 +119,11 @@ impl Body {
             Ok(())
         })?;
         Ok(Self {
+            frame_layout: if let Some(context) = context {
+                frame_layout(&flags, &locals, context)?
+            } else {
+                None
+            },
             name,
             locals,
             arguments,
@@ -117,30 +168,6 @@ impl Body {
         BodyDisplay::new(self)
     }
 
-    /// Lay the flags out, then the locals end to end in declaration order.
-    ///
-    /// One byte per flag, in flag order, so a flag's subtree -- which is a contiguous range of
-    /// [`FlagId`](crate::execution::FlagId)s -- is a contiguous range of bytes, and setting a
-    /// whole value's state is one write rather than one per part. Flags come first so they form
-    /// a single range a new frame can zero in one go.
-    pub fn frame_layout(&self, context: Definitions<'_>) -> Result<FrameLayout> {
-        let flags_memory = DROP_ARG_MEMORY.end..DROP_ARG_MEMORY.end + self.flags.len();
-        let mut offset = flags_memory.end;
-        let mut locals = IndexMap::new();
-        for (local, type_) in &self.locals {
-            // The local's own name is a better location for an unsized-type error than
-            // the call site the frame is being built for.
-            let size = type_.byte_size(context).or_err_span(local.ident())?;
-            locals.insert(local.clone(), offset..offset + size);
-            offset += size;
-        }
-        Ok(FrameLayout {
-            locals,
-            init_flags_memory: flags_memory,
-            size: offset,
-        })
-    }
-
     /// Instantiate this body's generic parameters.
     ///
     /// Only three things mention a type: the `locals` map, the definitions an rvalue names,
@@ -161,6 +188,7 @@ impl Body {
             locals.insert(local.clone(), type_.substitute_params(context)?);
         }
         Ok(Self {
+            frame_layout: frame_layout(&self.flags, &locals, context.definitions)?,
             name: self.name.clone(),
             locals,
             arguments: self.arguments.clone(),
@@ -171,4 +199,40 @@ impl Body {
             knowns,
         })
     }
+
+    pub fn frame_layout(&self) -> Option<&FrameLayout> {
+        self.frame_layout.as_ref()
+    }
+}
+
+/// Lay the flags out, then the locals end to end in declaration order.
+///
+/// One byte per flag, in flag order, so a flag's subtree -- which is a contiguous range of
+/// [`FlagId`](crate::execution::FlagId)s -- is a contiguous range of bytes, and setting a
+/// whole value's state is one write rather than one per part. Flags come first so they form
+/// a single range a new frame can zero in one go.
+fn frame_layout(
+    flags: &InitFlags,
+    locals: &IndexMap<LocalId, Type>,
+    context: Definitions<'_>,
+) -> Result<Option<FrameLayout>> {
+    if locals.values().any(|t| t.has_params()) {
+        return Ok(None);
+    }
+
+    let flags_memory = DROP_ARG_MEMORY.end..DROP_ARG_MEMORY.end + flags.len();
+    let mut offset = flags_memory.end;
+    let mut output_locals = IndexMap::new();
+    for (local, type_) in locals {
+        // The local's own name is a better location for an unsized-type error than
+        // the call site the frame is being built for.
+        let size = type_.byte_size(context).or_err_span(local.ident())?;
+        output_locals.insert(local.clone(), offset..offset + size);
+        offset += size;
+    }
+    Ok(Some(FrameLayout {
+        locals: output_locals,
+        init_flags_memory: flags_memory,
+        size: offset,
+    }))
 }

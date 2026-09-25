@@ -7,7 +7,7 @@
 
 use {
     crate::{
-        bail,
+        ErrorLevel, bail,
         definitions::StructOrVariantDefinition,
         ensure,
         error::{Context, Error, ErrorId, Result, WithErrSpan, unsupported},
@@ -89,7 +89,10 @@ impl Body {
         output_memory: &MemoryRef,
         kind: BodyKind,
     ) -> Result<()> {
-        let layout = self.frame_layout(context.interpreter)?;
+        let layout = self.frame_layout().context(
+            ErrorLevel::Detailed,
+            "missing frame layout at body execution",
+        )?;
         // The body's own name is a better location for a stack overflow than the call site,
         // which is only wherever the recursion happened to run out.
         let stack_frame = context
@@ -99,7 +102,7 @@ impl Body {
         let outcome = self.execute_in_frame(
             context,
             &stack_frame,
-            &layout,
+            layout,
             arguments,
             output_memory,
             kind,

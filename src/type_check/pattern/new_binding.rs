@@ -95,6 +95,7 @@ impl NewBindingPattern {
     pub fn match_value(
         &self,
         self_type: &Type,
+        self_type_is_copy: bool,
         place: &Place,
         source_memory: &MemoryRef,
         context: &mut ExecutionContext<'_, '_>,
@@ -108,7 +109,9 @@ impl NewBindingPattern {
         let memory = context.frame.local_memory(&self.ident)?;
         memory.set_from(source_memory)?;
         context.frame.set_initialized(self.ident.clone())?;
-        context.consume_place(place, source_memory, self_type)?;
+        if !self_type_is_copy {
+            context.consume_place(place, source_memory, self_type)?;
+        }
         Ok(true)
     }
 
