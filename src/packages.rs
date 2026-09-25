@@ -14,7 +14,7 @@ use {
         execution::{Memory, StackConfig},
         namespace::{NamespaceKind, TypeNamespaceItemKind},
         operators::WELL_KNOWN_TRAITS,
-        package::{Package, PackageDefinitions},
+        package::{Package, PackageCaches},
         package_config::PackageDependencyConfig,
         package_id::{LANGUAGE_PRELUDE_PACKAGE_ID, PackageId},
         scope::Scope,
@@ -1340,7 +1340,7 @@ impl<'a> Definitions<'a> {
     }
 
     /// Memoized definitions of one package's items.
-    pub fn package_definitions(&self, package_id: &PackageId) -> Result<&'a PackageDefinitions> {
+    pub fn package_definitions(&self, package_id: &PackageId) -> Result<&'a PackageCaches> {
         Ok(self.all().package(package_id)?.definitions())
     }
 
