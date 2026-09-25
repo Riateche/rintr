@@ -107,7 +107,7 @@ impl NewBindingPattern {
         // TODO: handle `ref`/`mut` and move semantics.
         let memory = context.frame.local_memory(&self.ident)?;
         memory.set_from(source_memory)?;
-        context.frame.set_initialized(self.ident.clone());
+        context.frame.set_initialized(self.ident.clone())?;
         context.consume_place(place, source_memory, self_type)?;
         Ok(true)
     }

@@ -87,18 +87,18 @@ pub struct Guard {
 
 impl Statement {
     /// Visit every place this statement mentions, including those in nested blocks.
-    pub fn for_each_place(&self, f: &mut impl FnMut(&Place)) {
+    pub fn try_for_each_place(&self, f: &mut impl FnMut(&Place) -> Result<()>) -> Result<()> {
         match self {
             Statement::Assign { place, value, .. } => {
-                place.for_each_place(f);
-                value.for_each_place(f);
+                place.try_for_each_place(f)?;
+                value.try_for_each_place(f)?;
             }
             Statement::Bind {
                 source, else_block, ..
             } => {
-                source.for_each_place(f);
+                source.try_for_each_place(f)?;
                 if let Some(else_block) = else_block {
-                    else_block.for_each_place(f);
+                    else_block.try_for_each_place(f)?;
                 }
             }
             Statement::If {
@@ -106,30 +106,31 @@ impl Statement {
                 then_block,
                 else_block,
             } => {
-                condition.for_each_place(f);
-                then_block.for_each_place(f);
+                condition.try_for_each_place(f)?;
+                then_block.try_for_each_place(f)?;
                 if let Some(else_block) = else_block {
-                    else_block.for_each_place(f);
+                    else_block.try_for_each_place(f)?;
                 }
             }
-            Statement::Loop { body, .. } => body.for_each_place(f),
+            Statement::Loop { body, .. } => body.try_for_each_place(f)?,
             Statement::Match { scrutinee, arms } => {
-                scrutinee.for_each_place(f);
+                scrutinee.try_for_each_place(f)?;
                 for arm in arms {
                     if let Some(guard) = &arm.guard {
-                        guard.block.for_each_place(f);
-                        guard.condition.for_each_place(f);
+                        guard.block.try_for_each_place(f)?;
+                        guard.condition.try_for_each_place(f)?;
                     }
-                    arm.body.for_each_place(f);
+                    arm.body.try_for_each_place(f)?;
                 }
             }
             Statement::Break { .. } | Statement::Continue { .. } | Statement::Return { .. } => {}
             Statement::TemporaryFrame { statements, .. } => {
                 for statement in statements {
-                    statement.for_each_place(f);
+                    statement.try_for_each_place(f)?;
                 }
             }
         }
+        Ok(())
     }
 }
 

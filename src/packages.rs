@@ -1391,6 +1391,16 @@ impl<'a> Definitions<'a> {
             return type_.fields().iter().all(|t| self.is_copy(t, knowns));
         }
 
+        // A bound is the only thing that can answer this for a type parameter: there is no
+        // `impl Copy for T` to find, only `T: Copy` at the point the body was written.
+        if knowns
+            .trait_impls(type_)
+            .iter()
+            .any(|instance| instance.trait_().trait_path() == &WELL_KNOWN_TRAITS.copy)
+        {
+            return true;
+        }
+
         // TODO: how to report errors?
         self.trait_impl(
             type_,

@@ -38,6 +38,7 @@ mod drop_code;
 mod execute;
 mod format;
 mod frame_layout;
+mod init_flags;
 mod memory;
 mod place;
 mod rvalue;
@@ -48,14 +49,15 @@ pub use self::{
     block::Block,
     body::Body,
     call::{call_function, call_main_function},
-    call_frame::{CallFrame, LocalState},
+    call_frame::CallFrame,
     cast::cast_value,
     const_::{evaluate_const, execute_const_body},
     context::ExecutionContext,
-    drop_code::execute_drop_code,
+    drop_code::{execute_drop_code, find_drop_impl},
     frame_layout::FrameLayout,
+    init_flags::{InitFlagId, InitFlags, InitFlagsBuilder},
     memory::{Memory, MemoryBuffer, MemoryLoad, MemoryRef, MemoryStore},
-    place::{Operand, Place, Projection},
+    place::{Operand, Place, Projection, type_of_place},
     rvalue::{AggregateKind, Callee, Rvalue},
     stack::{
         DEFAULT_MAX_CALL_DEPTH, DEFAULT_STACK_SIZE, Stack, StackConfig, StackFrame,

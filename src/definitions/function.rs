@@ -574,7 +574,10 @@ impl FunctionDefinition {
             .get_or_parse(
                 path,
                 || self.cyclic_body_error(path, error_level),
-                || self.generic_body(context, input, error_level)?.lower(),
+                || {
+                    self.generic_body(context, input, error_level)?
+                        .lower(context)
+                },
             )?;
         body.substitute_params(SubstitutionContext::new(
             context,

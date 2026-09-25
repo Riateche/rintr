@@ -125,7 +125,18 @@ impl Display for BodyDisplay<'_> {
             }
             writeln!(f, "    let {}: {type_};", self.name(local))?;
         }
-        if self.body.locals().len() > self.body.arguments().len() {
+        // Only the flags that track part of a local are worth showing: every local has one of
+        // its own, which the declarations above already say.
+        let nested_flags = self
+            .body
+            .flags()
+            .nested()
+            .map(|place| self.place(place))
+            .collect::<Vec<_>>();
+        if !nested_flags.is_empty() {
+            writeln!(f, "    flags {};", nested_flags.iter().format(", "))?;
+        }
+        if self.body.locals().len() > self.body.arguments().len() || !nested_flags.is_empty() {
             writeln!(f)?;
         }
 
@@ -483,7 +494,7 @@ mod tests {
         super::*,
         crate::{
             definitions::Knowns,
-            execution::{Block, Statement},
+            execution::{Block, InitFlags, InitFlagsBuilder, Statement},
         },
         proc_macro2::Span,
         syn::Ident,
@@ -514,6 +525,17 @@ mod tests {
         Rvalue::Literal(syn::Lit::Int(syn::LitInt::new(value, Span::call_site())))
     }
 
+    /// One flag per local, which is what is expected for a body that never
+    /// moves a field out of anything. The nested flags it would add are exercised by the
+    /// lowering integration tests, which have real types to look `Drop` impls up in.
+    fn flags(locals: &IndexMap<LocalId, Type>) -> InitFlags {
+        let mut builder = InitFlagsBuilder::default();
+        for local in locals.keys() {
+            builder.insert(&Place::local(local.clone()));
+        }
+        builder.finish()
+    }
+
     /// A body with `locals` in declaration order; the last one is the return place.
     fn body(
         name: &str,
@@ -529,12 +551,15 @@ mod tests {
             locals.insert(local.clone(), type_.clone());
         }
         locals.insert(return_place.clone(), return_type);
+        let block = Block::new(statements, block_own_bindings);
+        let flags = flags(&locals);
         Body::new(
             ident(name),
             locals.clone(),
             arguments.into_iter().map(|(local, _)| local).collect(),
             return_place,
-            Block::new(statements, block_own_bindings),
+            block,
+            flags,
             Knowns::empty(),
         )
         .expect("invalid body")
@@ -821,12 +846,14 @@ mod tests {
         locals.insert(x.clone(), Type::Unknown(crate::type_::UnknownType::new(7)));
         let return_place = local("_ret");
         locals.insert(return_place.clone(), Type::UNIT);
+        let flags = flags(&locals);
         let error = Body::new(
             ident("bad"),
             locals,
             vec![],
             return_place,
             Block::default(),
+            flags,
             Knowns::empty(),
         )
         .expect_err("a body with an inference variable must be rejected");
@@ -842,12 +869,14 @@ mod tests {
         let return_place = local("_ret");
         let mut locals = IndexMap::new();
         locals.insert(return_place.clone(), Type::UNIT);
+        let flags = flags(&locals);
         let error = Body::new(
             ident("bad"),
             locals,
             vec![stray],
             return_place,
             Block::default(),
+            flags,
             Knowns::empty(),
         )
         .expect_err("an argument that is not a local must be rejected");

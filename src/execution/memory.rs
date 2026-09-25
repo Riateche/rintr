@@ -491,6 +491,15 @@ impl MemoryRef {
         Ok(())
     }
 
+    /// Whether every byte of this reference holds `value`.
+    pub fn are_all_bytes_equal_to(&self, value: u8) -> Result<bool> {
+        let buffer = self.lock_buffer()?;
+        buffer.state.ensure_initialized(self.range.clone())?;
+        Ok(buffer.data[self.range.clone()]
+            .iter()
+            .all(|byte| *byte == value))
+    }
+
     pub fn data_equals(&self, other: &MemoryRef) -> Result<bool> {
         ensure!(
             self.len() == other.len(),

@@ -272,6 +272,7 @@ fn struct_literal_reorders_fields_and_expands_rest() {
     fn build(base: crate::S) -> crate::S {
         let _return: crate::S;
         let _low1: u32;
+        flags base.a, base.c;
 
         {
             _low1 = 1u32;
@@ -300,9 +301,75 @@ fn field_access_is_a_projection() {
         @"
     fn read(s: crate::S) -> u32 {
         let _return: u32;
+        flags s.b;
 
         _return = s.b;
         drop s;
+    }
+    "
+    );
+}
+
+/// A field moved away needs a flag of its own: the struct's own flag comes to mean "the rest
+/// of it", and the drop at the end of the scope consults both.
+#[test]
+fn partial_move_gives_the_moved_field_a_flag() {
+    assert_body!(
+        r#"
+        struct S(u32);
+        struct P { a: S, b: S }
+
+        fn take(s: S) {}
+
+        fn split(p: P) {
+            take(p.a);
+        }
+
+        fn main() {}
+        "#,
+        "split",
+        @"
+    fn split(p: crate::P) -> () {
+        let _return: ();
+        let _low1: ();
+        flags p.a;
+
+        {
+            _low1 = crate::take(p.a);
+            drop _low1;
+        }
+        drop p;
+    }
+    "
+    );
+}
+
+#[test]
+fn copy_field_is_still_listed_as_a_flag() {
+    assert_body!(
+        r#"
+        struct P { a: u32, b: u32 }
+
+        fn take(v: u32) {}
+
+        fn split(p: P) {
+            take(p.a);
+        }
+
+        fn main() {}
+        "#,
+        "split",
+        @"
+    fn split(p: crate::P) -> () {
+        let _return: ();
+        let _low1: ();
+        flags p.a;
+
+        {
+            _low1 = crate::take(p.a);
+            drop _low1;
+        }
+        drop p;
     }
     "
     );
@@ -400,6 +467,7 @@ fn destructuring_let_binds_a_pattern() {
         let _return: u32;
         let _low1: u32;
         let _low2: u32;
+        flags pair.0, pair.1;
 
         {
             _low1 = 1u32;
@@ -1019,6 +1087,7 @@ fn if_let() {
     fn get(e: crate::E) -> u32 {
         let inner: u32;
         let _return: u32;
+        flags e.0;
 
         match e {
             E::A (inner) => {

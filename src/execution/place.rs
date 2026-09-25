@@ -1,9 +1,21 @@
 //! Where a value lives.
 
 use {
-    crate::{Result, definitions::SubstitutionContext, type_::Type, type_check::LocalId},
+    crate::{
+        Result, bail,
+        definitions::{Knowns, SubstitutionContext},
+        error::{Context, ErrorLevel, WithErrSpan},
+        packages::Definitions,
+        type_::Type,
+        type_check::LocalId,
+    },
+    indexmap::IndexMap,
     proc_macro2::Span,
-    std::fmt::{Display, Write},
+    std::{
+        fmt::{Display, Write},
+        hash::{Hash, Hasher},
+        mem::discriminant,
+    },
     syn::Ident,
 };
 
@@ -51,10 +63,52 @@ impl Place {
         self.projections.push(projection);
         self
     }
+
+    /// The part of this place that an initialization flag can describe.
+    ///
+    /// Only the leading run of field projections qualifies. A `Deref` ends it:
+    /// reading or writing through `*r` says nothing about
+    /// whether the local holding `r` is initialized.
+    /// That is also what keeps `self.0` inside a `Drop::drop` body -- which
+    /// is `(*self).0` -- out of the flag table.
+    pub fn flag_path(&self) -> Self {
+        let fields = self
+            .projections
+            .iter()
+            .take_while(|projection| projection.is_field())
+            .cloned()
+            .collect();
+        Self {
+            local: self.local.clone(),
+            projections: fields,
+        }
+    }
+
+    /// Whether this place is entirely described by an initialization flag.
+    pub fn is_init_flag_path(&self) -> bool {
+        self.projections
+            .iter()
+            .all(|projection| projection.is_field())
+    }
+
+    /// This place with its last projection removed, or `None` for a bare local.
+    pub fn parent(&self) -> Option<Self> {
+        let mut projections = self.projections.clone();
+        projections.pop()?;
+        Some(Self {
+            local: self.local.clone(),
+            projections,
+        })
+    }
 }
 
 /// A transformation of a place.
-#[derive(Debug, Clone, PartialEq, Eq, Hash)]
+///
+/// A field's `name` is display-only and deliberately stays out of `PartialEq`/`Hash`: the same
+/// field is named by lowering (from the source) and by the drop walk (from the field definition),
+/// and a place is a key into [`DropFlags`](crate::execution::DropFlags). Comparing the name would
+/// turn a cosmetic difference into a missed flag.
+#[derive(Debug, Clone)]
 pub enum Projection {
     /// Access to a field of a struct, struct-like variant or tuple,
     /// or access to an array element.
@@ -71,6 +125,32 @@ pub enum Projection {
     Index(Place),
 }
 
+impl PartialEq for Projection {
+    fn eq(&self, other: &Self) -> bool {
+        match (self, other) {
+            (Projection::Field { index, .. }, Projection::Field { index: other, .. }) => {
+                index == other
+            }
+            (Projection::Deref, Projection::Deref) => true,
+            (Projection::Index(place), Projection::Index(other)) => place == other,
+            _ => false,
+        }
+    }
+}
+
+impl Eq for Projection {}
+
+impl Hash for Projection {
+    fn hash<H: Hasher>(&self, state: &mut H) {
+        discriminant(self).hash(state);
+        match self {
+            Projection::Field { index, .. } => index.hash(state),
+            Projection::Deref => {}
+            Projection::Index(place) => place.hash(state),
+        }
+    }
+}
+
 impl Projection {
     pub fn unnamed_field(index: usize) -> Self {
         Self::Field { index, name: None }
@@ -82,17 +162,26 @@ impl Projection {
             name: Some(name),
         }
     }
+
+    /// Returns `true` if the projection is [`Field`].
+    ///
+    /// [`Field`]: Projection::Field
+    #[must_use]
+    pub fn is_field(&self) -> bool {
+        matches!(self, Self::Field { .. })
+    }
 }
 
 impl Place {
     /// Visit this place and any place nested in an index projection.
-    pub fn for_each_place(&self, f: &mut impl FnMut(&Place)) {
-        f(self);
+    pub fn try_for_each_place(&self, f: &mut impl FnMut(&Place) -> Result<()>) -> Result<()> {
+        f(self)?;
         for projection in &self.projections {
             if let Projection::Index(index) = projection {
-                index.for_each_place(f);
+                index.try_for_each_place(f)?;
             }
         }
+        Ok(())
     }
 }
 
@@ -114,8 +203,8 @@ impl Operand {
         Self { place, span, type_ }
     }
 
-    pub fn for_each_place(&self, f: &mut impl FnMut(&Place)) {
-        self.place.for_each_place(f);
+    pub fn try_for_each_place(&self, f: &mut impl FnMut(&Place) -> Result<()>) -> Result<()> {
+        self.place.try_for_each_place(f)
     }
 
     pub fn substitute_params(&self, context: SubstitutionContext<'_>) -> Result<Self> {
@@ -125,4 +214,75 @@ impl Operand {
             type_: self.type_.substitute_params(context)?,
         })
     }
+}
+
+/// The offset and type of the field at `index`, for a struct, tuple or array.
+///
+/// A field's offset is the sum of the sizes of the fields declared before it; nothing is padded.
+pub(super) fn field_at(
+    type_: &Type,
+    index: usize,
+    context: Definitions<'_>,
+    error_level: ErrorLevel,
+) -> Result<(usize, Type)> {
+    let field_types: Vec<Type> = match type_ {
+        Type::Struct(struct_type) => {
+            // Type should be concrete - no `Knowns` needed.
+            let definition = struct_type.struct_definition(context, &Knowns::EMPTY, error_level)?;
+            let fields = definition.fields();
+            (0..fields.len())
+                .map(|index| fields.field_type(index).cloned())
+                .collect::<Result<_>>()?
+        }
+        Type::Tuple(tuple) => tuple.fields().to_vec(),
+        Type::Array(array) => {
+            let item_size = array.item().byte_size(context)?;
+            return Ok((item_size * index, array.item().clone()));
+        }
+        _ => bail!(error_level, "`{type_}` has no fields"),
+    };
+    let field_type = field_types
+        .get(index)
+        .context(error_level, "no such field")?
+        .clone();
+    let mut offset = 0;
+    for field in &field_types[..index] {
+        offset += field.byte_size(context)?;
+    }
+    Ok((offset, field_type))
+}
+
+/// The type of what lives at `place`, which must be a [flag path](Place::flag_path).
+///
+/// Unlike `Place::resolve` this needs no frame: it walks types only, which is what lets both
+/// the flag-collection pass and frame layout ask about a place before anything runs.
+///
+/// `None` means the answer depends on which variant of an enum is live. A field of an enum has
+/// one type per variant and only the discriminant says which, so nothing static can name it --
+/// callers treat that as "assume the worst" rather than as an error.
+pub fn type_of_place(
+    locals: &IndexMap<LocalId, Type>,
+    place: &Place,
+    context: Definitions<'_>,
+) -> Result<Option<Type>> {
+    let mut type_ = locals
+        .get(&place.local)
+        .context(ErrorLevel::Detailed, "unknown local")
+        .or_err_span(place.local.ident())?
+        .clone();
+    for projection in &place.projections {
+        let Projection::Field { index, .. } = projection else {
+            bail!(
+                ErrorLevel::Detailed,
+                "`{place}` is not a field path, so it has no static type"
+            );
+        };
+        if matches!(type_, Type::Enum(_)) {
+            return Ok(None);
+        }
+        type_ = field_at(&type_, *index, context, ErrorLevel::Detailed)
+            .or_err_span(place.local.ident())?
+            .1;
+    }
+    Ok(Some(type_))
 }
