@@ -561,7 +561,7 @@ impl FunctionDefinition {
         &self,
         context: Definitions<'_>,
         error_level: ErrorLevel,
-    ) -> Result<execution::Body> {
+    ) -> Result<Arc<execution::Body>> {
         let FunctionImplementation::Regular(input) = &self.0.implementation else {
             bail!(ErrorLevel::Detailed, "not a regular function");
         };
@@ -575,17 +575,24 @@ impl FunctionDefinition {
                 path,
                 || self.cyclic_body_error(path, error_level),
                 || {
-                    self.generic_body(context, input, error_level)?
-                        .lower(context)
+                    Ok(Arc::new(
+                        self.generic_body(context, input, error_level)?
+                            .lower(context)?,
+                    ))
                 },
             )?;
-        body.substitute_params(SubstitutionContext::new(
-            context,
-            &mapping,
-            &self.0.knowns,
-            error_level,
+        if mapping.is_empty() {
+            return Ok(body);
+        }
+        Ok(Arc::new(
+            body.substitute_params(SubstitutionContext::new(
+                context,
+                &mapping,
+                &self.0.knowns,
+                error_level,
+            ))
+            .or_err_span(self.0.ident.span())?,
         ))
-        .or_err_span(self.0.ident.span())
     }
 
     /// The analysed body before any type arguments are applied.

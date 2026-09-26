@@ -94,8 +94,8 @@ pub struct PackageCaches {
     pub function_bodies: Cache<ScopePath, FunctionBody>,
     /// The same bodies, lowered. Lowering is per function, not per instantiation: a call
     /// site substitutes its type arguments into a clone of the lowered form.
-    pub lowered_bodies: Cache<ScopePath, execution::Body>,
-    pub lowered_const_bodies: Cache<(ScopePath, Ident), execution::Body>,
+    pub lowered_bodies: Cache<ScopePath, Arc<execution::Body>>,
+    pub lowered_const_bodies: Cache<(ScopePath, Ident), Arc<execution::Body>>,
     pub const_bodies: Cache<(ScopePath, Ident), ConstBody>,
     /// Bounds declared by each scope's owner, computed on first request.
     pub bounds: Cache<ScopePath, Bounds>,
