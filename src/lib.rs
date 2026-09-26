@@ -35,6 +35,7 @@ mod error;
 mod execution;
 mod import;
 mod init_scopes;
+mod instantiations;
 mod namespace;
 mod operators;
 mod package;
@@ -110,7 +111,7 @@ impl Interpreter {
     }
 
     pub fn remove_package(&mut self, id: &PackageId) -> Result<()> {
-        self.context.scopes.remove_package(id)
+        self.context.remove_package(id)
     }
 
     pub fn load_package(
@@ -153,7 +154,7 @@ impl Interpreter {
     }
 
     pub fn add_empty_crate(&mut self, package_id: PackageId) -> Result<()> {
-        self.context.scopes.add_package(Package::new(
+        self.context.add_package(Package::new(
             PackageConfig {
                 package_id: package_id.clone(),
                 crate_name: Ident::new(package_id.display(), Span::call_site()),
@@ -172,7 +173,6 @@ impl Interpreter {
         dependency_crate_name: &str,
     ) -> Result<()> {
         self.context
-            .scopes
             .add_dependency(dependant, dependency, dependency_crate_name)
     }
 
@@ -345,13 +345,15 @@ impl Interpreter {
     }
 
     pub fn remove_crate(&mut self, package_id: &PackageId) -> Result<()> {
-        self.context.scopes.remove_package(package_id)
+        self.context.remove_package(package_id)
     }
 
     pub fn set_overflow_checks_enabled(&mut self, value: bool) {
         if self.context.overflow_checks != value {
             self.context.overflow_checks = value;
             override_builtins(&mut self.context, value).expect("failed to override builtins");
+            // The override patches `builtin` on already-memoized definitions.
+            self.context.instantiations.clear();
         }
     }
 

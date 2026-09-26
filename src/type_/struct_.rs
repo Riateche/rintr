@@ -57,17 +57,20 @@ impl StructType {
         knowns: &Knowns,
         error_level: ErrorLevel,
     ) -> Result<StructDefinition> {
-        let definition = context
-            .scopes
-            .struct_item(&self.struct_scope_path)?
-            .definition(context, error_level)?;
-        let mapping = definition.params().create_mapping(&self.params)?;
-        definition.substitute_params(SubstitutionContext::new(
-            context,
-            &mapping,
-            knowns,
-            error_level,
-        ))
+        let key = (self.clone(), knowns.clone(), error_level);
+        context.instantiations.structs.get_or_compute(&key, || {
+            let definition = context
+                .scopes
+                .struct_item(&self.struct_scope_path)?
+                .definition(context, error_level)?;
+            let mapping = definition.params().create_mapping(&self.params)?;
+            definition.substitute_params(SubstitutionContext::new(
+                context,
+                &mapping,
+                knowns,
+                error_level,
+            ))
+        })
     }
 
     pub fn try_byte_size(&self, context: Definitions<'_>) -> Result<Option<usize>> {
