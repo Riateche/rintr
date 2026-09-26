@@ -379,7 +379,7 @@ impl ConstDefinition {
         &self,
         context: Definitions<'_>,
         error_level: ErrorLevel,
-    ) -> Result<execution::Body> {
+    ) -> Result<Arc<execution::Body>> {
         let parent = &self.0.parent_scope_path;
         let ident = &self.0.ident;
         // Lowering happens once per const; only the substitution is per use site.
@@ -389,15 +389,25 @@ impl ConstDefinition {
             .get_or_parse(
                 &(parent.clone(), ident.clone()),
                 || self.cyclic_body_error(error_level),
-                || self.generic_body(context, error_level)?.lower(context),
+                || {
+                    Ok(Arc::new(
+                        self.generic_body(context, error_level)?.lower(context)?,
+                    ))
+                },
             )?;
-        body.substitute_params(SubstitutionContext::new(
-            context,
-            &self.impl_or_trait_param_mapping(),
-            self.knowns(),
-            error_level,
+        let mapping = self.impl_or_trait_param_mapping();
+        if mapping.is_empty() {
+            return Ok(body);
+        }
+        Ok(Arc::new(
+            body.substitute_params(SubstitutionContext::new(
+                context,
+                &mapping,
+                self.knowns(),
+                error_level,
+            ))
+            .or_err_span(self.0.ident.span())?,
         ))
-        .or_err_span(self.0.ident.span())
     }
 
     /// The analysed body before any type arguments are applied.
