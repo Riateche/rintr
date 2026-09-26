@@ -12,6 +12,7 @@ use {
             Context, Error, ErrorDetail, ErrorId, ErrorLevel, Result, WithErrSpan, unsupported,
         },
         execution::{Memory, StackConfig},
+        instantiations::Instantiations,
         namespace::{NamespaceKind, TypeNamespaceItemKind},
         operators::WELL_KNOWN_TRAITS,
         package::{Package, PackageCaches},
@@ -1324,14 +1325,22 @@ pub struct Definitions<'a> {
     pub scopes: ItemGraph<'a>,
     pub memory: &'a Memory,
     pub stack_config: StackConfig,
+    /// Definitions with their type arguments applied, memoized across all packages.
+    pub instantiations: &'a Instantiations,
 }
 
 impl<'a> Definitions<'a> {
-    pub fn new(scopes: &'a Packages, memory: &'a Memory, stack_config: StackConfig) -> Self {
+    pub fn new(
+        scopes: &'a Packages,
+        memory: &'a Memory,
+        stack_config: StackConfig,
+        instantiations: &'a Instantiations,
+    ) -> Self {
         Self {
             scopes: ItemGraph::new(scopes),
             memory,
             stack_config,
+            instantiations,
         }
     }
 

@@ -57,17 +57,20 @@ impl EnumType {
         knowns: &Knowns,
         error_level: ErrorLevel,
     ) -> Result<EnumDefinition> {
-        let definition = context
-            .scopes
-            .enum_item(&self.enum_scope_path)?
-            .definition(context, error_level)?;
-        let mapping = definition.params().create_mapping(&self.params)?;
-        definition.substitute_params(SubstitutionContext::new(
-            context,
-            &mapping,
-            knowns,
-            error_level,
-        ))
+        let key = (self.clone(), knowns.clone(), error_level);
+        context.instantiations.enums.get_or_compute(&key, || {
+            let definition = context
+                .scopes
+                .enum_item(&self.enum_scope_path)?
+                .definition(context, error_level)?;
+            let mapping = definition.params().create_mapping(&self.params)?;
+            definition.substitute_params(SubstitutionContext::new(
+                context,
+                &mapping,
+                knowns,
+                error_level,
+            ))
+        })
     }
 
     pub fn try_byte_size(&self, context: Definitions<'_>) -> Result<Option<usize>> {

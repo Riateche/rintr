@@ -9,6 +9,7 @@ use {
         execution::{Memory, StackConfig},
         import::resolve_imports,
         init_scopes::init_scopes_for_items,
+        instantiations::Instantiations,
         package::Package,
         package_config::PackageConfig,
         package_id::{DEFAULT_PACKAGE_ID, PackageId},
@@ -38,6 +39,8 @@ pub struct InterpreterContext {
     pub package_id: PackageId,
 
     pub memory: Memory,
+
+    pub instantiations: Instantiations,
 
     /// How much room a program gets to run in. The stack itself belongs to the execution,
     /// not to the interpreter -- see [`Stack`](crate::execution::Stack).
@@ -84,7 +87,20 @@ impl StdoutSink {
 impl InterpreterContext {
     /// Narrow this context to what item resolution and later stages may use.
     pub fn definitions(&self) -> Definitions<'_> {
-        Definitions::new(&self.scopes, &self.memory, self.stack_config)
+        Definitions::new(
+            &self.scopes,
+            &self.memory,
+            self.stack_config,
+            &self.instantiations,
+        )
+    }
+
+    pub fn remove_package(&mut self, package_id: &PackageId) -> Result<()> {
+        self.scopes.remove_package(package_id)?;
+        // Instantiation keys are global (see [`Instantiations`]), so an entry can name a package
+        // that is no longer loaded.
+        self.instantiations.clear();
+        Ok(())
     }
 }
 
@@ -123,6 +139,7 @@ impl InterpreterContext {
         let mut context = InterpreterContext {
             scopes: Packages::new(),
             memory: Memory::new(),
+            instantiations: Instantiations::default(),
             stack_config: StackConfig::default(),
             package_id: DEFAULT_PACKAGE_ID.clone(),
             overflow_checks: config.overflow_checks,
@@ -197,6 +214,7 @@ impl InterpreterContext {
             match load_package_from_cache(&path) {
                 Ok(Some(package)) => {
                     self.scopes.add_package(package)?;
+                    self.instantiations.clear();
                     return Ok(());
                 }
                 Ok(None) => {}
@@ -246,10 +264,37 @@ impl InterpreterContext {
     }
 
     fn load_parsed_file(&mut self, scope_path: &ScopePath, ast: &syn::File) -> Result<()> {
+        let result = self.load_parsed_file_inner(scope_path, ast);
+        // Clear cache that is potentially no longer up to date.
+        self.instantiations.clear();
+        result
+    }
+
+    fn load_parsed_file_inner(&mut self, scope_path: &ScopePath, ast: &syn::File) -> Result<()> {
         init_scopes_for_items(self, scope_path, &ast.items)?;
         resolve_imports(self, scope_path.package_id())?;
         // TODO: handle impls inside fns, etc.
         register_impls(self, scope_path, ast.items.iter())?;
+        Ok(())
+    }
+
+    pub fn add_package(&mut self, package: Package) -> Result<()> {
+        self.scopes.add_package(package)?;
+        // Clear cache that is potentially no longer up to date.
+        self.instantiations.clear();
+        Ok(())
+    }
+
+    pub fn add_dependency(
+        &mut self,
+        dependant: &PackageId,
+        dependency: &PackageId,
+        dependency_crate_name: &str,
+    ) -> Result<()> {
+        self.scopes
+            .add_dependency(dependant, dependency, dependency_crate_name)?;
+        // Clear cache that is potentially no longer up to date.
+        self.instantiations.clear();
         Ok(())
     }
 

@@ -14,7 +14,7 @@ use {
         error::{Error, ErrorLevel, Result},
     },
     parking_lot::Mutex,
-    std::{collections::HashMap, hash::Hash},
+    std::{cell::Cell, collections::HashMap, hash::Hash},
 };
 
 /// State of one cache entry.
@@ -77,7 +77,12 @@ impl<K: Eq + Hash + Clone, V: Clone> Cache<K, V> {
             let mut entries = self.entries.lock();
             match entries.get(key) {
                 Some(Slot::Done(value)) => return Ok(value.clone()),
-                Some(Slot::InProgress(Some(partial))) => return Ok(partial.clone()),
+                Some(Slot::InProgress(Some(partial))) => {
+                    // An incomplete definition is about to escape into the caller. Anything
+                    // derived from it must not be memoized -- see [`Memo`].
+                    PARTIAL_EPOCH.set(PARTIAL_EPOCH.get() + 1);
+                    return Ok(partial.clone());
+                }
                 Some(Slot::InProgress(None)) => bail!(on_cycle()),
                 None => {
                     entries.insert(key.clone(), Slot::InProgress(None));
@@ -161,5 +166,75 @@ impl<K: Eq + Hash + Clone, V> Partial<'_, K, V> {
             Some(Slot::InProgress(Some(value))) => f(value),
             _ => bail!(error_level, "no partial definition published yet"),
         }
+    }
+}
+
+thread_local! {
+    /// Bumped whenever an incomplete definition escapes into a caller.
+    ///
+    /// [`Cache::get_or_parse_partial`] hands a re-entrant lookup whatever the parse has
+    /// published so far -- a trait impl with only some of its items. That value is transient:
+    /// the parse overwrites it with the complete one before returning. Anything *derived* from
+    /// it must therefore not be memoized, or the truncated form becomes permanent.
+    ///
+    /// A `Cell` suffices: the context handle is
+    /// not `Sync`, so a re-entrant observer is always the same thread.
+    static PARTIAL_EPOCH: Cell<u64> = const { Cell::new(0) };
+}
+
+/// Memoized results that are a pure function of their key, failures included.
+///
+/// Two things differ from [`Cache`]. There is no cycle detection: a re-entrant request for a
+/// key still being computed recomputes it rather than reporting a cycle. Substitution has
+/// never had cycle detection, so recomputing reproduces today's behaviour exactly, where
+/// publishing an `InProgress` marker would turn code that works today into a cycle error.
+///
+/// And failures *are* stored, which [`Cache`] deliberately does not do. What makes that safe
+/// here is that every key carries its [`ErrorLevel`]: the `Detailed` rerun that builds a
+/// diagnostic looks under a different key than the `Minimal` probe that failed, so it never
+/// inherits a detail-free error. One consequence to be aware of when reading a backtrace: a
+/// replayed `Error` carries the backtrace captured at its *first* occurrence.
+#[derive(Debug)]
+pub struct Memo<K, V> {
+    entries: Mutex<HashMap<K, Result<V>>>,
+}
+
+impl<K, V> Default for Memo<K, V> {
+    fn default() -> Self {
+        Self {
+            entries: Mutex::new(HashMap::new()),
+        }
+    }
+}
+
+impl<K: Eq + Hash + Clone, V: Clone> Memo<K, V> {
+    /// Return the memoized result for `key`, computing it if this is the first request.
+    ///
+    /// `compute` runs with the map unlocked, so it is free to re-enter this memo for other
+    /// keys.
+    pub fn get_or_compute(&self, key: &K, compute: impl FnOnce() -> Result<V>) -> Result<V> {
+        if let Some(result) = self.entries.lock().get(key) {
+            return result.clone();
+        }
+
+        let epoch = PARTIAL_EPOCH.get();
+        let result = compute();
+
+        // An incomplete definition came into view while this ran, so the result may embed it.
+        // Hand it back -- it is what the caller would have computed anyway -- but do not let
+        // the truncated form outlive the parse that published it.
+        if PARTIAL_EPOCH.get() == epoch {
+            self.entries.lock().insert(key.clone(), result.clone());
+        }
+        result
+    }
+
+    /// Drop every entry.
+    pub fn clear(&self) {
+        self.entries.lock().clear();
+    }
+
+    pub fn len(&self) -> usize {
+        self.entries.lock().len()
     }
 }

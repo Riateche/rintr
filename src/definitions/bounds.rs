@@ -11,15 +11,16 @@ use {
     },
     proc_macro2::Span,
     serde::{Deserialize, Serialize},
+    std::hash::{Hash, Hasher},
     syn::{Token, punctuated::Punctuated, spanned::Spanned},
 };
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize)]
 pub enum Requirement {
     Trait(TraitInstance),
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub enum Bound {
     Type {
         type_: Type,
@@ -27,6 +28,23 @@ pub enum Bound {
         span: Span,
     },
     // TODO: lifetime bound
+}
+
+/// Hashed without the span, because `Span` is `Eq` but not `Hash`.
+///
+/// Skipping a field is the safe direction: `span` still takes part in `PartialEq`, so equal
+/// bounds continue to hash equally, and two bounds that differ only in span cost a hash
+/// collision rather than a wrong answer.
+impl Hash for Bound {
+    fn hash<H: Hasher>(&self, state: &mut H) {
+        let Bound::Type {
+            type_,
+            requirements,
+            span: _,
+        } = self;
+        type_.hash(state);
+        requirements.hash(state);
+    }
 }
 
 pub fn parse_requirements(
@@ -167,7 +185,7 @@ pub fn parse_type_param(
     )
 }
 
-#[derive(Debug, Clone, PartialEq, Default, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Hash, Default, Serialize, Deserialize)]
 pub struct Bounds {
     items: Vec<Bound>,
 }
@@ -445,7 +463,7 @@ impl Bounds {
     }
 }
 
-#[derive(Debug, Clone, PartialEq, Default, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Hash, Default, Serialize, Deserialize)]
 pub struct Knowns(Bounds);
 
 impl Knowns {
