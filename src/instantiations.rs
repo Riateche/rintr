@@ -26,8 +26,8 @@ use {
 };
 
 // Substantiation cache keys:
-pub type StructInstantiation = (StructType, Knowns, ErrorLevel);
-pub type EnumInstantiation = (EnumType, Knowns, ErrorLevel);
+pub type StructInstantiation = (StructType, ErrorLevel);
+pub type EnumInstantiation = (EnumType, ErrorLevel);
 pub type TraitInstantiation = (TraitInstance, Knowns, ErrorLevel);
 
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
