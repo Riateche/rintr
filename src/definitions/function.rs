@@ -14,6 +14,7 @@ use {
         ensure,
         error::{Context, Error, ErrorId, ErrorLevel, Result, WithErrSpan},
         execution,
+        instantiations::FunctionBodyInstantiation,
         package_id::CORE_PACKAGE_ID,
         packages::{Definitions, TraitRequest},
         parser::ItemFnNoBody,
@@ -565,10 +566,43 @@ impl FunctionDefinition {
         let FunctionImplementation::Regular(input) = &self.0.implementation else {
             bail!(ErrorLevel::Detailed, "not a regular function");
         };
-        let mapping = self.instantiation_mapping();
+        let impl_params = self.0.impl_or_trait_params.as_ref();
+        if !self.0.params.has_set_params() && !impl_params.is_some_and(Parameters::has_set_params) {
+            return self.generic_lowered_body(context, input, error_level);
+        }
+        let key = FunctionBodyInstantiation {
+            fn_scope_path: self.0.fn_scope_path.clone(),
+            params: self.0.params.values().to_vec(),
+            impl_params: impl_params.map(|p| p.values().to_vec()).unwrap_or_default(),
+            knowns: self.0.knowns.clone(),
+            error_level,
+        };
+        context
+            .instantiations
+            .function_bodies
+            .get_or_compute(&key, || {
+                let body = self.generic_lowered_body(context, input, error_level)?;
+                Ok(Arc::new(
+                    body.substitute_params(SubstitutionContext::new(
+                        context,
+                        &self.instantiation_mapping(),
+                        &self.0.knowns,
+                        error_level,
+                    ))
+                    .or_err_span(self.0.ident.span())?,
+                ))
+            })
+    }
+
+    /// Lowering happens once per function; only the substitution is per call site.
+    fn generic_lowered_body(
+        &self,
+        context: Definitions<'_>,
+        input: &FunctionAnalysisInput,
+        error_level: ErrorLevel,
+    ) -> Result<Arc<execution::Body>> {
         let path = &self.0.fn_scope_path;
-        // Lowering happens once per function; only the substitution is per call site.
-        let body = context
+        context
             .package_definitions(path.package_id())?
             .lowered_bodies
             .get_or_parse(
@@ -580,19 +614,7 @@ impl FunctionDefinition {
                             .lower(context)?,
                     ))
                 },
-            )?;
-        if mapping.is_empty() {
-            return Ok(body);
-        }
-        Ok(Arc::new(
-            body.substitute_params(SubstitutionContext::new(
-                context,
-                &mapping,
-                &self.0.knowns,
-                error_level,
-            ))
-            .or_err_span(self.0.ident.span())?,
-        ))
+            )
     }
 
     /// The analysed body before any type arguments are applied.
