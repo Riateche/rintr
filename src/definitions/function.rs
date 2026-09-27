@@ -467,6 +467,8 @@ impl FunctionDefinition {
         if context.mapping.is_empty() {
             return Ok(self.clone());
         }
+        // Substituting the parameters verifies the item's bounds, so it stays outside the cache:
+        // a failure caused by the caller's knowns must not be stored under a key that omits them.
         let new_impl_or_trait_params = self
             .0
             .impl_or_trait_params
@@ -474,6 +476,41 @@ impl FunctionDefinition {
             .map(|params| params.substitute_params(context))
             .transpose()?;
         let params = self.0.params.substitute_params(context)?;
+        // Only a declared function is identified by its scope path, which is what the key
+        // assumes. The synthetic ones are not: every variant constructor of an enum carries the
+        // enum's own path (`EnumVariantDefinition::as_function`), and every drop-code function
+        // shares `DROP_IN_PLACE_SCOPE_PATH`. They have no body to substitute, so they simply
+        // skip the cache.
+        if !matches!(self.0.implementation, FunctionImplementation::Regular(_)) {
+            return self.substitute_params_inner(context, params, new_impl_or_trait_params);
+        }
+        let key = FunctionBodyInstantiation {
+            fn_scope_path: self.0.fn_scope_path.clone(),
+            params: params.values().to_vec(),
+            impl_params: new_impl_or_trait_params
+                .as_ref()
+                .map(|params| params.values().to_vec())
+                .unwrap_or_default(),
+        };
+        context.definitions.instantiations.functions.get_or_compute(
+            &key,
+            context.error_level,
+            || self.substitute_params_inner(context, params, new_impl_or_trait_params),
+        )
+    }
+
+    /// The part of [`Self::substitute_params_only`] whose result the key covers.
+    ///
+    /// For a declared function, everything read here beyond the substituted parameters is a
+    /// function of `fn_scope_path`, so two definitions sharing the key cannot differ. That
+    /// includes `self_type` for a trait default method: `Self` is the trait's first parameter,
+    /// so its value is in `impl_params`.
+    fn substitute_params_inner(
+        &self,
+        context: SubstitutionContext<'_>,
+        params: Parameters,
+        new_impl_or_trait_params: Option<Parameters>,
+    ) -> Result<FunctionDefinition> {
         let knowns = self.0.knowns.substitute_params(context)?;
         let context = context.with_knowns(&knowns);
 

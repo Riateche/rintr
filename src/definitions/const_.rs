@@ -293,12 +293,42 @@ impl ConstDefinition {
         &self,
         context: SubstitutionContext<'_>,
     ) -> Result<ConstDefinition> {
+        // Substituting the parameters verifies the item's bounds, so it stays outside the cache:
+        // a failure caused by the caller's knowns must not be stored under a key that omits them.
         let impl_or_trait_params = self
             .0
             .impl_or_trait_params
             .as_ref()
             .map(|t| t.substitute_params(context))
             .transpose()?;
+        let key = ConstBodyInstantiation {
+            parent_scope_path: self.0.parent_scope_path.clone(),
+            ident: self.0.ident.clone(),
+            impl_params: impl_or_trait_params
+                .as_ref()
+                .map(|params| params.values().to_vec())
+                .unwrap_or_default(),
+        };
+        context
+            .definitions
+            .instantiations
+            .consts
+            .get_or_compute(&key, context.error_level, || {
+                self.substitute_params_inner(context, impl_or_trait_params)
+            })
+    }
+
+    /// The part of [`Self::substitute_params_only`] whose result the key covers.
+    ///
+    /// A const has no parameters of its own, and everything read here beyond the impl's
+    /// parameters is a function of the parent scope path and ident. For a trait const that
+    /// includes `self_type`: `Self` is the trait's first parameter, so its value is in
+    /// `impl_params`.
+    fn substitute_params_inner(
+        &self,
+        context: SubstitutionContext<'_>,
+        impl_or_trait_params: Option<Parameters>,
+    ) -> Result<ConstDefinition> {
         let knowns = self.0.knowns.substitute_params(context)?;
         let context = context.with_knowns(&knowns);
 
