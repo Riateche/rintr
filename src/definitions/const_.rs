@@ -299,11 +299,7 @@ impl ConstDefinition {
             .as_ref()
             .map(|t| t.substitute_params(context))
             .transpose()?;
-        let knowns = self
-            .0
-            .knowns
-            .substitute_params(context)?
-            .with(context.knowns.clone());
+        let knowns = self.0.knowns.substitute_params(context)?;
         let context = context.with_knowns(&knowns);
 
         Ok(Self(Arc::new(ConstDefinitionInner {
