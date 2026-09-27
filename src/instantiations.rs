@@ -17,6 +17,7 @@ use {
         },
         error::ErrorDetail,
         execution,
+        execution::MemoryRef,
         scope_path::ScopePath,
         type_::{EnumType, StructType, Type},
     },
@@ -84,6 +85,9 @@ pub struct Instantiations {
     pub consts: Memo<ConstBodyInstantiation, ConstDefinition>,
     pub function_bodies: Memo<FunctionBodyInstantiation, Arc<execution::Body>>,
     pub const_bodies: Memo<ConstBodyInstantiation, Arc<execution::Body>>,
+    /// The evaluated value of each const, kept alive for the life of the interpreter so that
+    /// anything holding a reference into it stays valid.
+    pub const_values: Memo<ConstDefinition, MemoryRef>,
 }
 
 impl Instantiations {
@@ -107,6 +111,7 @@ impl Instantiations {
             consts,
             function_bodies: bodies,
             const_bodies,
+            const_values,
         } = self;
         structs.clear();
         enums.clear();
@@ -117,6 +122,7 @@ impl Instantiations {
         consts.clear();
         bodies.clear();
         const_bodies.clear();
+        const_values.clear();
     }
 }
 
@@ -125,14 +131,15 @@ impl fmt::Display for Instantiations {
         write!(
             f,
             "structs: {}, enums: {}, traits: {}, trait impls: {}, trait impl queries: {}, \
-             bodies: {}, const bodies: {}",
+             bodies: {}, const bodies: {}, const values: {}",
             self.structs.len(),
             self.enums.len(),
             self.traits.len(),
             self.trait_impls.len(),
             self.trait_impl_queries.len(),
             self.function_bodies.len(),
-            self.const_bodies.len()
+            self.const_bodies.len(),
+            self.const_values.len()
         )
     }
 }

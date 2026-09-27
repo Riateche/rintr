@@ -50,14 +50,42 @@ pub fn execute_const_body(
     Ok(output_memory.clone())
 }
 
-/// Evaluate a const into `output_memory`.
+/// Copy a const's value into `output_memory`, evaluating it the first time it is asked for.
 ///
-/// Const evaluation gets a frame of its own and no stdout: a const must not have side
-/// effects, and it can run during item type resolution, long before the program does.
+/// A const is immutable and has no side effects, so every read after the first is a copy of
+/// the same bytes -- which is what a use site would have produced anyway. Re-running the body
+/// is not cheap: it is a whole interpreted call tree, and one that allocates would leave a
+/// fresh allocation behind on every read.
 pub fn evaluate_const(
     context: &mut ExecutionContext<'_, '_>,
     definition: &ConstDefinition,
     output_memory: &MemoryRef,
+    span: &Span,
+) -> Result<MemoryRef> {
+    let definitions = context.definitions;
+    let error_level = context.error_level;
+    let value =
+        definitions
+            .instantiations
+            .const_values
+            .get_or_compute(definition, error_level, || {
+                const_value(context, definition, span)
+            })?;
+    output_memory.set_from(&value)?;
+    Ok(output_memory.clone())
+}
+
+/// Run a const's body, into memory of its own.
+///
+/// The value outlives this call: it is handed out as a [`MemoryRef`], so it is allocated from
+/// the interpreter's [`Memory`](crate::execution::Memory) rather than from the caller's frame,
+/// and stays addressable for as long as the interpreter does.
+///
+/// Const evaluation gets a frame of its own and no stdout: a const must not have side
+/// effects, and it can run during item type resolution, long before the program does.
+fn const_value(
+    context: &mut ExecutionContext<'_, '_>,
+    definition: &ConstDefinition,
     span: &Span,
 ) -> Result<MemoryRef> {
     if let Some(params) = definition.impl_or_trait_params() {
@@ -66,6 +94,13 @@ pub fn evaluate_const(
             .or_err_span(span)?;
     }
     let body = definition.lowered_body(context.definitions, context.error_level)?;
+    // Alignment 1 matches how the interpreter lays everything else out: frame locals are
+    // packed end to end, and `align_of` is overridden to 1.
+    let size = definition
+        .type_()
+        .byte_size(context.definitions)
+        .or_err_span(span)?;
+    let output_memory = context.definitions.memory.allocate(size, 1)?;
     let locals_stack_memory = IndexMap::new();
     let local_types = IndexMap::new();
     let flags = InitFlags::default();
@@ -83,6 +118,6 @@ pub fn evaluate_const(
         stack: context.stack,
         error_level: context.error_level,
     };
-    body.execute_const(&mut const_context, output_memory)?;
-    Ok(output_memory.clone())
+    body.execute_const(&mut const_context, &output_memory)?;
+    Ok(output_memory)
 }
