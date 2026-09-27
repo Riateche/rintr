@@ -12,8 +12,8 @@ use {
     crate::{
         cache::Memo,
         definitions::{
-            EnumDefinition, ParameterValue, ResolvedTraitImpl, StructDefinition, TraitDefinition,
-            TraitInstance,
+            ConstDefinition, EnumDefinition, FunctionDefinition, ParameterValue, ResolvedTraitImpl,
+            StructDefinition, TraitDefinition, TraitInstance,
         },
         execution,
         scope_path::ScopePath,
@@ -58,6 +58,8 @@ pub struct Instantiations {
     pub enums: Memo<EnumType, EnumDefinition>,
     pub traits: Memo<TraitInstance, TraitDefinition>,
     pub trait_impls: Memo<TraitImplInstantiation, ResolvedTraitImpl>,
+    pub functions: Memo<FunctionBodyInstantiation, FunctionDefinition>,
+    pub consts: Memo<ConstBodyInstantiation, ConstDefinition>,
     pub function_bodies: Memo<FunctionBodyInstantiation, Arc<execution::Body>>,
     pub const_bodies: Memo<ConstBodyInstantiation, Arc<execution::Body>>,
 }
@@ -78,6 +80,8 @@ impl Instantiations {
             enums,
             traits,
             trait_impls,
+            functions,
+            consts,
             function_bodies: bodies,
             const_bodies,
         } = self;
@@ -85,6 +89,8 @@ impl Instantiations {
         enums.clear();
         traits.clear();
         trait_impls.clear();
+        functions.clear();
+        consts.clear();
         bodies.clear();
         const_bodies.clear();
     }
