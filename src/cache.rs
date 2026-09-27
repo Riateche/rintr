@@ -13,8 +13,10 @@ use {
         bail,
         error::{Error, ErrorLevel, Result},
     },
+    hashbrown::HashMap,
+    indexmap::Equivalent,
     parking_lot::Mutex,
-    std::{cell::Cell, collections::HashMap, hash::Hash},
+    std::{cell::Cell, hash::Hash},
 };
 
 /// State of one cache entry.
@@ -196,7 +198,20 @@ thread_local! {
 /// replayed `Error` carries the backtrace captured at its *first* occurrence.
 #[derive(Debug)]
 pub struct Memo<K, V> {
-    entries: Mutex<HashMap<K, Result<V>>>,
+    entries: Mutex<HashMap<TupleKey<K, ErrorLevel>, Result<V>>>,
+}
+
+#[derive(Debug, PartialEq, Eq, Hash)]
+struct TupleKey<T1, T2>(T1, T2);
+
+impl<'a, T1, T2> Equivalent<TupleKey<T1, T2>> for (&'a T1, &'a T2)
+where
+    T1: PartialEq,
+    T2: PartialEq,
+{
+    fn equivalent(&self, key: &TupleKey<T1, T2>) -> bool {
+        self.0 == &key.0 && self.1 == &key.1
+    }
 }
 
 impl<K, V> Default for Memo<K, V> {
@@ -212,8 +227,13 @@ impl<K: Eq + Hash + Clone, V: Clone> Memo<K, V> {
     ///
     /// `compute` runs with the map unlocked, so it is free to re-enter this memo for other
     /// keys.
-    pub fn get_or_compute(&self, key: &K, compute: impl FnOnce() -> Result<V>) -> Result<V> {
-        if let Some(result) = self.entries.lock().get(key) {
+    pub fn get_or_compute(
+        &self,
+        key: &K,
+        error_level: ErrorLevel,
+        compute: impl FnOnce() -> Result<V>,
+    ) -> Result<V> {
+        if let Some(result) = self.entries.lock().get(&(key, &error_level)) {
             return result.clone();
         }
 
@@ -224,7 +244,9 @@ impl<K: Eq + Hash + Clone, V: Clone> Memo<K, V> {
         // Hand it back -- it is what the caller would have computed anyway -- but do not let
         // the truncated form outlive the parse that published it.
         if PARTIAL_EPOCH.get() == epoch {
-            self.entries.lock().insert(key.clone(), result.clone());
+            self.entries
+                .lock()
+                .insert(TupleKey(key.clone(), error_level), result.clone());
         }
         result
     }

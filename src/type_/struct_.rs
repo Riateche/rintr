@@ -75,11 +75,12 @@ impl StructType {
         // equal `self` are looking at the same parameters declared in the same scope. What
         // differs between their knowns is the bounds of *their* enclosing items, which cannot
         // reach this substitution.
-        let key = (self.clone(), error_level);
         context
             .instantiations
             .structs
-            .get_or_compute(&key, || definition.substitute_params(substitution_context))
+            .get_or_compute(self, error_level, || {
+                definition.substitute_params(substitution_context)
+            })
     }
 
     pub fn try_byte_size(&self, context: Definitions<'_>) -> Result<Option<usize>> {

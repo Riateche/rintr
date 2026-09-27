@@ -906,14 +906,14 @@ impl Packages {
             .bounds()
             .substitute_params(substitution_context)?;
         let key = TraitImplInstantiation {
-            trait_impl: trait_impl.clone(),
             type_: new_type,
             trait_instance: new_trait_instance,
-            error_level,
         };
         ctx.instantiations
             .trait_impls
-            .get_or_compute(&key, || trait_impl.substitute_params(substitution_context))
+            .get_or_compute(&key, error_level, || {
+                trait_impl.substitute_params(substitution_context)
+            })
     }
 
     fn trait_impls(

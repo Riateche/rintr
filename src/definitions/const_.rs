@@ -385,12 +385,11 @@ impl ConstDefinition {
             parent_scope_path: self.0.parent_scope_path.clone(),
             ident: self.0.ident.clone(),
             impl_params: impl_params.map(|p| p.values().to_vec()).unwrap_or_default(),
-            error_level,
         };
         context
             .instantiations
             .const_bodies
-            .get_or_compute(&key, || {
+            .get_or_compute(&key, error_level, || {
                 let body = self.generic_lowered_body(context, error_level)?;
                 Ok(Arc::new(
                     body.substitute_params(SubstitutionContext::new(
