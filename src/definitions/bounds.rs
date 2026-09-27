@@ -305,6 +305,10 @@ impl Bounds {
         Self { items: Vec::new() }
     }
 
+    pub fn is_empty(&self) -> bool {
+        self.items.is_empty()
+    }
+
     pub fn append(&mut self, other: &Self) {
         self.items.extend_from_slice(&other.items);
     }
@@ -471,6 +475,10 @@ impl Knowns {
 
     pub fn empty() -> Self {
         Self(Bounds::empty())
+    }
+
+    pub fn is_empty(&self) -> bool {
+        self.0.is_empty()
     }
 
     pub fn with(mut self, other: Knowns) -> Knowns {

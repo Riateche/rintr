@@ -13,8 +13,9 @@ use {
         cache::Memo,
         definitions::{
             ConstDefinition, EnumDefinition, FunctionDefinition, ParameterValue, ResolvedTraitImpl,
-            StructDefinition, TraitDefinition, TraitInstance,
+            StructDefinition, TraitDefinition, TraitInstance, TraitPath,
         },
+        error::ErrorDetail,
         execution,
         scope_path::ScopePath,
         type_::{EnumType, StructType, Type},
@@ -32,6 +33,24 @@ use {
 pub struct TraitImplInstantiation {
     pub type_: Type,
     pub trait_instance: TraitInstance,
+}
+
+/// An owned [`TraitRequest`](crate::packages::TraitRequest), for use in a cache key.
+#[derive(Debug, Clone, PartialEq, Eq, Hash)]
+pub enum TraitRequestKey {
+    Instance(TraitInstance),
+    Path(TraitPath),
+}
+
+/// The question `trait_impls` answers, as opposed to the impl it resolves to.
+///
+/// Unlike the keys above this one belongs to a lookup rather than to a substitution, so the
+/// note about knowns does not apply: whether a candidate's bounds verify does depend on the
+/// caller's knowns. Only a query made under empty knowns is cached under this key.
+#[derive(Debug, Clone, PartialEq, Eq, Hash)]
+pub struct TraitImplQuery {
+    pub type_: Type,
+    pub trait_: TraitRequestKey,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
@@ -58,6 +77,9 @@ pub struct Instantiations {
     pub enums: Memo<EnumType, EnumDefinition>,
     pub traits: Memo<TraitInstance, TraitDefinition>,
     pub trait_impls: Memo<TraitImplInstantiation, ResolvedTraitImpl>,
+    /// Candidate impls per lookup, with the details explaining any near-miss that was rejected.
+    /// Only for lookups with empty `Knowns`.
+    pub trait_impl_queries: Memo<TraitImplQuery, (Vec<ResolvedTraitImpl>, Vec<ErrorDetail>)>,
     pub functions: Memo<FunctionBodyInstantiation, FunctionDefinition>,
     pub consts: Memo<ConstBodyInstantiation, ConstDefinition>,
     pub function_bodies: Memo<FunctionBodyInstantiation, Arc<execution::Body>>,
@@ -80,6 +102,7 @@ impl Instantiations {
             enums,
             traits,
             trait_impls,
+            trait_impl_queries,
             functions,
             consts,
             function_bodies: bodies,
@@ -89,6 +112,7 @@ impl Instantiations {
         enums.clear();
         traits.clear();
         trait_impls.clear();
+        trait_impl_queries.clear();
         functions.clear();
         consts.clear();
         bodies.clear();
@@ -100,11 +124,13 @@ impl fmt::Display for Instantiations {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         write!(
             f,
-            "structs: {}, enums: {}, traits: {}, trait impls: {}, bodies: {}, const bodies: {}",
+            "structs: {}, enums: {}, traits: {}, trait impls: {}, trait impl queries: {}, \
+             bodies: {}, const bodies: {}",
             self.structs.len(),
             self.enums.len(),
             self.traits.len(),
             self.trait_impls.len(),
+            self.trait_impl_queries.len(),
             self.function_bodies.len(),
             self.const_bodies.len()
         )
