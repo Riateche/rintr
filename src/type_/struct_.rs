@@ -57,7 +57,13 @@ impl StructType {
         knowns: &Knowns,
         error_level: ErrorLevel,
     ) -> Result<StructDefinition> {
-        let key = (self.clone(), knowns.clone(), error_level);
+        // `knowns` is deliberately not in the key. A struct or enum inherits no knowns from
+        // its enclosing items -- its bounds are parsed under `Knowns::EMPTY` -- and a
+        // `Type::Parameter` is identified by its declaration site, so two callers holding an
+        // equal `self` are looking at the same parameters declared in the same scope. What
+        // differs between their knowns is the bounds of *their* enclosing items, which cannot
+        // reach this substitution.
+        let key = (self.clone(), error_level);
         context.instantiations.structs.get_or_compute(&key, || {
             let definition = context
                 .scopes
