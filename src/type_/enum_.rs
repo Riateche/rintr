@@ -57,6 +57,28 @@ impl EnumType {
         knowns: &Knowns,
         error_level: ErrorLevel,
     ) -> Result<EnumDefinition> {
+        // With empty knowns nothing before the cache can fail for a reason the key leaves
+        // out, so the whole resolution is memoized rather than just the substitution at the
+        // end. That is the repeated case: every byte size and field offset comes through here
+        // while code runs, and the name lookup and bounds check dominate what it costs.
+        if knowns.is_empty() {
+            return context
+                .instantiations
+                .enums
+                .get_or_compute(self, error_level, || {
+                    self.resolve_definition(context, knowns, error_level)
+                });
+        }
+        self.resolve_definition(context, knowns, error_level)
+    }
+
+    /// Resolve the item `self` names and apply `self`'s type arguments to it.
+    fn resolve_definition(
+        &self,
+        context: Definitions<'_>,
+        knowns: &Knowns,
+        error_level: ErrorLevel,
+    ) -> Result<EnumDefinition> {
         let definition = context
             .scopes
             .enum_item(&self.enum_scope_path)?
