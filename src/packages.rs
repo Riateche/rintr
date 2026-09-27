@@ -12,7 +12,7 @@ use {
             Context, Error, ErrorDetail, ErrorId, ErrorLevel, Result, WithErrSpan, unsupported,
         },
         execution::{Memory, StackConfig},
-        instantiations::{Instantiations, TraitImplInstantiation},
+        instantiations::{Instantiations, TraitImplInstantiation, TraitImplQuery, TraitRequestKey},
         namespace::{NamespaceKind, TypeNamespaceItemKind},
         operators::WELL_KNOWN_TRAITS,
         package::{Package, PackageCaches},
@@ -919,7 +919,53 @@ impl Packages {
     /// Search for trait implementations on `type_` matching the specified trait instance or path.
     ///
     /// If any near-miss was rejected, the reason of the rejection is added to `error_details`.
+    ///
+    /// Memoized: the same handful of questions are asked over and over while code runs, and
+    /// the scan itself is not cheap -- it compares the trait path of every impl registered
+    /// for the type's key.
     fn collect_trait_impls(
+        &self,
+        ctx: Definitions<'_>,
+        type_: &Type,
+        trait_: TraitRequest<'_>,
+        knowns: &Knowns,
+        error_level: ErrorLevel,
+        error_details: Option<&mut Vec<ErrorDetail>>,
+    ) -> Result<Vec<ResolvedTraitImpl>> {
+        // Unlike the substitution caches, this one answers a lookup, and the caller's knowns
+        // decides whether a candidate's bounds verify -- so they are part of the question and
+        // cannot be left out of the key. Rather than key on them, only cache the empty case:
+        // every query made while code is running has empty knowns, a non-empty one arrives
+        // during item resolution and is not repeated.
+        if !knowns.is_empty() {
+            return self.search_trait_impls(ctx, type_, trait_, knowns, error_level, error_details);
+        }
+        let key = TraitImplQuery {
+            type_: type_.clone(),
+            trait_: trait_.to_key(),
+        };
+        let (candidates, details) =
+            ctx.instantiations
+                .trait_impl_queries
+                .get_or_compute(&key, error_level, || {
+                    let mut details = Vec::new();
+                    let candidates = self.search_trait_impls(
+                        ctx,
+                        type_,
+                        trait_,
+                        knowns,
+                        error_level,
+                        Some(&mut details),
+                    )?;
+                    Ok((candidates, details))
+                })?;
+        if let Some(error_details) = error_details {
+            error_details.extend_from_slice(&details);
+        }
+        Ok(candidates)
+    }
+
+    fn search_trait_impls(
         &self,
         ctx: Definitions<'_>,
         type_: &Type,
@@ -1588,6 +1634,15 @@ pub enum TraitRequest<'a> {
 }
 
 impl<'a> TraitRequest<'a> {
+    fn to_key(self) -> TraitRequestKey {
+        match self {
+            TraitRequest::Instance(trait_instance) => {
+                TraitRequestKey::Instance(trait_instance.clone())
+            }
+            TraitRequest::Path(trait_path) => TraitRequestKey::Path(trait_path.clone()),
+        }
+    }
+
     fn trait_path(self) -> &'a TraitPath {
         match self {
             TraitRequest::Instance(trait_instance) => trait_instance.trait_().trait_path(),
