@@ -202,23 +202,33 @@ impl TraitInstance {
         error_level: ErrorLevel,
     ) -> Result<TraitDefinition> {
         // `self` is the whole mapping: the trait's explicit params paired with `self.params`.
-        let key = (self.clone(), knowns.clone(), error_level);
-        context.instantiations.traits.get_or_compute(&key, || {
-            let mapping = ParamMapping::from_param_pairs(
-                self.trait_
-                    .explicit_params()
-                    .iter()
-                    .cloned()
-                    .zip(self.params.iter().cloned()),
-            );
-            let definition = self.trait_.definition(context, error_level)?;
-
-            definition.substitute_params(SubstitutionContext::new(
-                context,
-                &mapping,
-                knowns,
+        let key = (self.clone(), error_level);
+        let mapping = ParamMapping::from_param_pairs(
+            self.trait_
+                .explicit_params()
+                .iter()
+                .cloned()
+                .zip(self.params.iter().cloned()),
+        );
+        let substitution_context = SubstitutionContext::new(context, &mapping, knowns, error_level);
+        // Verified before the cache is consulted, so a failure caused by the caller's knowns is
+        // never stored under a key that does not mention them.
+        //
+        // The bounds come from `scope_bounds` -- the same source `TraitDefinition::parse` uses --
+        // rather than from the resolved definition, so that resolving the definition stays inside
+        // the closure. Out here its `InProgress` partial would escape before `get_or_compute`
+        // samples the partial epoch, and the incomplete definition would be memoized.
+        context
+            .scope_bounds(
+                &self.trait_.trait_path().clone().into(),
+                &Knowns::EMPTY,
                 error_level,
-            ))
+            )?
+            .substitute_params(substitution_context)?;
+        context.instantiations.traits.get_or_compute(&key, || {
+            self.trait_
+                .definition(context, error_level)?
+                .substitute_params(substitution_context)
         })
     }
 
