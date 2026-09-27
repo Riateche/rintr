@@ -916,13 +916,17 @@ impl Packages {
             })
     }
 
-    fn trait_impls(
+    /// Search for trait implementations on `type_` matching the specified trait instance or path.
+    ///
+    /// If any near-miss was rejected, the reason of the rejection is added to `error_details`.
+    fn collect_trait_impls(
         &self,
         ctx: Definitions<'_>,
         type_: &Type,
         trait_: TraitRequest<'_>,
         knowns: &Knowns,
         error_level: ErrorLevel,
+        mut error_details: Option<&mut Vec<ErrorDetail>>,
     ) -> Result<Vec<ResolvedTraitImpl>> {
         let mut package_ids = vec![type_.owner_package()];
         let trait_package_id = trait_.trait_path().parent_scope_path.package_id();
@@ -930,7 +934,6 @@ impl Packages {
             package_ids.push(trait_package_id);
         }
         let mut candidates = Vec::new();
-        let mut error_details = Vec::new();
         for package_id in package_ids {
             let package = self.0.get(package_id).with_context(error_level, || {
                 format!("unknown package id: {package_id:?}")
@@ -948,16 +951,54 @@ impl Packages {
                         candidates.push(item);
                     }
                     Err(err) => {
-                        if error_level == ErrorLevel::Detailed {
+                        if error_level == ErrorLevel::Detailed
+                            && let Some(error_details) = error_details.as_deref_mut()
+                        {
                             error_details.extend_from_slice(err.details());
                         }
                     }
                 }
             }
         }
-        if !candidates.is_empty() {
-            Ok(candidates)
-        } else {
+        Ok(candidates)
+    }
+
+    /// Search for trait implementations on `type_` matching the specified trait instance or path.
+    ///
+    /// Returns an empty vector if there is no matching impl.
+    /// Use [`Self::trait_impls`] instead if the impl is expected to exist.
+    fn find_trait_impls(
+        &self,
+        ctx: Definitions<'_>,
+        type_: &Type,
+        trait_: TraitRequest<'_>,
+        knowns: &Knowns,
+        error_level: ErrorLevel,
+    ) -> Result<Vec<ResolvedTraitImpl>> {
+        self.collect_trait_impls(ctx, type_, trait_, knowns, error_level, None)
+    }
+
+    /// Search for trait implementations on `type_` matching the specified trait instance or path.
+    ///
+    /// Returns an error if there is no matching impl.
+    fn trait_impls(
+        &self,
+        ctx: Definitions<'_>,
+        type_: &Type,
+        trait_: TraitRequest<'_>,
+        knowns: &Knowns,
+        error_level: ErrorLevel,
+    ) -> Result<Vec<ResolvedTraitImpl>> {
+        let mut error_details = Vec::new();
+        let candidates = self.collect_trait_impls(
+            ctx,
+            type_,
+            trait_,
+            knowns,
+            error_level,
+            Some(&mut error_details),
+        )?;
+        if candidates.is_empty() {
             bail!(
                 Error::new_spanless_with_secondary(
                     ErrorId::MissingTraitImpl,
@@ -972,17 +1013,16 @@ impl Packages {
                 .with_details(&error_details)
             );
         }
+        Ok(candidates)
     }
 
-    fn trait_impl(
-        &self,
-        ctx: Definitions<'_>,
+    /// Returns the sole candidate, or `None` if there aren't any candidates.
+    /// Returns an error if there are multiple candidates.
+    fn single_candidate_or_err(
+        candidates: Vec<ResolvedTraitImpl>,
         type_: &Type,
         trait_: TraitRequest<'_>,
-        knowns: &Knowns,
-        error_level: ErrorLevel,
-    ) -> Result<ResolvedTraitImpl> {
-        let candidates = self.trait_impls(ctx, type_, trait_, knowns, error_level)?;
+    ) -> Result<Option<ResolvedTraitImpl>> {
         if candidates.len() > 1 {
             let mut error = Error::new_without_snippet(
                 ErrorId::ConflictingTraitImpl,
@@ -1001,10 +1041,38 @@ impl Packages {
             }
             bail!(error);
         }
+        Ok(candidates.into_iter().next())
+    }
 
-        candidates
-            .into_iter()
-            .next()
+    /// Find a trait implementation on `type_` matching the specified trait instance or path.
+    ///
+    /// Returns `None` if the trait is not implemented.
+    /// Returns an error if multiple conflicting impls were found.
+    fn find_trait_impl(
+        &self,
+        ctx: Definitions<'_>,
+        type_: &Type,
+        trait_: TraitRequest<'_>,
+        knowns: &Knowns,
+        error_level: ErrorLevel,
+    ) -> Result<Option<ResolvedTraitImpl>> {
+        let candidates = self.find_trait_impls(ctx, type_, trait_, knowns, error_level)?;
+        Self::single_candidate_or_err(candidates, type_, trait_)
+    }
+
+    /// Find a trait implementation on `type_` matching the specified trait instance or path.
+    ///
+    /// Returns an error if multiple conflicting impls were found, or if no impl was found.
+    fn trait_impl(
+        &self,
+        ctx: Definitions<'_>,
+        type_: &Type,
+        trait_: TraitRequest<'_>,
+        knowns: &Knowns,
+        error_level: ErrorLevel,
+    ) -> Result<ResolvedTraitImpl> {
+        let candidates = self.trait_impls(ctx, type_, trait_, knowns, error_level)?;
+        Self::single_candidate_or_err(candidates, type_, trait_)?
             .context(error_level, "unexpected empty vec")
     }
 
@@ -1404,6 +1472,21 @@ impl<'a> Definitions<'a> {
             .trait_impl(*self, type_, trait_, knowns, error_level)
     }
 
+    /// The impl of `trait_` for `type_`, or `None` if the trait is not implemented.
+    ///
+    /// Prefer this over [`Self::trait_impl`] wherever a missing impl is an expected answer
+    /// rather than a diagnostic -- it does not pay to describe the absence.
+    pub fn find_trait_impl(
+        &self,
+        type_: &Type,
+        trait_: TraitRequest<'_>,
+        knowns: &Knowns,
+        error_level: ErrorLevel,
+    ) -> Result<Option<ResolvedTraitImpl>> {
+        self.all()
+            .find_trait_impl(*self, type_, trait_, knowns, error_level)
+    }
+
     pub fn trait_impls_for_type(
         &self,
         package_id: &PackageId,
@@ -1432,14 +1515,14 @@ impl<'a> Definitions<'a> {
             return true;
         }
 
-        // TODO: how to report errors?
-        self.trait_impl(
+        // `Minimal`: the answer is a bool, so nothing here can report what went wrong.
+        self.find_trait_impl(
             type_,
             TraitRequest::Path(&WELL_KNOWN_TRAITS.copy),
             knowns,
-            ErrorLevel::Detailed,
+            ErrorLevel::Minimal,
         )
-        .is_ok()
+        .is_ok_and(|impl_| impl_.is_some())
     }
 
     /// Bounds declared directly by whatever owns `scope_path`.

@@ -153,13 +153,13 @@ pub fn find_drop_impl(
     knowns: &Knowns,
     error_level: ErrorLevel,
 ) -> Option<ResolvedTraitImpl> {
-    // TODO: how to detect no impl or error?
     context
-        .trait_impl(
+        .find_trait_impl(
             type_,
             TraitRequest::Path(&WELL_KNOWN_TRAITS.drop),
             knowns,
             error_level,
         )
         .ok()
+        .flatten()
 }
