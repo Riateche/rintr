@@ -587,6 +587,11 @@ impl Parameters {
             .filter(|(a, b)| !b.is_param(a))
     }
 
+    /// Whether [`Self::current_mapping`] would produce anything.
+    pub fn has_set_params(&self) -> bool {
+        self.set_params().next().is_some()
+    }
+
     pub fn current_mapping(&self) -> ParamMapping {
         ParamMapping::from_param_pairs(self.set_params().map(|(a, b)| (a.clone(), b.clone())))
     }

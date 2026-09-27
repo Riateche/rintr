@@ -8,6 +8,7 @@ use {
         },
         error::{Context, Error, ErrorId, ErrorLevel, Result, WithErrSpan},
         execution,
+        instantiations::ConstBodyInstantiation,
         packages::{Definitions, TraitRequest},
         path_resolver::PathContext,
         type_::{Type, syn_type_to_type},
@@ -380,10 +381,43 @@ impl ConstDefinition {
         context: Definitions<'_>,
         error_level: ErrorLevel,
     ) -> Result<Arc<execution::Body>> {
+        let impl_params = self.0.impl_or_trait_params.as_ref();
+        if !impl_params.is_some_and(Parameters::has_set_params) {
+            return self.generic_lowered_body(context, error_level);
+        }
+        let key = ConstBodyInstantiation {
+            parent_scope_path: self.0.parent_scope_path.clone(),
+            ident: self.0.ident.clone(),
+            impl_params: impl_params.map(|p| p.values().to_vec()).unwrap_or_default(),
+            knowns: self.knowns().clone(),
+            error_level,
+        };
+        context
+            .instantiations
+            .const_bodies
+            .get_or_compute(&key, || {
+                let body = self.generic_lowered_body(context, error_level)?;
+                Ok(Arc::new(
+                    body.substitute_params(SubstitutionContext::new(
+                        context,
+                        &self.impl_or_trait_param_mapping(),
+                        self.knowns(),
+                        error_level,
+                    ))
+                    .or_err_span(self.0.ident.span())?,
+                ))
+            })
+    }
+
+    /// Lowering happens once per const; only the substitution is per use site.
+    fn generic_lowered_body(
+        &self,
+        context: Definitions<'_>,
+        error_level: ErrorLevel,
+    ) -> Result<Arc<execution::Body>> {
         let parent = &self.0.parent_scope_path;
         let ident = &self.0.ident;
-        // Lowering happens once per const; only the substitution is per use site.
-        let body = context
+        context
             .package_definitions(parent.package_id())?
             .lowered_const_bodies
             .get_or_parse(
@@ -394,20 +428,7 @@ impl ConstDefinition {
                         self.generic_body(context, error_level)?.lower(context)?,
                     ))
                 },
-            )?;
-        let mapping = self.impl_or_trait_param_mapping();
-        if mapping.is_empty() {
-            return Ok(body);
-        }
-        Ok(Arc::new(
-            body.substitute_params(SubstitutionContext::new(
-                context,
-                &mapping,
-                self.knowns(),
-                error_level,
-            ))
-            .or_err_span(self.0.ident.span())?,
-        ))
+            )
     }
 
     /// The analysed body before any type arguments are applied.
