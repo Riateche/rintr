@@ -896,20 +896,24 @@ impl Packages {
         // applied therefore pin it exactly -- and unlike the `TraitRequest` they were checked
         // against, they do not distinguish a `Path` request from an `Instance` one that resolved
         // to the same place.
+        let substitution_context = SubstitutionContext::new(ctx, &mapping, knowns, error_level);
+        // Verified before the cache is consulted, so a failure caused by the caller's knowns is
+        // never stored under a key that does not mention them. Reading the impl's bounds out here
+        // is safe even while the impl is still being parsed: the skeleton it publishes carries
+        // its `params` in full, and only its items are missing.
+        trait_impl
+            .generics()
+            .bounds()
+            .substitute_params(substitution_context)?;
         let key = TraitImplInstantiation {
             trait_impl: trait_impl.clone(),
             type_: new_type,
             trait_instance: new_trait_instance,
             error_level,
         };
-        ctx.instantiations.trait_impls.get_or_compute(&key, || {
-            trait_impl.substitute_params(SubstitutionContext::new(
-                ctx,
-                &mapping,
-                knowns,
-                error_level,
-            ))
-        })
+        ctx.instantiations
+            .trait_impls
+            .get_or_compute(&key, || trait_impl.substitute_params(substitution_context))
     }
 
     fn trait_impls(

@@ -57,6 +57,18 @@ impl StructType {
         knowns: &Knowns,
         error_level: ErrorLevel,
     ) -> Result<StructDefinition> {
+        let definition = context
+            .scopes
+            .struct_item(&self.struct_scope_path)?
+            .definition(context, error_level)?;
+        let mapping = definition.params().create_mapping(&self.params)?;
+        let substitution_context = SubstitutionContext::new(context, &mapping, knowns, error_level);
+        // Verified before the cache is consulted, so a failure caused by the caller's knowns is
+        // never stored under a key that does not mention them.
+        definition
+            .params()
+            .bounds()
+            .substitute_params(substitution_context)?;
         // `knowns` is deliberately not in the key. A struct or enum inherits no knowns from
         // its enclosing items -- its bounds are parsed under `Knowns::EMPTY` -- and a
         // `Type::Parameter` is identified by its declaration site, so two callers holding an
@@ -64,19 +76,10 @@ impl StructType {
         // differs between their knowns is the bounds of *their* enclosing items, which cannot
         // reach this substitution.
         let key = (self.clone(), error_level);
-        context.instantiations.structs.get_or_compute(&key, || {
-            let definition = context
-                .scopes
-                .struct_item(&self.struct_scope_path)?
-                .definition(context, error_level)?;
-            let mapping = definition.params().create_mapping(&self.params)?;
-            definition.substitute_params(SubstitutionContext::new(
-                context,
-                &mapping,
-                knowns,
-                error_level,
-            ))
-        })
+        context
+            .instantiations
+            .structs
+            .get_or_compute(&key, || definition.substitute_params(substitution_context))
     }
 
     pub fn try_byte_size(&self, context: Definitions<'_>) -> Result<Option<usize>> {
