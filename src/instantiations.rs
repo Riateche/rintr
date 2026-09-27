@@ -15,7 +15,6 @@ use {
             EnumDefinition, ParameterValue, ResolvedTraitImpl, StructDefinition, TraitDefinition,
             TraitInstance,
         },
-        error::ErrorLevel,
         execution,
         scope_path::ScopePath,
         type_::{EnumType, StructType, Type},
@@ -28,16 +27,11 @@ use {
 // Substantiation cache keys. None of them carries the caller's `Knowns`: an item's contents are
 // substituted under the item's own knowns, so a caller's knowns decides only whether the item's
 // bounds verify, never what comes out.
-pub type StructInstantiation = (StructType, ErrorLevel);
-pub type EnumInstantiation = (EnumType, ErrorLevel);
-pub type TraitInstantiation = (TraitInstance, ErrorLevel);
 
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
 pub struct TraitImplInstantiation {
-    pub trait_impl: ResolvedTraitImpl,
     pub type_: Type,
     pub trait_instance: TraitInstance,
-    pub error_level: ErrorLevel,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
@@ -45,7 +39,6 @@ pub struct FunctionBodyInstantiation {
     pub fn_scope_path: ScopePath,
     pub params: Vec<ParameterValue>,
     pub impl_params: Vec<ParameterValue>,
-    pub error_level: ErrorLevel,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
@@ -53,7 +46,6 @@ pub struct ConstBodyInstantiation {
     pub parent_scope_path: ScopePath,
     pub ident: Ident,
     pub impl_params: Vec<ParameterValue>,
-    pub error_level: ErrorLevel,
 }
 
 /// Every memoized instantiation, for all packages together.
@@ -62,9 +54,9 @@ pub struct ConstBodyInstantiation {
 /// the [`Definitions`](crate::packages::Definitions) handle.
 #[derive(Debug, Default)]
 pub struct Instantiations {
-    pub structs: Memo<StructInstantiation, StructDefinition>,
-    pub enums: Memo<EnumInstantiation, EnumDefinition>,
-    pub traits: Memo<TraitInstantiation, TraitDefinition>,
+    pub structs: Memo<StructType, StructDefinition>,
+    pub enums: Memo<EnumType, EnumDefinition>,
+    pub traits: Memo<TraitInstance, TraitDefinition>,
     pub trait_impls: Memo<TraitImplInstantiation, ResolvedTraitImpl>,
     pub function_bodies: Memo<FunctionBodyInstantiation, Arc<execution::Body>>,
     pub const_bodies: Memo<ConstBodyInstantiation, Arc<execution::Body>>,

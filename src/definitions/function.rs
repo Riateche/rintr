@@ -570,12 +570,11 @@ impl FunctionDefinition {
             fn_scope_path: self.0.fn_scope_path.clone(),
             params: self.0.params.values().to_vec(),
             impl_params: impl_params.map(|p| p.values().to_vec()).unwrap_or_default(),
-            error_level,
         };
         context
             .instantiations
             .function_bodies
-            .get_or_compute(&key, || {
+            .get_or_compute(&key, error_level, || {
                 let body = self.generic_lowered_body(context, input, error_level)?;
                 Ok(Arc::new(
                     body.substitute_params(SubstitutionContext::new(

@@ -202,7 +202,6 @@ impl TraitInstance {
         error_level: ErrorLevel,
     ) -> Result<TraitDefinition> {
         // `self` is the whole mapping: the trait's explicit params paired with `self.params`.
-        let key = (self.clone(), error_level);
         let mapping = ParamMapping::from_param_pairs(
             self.trait_
                 .explicit_params()
@@ -225,11 +224,14 @@ impl TraitInstance {
                 error_level,
             )?
             .substitute_params(substitution_context)?;
-        context.instantiations.traits.get_or_compute(&key, || {
-            self.trait_
-                .definition(context, error_level)?
-                .substitute_params(substitution_context)
-        })
+        context
+            .instantiations
+            .traits
+            .get_or_compute(self, error_level, || {
+                self.trait_
+                    .definition(context, error_level)?
+                    .substitute_params(substitution_context)
+            })
     }
 
     pub fn has_unknowns(&self) -> bool {
