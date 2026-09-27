@@ -900,7 +900,6 @@ impl Packages {
             trait_impl: trait_impl.clone(),
             type_: new_type,
             trait_instance: new_trait_instance,
-            knowns: knowns.clone(),
             error_level,
         };
         ctx.instantiations.trait_impls.get_or_compute(&key, || {

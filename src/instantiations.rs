@@ -12,8 +12,8 @@ use {
     crate::{
         cache::Memo,
         definitions::{
-            EnumDefinition, Knowns, ParameterValue, ResolvedTraitImpl, StructDefinition,
-            TraitDefinition, TraitInstance,
+            EnumDefinition, ParameterValue, ResolvedTraitImpl, StructDefinition, TraitDefinition,
+            TraitInstance,
         },
         error::ErrorLevel,
         execution,
@@ -25,17 +25,18 @@ use {
     tracing::debug,
 };
 
-// Substantiation cache keys:
+// Substantiation cache keys. None of them carries the caller's `Knowns`: an item's contents are
+// substituted under the item's own knowns, so a caller's knowns decides only whether the item's
+// bounds verify, never what comes out.
 pub type StructInstantiation = (StructType, ErrorLevel);
 pub type EnumInstantiation = (EnumType, ErrorLevel);
-pub type TraitInstantiation = (TraitInstance, Knowns, ErrorLevel);
+pub type TraitInstantiation = (TraitInstance, ErrorLevel);
 
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
 pub struct TraitImplInstantiation {
     pub trait_impl: ResolvedTraitImpl,
     pub type_: Type,
     pub trait_instance: TraitInstance,
-    pub knowns: Knowns,
     pub error_level: ErrorLevel,
 }
 
@@ -44,7 +45,6 @@ pub struct FunctionBodyInstantiation {
     pub fn_scope_path: ScopePath,
     pub params: Vec<ParameterValue>,
     pub impl_params: Vec<ParameterValue>,
-    pub knowns: Knowns,
     pub error_level: ErrorLevel,
 }
 
@@ -53,7 +53,6 @@ pub struct ConstBodyInstantiation {
     pub parent_scope_path: ScopePath,
     pub ident: Ident,
     pub impl_params: Vec<ParameterValue>,
-    pub knowns: Knowns,
     pub error_level: ErrorLevel,
 }
 

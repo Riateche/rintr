@@ -570,7 +570,6 @@ impl FunctionDefinition {
             fn_scope_path: self.0.fn_scope_path.clone(),
             params: self.0.params.values().to_vec(),
             impl_params: impl_params.map(|p| p.values().to_vec()).unwrap_or_default(),
-            knowns: self.0.knowns.clone(),
             error_level,
         };
         context
