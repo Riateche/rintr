@@ -474,11 +474,7 @@ impl FunctionDefinition {
             .map(|params| params.substitute_params(context))
             .transpose()?;
         let params = self.0.params.substitute_params(context)?;
-        let knowns = self
-            .0
-            .knowns
-            .substitute_params(context)?
-            .with(context.knowns.clone());
+        let knowns = self.0.knowns.substitute_params(context)?;
         let context = context.with_knowns(&knowns);
 
         let inner = FunctionDefinitionInner {

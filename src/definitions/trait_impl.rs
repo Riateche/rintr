@@ -549,11 +549,7 @@ impl AssociatedTypeDefinition {
     pub fn substitute_params(&self, context: SubstitutionContext<'_>) -> Result<Self> {
         let impl_or_trait_params = self.0.impl_or_trait_params.substitute_params(context)?;
         let params = self.0.params.substitute_params(context)?;
-        let knowns = self
-            .0
-            .knowns
-            .substitute_params(context)?
-            .with(context.knowns.clone());
+        let knowns = self.0.knowns.substitute_params(context)?;
         let context = context.with_knowns(&knowns);
 
         let inner = AssociatedTypeDefinitionInner {
@@ -925,11 +921,7 @@ impl ResolvedTraitImpl {
         }
 
         let params = self.0.params.substitute_params(context)?;
-        let knowns = self
-            .0
-            .knowns
-            .substitute_params(context)?
-            .with(context.knowns.clone());
+        let knowns = self.0.knowns.substitute_params(context)?;
         let context = context.with_knowns(&knowns);
 
         let new_self_type = self.0.type_.substitute_params(context)?;

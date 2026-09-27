@@ -619,13 +619,9 @@ impl TraitDefinition {
         if context.mapping.is_empty() {
             return Ok(self.clone());
         }
-        let knowns = self
-            .0
-            .knowns
-            .substitute_params(context)?
-            .with(context.knowns.clone());
-        let context = context.with_knowns(&knowns);
         let bounds = self.0.bounds.substitute_params(context)?;
+        let knowns = self.0.knowns.substitute_params(context)?;
+        let context = context.with_knowns(&knowns);
         Ok(TraitDefinition(Arc::new(TraitDefinitionInner {
             trait_instance: self.0.trait_instance.substitute_params(context)?,
             items: self
