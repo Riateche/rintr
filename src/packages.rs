@@ -12,7 +12,7 @@ use {
             Context, Error, ErrorDetail, ErrorId, ErrorLevel, Result, WithErrSpan, unsupported,
         },
         execution::{Memory, StackConfig},
-        instantiations::Instantiations,
+        instantiations::{Instantiations, TraitImplInstantiation},
         namespace::{NamespaceKind, TypeNamespaceItemKind},
         operators::WELL_KNOWN_TRAITS,
         package::{Package, PackageCaches},
@@ -891,7 +891,26 @@ impl Packages {
                 error_level,
             ));
         }
-        trait_impl.substitute_params(SubstitutionContext::new(ctx, &mapping, knowns, error_level))
+        // `infer_params` builds its points from the impl's self type and trait instance alone, so
+        // a parameter absent from both cannot be in `mapping` at all. Those two with `mapping`
+        // applied therefore pin it exactly -- and unlike the `TraitRequest` they were checked
+        // against, they do not distinguish a `Path` request from an `Instance` one that resolved
+        // to the same place.
+        let key = TraitImplInstantiation {
+            trait_impl: trait_impl.clone(),
+            type_: new_type,
+            trait_instance: new_trait_instance,
+            knowns: knowns.clone(),
+            error_level,
+        };
+        ctx.instantiations.trait_impls.get_or_compute(&key, || {
+            trait_impl.substitute_params(SubstitutionContext::new(
+                ctx,
+                &mapping,
+                knowns,
+                error_level,
+            ))
+        })
     }
 
     fn trait_impls(

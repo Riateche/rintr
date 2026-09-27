@@ -11,11 +11,14 @@
 use {
     crate::{
         cache::Memo,
-        definitions::{EnumDefinition, Knowns, ParameterValue, StructDefinition},
+        definitions::{
+            EnumDefinition, Knowns, ParameterValue, ResolvedTraitImpl, StructDefinition,
+            TraitDefinition, TraitInstance,
+        },
         error::ErrorLevel,
         execution,
         scope_path::ScopePath,
-        type_::{EnumType, StructType},
+        type_::{EnumType, StructType, Type},
     },
     std::{fmt, sync::Arc},
     syn::Ident,
@@ -25,6 +28,16 @@ use {
 // Substantiation cache keys:
 pub type StructInstantiation = (StructType, Knowns, ErrorLevel);
 pub type EnumInstantiation = (EnumType, Knowns, ErrorLevel);
+pub type TraitInstantiation = (TraitInstance, Knowns, ErrorLevel);
+
+#[derive(Debug, Clone, PartialEq, Eq, Hash)]
+pub struct TraitImplInstantiation {
+    pub trait_impl: ResolvedTraitImpl,
+    pub type_: Type,
+    pub trait_instance: TraitInstance,
+    pub knowns: Knowns,
+    pub error_level: ErrorLevel,
+}
 
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
 pub struct FunctionBodyInstantiation {
@@ -52,6 +65,8 @@ pub struct ConstBodyInstantiation {
 pub struct Instantiations {
     pub structs: Memo<StructInstantiation, StructDefinition>,
     pub enums: Memo<EnumInstantiation, EnumDefinition>,
+    pub traits: Memo<TraitInstantiation, TraitDefinition>,
+    pub trait_impls: Memo<TraitImplInstantiation, ResolvedTraitImpl>,
     pub function_bodies: Memo<FunctionBodyInstantiation, Arc<execution::Body>>,
     pub const_bodies: Memo<ConstBodyInstantiation, Arc<execution::Body>>,
 }
@@ -70,11 +85,15 @@ impl Instantiations {
         let Self {
             structs,
             enums,
+            traits,
+            trait_impls,
             function_bodies: bodies,
             const_bodies,
         } = self;
         structs.clear();
         enums.clear();
+        traits.clear();
+        trait_impls.clear();
         bodies.clear();
         const_bodies.clear();
     }
@@ -84,9 +103,11 @@ impl fmt::Display for Instantiations {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         write!(
             f,
-            "structs: {}, enums: {}, bodies: {}, const bodies: {}",
+            "structs: {}, enums: {}, traits: {}, trait impls: {}, bodies: {}, const bodies: {}",
             self.structs.len(),
             self.enums.len(),
+            self.traits.len(),
+            self.trait_impls.len(),
             self.function_bodies.len(),
             self.const_bodies.len()
         )

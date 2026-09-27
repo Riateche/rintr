@@ -201,21 +201,25 @@ impl TraitInstance {
         knowns: &Knowns,
         error_level: ErrorLevel,
     ) -> Result<TraitDefinition> {
-        let mapping = ParamMapping::from_param_pairs(
-            self.trait_
-                .explicit_params()
-                .iter()
-                .cloned()
-                .zip(self.params.iter().cloned()),
-        );
-        let definition = self.trait_.definition(context, error_level)?;
+        // `self` is the whole mapping: the trait's explicit params paired with `self.params`.
+        let key = (self.clone(), knowns.clone(), error_level);
+        context.instantiations.traits.get_or_compute(&key, || {
+            let mapping = ParamMapping::from_param_pairs(
+                self.trait_
+                    .explicit_params()
+                    .iter()
+                    .cloned()
+                    .zip(self.params.iter().cloned()),
+            );
+            let definition = self.trait_.definition(context, error_level)?;
 
-        definition.substitute_params(SubstitutionContext::new(
-            context,
-            &mapping,
-            knowns,
-            error_level,
-        ))
+            definition.substitute_params(SubstitutionContext::new(
+                context,
+                &mapping,
+                knowns,
+                error_level,
+            ))
+        })
     }
 
     pub fn has_unknowns(&self) -> bool {
