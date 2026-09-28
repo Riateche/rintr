@@ -48,6 +48,10 @@ pub struct InterpreterContext {
 
     pub overflow_checks: bool,
 
+    /// Whether `core`'s UB precondition checks run. Reached through the
+    /// `core::intrinsics::ub_checks` override, which both of `core`'s gates bottom out in.
+    pub ub_checks: bool,
+
     pub cache_dir: Option<PathBuf>,
 
     pub stdout: StdoutSink,
@@ -143,6 +147,7 @@ impl InterpreterContext {
             stack_config: StackConfig::default(),
             package_id: DEFAULT_PACKAGE_ID.clone(),
             overflow_checks: config.overflow_checks,
+            ub_checks: config.ub_checks,
             cache_dir: cache_dir.clone(),
             stdout: StdoutSink {
                 capture: config.capture_stdout,
@@ -181,7 +186,7 @@ impl InterpreterContext {
         )?;
 
         register_compiler_generated_impls(&mut context)?;
-        override_builtins(&mut context, config.overflow_checks)?;
+        override_builtins(&mut context, config.overflow_checks, config.ub_checks)?;
 
         Ok(context)
     }
