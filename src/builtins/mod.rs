@@ -871,7 +871,11 @@ pub fn register_compiler_generated_impls(context: &mut InterpreterContext) -> Re
 ///
 /// As built-ins are not serializable, this function should also be called after
 /// deserializing packages.
-pub fn override_builtins(context: &mut InterpreterContext, overflow_checks: bool) -> Result<()> {
+pub fn override_builtins(
+    context: &mut InterpreterContext,
+    overflow_checks: bool,
+    ub_checks: bool,
+) -> Result<()> {
     validate_well_known_trait_paths(context)?;
 
     macro_rules! integer_builtins {
@@ -1145,6 +1149,13 @@ pub fn override_builtins(context: &mut InterpreterContext, overflow_checks: bool
     })?;
     override_fn(context, "core::intrinsics::align_of", |input| {
         input.output_memory.store_and_clone::<usize>(&1)
+    })?;
+    // `core` reaches this through both of its gates: `check_language_ub` ends in
+    // `&& intrinsics::ub_checks()`, and `check_library_ub` is a re-export of it. Left to its
+    // own source the intrinsic falls back to a body of `{ true }`, so every precondition
+    // check in `core` runs -- which a release build of the same code would not do.
+    override_fn(context, "core::intrinsics::ub_checks", move |input| {
+        input.output_memory.store_and_clone::<bool>(&ub_checks)
     })?;
     override_fn(context, "core::intrinsics::ctpop", ctpop)?;
     override_fn(context, "core::intrinsics::unchecked_sub", unchecked_sub)?;

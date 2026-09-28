@@ -351,10 +351,28 @@ impl Interpreter {
     pub fn set_overflow_checks_enabled(&mut self, value: bool) {
         if self.context.overflow_checks != value {
             self.context.overflow_checks = value;
-            override_builtins(&mut self.context, value).expect("failed to override builtins");
-            // The override patches `builtin` on already-memoized definitions.
-            self.context.instantiations.clear();
+            self.reapply_builtin_overrides();
         }
+    }
+
+    /// Run `core`'s UB precondition checks, as a debug build of the same code would.
+    ///
+    /// Defaults to rintr's own `cfg!(debug_assertions)`. Turning them off is worth a lot of
+    /// speed -- they are a large share of the calls any `core` function makes -- at the cost
+    /// of the diagnostics they would have produced.
+    pub fn set_ub_checks_enabled(&mut self, value: bool) {
+        if self.context.ub_checks != value {
+            self.context.ub_checks = value;
+            self.reapply_builtin_overrides();
+        }
+    }
+
+    fn reapply_builtin_overrides(&mut self) {
+        let (overflow_checks, ub_checks) = (self.context.overflow_checks, self.context.ub_checks);
+        override_builtins(&mut self.context, overflow_checks, ub_checks)
+            .expect("failed to override builtins");
+        // The override patches `builtin` on already-memoized definitions.
+        self.context.instantiations.clear();
     }
 
     /// Run interpreted code with a stack of `value` bytes instead of [`DEFAULT_STACK_SIZE`].
