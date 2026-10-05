@@ -349,6 +349,23 @@ impl StructOrVariantDefinition {
             }
         }
     }
+
+    #[allow(dead_code)]
+    pub fn as_struct(&self) -> Option<&StructDefinition> {
+        if let Self::Struct(v) = self {
+            Some(v)
+        } else {
+            None
+        }
+    }
+
+    pub fn as_variant(&self) -> Option<&EnumVariantDefinition> {
+        if let Self::Variant(v) = self {
+            Some(v)
+        } else {
+            None
+        }
+    }
 }
 
 // Unions are not supported yet.

@@ -1,9 +1,8 @@
 use {
     crate::{
-        bail,
+        Context, ErrorLevel, bail,
         definitions::{
-            EnumVariantDiscriminantValue, FieldDefinition, FieldsDefinitionKind,
-            StructOrVariantDefinition, SubstitutionContext,
+            FieldDefinition, FieldsDefinitionKind, StructOrVariantDefinition, SubstitutionContext,
         },
         error::{Error, ErrorId, Result, WithErrSpan},
         execution::{ExecutionContext, MemoryRef, Place, Projection},
@@ -14,8 +13,7 @@ use {
     derive_more::From,
     proc_macro2::Span,
     serde::{Deserialize, Serialize},
-    std::sync::Arc,
-    std::{borrow::Cow, collections::HashSet},
+    std::{borrow::Cow, collections::HashSet, sync::Arc},
     syn::spanned::Spanned,
 };
 
@@ -84,46 +82,66 @@ impl StructOrVariantPattern {
         value: &MemoryRef,
         context: &mut ExecutionContext<'_, '_>,
     ) -> Result<bool> {
-        let fields_value = match &self.definition {
-            StructOrVariantDefinition::Struct(_) => value.clone(),
+        let fields_layout = match &self.definition {
+            StructOrVariantDefinition::Struct(definition) => {
+                let memory_layout =
+                    Type::Struct(definition.as_type()).memory_layout(context.definitions)?;
+                let struct_memory_layout = memory_layout
+                    .kind
+                    .as_struct_or_tuple()
+                    .context(ErrorLevel::Detailed, "struct memory layout kind mismatch")?;
+                struct_memory_layout.fields.clone()
+            }
             StructOrVariantDefinition::Variant(definition) => {
-                if definition.enum_().has_discriminant_bytes() {
-                    let byte_size = definition.discriminant().byte_size();
-                    let discriminant_value = EnumVariantDiscriminantValue::load_from_memory(
-                        &value.slice(..byte_size)?,
-                        definition.enum_().discriminant_type(),
-                    )?;
-                    if discriminant_value != definition.discriminant() {
+                let memory_layout =
+                    Type::Enum(definition.as_type()).memory_layout(context.definitions)?;
+                let enum_memory_layout = memory_layout
+                    .kind
+                    .as_enum()
+                    .context(ErrorLevel::Detailed, "enum memory layout kind mismatch")?;
+
+                let variant_memory_layout = if let Some(discriminant_byte_range) =
+                    enum_memory_layout.discriminant_byte_range.clone()
+                {
+                    let discriminant = value.slice(discriminant_byte_range)?;
+                    let variant_memory_layout = enum_memory_layout
+                        .variants
+                        .iter()
+                        .find(|v| {
+                            discriminant
+                                .data_equals_slice(&v.discriminant)
+                                .is_ok_and(|x| x)
+                        })
+                        .context(ErrorLevel::Detailed, "invalid discriminant value")?;
+                    if variant_memory_layout.variant.ident() != definition.ident() {
                         return Ok(false);
                     }
-                    value.slice(byte_size..)?
+                    variant_memory_layout
                 } else {
-                    // A single-variant enum with no `#[repr]` stores no discriminant, so there is
-                    // nothing to check and the fields start at offset 0. This mirrors the layout
-                    // `write_aggregate` produces.
-                    value.clone()
-                }
+                    enum_memory_layout
+                        .variants
+                        .first()
+                        .context(ErrorLevel::Detailed, "empty enum encountered at run time")?
+                };
+
+                variant_memory_layout.fields.clone()
             }
         };
-        let fields_definition = self.definition.fields();
 
         for field in self.fields.fields() {
-            // TODO: refactor
-            let member = if let Some(ident) = field.field_definition.ident().cloned() {
-                syn::Member::Named(ident)
+            let field_layout = fields_layout.get(field.field_definition.index()).context(
+                ErrorLevel::Detailed,
+                "invalid field index in field definition",
+            )?;
+
+            let value_slice = if let Some(size) = field_layout.layout.size {
+                value
+                    .slice(field_layout.offset..field_layout.offset + size)
+                    .with_err_span(&self.syn_repr.span())?
             } else {
-                syn::Member::Unnamed(syn::Index {
-                    index: field.field_definition.index() as u32,
-                    span: field.syn_repr.span().into_owned(),
-                })
+                // Only possible for last field.
+                value.slice(field_layout.offset..)?
             };
-            let offset = fields_definition.field_offset(&member, context.definitions)?;
-            let size = field
-                .field_definition
-                .type_()
-                .byte_size(context.definitions)
-                .or_err_span(&field.syn_repr.span())?;
-            let value_slice = fields_value.slice(offset..offset + size)?;
             let field_place = place.clone().project(Projection::Field {
                 index: field.field_definition.index(),
                 name: field.field_definition.ident().cloned(),

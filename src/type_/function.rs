@@ -44,10 +44,6 @@ impl FnType {
         ))
     }
 
-    pub fn try_byte_size(&self) -> Option<usize> {
-        Some(size_of::<usize>())
-    }
-
     pub fn display_value(&self, memory: &MemoryRef, _context: Definitions<'_>) -> Result<String> {
         let addr = memory.load_value::<usize>()?;
         Ok(format!("0x{addr:x?}"))

@@ -8,6 +8,8 @@ use {
         },
         error::Result,
         execution::place::{Operand, Place},
+        layout::MemoryLayout,
+        type_::Type,
         type_check::{CastAction, MacroKind},
     },
     proc_macro2::Span,
@@ -43,13 +45,15 @@ pub enum Rvalue {
     },
     /// Build a tuple, struct or enum variant.
     ///
-    /// One operand per field, **in declaration order**, which is also memory order: a field's
-    /// offset is the sum of the sizes of the fields before it. Named and unnamed fields are
-    /// therefore the same thing here -- lowering resolves a field name to its position, and a
+    /// One operand per field, **in declaration order**. Named and unnamed fields are
+    /// the same thing here -- lowering resolves a field name to its position, and a
     /// struct literal written out of order is reordered. A `..base` is expanded into explicit
     /// copies from `base`, so nothing of it survives either.
     Aggregate {
         kind: AggregateKind,
+        type_: Type,
+        memory_layout: Option<MemoryLayout>,
+        variant_index: Option<usize>,
         operands: Vec<Operand>,
     },
     /// Build an array by copying one value into every element, `[value; count]`.
@@ -153,19 +157,31 @@ impl Rvalue {
                 action: action.substitute_params(context.mapping),
                 span: span.clone(),
             },
-            Rvalue::Aggregate { kind, operands } => Rvalue::Aggregate {
-                kind: match kind {
-                    AggregateKind::Tuple => AggregateKind::Tuple,
-                    AggregateKind::Array => AggregateKind::Array,
-                    AggregateKind::StructOrVariant(definition) => {
-                        AggregateKind::StructOrVariant(definition.substitute_params(context)?)
-                    }
-                },
-                operands: operands
-                    .iter()
-                    .map(|v| v.substitute_params(context))
-                    .collect::<Result<Vec<_>>>()?,
-            },
+            Rvalue::Aggregate {
+                kind,
+                type_,
+                memory_layout: _,
+                variant_index,
+                operands,
+            } => {
+                let type_ = type_.substitute_params(context)?;
+                Rvalue::Aggregate {
+                    kind: match kind {
+                        AggregateKind::Tuple => AggregateKind::Tuple,
+                        AggregateKind::Array => AggregateKind::Array,
+                        AggregateKind::StructOrVariant(definition) => {
+                            AggregateKind::StructOrVariant(definition.substitute_params(context)?)
+                        }
+                    },
+                    memory_layout: type_.try_memory_layout(context.definitions)?,
+                    type_,
+                    variant_index: *variant_index,
+                    operands: operands
+                        .iter()
+                        .map(|v| v.substitute_params(context))
+                        .collect::<Result<Vec<_>>>()?,
+                }
+            }
             Rvalue::Repeat { operand, count } => Rvalue::Repeat {
                 operand: operand.substitute_params(context)?,
                 count: count.substitute_params(context.mapping),

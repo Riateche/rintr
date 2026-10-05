@@ -1,10 +1,7 @@
 use {
     crate::{
-        PackageId, Result,
-        definitions::SubstitutionContext,
-        execution::MemoryRef,
-        packages::Definitions,
-        type_::{Type, pointer_byte_size},
+        PackageId, Result, definitions::SubstitutionContext, execution::MemoryRef,
+        packages::Definitions, type_::Type,
     },
     serde::{Deserialize, Serialize},
     std::fmt,
@@ -45,10 +42,6 @@ impl PointerType {
             self.target.substitute_params(context)?,
             self.is_mutable,
         ))
-    }
-
-    pub fn try_byte_size(&self, _context: Definitions<'_>) -> Result<Option<usize>> {
-        Ok(Some(pointer_byte_size(&self.target)))
     }
 
     pub fn display_value(&self, memory: &MemoryRef, _context: Definitions<'_>) -> Result<String> {

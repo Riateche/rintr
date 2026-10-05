@@ -3,13 +3,13 @@
 use {
     crate::{
         Context, Error, ErrorId, ErrorLevel, Result, bail,
-        definitions::{Knowns, MethodDefinition},
+        definitions::{EnumVariantDefinition, Knowns, MethodDefinition},
         execution::find_drop_impl_fn,
         packages::Definitions,
         type_::{NumericType, Type, pointer_byte_size},
     },
     serde::{Deserialize, Serialize},
-    std::ops::Range,
+    std::{cmp::max, ops::Range},
     syn::Ident,
 };
 
@@ -32,6 +32,32 @@ pub enum MemoryLayoutKind {
     Array(ArrayMemoryLayout),
     Enum(EnumMemoryLayout),
     Single,
+}
+
+impl MemoryLayoutKind {
+    pub fn as_struct_or_tuple(&self) -> Option<&StructOrTupleMemoryLayout> {
+        if let Self::StructOrTuple(v) = self {
+            Some(v)
+        } else {
+            None
+        }
+    }
+
+    pub fn as_array(&self) -> Option<&ArrayMemoryLayout> {
+        if let Self::Array(v) = self {
+            Some(v)
+        } else {
+            None
+        }
+    }
+
+    pub fn as_enum(&self) -> Option<&EnumMemoryLayout> {
+        if let Self::Enum(v) = self {
+            Some(v)
+        } else {
+            None
+        }
+    }
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize)]
@@ -62,14 +88,15 @@ pub struct EnumMemoryLayout {
 
 #[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize)]
 pub struct VariantMemoryLayout {
-    pub name: Ident,
+    pub variant: EnumVariantDefinition,
     // range of fields data in the enum data
     pub byte_range: Range<usize>,
+    pub discriminant: Vec<u8>,
     pub fields: Vec<FieldMemoryLayout>,
 }
 
 impl MemoryLayout {
-    pub fn new(type_: &Type, context: Definitions<'_>) -> Result<Option<MemoryLayout>> {
+    pub fn compute(type_: &Type, context: Definitions<'_>) -> Result<Option<MemoryLayout>> {
         match type_ {
             Type::Numeric(type_) => {
                 let size = match type_ {
@@ -111,7 +138,7 @@ impl MemoryLayout {
                 kind: MemoryLayoutKind::Single,
             })),
             Type::Slice(type_) => {
-                let Some(item_layout) = MemoryLayout::new(type_.item(), context)? else {
+                let Some(item_layout) = MemoryLayout::compute(type_.item(), context)? else {
                     return Ok(None);
                 };
                 Ok(Some(MemoryLayout {
@@ -138,27 +165,31 @@ impl MemoryLayout {
                 }))
             }
             Type::Array(type_) => {
-                let Some(item_layout) = MemoryLayout::new(type_.item(), context)? else {
+                let Some(item_layout) = MemoryLayout::compute(type_.item(), context)? else {
+                    return Ok(None);
+                };
+                let item_size = item_layout.size.ok_or_else(|| {
+                    Error::new_spanless_with_secondary(
+                        ErrorId::UnsizedType,
+                        format!(
+                            "the size for values of {} cannot be known at compilation time",
+                            type_.item().description_for_error()
+                        ),
+                        "slice and array elements must have `Sized` type",
+                        ErrorLevel::Detailed,
+                    )
+                })?;
+                let Some(length) = type_.length_value() else {
                     return Ok(None);
                 };
                 Ok(Some(MemoryLayout {
-                    size: None,
+                    size: Some(item_size * length),
                     alignment: item_layout.alignment,
                     is_copy: item_layout.is_copy,
                     needs_drop: item_layout.needs_drop,
                     drop_impl_method: None,
                     kind: MemoryLayoutKind::Array(ArrayMemoryLayout {
-                        stride: item_layout.size.ok_or_else(|| {
-                            Error::new_spanless_with_secondary(
-                                ErrorId::UnsizedType,
-                                format!(
-                                    "the size for values of {} cannot be known at compilation time",
-                                    type_.item().description_for_error()
-                                ),
-                                "slice and array elements must have `Sized` type",
-                                ErrorLevel::Detailed,
-                            )
-                        })?,
+                        stride: item_size,
                         item_type: type_.item().clone(),
                         item_layout: Box::new(item_layout),
                     }),
@@ -166,7 +197,7 @@ impl MemoryLayout {
             }
             Type::Tuple(type_) => {
                 let Some((field_layouts, size)) =
-                    fields_layout(type_.fields().iter().map(|f| (None, f)), false, context)?
+                    fields_layout(type_.fields().iter().map(|f| (None, f)), false, 0, context)?
                 else {
                     return Ok(None);
                 };
@@ -193,10 +224,12 @@ impl MemoryLayout {
                 };
                 let variants_offset = discriminant_byte_size.unwrap_or(0);
                 let mut variants = Vec::new();
+                let mut max_variant_size = 0;
                 for variant in definition.variants() {
                     let Some((field_layouts, variant_size)) = fields_layout(
                         variant.fields().fields().map(|f| (f.ident(), f.type_())),
                         true,
+                        discriminant_byte_size.unwrap_or(0),
                         context,
                     )?
                     else {
@@ -205,15 +238,18 @@ impl MemoryLayout {
                     let variant_size =
                         variant_size.context(ErrorLevel::Detailed, "enums are always sized")?;
                     variants.push(VariantMemoryLayout {
-                        name: variant.ident().clone(),
+                        variant: variant.clone(),
                         byte_range: variants_offset..variants_offset + variant_size,
+                        discriminant: variant.discriminant().to_bytes(),
                         fields: field_layouts,
                     });
+                    max_variant_size = max(max_variant_size, variant_size);
                 }
                 let drop_impl_method =
                     find_drop_impl_fn(context, type_, &Knowns::EMPTY, ErrorLevel::Detailed)?;
+                let size = discriminant_byte_size.unwrap_or(0) + max_variant_size;
                 Ok(Some(MemoryLayout {
-                    size: None,
+                    size: Some(size),
                     alignment: 1,
                     is_copy: variants
                         .iter()
@@ -235,6 +271,7 @@ impl MemoryLayout {
                 let Some((field_layouts, size)) = fields_layout(
                     definition.fields().fields().map(|f| (f.ident(), f.type_())),
                     false,
+                    0,
                     context,
                 )?
                 else {
@@ -291,14 +328,15 @@ impl MemoryLayout {
 fn fields_layout<'a>(
     fields: impl IntoIterator<Item = (Option<&'a Ident>, &'a Type)>,
     is_enum: bool,
+    initial_offset: usize,
     context: Definitions<'_>,
 ) -> Result<Option<(Vec<FieldMemoryLayout>, Option<usize>)>> {
     let mut fields = fields.into_iter().peekable();
-    let mut offset = 0;
+    let mut offset = initial_offset;
     let mut size = Some(0);
     let mut field_layouts = Vec::new();
     while let Some((field_name, field_type)) = fields.next() {
-        let Some(item_layout) = MemoryLayout::new(field_type, context)? else {
+        let Some(item_layout) = MemoryLayout::compute(field_type, context)? else {
             return Ok(None);
         };
         let field_size = item_layout.size;

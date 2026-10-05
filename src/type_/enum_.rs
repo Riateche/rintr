@@ -105,12 +105,6 @@ impl EnumType {
             })
     }
 
-    pub fn try_byte_size(&self, context: Definitions<'_>) -> Result<Option<usize>> {
-        // Only supported for concrete types, so no `Knowns` should be needed.
-        self.enum_definition(context, &Knowns::EMPTY, ErrorLevel::Detailed)?
-            .byte_size(context)
-    }
-
     pub fn description_for_error(&self) -> String {
         format!("enum `{}`", self)
     }

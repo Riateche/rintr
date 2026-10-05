@@ -335,7 +335,7 @@ impl BodyDisplay<'_> {
             Rvalue::Repeat { operand, count } => {
                 write!(f, "[{}; {count}]", self.operand(operand))
             }
-            Rvalue::Aggregate { kind, operands } => match kind {
+            Rvalue::Aggregate { kind, operands, .. } => match kind {
                 AggregateKind::Tuple => write!(f, "({})", self.operands(operands)),
                 AggregateKind::Array => write!(f, "[{}]", self.operands(operands)),
                 AggregateKind::StructOrVariant(definition) => {

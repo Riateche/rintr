@@ -47,12 +47,6 @@ impl SliceType {
             .context(ErrorLevel::Detailed, "slice size overflows `usize`")
     }
 
-    /// A slice is never sized: `[T]` is only ever reached through a pointer, and the length
-    /// that would give it a size is in the pointer rather than in the type.
-    pub fn try_byte_size(&self, _context: Definitions<'_>) -> Result<Option<usize>> {
-        Ok(None)
-    }
-
     /// Never called: following a pointer to a slice produces a place typed `[T; n]`, not
     /// `[T]`, so that the length survives. See [`load_pointee`](crate::type_::load_pointee).
     pub fn display_value(&self, _memory: &MemoryRef, _context: Definitions<'_>) -> Result<String> {

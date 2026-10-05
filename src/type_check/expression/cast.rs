@@ -497,15 +497,15 @@ fn enum_as_scalar_source(
             "only an enum whose variants all have no fields can be cast to an integer",
         ));
     }
-    if definition.has_discriminant_bytes() {
-        Ok(Some(NumberSource::Discriminant(
-            definition.discriminant_type(),
-        )))
-    } else {
-        // No bytes are stored, so there is nothing to read: at most a single variant, whose
-        // discriminant the definition already knows.
+    if definition.variants().len() < 2 {
+        // Either a single variant, whose discriminant the definition already knows,
+        // or unreachable code if there are no variants.
         Ok(variants
             .first()
             .map(|variant| NumberSource::Constant(variant.discriminant())))
+    } else {
+        Ok(Some(NumberSource::Discriminant(
+            definition.discriminant_type(),
+        )))
     }
 }

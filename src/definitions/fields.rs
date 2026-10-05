@@ -114,30 +114,6 @@ impl FieldsDefinitionKind {
         matches!(self, Self::Named { .. })
     }
 
-    pub fn try_byte_size(&self, context: Definitions<'_>) -> Result<Option<usize>> {
-        let mut sum = 0;
-        match self {
-            FieldsDefinitionKind::Named(fields) => {
-                for field in fields.values() {
-                    let Some(field_size) = field.type_.try_byte_size(context)? else {
-                        return Ok(None);
-                    };
-                    sum += field_size;
-                }
-            }
-            FieldsDefinitionKind::Unnamed(fields) => {
-                for field in fields {
-                    let Some(field_size) = field.type_.try_byte_size(context)? else {
-                        return Ok(None);
-                    };
-                    sum += field_size;
-                }
-            }
-            FieldsDefinitionKind::Unit => {}
-        }
-        Ok(Some(sum))
-    }
-
     pub fn substitute_params(&self, context: SubstitutionContext<'_>) -> Result<Self> {
         match self {
             Self::Named(fields) => {
@@ -197,55 +173,6 @@ impl FieldsDefinitionKind {
                 Ok(fields.get_index(index).map(|(name, _)| name))
             }
             FieldsDefinitionKind::Unnamed(_) | FieldsDefinitionKind::Unit => Ok(None),
-        }
-    }
-
-    /// The position of `member` in declaration order, which is also its position in memory.
-    ///
-    /// Lowering resolves field names to positions once, so nothing has to look an ident up
-    /// again while the program runs.
-    pub fn field_offset(&self, member: &syn::Member, context: Definitions<'_>) -> Result<usize> {
-        // Everything below is an invariant analysis should already have checked, so none
-        // of it names a location; `member` is the one the caller cares about.
-        self.field_offset_inner(member, context).or_err_span(member)
-    }
-
-    fn field_offset_inner(&self, member: &syn::Member, context: Definitions<'_>) -> Result<usize> {
-        match self {
-            FieldsDefinitionKind::Named(fields) => {
-                let syn::Member::Named(ident) = member else {
-                    bail!(ErrorLevel::Detailed, "field kind mismatch");
-                };
-                if !fields.contains_key(ident) {
-                    bail!(ErrorLevel::Detailed, "no such field");
-                }
-                let mut pos = 0;
-                for (field_ident, field) in fields {
-                    if field_ident == ident {
-                        break;
-                    }
-                    pos += field.type_.byte_size(context)?;
-                }
-                Ok(pos)
-            }
-            FieldsDefinitionKind::Unnamed(fields) => {
-                let syn::Member::Unnamed(index) = member else {
-                    bail!(ErrorLevel::Detailed, "field kind mismatch");
-                };
-                let index = index
-                    .index
-                    .cinto_type::<usize>()
-                    .context(ErrorLevel::Detailed, "invalid index")?;
-                if index >= fields.len() {
-                    bail!(ErrorLevel::Detailed, "no such field");
-                }
-                let mut pos = 0;
-                for field in &fields[..index] {
-                    pos += field.type_.byte_size(context)?;
-                }
-                Ok(pos)
-            }
-            FieldsDefinitionKind::Unit => bail!(ErrorLevel::Detailed, "no such field"),
         }
     }
 

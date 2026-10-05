@@ -34,6 +34,7 @@ use {
         definitions::{ConstParameterValue, ParameterValue, SubstitutionContext},
         error::{ErrorLevel, Result, unsupported_spanless},
         execution::MemoryRef,
+        layout::MemoryLayout,
         package_id::LANGUAGE_PRELUDE_PACKAGE_ID,
         packages::Definitions,
         scope_path::{ScopePath, ScopePathComponent},
@@ -316,22 +317,8 @@ impl Type {
     }
 
     pub fn try_byte_size(&self, context: Definitions<'_>) -> Result<Option<usize>> {
-        match self {
-            Type::Numeric(type_) => Ok(Some(type_.try_byte_size()?)),
-            Type::Str => Ok(None),
-            Type::Never => Ok(Some(0)),
-            Type::Slice(type_) => type_.try_byte_size(context),
-            Type::Array(type_) => type_.try_byte_size(context),
-            Type::Tuple(type_) => type_.try_byte_size(context),
-            Type::Enum(type_) => type_.try_byte_size(context),
-            Type::Struct(type_) => type_.try_byte_size(context),
-            Type::Fn(type_) => Ok(type_.try_byte_size()),
-            Type::Ref(type_) => type_.try_byte_size(context),
-            Type::Pointer(type_) => type_.try_byte_size(context),
-            Type::Parameter(_) | Type::AssociatedType(_) | Type::Unknown(_) | Type::Infer => {
-                Ok(None)
-            }
-        }
+        self.try_memory_layout(context)
+            .map(|v| v.and_then(|v| v.size))
     }
 
     pub fn byte_size(&self, context: Definitions<'_>) -> Result<usize> {
@@ -458,6 +445,33 @@ impl Type {
             Type::Parameter(_) | Type::Infer | Type::Unknown(_) | Type::AssociatedType(_) => {
                 bail!(ErrorLevel::Detailed, "invalid runtime type: {:?}", self)
             }
+        }
+    }
+
+    pub fn try_memory_layout(&self, context: Definitions<'_>) -> Result<Option<MemoryLayout>> {
+        context
+            .instantiations
+            .memory_layouts
+            .get_or_compute(self, ErrorLevel::Detailed, || {
+                MemoryLayout::compute(self, context)
+            })
+    }
+    pub fn memory_layout(&self, context: Definitions<'_>) -> Result<MemoryLayout> {
+        self.try_memory_layout(context)?.ok_or_else(|| {
+            Error::new_spanless_with_secondary(
+                ErrorId::UnsizedType,
+                format!("{} has no known size", self.description_for_error()),
+                "unsized type",
+                ErrorLevel::Detailed,
+            )
+        })
+    }
+
+    pub fn as_array(&self) -> Option<&ArrayType> {
+        if let Self::Array(v) = self {
+            Some(v)
+        } else {
+            None
         }
     }
 }
