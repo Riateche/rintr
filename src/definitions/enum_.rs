@@ -241,6 +241,10 @@ impl EnumDefinition {
         self.0.discriminant_type
     }
 
+    pub fn repr_discriminant_type(&self) -> Option<IntegerType> {
+        self.0.repr_discriminant_type
+    }
+
     pub fn has_discriminant_bytes(&self) -> bool {
         self.0.repr_discriminant_type.is_some() || self.0.variants.len() > 1
     }
