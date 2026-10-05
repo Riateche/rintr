@@ -1,0 +1,336 @@
+#![allow(dead_code)]
+
+use {
+    crate::{
+        Context, Error, ErrorId, ErrorLevel, Result, bail,
+        definitions::{Knowns, MethodDefinition},
+        execution::find_drop_impl_fn,
+        packages::Definitions,
+        type_::{NumericType, Type, pointer_byte_size},
+    },
+    serde::{Deserialize, Serialize},
+    std::ops::Range,
+    syn::Ident,
+};
+
+#[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize)]
+pub struct MemoryLayout {
+    /// Not present for unsized types ([T], str)
+    pub size: Option<usize>,
+    pub alignment: usize,
+    pub is_copy: bool,
+    // This type or any type within it has a drop impl.
+    pub needs_drop: bool,
+    // `impl Drop` on this type.
+    pub drop_impl_method: Option<MethodDefinition>,
+    pub kind: MemoryLayoutKind,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize)]
+pub enum MemoryLayoutKind {
+    StructOrTuple(StructOrTupleMemoryLayout),
+    Array(ArrayMemoryLayout),
+    Enum(EnumMemoryLayout),
+    Single,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize)]
+pub struct StructOrTupleMemoryLayout {
+    pub fields: Vec<FieldMemoryLayout>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize)]
+pub struct FieldMemoryLayout {
+    pub name: Option<Ident>,
+    pub offset: usize,
+    pub type_: Type,
+    pub layout: MemoryLayout,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize)]
+pub struct ArrayMemoryLayout {
+    pub stride: usize,
+    pub item_type: Type,
+    pub item_layout: Box<MemoryLayout>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize)]
+pub struct EnumMemoryLayout {
+    pub discriminant_byte_range: Option<Range<usize>>,
+    pub variants: Vec<VariantMemoryLayout>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize)]
+pub struct VariantMemoryLayout {
+    pub name: Ident,
+    // range of fields data in the enum data
+    pub byte_range: Range<usize>,
+    pub fields: Vec<FieldMemoryLayout>,
+}
+
+impl MemoryLayout {
+    pub fn new(type_: &Type, context: Definitions<'_>) -> Result<Option<MemoryLayout>> {
+        match type_ {
+            Type::Numeric(type_) => {
+                let size = match type_ {
+                    NumericType::Bool => size_of::<bool>(),
+                    NumericType::Char => size_of::<char>(),
+                    NumericType::Integer(type_) => type_.byte_size(),
+                    NumericType::Float(type_) => type_.byte_size(),
+                    // These types should not appear during execution.
+                    NumericType::UnknownInteger(_) => {
+                        bail!(ErrorLevel::Detailed, "unknown integer type")
+                    }
+                    NumericType::UnknownFloat(_) => {
+                        bail!(ErrorLevel::Detailed, "unknown float type")
+                    }
+                };
+                Ok(Some(MemoryLayout {
+                    size: Some(size),
+                    alignment: 1,
+                    is_copy: true,
+                    needs_drop: false,
+                    drop_impl_method: None,
+                    kind: MemoryLayoutKind::Single,
+                }))
+            }
+            Type::Str => Ok(Some(MemoryLayout {
+                size: None,
+                alignment: 1,
+                is_copy: true,
+                needs_drop: false,
+                drop_impl_method: None,
+                kind: MemoryLayoutKind::Single,
+            })),
+            Type::Never => Ok(Some(MemoryLayout {
+                size: Some(0),
+                alignment: 1,
+                is_copy: true,
+                needs_drop: false,
+                drop_impl_method: None,
+                kind: MemoryLayoutKind::Single,
+            })),
+            Type::Slice(type_) => {
+                let Some(item_layout) = MemoryLayout::new(type_.item(), context)? else {
+                    return Ok(None);
+                };
+                Ok(Some(MemoryLayout {
+                    size: None,
+                    alignment: item_layout.alignment,
+                    is_copy: item_layout.is_copy,
+                    needs_drop: item_layout.needs_drop,
+                    drop_impl_method: None,
+                    kind: MemoryLayoutKind::Array(ArrayMemoryLayout {
+                        stride: item_layout.size.ok_or_else(|| {
+                            Error::new_spanless_with_secondary(
+                                ErrorId::UnsizedType,
+                                format!(
+                                    "the size for values of {} cannot be known at compilation time",
+                                    type_.item().description_for_error()
+                                ),
+                                "slice and array elements must have `Sized` type",
+                                ErrorLevel::Detailed,
+                            )
+                        })?,
+                        item_type: type_.item().clone(),
+                        item_layout: Box::new(item_layout),
+                    }),
+                }))
+            }
+            Type::Array(type_) => {
+                let Some(item_layout) = MemoryLayout::new(type_.item(), context)? else {
+                    return Ok(None);
+                };
+                Ok(Some(MemoryLayout {
+                    size: None,
+                    alignment: item_layout.alignment,
+                    is_copy: item_layout.is_copy,
+                    needs_drop: item_layout.needs_drop,
+                    drop_impl_method: None,
+                    kind: MemoryLayoutKind::Array(ArrayMemoryLayout {
+                        stride: item_layout.size.ok_or_else(|| {
+                            Error::new_spanless_with_secondary(
+                                ErrorId::UnsizedType,
+                                format!(
+                                    "the size for values of {} cannot be known at compilation time",
+                                    type_.item().description_for_error()
+                                ),
+                                "slice and array elements must have `Sized` type",
+                                ErrorLevel::Detailed,
+                            )
+                        })?,
+                        item_type: type_.item().clone(),
+                        item_layout: Box::new(item_layout),
+                    }),
+                }))
+            }
+            Type::Tuple(type_) => {
+                let Some((field_layouts, size)) =
+                    fields_layout(type_.fields().iter().map(|f| (None, f)), false, context)?
+                else {
+                    return Ok(None);
+                };
+                Ok(Some(MemoryLayout {
+                    size,
+                    alignment: 1,
+                    is_copy: field_layouts.iter().all(|item| item.layout.is_copy),
+                    needs_drop: field_layouts.iter().any(|item| item.layout.needs_drop),
+                    drop_impl_method: None,
+                    kind: MemoryLayoutKind::StructOrTuple(StructOrTupleMemoryLayout {
+                        fields: field_layouts,
+                    }),
+                }))
+            }
+            Type::Enum(enum_type) => {
+                let definition =
+                    enum_type.enum_definition(context, &Knowns::EMPTY, ErrorLevel::Detailed)?;
+                let discriminant_byte_size = if definition.repr_discriminant_type().is_some()
+                    || definition.variants().len() > 1
+                {
+                    Some(definition.discriminant_type().byte_size())
+                } else {
+                    None
+                };
+                let variants_offset = discriminant_byte_size.unwrap_or(0);
+                let mut variants = Vec::new();
+                for variant in definition.variants() {
+                    let Some((field_layouts, variant_size)) = fields_layout(
+                        variant.fields().fields().map(|f| (f.ident(), f.type_())),
+                        true,
+                        context,
+                    )?
+                    else {
+                        return Ok(None);
+                    };
+                    let variant_size =
+                        variant_size.context(ErrorLevel::Detailed, "enums are always sized")?;
+                    variants.push(VariantMemoryLayout {
+                        name: variant.ident().clone(),
+                        byte_range: variants_offset..variants_offset + variant_size,
+                        fields: field_layouts,
+                    });
+                }
+                let drop_impl_method =
+                    find_drop_impl_fn(context, type_, &Knowns::EMPTY, ErrorLevel::Detailed)?;
+                Ok(Some(MemoryLayout {
+                    size: None,
+                    alignment: 1,
+                    is_copy: variants
+                        .iter()
+                        .all(|variant| variant.fields.iter().all(|item| item.layout.is_copy)),
+                    needs_drop: drop_impl_method.is_some()
+                        || variants.iter().any(|variant| {
+                            variant.fields.iter().any(|item| item.layout.needs_drop)
+                        }),
+                    drop_impl_method,
+                    kind: MemoryLayoutKind::Enum(EnumMemoryLayout {
+                        discriminant_byte_range: discriminant_byte_size.map(|size| 0..size),
+                        variants,
+                    }),
+                }))
+            }
+            Type::Struct(struct_type) => {
+                let definition =
+                    struct_type.struct_definition(context, &Knowns::EMPTY, ErrorLevel::Detailed)?;
+                let Some((field_layouts, size)) = fields_layout(
+                    definition.fields().fields().map(|f| (f.ident(), f.type_())),
+                    false,
+                    context,
+                )?
+                else {
+                    return Ok(None);
+                };
+                let drop_impl_method =
+                    find_drop_impl_fn(context, type_, &Knowns::EMPTY, ErrorLevel::Detailed)?;
+
+                Ok(Some(MemoryLayout {
+                    size,
+                    alignment: 1,
+                    is_copy: field_layouts.iter().all(|item| item.layout.is_copy),
+                    needs_drop: drop_impl_method.is_some()
+                        || field_layouts.iter().any(|item| item.layout.needs_drop),
+                    drop_impl_method,
+                    kind: MemoryLayoutKind::StructOrTuple(StructOrTupleMemoryLayout {
+                        fields: field_layouts,
+                    }),
+                }))
+            }
+            Type::Fn(_) => Ok(Some(MemoryLayout {
+                size: Some(size_of::<usize>()),
+                alignment: 1,
+                is_copy: true,
+                needs_drop: false,
+                drop_impl_method: None,
+                kind: MemoryLayoutKind::Single,
+            })),
+            Type::Ref(type_) => Ok(Some(MemoryLayout {
+                size: Some(pointer_byte_size(type_.target())),
+                alignment: 1,
+                // NOTE: mutable references are not Copy, but we can model them as Copy
+                // until we implement automatic reborrowing.
+                is_copy: true,
+                needs_drop: false,
+                drop_impl_method: None,
+                kind: MemoryLayoutKind::Single,
+            })),
+            Type::Pointer(type_) => Ok(Some(MemoryLayout {
+                size: Some(pointer_byte_size(type_.target())),
+                alignment: 1,
+                is_copy: true,
+                needs_drop: false,
+                drop_impl_method: None,
+                kind: MemoryLayoutKind::Single,
+            })),
+            Type::Parameter(_) | Type::Infer | Type::Unknown(_) | Type::AssociatedType(_) => {
+                Ok(None)
+            }
+        }
+    }
+}
+
+fn fields_layout<'a>(
+    fields: impl IntoIterator<Item = (Option<&'a Ident>, &'a Type)>,
+    is_enum: bool,
+    context: Definitions<'_>,
+) -> Result<Option<(Vec<FieldMemoryLayout>, Option<usize>)>> {
+    let mut fields = fields.into_iter().peekable();
+    let mut offset = 0;
+    let mut size = Some(0);
+    let mut field_layouts = Vec::new();
+    while let Some((field_name, field_type)) = fields.next() {
+        let Some(item_layout) = MemoryLayout::new(field_type, context)? else {
+            return Ok(None);
+        };
+        let field_size = item_layout.size;
+        field_layouts.push(FieldMemoryLayout {
+            name: field_name.cloned(),
+            offset,
+            type_: field_type.clone(),
+            layout: item_layout,
+        });
+        if let Some(field_size) = field_size {
+            offset += field_size;
+            size = size.map(|s| s + field_size);
+        } else if fields.peek().is_none() && !is_enum {
+            // Last field is allowed to be unsized.
+            // No need to update `offset` - it's the last iteration,
+            // so it won't be used anymore.
+            size = None;
+        } else {
+            bail!(Error::new_spanless_with_secondary(
+                ErrorId::UnsizedType,
+                format!(
+                    "the size for values of {} cannot be known at compilation time",
+                    field_type.description_for_error()
+                ),
+                if is_enum {
+                    "no field of an enum variant may have a dynamically sized type"
+                } else {
+                    "only the last element of a tuple may have a dynamically sized type"
+                },
+                ErrorLevel::Detailed,
+            ));
+        }
+    }
+    Ok(Some((field_layouts, size)))
+}

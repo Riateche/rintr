@@ -3,7 +3,7 @@
 use {
     crate::{
         bail,
-        definitions::{EnumVariantDiscriminantValue, Knowns, ResolvedTraitImpl},
+        definitions::{EnumVariantDiscriminantValue, Knowns, MethodDefinition, ResolvedTraitImpl},
         error::{Context, ErrorLevel, Result, WithErrSpan},
         execution::{ExecutionContext, MemoryRef, call_function},
         operators::WELL_KNOWN_TRAITS,
@@ -81,13 +81,12 @@ fn drop_aggregate(
     span: &Span,
 ) -> Result<()> {
     // Type should be concrete - no `Knowns` needed.
-    if let Some(drop_impl) = find_drop_impl(
+    if let Some(drop_fn) = find_drop_impl_fn(
         context.definitions,
         type_,
         &Knowns::EMPTY,
         context.error_level,
-    ) {
-        let drop_fn = drop_impl.method(&Ident::new("drop", span.clone()))?;
+    )? {
         let drop_arg_memory = context.frame.drop_arg_memory()?;
         drop_arg_memory.store_value(&memory.addr())?;
         call_function(
@@ -162,4 +161,19 @@ pub fn find_drop_impl(
         )
         .ok()
         .flatten()
+}
+
+pub fn find_drop_impl_fn(
+    context: Definitions<'_>,
+    type_: &Type,
+    knowns: &Knowns,
+    error_level: ErrorLevel,
+) -> Result<Option<MethodDefinition>> {
+    let Some(drop_impl) = find_drop_impl(context, type_, knowns, error_level) else {
+        return Ok(None);
+    };
+    drop_impl
+        .method(&Ident::new("drop", Span::call_site()))
+        .cloned()
+        .map(Some)
 }

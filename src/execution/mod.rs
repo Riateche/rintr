@@ -53,7 +53,7 @@ pub use self::{
     cast::cast_value,
     const_::{evaluate_const, execute_const_body},
     context::ExecutionContext,
-    drop_code::{execute_drop_code, find_drop_impl},
+    drop_code::{execute_drop_code, find_drop_impl, find_drop_impl_fn},
     frame_layout::FrameLayout,
     init_flags::{InitFlagId, InitFlags, InitFlagsBuilder},
     memory::{Memory, MemoryBuffer, MemoryLoad, MemoryRef, MemoryStore},
