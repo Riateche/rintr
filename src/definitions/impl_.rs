@@ -136,7 +136,7 @@ impl InherentImpl {
         item: Arc<syn::ItemImpl>,
         error_level: ErrorLevel,
     ) -> Result<Self> {
-        let impl_params = context.scopes.get(impl_scope_path)?.params.clone();
+        let impl_params = context.item_graph.scope(impl_scope_path)?.params.clone();
         let self_type = syn_type_to_type(
             context,
             impl_scope_path,
@@ -152,8 +152,12 @@ impl InherentImpl {
         for impl_item in &item.items {
             match impl_item {
                 syn::ImplItem::Const(item) => {
-                    let visibility =
-                        parse_visibility(context.scopes, impl_scope_path, &item.vis, error_level);
+                    let visibility = parse_visibility(
+                        context.item_graph,
+                        impl_scope_path,
+                        &item.vis,
+                        error_level,
+                    );
 
                     items.push(InherentImplItemInfo {
                         visibility,
@@ -162,8 +166,12 @@ impl InherentImpl {
                     });
                 }
                 syn::ImplItem::Fn(item) => {
-                    let visibility =
-                        parse_visibility(context.scopes, impl_scope_path, &item.vis, error_level);
+                    let visibility = parse_visibility(
+                        context.item_graph,
+                        impl_scope_path,
+                        &item.vis,
+                        error_level,
+                    );
                     items.push(InherentImplItemInfo {
                         visibility,
                         ident: item.sig.ident.clone(),
@@ -197,7 +205,7 @@ impl InherentImpl {
     ) -> Result<ResolvedInherentImpl> {
         let path = self.scope_path(error_level)?;
         context
-            .package_definitions(path.package_id())?
+            .package_caches(path.package_id())?
             .inherent_impls
             .get_or_parse(
                 path,
@@ -329,7 +337,7 @@ impl ResolvedInherentImpl {
         syn_item: Arc<syn::ItemImpl>,
         error_level: ErrorLevel,
     ) -> Result<Self> {
-        let type_params = context.scopes.get(impl_scope_path)?.params.clone();
+        let type_params = context.item_graph.scope(impl_scope_path)?.params.clone();
         // Impls don't inherit knowns from outer items.
         let bounds = context.scope_bounds(impl_scope_path, &Knowns::EMPTY, error_level)?;
         let params = Parameters::new(type_params, bounds);

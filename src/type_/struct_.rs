@@ -80,7 +80,7 @@ impl StructType {
         error_level: ErrorLevel,
     ) -> Result<StructDefinition> {
         let definition = context
-            .scopes
+            .item_graph
             .struct_item(&self.struct_scope_path)?
             .definition(context, error_level)?;
         let mapping = definition.params().create_mapping(&self.params)?;

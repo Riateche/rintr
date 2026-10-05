@@ -547,8 +547,8 @@ pub fn scope_to_type(
         return Ok(None);
     };
     let item = ctx
-        .scopes
-        .get(&parent_path)?
+        .item_graph
+        .scope(&parent_path)?
         .type_namespace
         .get(&ident)
         .context(error_level, "missing item")?;
@@ -607,8 +607,8 @@ pub fn scope_to_trait(
     };
     let item = ctx
         .interpreter
-        .scopes()
-        .get(&parent_path)?
+        .item_graph()
+        .scope(&parent_path)?
         .type_namespace
         .get(&ident)
         .context(ctx.error_level, "missing item")?

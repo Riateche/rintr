@@ -61,12 +61,12 @@ pub fn lookup_segment_in_glob_imports_in_scope(
         .scope()
         .ok_or_else(|| unresolved_name_error(pos, ctx).with_details(&error_details))?;
 
-    let scope = ctx.interpreter.scopes().get(scope_pos)?;
+    let scope = ctx.interpreter.item_graph().scope(scope_pos)?;
     let mut candidates = Vec::new();
     for import in &scope.glob_imports {
         // Prevent infinite cycle caused by circular glob imports.
         if visited_scopes.insert(import.base_scope.clone()) {
-            let base_scope = ctx.interpreter.scopes().get(&import.base_scope)?;
+            let base_scope = ctx.interpreter.item_graph().scope(&import.base_scope)?;
             let found = lookup_segment_in_glob_import(
                 ctx,
                 import,

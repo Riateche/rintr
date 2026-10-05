@@ -93,7 +93,7 @@ fn deref_trait(context: &AnalysisContext<'_>, mutable: bool) -> Result<TraitInst
         &WELL_KNOWN_TRAITS.deref
     };
     Ok(TraitInstance::new(
-        context.definitions.scopes.trait_item(path)?.clone(),
+        context.definitions.item_graph.trait_item(path)?.clone(),
         Vec::new(),
     ))
 }

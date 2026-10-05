@@ -96,7 +96,7 @@ pub fn lookup_segment_in_preludes(
         .scope()
         .ok_or_else(|| unresolved_name_error(pos, ctx).with_details(&error_details))?;
 
-    let scope = ctx.interpreter.scopes().get(scope_pos)?;
+    let scope = ctx.interpreter.item_graph().scope(scope_pos)?;
     // In `LangPreludeFallback`, we skip both extern prelude and core/alloc/std preludes.
     if ctx.stage == ResolveStage::Normal {
         if ctx.segment_namespace == NamespaceKind::Type {
@@ -104,7 +104,7 @@ pub fn lookup_segment_in_preludes(
             let package_id = scope.path.package_id();
             if let Some(dep_package_id) = ctx
                 .interpreter
-                .scopes()
+                .item_graph()
                 .extern_prelude(package_id)?
                 .get(&ctx.segment.ident)
             {
@@ -119,7 +119,7 @@ pub fn lookup_segment_in_preludes(
         // TODO: depends on edition and dependencies
         let core_prelude_path = ScopePath::parse_std_module_path("core::prelude::rust_2024")?;
 
-        if let Ok(prelude_scope) = ctx.interpreter.scopes().get(&core_prelude_path)
+        if let Ok(prelude_scope) = ctx.interpreter.item_graph().scope(&core_prelude_path)
             && visited_scopes.insert(core_prelude_path.clone())
         {
             // Unlike user provided glob imports, we don't care about conflicts here,
@@ -162,7 +162,7 @@ pub fn resolve_extern_prelude_segment(ctx: &mut SegmentContext<'_>) -> Result<Re
     let package_id = ctx.original_scope_path.package_id();
     if let Some(dep_package_id) = ctx
         .interpreter
-        .scopes()
+        .item_graph()
         .extern_prelude(package_id)?
         .get(&ctx.segment.ident)
     {

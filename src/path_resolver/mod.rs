@@ -205,7 +205,7 @@ fn lookup_explicit_segment_in_type_params_and_namespace(
     match ctx.segment_namespace {
         NamespaceKind::Type => {
             if let Some(current_scope_path) = pos.scope_path() {
-                let scope = ctx.interpreter.scopes().get(current_scope_path)?;
+                let scope = ctx.interpreter.item_graph().scope(current_scope_path)?;
                 // Type parameters take precedence over items in scope.
                 if ctx.is_first_segment
                     && let Some(param) = scope.find_type_param(&ctx.segment.ident)
@@ -246,7 +246,7 @@ fn lookup_explicit_segment_in_type_params_and_namespace(
         }
         NamespaceKind::Value => {
             if let Some(current_scope_path) = pos.scope_path() {
-                let scope = ctx.interpreter.scopes().get(current_scope_path)?;
+                let scope = ctx.interpreter.item_graph().scope(current_scope_path)?;
                 // Const parameters take precedence over items in scope.
                 if ctx.is_first_segment
                     && let Some(param) = scope.find_const_param(&ctx.segment.ident)
@@ -288,7 +288,7 @@ fn lookup_explicit_segment_in_type_params_and_namespace(
         }
         NamespaceKind::Macro => {
             if let ResolutionPos::Scope(pos) = pos {
-                let scope = ctx.interpreter.scopes().get(pos)?;
+                let scope = ctx.interpreter.item_graph().scope(pos)?;
                 if let Some((item_ident, item)) =
                     scope.macro_namespace.get_key_value(&ctx.segment.ident)
                     && ensure_visible(
@@ -367,7 +367,7 @@ fn resolve_regular_segment_with_lookup_type(
         let mut error_details = Vec::new();
 
         // Iterate over scopes that can contain the item the first segment is referring to.
-        let mut walker = ctx.interpreter.scopes().walker(scope_path.clone());
+        let mut walker = ctx.interpreter.item_graph().walker(scope_path.clone());
         loop {
             let mut visited_scopes = HashSet::new();
             match lookup_segment_in_scope(

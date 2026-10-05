@@ -135,7 +135,7 @@ impl FunctionItem {
     ) -> Result<FunctionDefinition> {
         let path = &self.0.fn_scope_path;
         context
-            .package_definitions(path.package_id())?
+            .package_caches(path.package_id())?
             .functions
             .get_or_parse(
                 path,
@@ -162,23 +162,20 @@ impl FunctionItem {
         f: impl FnOnce(&mut FunctionDefinition) -> Result<R>,
     ) -> Result<R> {
         let path = &self.0.fn_scope_path;
-        context
-            .package_definitions(path.package_id())?
-            .functions
-            .modify(
-                path,
-                || {
-                    Error::new(
-                        ErrorId::CyclicDefinition,
-                        self.ident(),
-                        format!("cannot resolve function `{path}` because it depends on itself"),
-                        "cyclic definition",
-                        error_level,
-                    )
-                },
-                || FunctionDefinition::parse(context, path, None, &self.0.item, error_level),
-                f,
-            )
+        context.package_caches(path.package_id())?.functions.modify(
+            path,
+            || {
+                Error::new(
+                    ErrorId::CyclicDefinition,
+                    self.ident(),
+                    format!("cannot resolve function `{path}` because it depends on itself"),
+                    "cyclic definition",
+                    error_level,
+                )
+            },
+            || FunctionDefinition::parse(context, path, None, &self.0.item, error_level),
+            f,
+        )
     }
 }
 
@@ -280,7 +277,7 @@ impl FunctionDefinition {
             &declared_knowns,
             error_level,
         )?;
-        let scope = context.scopes.get(fn_scope_path)?;
+        let scope = context.item_graph.scope(fn_scope_path)?;
         let params = scope.params.clone();
         // The bounds an `impl Trait` was written with are requirements on the parameter it
         // became, and are resolved under the ones the signature declared -- exactly as a
@@ -634,7 +631,7 @@ impl FunctionDefinition {
     ) -> Result<Arc<execution::Body>> {
         let path = &self.0.fn_scope_path;
         context
-            .package_definitions(path.package_id())?
+            .package_caches(path.package_id())?
             .lowered_bodies
             .get_or_parse(
                 path,
@@ -659,7 +656,7 @@ impl FunctionDefinition {
         // arguments into a clone of it.
         let path = &self.0.fn_scope_path;
         context
-            .package_definitions(path.package_id())?
+            .package_caches(path.package_id())?
             .function_bodies
             .get_or_parse(
                 path,

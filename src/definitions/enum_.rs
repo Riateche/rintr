@@ -83,7 +83,7 @@ impl EnumItem {
     ) -> Result<EnumDefinition> {
         let path = &self.0.enum_scope_path;
         context
-            .package_definitions(path.package_id())?
+            .package_caches(path.package_id())?
             .enums
             .get_or_parse(
                 path,
@@ -438,7 +438,10 @@ impl EnumVariantItem {
         context: Definitions<'_>,
         error_level: ErrorLevel,
     ) -> Result<EnumVariantDefinition> {
-        let item = context.scopes.enum_item(&self.0.path.enum_scope)?.clone();
+        let item = context
+            .item_graph
+            .enum_item(&self.0.path.enum_scope)?
+            .clone();
         item.definition(context, error_level)?
             .variant(&self.0.path.variant)
     }
