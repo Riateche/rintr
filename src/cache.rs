@@ -36,11 +36,11 @@ enum Slot<T> {
 }
 
 #[derive(Debug)]
-pub struct Cache<K, V> {
+pub struct CycleProtectedCache<K, V> {
     entries: Mutex<HashMap<K, Slot<V>>>,
 }
 
-impl<K, V> Default for Cache<K, V> {
+impl<K, V> Default for CycleProtectedCache<K, V> {
     fn default() -> Self {
         Self {
             entries: Mutex::new(HashMap::new()),
@@ -48,7 +48,7 @@ impl<K, V> Default for Cache<K, V> {
     }
 }
 
-impl<K: Eq + Hash + Clone, V: Clone> Cache<K, V> {
+impl<K: Eq + Hash + Clone, V: Clone> CycleProtectedCache<K, V> {
     /// Return the memoized definition for `key`, parsing it if this is the first request.
     ///
     /// `parse` runs with the cache unlocked, so it is free to resolve other items -- and to
@@ -144,7 +144,7 @@ impl<K: Eq + Hash + Clone, V: Clone> Cache<K, V> {
 ///
 /// Handed to the `parse` closure of [`DefinitionCache::get_or_parse_partial`].
 pub struct Partial<'a, K, V> {
-    cache: &'a Cache<K, V>,
+    cache: &'a CycleProtectedCache<K, V>,
     key: &'a K,
 }
 
@@ -197,7 +197,7 @@ thread_local! {
 /// inherits a detail-free error. One consequence to be aware of when reading a backtrace: a
 /// replayed `Error` carries the backtrace captured at its *first* occurrence.
 #[derive(Debug)]
-pub struct Memo<K, V> {
+pub struct Cache<K, V> {
     entries: Mutex<HashMap<TupleKey<K, ErrorLevel>, Result<V>>>,
 }
 
@@ -214,7 +214,7 @@ where
     }
 }
 
-impl<K, V> Default for Memo<K, V> {
+impl<K, V> Default for Cache<K, V> {
     fn default() -> Self {
         Self {
             entries: Mutex::new(HashMap::new()),
@@ -222,7 +222,7 @@ impl<K, V> Default for Memo<K, V> {
     }
 }
 
-impl<K: Eq + Hash + Clone, V: Clone> Memo<K, V> {
+impl<K: Eq + Hash + Clone, V: Clone> Cache<K, V> {
     /// Return the memoized result for `key`, computing it if this is the first request.
     ///
     /// `compute` runs with the map unlocked, so it is free to re-enter this memo for other

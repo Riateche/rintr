@@ -10,7 +10,7 @@
 
 use {
     crate::{
-        cache::Memo,
+        cache::Cache,
         definitions::{
             ConstDefinition, EnumDefinition, FunctionDefinition, ParameterValue, ResolvedTraitImpl,
             StructDefinition, TraitDefinition, TraitInstance, TraitPath,
@@ -74,20 +74,20 @@ pub struct ConstBodyInstantiation {
 /// the [`Definitions`](crate::packages::Definitions) handle.
 #[derive(Debug, Default)]
 pub struct Instantiations {
-    pub structs: Memo<StructType, StructDefinition>,
-    pub enums: Memo<EnumType, EnumDefinition>,
-    pub traits: Memo<TraitInstance, TraitDefinition>,
-    pub trait_impls: Memo<TraitImplInstantiation, ResolvedTraitImpl>,
+    pub structs: Cache<StructType, StructDefinition>,
+    pub enums: Cache<EnumType, EnumDefinition>,
+    pub traits: Cache<TraitInstance, TraitDefinition>,
+    pub trait_impls: Cache<TraitImplInstantiation, ResolvedTraitImpl>,
     /// Candidate impls per lookup, with the details explaining any near-miss that was rejected.
     /// Only for lookups with empty `Knowns`.
-    pub trait_impl_queries: Memo<TraitImplQuery, (Vec<ResolvedTraitImpl>, Vec<ErrorDetail>)>,
-    pub functions: Memo<FunctionBodyInstantiation, FunctionDefinition>,
-    pub consts: Memo<ConstBodyInstantiation, ConstDefinition>,
-    pub function_bodies: Memo<FunctionBodyInstantiation, Arc<execution::Body>>,
-    pub const_bodies: Memo<ConstBodyInstantiation, Arc<execution::Body>>,
+    pub trait_impl_queries: Cache<TraitImplQuery, (Vec<ResolvedTraitImpl>, Vec<ErrorDetail>)>,
+    pub functions: Cache<FunctionBodyInstantiation, FunctionDefinition>,
+    pub consts: Cache<ConstBodyInstantiation, ConstDefinition>,
+    pub function_bodies: Cache<FunctionBodyInstantiation, Arc<execution::Body>>,
+    pub const_bodies: Cache<ConstBodyInstantiation, Arc<execution::Body>>,
     /// The evaluated value of each const, kept alive for the life of the interpreter so that
     /// anything holding a reference into it stays valid.
-    pub const_values: Memo<ConstDefinition, MemoryRef>,
+    pub const_values: Cache<ConstDefinition, MemoryRef>,
 }
 
 impl Instantiations {
