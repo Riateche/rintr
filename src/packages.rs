@@ -1198,7 +1198,7 @@ impl Packages {
         let Some(package) = self.0.get(scope_path.package_id()) else {
             return Ok(Bounds::empty());
         };
-        package.caches().bounds.get_or_parse(
+        package.caches().bounds.get_or_compute(
             scope_path,
             || {
                 Error::new_spanless(

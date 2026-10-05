@@ -53,13 +53,13 @@ impl<K: Eq + Hash + Clone, V: Clone> Cache<K, V> {
     ///
     /// `parse` runs with the cache unlocked, so it is free to resolve other items -- and to
     /// re-enter this cache for a different key.
-    pub fn get_or_parse(
+    pub fn get_or_compute(
         &self,
         key: &K,
         on_cycle: impl FnOnce() -> Error,
-        parse: impl FnOnce() -> Result<V>,
+        compute: impl FnOnce() -> Result<V>,
     ) -> Result<V> {
-        self.get_or_parse_partial(key, on_cycle, |_partial| parse())
+        self.get_or_compute_partial(key, on_cycle, |_partial| compute())
     }
 
     /// Like [`Self::get_or_parse`], but `parse` can publish an incomplete value part-way
@@ -69,11 +69,11 @@ impl<K: Eq + Hash + Clone, V: Clone> Cache<K, V> {
     /// trait itself, which is legal Rust, so they publish a skeleton and fill in items as
     /// they are parsed. A re-entrant lookup sees whatever has been published so far --
     /// a snapshot, not a live view, which is the behaviour the hand-rolled version had.
-    pub fn get_or_parse_partial(
+    pub fn get_or_compute_partial(
         &self,
         key: &K,
         on_cycle: impl FnOnce() -> Error,
-        parse: impl FnOnce(Partial<'_, K, V>) -> Result<V>,
+        compute: impl FnOnce(Partial<'_, K, V>) -> Result<V>,
     ) -> Result<V> {
         {
             let mut entries = self.entries.lock();
@@ -92,7 +92,7 @@ impl<K: Eq + Hash + Clone, V: Clone> Cache<K, V> {
             }
         }
 
-        let result = parse(Partial { cache: self, key });
+        let result = compute(Partial { cache: self, key });
 
         let mut entries = self.entries.lock();
         match &result {
@@ -116,10 +116,10 @@ impl<K: Eq + Hash + Clone, V: Clone> Cache<K, V> {
         &self,
         key: &K,
         on_cycle: impl FnOnce() -> Error,
-        parse: impl FnOnce() -> Result<V>,
+        compute: impl FnOnce() -> Result<V>,
         f: impl FnOnce(&mut V) -> Result<R>,
     ) -> Result<R> {
-        self.modify_partial(key, on_cycle, |_partial| parse(), f)
+        self.modify_partial(key, on_cycle, |_partial| compute(), f)
     }
 
     /// [`Self::modify`] for a cache whose parse publishes a partial value.
@@ -127,10 +127,10 @@ impl<K: Eq + Hash + Clone, V: Clone> Cache<K, V> {
         &self,
         key: &K,
         on_cycle: impl FnOnce() -> Error,
-        parse: impl FnOnce(Partial<'_, K, V>) -> Result<V>,
+        compute: impl FnOnce(Partial<'_, K, V>) -> Result<V>,
         f: impl FnOnce(&mut V) -> Result<R>,
     ) -> Result<R> {
-        self.get_or_parse_partial(key, on_cycle, parse)?;
+        self.get_or_compute_partial(key, on_cycle, compute)?;
         let mut entries = self.entries.lock();
         match entries.get_mut(key) {
             Some(Slot::Done(value)) => f(value),

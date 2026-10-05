@@ -366,7 +366,7 @@ impl TraitItem {
         context
             .package_caches(path.package_id())?
             .traits
-            .get_or_parse_partial(
+            .get_or_compute_partial(
                 &path,
                 || {
                     Error::new(

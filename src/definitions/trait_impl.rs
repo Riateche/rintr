@@ -289,7 +289,7 @@ impl TraitImpl {
         context
             .package_caches(path.package_id())?
             .trait_impls
-            .get_or_parse_partial(
+            .get_or_compute_partial(
                 path,
                 || self.cyclic_definition_error(error_level),
                 |partial| self.parse_resolved(partial, context, path, error_level),

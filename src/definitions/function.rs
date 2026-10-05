@@ -137,7 +137,7 @@ impl FunctionItem {
         context
             .package_caches(path.package_id())?
             .functions
-            .get_or_parse(
+            .get_or_compute(
                 path,
                 || {
                     Error::new(
@@ -633,7 +633,7 @@ impl FunctionDefinition {
         context
             .package_caches(path.package_id())?
             .lowered_bodies
-            .get_or_parse(
+            .get_or_compute(
                 path,
                 || self.cyclic_body_error(path, error_level),
                 || {
@@ -658,7 +658,7 @@ impl FunctionDefinition {
         context
             .package_caches(path.package_id())?
             .function_bodies
-            .get_or_parse(
+            .get_or_compute(
                 path,
                 || self.cyclic_body_error(path, error_level),
                 || FunctionBody::parse(context, input),

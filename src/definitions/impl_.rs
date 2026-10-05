@@ -207,7 +207,7 @@ impl InherentImpl {
         context
             .package_caches(path.package_id())?
             .inherent_impls
-            .get_or_parse(
+            .get_or_compute(
                 path,
                 || self.cyclic_definition_error(error_level),
                 || self.parse_resolved(context, path, error_level),

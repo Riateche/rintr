@@ -69,7 +69,7 @@ impl ConstItem {
         context
             .package_caches(parent.package_id())?
             .consts
-            .get_or_parse(
+            .get_or_compute(
                 &(parent.clone(), ident.clone()),
                 || {
                     Error::new(
@@ -444,7 +444,7 @@ impl ConstDefinition {
         context
             .package_caches(parent.package_id())?
             .lowered_const_bodies
-            .get_or_parse(
+            .get_or_compute(
                 &(parent.clone(), ident.clone()),
                 || self.cyclic_body_error(error_level),
                 || {
@@ -470,7 +470,7 @@ impl ConstDefinition {
         context
             .package_caches(parent.package_id())?
             .const_bodies
-            .get_or_parse(
+            .get_or_compute(
                 &(parent.clone(), ident.clone()),
                 || self.cyclic_body_error(error_level),
                 || ConstBody::parse(context, input),

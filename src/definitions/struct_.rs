@@ -84,7 +84,7 @@ impl StructItem {
         context
             .package_caches(path.package_id())?
             .structs
-            .get_or_parse(
+            .get_or_compute(
                 path,
                 || {
                     Error::new(
@@ -294,7 +294,7 @@ impl StructValueItem {
         context
             .package_caches(path.package_id())?
             .structs
-            .get_or_parse(
+            .get_or_compute(
                 path,
                 || {
                     Error::new(
