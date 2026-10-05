@@ -85,7 +85,7 @@ impl EnumItem {
         context
             .package_caches(path.package_id())?
             .enums
-            .get_or_parse(
+            .get_or_compute(
                 path,
                 || {
                     Error::new(
