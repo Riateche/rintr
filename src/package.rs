@@ -1,7 +1,7 @@
 use {
     crate::{
         Error, bail,
-        cache::Cache,
+        cache::CycleProtectedCache,
         context::Digest,
         definitions::{
             Bounds, ConstDefinition, EnumDefinition, FunctionDefinition, ImplRef, InherentImpl,
@@ -80,25 +80,25 @@ pub struct Package {
 /// introduces no scope of its own.
 #[derive(Debug, Default)]
 pub struct PackageCaches {
-    pub structs: Cache<ScopePath, StructDefinition>,
-    pub enums: Cache<ScopePath, EnumDefinition>,
-    pub functions: Cache<ScopePath, FunctionDefinition>,
-    pub type_aliases: Cache<ScopePath, TypeAliasDefinition>,
-    pub trait_aliases: Cache<ScopePath, TraitAliasDefinition>,
-    pub consts: Cache<(ScopePath, Ident), ConstDefinition>,
-    pub traits: Cache<ScopePath, TraitDefinition>,
-    pub inherent_impls: Cache<ScopePath, ResolvedInherentImpl>,
-    pub trait_impls: Cache<ScopePath, ResolvedTraitImpl>,
+    pub structs: CycleProtectedCache<ScopePath, StructDefinition>,
+    pub enums: CycleProtectedCache<ScopePath, EnumDefinition>,
+    pub functions: CycleProtectedCache<ScopePath, FunctionDefinition>,
+    pub type_aliases: CycleProtectedCache<ScopePath, TypeAliasDefinition>,
+    pub trait_aliases: CycleProtectedCache<ScopePath, TraitAliasDefinition>,
+    pub consts: CycleProtectedCache<(ScopePath, Ident), ConstDefinition>,
+    pub traits: CycleProtectedCache<ScopePath, TraitDefinition>,
+    pub inherent_impls: CycleProtectedCache<ScopePath, ResolvedInherentImpl>,
+    pub trait_impls: CycleProtectedCache<ScopePath, ResolvedTraitImpl>,
     /// Analysed bodies, in their generic form -- each call site substitutes its own type
     /// arguments into a clone.
-    pub function_bodies: Cache<ScopePath, FunctionBody>,
+    pub function_bodies: CycleProtectedCache<ScopePath, FunctionBody>,
     /// The same bodies, lowered. Lowering is per function, not per instantiation: a call
     /// site substitutes its type arguments into a clone of the lowered form.
-    pub lowered_bodies: Cache<ScopePath, Arc<execution::Body>>,
-    pub lowered_const_bodies: Cache<(ScopePath, Ident), Arc<execution::Body>>,
-    pub const_bodies: Cache<(ScopePath, Ident), ConstBody>,
+    pub lowered_bodies: CycleProtectedCache<ScopePath, Arc<execution::Body>>,
+    pub lowered_const_bodies: CycleProtectedCache<(ScopePath, Ident), Arc<execution::Body>>,
+    pub const_bodies: CycleProtectedCache<(ScopePath, Ident), ConstBody>,
     /// Bounds declared by each scope's owner, computed on first request.
-    pub bounds: Cache<ScopePath, Bounds>,
+    pub bounds: CycleProtectedCache<ScopePath, Bounds>,
 }
 
 impl Package {
