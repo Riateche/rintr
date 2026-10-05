@@ -80,7 +80,7 @@ impl EnumType {
         error_level: ErrorLevel,
     ) -> Result<EnumDefinition> {
         let definition = context
-            .scopes
+            .item_graph
             .enum_item(&self.enum_scope_path)?
             .definition(context, error_level)?;
         let mapping = definition.params().create_mapping(&self.params)?;

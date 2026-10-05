@@ -82,7 +82,7 @@ impl StructItem {
         // cache entry, so a unit struct is parsed once whichever namespace reaches it first.
         let path = &self.0.struct_scope_path;
         context
-            .package_definitions(path.package_id())?
+            .package_caches(path.package_id())?
             .structs
             .get_or_parse(
                 path,
@@ -292,7 +292,7 @@ impl StructValueItem {
         // cache entry, so a unit struct is parsed once whichever namespace reaches it first.
         let path = &self.0.struct_scope_path;
         context
-            .package_definitions(path.package_id())?
+            .package_caches(path.package_id())?
             .structs
             .get_or_parse(
                 path,

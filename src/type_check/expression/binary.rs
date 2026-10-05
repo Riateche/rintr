@@ -228,7 +228,11 @@ impl BinaryExpression {
             binary_op_to_trait(&self.syn_repr.op, context.error_level)?;
 
         let trait_instance = TraitInstance::new(
-            context.definitions.scopes.trait_item(trait_path)?.clone(),
+            context
+                .definitions
+                .item_graph
+                .trait_item(trait_path)?
+                .clone(),
             vec![self.right.type_.clone().into()],
         );
 

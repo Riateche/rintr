@@ -80,7 +80,7 @@ impl TypeAliasItem {
     ) -> Result<TypeAliasDefinition> {
         let path = &self.0.type_alias_scope_path;
         context
-            .package_definitions(path.package_id())?
+            .package_caches(path.package_id())?
             .type_aliases
             .get_or_parse(
                 path,

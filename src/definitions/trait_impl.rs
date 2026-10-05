@@ -138,7 +138,7 @@ impl TraitImpl {
         item: Arc<syn::ItemImpl>,
         error_level: ErrorLevel,
     ) -> Result<Self> {
-        let type_params = context.scopes.get(impl_scope_path)?.params.clone();
+        let type_params = context.item_graph.scope(impl_scope_path)?.params.clone();
         let self_type = syn_type_to_type(
             context,
             impl_scope_path,
@@ -287,7 +287,7 @@ impl TraitImpl {
         );
         let path = self.scope_path(error_level)?;
         context
-            .package_definitions(path.package_id())?
+            .package_caches(path.package_id())?
             .trait_impls
             .get_or_parse_partial(
                 path,
@@ -307,7 +307,7 @@ impl TraitImpl {
     ) -> Result<R> {
         let path = self.scope_path(error_level)?;
         context
-            .package_definitions(path.package_id())?
+            .package_caches(path.package_id())?
             .trait_impls
             .modify_partial(
                 path,
@@ -509,7 +509,7 @@ impl AssociatedTypeDefinition {
         } else {
             None
         };
-        let params = context.scopes.get(type_scope_path)?.params.clone();
+        let params = context.item_graph.scope(type_scope_path)?.params.clone();
         let params = Parameters::new(params, bounds.clone());
         Ok(Self(Arc::new(AssociatedTypeDefinitionInner {
             ident: ident.clone(),
@@ -611,7 +611,7 @@ impl ResolvedTraitImpl {
         syn_item: Arc<syn::ItemImpl>,
         error_level: ErrorLevel,
     ) -> Result<Self> {
-        let params = context.scopes.get(impl_scope_path)?.params.clone();
+        let params = context.item_graph.scope(impl_scope_path)?.params.clone();
         // Impls don't inherit knowns from outer items.
         let bounds = context.scope_bounds(impl_scope_path, &Knowns::EMPTY, error_level)?;
         let params = Parameters::new(params, bounds);
@@ -621,8 +621,8 @@ impl ResolvedTraitImpl {
             .parent_scope_path
             .clone();
         let resolved_trait = context
-            .scopes
-            .get(&trait_parent_scope_path)?
+            .item_graph
+            .scope(&trait_parent_scope_path)?
             .type_namespace
             .get(trait_instance.trait_().ident())
             .context(error_level, "missing trait item")?

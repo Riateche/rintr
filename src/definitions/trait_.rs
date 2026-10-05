@@ -364,7 +364,7 @@ impl TraitItem {
     ) -> Result<TraitDefinition> {
         let path: ScopePath = self.0.trait_path.clone().into();
         context
-            .package_definitions(path.package_id())?
+            .package_caches(path.package_id())?
             .traits
             .get_or_parse_partial(
                 &path,
@@ -407,7 +407,7 @@ impl TraitItem {
         from_scope_path: &ScopePath,
         visited_scopes: &mut HashSet<ScopePath>,
     ) -> Result<bool> {
-        let scope = ctx.scopes.get(base_scope_path)?;
+        let scope = ctx.item_graph.scope(base_scope_path)?;
         if scope.type_namespace.all().any(|item| {
             item.kind.as_trait() == Some(self) && item.visibility.is_visible_in(from_scope_path)
         }) {

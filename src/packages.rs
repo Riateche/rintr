@@ -1198,7 +1198,7 @@ impl Packages {
         let Some(package) = self.0.get(scope_path.package_id()) else {
             return Ok(Bounds::empty());
         };
-        package.definitions().bounds.get_or_parse(
+        package.caches().bounds.get_or_parse(
             scope_path,
             || {
                 Error::new_spanless(
@@ -1366,11 +1366,11 @@ impl Packages {
 pub struct ItemGraph<'a>(&'a Packages);
 
 impl<'a> ItemGraph<'a> {
-    pub fn new(scopes: &'a Packages) -> Self {
-        Self(scopes)
+    pub fn new(packages: &'a Packages) -> Self {
+        Self(packages)
     }
 
-    pub fn get(&self, path: &ScopePath) -> Result<&'a Scope> {
+    pub fn scope(&self, path: &ScopePath) -> Result<&'a Scope> {
         self.0.scope(path)
     }
 
@@ -1411,10 +1411,10 @@ pub enum ResolverEnv<'a> {
 }
 
 impl<'a> ResolverEnv<'a> {
-    pub fn scopes(self) -> ItemGraph<'a> {
+    pub fn item_graph(self) -> ItemGraph<'a> {
         match self {
             ResolverEnv::Items(items) => items,
-            ResolverEnv::Definitions(definitions) => definitions.scopes,
+            ResolverEnv::Definitions(definitions) => definitions.item_graph,
         }
     }
 
@@ -1458,7 +1458,7 @@ impl<'a> ResolverEnv<'a> {
 #[derive(Debug, Clone, Copy)]
 pub struct Definitions<'a> {
     /// Named `scopes` because that is what the vast majority of uses are: scope lookups.
-    pub scopes: ItemGraph<'a>,
+    pub item_graph: ItemGraph<'a>,
     pub memory: &'a Memory,
     pub stack_config: StackConfig,
     /// Definitions with their type arguments applied, memoized across all packages.
@@ -1467,33 +1467,33 @@ pub struct Definitions<'a> {
 
 impl<'a> Definitions<'a> {
     pub fn new(
-        scopes: &'a Packages,
+        packages: &'a Packages,
         memory: &'a Memory,
         stack_config: StackConfig,
         instantiations: &'a Instantiations,
     ) -> Self {
         Self {
-            scopes: ItemGraph::new(scopes),
+            item_graph: ItemGraph::new(packages),
             memory,
             stack_config,
             instantiations,
         }
     }
 
-    fn all(&self) -> &'a Packages {
-        self.scopes.0
+    fn packages(&self) -> &'a Packages {
+        self.item_graph.0
     }
 
     /// Memoized definitions of one package's items.
-    pub fn package_definitions(&self, package_id: &PackageId) -> Result<&'a PackageCaches> {
-        Ok(self.all().package(package_id)?.definitions())
+    pub fn package_caches(&self, package_id: &PackageId) -> Result<&'a PackageCaches> {
+        Ok(self.packages().package(package_id)?.caches())
     }
 
     pub fn associated_item(
         &self,
         query: &mut AssociatedItemQuery<'_>,
     ) -> Result<ImplItemDefinition> {
-        self.all().associated_item(query)
+        self.packages().associated_item(query)
     }
 
     pub fn trait_impls(
@@ -1503,7 +1503,7 @@ impl<'a> Definitions<'a> {
         knowns: &Knowns,
         error_level: ErrorLevel,
     ) -> Result<Vec<ResolvedTraitImpl>> {
-        self.all()
+        self.packages()
             .trait_impls(*self, type_, trait_, knowns, error_level)
     }
 
@@ -1514,7 +1514,7 @@ impl<'a> Definitions<'a> {
         knowns: &Knowns,
         error_level: ErrorLevel,
     ) -> Result<ResolvedTraitImpl> {
-        self.all()
+        self.packages()
             .trait_impl(*self, type_, trait_, knowns, error_level)
     }
 
@@ -1529,7 +1529,7 @@ impl<'a> Definitions<'a> {
         knowns: &Knowns,
         error_level: ErrorLevel,
     ) -> Result<Option<ResolvedTraitImpl>> {
-        self.all()
+        self.packages()
             .find_trait_impl(*self, type_, trait_, knowns, error_level)
     }
 
@@ -1538,11 +1538,11 @@ impl<'a> Definitions<'a> {
         package_id: &PackageId,
         type_: &Type,
     ) -> Result<impl Iterator<Item = &'a TraitImpl>> {
-        self.all().trait_impls_for_type(package_id, type_)
+        self.packages().trait_impls_for_type(package_id, type_)
     }
 
     pub fn all_trait_impls(&self, type_: &Type) -> impl Iterator<Item = &'a TraitImpl> {
-        self.all().all_trait_impls(type_)
+        self.packages().all_trait_impls(type_)
     }
 
     pub fn is_copy(&self, type_: &Type, knowns: &Knowns) -> bool {
@@ -1578,7 +1578,7 @@ impl<'a> Definitions<'a> {
         knowns: &Knowns,
         error_level: ErrorLevel,
     ) -> Result<Bounds> {
-        self.all()
+        self.packages()
             .scope_bounds(*self, scope_path, knowns, error_level)
     }
 }

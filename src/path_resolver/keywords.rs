@@ -25,7 +25,7 @@ use {
 /// Inside `impl` blocks, `Self` is the type that owns the implementation.
 /// In other places, `Self` is not available.
 fn self_type(context: Definitions<'_>, original_scope_path: &ScopePath) -> Result<Option<Type>> {
-    let mut walker = context.scopes.walker(original_scope_path.clone());
+    let mut walker = context.item_graph.walker(original_scope_path.clone());
     loop {
         let scope = walker.current()?;
         if let Some(self_type) = &scope.self_type {

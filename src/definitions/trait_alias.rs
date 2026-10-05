@@ -98,7 +98,7 @@ impl TraitAliasItem {
     ) -> Result<TraitAliasDefinition> {
         let path = &self.0.trait_alias_scope_path;
         context
-            .package_definitions(path.package_id())?
+            .package_caches(path.package_id())?
             .trait_aliases
             .get_or_parse(
                 path,

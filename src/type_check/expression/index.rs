@@ -87,7 +87,7 @@ fn index_trait(
         &WELL_KNOWN_TRAITS.index
     };
     Ok(TraitInstance::new(
-        context.definitions.scopes.trait_item(path)?.clone(),
+        context.definitions.item_graph.trait_item(path)?.clone(),
         vec![index_type.clone().into()],
     ))
 }

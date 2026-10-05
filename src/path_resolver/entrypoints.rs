@@ -142,7 +142,7 @@ impl<'a> ResolutionContext<'a> {
                     .or_err_span(&path.span())?,
                 )),
                 TypeNamespaceItemKind::EnumVariant(item) => {
-                    let enum_item = context.scopes.enum_item(&item.path().enum_scope)?;
+                    let enum_item = context.item_graph.enum_item(&item.path().enum_scope)?;
                     Ok(StructVariantOrUnionDefinition::Variant(
                         enum_item
                             .definition(context, error_level)?

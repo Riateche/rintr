@@ -67,7 +67,7 @@ impl ConstItem {
         let parent = &self.0.parent_scope_path;
         let ident = &self.0.item.ident;
         context
-            .package_definitions(parent.package_id())?
+            .package_caches(parent.package_id())?
             .consts
             .get_or_parse(
                 &(parent.clone(), ident.clone()),
@@ -442,7 +442,7 @@ impl ConstDefinition {
         let parent = &self.0.parent_scope_path;
         let ident = &self.0.ident;
         context
-            .package_definitions(parent.package_id())?
+            .package_caches(parent.package_id())?
             .lowered_const_bodies
             .get_or_parse(
                 &(parent.clone(), ident.clone()),
@@ -468,7 +468,7 @@ impl ConstDefinition {
         let parent = &self.0.parent_scope_path;
         let ident = &self.0.ident;
         context
-            .package_definitions(parent.package_id())?
+            .package_caches(parent.package_id())?
             .const_bodies
             .get_or_parse(
                 &(parent.clone(), ident.clone()),

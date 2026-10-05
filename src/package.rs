@@ -71,7 +71,7 @@ pub struct Package {
     /// definition is a lazy-stage result. It is also not always serializable -- native
     /// implementations are function pointers installed over `core`'s definitions at startup.
     #[serde(skip)]
-    definitions: PackageCaches,
+    caches: PackageCaches,
 }
 
 /// Memoized definitions for one package's items, keyed by the item's scope path.
@@ -129,7 +129,7 @@ impl Package {
             trait_impls: IndexMap::new(),
             impls_by_scope: IndexMap::new(),
             failed_impls_by_item_name: IndexMap::new(),
-            definitions: PackageCaches::default(),
+            caches: PackageCaches::default(),
         })
     }
 
@@ -141,8 +141,8 @@ impl Package {
         &self.config
     }
 
-    pub fn definitions(&self) -> &PackageCaches {
-        &self.definitions
+    pub fn caches(&self) -> &PackageCaches {
+        &self.caches
     }
 
     pub fn root_scope(&self) -> &Scope {
