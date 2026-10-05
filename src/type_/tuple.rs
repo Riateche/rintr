@@ -40,17 +40,6 @@ impl TupleType {
         format!("tuple `{}`", self)
     }
 
-    pub fn try_byte_size(&self, context: Definitions<'_>) -> Result<Option<usize>> {
-        let mut sum = 0;
-        for field in &self.0 {
-            let Some(field_size) = field.try_byte_size(context)? else {
-                return Ok(None);
-            };
-            sum += field_size;
-        }
-        Ok(Some(sum))
-    }
-
     pub fn field_index(&self, member: &syn::Member) -> Result<usize> {
         self.field_index_inner(member).or_err_span(member)
     }

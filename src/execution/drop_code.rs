@@ -2,10 +2,10 @@
 
 use {
     crate::{
-        bail,
-        definitions::{EnumVariantDiscriminantValue, Knowns, MethodDefinition, ResolvedTraitImpl},
+        definitions::{Knowns, MethodDefinition, ResolvedTraitImpl},
         error::{Context, ErrorLevel, Result, WithErrSpan},
         execution::{ExecutionContext, MemoryRef, call_function},
+        layout::MemoryLayoutKind,
         operators::WELL_KNOWN_TRAITS,
         packages::{Definitions, TraitRequest},
         type_::{Type, load_pointee},
@@ -33,60 +33,12 @@ pub fn execute_drop_code(
     // A pointer to a slice is wide, and following it yields the `[T; n]`,
     // which is what makes dropping the elements of a slice possible.
     let (memory, type_) = load_pointee(ptr, type_, context.definitions).or_err_span(span)?;
-    match &type_ {
-        Type::Numeric(_)
-        | Type::Str
-        | Type::Never
-        | Type::Slice(_)
-        | Type::Fn(_)
-        | Type::Ref(_)
-        | Type::Pointer(_) => {
-            // No drop needed.
-        }
-        Type::Tuple(type_) => {
-            let mut pos = 0;
-            for field in type_.fields() {
-                let size = field.byte_size(context.definitions)?;
-                let field_memory = memory.slice(pos..pos + size)?;
-                context.call_drop_code(&field_memory, field, span)?;
-                pos += size;
-            }
-        }
-        Type::Array(type_) => {
-            let count = type_
-                .length_value()
-                .context(context.error_level, "array length is not a concrete value")?;
-            let size = type_.element_layout(context.definitions)?;
-            for index in 0..count {
-                let item_memory = memory.slice(index * size..(index + 1) * size)?;
-                context.call_drop_code(&item_memory, type_.item(), span)?;
-            }
-        }
-        Type::Enum(_) | Type::Struct(_) => {
-            drop_aggregate(context, &type_, &memory, span)?;
-        }
-        Type::Parameter(_) | Type::Infer | Type::Unknown(_) | Type::AssociatedType(_) => bail!(
-            context.error_level,
-            "unresolved type {type_:?} during execution"
-        ),
-    }
-    Ok(())
-}
 
-/// Run a struct's or enum's `Drop` implementation, then drop its fields.
-fn drop_aggregate(
-    context: &mut ExecutionContext<'_, '_>,
-    type_: &Type,
-    memory: &MemoryRef,
-    span: &Span,
-) -> Result<()> {
-    // Type should be concrete - no `Knowns` needed.
-    if let Some(drop_fn) = find_drop_impl_fn(
-        context.definitions,
-        type_,
-        &Knowns::EMPTY,
-        context.error_level,
-    )? {
+    let memory_layout = type_.memory_layout(context.definitions)?;
+    if !memory_layout.needs_drop {
+        return Ok(());
+    }
+    if let Some(drop_fn) = &memory_layout.drop_impl_method {
         let drop_arg_memory = context.frame.drop_arg_memory()?;
         drop_arg_memory.store_value(&memory.addr())?;
         call_function(
@@ -97,51 +49,66 @@ fn drop_aggregate(
             span,
         )?;
     }
-
-    let (fields_memory, fields_definition) = match type_ {
-        Type::Enum(type_) => {
-            // Type should be concrete - no `Knowns` needed.
-            let definition =
-                type_.enum_definition(context.definitions, &Knowns::EMPTY, context.error_level)?;
-            if definition.has_discriminant_bytes() {
-                let byte_size = definition.discriminant_type().byte_size();
-                let discriminant_value = EnumVariantDiscriminantValue::load_from_memory(
-                    &memory.slice(..byte_size).with_err_span(span)?,
-                    definition.discriminant_type(),
-                )
-                .with_err_span(span)?;
-                let variant = definition.variant_by_discriminant(&discriminant_value)?;
-                let fields_memory = memory.slice(byte_size..)?;
-                (fields_memory, variant.fields().clone())
-            } else {
-                let fields = definition
-                    .variants()
-                    .first()
-                    .context(context.error_level, "empty enum cannot have values")?
-                    .fields()
-                    .clone();
-                (memory.clone(), fields)
+    match &memory_layout.kind {
+        MemoryLayoutKind::StructOrTuple(layout) => {
+            for field in &layout.fields {
+                if !field.layout.needs_drop {
+                    continue;
+                }
+                let size = field
+                    .layout
+                    .size
+                    .context(ErrorLevel::Detailed, "unsized field in drop")?;
+                let field_memory = memory.slice(field.offset..field.offset + size)?;
+                context.call_drop_code(&field_memory, &field.type_, span)?;
             }
         }
-        Type::Struct(type_) => {
-            // Type should be concrete - no `Knowns` needed.
-            let definition = type_.struct_definition(
-                context.definitions,
-                &Knowns::EMPTY,
-                context.error_level,
-            )?;
-            (memory.clone(), definition.fields().clone())
+        MemoryLayoutKind::Array(layout) => {
+            let count = type_
+                .as_array()
+                .context(context.error_level, "array layout for non-array type")?
+                .length_value()
+                .context(context.error_level, "array length is not a concrete value")?;
+            for index in 0..count {
+                let item_memory =
+                    memory.slice(index * layout.stride..(index + 1) * layout.stride)?;
+                context.call_drop_code(&item_memory, &layout.item_type, span)?;
+            }
         }
-        _ => unreachable!(),
-    };
-
-    let mut pos = 0;
-    for field in fields_definition.fields() {
-        let size = field.type_().byte_size(context.definitions)?;
-        let field_memory = fields_memory.slice(pos..pos + size)?;
-        context.call_drop_code(&field_memory, field.type_(), span)?;
-        pos += size;
+        MemoryLayoutKind::Enum(layout) => {
+            // TODO: deduplicate
+            let variant_layout = if let Some(range) = layout.discriminant_byte_range.clone() {
+                let discriminant = memory.slice(range)?;
+                layout
+                    .variants
+                    .iter()
+                    .find(|variant| {
+                        discriminant
+                            .data_equals_slice(&variant.discriminant)
+                            .is_ok_and(|x| x)
+                    })
+                    .context(context.error_level, "invalid discriminant value")?
+            } else {
+                layout
+                    .variants
+                    .first()
+                    .context(context.error_level, "empty enum at run time")?
+            };
+            for field in &variant_layout.fields {
+                if !field.layout.needs_drop {
+                    continue;
+                }
+                let size = field
+                    .layout
+                    .size
+                    .context(ErrorLevel::Detailed, "unsized field in drop")?;
+                let field_memory = memory.slice(field.offset..field.offset + size)?;
+                context.call_drop_code(&field_memory, &field.type_, span)?;
+            }
+        }
+        MemoryLayoutKind::Single => {}
     }
+
     Ok(())
 }
 

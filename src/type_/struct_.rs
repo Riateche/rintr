@@ -105,12 +105,6 @@ impl StructType {
             })
     }
 
-    pub fn try_byte_size(&self, context: Definitions<'_>) -> Result<Option<usize>> {
-        self.struct_definition(context, &Knowns::EMPTY, ErrorLevel::Detailed)?
-            .fields()
-            .try_byte_size(context)
-    }
-
     pub fn description_for_error(&self) -> String {
         format!("struct `{}`", self)
     }

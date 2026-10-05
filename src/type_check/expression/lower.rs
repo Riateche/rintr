@@ -150,17 +150,20 @@ impl Expression {
             )),
             ExpressionKind::UnitStructOrVariantValue(expression) => {
                 Ok(Lowered::Value(Rvalue::Aggregate {
+                    type_: self.type_.clone(),
+                    memory_layout: self.type_.try_memory_layout(ctx.definitions())?,
                     kind: AggregateKind::StructOrVariant(expression.definition.clone()),
+                    variant_index: expression.definition.as_variant().map(|v| v.index()),
                     operands: Vec::new(),
                 }))
             }
             ExpressionKind::Call(expression) => expression.lower(ctx, out),
             ExpressionKind::Cast(expression) => expression.lower(ctx, out),
             ExpressionKind::Reference(expression) => expression.lower(ctx, out),
-            ExpressionKind::Tuple(expression) => expression.lower(ctx, out),
-            ExpressionKind::Array(expression) => expression.lower(ctx, out),
+            ExpressionKind::Tuple(expression) => expression.lower(ctx, &self.type_, out),
+            ExpressionKind::Array(expression) => expression.lower(ctx, &self.type_, out),
             ExpressionKind::Repeat(expression) => expression.lower(ctx, out),
-            ExpressionKind::StructOrVariant(expression) => expression.lower(ctx, out),
+            ExpressionKind::StructOrVariant(expression) => expression.lower(ctx, &self.type_, out),
             ExpressionKind::Macro(expression) => expression.lower(ctx, out),
 
             // Sugar analysis should have promoted, and constructs not supported yet.
@@ -498,8 +501,11 @@ impl ReferenceExpression {
 }
 
 impl TupleExpression {
-    fn lower(&self, ctx: &mut LoweringContext, out: &mut Out) -> Result<Lowered> {
+    fn lower(&self, ctx: &mut LoweringContext, self_type: &Type, out: &mut Out) -> Result<Lowered> {
         Ok(Lowered::Value(Rvalue::Aggregate {
+            type_: self_type.clone(),
+            memory_layout: self_type.try_memory_layout(ctx.definitions())?,
+            variant_index: None,
             kind: AggregateKind::Tuple,
             operands: lower_operands(&self.fields, ctx, out)?,
         }))
@@ -516,9 +522,12 @@ impl RepeatExpression {
 }
 
 impl ArrayExpression {
-    fn lower(&self, ctx: &mut LoweringContext, out: &mut Out) -> Result<Lowered> {
+    fn lower(&self, ctx: &mut LoweringContext, self_type: &Type, out: &mut Out) -> Result<Lowered> {
         Ok(Lowered::Value(Rvalue::Aggregate {
             kind: AggregateKind::Array,
+            type_: self_type.clone(),
+            memory_layout: self_type.try_memory_layout(ctx.definitions())?,
+            variant_index: None,
             operands: lower_operands(&self.elements, ctx, out)?,
         }))
     }
@@ -858,7 +867,7 @@ impl MatchExpression {
 }
 
 impl StructOrVariantExpression {
-    fn lower(&self, ctx: &mut LoweringContext, out: &mut Out) -> Result<Lowered> {
+    fn lower(&self, ctx: &mut LoweringContext, self_type: &Type, out: &mut Out) -> Result<Lowered> {
         // Operands go in declaration order, whatever order the literal listed them in.
         let fields = self.definition.fields();
         let mut operands: Vec<Option<Operand>> = vec![None; fields.len()];
@@ -903,6 +912,9 @@ impl StructOrVariantExpression {
             .collect::<Result<Vec<_>>>()?;
         Ok(Lowered::Value(Rvalue::Aggregate {
             kind: AggregateKind::StructOrVariant(self.definition.clone()),
+            type_: self_type.clone(),
+            memory_layout: self_type.try_memory_layout(ctx.definitions())?,
+            variant_index: self.definition.as_variant().map(|v| v.index()),
             operands,
         }))
     }

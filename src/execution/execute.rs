@@ -7,17 +7,16 @@
 
 use {
     crate::{
-        ErrorLevel, bail,
-        definitions::StructOrVariantDefinition,
-        ensure,
+        ErrorLevel, bail, ensure,
         error::{Context, Error, ErrorId, Result, WithErrSpan, unsupported},
         execution::{
             Block, Body, CallFrame, ExecutionContext, FrameLayout, MemoryRef, StackFrame,
             Statement, call_function, cast_value, evaluate_const,
             place::{Operand, Place, Projection, field_at},
-            rvalue::{AggregateKind, Callee, Rvalue},
+            rvalue::{Callee, Rvalue},
             statement::Arm,
         },
+        layout::MemoryLayoutKind,
         type_::{Type, load_pointee},
         type_check::{Label, Literal, MacroKind},
     },
@@ -511,16 +510,88 @@ impl Rvalue {
                 cast_value(&value, memory, action).or_err_span(span)?;
                 context.consume_operand(operand, &value)?;
             }
-            Rvalue::Aggregate { kind, operands } => {
-                let mut values = Vec::with_capacity(operands.len());
-                for operand in operands {
+            Rvalue::Aggregate {
+                memory_layout,
+                variant_index,
+                operands,
+                ..
+            } => {
+                let memory_layout = memory_layout
+                    .as_ref()
+                    .context(ErrorLevel::Detailed, "non-concrete type at execution")?;
+                let memory_layout_size = memory_layout
+                    .size
+                    .context(ErrorLevel::Detailed, "unsized type in Rvalue")?;
+                ensure!(
+                    memory.len() == memory_layout_size,
+                    ErrorLevel::Detailed,
+                    "memory length mismatch"
+                );
+                // TODO: leave padding uninitialized
+                memory.fill(0)?;
+
+                if let MemoryLayoutKind::Enum(enum_layout) = &memory_layout.kind
+                    && let Some(range) = enum_layout.discriminant_byte_range.clone()
+                {
+                    let variant_index =
+                        variant_index.context(ErrorLevel::Detailed, "missing variant index")?;
+                    let variant = enum_layout
+                        .variants
+                        .get(variant_index)
+                        .context(ErrorLevel::Detailed, "invalid variant index")?;
+                    memory.slice(range)?.set_from_slice(&variant.discriminant)?;
+                }
+
+                for (index, operand) in operands.iter().enumerate() {
                     context.frame.ensure_operand_initialized(operand)?;
                     let (value, _) = operand.resolve(body, context)?;
-                    values.push(value);
-                }
-                write_aggregate(kind, &values, memory)?;
-                for operand in operands {
-                    let (value, _) = operand.resolve(body, context)?;
+
+                    let (offset, size) = match &memory_layout.kind {
+                        MemoryLayoutKind::StructOrTuple(layout) => {
+                            let layout = layout
+                                .fields
+                                .get(index)
+                                .context(ErrorLevel::Detailed, "field number mismatch")?;
+                            (
+                                layout.offset,
+                                layout
+                                    .layout
+                                    .size
+                                    .context(ErrorLevel::Detailed, "unsized aggregate item")?,
+                            )
+                        }
+                        MemoryLayoutKind::Array(layout) => (
+                            layout.stride * index,
+                            layout
+                                .item_layout
+                                .size
+                                .context(ErrorLevel::Detailed, "unsized aggregate item")?,
+                        ),
+                        MemoryLayoutKind::Enum(layout) => {
+                            let variant_index = variant_index
+                                .context(ErrorLevel::Detailed, "missing variant index")?;
+                            let variant = layout
+                                .variants
+                                .get(variant_index)
+                                .context(ErrorLevel::Detailed, "invalid variant index")?;
+                            let layout = variant
+                                .fields
+                                .get(index)
+                                .context(ErrorLevel::Detailed, "field number mismatch")?;
+                            (
+                                layout.offset,
+                                layout
+                                    .layout
+                                    .size
+                                    .context(ErrorLevel::Detailed, "unsized aggregate item")?,
+                            )
+                        }
+                        MemoryLayoutKind::Single => {
+                            bail!(ErrorLevel::Detailed, "non-aggregate memory layout");
+                        }
+                    };
+
+                    memory.slice(offset..offset + size)?.set_from(&value)?;
                     context.consume_operand(operand, &value)?;
                 }
             }
@@ -567,29 +638,6 @@ impl Rvalue {
         }
         Ok(())
     }
-}
-
-/// Lay a tuple, struct or enum variant out: discriminant first, then fields end to end.
-fn write_aggregate(kind: &AggregateKind, values: &[MemoryRef], memory: &MemoryRef) -> Result<()> {
-    let mut offset = 0;
-    if let AggregateKind::StructOrVariant(StructOrVariantDefinition::Variant(definition)) = kind
-        && definition.enum_().has_discriminant_bytes()
-    {
-        let size = definition.discriminant().byte_size();
-        memory
-            .slice(offset..offset + size)?
-            .store_value(&definition.discriminant())?;
-        offset += size;
-    }
-    for value in values {
-        memory
-            .slice(offset..offset + value.len())?
-            .set_from(value)?;
-        offset += value.len();
-    }
-    // A variant smaller than the enum leaves padding, which must not read as stale bytes.
-    memory.slice(offset..)?.fill(0)?;
-    Ok(())
 }
 
 fn execute_macro(

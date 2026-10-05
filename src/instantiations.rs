@@ -16,8 +16,8 @@ use {
             StructDefinition, TraitDefinition, TraitInstance, TraitPath,
         },
         error::ErrorDetail,
-        execution,
-        execution::MemoryRef,
+        execution::{self, MemoryRef},
+        layout::MemoryLayout,
         scope_path::ScopePath,
         type_::{EnumType, StructType, Type},
     },
@@ -88,6 +88,7 @@ pub struct Instantiations {
     /// The evaluated value of each const, kept alive for the life of the interpreter so that
     /// anything holding a reference into it stays valid.
     pub const_values: Cache<ConstDefinition, MemoryRef>,
+    pub memory_layouts: Cache<Type, Option<MemoryLayout>>,
 }
 
 impl Instantiations {
@@ -112,6 +113,7 @@ impl Instantiations {
             function_bodies: bodies,
             const_bodies,
             const_values,
+            memory_layouts,
         } = self;
         structs.clear();
         enums.clear();
@@ -123,6 +125,7 @@ impl Instantiations {
         bodies.clear();
         const_bodies.clear();
         const_values.clear();
+        memory_layouts.clear();
     }
 }
 
@@ -131,7 +134,7 @@ impl fmt::Display for Instantiations {
         write!(
             f,
             "structs: {}, enums: {}, traits: {}, trait impls: {}, trait impl queries: {}, \
-             bodies: {}, const bodies: {}, const values: {}",
+             bodies: {}, const bodies: {}, const values: {}, memory layouts: {}",
             self.structs.len(),
             self.enums.len(),
             self.traits.len(),
@@ -139,7 +142,8 @@ impl fmt::Display for Instantiations {
             self.trait_impl_queries.len(),
             self.function_bodies.len(),
             self.const_bodies.len(),
-            self.const_values.len()
+            self.const_values.len(),
+            self.memory_layouts.len(),
         )
     }
 }

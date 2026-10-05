@@ -5,7 +5,7 @@ use {
         error::Result,
         execution::MemoryRef,
         packages::Definitions,
-        type_::{Type, load_pointee, pointer_byte_size},
+        type_::{Type, load_pointee},
     },
     serde::{Deserialize, Serialize},
     std::fmt::{self, Display},
@@ -47,10 +47,6 @@ impl RefType {
 
     pub fn description_for_error(&self) -> String {
         format!("type `{}`", self)
-    }
-
-    pub fn try_byte_size(&self, _context: Definitions<'_>) -> Result<Option<usize>> {
-        Ok(Some(pointer_byte_size(&self.target)))
     }
 
     pub fn display_value(&self, memory: &MemoryRef, context: Definitions<'_>) -> Result<String> {

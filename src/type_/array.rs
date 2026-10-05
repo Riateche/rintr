@@ -1,6 +1,5 @@
 use {
     crate::{
-        bail,
         definitions::{ConstParameterValue, SubstitutionContext},
         error::{Context, ErrorLevel, Result},
         execution::MemoryRef,
@@ -60,20 +59,6 @@ impl ArrayType {
     /// The offset and size of one element, for projecting into an array's memory.
     pub fn element_layout(&self, context: Definitions<'_>) -> Result<usize> {
         self.item.byte_size(context)
-    }
-
-    pub fn try_byte_size(&self, context: Definitions<'_>) -> Result<Option<usize>> {
-        // A length that is still a parameter makes the array unsized for now, exactly as an
-        // un-substituted type parameter does. Substitution is what makes it measurable.
-        let (Some(item_size), Some(count)) =
-            (self.item.try_byte_size(context)?, self.length_value())
-        else {
-            return Ok(None);
-        };
-        let Some(size) = item_size.checked_mul(count) else {
-            bail!(ErrorLevel::Detailed, "size of `{}` overflows `usize`", self);
-        };
-        Ok(Some(size))
     }
 
     pub fn display_value(&self, memory: &MemoryRef, context: Definitions<'_>) -> Result<String> {

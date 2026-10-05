@@ -194,16 +194,30 @@ impl EnumDefinition {
         let knowns = params.bounds().clone().into_knowns();
         let mut variants = IndexMap::<_, SerdeRc<Arc<EnumVariantDefinitionInfo>>>::default();
         let mut previous_discriminant_value = None;
-        for variant_item in &item.0.syn_item.variants {
-            let definition = EnumVariantDefinitionInfo::parse(
+        for (index, variant_item) in item.0.syn_item.variants.iter().enumerate() {
+            let fields = FieldsDefinitionKind::parse(
                 context,
                 enum_scope_path,
-                variant_item,
-                discriminant_type,
-                previous_discriminant_value,
+                &variant_item.fields,
                 &knowns,
                 error_level,
             )?;
+
+            let definition = EnumVariantDefinitionInfo {
+                index,
+                ident: variant_item.ident.clone(),
+                fields,
+                discriminant: parse_discriminant_repr(
+                    context,
+                    enum_scope_path,
+                    &knowns,
+                    variant_item,
+                    discriminant_type,
+                    previous_discriminant_value,
+                    error_level,
+                )?,
+            };
+
             if variants
                 .values()
                 .any(|variant| variant.discriminant == definition.discriminant)
@@ -245,30 +259,6 @@ impl EnumDefinition {
         self.0.repr_discriminant_type
     }
 
-    pub fn has_discriminant_bytes(&self) -> bool {
-        self.0.repr_discriminant_type.is_some() || self.0.variants.len() > 1
-    }
-
-    pub fn byte_size(&self, context: Definitions<'_>) -> Result<Option<usize>> {
-        if self.0.variants.is_empty() {
-            return Ok(Some(0));
-        }
-        let mut variant_sizes = Vec::new();
-        for variant in self.0.variants.values() {
-            let Some(size) = variant.fields.try_byte_size(context)? else {
-                return Ok(None);
-            };
-            variant_sizes.push(size);
-        }
-        let max_variant_size = *variant_sizes.iter().max().expect("verified len above");
-        let size = if self.has_discriminant_bytes() {
-            max_variant_size + self.0.discriminant_type.byte_size()
-        } else {
-            max_variant_size
-        };
-        Ok(Some(size))
-    }
-
     pub fn display(&self, memory: &MemoryRef, context: Definitions<'_>) -> Result<String> {
         if self.0.variants.is_empty() {
             bail!(
@@ -276,7 +266,34 @@ impl EnumDefinition {
                 "enums with no variants have no valid value"
             );
         }
-        if !self.has_discriminant_bytes() {
+        let memory_layout = Type::Enum(self.as_type()).memory_layout(context)?;
+        let enum_memory_layout = memory_layout
+            .kind
+            .as_enum()
+            .context(ErrorLevel::Detailed, "enum memory layout kind mismatch")?;
+
+        if let Some(discriminant_byte_range) = enum_memory_layout.discriminant_byte_range.clone() {
+            let discriminant = memory.slice(discriminant_byte_range)?;
+            let variant_memory_layout = enum_memory_layout
+                .variants
+                .iter()
+                .find(|v| {
+                    discriminant
+                        .data_equals_slice(&v.discriminant)
+                        .is_ok_and(|x| x)
+                })
+                .context(ErrorLevel::Detailed, "invalid discriminant value")?;
+            let payload_bytes = memory.slice(variant_memory_layout.byte_range.clone())?;
+            let fields = variant_memory_layout
+                .variant
+                .fields()
+                .display(&payload_bytes, context)?;
+            Ok(format!(
+                "{}{}",
+                variant_memory_layout.variant.ident(),
+                fields
+            ))
+        } else {
             ensure!(
                 self.0.variants.len() == 1,
                 ErrorLevel::Detailed,
@@ -284,23 +301,8 @@ impl EnumDefinition {
             );
             let variant = &self.0.variants[0];
             let fields = variant.fields.display(memory, context)?;
-            return Ok(format!("{}{}", variant.ident, fields));
+            Ok(format!("{}{}", variant.ident, fields))
         }
-
-        let discriminant_bytes = self.0.discriminant_type.byte_size();
-        let discriminant = EnumVariantDiscriminantValue::load_from_memory(
-            &memory.slice(0..discriminant_bytes)?,
-            self.0.discriminant_type,
-        )?;
-        let variant = self
-            .0
-            .variants
-            .values()
-            .find(|v| v.0.discriminant == discriminant)
-            .context(ErrorLevel::Detailed, "invalid discriminant value")?;
-        let payload_bytes = memory.slice(discriminant_bytes..)?;
-        let fields = variant.fields.display(&payload_bytes, context)?;
-        Ok(format!("{}{}", variant.ident, fields))
     }
 
     pub fn params(&self) -> &Parameters {
@@ -316,21 +318,6 @@ impl EnumDefinition {
                 enum_: self.clone(),
             })
             .collect()
-    }
-
-    pub fn variant_by_discriminant(
-        &self,
-        value: &EnumVariantDiscriminantValue,
-    ) -> Result<EnumVariantDefinition> {
-        self.0
-            .variants
-            .values()
-            .find(|v| &v.discriminant == value)
-            .context(ErrorLevel::Detailed, "invalid enum discriminant")
-            .map(|v| EnumVariantDefinition {
-                info: (**v).clone(),
-                enum_: self.clone(),
-            })
     }
 
     pub fn enum_scope_path(&self) -> &ScopePath {
@@ -573,23 +560,6 @@ impl EnumVariantDiscriminantValue {
             Self::USize(value) => value.to_ne_bytes().into(),
         }
     }
-
-    pub fn byte_size(self) -> usize {
-        match self {
-            EnumVariantDiscriminantValue::I8(_) => size_of::<i8>(),
-            EnumVariantDiscriminantValue::I16(_) => size_of::<i16>(),
-            EnumVariantDiscriminantValue::I32(_) => size_of::<i32>(),
-            EnumVariantDiscriminantValue::I64(_) => size_of::<i64>(),
-            EnumVariantDiscriminantValue::I128(_) => size_of::<i128>(),
-            EnumVariantDiscriminantValue::U8(_) => size_of::<u8>(),
-            EnumVariantDiscriminantValue::U16(_) => size_of::<u16>(),
-            EnumVariantDiscriminantValue::U32(_) => size_of::<u32>(),
-            EnumVariantDiscriminantValue::U64(_) => size_of::<u64>(),
-            EnumVariantDiscriminantValue::U128(_) => size_of::<u128>(),
-            EnumVariantDiscriminantValue::ISize(_) => size_of::<isize>(),
-            EnumVariantDiscriminantValue::USize(_) => size_of::<usize>(),
-        }
-    }
 }
 
 impl MemoryStore for EnumVariantDiscriminantValue {
@@ -613,6 +583,7 @@ impl MemoryStore for EnumVariantDiscriminantValue {
 
 #[derive(Debug, Serialize, Deserialize)]
 pub struct EnumVariantDefinitionInfo {
+    index: usize,
     ident: Ident,
     discriminant: EnumVariantDiscriminantValue,
     fields: FieldsDefinitionKind,
@@ -639,40 +610,9 @@ impl Hash for EnumVariantDefinition {
 }
 
 impl EnumVariantDefinitionInfo {
-    pub fn parse(
-        context: Definitions<'_>,
-        enum_scope_path: &ScopePath,
-        item: &syn::Variant,
-        discriminant_type: IntegerType,
-        previous_discriminant_value: Option<EnumVariantDiscriminantValue>,
-        knowns: &Knowns,
-        error_level: ErrorLevel,
-    ) -> Result<Self> {
-        let fields = FieldsDefinitionKind::parse(
-            context,
-            enum_scope_path,
-            &item.fields,
-            knowns,
-            error_level,
-        )?;
-
-        Ok(EnumVariantDefinitionInfo {
-            ident: item.ident.clone(),
-            fields,
-            discriminant: parse_discriminant_repr(
-                context,
-                enum_scope_path,
-                knowns,
-                item,
-                discriminant_type,
-                previous_discriminant_value,
-                error_level,
-            )?,
-        })
-    }
-
     pub fn substitute_params(&self, context: SubstitutionContext<'_>) -> Result<Self> {
         Ok(Self {
+            index: self.index,
             ident: self.ident.clone(),
             discriminant: self.discriminant,
             fields: self.fields.substitute_params(context)?,
@@ -748,6 +688,7 @@ impl EnumVariantDefinition {
         &self,
         args: &[MemoryRef],
         output_memory: &MemoryRef,
+        context: Definitions<'_>,
     ) -> Result<MemoryRef> {
         let FieldsDefinitionKind::Unnamed(fields) = &self.info.fields else {
             bail!(ErrorLevel::Detailed, "not a function-like variant");
@@ -757,20 +698,50 @@ impl EnumVariantDefinition {
             ErrorLevel::Detailed,
             "field number mismatch"
         );
-        let mut pos = 0;
-        if self.enum_.has_discriminant_bytes() {
-            let discriminant = self.info.discriminant.to_bytes();
+        let memory_layout = Type::Enum(self.as_type()).memory_layout(context)?;
+        let enum_memory_layout = memory_layout
+            .kind
+            .as_enum()
+            .context(ErrorLevel::Detailed, "enum memory layout kind mismatch")?;
+        let byte_size = memory_layout
+            .size
+            .context(ErrorLevel::Detailed, "missing enum size in memory layout")?;
+        ensure!(
+            output_memory.len() == byte_size,
+            ErrorLevel::Detailed,
+            "output memory length mismatch"
+        );
+        let variant_memory_layout = enum_memory_layout
+            .variants
+            .get(self.info.index)
+            .context(ErrorLevel::Detailed, "invalid enum variant index")?;
+        // TODO: leave extra space uninitialized.
+        output_memory.fill(0)?;
+        if let Some(discriminant_byte_range) = enum_memory_layout.discriminant_byte_range.clone() {
             output_memory
-                .slice(pos..pos + discriminant.len())?
-                .set_from_slice(&discriminant)?;
-            pos += discriminant.len();
+                .slice(discriminant_byte_range)?
+                .set_from_slice(&variant_memory_layout.discriminant)?;
         }
-        for arg in args {
-            output_memory.slice(pos..pos + arg.len())?.set_from(arg)?;
-            pos += arg.len();
+        ensure!(
+            variant_memory_layout.fields.len() == args.len(),
+            ErrorLevel::Detailed,
+            "field number mismatch"
+        );
+
+        for (arg, layout) in args.iter().zip(&variant_memory_layout.fields) {
+            let size = layout
+                .layout
+                .size
+                .context(ErrorLevel::Detailed, "unsized field in enum")?;
+            output_memory
+                .slice(layout.offset..layout.offset + size)?
+                .set_from(arg)?;
         }
-        output_memory.slice(pos..)?.fill(0)?;
         Ok(output_memory.clone())
+    }
+
+    pub fn index(&self) -> usize {
+        self.info.index
     }
 }
 

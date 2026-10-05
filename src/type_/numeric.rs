@@ -72,18 +72,6 @@ impl NumericType {
         Some(lang_type_scope(name))
     }
 
-    pub fn try_byte_size(&self) -> Result<usize> {
-        match self {
-            NumericType::Bool => Ok(size_of::<bool>()),
-            NumericType::Char => Ok(size_of::<char>()),
-            NumericType::Integer(type_) => Ok(type_.byte_size()),
-            NumericType::Float(type_) => Ok(type_.byte_size()),
-            // These types should not appear during execution.
-            NumericType::UnknownInteger(_) => bail!(ErrorLevel::Detailed, "unknown integer type"),
-            NumericType::UnknownFloat(_) => bail!(ErrorLevel::Detailed, "unknown float type"),
-        }
-    }
-
     /// Returns `true` if the numeric type is [`Integer`].
     ///
     /// [`Integer`]: NumericType::Integer

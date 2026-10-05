@@ -524,6 +524,20 @@ impl MemoryRef {
         Ok(output)
     }
 
+    pub fn data_equals_slice(&self, other: &[u8]) -> Result<bool> {
+        ensure!(
+            self.len() == other.len(),
+            ErrorLevel::Detailed,
+            "MemoryRef::data_equals: len mismatch"
+        );
+        if self.len() == 0 {
+            return Ok(true);
+        }
+        let buffer = self.lock_buffer()?;
+        buffer.state.ensure_initialized(self.range.clone())?;
+        Ok(&buffer.data[self.range.clone()] == other)
+    }
+
     pub fn len(&self) -> usize {
         self.range.end - self.range.start
     }

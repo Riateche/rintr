@@ -133,7 +133,7 @@ pub fn call_function(
             Ok(output_memory.clone())
         }
         FunctionImplementation::VariantConstructor(variant) => {
-            variant.construct_fn_like_value(&arguments, output_memory)
+            variant.construct_fn_like_value(&arguments, output_memory, context.definitions)
         }
         FunctionImplementation::StructConstructor(_) => {
             output_memory.set_from_multiple(&arguments)?;
