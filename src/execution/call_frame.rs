@@ -62,6 +62,10 @@ impl<'a> CallFrame<'a> {
         self.stack_memory.slice(range.clone())
     }
 
+    /// Clear every flag, and record the flag region as initialized.
+    ///
+    /// The one tracked write to that region per frame -- [`Self::set_place_initialized`] and
+    /// the readers below go straight to the bytes afterwards.
     pub fn set_all_uninitialized(&mut self) -> Result<()> {
         self.init_flag_memory(0..self.init_flags_memory.len())?
             .fill(0)
@@ -79,7 +83,7 @@ impl<'a> CallFrame<'a> {
     /// Ignores child flags.
     pub fn init_flag_value(&self, id: InitFlagId) -> Result<bool> {
         self.init_flag_memory(id.index()..id.index() + 1)?
-            .load_value::<bool>()
+            .all_bytes_equal_to_untracked(1)
     }
 
     /// Set this place's flag and every flag nested in it.
@@ -97,8 +101,9 @@ impl<'a> CallFrame<'a> {
         let Some(id) = self.init_flags.exact(place) else {
             return Ok(());
         };
+        // Flag memory already marked as initialized in `set_all_uninitialized`.
         self.init_flag_memory(self.init_flags.subtree(id))?
-            .fill(u8::from(initialized))
+            .fill_untracked(u8::from(initialized))
     }
 
     /// Mark a whole local, and everything in it, initialized.
@@ -114,9 +119,10 @@ impl<'a> CallFrame<'a> {
         if path.projections.len() == place.projections.len()
             && let Some(id) = self.init_flags.exact(&path)
         {
+            // Flag memory already marked as initialized in `set_all_uninitialized`.
             return self
                 .init_flag_memory(self.init_flags.subtree(id))?
-                .are_all_bytes_equal_to(1);
+                .all_bytes_equal_to_untracked(1);
         }
         match self.init_flags.closest_parent(&path) {
             Some(id) => self.init_flag_value(id),
@@ -130,9 +136,10 @@ impl<'a> CallFrame<'a> {
             // Nothing tracks part of it, so it is all or nothing.
             return self.is_place_initialized(place);
         };
+        // Flag memory already marked as initialized in `set_all_uninitialized`.
         let all_clear = self
             .init_flag_memory(self.init_flags.subtree(id))?
-            .are_all_bytes_equal_to(0)?;
+            .all_bytes_equal_to_untracked(0)?;
         Ok(!all_clear)
     }
 
