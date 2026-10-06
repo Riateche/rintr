@@ -16,7 +16,7 @@ use {
             StructDefinition, TraitDefinition, TraitInstance, TraitPath,
         },
         error::ErrorDetail,
-        execution::{self, MemoryRef},
+        execution::{self, OwnedMemoryBuffer},
         layout::MemoryLayout,
         scope_path::ScopePath,
         type_::{EnumType, StructType, Type},
@@ -87,7 +87,7 @@ pub struct Instantiations {
     pub const_bodies: Cache<ConstBodyInstantiation, Arc<execution::Body>>,
     /// The evaluated value of each const, kept alive for the life of the interpreter so that
     /// anything holding a reference into it stays valid.
-    pub const_values: Cache<ConstDefinition, MemoryRef>,
+    pub const_values: Cache<ConstDefinition, Arc<OwnedMemoryBuffer>>,
     pub memory_layouts: Cache<Type, Option<Arc<MemoryLayout>>>,
     /// `drop_in_place` for each type.
     pub drop_code: Cache<Type, FunctionDefinition>,

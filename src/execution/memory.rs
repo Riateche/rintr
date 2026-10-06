@@ -557,20 +557,7 @@ impl Memory {
         })))
     }
 
-    pub fn allocate(&self, size: usize, alignment: usize) -> Result<MemoryRef> {
-        if size == 0 {
-            return Ok(MemoryRef::empty());
-        }
-        let buffer = self.allocate_buffer(size + alignment)?;
-        let ptr = buffer.range.start;
-        let offset = ptr
-            .checked_next_multiple_of(alignment)
-            .context(crate::ErrorLevel::Detailed, "Memory::allocate ptr overflow")?
-            - ptr;
-        buffer.create_ref(offset..offset + size)
-    }
-
-    pub fn allocate_buffer(&self, size: usize) -> Result<MemoryBuffer> {
+    pub fn allocate_buffer(&self, size: usize) -> Result<OwnedMemoryBuffer> {
         let mut inner = self.0.lock();
         let data = vec![0; size];
         let ptr = data.as_ptr().addr();
@@ -578,7 +565,10 @@ impl Memory {
         match inner.buffers.entry(ptr) {
             btree_map::Entry::Vacant(entry) => {
                 entry.insert(buffer.clone());
-                Ok(buffer)
+                Ok(OwnedMemoryBuffer {
+                    memory: self.clone(),
+                    buffer,
+                })
             }
             btree_map::Entry::Occupied(_) => {
                 bail!(ErrorLevel::Detailed, "Memory::allocate ptr collision");
@@ -619,5 +609,27 @@ impl Memory {
             .get(&addr)
             .context(ErrorLevel::Detailed, "invalid function pointer")?
             .clone())
+    }
+}
+
+#[derive(Debug)]
+pub struct OwnedMemoryBuffer {
+    memory: Memory,
+    buffer: MemoryBuffer,
+}
+
+impl OwnedMemoryBuffer {
+    pub fn buffer(&self) -> &MemoryBuffer {
+        &self.buffer
+    }
+
+    pub fn as_ref(&self) -> MemoryRef {
+        self.buffer.as_ref()
+    }
+}
+
+impl Drop for OwnedMemoryBuffer {
+    fn drop(&mut self) {
+        self.memory.deallocate_buffer(&self.buffer);
     }
 }

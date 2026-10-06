@@ -12,7 +12,7 @@ use {
     crate::{
         Error, ErrorId, ErrorLevel, Result, ensure,
         error::Context,
-        execution::{Memory, MemoryBuffer, MemoryRef},
+        execution::{Memory, MemoryRef, memory::OwnedMemoryBuffer},
     },
     std::{panic::resume_unwind, thread},
 };
@@ -81,8 +81,7 @@ impl Default for StackConfig {
 /// [`ExecutionContext`](crate::execution::ExecutionContext) while that execution runs.
 #[derive(Debug)]
 pub struct Stack {
-    owner: Memory,
-    memory: MemoryBuffer,
+    memory: OwnedMemoryBuffer,
     /// Offset in the buffer of the first byte no live frame uses.
     free_stack_space_start_pos: usize,
     /// Bytes still available for new frames.
@@ -102,7 +101,6 @@ impl Stack {
         );
         Ok(Self {
             memory: owner.allocate_buffer(config.size)?,
-            owner: owner.clone(),
             free_stack_space_start_pos: 0,
             free_stack_space_len: config.size,
             call_depth: 0,
@@ -125,7 +123,7 @@ impl Stack {
             self.overflow_error(error_level)
         );
 
-        let memory = self.memory.create_ref(start..start + size)?;
+        let memory = self.memory.buffer().create_ref(start..start + size)?;
         memory.unset()?;
 
         let frame = StackFrame {
@@ -148,7 +146,7 @@ impl Stack {
         // Nothing from here up is live any more, so what was written there stops counting as
         // initialized. Only this frame's own span needs retiring -- everything above it was
         // already retired by whichever frame last reached that far.
-        self.memory.set_uninitialized_range(retired)
+        self.memory.buffer().set_uninitialized_range(retired)
     }
 
     /// Both limits report the same thing to the program being run: it recursed too deep.
@@ -167,12 +165,6 @@ impl Stack {
             "stack overflow",
             error_level,
         )
-    }
-}
-
-impl Drop for Stack {
-    fn drop(&mut self) {
-        self.owner.deallocate_buffer(&self.memory);
     }
 }
 

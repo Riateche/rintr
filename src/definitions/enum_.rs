@@ -794,9 +794,11 @@ fn parse_discriminant_repr(
     // stages once const generics are supported, and values produced by one stage have to
     // stay usable as memory references in the next.
     // TODO: deallocate
-    let output_memory = context.memory.allocate(discriminant_type.byte_size(), 1)?;
     let body = body.lower(context)?;
-    let value = execute_const_body(context, &body, &output_memory, error_level)
+    let output_memory = context
+        .memory
+        .allocate_buffer(discriminant_type.byte_size())?;
+    let value = execute_const_body(context, &body, &output_memory.as_ref(), error_level)
         .or_err_span(item.ident.span())?;
     let value = match discriminant_type {
         IntegerType::I8 => value.load_value::<i8>()?.into(),
