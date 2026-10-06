@@ -2,7 +2,7 @@ use {
     crate::{
         bail,
         context::StdoutSink,
-        definitions::{FunctionDefinition, Knowns},
+        definitions::FunctionDefinition,
         error::{Context, ErrorLevel, Result},
         execution::{
             CallFrame, Memory, MemoryRef, Stack, call_function,
@@ -53,8 +53,7 @@ impl<'a, 'b> ExecutionContext<'a, 'b> {
         if type_.is_ref_mut() {
             return Ok(());
         }
-        // Type should be concrete - no `Knowns` needed.
-        if !self.definitions.is_copy(type_, &Knowns::EMPTY) {
+        if !type_.memory_layout(self.definitions)?.is_copy {
             self.frame.set_place_initialized(place, false)?;
             memory.unset()?;
         }
@@ -90,7 +89,11 @@ impl<'a, 'b> ExecutionContext<'a, 'b> {
     /// [`execute_drop_code`](crate::execution::execute_drop_code) reads the slot before it
     /// does anything else, leaving a nested call free to overwrite it.
     pub fn call_drop_code(&mut self, memory: &MemoryRef, type_: &Type, span: &Span) -> Result<()> {
-        let drop_fn = FunctionDefinition::new_drop_code(type_.clone(), span);
+        let drop_fn = self.definitions.instantiations.drop_code.get_or_compute(
+            type_,
+            ErrorLevel::Detailed,
+            || Ok(FunctionDefinition::new_drop_code(type_.clone(), span)),
+        )?;
         let drop_arg_memory = self.frame.drop_arg_memory()?;
         drop_arg_memory.store_value(&memory.addr())?;
         call_function(
@@ -122,6 +125,11 @@ impl<'a, 'b> ExecutionContext<'a, 'b> {
         memory: &MemoryRef,
         type_: &Type,
     ) -> Result<()> {
+        // Asked before the init flags: a type with no drop glue needs nothing whatever they
+        // say, and each of the two checks below allocates a flag path to answer.
+        if !type_.memory_layout(self.definitions)?.needs_drop {
+            return Ok(());
+        }
         if !self.frame.is_place_partially_initialized(place)? {
             return Ok(());
         }
@@ -174,11 +182,9 @@ impl<'a, 'b> ExecutionContext<'a, 'b> {
                 }
             }
             MemoryLayoutKind::Array(layout) => {
-                let count = type_
-                    .as_array()
-                    .context(self.error_level, "array layout for non-array type")?
-                    .length_value()
-                    .context(self.error_level, "array length is not a concrete value")?;
+                let count = layout
+                    .len
+                    .context(self.error_level, "cannot drop a slice in place")?;
                 for index in 0..count {
                     let item_memory =
                         memory.slice(index * layout.stride..(index + 1) * layout.stride)?;

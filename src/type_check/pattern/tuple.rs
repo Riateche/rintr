@@ -2,7 +2,7 @@ use {
     crate::{
         definitions::SubstitutionContext,
         ensure,
-        error::{Result, WithErrSpan},
+        error::{Context, ErrorLevel, Result},
         execution::{ExecutionContext, MemoryRef, Place, Projection},
         type_::{TupleType, Type},
         type_check::{context::AnalysisContext, pattern::Pattern},
@@ -66,24 +66,30 @@ impl TuplePattern {
 
     pub fn match_value(
         &self,
+        type_: &Type,
         place: &Place,
         value: &MemoryRef,
         context: &mut ExecutionContext<'_, '_>,
     ) -> Result<bool> {
-        let mut pos = 0;
-        for (index, field) in self.fields.iter().enumerate() {
-            let size = field
-                .type_
-                .byte_size(context.definitions)
-                .or_err_span(&field.syn_repr.span())?;
-            let field_value = value.slice(pos..pos + size)?;
+        let layout = type_.memory_layout(context.definitions)?;
+        let fields_layout = layout
+            .kind
+            .as_struct_or_tuple()
+            .context(ErrorLevel::Detailed, "tuple memory layout kind mismatch")?;
+        for (index, (field, field_layout)) in
+            self.fields.iter().zip(&fields_layout.fields).enumerate()
+        {
+            let size = field_layout
+                .layout
+                .size
+                .context(ErrorLevel::Detailed, "unsized field in tuple pattern")?;
+            let field_value = value.slice(field_layout.offset..field_layout.offset + size)?;
             let field_place = place
                 .clone()
                 .project(Projection::Field { index, name: None });
             if !field.match_value(&field_place, &field_value, context)? {
                 return Ok(false);
             }
-            pos += size;
         }
 
         Ok(true)

@@ -4,6 +4,7 @@ use {
         definitions::{EnumDefinition, Knowns, ParameterValue, SubstitutionContext},
         error::{ErrorLevel, Result},
         execution::MemoryRef,
+        layout::MemoryLayout,
         packages::Definitions,
     },
     itertools::Itertools,
@@ -109,10 +110,15 @@ impl EnumType {
         format!("enum `{}`", self)
     }
 
-    pub fn display_value(&self, memory: &MemoryRef, context: Definitions<'_>) -> Result<String> {
+    pub fn display_value(
+        &self,
+        layout: &MemoryLayout,
+        memory: &MemoryRef,
+        context: Definitions<'_>,
+    ) -> Result<String> {
         // Only supported for concrete types, so no `Knowns` should be needed.
         self.enum_definition(context, &Knowns::EMPTY, ErrorLevel::Detailed)?
-            .display(memory, context)
+            .display(layout, memory, context)
     }
 }
 

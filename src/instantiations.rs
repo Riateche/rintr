@@ -88,7 +88,9 @@ pub struct Instantiations {
     /// The evaluated value of each const, kept alive for the life of the interpreter so that
     /// anything holding a reference into it stays valid.
     pub const_values: Cache<ConstDefinition, MemoryRef>,
-    pub memory_layouts: Cache<Type, Option<MemoryLayout>>,
+    pub memory_layouts: Cache<Type, Option<Arc<MemoryLayout>>>,
+    /// `drop_in_place` for each type.
+    pub drop_code: Cache<Type, FunctionDefinition>,
 }
 
 impl Instantiations {
@@ -114,6 +116,7 @@ impl Instantiations {
             const_bodies,
             const_values,
             memory_layouts,
+            drop_code,
         } = self;
         structs.clear();
         enums.clear();
@@ -126,6 +129,7 @@ impl Instantiations {
         const_bodies.clear();
         const_values.clear();
         memory_layouts.clear();
+        drop_code.clear();
     }
 }
 

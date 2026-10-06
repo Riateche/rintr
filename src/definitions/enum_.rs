@@ -9,6 +9,7 @@ use {
         ensure,
         error::{Context, ErrorLevel, Result, WithErrSpan},
         execution::{MemoryRef, MemoryStore, execute_const_body},
+        layout::MemoryLayout,
         packages::Definitions,
         scope_path::{EnumVariantPath, ScopePath},
         type_::{EnumType, FnType, IntegerType, IntegerValue, Type},
@@ -259,15 +260,19 @@ impl EnumDefinition {
         self.0.repr_discriminant_type
     }
 
-    pub fn display(&self, memory: &MemoryRef, context: Definitions<'_>) -> Result<String> {
+    pub fn display(
+        &self,
+        layout: &MemoryLayout,
+        memory: &MemoryRef,
+        context: Definitions<'_>,
+    ) -> Result<String> {
         if self.0.variants.is_empty() {
             bail!(
                 ErrorLevel::Detailed,
                 "enums with no variants have no valid value"
             );
         }
-        let memory_layout = Type::Enum(self.as_type()).memory_layout(context)?;
-        let enum_memory_layout = memory_layout
+        let enum_memory_layout = layout
             .kind
             .as_enum()
             .context(ErrorLevel::Detailed, "enum memory layout kind mismatch")?;
@@ -283,11 +288,13 @@ impl EnumDefinition {
                         .is_ok_and(|x| x)
                 })
                 .context(ErrorLevel::Detailed, "invalid discriminant value")?;
-            let payload_bytes = memory.slice(variant_memory_layout.byte_range.clone())?;
-            let fields = variant_memory_layout
-                .variant
-                .fields()
-                .display(&payload_bytes, context)?;
+            // `memory`, not the payload slice: a variant's field offsets are relative to
+            // the whole value and already step over the discriminant.
+            let fields = variant_memory_layout.variant.fields().display(
+                &variant_memory_layout.fields,
+                memory,
+                context,
+            )?;
             Ok(format!(
                 "{}{}",
                 variant_memory_layout.variant.ident(),
@@ -300,7 +307,13 @@ impl EnumDefinition {
                 "assertion failed: self.0.variants.len() == 1"
             );
             let variant = &self.0.variants[0];
-            let fields = variant.fields.display(memory, context)?;
+            let variant_memory_layout = enum_memory_layout
+                .variants
+                .first()
+                .context(ErrorLevel::Detailed, "missing variant memory layout")?;
+            let fields = variant
+                .fields
+                .display(&variant_memory_layout.fields, memory, context)?;
             Ok(format!("{}{}", variant.ident, fields))
         }
     }

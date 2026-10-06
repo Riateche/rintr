@@ -2,8 +2,9 @@ use {
     crate::{
         PackageId, ScopePath,
         definitions::{Knowns, ParameterValue, StructDefinition, SubstitutionContext},
-        error::{ErrorLevel, Result},
+        error::{Context, ErrorLevel, Result},
         execution::MemoryRef,
+        layout::MemoryLayout,
         packages::Definitions,
     },
     itertools::Itertools,
@@ -109,9 +110,21 @@ impl StructType {
         format!("struct `{}`", self)
     }
 
-    pub fn display_value(&self, memory: &MemoryRef, context: Definitions<'_>) -> Result<String> {
+    pub fn display_value(
+        &self,
+        layout: &MemoryLayout,
+        memory: &MemoryRef,
+        context: Definitions<'_>,
+    ) -> Result<String> {
+        let fields_layout = layout
+            .kind
+            .as_struct_or_tuple()
+            .context(ErrorLevel::Detailed, "struct memory layout kind mismatch")?;
+        // Still resolved for the name only; the memo makes this a lookup, not a scope walk.
         let definition = self.struct_definition(context, &Knowns::EMPTY, ErrorLevel::Detailed)?;
-        let fields = definition.fields().display(memory, context)?;
+        let fields = definition
+            .fields()
+            .display(&fields_layout.fields, memory, context)?;
         Ok(format!("{}{}", definition.ident(), fields))
     }
 }
