@@ -141,13 +141,14 @@ impl Stack {
 
     /// Release a frame, and with it anything still pushed on top of it.
     pub fn pop_frame(&mut self, frame: StackFrame) -> Result<()> {
+        let retired = frame.previous_free_stack_space_start_pos..self.free_stack_space_start_pos;
         self.free_stack_space_start_pos = frame.previous_free_stack_space_start_pos;
         self.free_stack_space_len = frame.previous_free_stack_space_len;
         self.call_depth -= 1;
         // Nothing from here up is live any more, so what was written there stops counting as
-        // initialized -- and the boundaries recording it stop accumulating.
-        self.memory
-            .set_uninitialized_from(frame.previous_free_stack_space_start_pos)
+        // initialized. Only this frame's own span needs retiring -- everything above it was
+        // already retired by whichever frame last reached that far.
+        self.memory.set_uninitialized_range(retired)
     }
 
     /// Both limits report the same thing to the program being run: it recursed too deep.

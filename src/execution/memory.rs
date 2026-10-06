@@ -7,153 +7,89 @@ use {
     parking_lot::{ArcMutexGuard, Mutex, RawMutex},
     std::{
         collections::{BTreeMap, btree_map},
-        iter::once,
         ops::{Range, RangeBounds},
         sync::{Arc, LazyLock, Weak},
     },
 };
 
-#[derive(Debug, Clone, Copy, PartialEq)]
-enum ByteState {
-    Uninitialized,
-    Initialized,
-    // ImmutablyBorrowed(u32),
-    // MutablyBorrowed,
-}
-
-impl ByteState {
-    // /// Returns `true` if the byte state is [`MutablyBorrowed`].
-    // ///
-    // /// [`MutablyBorrowed`]: ByteState::MutablyBorrowed
-    // #[must_use]
-    // fn is_mutably_borrowed(&self) -> bool {
-    //     matches!(self, Self::MutablyBorrowed)
-    // }
-
-    // /// Returns `true` if the byte state is [`ImmutablyBorrowed`].
-    // ///
-    // /// [`ImmutablyBorrowed`]: ByteState::ImmutablyBorrowed
-    // #[must_use]
-    // fn is_immutably_borrowed(&self) -> bool {
-    //     matches!(self, Self::ImmutablyBorrowed(..))
-    // }
-
-    // /// Returns `true` if the byte state is [`ImmutablyBorrowed`] or [`MutablyBorrowed`].
-    // ///
-    // /// [`ImmutablyBorrowed`]: ByteState::ImmutablyBorrowed
-    // /// [`MutablyBorrowed`]: ByteState::MutablyBorrowed
-    // #[must_use]
-    // fn is_borrowed(&self) -> bool {
-    //     matches!(self, Self::ImmutablyBorrowed(..) | Self::MutablyBorrowed)
-    // }
-
-    /// Returns `true` if the byte state is [`Unborrowed`].
-    ///
-    /// [`Unborrowed`]: ByteState::Unborrowed
-    #[must_use]
-    fn is_initialized(&self) -> bool {
-        matches!(self, Self::Initialized)
-    }
-
-    /// Returns `true` if the byte state is [`Uninitialized`].
-    ///
-    /// [`Uninitialized`]: ByteState::Uninitialized
-    #[must_use]
-    fn is_uninitialized(&self) -> bool {
-        matches!(self, Self::Uninitialized)
-    }
-}
-
+/// One bit per byte of a buffer: set means initialized.
 #[derive(Debug, PartialEq)]
 struct ByteStateTracker {
-    map: BTreeMap<usize, ByteState>,
+    /// Byte `i` is bit `i % 64` of `words[i / 64]`.
+    words: Vec<u64>,
     len: usize,
 }
 
 impl ByteStateTracker {
     fn new(len: usize) -> Self {
         Self {
-            map: once((0, ByteState::Uninitialized)).collect(),
+            words: vec![0; len.div_ceil(64)],
             len,
         }
     }
 
-    fn state_at(&self, index: usize) -> ByteState {
-        self.map
-            .range(0..=index)
-            .next_back()
-            .map(|(_k, v)| *v)
-            .unwrap_or(ByteState::Uninitialized)
+    /// Call `f` once per word the range touches, with a mask of just the bits inside it.
+    fn for_each_word(range: Range<usize>, mut f: impl FnMut(usize, u64)) {
+        if range.is_empty() {
+            return;
+        }
+        let (first, last) = (range.start / 64, (range.end - 1) / 64);
+        for word in first..=last {
+            let low = if word == first { range.start % 64 } else { 0 };
+            let high = if word == last {
+                (range.end - 1) % 64
+            } else {
+                63
+            };
+            let mask = if high - low == 63 {
+                u64::MAX
+            } else {
+                ((1u64 << (high - low + 1)) - 1) << low
+            };
+            f(word, mask);
+        }
     }
 
-    fn insert_breakpoint(&mut self, index: usize) -> Result<()> {
+    fn ensure_in_bounds(&self, range: &Range<usize>) -> Result<()> {
         ensure!(
-            index <= self.len,
+            range.end <= self.len,
             ErrorLevel::Detailed,
             "index out of bounds"
         );
-        if index == self.len {
-            return Ok(());
-        }
-        let value = self.state_at(index);
-        match self.map.entry(index) {
-            btree_map::Entry::Vacant(entry) => {
-                entry.insert(value);
-            }
-            btree_map::Entry::Occupied(mut entry) => {
-                *entry.get_mut() = value;
-            }
-        }
         Ok(())
     }
 
     fn set_initialized(&mut self, range: Range<usize>) -> Result<()> {
-        self.insert_breakpoint(range.start)?;
-        self.insert_breakpoint(range.end)?;
-        for (_, state) in self.map.range_mut(range) {
-            // if item.is_borrowed() {
-            //     bail!(ErrorLevel::Detailed, "cannot write to borrowed memory");
-            // }
-            //if item.is_uninitialized() {
-            *state = ByteState::Initialized;
-            //}
-        }
+        self.ensure_in_bounds(&range)?;
+        let words = &mut self.words;
+        Self::for_each_word(range, |word, mask| words[word] |= mask);
         Ok(())
     }
 
     fn set_uninitialized(&mut self, range: Range<usize>) -> Result<()> {
-        self.insert_breakpoint(range.start)?;
-        self.insert_breakpoint(range.end)?;
-        for (_, state) in self.map.range_mut(range) {
-            // if item.is_borrowed() {
-            //     bail!(ErrorLevel::Detailed, "cannot write to borrowed memory");
-            // }
-            //if item.is_uninitialized() {
-            *state = ByteState::Uninitialized;
-            //}
-        }
+        self.ensure_in_bounds(&range)?;
+        let words = &mut self.words;
+        Self::for_each_word(range, |word, mask| words[word] &= !mask);
         Ok(())
     }
 
-    /// Uninitialize `start..` and clean up breakpoints.
-    /// It's useful when freeing up stack space for later use.
-    fn set_uninitialized_from(&mut self, start: usize) {
-        self.map.split_off(&start);
-        if start < self.len {
-            self.map.insert(start, ByteState::Uninitialized);
-        }
+    /// State-only counterpart of [`Self::set_uninitialized`], for freeing stack space: the
+    /// bytes keep whatever they held, since the next frame zeroes itself anyway.
+    fn clear_range(&mut self, range: Range<usize>) {
+        let words = &mut self.words;
+        Self::for_each_word(range, |word, mask| words[word] &= !mask);
     }
 
     fn is_initialized(&self, range: Range<usize>) -> bool {
-        for (index, state) in self.map.range(range.start..) {
-            if *index >= range.end {
-                return true;
-            }
-            if *state == ByteState::Uninitialized {
-                return false;
-            }
+        if range.end > self.len {
+            return false;
         }
-        true
+        let words = &self.words;
+        let mut all_set = true;
+        Self::for_each_word(range, |word, mask| {
+            all_set &= words[word] & mask == mask;
+        });
+        all_set
     }
 
     fn ensure_initialized(&self, range: Range<usize>) -> Result<()> {
@@ -232,16 +168,19 @@ impl MemoryBuffer {
         }
     }
 
-    /// Uninitialize `start..` and clean up breakpoints.
-    /// It's useful when freeing up stack space for later use.
-    pub fn set_uninitialized_from(&self, start: usize) -> Result<()> {
+    /// Uninitialize `range`, which a popped frame uses to retire its own bytes.
+    ///
+    /// Deliberately not "uninitialize everything above the stack pointer": that is the same
+    /// thing, because every byte above it was already retired by whichever frame last used
+    /// it, but it costs a pass over the whole buffer's state rather than over one frame's.
+    pub fn set_uninitialized_range(&self, range: Range<usize>) -> Result<()> {
         let mut inner = self.inner.lock();
         ensure!(
-            start <= inner.state.len,
+            range.end <= inner.state.len,
             ErrorLevel::Detailed,
             "memory: range out of bounds"
         );
-        inner.state.set_uninitialized_from(start);
+        inner.state.clear_range(range);
         Ok(())
     }
 
@@ -441,6 +380,27 @@ impl MemoryRef {
         buffer.data[self.range.clone()].fill(value);
         buffer.state.set_initialized(self.range.clone())?;
         Ok(())
+    }
+
+    /// Overwrite bytes without recording that they are initialized.
+    ///
+    /// For the frame's init-flag region only. It is filled once when the frame is set up,
+    /// which is what records it, and stays initialized for the frame's life -- so every later
+    /// flag write was re-recording a fact nothing had unrecorded, at two `BTreeMap` inserts
+    /// a time. Callers outside that region must use [`Self::fill`].
+    pub fn fill_untracked(&self, value: u8) -> Result<()> {
+        let mut buffer = self.lock_buffer()?;
+        buffer.data[self.range.clone()].fill(value);
+        Ok(())
+    }
+
+    /// [`Self::are_all_bytes_equal_to`] without the initialization check. Same caveat as
+    /// [`Self::fill_untracked`].
+    pub fn all_bytes_equal_to_untracked(&self, value: u8) -> Result<bool> {
+        let buffer = self.lock_buffer()?;
+        Ok(buffer.data[self.range.clone()]
+            .iter()
+            .all(|byte| *byte == value))
     }
 
     pub fn unset(&self) -> Result<()> {
