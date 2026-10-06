@@ -56,7 +56,7 @@ pub use self::{
     drop_code::{execute_drop_code, find_drop_impl, find_drop_impl_fn},
     frame_layout::FrameLayout,
     init_flags::{InitFlagId, InitFlags, InitFlagsBuilder},
-    memory::{Memory, MemoryBuffer, MemoryLoad, MemoryRef, MemoryStore},
+    memory::{Memory, MemoryLoad, MemoryRef, MemoryStore, OwnedMemoryBuffer},
     place::{Operand, Place, Projection, type_of_place},
     rvalue::{AggregateKind, Callee, Rvalue},
     stack::{

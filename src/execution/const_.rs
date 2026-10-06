@@ -2,12 +2,15 @@ use {
     crate::{
         definitions::ConstDefinition,
         error::{ErrorLevel, Result, WithErrSpan},
-        execution,
-        execution::{CallFrame, ExecutionContext, InitFlags, MemoryRef, Stack},
+        execution::{
+            self, CallFrame, ExecutionContext, InitFlags, MemoryRef, Stack,
+            memory::OwnedMemoryBuffer,
+        },
         packages::Definitions,
     },
     indexmap::IndexMap,
     proc_macro2::Span,
+    std::sync::Arc,
 };
 
 /// Evaluate a lowered const body on a stack of its own.
@@ -69,9 +72,9 @@ pub fn evaluate_const(
             .instantiations
             .const_values
             .get_or_compute(definition, error_level, || {
-                const_value(context, definition, span)
+                const_value(context, definition, span).map(Arc::new)
             })?;
-    output_memory.set_from(&value)?;
+    output_memory.set_from(&value.buffer().as_ref())?;
     Ok(output_memory.clone())
 }
 
@@ -87,7 +90,7 @@ fn const_value(
     context: &mut ExecutionContext<'_, '_>,
     definition: &ConstDefinition,
     span: &Span,
-) -> Result<MemoryRef> {
+) -> Result<OwnedMemoryBuffer> {
     if let Some(params) = definition.impl_or_trait_params() {
         params
             .ensure_all_set(context.error_level)
@@ -100,7 +103,7 @@ fn const_value(
         .type_()
         .byte_size(context.definitions)
         .or_err_span(span)?;
-    let output_memory = context.definitions.memory.allocate(size, 1)?;
+    let output_memory = context.definitions.memory.allocate_buffer(size)?;
     let locals_stack_memory = IndexMap::new();
     let local_types = IndexMap::new();
     let flags = InitFlags::default();
@@ -118,6 +121,6 @@ fn const_value(
         stack: context.stack,
         error_level: context.error_level,
     };
-    body.execute_const(&mut const_context, &output_memory)?;
+    body.execute_const(&mut const_context, &output_memory.as_ref())?;
     Ok(output_memory)
 }
