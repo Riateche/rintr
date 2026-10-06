@@ -13,3 +13,21 @@ fn string() {
         "0",
     );
 }
+
+#[test]
+#[ignore]
+fn vec_allocate() {
+    assert_output(
+        r#"
+        use alloc::vec::Vec;
+        fn main() {
+            let mut v = Vec::new();
+            println!("{}", v.len());
+            v.push(1);
+            println!("{}", v.len());
+        }
+        "#,
+        "0
+        1",
+    );
+}

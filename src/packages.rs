@@ -561,6 +561,9 @@ impl Packages {
         if receiver_owner_package == &*LANGUAGE_PRELUDE_PACKAGE_ID {
             possible_packages.push(&*CORE_PACKAGE_ID);
         }
+        if query.self_type.is_pointer() {
+            possible_packages.push(&*CORE_PACKAGE_ID);
+        }
         let self_key = TypeKey::of(query.self_type);
         let mut candidates = Vec::new();
         let mut error_details = Vec::new();
