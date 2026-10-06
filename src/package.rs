@@ -17,7 +17,7 @@ use {
         type_::TypeKey,
         type_check::{ConstBody, FunctionBody},
     },
-    indexmap::IndexMap,
+    indexmap::{IndexMap, IndexSet},
     proc_macro2::Span,
     serde::{Deserialize, Serialize},
     serde_rc::SerdeRc,
@@ -65,6 +65,14 @@ pub struct Package {
     impls_by_scope: IndexMap<ScopePath, ImplRef>,
 
     failed_impls_by_item_name: IndexMap<Ident, Vec<FailedImpl>>,
+    /// Scopes in this package that declare `use` statements which have not all resolved yet.
+    ///
+    /// Import resolution iterates to a fixpoint. Only a scope that declares an import can make
+    /// progress, so the fixpoint is driven from this set rather than by re-walking every scope in
+    /// the package on each pass -- `core` has a scope per module, type, trait, impl, fn, closure,
+    /// block, match arm and loop. Entries stay until all their imports resolve, so a later load
+    /// that brings new items into scope still gets another chance at them.
+    pending_import_scopes: IndexSet<ScopePath>,
     /// Definitions resolved so far for this package's items.
     ///
     /// Not serialized: the package cache stores the result of the eager stages only, and a
@@ -129,8 +137,21 @@ impl Package {
             trait_impls: IndexMap::new(),
             impls_by_scope: IndexMap::new(),
             failed_impls_by_item_name: IndexMap::new(),
+            pending_import_scopes: IndexSet::new(),
             caches: PackageCaches::default(),
         })
+    }
+
+    pub fn pending_import_scopes(&self) -> &IndexSet<ScopePath> {
+        &self.pending_import_scopes
+    }
+
+    pub fn add_pending_import_scope(&mut self, scope_path: ScopePath) {
+        self.pending_import_scopes.insert(scope_path);
+    }
+
+    pub fn set_pending_import_scopes(&mut self, scope_paths: IndexSet<ScopePath>) {
+        self.pending_import_scopes = scope_paths;
     }
 
     pub fn id(&self) -> &PackageId {

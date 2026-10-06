@@ -55,6 +55,13 @@ mod type_;
 mod type_check;
 
 #[doc(hidden)]
+/// `IndexMap` with a fast, non-DoS-resistant hasher.
+///
+/// The scope tree and the namespaces are probed on every name lookup, and none of their keys
+/// come from untrusted input, so SipHash buys nothing here. Insertion order -- and therefore
+/// every snapshot -- is unaffected: `IndexMap` keeps that independently of the hasher.
+pub(crate) type FastIndexMap<K, V> = indexmap::IndexMap<K, V, foldhash::fast::RandomState>;
+
 pub use crate::error::with_thread_local_config;
 
 pub use crate::{

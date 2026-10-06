@@ -11,9 +11,10 @@ use {
         package_id::PackageId,
         packages::ItemGraph,
         path_resolver::{ResolvedImportPath, resolve_path_as_import},
+        scope::Scope,
         scope_path::ScopePath,
     },
-    indexmap::IndexMap,
+    indexmap::{IndexMap, IndexSet},
     itertools::Itertools,
     proc_macro2::Span,
     serde::{Deserialize, Serialize},
@@ -342,17 +343,17 @@ fn resolve_imports_once_in_scope(
         resolved.push((scope.path.clone(), resolved_in_scope));
     }
 
-    let child_scope_paths: Vec<_> = scope
-        .child_scopes
-        .values()
-        .map(|scope| scope.path.clone())
-        .collect();
-    for scope_path in child_scope_paths {
-        let imports =
-            resolve_imports_once_in_scope(context, &scope_path, return_resolve_errors, errors)?;
-        resolved.extend(imports);
-    }
     Ok(resolved)
+}
+
+/// Whether any of this scope's imports is still unresolved in some namespace.
+fn has_unresolved_imports(scope: &Scope) -> bool {
+    scope.imports.imports.iter().any(|import| {
+        import
+            .resolve_state
+            .values()
+            .any(|state| matches!(state, ResolveState::Unknown))
+    })
 }
 
 /// Fold every import failure into one error, so the caller sees all of them at once.
@@ -376,10 +377,27 @@ fn combine_import_errors(mut errors: Vec<Error>) -> Error {
 }
 
 pub fn resolve_imports(context: &mut InterpreterContext, package_id: &PackageId) -> Result<()> {
-    let root_scope = ScopePath::new_package_root(package_id.clone());
     let mut errors = Vec::new();
+    // Every scope of this package that still has an unresolved import. Scopes with no imports
+    // at all can never make progress, so they are not here -- that is the whole point of
+    // `Package::pending_import_scopes`.
+    let mut candidates: Vec<ScopePath> = context
+        .scopes
+        .package(package_id)?
+        .pending_import_scopes()
+        .iter()
+        .cloned()
+        .collect();
     loop {
-        let resolved = resolve_imports_once_in_scope(context, &root_scope, false, &mut errors)?;
+        let mut resolved = Vec::new();
+        for scope_path in &candidates {
+            resolved.extend(resolve_imports_once_in_scope(
+                context,
+                scope_path,
+                false,
+                &mut errors,
+            )?);
+        }
         if resolved.is_empty() {
             break;
         }
@@ -527,8 +545,31 @@ pub fn resolve_imports(context: &mut InterpreterContext, package_id: &PackageId)
                 );
             }
         }
+        candidates.retain(|scope_path| {
+            context
+                .scopes
+                .scope(scope_path)
+                .is_ok_and(has_unresolved_imports)
+        });
     }
-    resolve_imports_once_in_scope(context, &root_scope, true, &mut errors)?;
+    for scope_path in &candidates {
+        resolve_imports_once_in_scope(context, scope_path, true, &mut errors)?;
+    }
+    // Anything still unresolved stays on the package's list, so a later load that brings new
+    // items into scope gets another chance at it.
+    let still_pending: IndexSet<ScopePath> = candidates
+        .into_iter()
+        .filter(|scope_path| {
+            context
+                .scopes
+                .scope(scope_path)
+                .is_ok_and(has_unresolved_imports)
+        })
+        .collect();
+    context
+        .scopes
+        .package_mut(package_id)?
+        .set_pending_import_scopes(still_pending);
     if !errors.is_empty() {
         return Err(combine_import_errors(errors));
     }

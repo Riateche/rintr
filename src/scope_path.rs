@@ -10,7 +10,11 @@ use {
         scope::UnnamedScopeId,
     },
     serde::{Deserialize, Serialize},
-    std::fmt::{self, Debug, Display, Formatter},
+    std::{
+        fmt::{self, Debug, Display, Formatter},
+        iter::once,
+        sync::{Arc, LazyLock},
+    },
     syn::{Ident, spanned::Spanned},
 };
 
@@ -119,8 +123,15 @@ impl ScopePathComponent {
 #[derive(Clone, PartialEq, Eq, Hash, PartialOrd, Ord, Serialize, Deserialize)]
 pub struct ScopePath {
     package_id: PackageId,
-    components: Vec<ScopePathComponent>,
+    /// Shared, never mutated in place: a path is cloned far more often than it is extended
+    /// (path resolution clones one per candidate scope), and cloning the components meant an
+    /// allocation plus a deep copy of every `Ident` and `Span` in them.
+    #[serde(with = "serde_rc")]
+    components: Arc<[ScopePathComponent]>,
 }
+
+/// Shared by every package-root path, so constructing one allocates nothing.
+static NO_COMPONENTS: LazyLock<Arc<[ScopePathComponent]>> = LazyLock::new(|| Arc::from([]));
 
 impl Debug for ScopePath {
     fn fmt(&self, f: &mut Formatter<'_>) -> fmt::Result {
@@ -175,26 +186,46 @@ impl ScopePath {
     pub fn new_package_root(package_id: PackageId) -> Self {
         Self {
             package_id,
-            components: Vec::new(),
+            components: NO_COMPONENTS.clone(),
         }
     }
 
+    /// Build a path from this one's package and the given components.
+    fn with_components(&self, components: impl IntoIterator<Item = ScopePathComponent>) -> Self {
+        Self {
+            package_id: self.package_id.clone(),
+            components: components.into_iter().collect(),
+        }
+    }
+
+    /// Keep the first `len` components, sharing the allocation when nothing is dropped.
+    fn truncated(&self, len: usize) -> Self {
+        if len == self.components.len() {
+            return self.clone();
+        }
+        self.with_components(self.components[..len].iter().cloned())
+    }
+
     pub fn join(&self, component: ScopePathComponent) -> Self {
-        let mut path = self.clone();
-        path.components.push(component);
-        path
+        Self {
+            package_id: self.package_id.clone(),
+            components: self
+                .components
+                .iter()
+                .cloned()
+                .chain(once(component))
+                .collect(),
+        }
     }
 
     pub fn parent(&self) -> Option<Self> {
-        let mut path = self.clone();
-        path.components.pop()?;
-        Some(path)
+        let len = self.components.len().checked_sub(1)?;
+        Some(self.truncated(len))
     }
 
     pub fn split_last(&self) -> Option<(Self, ScopePathComponent)> {
-        let mut path = self.clone();
-        let last = path.components.pop()?;
-        Some((path, last))
+        let (last, rest) = self.components.split_last()?;
+        Some((self.with_components(rest.iter().cloned()), last.clone()))
     }
 
     pub fn package_root(&self) -> ScopePath {
@@ -203,30 +234,13 @@ impl ScopePath {
 
     /// Return the scope of the current module, or package root if there is no current module.
     pub fn current_module_or_root(&self) -> ScopePath {
-        let mut path = self.clone();
-        loop {
-            let Some(last) = path.components.last() else {
-                // Package root is considered a module
-                return path;
-            };
-            match last {
-                ScopePathComponent::Module(_) => {
-                    return path;
-                }
-                ScopePathComponent::Impl(_)
-                | ScopePathComponent::Function(_)
-                | ScopePathComponent::Closure(_)
-                | ScopePathComponent::Block(_)
-                | ScopePathComponent::Trait(_)
-                | ScopePathComponent::MatchArm(_)
-                | ScopePathComponent::ForLoop(_)
-                | ScopePathComponent::IfThen(_)
-                | ScopePathComponent::WhileLoop(_)
-                | ScopePathComponent::Type(_) => {
-                    path.components.pop().expect("checked last() above");
-                }
-            }
-        }
+        // Package root is considered a module, so an all-non-module path truncates to length 0.
+        let len = self
+            .components
+            .iter()
+            .rposition(ScopePathComponent::is_module)
+            .map_or(0, |i| i + 1);
+        self.truncated(len)
     }
 
     pub fn last(&self) -> Option<&ScopePathComponent> {
@@ -282,7 +296,7 @@ impl ScopePath {
     pub fn is_ancestor_of(&self, other: &ScopePath) -> bool {
         self.package_id == other.package_id
             && self.components.len() <= other.components.len()
-            && self.components == other.components[..self.components.len()]
+            && *self.components == other.components[..self.components.len()]
     }
 
     pub fn is_within(&self, other: &ScopePath) -> bool {

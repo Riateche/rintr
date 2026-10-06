@@ -1,13 +1,12 @@
 use {
     crate::{
-        CORE_PACKAGE_ID,
+        CORE_PACKAGE_ID, FastIndexMap,
         definitions::{ConstParameter, Parameter},
         import::{Imports, ResolvedGlobImport},
         namespace::{MacroNamespaceItem, Namespace, TypeNamespaceItem, ValueNamespaceItem},
         scope_path::{ScopePath, ScopePathComponent},
         type_::{Type, TypeParameter},
     },
-    indexmap::IndexMap,
     proc_macro2::{LineColumn, Span},
     serde::{Deserialize, Serialize},
     std::{
@@ -36,10 +35,27 @@ impl std::fmt::Display for UnnamedScopeId {
     }
 }
 
+impl UnnamedScopeId {
+    /// Position of the span, as a key.
+    ///
+    /// Not `Span::byte_range`: the `proc-macro2` fork stores spans as char offsets, so converting to bytes
+    /// locks a mutex and walks a `BTreeMap` memo per call -- and this runs on every
+    /// `child_scopes` probe. `start`/`end` only binary-search the line table, and are just as
+    /// injective in `(lo, hi)`, which is what `Span`'s own `Eq` compares.
+    fn position(&self) -> (usize, usize, usize, usize) {
+        let (start, end) = (self.0.start(), self.0.end());
+        (start.line, start.column, end.line, end.column)
+    }
+
+    fn file_ptr(&self) -> *const str {
+        Arc::as_ptr(self.0.file_content())
+    }
+}
+
 impl Hash for UnnamedScopeId {
     fn hash<H: Hasher>(&self, state: &mut H) {
-        self.0.byte_range().hash(state);
-        Arc::as_ptr(self.0.file_content()).hash(state);
+        self.position().hash(state);
+        self.file_ptr().hash(state);
     }
 }
 
@@ -60,17 +76,9 @@ impl PartialOrd for UnnamedScopeId {
 
 impl Ord for UnnamedScopeId {
     fn cmp(&self, other: &Self) -> Ordering {
-        match self.0.byte_range().start.cmp(&other.0.byte_range().start) {
-            Ordering::Equal => {}
-            ord => return ord,
-        }
-        match self.0.byte_range().end.cmp(&other.0.byte_range().end) {
-            Ordering::Equal => {}
-            ord => return ord,
-        }
-        Arc::as_ptr(self.0.file_content())
-            .addr()
-            .cmp(&Arc::as_ptr(other.0.file_content()).addr())
+        self.position()
+            .cmp(&other.position())
+            .then_with(|| self.file_ptr().addr().cmp(&other.file_ptr().addr()))
     }
 }
 
@@ -114,7 +122,7 @@ pub struct Scope {
     pub path: ScopePath,
     pub imports: Imports,
     pub kind: ScopeKind,
-    pub child_scopes: IndexMap<ScopePathComponent, Scope>,
+    pub child_scopes: FastIndexMap<ScopePathComponent, Scope>,
 
     pub self_type: Option<Type>,
     pub type_namespace: Namespace<TypeNamespaceItem>,
@@ -155,7 +163,7 @@ impl Scope {
             path,
             kind,
             imports: Imports::new(),
-            child_scopes: IndexMap::new(),
+            child_scopes: FastIndexMap::default(),
             self_type: None,
             params: Vec::new(),
             type_namespace: Namespace::new(),
