@@ -340,7 +340,7 @@ impl Packages {
     pub fn add_failed_impl(
         &mut self,
         package_id: &PackageId,
-        impl_: syn::ItemImpl,
+        impl_: Arc<syn::ItemImpl>,
         error: Error,
     ) -> Result<()> {
         let package = self

@@ -243,7 +243,7 @@ impl InterpreterContext {
 
         let package = Package::new(config.clone(), Some(digest))?;
         self.scopes.add_package(package)?;
-        self.load_parsed_file(&config.package_id.root_scope_path(), &ast)?;
+        self.load_parsed_file(&config.package_id.root_scope_path(), ast)?;
         if let Some(cache_file_path) = cache_file_path {
             let package = self.scopes.package(&config.package_id)?;
             if let Err(error) = save_package_to_cache(package, &cache_file_path) {
@@ -267,21 +267,21 @@ impl InterpreterContext {
         let tokens = parse_tokens(name, content)?;
         let ast: syn::File =
             syn::parse2(tokens).map_err(|e| syntax_error(&e, ErrorLevel::Detailed))?;
-        self.load_parsed_file(scope_path, &ast)
+        self.load_parsed_file(scope_path, ast)
     }
 
-    fn load_parsed_file(&mut self, scope_path: &ScopePath, ast: &syn::File) -> Result<()> {
+    fn load_parsed_file(&mut self, scope_path: &ScopePath, ast: syn::File) -> Result<()> {
         let result = self.load_parsed_file_inner(scope_path, ast);
         // Clear cache that is potentially no longer up to date.
         self.instantiations.clear();
         result
     }
 
-    fn load_parsed_file_inner(&mut self, scope_path: &ScopePath, ast: &syn::File) -> Result<()> {
+    fn load_parsed_file_inner(&mut self, scope_path: &ScopePath, ast: syn::File) -> Result<()> {
         init_scopes_for_items(self, scope_path, &ast.items)?;
         resolve_imports(self, scope_path.package_id())?;
         // TODO: handle impls inside fns, etc.
-        register_impls(self, scope_path, ast.items.iter())?;
+        register_impls(self, scope_path, ast.items.into_iter())?;
         Ok(())
     }
 
