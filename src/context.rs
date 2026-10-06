@@ -210,8 +210,10 @@ impl InterpreterContext {
         let cache_file_path = if let Some(cache_dir) = &self.cache_dir
             && use_cache
         {
+            // No need to bump on every change before the first release.
+            // We'll start bumping it later.
             let file_name = format!(
-                "{}_{}_v2.package.postcard",
+                "{}_{}_v1.package.postcard",
                 slugify(config.package_id.id()),
                 digest
             );

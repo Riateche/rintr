@@ -572,6 +572,7 @@ fn init_scopes_for_item(
             let parsed_imports = flatten_imports(&item.tree, false, &visibility, &prefix)?;
 
             let scope = context.scopes.scope_mut(scope_path)?;
+            let import_count_before = scope.imports.imports.len();
             for import in parsed_imports {
                 let ident = import.import_as().cloned();
 
@@ -590,6 +591,14 @@ fn init_scopes_for_item(
                     ident,
                     resolve_state,
                 });
+            }
+            // Drives the import fixpoint; see `Package::pending_import_scopes`.
+            let gained_imports = scope.imports.imports.len() > import_count_before;
+            if gained_imports {
+                context
+                    .scopes
+                    .package_mut(scope_path.package_id())?
+                    .add_pending_import_scope(scope_path.clone());
             }
         }
         syn::Item::Verbatim(tokens) => {

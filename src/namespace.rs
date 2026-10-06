@@ -1,6 +1,6 @@
 use {
     crate::{
-        PackageId,
+        FastIndexMap, PackageId,
         definitions::{
             ConstItem, EnumItem, EnumVariantItem, EnumVariantValueItem, FunctionItem, Parameters,
             StaticItem, StructItem, StructValueItem, TraitAliasItem, TraitItem, TypeAliasItem,
@@ -11,7 +11,6 @@ use {
         scope_path::ScopePath,
         type_::Type,
     },
-    indexmap::IndexMap,
     serde::{Deserialize, Serialize},
     strum::EnumIter,
     syn::Ident,
@@ -239,7 +238,7 @@ impl ValueNamespaceItemKind {
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct Namespace<ItemType> {
-    items: IndexMap<Ident, ItemType>,
+    items: FastIndexMap<Ident, ItemType>,
     anonymous_items: Vec<ItemType>,
 }
 
@@ -255,7 +254,7 @@ impl<ItemType> Default for Namespace<ItemType> {
 impl<ItemType> Namespace<ItemType> {
     pub fn new() -> Self {
         Self {
-            items: IndexMap::new(),
+            items: FastIndexMap::default(),
             anonymous_items: Vec::new(),
         }
     }

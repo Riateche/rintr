@@ -164,6 +164,14 @@ impl Packages {
             })
     }
 
+    pub fn package_mut(&mut self, package_id: &PackageId) -> Result<&mut Package> {
+        self.0
+            .get_mut(package_id)
+            .with_context(ErrorLevel::Detailed, || {
+                format!("unknown package id: {package_id:?}")
+            })
+    }
+
     pub fn remove_package(&mut self, package_id: &PackageId) -> Result<()> {
         if !self.has_package(package_id) {
             bail!(
