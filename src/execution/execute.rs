@@ -406,13 +406,14 @@ impl Place {
         for projection in &self.projections {
             match projection {
                 Projection::Field { index, .. } => {
-                    let (offset, field_type) =
+                    let (offset, size, field_type) =
                         field_at(&type_, *index, context.definitions, context.error_level)
                             .or_err_span(span)?;
-                    let size = field_type
-                        .byte_size(context.definitions)
-                        .or_err_span(span)?;
-                    memory = memory.slice(offset..offset + size).or_err_span(span)?;
+                    memory = if let Some(size) = size {
+                        memory.slice(offset..offset + size).or_err_span(span)?
+                    } else {
+                        memory.slice(offset..).or_err_span(span)?
+                    };
                     type_ = field_type;
                 }
                 Projection::Deref => {
