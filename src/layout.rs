@@ -9,7 +9,7 @@ use {
         type_::{NumericType, Type, pointer_byte_size},
     },
     serde::{Deserialize, Serialize},
-    std::{cmp::max, ops::Range},
+    std::{cmp::max, ops::Range, sync::Arc},
     syn::Ident,
 };
 
@@ -70,14 +70,18 @@ pub struct FieldMemoryLayout {
     pub name: Option<Ident>,
     pub offset: usize,
     pub type_: Type,
-    pub layout: MemoryLayout,
+    #[serde(with = "serde_rc")]
+    pub layout: Arc<MemoryLayout>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize)]
 pub struct ArrayMemoryLayout {
+    /// Element count. `None` for a slice, whose count travels in the wide pointer.
+    pub len: Option<usize>,
     pub stride: usize,
     pub item_type: Type,
-    pub item_layout: Box<MemoryLayout>,
+    #[serde(with = "serde_rc")]
+    pub item_layout: Arc<MemoryLayout>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize)]
@@ -138,7 +142,7 @@ impl MemoryLayout {
                 kind: MemoryLayoutKind::Single,
             })),
             Type::Slice(type_) => {
-                let Some(item_layout) = MemoryLayout::compute(type_.item(), context)? else {
+                let Some(item_layout) = type_.item().try_memory_layout(context)? else {
                     return Ok(None);
                 };
                 Ok(Some(MemoryLayout {
@@ -148,6 +152,7 @@ impl MemoryLayout {
                     needs_drop: item_layout.needs_drop,
                     drop_impl_method: None,
                     kind: MemoryLayoutKind::Array(ArrayMemoryLayout {
+                        len: None,
                         stride: item_layout.size.ok_or_else(|| {
                             Error::new_spanless_with_secondary(
                                 ErrorId::UnsizedType,
@@ -160,12 +165,12 @@ impl MemoryLayout {
                             )
                         })?,
                         item_type: type_.item().clone(),
-                        item_layout: Box::new(item_layout),
+                        item_layout,
                     }),
                 }))
             }
             Type::Array(type_) => {
-                let Some(item_layout) = MemoryLayout::compute(type_.item(), context)? else {
+                let Some(item_layout) = type_.item().try_memory_layout(context)? else {
                     return Ok(None);
                 };
                 let item_size = item_layout.size.ok_or_else(|| {
@@ -189,9 +194,10 @@ impl MemoryLayout {
                     needs_drop: item_layout.needs_drop,
                     drop_impl_method: None,
                     kind: MemoryLayoutKind::Array(ArrayMemoryLayout {
+                        len: Some(length),
                         stride: item_size,
                         item_type: type_.item().clone(),
-                        item_layout: Box::new(item_layout),
+                        item_layout,
                     }),
                 }))
             }
@@ -251,9 +257,9 @@ impl MemoryLayout {
                 Ok(Some(MemoryLayout {
                     size: Some(size),
                     alignment: 1,
-                    is_copy: variants
-                        .iter()
-                        .all(|variant| variant.fields.iter().all(|item| item.layout.is_copy)),
+                    // Nominal, so `Copy` is whatever the impl says -- unlike a tuple or an
+                    // array, all-`Copy` fields do not make a struct or enum `Copy`.
+                    is_copy: context.is_copy(type_, &Knowns::EMPTY),
                     needs_drop: drop_impl_method.is_some()
                         || variants.iter().any(|variant| {
                             variant.fields.iter().any(|item| item.layout.needs_drop)
@@ -283,7 +289,8 @@ impl MemoryLayout {
                 Ok(Some(MemoryLayout {
                     size,
                     alignment: 1,
-                    is_copy: field_layouts.iter().all(|item| item.layout.is_copy),
+                    // Same as enum: nominal types take `Copy` from the impl.
+                    is_copy: context.is_copy(type_, &Knowns::EMPTY),
                     needs_drop: drop_impl_method.is_some()
                         || field_layouts.iter().any(|item| item.layout.needs_drop),
                     drop_impl_method,
@@ -336,7 +343,7 @@ fn fields_layout<'a>(
     let mut size = Some(0);
     let mut field_layouts = Vec::new();
     while let Some((field_name, field_type)) = fields.next() {
-        let Some(item_layout) = MemoryLayout::compute(field_type, context)? else {
+        let Some(item_layout) = field_type.try_memory_layout(context)? else {
             return Ok(None);
         };
         let field_size = item_layout.size;

@@ -2,8 +2,9 @@ use {
     crate::{
         bail,
         definitions::SubstitutionContext,
-        error::{ErrorLevel, Result, WithErrSpan},
+        error::{Context, ErrorLevel, Result, WithErrSpan},
         execution::MemoryRef,
+        layout::MemoryLayout,
         packages::Definitions,
         type_::Type,
     },
@@ -61,13 +62,27 @@ impl TupleType {
         Ok(index)
     }
 
-    pub fn display_value(&self, memory: &MemoryRef, context: Definitions<'_>) -> Result<String> {
-        let mut pos = 0;
-        let mut strings = Vec::new();
-        for type_ in &self.0 {
-            let size = type_.byte_size(context)?;
-            strings.push(type_.display_value(&memory.slice(pos..pos + size)?, context)?);
-            pos += size;
+    pub fn display_value(
+        &self,
+        layout: &MemoryLayout,
+        memory: &MemoryRef,
+        context: Definitions<'_>,
+    ) -> Result<String> {
+        let fields_layout = layout
+            .kind
+            .as_struct_or_tuple()
+            .context(ErrorLevel::Detailed, "tuple memory layout kind mismatch")?;
+        let mut strings = Vec::with_capacity(fields_layout.fields.len());
+        for field in &fields_layout.fields {
+            let size = field
+                .layout
+                .size
+                .context(ErrorLevel::Detailed, "unsized field in display")?;
+            strings.push(
+                field
+                    .type_
+                    .display_value(&memory.slice(field.offset..field.offset + size)?, context)?,
+            );
         }
         // A one-element tuple keeps its trailing comma, matching the `Display` impl
         // above: `(1)` would read as a parenthesized value rather than a tuple.

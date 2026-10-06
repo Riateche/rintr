@@ -3,6 +3,7 @@ use {
         definitions::{ConstParameterValue, SubstitutionContext},
         error::{Context, ErrorLevel, Result},
         execution::MemoryRef,
+        layout::MemoryLayout,
         packages::Definitions,
         type_::Type,
     },
@@ -56,22 +57,26 @@ impl ArrayType {
         format!("array `{}`", self)
     }
 
-    /// The offset and size of one element, for projecting into an array's memory.
-    pub fn element_layout(&self, context: Definitions<'_>) -> Result<usize> {
-        self.item.byte_size(context)
-    }
-
-    pub fn display_value(&self, memory: &MemoryRef, context: Definitions<'_>) -> Result<String> {
-        let count = self
-            .length_value()
+    pub fn display_value(
+        &self,
+        layout: &MemoryLayout,
+        memory: &MemoryRef,
+        context: Definitions<'_>,
+    ) -> Result<String> {
+        let array_layout = layout
+            .kind
+            .as_array()
+            .context(ErrorLevel::Detailed, "array memory layout kind mismatch")?;
+        let count = array_layout
+            .len
             .context(ErrorLevel::Detailed, "array length is not a concrete value")?;
-        let size = self.element_layout(context)?;
         let mut strings = Vec::with_capacity(count);
         for index in 0..count {
-            let start = index * size;
+            let start = index * array_layout.stride;
             strings.push(
-                self.item
-                    .display_value(&memory.slice(start..start + size)?, context)?,
+                array_layout
+                    .item_type
+                    .display_value(&memory.slice(start..start + array_layout.stride)?, context)?,
             );
         }
         Ok(format!("[{}]", strings.iter().format(", ")))

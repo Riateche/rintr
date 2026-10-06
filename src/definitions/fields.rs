@@ -6,6 +6,7 @@ use {
         definitions::{Knowns, SubstitutionContext},
         error::{Context, ErrorLevel, Result, WithErrSpan},
         execution::MemoryRef,
+        layout::FieldMemoryLayout,
         packages::Definitions,
         path_resolver::PathContext,
         scope_path::ScopePath,
@@ -199,38 +200,37 @@ impl FieldsDefinitionKind {
         }
     }
 
-    pub fn display(&self, memory: &MemoryRef, context: Definitions<'_>) -> Result<String> {
+    /// Render the fields of a value. Offsets and names come from `field_layouts`, so this
+    /// does not re-derive the packing rule; `memory` is the whole value, since an enum
+    /// variant's field offsets include its discriminant prefix.
+    pub fn display(
+        &self,
+        field_layouts: &[FieldMemoryLayout],
+        memory: &MemoryRef,
+        context: Definitions<'_>,
+    ) -> Result<String> {
+        let mut strings = Vec::with_capacity(field_layouts.len());
+        for field in field_layouts {
+            let size = field
+                .layout
+                .size
+                .context(ErrorLevel::Detailed, "unsized field in display")?;
+            let value = field
+                .type_
+                .display_value(&memory.slice(field.offset..field.offset + size)?, context)?;
+            match &field.name {
+                Some(name) => strings.push(format!("{name}: {value}")),
+                None => strings.push(value),
+            }
+        }
         match self {
-            FieldsDefinitionKind::Named(fields) => {
-                if fields.is_empty() {
+            FieldsDefinitionKind::Named(_) => {
+                if strings.is_empty() {
                     return Ok(String::new());
-                }
-                let mut pos = 0;
-                let mut strings = Vec::new();
-                for (ident, field) in fields {
-                    let size = field.type_().byte_size(context)?;
-                    let value_string = field
-                        .type_()
-                        .display_value(&memory.slice(pos..pos + size)?, context)?;
-                    strings.push(format!("{}: {}", ident, value_string));
-                    pos += size;
                 }
                 Ok(format!(" {{ {} }}", strings.iter().format(", ")))
             }
-            FieldsDefinitionKind::Unnamed(fields) => {
-                let mut pos = 0;
-                let mut strings = Vec::new();
-                for field in fields {
-                    let size = field.type_().byte_size(context)?;
-                    strings.push(
-                        field
-                            .type_()
-                            .display_value(&memory.slice(pos..pos + size)?, context)?,
-                    );
-                    pos += size;
-                }
-                Ok(format!("({})", strings.iter().format(", ")))
-            }
+            FieldsDefinitionKind::Unnamed(_) => Ok(format!("({})", strings.iter().format(", "))),
             FieldsDefinitionKind::Unit => Ok(String::new()),
         }
     }

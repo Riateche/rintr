@@ -6,11 +6,12 @@ use {
         builtins::{BuiltinFunctionArgument, BuiltinFunctionInput},
         context::InterpreterContext,
         definitions::{FunctionDefinition, FunctionImplementation},
-        error::{Error, ErrorId, ErrorLevel, Result, WithErrSpan},
+        error::{Context, Error, ErrorId, ErrorLevel, Result, WithErrSpan},
         execution::{
             CallFrame, ExecutionContext, InitFlags, MemoryRef, Stack, execute_drop_code,
             with_execution_stack,
         },
+        type_::Type,
     },
     indexmap::IndexMap,
     proc_macro2::Span,
@@ -135,8 +136,23 @@ pub fn call_function(
         FunctionImplementation::VariantConstructor(variant) => {
             variant.construct_fn_like_value(&arguments, output_memory, context.definitions)
         }
-        FunctionImplementation::StructConstructor(_) => {
-            output_memory.set_from_multiple(&arguments)?;
+        FunctionImplementation::StructConstructor(definition) => {
+            // Written at the layout's offsets rather than end to end: the two agree only
+            // because fields are packed without padding, and that rule lives in one place.
+            let layout = Type::Struct(definition.as_type()).memory_layout(context.definitions)?;
+            let fields_layout = layout
+                .kind
+                .as_struct_or_tuple()
+                .context(context.error_level, "struct memory layout kind mismatch")?;
+            for (field, argument) in fields_layout.fields.iter().zip(&arguments) {
+                let size = field
+                    .layout
+                    .size
+                    .context(context.error_level, "unsized field in struct constructor")?;
+                output_memory
+                    .slice(field.offset..field.offset + size)?
+                    .set_from(argument)?;
+            }
             Ok(output_memory.clone())
         }
         FunctionImplementation::DropCode(type_) => {

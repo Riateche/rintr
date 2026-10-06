@@ -248,7 +248,7 @@ impl Pattern {
                 "slice pattern",
                 context.error_level
             )),
-            PatternKind::Tuple(pattern) => pattern.match_value(place, value, context),
+            PatternKind::Tuple(pattern) => pattern.match_value(&self.type_, place, value, context),
             PatternKind::Wild(_) => Ok(true),
         }
     }

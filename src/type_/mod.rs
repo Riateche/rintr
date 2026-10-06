@@ -42,7 +42,7 @@ use {
     derive_more::From,
     proc_macro2::Span,
     serde::{Deserialize, Serialize},
-    std::{fmt, iter::FusedIterator, slice as std_slice},
+    std::{fmt, iter::FusedIterator, slice as std_slice, sync::Arc},
     syn::Ident,
 };
 
@@ -435,10 +435,22 @@ impl Type {
             Type::Str => bail!(unsupported_spanless("str type", ErrorLevel::Detailed)),
             Type::Never => bail!(ErrorLevel::Detailed, "never type is unobtainable"),
             Type::Slice(type_) => type_.display_value(memory, context),
-            Type::Array(type_) => type_.display_value(memory, context),
-            Type::Tuple(type_) => type_.display_value(memory, context),
-            Type::Enum(type_) => type_.display_value(memory, context),
-            Type::Struct(type_) => type_.display_value(memory, context),
+            Type::Array(type_) => {
+                let layout = self.memory_layout(context)?;
+                type_.display_value(&layout, memory, context)
+            }
+            Type::Tuple(type_) => {
+                let layout = self.memory_layout(context)?;
+                type_.display_value(&layout, memory, context)
+            }
+            Type::Enum(type_) => {
+                let layout = self.memory_layout(context)?;
+                type_.display_value(&layout, memory, context)
+            }
+            Type::Struct(type_) => {
+                let layout = self.memory_layout(context)?;
+                type_.display_value(&layout, memory, context)
+            }
             Type::Fn(type_) => type_.display_value(memory, context),
             Type::Ref(type_) => type_.display_value(memory, context),
             Type::Pointer(type_) => type_.display_value(memory, context),
@@ -448,15 +460,16 @@ impl Type {
         }
     }
 
-    pub fn try_memory_layout(&self, context: Definitions<'_>) -> Result<Option<MemoryLayout>> {
+    /// The layout of this type, or `None` if the type is not concrete.
+    pub fn try_memory_layout(&self, context: Definitions<'_>) -> Result<Option<Arc<MemoryLayout>>> {
         context
             .instantiations
             .memory_layouts
             .get_or_compute(self, ErrorLevel::Detailed, || {
-                MemoryLayout::compute(self, context)
+                Ok(MemoryLayout::compute(self, context)?.map(Arc::new))
             })
     }
-    pub fn memory_layout(&self, context: Definitions<'_>) -> Result<MemoryLayout> {
+    pub fn memory_layout(&self, context: Definitions<'_>) -> Result<Arc<MemoryLayout>> {
         self.try_memory_layout(context)?.ok_or_else(|| {
             Error::new_spanless_with_secondary(
                 ErrorId::UnsizedType,
@@ -467,6 +480,7 @@ impl Type {
         })
     }
 
+    #[allow(dead_code)]
     pub fn as_array(&self) -> Option<&ArrayType> {
         if let Self::Array(v) = self {
             Some(v)

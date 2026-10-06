@@ -13,6 +13,7 @@ use {
         type_check::{CastAction, MacroKind},
     },
     proc_macro2::Span,
+    std::sync::Arc,
 };
 
 /// A computation whose result is written into the place of the enclosing
@@ -52,7 +53,7 @@ pub enum Rvalue {
     Aggregate {
         kind: AggregateKind,
         type_: Type,
-        memory_layout: Option<MemoryLayout>,
+        memory_layout: Option<Arc<MemoryLayout>>,
         variant_index: Option<usize>,
         operands: Vec<Operand>,
     },

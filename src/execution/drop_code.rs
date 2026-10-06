@@ -64,11 +64,9 @@ pub fn execute_drop_code(
             }
         }
         MemoryLayoutKind::Array(layout) => {
-            let count = type_
-                .as_array()
-                .context(context.error_level, "array layout for non-array type")?
-                .length_value()
-                .context(context.error_level, "array length is not a concrete value")?;
+            let count = layout
+                .len
+                .context(context.error_level, "cannot drop a slice in place")?;
             for index in 0..count {
                 let item_memory =
                     memory.slice(index * layout.stride..(index + 1) * layout.stride)?;

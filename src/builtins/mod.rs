@@ -1185,22 +1185,19 @@ fn indexed_length_and_stride(
     let target = type_
         .and_then(Type::pointee)
         .context(ErrorLevel::Detailed, "expected a reference argument")?;
-    match target {
-        // A slice pointer is wide, so the count is the word after the address.
-        Type::Slice(slice) => Ok((
-            memory
-                .slice(size_of::<usize>()..2 * size_of::<usize>())?
-                .load_value::<usize>()?,
-            slice.element_size(context.definitions)?,
-        )),
-        Type::Array(array) => Ok((
-            array
-                .length_value()
-                .context(ErrorLevel::Detailed, "array length is not a concrete value")?,
-            array.item().byte_size(context.definitions)?,
-        )),
-        other => bail!(ErrorLevel::Detailed, "cannot index `{other}`"),
-    }
+    let layout = target.memory_layout(context.definitions)?;
+    let layout = layout
+        .kind
+        .as_array()
+        .with_context(ErrorLevel::Detailed, || format!("cannot index `{target}`"))?;
+    // A slice pointer is wide, so its count is the word after the address.
+    let count = match layout.len {
+        Some(len) => len,
+        None => memory
+            .slice(size_of::<usize>()..2 * size_of::<usize>())?
+            .load_value::<usize>()?,
+    };
+    Ok((count, layout.stride))
 }
 
 /// The address of element `index`, bounds-checked against `count`.
@@ -1311,14 +1308,20 @@ fn const_eval_select(input: BuiltinFunctionInput<'_, '_, '_>) -> Result<MemoryRe
     let _called_in_const = &input.arguments[1];
     let called_at_rt = &input.arguments[2].value;
 
-    let mut split_args = Vec::new();
-    let mut pos = 0;
-    for field in args_type.fields() {
-        let size = field
-            .byte_size(input.context.definitions)
-            .or_err_span(input.call_span)?;
-        split_args.push(args.slice(pos..pos + size)?);
-        pos += size;
+    let args_layout = Type::Tuple(args_type.clone())
+        .memory_layout(input.context.definitions)
+        .or_err_span(input.call_span)?;
+    let fields_layout = args_layout
+        .kind
+        .as_struct_or_tuple()
+        .context(ErrorLevel::Detailed, "tuple memory layout kind mismatch")?;
+    let mut split_args = Vec::with_capacity(fields_layout.fields.len());
+    for field in &fields_layout.fields {
+        let size = field.layout.size.context(
+            ErrorLevel::Detailed,
+            "unsized argument to const_eval_select",
+        )?;
+        split_args.push(args.slice(field.offset..field.offset + size)?);
     }
 
     let called_at_rt = called_at_rt.load_fn(input.context.memory())?;
