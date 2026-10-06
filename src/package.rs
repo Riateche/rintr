@@ -265,9 +265,9 @@ impl Package {
         Ok(())
     }
 
-    pub fn add_failed_impl(&mut self, impl_: syn::ItemImpl, error: Error) {
+    pub fn add_failed_impl(&mut self, impl_: Arc<syn::ItemImpl>, error: Error) {
         let error = SerdeRc(Arc::new(error));
-        let impl_ = SerdeRc(Arc::new(impl_));
+        let impl_ = SerdeRc(impl_);
         for item in &impl_.items {
             let ident = match item {
                 syn::ImplItem::Fn(item) => item.sig.ident.clone(),
