@@ -124,4 +124,9 @@ overflow-checks = false
 codegen-units = 16
 
 [profile.release]
-incremental = true
+# Startup is dominated by `syn` and `proc-macro2` doing many small calls across crate
+# boundaries, which only cross-crate inlining can collapse. Incremental release builds are off
+# deliberately: they split codegen into many units, which both costs optimization and makes two
+# builds of the same source differ by several percent -- enough to swamp an A/B measurement.
+lto = "fat"
+codegen-units = 1
