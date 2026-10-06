@@ -5,6 +5,7 @@ use {
         Result, bail,
         definitions::{Knowns, SubstitutionContext},
         error::{Context, ErrorLevel, WithErrSpan},
+        layout::MemoryLayoutKind,
         packages::Definitions,
         type_::Type,
         type_check::LocalId,
@@ -237,15 +238,43 @@ impl Operand {
     }
 }
 
-/// The offset and type of the field at `index`, for a struct, tuple or array.
-///
-/// A field's offset is the sum of the sizes of the fields declared before it; nothing is padded.
+/// The offset, size and type of the field at `index`, for a struct, tuple or array.
 pub(super) fn field_at(
     type_: &Type,
     index: usize,
     context: Definitions<'_>,
     error_level: ErrorLevel,
-) -> Result<(usize, Type)> {
+) -> Result<(usize, Option<usize>, Type)> {
+    let memory_layout = type_.memory_layout(context)?;
+    match &memory_layout.kind {
+        MemoryLayoutKind::StructOrTuple(layout) => {
+            let field = layout
+                .fields
+                .get(index)
+                .context(error_level, "invalid field index")?;
+            Ok((field.offset, field.layout.size, field.type_.clone()))
+        }
+        MemoryLayoutKind::Array(layout) => {
+            let offset = layout.stride * index;
+            let size = layout
+                .item_layout
+                .size
+                .context(error_level, "unsized array item")?;
+            Ok((offset, Some(size), layout.item_type.clone()))
+        }
+        MemoryLayoutKind::Enum(_) | MemoryLayoutKind::Single => {
+            bail!(error_level, "`{type_}` has no fields")
+        }
+    }
+}
+
+/// The type of the field at `index`, for a struct, tuple or array.
+pub(super) fn field_type_at(
+    type_: &Type,
+    index: usize,
+    context: Definitions<'_>,
+    error_level: ErrorLevel,
+) -> Result<Type> {
     let field_types: Vec<Type> = match type_ {
         Type::Struct(struct_type) => {
             // Type should be concrete - no `Knowns` needed.
@@ -257,20 +286,14 @@ pub(super) fn field_at(
         }
         Type::Tuple(tuple) => tuple.fields().to_vec(),
         Type::Array(array) => {
-            let item_size = array.item().byte_size(context)?;
-            return Ok((item_size * index, array.item().clone()));
+            return Ok(array.item().clone());
         }
         _ => bail!(error_level, "`{type_}` has no fields"),
     };
-    let field_type = field_types
+    field_types
         .get(index)
-        .context(error_level, "no such field")?
-        .clone();
-    let mut offset = 0;
-    for field in &field_types[..index] {
-        offset += field.byte_size(context)?;
-    }
-    Ok((offset, field_type))
+        .context(error_level, "no such field")
+        .cloned()
 }
 
 /// The type of what lives at `place`, which must be a [flag path](Place::flag_path).
@@ -301,9 +324,8 @@ pub fn type_of_place(
         if matches!(type_, Type::Enum(_)) {
             return Ok(None);
         }
-        type_ = field_at(&type_, *index, context, ErrorLevel::Detailed)
-            .or_err_span(place.local.ident())?
-            .1;
+        type_ = field_type_at(&type_, *index, context, ErrorLevel::Detailed)
+            .or_err_span(place.local.ident())?;
     }
     Ok(Some(type_))
 }
