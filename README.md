@@ -4,6 +4,10 @@
 
 Install [cargo-insta cli](https://insta.rs/docs/quickstart/) to work with snapshot tests.
 
+See [docs/profiling.md](docs/profiling.md) before optimizing the interpreter: how to measure
+without being fooled by the fixed startup cost, how to get a usable profile, and the bug
+shapes that have accounted for every large win so far.
+
 ## License
 
 Licensed under either of <a href="LICENSE-APACHE">Apache License, Version
