@@ -22,7 +22,9 @@ use {
         scope_path::{ScopePath, ScopePathComponent},
         scope_walker::ScopeWalker,
         type_::{Type, TypeKey, TypeParameter},
-        type_check::{UnknownFactory, insert_unknowns_mapping, type_substitutions},
+        type_check::{
+            UnknownFactory, const_substitutions, insert_unknowns_mapping, type_substitutions,
+        },
     },
     derive_more::From,
     indexmap::IndexMap,
@@ -451,7 +453,7 @@ impl Packages {
         }
 
         // Substitution is not supported for Type items yet.
-        if !resolved_item.is_type() && query.unknown_factory.is_some() {
+        if query.unknown_factory.is_some() {
             // Item's self/receiver type doesn't match exactly, but we'll try to find a substitution
             // to bring them to equality.
 
@@ -1663,7 +1665,34 @@ impl<'a> TraitRequest<'a> {
 
     fn matches(self, instance: &TraitInstance) -> bool {
         match self {
-            TraitRequest::Instance(trait_instance) => trait_instance == instance,
+            TraitRequest::Instance(trait_instance) => {
+                trait_instance == instance
+                    || trait_instance.trait_().trait_path() == instance.trait_().trait_path()
+                        && trait_instance.params().len() == instance.params().len()
+                        && trait_instance
+                            .params()
+                            .iter()
+                            .zip(instance.params())
+                            .all(|param| match param {
+                                (
+                                    ParameterValue::Type(request_type),
+                                    ParameterValue::Type(found_type),
+                                ) => {
+                                    found_type == request_type
+                                        || type_substitutions(found_type, request_type).is_some()
+                                }
+                                (
+                                    ParameterValue::Const(request_value),
+                                    ParameterValue::Const(found_value),
+                                ) => {
+                                    found_value == request_value
+                                        || const_substitutions(found_value, request_value).is_some()
+                                }
+                                // Param kind mismatch
+                                _ => false,
+                            })
+            }
+
             TraitRequest::Path(trait_path) => trait_path == instance.trait_().trait_path(),
         }
     }

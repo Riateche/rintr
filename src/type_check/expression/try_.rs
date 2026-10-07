@@ -2,8 +2,9 @@ use {
     crate::{
         Context, Result,
         definitions::{Knowns, ParamMapping, SubstitutionContext},
+        ensure,
         operators::WELL_KNOWN_TRAITS,
-        type_::Type,
+        type_::{Type, UnresolvedAssociatedType},
         type_check::{
             Pattern, SynArm,
             context::AnalysisContext,
@@ -59,18 +60,33 @@ pub fn desugar_try_operator(
             error_level: context.error_level,
         })?;
 
+    let output_type = Type::from(UnresolvedAssociatedType::new(
+        base.type_.clone(),
+        try_trait.instance().clone(),
+        Ident::new("Output", Span::call_site()),
+    ));
+
+    let residual_type = Type::from(UnresolvedAssociatedType::new(
+        base.type_.clone(),
+        try_trait.instance().clone(),
+        Ident::new("Residual", Span::call_site()),
+    ));
+
     let from_residual_trait = context
         .definitions
         .item_graph
         .trait_item(&WELL_KNOWN_TRAITS.from_residual)?;
+    ensure!(
+        from_residual_trait.explicit_params().len() == 1,
+        context.error_level,
+        "invalid number of parameters on FromResidual"
+    );
 
     let mut mapping = ParamMapping::new();
-    for param in from_residual_trait.explicit_params() {
-        mapping.insert_param_mapping(
-            param.clone(),
-            param.default(context.definitions, &Knowns::EMPTY, context.error_level)?,
-        );
-    }
+    mapping.insert_param_mapping(
+        from_residual_trait.explicit_params()[0].clone(),
+        residual_type.clone().into(),
+    );
 
     let from_residual_trait = from_residual_trait
         .definition(context.definitions, context.error_level)?
@@ -112,7 +128,7 @@ pub fn desugar_try_operator(
                 syn_repr: syn_repr.clone().into(),
             }
             .into(),
-            type_: context.create_unknown_type().into(),
+            type_: output_type.clone(),
             syn_repr: arc_expr.clone(),
         }),
         syn_repr: SynArm::Try {
@@ -143,20 +159,20 @@ pub fn desugar_try_operator(
                                 syn_repr: syn_repr.clone().into(),
                             }
                             .into(),
-                            type_: context.create_unknown_type().into(),
+                            type_: residual_type.clone(),
                             syn_repr: arc_expr.clone(),
                         }],
                         syn_repr.clone(),
                         context,
                     )?
                     .into(),
-                    type_: context.create_unknown_type().into(),
+                    type_: residual_type.clone(),
                     syn_repr: arc_expr.clone(),
                 })),
                 syn_repr: syn_repr.clone().into(),
             }
             .into(),
-            type_: context.create_unknown_type().into(),
+            type_: Type::Never,
             syn_repr: arc_expr.clone(),
         }),
         syn_repr: SynArm::Try {
@@ -168,7 +184,7 @@ pub fn desugar_try_operator(
     Ok(MatchExpression {
         base: Box::new(Expression {
             kind: base.into(),
-            type_: Type::Unknown(context.create_unknown_type()),
+            type_: output_type,
             syn_repr: arc_expr,
         }),
         arms: vec![continue_arm, break_arm],

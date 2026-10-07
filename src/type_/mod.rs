@@ -232,6 +232,7 @@ impl Type {
         })
     }
 
+    #[allow(dead_code)]
     pub fn has_real_params_or_associated_types(&self) -> bool {
         self.all_inner_types()
             .any(|type_| matches!(type_, Type::Parameter(_) | Type::AssociatedType(_)))

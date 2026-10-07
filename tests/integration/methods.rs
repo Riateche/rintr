@@ -519,7 +519,18 @@ fn associated_type_from_failed_impl() {
             │
             │                 type Item = I::Item;
             │                      ──┬─
-            │                        ╰─── associated type `Item` from trait `core::iter::traits::collect::IntoIterator` is unavailable: this item is only available on type `I`, not `crate::S`
+            │                        ╰─── associated type `Item` from trait `core::iter::traits::collect::IntoIterator` is unavailable:
+            │                        │
+            │                        ╰─── the trait bound `crate::S: core::iter::traits::iterator::Iterator` is not satisfied
+            │
+            ├─[ core.rs:999:9 ]
+            │
+            │             impl<I: Iterator> IntoIterator for I {
+            │                     ────┬───
+            │                         ╰───── trait bound introduced here
+            │                 type Item = I::Item;
+            │                      ──┬─
+            │                        ╰─── trait `core::iter::traits::iterator::Iterator` is not implemented for struct `crate::S`
             │
             ├─[ main.rs:8:15 ]
             │
