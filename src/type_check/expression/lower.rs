@@ -190,7 +190,7 @@ impl Expression {
         }
     }
 
-    /// Emit statements execute this expression and that
+    /// Emit statements that execute this expression and that
     /// leave the expression's value in `destination`, or that simply
     /// run it when there is no destination.
     pub fn lower_into(
@@ -278,11 +278,16 @@ impl Expression {
     pub fn lower_place(&self, ctx: &mut LoweringContext, out: &mut Out) -> Result<Place> {
         match self.lower(ctx, Destination::Anywhere, out)? {
             Lowered::Place(place) => Ok(place),
-            other => bail!(
-                ErrorLevel::Detailed,
-                "expected a place expression, got {other:?} for {:?}",
-                self.syn_repr
-            ),
+            other => bail!(Error::new(
+                ErrorId::Internal,
+                &self.syn_repr,
+                format!(
+                    "expected a place expression, got {other:?} for {:?}",
+                    self.syn_repr
+                ),
+                "not a place",
+                ErrorLevel::Detailed
+            )),
         }
     }
 }
@@ -301,7 +306,7 @@ fn lower_operands(
 impl FieldAccessExpression {
     /// A field of a place is a place: `x.a` names part of `x` rather than copying it.
     fn lower(&self, ctx: &mut LoweringContext, out: &mut Out) -> Result<Lowered> {
-        let base = self.base.lower_place(ctx, out)?;
+        let base = self.base.lower_operand(ctx, out)?;
         let kind = self.kind.as_ref().ok_or_else(|| {
             crate::Error::new(
                 crate::ErrorId::Internal,
@@ -317,7 +322,7 @@ impl FieldAccessExpression {
             FieldAccessKind::Struct(definition) => definition.fields().field_index(member)?,
             FieldAccessKind::Tuple(type_) => type_.field_index(member)?,
         };
-        Ok(Lowered::Place(base.project(match member {
+        Ok(Lowered::Place(base.place.project(match member {
             syn::Member::Named(ident) => Projection::named_field(index, ident.clone()),
             syn::Member::Unnamed(_) => Projection::unnamed_field(index),
         })))
