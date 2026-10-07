@@ -468,7 +468,7 @@ impl From<TraitPath> for ScopePath {
 
 #[derive(derive_more::Debug, Clone, Serialize, Deserialize)]
 struct TraitDefinitionInner {
-    trait_instance: TraitInstance,
+    instance: TraitInstance,
     // Trait's own bounds (e.g. supertraits).
     bounds: Bounds,
     // Trait items can assume that `Self` implements the trait.
@@ -530,7 +530,7 @@ impl TraitDefinition {
         // Resolving the trait's own items can lead back to the trait, so publish a
         // skeleton first and fill it in as items are parsed.
         partial.publish(Self(Arc::new(TraitDefinitionInner {
-            trait_instance: trait_instance.clone(),
+            instance: trait_instance.clone(),
             bounds: bounds.clone(),
             knowns: knowns.clone(),
             syn_item: syn_item.clone(),
@@ -635,7 +635,7 @@ impl TraitDefinition {
         let knowns = self.0.knowns.substitute_params(context)?;
         let context = context.with_knowns(&knowns);
         Ok(TraitDefinition(Arc::new(TraitDefinitionInner {
-            trait_instance: self.0.trait_instance.substitute_params(context)?,
+            instance: self.0.instance.substitute_params(context)?,
             items: self
                 .0
                 .items
@@ -647,5 +647,9 @@ impl TraitDefinition {
             bounds,
             knowns,
         })))
+    }
+
+    pub fn instance(&self) -> &TraitInstance {
+        &self.0.instance
     }
 }

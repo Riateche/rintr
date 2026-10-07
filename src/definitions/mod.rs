@@ -294,6 +294,7 @@ impl ImplItemDefinition {
     /// Returns `true` if the impl item definition is [`Type`].
     ///
     /// [`Type`]: ImplItemDefinition::Type
+    #[allow(dead_code)]
     #[must_use]
     pub fn is_type(&self) -> bool {
         matches!(self, Self::Type(..))
