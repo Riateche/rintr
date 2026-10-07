@@ -41,7 +41,6 @@ fn try_desugared() {
 }
 
 #[test]
-#[ignore]
 fn try_on_option() {
     assert_output(
         r#"

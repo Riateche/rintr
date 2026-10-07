@@ -72,8 +72,15 @@ impl UnresolvedAssociatedType {
         let new_self_type = self.self_type.substitute_params(context)?;
         let new_trait = self.trait_.substitute_params(context)?;
         let new_type = Self::new(new_self_type, new_trait, self.ident.clone());
-        if new_type.self_type.has_params() {
-            // Trying to promote here could cause infinite recursion.
+        // Promoting a projection on a parameter or on another projection could recurse
+        // forever, and a self type that is nothing but an inference variable is just as
+        // bad: a blanket `impl<T> Trait for T` matches it, and the associated type that
+        // impl declares in terms of `T` only asks the same question again. An inference
+        // variable *inside* the self type is fine -- its shape already picks the impl out,
+        // and promoting is how the variable gets pinned down.
+        if new_type.self_type.has_real_params_or_associated_types()
+            || new_type.self_type.is_inference_variable()
+        {
             return Ok(new_type.into());
         }
         match new_type.promote(context) {
