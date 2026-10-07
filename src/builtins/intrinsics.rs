@@ -5,9 +5,12 @@ use {
         context::InterpreterContext,
         ensure,
         execution::{MemoryLoad, MemoryRef, MemoryStore, call_function},
-        type_::{IntegerType, Type, load_pointee},
+        layout::MemoryLayout,
+        packages::Definitions,
+        type_::{IntegerType, TupleType, Type, load_pointee},
     },
     itertools::Itertools,
+    std::sync::Arc,
 };
 
 pub fn override_intrinsics(context: &mut InterpreterContext, ub_checks: bool) -> Result<()> {
@@ -32,7 +35,48 @@ pub fn override_intrinsics(context: &mut InterpreterContext, ub_checks: bool) ->
         input.output_memory.store_and_clone::<bool>(&ub_checks)
     })?;
     override_fn(context, "core::intrinsics::ctpop", ctpop)?;
-    override_fn(context, "core::intrinsics::unchecked_sub", unchecked_sub)?;
+    let checked_add_fns = CheckedBinaryFns {
+        i8: i8::checked_add,
+        i16: i16::checked_add,
+        i32: i32::checked_add,
+        i64: i64::checked_add,
+        i128: i128::checked_add,
+        u8: u8::checked_add,
+        u16: u16::checked_add,
+        u32: u32::checked_add,
+        u64: u64::checked_add,
+        u128: u128::checked_add,
+        isize: isize::checked_add,
+        usize: usize::checked_add,
+    };
+    let checked_sub_fns = CheckedBinaryFns {
+        i8: i8::checked_sub,
+        i16: i16::checked_sub,
+        i32: i32::checked_sub,
+        i64: i64::checked_sub,
+        i128: i128::checked_sub,
+        u8: u8::checked_sub,
+        u16: u16::checked_sub,
+        u32: u32::checked_sub,
+        u64: u64::checked_sub,
+        u128: u128::checked_sub,
+        isize: isize::checked_sub,
+        usize: usize::checked_sub,
+    };
+    override_fn(context, "core::intrinsics::unchecked_add", move |input| {
+        unchecked_binary_fn(input, &checked_add_fns, "unchecked_add")
+    })?;
+    override_fn(context, "core::intrinsics::unchecked_sub", move |input| {
+        unchecked_binary_fn(input, &checked_sub_fns, "unchecked_sub")
+    })?;
+
+    let tuple_layouts = IntegerBoolTupleLayouts::new(context.definitions())?;
+    override_fn(
+        context,
+        "core::intrinsics::add_with_overflow",
+        move |input| add_with_overflow(input, &tuple_layouts),
+    )?;
+
     override_fn(
         context,
         "core::intrinsics::const_eval_select",
@@ -235,7 +279,41 @@ fn transmute(input: BuiltinFunctionInput<'_, '_, '_>) -> Result<MemoryRef> {
     Ok(input.output_memory.clone())
 }
 
-fn unchecked_sub(input: BuiltinFunctionInput<'_, '_, '_>) -> Result<MemoryRef> {
+struct CheckedBinaryFns<I8, I16, I32, I64, I128, ISize, U8, U16, U32, U64, U128, USize> {
+    i8: I8,
+    i16: I16,
+    i32: I32,
+    i64: I64,
+    i128: I128,
+    u8: U8,
+    u16: U16,
+    u32: U32,
+    u64: U64,
+    u128: U128,
+    isize: ISize,
+    usize: USize,
+}
+
+#[allow(clippy::type_complexity, reason = "it's not that complex")]
+fn unchecked_binary_fn<I8, I16, I32, I64, I128, ISize, U8, U16, U32, U64, U128, USize>(
+    input: BuiltinFunctionInput<'_, '_, '_>,
+    fns: &CheckedBinaryFns<I8, I16, I32, I64, I128, ISize, U8, U16, U32, U64, U128, USize>,
+    name: &str,
+) -> Result<MemoryRef>
+where
+    I8: Fn(i8, i8) -> Option<i8> + Copy,
+    I16: Fn(i16, i16) -> Option<i16> + Copy,
+    I32: Fn(i32, i32) -> Option<i32> + Copy,
+    I64: Fn(i64, i64) -> Option<i64> + Copy,
+    I128: Fn(i128, i128) -> Option<i128> + Copy,
+    U8: Fn(u8, u8) -> Option<u8> + Copy,
+    U16: Fn(u16, u16) -> Option<u16> + Copy,
+    U32: Fn(u32, u32) -> Option<u32> + Copy,
+    U64: Fn(u64, u64) -> Option<u64> + Copy,
+    U128: Fn(u128, u128) -> Option<u128> + Copy,
+    ISize: Fn(isize, isize) -> Option<isize> + Copy,
+    USize: Fn(usize, usize) -> Option<usize> + Copy,
+{
     input.ensure_arg_count(1, 2)?;
     let type_ = &input.params[0];
     let type_ = type_
@@ -250,7 +328,127 @@ fn unchecked_sub(input: BuiltinFunctionInput<'_, '_, '_>) -> Result<MemoryRef> {
                 ErrorId::InvalidMonomorphization,
                 input.call_span,
                 format!(
-                    "invalid monomorphization of `unchecked_sub` intrinsic: \
+                    "invalid monomorphization of `{}` intrinsic: \
+                    expected basic integer type, found {}",
+                    name,
+                    type_.description_for_error()
+                ),
+                "invalid generic argument",
+                input.context.error_level,
+            )
+        })?;
+
+    let arg1 = &input.arguments[0].value;
+    let arg2 = &input.arguments[1].value;
+
+    fn unchecked_op_impl<T: MemoryLoad + MemoryStore + Copy>(
+        arg1: &MemoryRef,
+        arg2: &MemoryRef,
+        f: impl Fn(T, T) -> Option<T>,
+        output_memory: &MemoryRef,
+        name: &str,
+    ) -> Result<MemoryRef> {
+        let arg1 = arg1.load_value::<T>()?;
+        let arg2 = arg2.load_value::<T>()?;
+        let output = f(arg1, arg2).context(
+            ErrorLevel::Detailed,
+            format!("overflow in `{name}` intrinsic"),
+        )?;
+        output_memory.store_and_clone(&output)
+    }
+
+    match type_ {
+        IntegerType::I8 => unchecked_op_impl::<i8>(arg1, arg2, fns.i8, input.output_memory, name),
+        IntegerType::I16 => {
+            unchecked_op_impl::<i16>(arg1, arg2, fns.i16, input.output_memory, name)
+        }
+        IntegerType::I32 => {
+            unchecked_op_impl::<i32>(arg1, arg2, fns.i32, input.output_memory, name)
+        }
+        IntegerType::I64 => {
+            unchecked_op_impl::<i64>(arg1, arg2, fns.i64, input.output_memory, name)
+        }
+        IntegerType::I128 => {
+            unchecked_op_impl::<i128>(arg1, arg2, fns.i128, input.output_memory, name)
+        }
+        IntegerType::U8 => unchecked_op_impl::<u8>(arg1, arg2, fns.u8, input.output_memory, name),
+        IntegerType::U16 => {
+            unchecked_op_impl::<u16>(arg1, arg2, fns.u16, input.output_memory, name)
+        }
+        IntegerType::U32 => {
+            unchecked_op_impl::<u32>(arg1, arg2, fns.u32, input.output_memory, name)
+        }
+        IntegerType::U64 => {
+            unchecked_op_impl::<u64>(arg1, arg2, fns.u64, input.output_memory, name)
+        }
+        IntegerType::U128 => {
+            unchecked_op_impl::<u128>(arg1, arg2, fns.u128, input.output_memory, name)
+        }
+        IntegerType::ISize => {
+            unchecked_op_impl::<isize>(arg1, arg2, fns.isize, input.output_memory, name)
+        }
+        IntegerType::USize => {
+            unchecked_op_impl::<usize>(arg1, arg2, fns.usize, input.output_memory, name)
+        }
+    }
+}
+
+struct IntegerBoolTupleLayouts {
+    i8: Arc<MemoryLayout>,
+    i16: Arc<MemoryLayout>,
+    i32: Arc<MemoryLayout>,
+    i64: Arc<MemoryLayout>,
+    i128: Arc<MemoryLayout>,
+    isize: Arc<MemoryLayout>,
+    u8: Arc<MemoryLayout>,
+    u16: Arc<MemoryLayout>,
+    u32: Arc<MemoryLayout>,
+    u64: Arc<MemoryLayout>,
+    u128: Arc<MemoryLayout>,
+    usize: Arc<MemoryLayout>,
+}
+
+impl IntegerBoolTupleLayouts {
+    fn new(context: Definitions) -> Result<Self> {
+        let l = |type_: IntegerType| {
+            Type::from(TupleType::new(vec![type_.into(), Type::BOOL])).memory_layout(context)
+        };
+        Ok(Self {
+            i8: l(IntegerType::I8)?,
+            i16: l(IntegerType::I16)?,
+            i32: l(IntegerType::I32)?,
+            i64: l(IntegerType::I64)?,
+            i128: l(IntegerType::I128)?,
+            isize: l(IntegerType::ISize)?,
+            u8: l(IntegerType::U8)?,
+            u16: l(IntegerType::U16)?,
+            u32: l(IntegerType::U32)?,
+            u64: l(IntegerType::U64)?,
+            u128: l(IntegerType::U128)?,
+            usize: l(IntegerType::USize)?,
+        })
+    }
+}
+
+fn add_with_overflow(
+    input: BuiltinFunctionInput<'_, '_, '_>,
+    tuple_layouts: &IntegerBoolTupleLayouts,
+) -> Result<MemoryRef> {
+    input.ensure_arg_count(1, 2)?;
+    let type_ = &input.params[0];
+    let type_ = type_
+        .as_type()
+        .context(ErrorLevel::Detailed, "expected type parameter")
+        .or_err_span(input.call_span)?;
+    let type_ = type_
+        .as_numeric()
+        .and_then(|t| t.as_integer())
+        .ok_or_else(|| {
+            Error::new(
+                ErrorId::InvalidMonomorphization,
+                input.call_span,
+                format!(
+                    "invalid monomorphization of `add_with_overflow` intrinsic: \
                     expected basic integer type, found {}",
                     type_.description_for_error()
                 ),
@@ -262,57 +460,130 @@ fn unchecked_sub(input: BuiltinFunctionInput<'_, '_, '_>) -> Result<MemoryRef> {
     let arg1 = &input.arguments[0].value;
     let arg2 = &input.arguments[1].value;
 
-    fn unchecked_sub_impl<T: MemoryLoad + MemoryStore + Copy>(
+    fn add_with_overflow_impl<T: MemoryLoad + MemoryStore + Copy>(
         arg1: &MemoryRef,
         arg2: &MemoryRef,
-        checked: impl Fn(T, T) -> Option<T>,
+        f: impl Fn(T, T) -> (T, bool),
+        tuple_layout: &MemoryLayout,
         output_memory: &MemoryRef,
     ) -> Result<MemoryRef> {
         let arg1 = arg1.load_value::<T>()?;
         let arg2 = arg2.load_value::<T>()?;
-        let output = checked(arg1, arg2).context(
-            ErrorLevel::Detailed,
-            "overflow in `unchecked_sub` intrinsic",
-        )?;
-        output_memory.store_and_clone(&output)
+        let output = f(arg1, arg2);
+        // TODO: leave padding uninitialized
+        output_memory.fill(0)?;
+        let fields = &tuple_layout
+            .kind
+            .as_struct_or_tuple()
+            .context(ErrorLevel::Detailed, "layout kind mismatch")?
+            .fields;
+        output_memory
+            .slice(
+                fields[0].offset
+                    ..fields[0].offset
+                        + fields[0]
+                            .layout
+                            .size
+                            .context(ErrorLevel::Detailed, "unsized type")?,
+            )?
+            .store_value(&output.0)?;
+        output_memory
+            .slice(
+                fields[1].offset
+                    ..fields[1].offset
+                        + fields[1]
+                            .layout
+                            .size
+                            .context(ErrorLevel::Detailed, "unsized type")?,
+            )?
+            .store_value(&output.1)?;
+        Ok(output_memory.clone())
     }
 
     match type_ {
-        IntegerType::I8 => {
-            unchecked_sub_impl::<i8>(arg1, arg2, i8::checked_sub, input.output_memory)
-        }
-        IntegerType::I16 => {
-            unchecked_sub_impl::<i16>(arg1, arg2, i16::checked_sub, input.output_memory)
-        }
-        IntegerType::I32 => {
-            unchecked_sub_impl::<i32>(arg1, arg2, i32::checked_sub, input.output_memory)
-        }
-        IntegerType::I64 => {
-            unchecked_sub_impl::<i64>(arg1, arg2, i64::checked_sub, input.output_memory)
-        }
-        IntegerType::I128 => {
-            unchecked_sub_impl::<i128>(arg1, arg2, i128::checked_sub, input.output_memory)
-        }
-        IntegerType::U8 => {
-            unchecked_sub_impl::<u8>(arg1, arg2, u8::checked_sub, input.output_memory)
-        }
-        IntegerType::U16 => {
-            unchecked_sub_impl::<u16>(arg1, arg2, u16::checked_sub, input.output_memory)
-        }
-        IntegerType::U32 => {
-            unchecked_sub_impl::<u32>(arg1, arg2, u32::checked_sub, input.output_memory)
-        }
-        IntegerType::U64 => {
-            unchecked_sub_impl::<u64>(arg1, arg2, u64::checked_sub, input.output_memory)
-        }
-        IntegerType::U128 => {
-            unchecked_sub_impl::<u128>(arg1, arg2, u128::checked_sub, input.output_memory)
-        }
-        IntegerType::ISize => {
-            unchecked_sub_impl::<isize>(arg1, arg2, isize::checked_sub, input.output_memory)
-        }
-        IntegerType::USize => {
-            unchecked_sub_impl::<usize>(arg1, arg2, usize::checked_sub, input.output_memory)
-        }
+        IntegerType::I8 => add_with_overflow_impl::<i8>(
+            arg1,
+            arg2,
+            i8::overflowing_add,
+            &tuple_layouts.i8,
+            input.output_memory,
+        ),
+        IntegerType::I16 => add_with_overflow_impl::<i16>(
+            arg1,
+            arg2,
+            i16::overflowing_add,
+            &tuple_layouts.i16,
+            input.output_memory,
+        ),
+        IntegerType::I32 => add_with_overflow_impl::<i32>(
+            arg1,
+            arg2,
+            i32::overflowing_add,
+            &tuple_layouts.i32,
+            input.output_memory,
+        ),
+        IntegerType::I64 => add_with_overflow_impl::<i64>(
+            arg1,
+            arg2,
+            i64::overflowing_add,
+            &tuple_layouts.i64,
+            input.output_memory,
+        ),
+        IntegerType::I128 => add_with_overflow_impl::<i128>(
+            arg1,
+            arg2,
+            i128::overflowing_add,
+            &tuple_layouts.i128,
+            input.output_memory,
+        ),
+        IntegerType::U8 => add_with_overflow_impl::<u8>(
+            arg1,
+            arg2,
+            u8::overflowing_add,
+            &tuple_layouts.u8,
+            input.output_memory,
+        ),
+        IntegerType::U16 => add_with_overflow_impl::<u16>(
+            arg1,
+            arg2,
+            u16::overflowing_add,
+            &tuple_layouts.u16,
+            input.output_memory,
+        ),
+        IntegerType::U32 => add_with_overflow_impl::<u32>(
+            arg1,
+            arg2,
+            u32::overflowing_add,
+            &tuple_layouts.u32,
+            input.output_memory,
+        ),
+        IntegerType::U64 => add_with_overflow_impl::<u64>(
+            arg1,
+            arg2,
+            u64::overflowing_add,
+            &tuple_layouts.u64,
+            input.output_memory,
+        ),
+        IntegerType::U128 => add_with_overflow_impl::<u128>(
+            arg1,
+            arg2,
+            u128::overflowing_add,
+            &tuple_layouts.u128,
+            input.output_memory,
+        ),
+        IntegerType::ISize => add_with_overflow_impl::<isize>(
+            arg1,
+            arg2,
+            isize::overflowing_add,
+            &tuple_layouts.isize,
+            input.output_memory,
+        ),
+        IntegerType::USize => add_with_overflow_impl::<usize>(
+            arg1,
+            arg2,
+            usize::overflowing_add,
+            &tuple_layouts.usize,
+            input.output_memory,
+        ),
     }
 }

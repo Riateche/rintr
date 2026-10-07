@@ -453,7 +453,7 @@ impl Rvalue {
             Rvalue::Place(place) => {
                 context.frame.ensure_operand_initialized(place)?;
                 let (source, _) = place.resolve(body, context)?;
-                memory.set_from(&source)?;
+                memory.set_from(&source).with_err_span(span)?;
                 context.consume_operand(place, &source)?;
             }
             Rvalue::Ref { place, .. } => {
