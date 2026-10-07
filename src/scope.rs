@@ -108,7 +108,7 @@ impl From<&'_ ScopePathComponent> for ScopeKind {
             ScopePathComponent::Block(_) => Self::Block,
             ScopePathComponent::Trait(_) => Self::Trait,
             ScopePathComponent::Type(_) => Self::Type,
-            ScopePathComponent::MatchArm(_) => Self::MatchArm,
+            ScopePathComponent::MatchArm { .. } => Self::MatchArm,
             ScopePathComponent::ForLoop(_) => Self::ForLoop,
             ScopePathComponent::IfThen(_) => Self::IfThen,
             ScopePathComponent::WhileLoop(_) => Self::WhileLoop,

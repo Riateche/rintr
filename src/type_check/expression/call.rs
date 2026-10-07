@@ -44,6 +44,11 @@ pub enum SynExprCall {
         #[debug(skip)]
         Arc<syn::ExprIndex>,
     ),
+    Try(
+        #[serde(with = "serde_rc")]
+        #[debug(skip)]
+        Arc<syn::ExprTry>,
+    ),
 }
 
 impl From<SynExprCall> for syn::Expr {
@@ -57,6 +62,7 @@ impl From<SynExprCall> for syn::Expr {
                 SynExprUnary::AutoDeref(expr) => Arc::unwrap_or_clone(expr),
             },
             SynExprCall::Index(expr) => syn::Expr::Index(Arc::unwrap_or_clone(expr)),
+            SynExprCall::Try(expr) => syn::Expr::Try(Arc::unwrap_or_clone(expr)),
         }
     }
 }
@@ -69,6 +75,7 @@ impl SynExprCall {
             SynExprCall::Binary(expr) => expr.span(),
             SynExprCall::Unary(expr) => expr.span(),
             SynExprCall::Index(expr) => expr.span(),
+            SynExprCall::Try(expr) => expr.span(),
         }
     }
 
@@ -114,6 +121,7 @@ impl CallExpression {
             SynExprCall::Binary(expr) => expr.op.span(),
             SynExprCall::Unary(expr) => expr.op_span(),
             SynExprCall::Index(expr) => Cow::Owned(expr.bracket_token.span.open()),
+            SynExprCall::Try(expr) => expr.question_token.span(),
         };
         let callable_syn_expr = match &syn_repr {
             SynExprCall::Call(expr) => (*expr.func).clone(),
@@ -124,6 +132,7 @@ impl CallExpression {
                 SynExprUnary::AutoDeref(expr) => (**expr).clone(),
             },
             SynExprCall::Index(expr) => syn::Expr::Index((**expr).clone()),
+            SynExprCall::Try(expr) => (*expr.expr).clone(),
         };
         let operation_repr = match &syn_repr {
             SynExprCall::Call(_) => bail!(
@@ -134,6 +143,7 @@ impl CallExpression {
             SynExprCall::Binary(expr) => SynExprFunctionPointer::Binary(expr.clone()),
             SynExprCall::Unary(expr) => SynExprFunctionPointer::Unary(expr.clone()),
             SynExprCall::Index(expr) => SynExprFunctionPointer::Index(expr.clone()),
+            SynExprCall::Try(expr) => SynExprFunctionPointer::Try(expr.clone()),
         };
 
         let mut mapping = context.insert_unknowns_mapping(method.as_function().params());

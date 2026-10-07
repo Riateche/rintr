@@ -423,7 +423,7 @@ fn scope_path(path: &ScopePath) -> String {
             ScopePathComponent::Impl(_) => "{impl}".to_owned(),
             ScopePathComponent::Closure(_) => "{closure}".to_owned(),
             ScopePathComponent::Block(_) => "{block}".to_owned(),
-            ScopePathComponent::MatchArm(_) => "{match arm}".to_owned(),
+            ScopePathComponent::MatchArm { .. } => "{match arm}".to_owned(),
             ScopePathComponent::ForLoop(_) => "{for}".to_owned(),
             ScopePathComponent::IfThen(_) => "{if}".to_owned(),
             ScopePathComponent::WhileLoop(_) => "{while}".to_owned(),

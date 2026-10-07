@@ -25,6 +25,11 @@ pub enum SynLocalBindingValue {
         #[debug(skip)]
         Arc<syn::Expr>,
     ),
+    Try(
+        #[serde(with = "serde_rc")]
+        #[debug(skip)]
+        Arc<syn::ExprTry>,
+    ),
 }
 
 impl SynLocalBindingValue {
@@ -32,6 +37,7 @@ impl SynLocalBindingValue {
         match self {
             SynLocalBindingValue::Path(expr) => expr.span(),
             SynLocalBindingValue::Temporary(expr) => expr.span(),
+            SynLocalBindingValue::Try(expr) => expr.span(),
         }
     }
 }

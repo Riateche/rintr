@@ -29,6 +29,7 @@ mod reference;
 mod repeat;
 mod return_;
 mod struct_or_variant;
+mod try_;
 mod tuple;
 mod unary;
 mod unit_struct_or_variant_value;
@@ -39,6 +40,7 @@ pub use self::{
     cast::{CastAction, NumberSource, NumberTarget},
     deref::{coerce_deref, coerce_pointer},
     macro_::MacroKind,
+    match_::SynArm,
 };
 
 // Every expression kind is named here to build `ExpressionKind`; the kinds themselves
@@ -85,7 +87,8 @@ use {
         error::{Error, ErrorId, Result, ResultCollector, WithErrSpan, unsupported},
         type_::{RefType, Type},
         type_check::{
-            context::AnalysisContext, expression::const_parameter::ConstParameterExpression,
+            context::AnalysisContext,
+            expression::{const_parameter::ConstParameterExpression, try_::desugar_try_operator},
         },
     },
     derive_more::From,
@@ -222,9 +225,7 @@ impl Expression {
                 syn::Expr::Struct(expr) => {
                     StructOrVariantExpression::new(expr.clone(), context)?.into()
                 }
-                syn::Expr::Try(expr) => {
-                    bail!(unsupported(expr, "? operator", context.error_level))
-                }
+                syn::Expr::Try(expr) => desugar_try_operator(expr.clone(), context)?,
                 syn::Expr::TryBlock(expr) => {
                     bail!(unsupported(expr, "unstable try block", context.error_level))
                 }

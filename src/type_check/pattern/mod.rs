@@ -37,13 +37,18 @@ use {
         tuple_struct::parse_tuple_struct_pattern,
     },
     crate::{
-        bail,
-        definitions::{Knowns, SubstitutionContext},
+        Context, bail,
+        definitions::{Knowns, StructOrVariantDefinition, SubstitutionContext},
+        ensure,
         error::{Error, ErrorId, Result, WithErrSpan, unsupported},
         execution::{ExecutionContext, MemoryRef, Place, Projection},
         packages::Definitions,
         type_::Type,
-        type_check::{LocalId, context::AnalysisContext},
+        type_check::{
+            LocalId,
+            context::AnalysisContext,
+            pattern::{new_binding::SynPatIdent, struct_or_variant::PatternField},
+        },
     },
     derive_more::From,
     proc_macro2::Span,
@@ -81,6 +86,17 @@ pub enum SynPat {
         #[debug(skip)]
         Arc<syn::Expr>,
     ),
+    Try(
+        #[serde(with = "serde_rc")]
+        #[debug(skip)]
+        Arc<syn::ExprTry>,
+    ),
+}
+
+impl From<syn::PatIdent> for SynPat {
+    fn from(value: syn::PatIdent) -> Self {
+        Self::Pat(Arc::new(syn::Pat::Ident(value)))
+    }
 }
 
 impl quote::ToTokens for SynPat {
@@ -88,6 +104,7 @@ impl quote::ToTokens for SynPat {
         match self {
             SynPat::Pat(pat) => pat.to_tokens(tokens),
             SynPat::Temporary(expr) => expr.to_tokens(tokens),
+            SynPat::Try(expr) => expr.to_tokens(tokens),
         }
     }
 }
@@ -97,6 +114,7 @@ impl SynPat {
         match self {
             SynPat::Pat(pat) => pat.span(),
             SynPat::Temporary(expr) => expr.span(),
+            SynPat::Try(expr) => expr.span(),
         }
     }
 }
@@ -115,16 +133,16 @@ impl Pattern {
     pub fn new_binding(
         ident: LocalId,
         type_: Type,
-        syn_repr: syn::PatIdent,
+        syn_repr: impl Into<SynPat> + Into<SynPatIdent> + Clone,
         definitions: Definitions<'_>,
     ) -> Self {
         Self {
-            kind: NewBindingPattern::new(ident, None, Arc::new(syn_repr.clone())).into(),
+            kind: NewBindingPattern::new(ident, None, syn_repr.clone()).into(),
             // During execution, type should be concrete - no `Knowns` needed.
             // Outside of execution, `is_copy` field is unused.
             is_copy: definitions.is_copy(&type_, &Knowns::EMPTY),
             type_,
-            syn_repr: SynPat::Pat(Arc::new(syn::Pat::Ident(syn_repr))),
+            syn_repr: syn_repr.into(),
         }
     }
 
@@ -142,6 +160,51 @@ impl Pattern {
             type_,
             syn_repr: SynPat::Pat(Arc::new(syn::Pat::Wild(syn_repr))),
         }
+    }
+
+    pub fn new_tuple_struct_or_variant(
+        definition: StructOrVariantDefinition,
+        idents: Vec<LocalId>,
+        syn_repr: Arc<syn::ExprTry>,
+        context: &mut AnalysisContext<'_>,
+    ) -> Result<Self> {
+        let type_ = definition.as_type();
+        let fields = definition.fields().as_unnamed().context(
+            context.error_level,
+            "only unnamed fields are supported here",
+        )?;
+        ensure!(
+            fields.len() == idents.len(),
+            context.error_level,
+            "field number mismatch"
+        );
+        let mut pattern_fields = Vec::new();
+        for (field, ident) in fields.iter().zip(idents) {
+            pattern_fields.push(PatternField {
+                pattern: Box::new(Pattern::new_binding(
+                    ident,
+                    field.type_().clone(),
+                    syn_repr.clone(),
+                    context.definitions,
+                )),
+                field_definition: field.clone(),
+                syn_repr: syn_repr.clone().into(),
+            });
+        }
+
+        Ok(Self {
+            is_copy: context.definitions.is_copy(&type_, &Knowns::EMPTY),
+            type_,
+            kind: PatternKind::StructOrVariant(StructOrVariantPattern {
+                definition,
+                fields: PatternFields::Unnamed {
+                    fields: pattern_fields,
+                    syn_repr: syn_repr.clone().into(),
+                },
+                syn_repr: syn_repr.clone().into(),
+            }),
+            syn_repr: syn_repr.into(),
+        })
     }
 
     pub fn new(syn_repr: syn::Pat, context: &mut AnalysisContext<'_>) -> Result<Self> {

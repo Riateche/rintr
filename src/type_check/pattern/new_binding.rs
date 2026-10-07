@@ -26,6 +26,17 @@ pub enum SynPatIdent {
         #[debug(skip)]
         Arc<syn::Expr>,
     ),
+    Try(
+        #[serde(with = "serde_rc")]
+        #[debug(skip)]
+        Arc<syn::ExprTry>,
+    ),
+}
+
+impl From<syn::PatIdent> for SynPatIdent {
+    fn from(value: syn::PatIdent) -> Self {
+        Arc::new(value).into()
+    }
 }
 
 impl SynPatIdent {
@@ -33,6 +44,7 @@ impl SynPatIdent {
         match self {
             SynPatIdent::PatIdent(pat) => pat.span(),
             SynPatIdent::Temporary(expr) => expr.span(),
+            SynPatIdent::Try(expr) => expr.span(),
         }
     }
 }

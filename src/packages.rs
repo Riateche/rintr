@@ -232,7 +232,7 @@ impl Packages {
             | ScopePathComponent::Trait(ident) => Some(ident.clone()),
             ScopePathComponent::Impl(_)
             | ScopePathComponent::Closure(_)
-            | ScopePathComponent::MatchArm(_)
+            | ScopePathComponent::MatchArm { .. }
             | ScopePathComponent::ForLoop(_)
             | ScopePathComponent::IfThen(_)
             | ScopePathComponent::WhileLoop(_)
@@ -1333,7 +1333,7 @@ impl Packages {
             ScopePathComponent::Module(_)
             | ScopePathComponent::Closure(_)
             | ScopePathComponent::Block(_)
-            | ScopePathComponent::MatchArm(_)
+            | ScopePathComponent::MatchArm { .. }
             | ScopePathComponent::ForLoop(_)
             | ScopePathComponent::IfThen(_)
             | ScopePathComponent::WhileLoop(_) => Ok(Bounds::empty()),
