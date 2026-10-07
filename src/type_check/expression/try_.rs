@@ -40,26 +40,6 @@ pub fn desugar_try_operator(
         .as_method()
         .context(context.error_level, "Try::branch must be a method")?;
 
-    let control_flow = context
-        .definitions
-        .item_graph
-        .enum_item(&WELL_KNOWN_TRAITS.control_flow)?;
-    let mapping = ParamMapping::from_param_pairs(control_flow.params().iter().map(|param| {
-        (
-            param.clone(),
-            Type::Unknown(context.create_unknown_type()).into(),
-        )
-    }));
-    let control_flow = control_flow
-        .definition(context.definitions, context.error_level)?
-        .substitute_params(SubstitutionContext {
-            definitions: context.definitions,
-            mapping: &mapping,
-            // No knowns required for this substitution.
-            knowns: &Knowns::EMPTY,
-            error_level: context.error_level,
-        })?;
-
     let output_type = Type::from(UnresolvedAssociatedType::new(
         base.type_.clone(),
         try_trait.instance().clone(),
@@ -71,6 +51,35 @@ pub fn desugar_try_operator(
         try_trait.instance().clone(),
         Ident::new("Residual", Span::call_site()),
     ));
+
+    let control_flow = context
+        .definitions
+        .item_graph
+        .enum_item(&WELL_KNOWN_TRAITS.control_flow)?;
+    // `Try::branch` returns `ControlFlow<Self::Residual, Self::Output>`, so the enum
+    // parameters are pinned to the associated types rather than left to inference.
+    ensure!(
+        control_flow.params().len() == 2,
+        context.error_level,
+        "invalid number of parameters on ControlFlow"
+    );
+    let mapping = ParamMapping::from_param_pairs(
+        control_flow
+            .params()
+            .iter()
+            .cloned()
+            .zip([residual_type.clone().into(), output_type.clone().into()]),
+    );
+    let control_flow = control_flow
+        .definition(context.definitions, context.error_level)?
+        .substitute_params(SubstitutionContext {
+            definitions: context.definitions,
+            mapping: &mapping,
+            // No knowns required for this substitution.
+            knowns: &Knowns::EMPTY,
+            error_level: context.error_level,
+        })?;
+    let control_flow_type = Type::from(control_flow.as_type());
 
     let from_residual_trait = context
         .definitions
@@ -166,7 +175,9 @@ pub fn desugar_try_operator(
                         context,
                     )?
                     .into(),
-                    type_: residual_type.clone(),
+                    // `from_residual` returns `Self`; the enclosing `return` equalizes
+                    // it with the return type of the function being desugared.
+                    type_: Type::Unknown(context.create_unknown_type()),
                     syn_repr: arc_expr.clone(),
                 })),
                 syn_repr: syn_repr.clone().into(),
@@ -177,14 +188,14 @@ pub fn desugar_try_operator(
         }),
         syn_repr: SynArm::Try {
             expr: syn_repr.clone(),
-            branch_index: 0,
+            branch_index: 1,
         },
     };
 
     Ok(MatchExpression {
         base: Box::new(Expression {
             kind: base.into(),
-            type_: output_type,
+            type_: control_flow_type,
             syn_repr: arc_expr,
         }),
         arms: vec![continue_arm, break_arm],

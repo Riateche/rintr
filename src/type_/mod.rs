@@ -232,7 +232,6 @@ impl Type {
         })
     }
 
-    #[allow(dead_code)]
     pub fn has_real_params_or_associated_types(&self) -> bool {
         self.all_inner_types()
             .any(|type_| matches!(type_, Type::Parameter(_) | Type::AssociatedType(_)))
@@ -356,6 +355,15 @@ impl Type {
     #[must_use]
     pub fn is_unknown(&self) -> bool {
         matches!(self, Self::Unknown(..))
+    }
+
+    /// Whether this type *is* an inference variable, as opposed to merely containing one.
+    pub fn is_inference_variable(&self) -> bool {
+        match self {
+            Type::Numeric(type_) => type_.is_unknown(),
+            Type::Unknown(_) | Type::Infer => true,
+            _ => false,
+        }
     }
 
     /// Whether this type still contains an inference variable.
