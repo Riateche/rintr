@@ -42,14 +42,19 @@ pub struct Packages(IndexMap<PackageId, Package>);
 #[derive(Debug, Clone, From)]
 enum AssociatedItem {
     Impl(ImplItem),
-    Trait(TraitInstance, TraitItemItem),
+    /// An item of a trait a bound proves `implementor` implements.
+    Trait {
+        self_type: Type,
+        trait_: TraitInstance,
+        item: TraitItemItem,
+    },
 }
 
 impl AssociatedItem {
     fn namespace(&self) -> NamespaceKind {
         match self {
             AssociatedItem::Impl(item) => item.namespace(),
-            AssociatedItem::Trait(_, item) => item.kind.namespace(),
+            AssociatedItem::Trait { item, .. } => item.kind.namespace(),
         }
     }
 
@@ -61,7 +66,22 @@ impl AssociatedItem {
     ) -> Result<ImplItemDefinition> {
         match self {
             AssociatedItem::Impl(item) => item.resolved(context, error_level),
-            AssociatedItem::Trait(trait_, item) => {
+            AssociatedItem::Trait {
+                self_type,
+                trait_,
+                item,
+            } => {
+                // `Minimal`: a missing impl is the expected answer whenever `implementor` is
+                // a parameter.
+                if let Ok(Some(impl_)) = context.find_trait_impl(
+                    self_type,
+                    TraitRequest::Instance(trait_),
+                    knowns,
+                    ErrorLevel::Minimal,
+                ) && let Ok(item) = impl_.item(&item.ident)
+                {
+                    return Ok(item.clone());
+                }
                 let trait_definition = trait_.definition(context, knowns, error_level)?;
                 trait_definition.item(&item.ident).cloned()
             }
@@ -72,7 +92,7 @@ impl AssociatedItem {
     fn impl_generics(&self) -> &[Parameter] {
         match self {
             AssociatedItem::Impl(item) => item.impl_params(),
-            AssociatedItem::Trait(trait_, _item) => trait_.trait_().all_params(),
+            AssociatedItem::Trait { trait_, .. } => trait_.trait_().all_params(),
         }
     }
 }
@@ -621,25 +641,35 @@ impl Packages {
             {
                 possible_trait_implementors.push(reference.target().clone());
             }
+            let knowns = query.knowns;
             let items = possible_trait_implementors
                 .iter()
-                .flat_map(|type_| query.knowns.trait_impls(type_))
-                .flat_map(|impl_| {
-                    impl_
+                .flat_map(|type_| {
+                    knowns
+                        .trait_impls(type_)
+                        .into_iter()
+                        .map(|trait_| (type_.clone(), trait_))
+                })
+                .flat_map(|(self_type, trait_)| {
+                    trait_
                         .trait_()
                         .items()
                         .iter()
                         .find(|item| item.ident == ident)
-                        .map(|item| (impl_.clone(), item.clone()))
+                        .map(|item| (self_type, trait_.clone(), item.clone()))
                 });
 
-            for (trait_, item) in items {
+            for (self_type, trait_, item) in items {
                 if found_trait_impls.contains(&trait_) {
                     continue;
                 }
                 match self.check_associated_item(
                     query,
-                    AssociatedItem::Trait(trait_.clone(), item.clone()),
+                    AssociatedItem::Trait {
+                        self_type,
+                        trait_: trait_.clone(),
+                        item: item.clone(),
+                    },
                 ) {
                     Ok(found_item) => {
                         // Only a candidate that matched claims the trait instance. A bound

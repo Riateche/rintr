@@ -65,3 +65,29 @@ fn try_on_option() {
         ",
     );
 }
+
+#[test]
+fn try_on_result() {
+    assert_output(
+        r#"
+        fn try_result_ok() -> Result<u8, u32> {
+            let val = Ok::<u8, u32>(1)?;
+            Ok(val)
+        }
+
+        fn try_result_err() -> Result<u8, u32> {
+            let val = Err::<u8, u32>(2)?;
+            Ok(val)
+        }
+
+        fn main() {
+            println!("{}", try_result_ok());
+            println!("{}", try_result_err());
+        }
+        "#,
+        "
+        Ok(1)
+        Err(2)
+        ",
+    );
+}
