@@ -6,24 +6,51 @@ use {
         type_::Type,
         type_check::{context::AnalysisContext, expression::Expression, pattern::Pattern},
     },
+    derive_more::From,
+    proc_macro2::Span,
+    quote::ToTokens,
     serde::{Deserialize, Serialize},
-    std::sync::Arc,
+    std::{borrow::Cow, sync::Arc},
     syn::spanned::Spanned,
 };
+
+#[derive(derive_more::Debug, Clone, From, Serialize, Deserialize)]
+pub enum SynArm {
+    Arm(
+        #[serde(with = "serde_rc")]
+        #[debug(skip)]
+        Arc<syn::Arm>,
+    ),
+    Try {
+        #[serde(with = "serde_rc")]
+        #[debug(skip)]
+        expr: Arc<syn::ExprTry>,
+        branch_index: usize,
+    },
+}
+
+impl ToTokens for SynArm {
+    fn to_tokens(&self, tokens: &mut proc_macro2::TokenStream) {
+        match self {
+            SynArm::Arm(arm) => arm.to_tokens(tokens),
+            SynArm::Try { expr, .. } => expr.to_tokens(tokens),
+        }
+    }
+}
 
 #[derive(derive_more::Debug, Clone, Serialize, Deserialize)]
 pub struct MatchArm {
     pub pattern: Pattern,
     pub guard: Option<Box<Expression>>,
     pub body: Box<Expression>,
-    #[serde(with = "serde_rc")]
     #[debug(skip)]
-    pub syn_repr: Arc<syn::Arm>,
+    pub syn_repr: SynArm,
 }
 
 impl MatchArm {
     pub fn new(syn_repr: syn::Arm, context: &mut AnalysisContext<'_>) -> Result<Self> {
-        let mut new_context = context.enter_scope(ScopePathComponent::match_arm(&syn_repr));
+        let final_syn_repr = Arc::new(syn_repr.clone()).into();
+        let mut new_context = context.enter_scope(ScopePathComponent::match_arm(&final_syn_repr));
 
         let pattern = Pattern::new(syn_repr.pat.clone(), &mut new_context)?;
         let guard = syn_repr
@@ -37,7 +64,7 @@ impl MatchArm {
             pattern,
             guard,
             body,
-            syn_repr: Arc::new(syn_repr),
+            syn_repr: final_syn_repr,
         })
     }
 
@@ -67,13 +94,27 @@ impl MatchArm {
     }
 }
 
+#[derive(Debug, Clone, From, Serialize, Deserialize)]
+pub enum SynExprMatch {
+    Match(#[serde(with = "serde_rc")] Arc<syn::ExprMatch>),
+    Try(#[serde(with = "serde_rc")] Arc<syn::ExprTry>),
+}
+
+impl SynExprMatch {
+    pub fn span(&self) -> Cow<'_, Span> {
+        match self {
+            SynExprMatch::Match(expr) => expr.span(),
+            SynExprMatch::Try(expr) => expr.span(),
+        }
+    }
+}
+
 #[derive(derive_more::Debug, Clone, Serialize, Deserialize)]
 pub struct MatchExpression {
     pub base: Box<Expression>,
     pub arms: Vec<MatchArm>,
-    #[serde(with = "serde_rc")]
     #[debug(skip)]
-    pub syn_repr: Arc<syn::ExprMatch>,
+    pub syn_repr: SynExprMatch,
 }
 
 impl MatchExpression {
@@ -85,7 +126,7 @@ impl MatchExpression {
                 .iter()
                 .map(|element| MatchArm::new(element.clone(), context))
                 .collect::<Result<_>>()?,
-            syn_repr: Arc::new(syn_repr),
+            syn_repr: Arc::new(syn_repr).into(),
         })
     }
 

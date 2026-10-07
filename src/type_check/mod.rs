@@ -29,8 +29,8 @@ mod statement;
 pub use self::{
     binding::{Binding, BindingFrameKind, BindingFrames},
     const_::{ConstAnalysisInput, ConstBody, SynConst},
-    context::{UnknownFactory, type_substitutions},
-    expression::{CastAction, MacroKind, NumberSource, NumberTarget},
+    context::{UnknownFactory, const_substitutions, type_substitutions},
+    expression::{CastAction, MacroKind, NumberSource, NumberTarget, SynArm},
     function::{FunctionAnalysisInput, FunctionBody, SynFn},
     init_flags::collect_init_flags,
     label::Label,

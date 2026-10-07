@@ -4,11 +4,22 @@ use {
         definitions::TraitPath,
         error::{Error, ErrorId, ErrorLevel, Result, unsupported},
         parser::parse_tokens,
-        scope_path::ScopePath,
+        scope_path::{ScopePath, ScopePathComponent},
     },
     std::sync::LazyLock,
     syn::BinOp,
 };
+
+fn type_(path: &str) -> ScopePath {
+    let tokens = parse_tokens("<built-in>", path).expect("invalid path");
+    let mut path: syn::Path = syn::parse2(tokens).expect("invalid path");
+    let last = path.segments.pop().expect("empty path").into_value();
+
+    assert!(last.arguments.is_empty(), "unsupported path arguments");
+    ScopePath::parse_std_module_path_from_syn(&path)
+        .unwrap()
+        .join(ScopePathComponent::Type(last.ident))
+}
 
 fn trait_(path: &str) -> TraitPath {
     let tokens = parse_tokens("<built-in>", path).expect("invalid path");
@@ -73,6 +84,9 @@ pub struct WellKnownTraits {
     pub sized: TraitPath,
     pub meta_sized: TraitPath,
     pub pointee_sized: TraitPath,
+    pub try_: TraitPath,
+    pub from_residual: TraitPath,
+    pub control_flow: ScopePath,
 }
 
 impl WellKnownTraits {
@@ -125,6 +139,9 @@ impl WellKnownTraits {
             sized: trait_("core::marker::Sized"),
             meta_sized: trait_("core::marker::MetaSized"),
             pointee_sized: trait_("core::marker::PointeeSized"),
+            try_: trait_("core::ops::try_trait::Try"),
+            from_residual: trait_("core::ops::try_trait::FromResidual"),
+            control_flow: type_("core::ops::control_flow::ControlFlow"),
         }
     }
 
@@ -173,6 +190,8 @@ impl WellKnownTraits {
             ("sub", &self.sub),
             ("sub_assign", &self.sub_assign),
             ("tuple", &self.tuple),
+            ("try_", &self.try_),
+            ("from_residual", &self.from_residual),
         ]
     }
 }

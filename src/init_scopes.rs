@@ -745,9 +745,10 @@ fn init_scopes_for_expr(
         syn::Expr::Match(expr) => {
             init_scopes_for_expr(context, scope_path, &expr.expr)?;
             for arm in &expr.arms {
-                let arm_scope_path = context
-                    .scopes
-                    .add_scope(scope_path, ScopePathComponent::match_arm(arm))?;
+                let arm_scope_path = context.scopes.add_scope(
+                    scope_path,
+                    ScopePathComponent::match_arm(&Arc::new(arm.clone()).into()),
+                )?;
                 init_scopes_for_expr(context, &arm_scope_path, &arm.body)?;
             }
         }

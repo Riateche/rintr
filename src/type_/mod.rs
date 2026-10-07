@@ -232,6 +232,14 @@ impl Type {
         })
     }
 
+    pub fn has_real_params_or_associated_types(&self) -> bool {
+        self.all_inner_types()
+            .any(|type_| matches!(type_, Type::Parameter(_) | Type::AssociatedType(_)))
+            || self
+                .all_inner_const_params()
+                .any(|value| matches!(value, ConstParameterValue::Param(_)))
+    }
+
     pub fn substitute_params(&self, context: SubstitutionContext<'_>) -> Result<Type> {
         if let Some(new_type) = context.mapping.types().get(self) {
             return Ok(new_type.clone());

@@ -5,17 +5,41 @@ use {
         type_::Type,
         type_check::{context::AnalysisContext, expression::Expression},
     },
+    derive_more::From,
+    quote::ToTokens,
     serde::{Deserialize, Serialize},
     std::sync::Arc,
     syn::spanned::Spanned,
 };
 
+#[derive(derive_more::Debug, Clone, From, Serialize, Deserialize)]
+pub enum SynExprReturn {
+    Return(
+        #[serde(with = "serde_rc")]
+        #[debug(skip)]
+        Arc<syn::ExprReturn>,
+    ),
+    Try(
+        #[serde(with = "serde_rc")]
+        #[debug(skip)]
+        Arc<syn::ExprTry>,
+    ),
+}
+
+impl ToTokens for SynExprReturn {
+    fn to_tokens(&self, tokens: &mut proc_macro2::TokenStream) {
+        match self {
+            SynExprReturn::Return(expr) => expr.to_tokens(tokens),
+            SynExprReturn::Try(expr) => expr.to_tokens(tokens),
+        }
+    }
+}
+
 #[derive(derive_more::Debug, Clone, Serialize, Deserialize)]
 pub struct ReturnExpression {
     pub value: Option<Box<Expression>>,
-    #[serde(with = "serde_rc")]
     #[debug(skip)]
-    pub syn_repr: Arc<syn::ExprReturn>,
+    pub syn_repr: SynExprReturn,
 }
 
 impl ReturnExpression {
@@ -27,7 +51,7 @@ impl ReturnExpression {
                 .map(|expr| Expression::new((**expr).clone(), context))
                 .transpose()?
                 .map(Box::new),
-            syn_repr: Arc::new(syn_repr),
+            syn_repr: Arc::new(syn_repr).into(),
         })
     }
 

@@ -11,7 +11,7 @@ use {
         scope_path::ScopePathComponent,
         type_::{Type, UnknownType, syn_type_to_type},
         type_check::{
-            BindingFrameKind, BindingFrames, LocalId, insert_unknowns_mapping,
+            Binding, BindingFrameKind, BindingFrames, LocalId, insert_unknowns_mapping,
             resolver::SynFnOrConst,
         },
     },
@@ -19,6 +19,7 @@ use {
     itertools::{EitherOrBoth, Itertools},
     proc_macro2::Span,
     std::iter::once,
+    syn::Ident,
 };
 
 #[derive(Debug)]
@@ -108,6 +109,15 @@ impl<'a> AnalysisContext<'a> {
 
     pub fn create_unknown_type(&mut self) -> UnknownType {
         self.unknown_factory.create_unknown_type()
+    }
+
+    pub fn create_local(&mut self, ident: Ident) -> Result<LocalId> {
+        let type_ = Type::Unknown(self.create_unknown_type());
+        let frame = self.binding_frames.last_mut()?;
+        let binding_ident = LocalId::new(ident.clone());
+        self.locals.insert(binding_ident.clone(), type_.clone());
+        frame.add_binding(Binding::new(binding_ident.clone()));
+        Ok(binding_ident)
     }
 
     pub fn parse_type(&mut self, type_: &syn::Type) -> Result<Type> {

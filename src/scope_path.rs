@@ -8,6 +8,7 @@ use {
         },
         parser::parse_tokens,
         scope::UnnamedScopeId,
+        type_check::SynArm,
     },
     serde::{Deserialize, Serialize},
     std::{
@@ -39,7 +40,11 @@ pub enum ScopePathComponent {
     Closure(UnnamedScopeId),
     /// Scope introduced by a match arm.
     /// It contains the bindings introduced in the pattern.
-    MatchArm(UnnamedScopeId),
+    MatchArm {
+        scope_id: UnnamedScopeId,
+        /// Disambiguation for branches generated from a try expression.
+        branch_index: usize,
+    },
     /// Scope introduced by a for loop.
     /// It contains binding(s) introduced at the beginning of the for loop.
     ForLoop(UnnamedScopeId),
@@ -65,7 +70,19 @@ impl Display for ScopePathComponent {
             Self::Impl(unnamed_scope_id) => write!(f, "Impl({})", unnamed_scope_id),
             Self::Function(ident) => write!(f, "Function({})", ident),
             Self::Closure(unnamed_scope_id) => write!(f, "Closure({})", unnamed_scope_id),
-            Self::MatchArm(unnamed_scope_id) => write!(f, "MatchArm({})", unnamed_scope_id),
+            Self::MatchArm {
+                scope_id,
+                branch_index,
+            } => write!(
+                f,
+                "MatchArm({}{})",
+                scope_id,
+                if *branch_index > 0 {
+                    format!(", {branch_index}")
+                } else {
+                    String::new()
+                }
+            ),
             Self::ForLoop(unnamed_scope_id) => write!(f, "ForLoop({})", unnamed_scope_id),
             Self::IfThen(unnamed_scope_id) => write!(f, "IfThen({})", unnamed_scope_id),
             Self::WhileLoop(unnamed_scope_id) => write!(f, "WhileLoop({})", unnamed_scope_id),
@@ -82,8 +99,15 @@ impl ScopePathComponent {
     pub fn closure(closure: &syn::ExprClosure) -> Self {
         ScopePathComponent::Closure(UnnamedScopeId::from_spanned(closure))
     }
-    pub fn match_arm(arm: &syn::Arm) -> Self {
-        ScopePathComponent::MatchArm(UnnamedScopeId::from_spanned(arm))
+    pub fn match_arm(arm: &SynArm) -> Self {
+        let branch_index = match arm {
+            SynArm::Arm(..) => 0,
+            SynArm::Try { branch_index, .. } => *branch_index,
+        };
+        ScopePathComponent::MatchArm {
+            scope_id: UnnamedScopeId::from_spanned(arm),
+            branch_index,
+        }
     }
     pub fn for_loop(for_loop: &syn::ExprForLoop) -> Self {
         ScopePathComponent::ForLoop(UnnamedScopeId::from_spanned(for_loop))
@@ -163,7 +187,19 @@ impl Display for ScopePath {
                 ScopePathComponent::Closure(id) => write!(f, "Closure({})", id)?,
                 ScopePathComponent::Impl(id) => write!(f, "Impl({})", id)?,
                 ScopePathComponent::Block(id) => write!(f, "Block({})", id)?,
-                ScopePathComponent::MatchArm(id) => write!(f, "MatchArm({})", id)?,
+                ScopePathComponent::MatchArm {
+                    scope_id,
+                    branch_index,
+                } => write!(
+                    f,
+                    "MatchArm({}{})",
+                    scope_id,
+                    if *branch_index > 0 {
+                        format!(", {branch_index}")
+                    } else {
+                        String::new()
+                    }
+                )?,
                 ScopePathComponent::ForLoop(id) => write!(f, "ForLoop({})", id)?,
                 ScopePathComponent::IfThen(id) => write!(f, "IfThen({})", id)?,
                 ScopePathComponent::WhileLoop(id) => write!(f, "WhileLoop({})", id)?,

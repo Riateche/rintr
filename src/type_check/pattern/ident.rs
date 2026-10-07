@@ -7,9 +7,7 @@ use {
         definitions::StructOrVariantDefinition,
         error::{Error, ErrorId, Result, WithErrSpan},
         path_resolver::ValueDefinition,
-        type_::Type,
         type_check::{
-            Binding, LocalId,
             context::AnalysisContext,
             pattern::{
                 ConstPattern, NewBindingPattern, Pattern, PatternFields, PatternKind,
@@ -110,11 +108,7 @@ pub fn parse_ident_pattern(
     if let Some(kind) = kind {
         Ok(kind)
     } else {
-        let type_ = Type::Unknown(context.create_unknown_type());
-        let frame = context.binding_frames.last_mut()?;
-        let binding_ident = LocalId::new(syn_repr.ident.clone());
-        context.locals.insert(binding_ident.clone(), type_.clone());
-        frame.add_binding(Binding::new(binding_ident.clone()));
+        let local_id = context.create_local(syn_repr.ident.clone())?;
         let subpattern = syn_repr
             .subpat
             .as_ref()
@@ -122,7 +116,7 @@ pub fn parse_ident_pattern(
             .transpose()?
             .map(Box::new);
         Ok(PatternKind::NewBinding(NewBindingPattern::new(
-            binding_ident,
+            local_id,
             subpattern,
             Arc::new(syn_repr),
         )))

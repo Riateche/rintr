@@ -1,0 +1,178 @@
+use {
+    crate::{
+        Context, Result,
+        definitions::{Knowns, ParamMapping, SubstitutionContext},
+        operators::WELL_KNOWN_TRAITS,
+        type_::Type,
+        type_check::{
+            Pattern, SynArm,
+            context::AnalysisContext,
+            expression::{
+                Expression, ExpressionKind,
+                call::CallExpression,
+                local_binding_value::LocalBindingValueExpression,
+                match_::{MatchArm, MatchExpression},
+                return_::ReturnExpression,
+            },
+        },
+    },
+    proc_macro2::Span,
+    std::sync::Arc,
+    syn::Ident,
+};
+
+pub fn desugar_try_operator(
+    syn_repr: syn::ExprTry,
+    context: &mut AnalysisContext<'_>,
+) -> Result<ExpressionKind> {
+    let base = Expression::new((*syn_repr.expr).clone(), context)?;
+    let syn_repr = Arc::new(syn_repr);
+    let arc_expr = Arc::new(syn::Expr::Try((*syn_repr).clone()));
+
+    let try_trait = context
+        .definitions
+        .item_graph
+        .trait_item(&WELL_KNOWN_TRAITS.try_)?
+        .definition(context.definitions, context.error_level)?;
+    let try_branch_method = try_trait
+        .item(&Ident::new("branch", Span::call_site()))?
+        .as_method()
+        .context(context.error_level, "Try::branch must be a method")?;
+
+    let control_flow = context
+        .definitions
+        .item_graph
+        .enum_item(&WELL_KNOWN_TRAITS.control_flow)?;
+    let mapping = ParamMapping::from_param_pairs(control_flow.params().iter().map(|param| {
+        (
+            param.clone(),
+            Type::Unknown(context.create_unknown_type()).into(),
+        )
+    }));
+    let control_flow = control_flow
+        .definition(context.definitions, context.error_level)?
+        .substitute_params(SubstitutionContext {
+            definitions: context.definitions,
+            mapping: &mapping,
+            // No knowns required for this substitution.
+            knowns: &Knowns::EMPTY,
+            error_level: context.error_level,
+        })?;
+
+    let from_residual_trait = context
+        .definitions
+        .item_graph
+        .trait_item(&WELL_KNOWN_TRAITS.from_residual)?;
+
+    let mut mapping = ParamMapping::new();
+    for param in from_residual_trait.explicit_params() {
+        mapping.insert_param_mapping(
+            param.clone(),
+            param.default(context.definitions, &Knowns::EMPTY, context.error_level)?,
+        );
+    }
+
+    let from_residual_trait = from_residual_trait
+        .definition(context.definitions, context.error_level)?
+        .substitute_params(SubstitutionContext {
+            definitions: context.definitions,
+            mapping: &mapping,
+            // No knowns required for this substitution.
+            knowns: &Knowns::EMPTY,
+            error_level: context.error_level,
+        })?;
+
+    let from_residual_method = from_residual_trait
+        .item(&Ident::new("from_residual", Span::call_site()))?
+        .as_method()
+        .context(
+            context.error_level,
+            "FromResidual::from_residual must be a method",
+        )?;
+
+    let base =
+        CallExpression::from_method(try_branch_method, vec![base], syn_repr.clone(), context)?;
+    let value_local = context.create_local(Ident::new("value", Span::call_site()))?;
+    let residual_local = context.create_local(Ident::new("residual", Span::call_site()))?;
+
+    let continue_arm = MatchArm {
+        pattern: Pattern::new_tuple_struct_or_variant(
+            control_flow
+                .variant(&Ident::new("Continue", Span::call_site()))?
+                .clone()
+                .into(),
+            vec![value_local.clone()],
+            syn_repr.clone(),
+            context,
+        )?,
+        guard: None,
+        body: Box::new(Expression {
+            kind: LocalBindingValueExpression {
+                binding_ident: value_local,
+                syn_repr: syn_repr.clone().into(),
+            }
+            .into(),
+            type_: context.create_unknown_type().into(),
+            syn_repr: arc_expr.clone(),
+        }),
+        syn_repr: SynArm::Try {
+            expr: syn_repr.clone(),
+            branch_index: 0,
+        },
+    };
+
+    let break_arm = MatchArm {
+        pattern: Pattern::new_tuple_struct_or_variant(
+            control_flow
+                .variant(&Ident::new("Break", Span::call_site()))?
+                .clone()
+                .into(),
+            vec![residual_local.clone()],
+            syn_repr.clone(),
+            context,
+        )?,
+        guard: None,
+        body: Box::new(Expression {
+            kind: ReturnExpression {
+                value: Some(Box::new(Expression {
+                    kind: CallExpression::from_method(
+                        from_residual_method,
+                        vec![Expression {
+                            kind: LocalBindingValueExpression {
+                                binding_ident: residual_local,
+                                syn_repr: syn_repr.clone().into(),
+                            }
+                            .into(),
+                            type_: context.create_unknown_type().into(),
+                            syn_repr: arc_expr.clone(),
+                        }],
+                        syn_repr.clone(),
+                        context,
+                    )?
+                    .into(),
+                    type_: context.create_unknown_type().into(),
+                    syn_repr: arc_expr.clone(),
+                })),
+                syn_repr: syn_repr.clone().into(),
+            }
+            .into(),
+            type_: context.create_unknown_type().into(),
+            syn_repr: arc_expr.clone(),
+        }),
+        syn_repr: SynArm::Try {
+            expr: syn_repr.clone(),
+            branch_index: 0,
+        },
+    };
+
+    Ok(MatchExpression {
+        base: Box::new(Expression {
+            kind: base.into(),
+            type_: Type::Unknown(context.create_unknown_type()),
+            syn_repr: arc_expr,
+        }),
+        arms: vec![continue_arm, break_arm],
+        syn_repr: syn_repr.into(),
+    }
+    .into())
+}

@@ -43,6 +43,7 @@ mod structs;
 mod tests;
 mod token_error;
 mod traits;
+mod try_operator;
 mod tuples;
 mod type_alias;
 mod type_inference;

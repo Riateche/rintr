@@ -37,6 +37,11 @@ pub enum SynExprFunctionPointer {
         #[debug(skip)]
         Arc<syn::ExprIndex>,
     ),
+    Try(
+        #[serde(with = "serde_rc")]
+        #[debug(skip)]
+        Arc<syn::ExprTry>,
+    ),
 }
 
 impl SynExprFunctionPointer {
@@ -47,6 +52,7 @@ impl SynExprFunctionPointer {
             SynExprFunctionPointer::Binary(expr) => expr.span(),
             SynExprFunctionPointer::Unary(expr) => expr.span(),
             SynExprFunctionPointer::Index(expr) => expr.span(),
+            SynExprFunctionPointer::Try(expr) => expr.span(),
         }
     }
 

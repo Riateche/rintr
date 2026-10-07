@@ -234,6 +234,23 @@ impl FieldsDefinitionKind {
             FieldsDefinitionKind::Unit => Ok(String::new()),
         }
     }
+
+    pub fn as_unnamed(&self) -> Option<&Vec<FieldDefinition>> {
+        if let Self::Unnamed(v) = self {
+            Some(v)
+        } else {
+            None
+        }
+    }
+
+    #[allow(dead_code)]
+    pub fn as_named(&self) -> Option<&IndexMap<Ident, FieldDefinition>> {
+        if let Self::Named(v) = self {
+            Some(v)
+        } else {
+            None
+        }
+    }
 }
 
 /// Fields of a struct or enum variant, with resolved types.
