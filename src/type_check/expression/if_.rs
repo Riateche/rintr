@@ -57,7 +57,7 @@ impl IfExpression {
                 None,
             ));
         }
-        let (then_last_expr_type, then_last_expr_span) = self.then.last_expr_type();
+        let (then_last_expr_type, then_last_expr_span) = self.then.returned_expr_type();
 
         if let Some(else_) = &self.else_ {
             results.add(context.equalize_types(

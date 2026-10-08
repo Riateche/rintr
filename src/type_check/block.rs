@@ -3,7 +3,11 @@ use {
         definitions::SubstitutionContext,
         error::Result,
         type_::Type,
-        type_check::{context::AnalysisContext, statement::Statement},
+        type_check::{
+            context::AnalysisContext,
+            expression::{Expression, coerce_deref, coerce_pointer},
+            statement::Statement,
+        },
     },
     proc_macro2::Span,
     serde::{Deserialize, Serialize},
@@ -49,7 +53,9 @@ impl Block {
                 }
             }
         }
-        if let Some((return_type, return_type_span)) = require_return_type {
+        if let Some((return_type, return_type_span)) = require_return_type
+            && !self.coerce_returned_expr(context, return_type)?
+        {
             for (type_, span) in self.returned_types() {
                 context.equalize_types(&type_, &span, return_type, Some(return_type_span))?;
             }
@@ -57,7 +63,58 @@ impl Block {
         Ok(())
     }
 
-    pub fn last_expr_type(&self) -> (Type, Span) {
+    /// The expression whose value the block produces, if it has one.
+    ///
+    /// `None` for a block that produces `()` -- one ending in a statement rather than in an
+    /// expression -- and for one made unreachable by a diverging statement, which
+    /// [`Self::returned_expr_type`] reports as `Never` rather than as its tail's own type.
+    fn returned_expr_mut(&mut self) -> Option<&mut Expression> {
+        if self
+            .statements
+            .iter()
+            .filter_map(|s| s.as_expr())
+            .any(|(expr, _semi)| expr.type_().is_never())
+        {
+            return None;
+        }
+        self.statements
+            .iter_mut()
+            .rev()
+            .filter_map(|s| s.as_expr_mut())
+            .find_map(|(expr, semi)| semi.is_none().then_some(expr))
+    }
+
+    /// Coerce the value the block produces to the type the block is required to have.
+    ///
+    /// A tail expression is a coercion site, like an argument or the initializer of an
+    /// ascribed `let`. For example, `fn f() -> *const T { g() }` where `g` returns `*mut T`
+    /// is accepted.
+    ///
+    /// Returns `true` when the caller must leave the two types alone for this round:
+    /// equalizing a tail that is still being inferred would pin it to the return type, and
+    /// the coercion a later round would have made then has no way back.
+    fn coerce_returned_expr(
+        &mut self,
+        context: &mut AnalysisContext<'_>,
+        return_type: &Type,
+    ) -> Result<bool> {
+        let Some(expr) = self.returned_expr_mut() else {
+            return Ok(false);
+        };
+        if let Some(coerced) =
+            coerce_deref(context, expr, return_type)?.or(coerce_pointer(expr, return_type)?)
+        {
+            *expr = coerced;
+            *context.had_progress = true;
+            return Ok(false);
+        }
+        Ok(context.strength == 0
+            && !context.ensure_full_resolution
+            && (return_type.is_ref() || return_type.is_pointer())
+            && expr.type_.has_inference_variables())
+    }
+
+    pub fn returned_expr_type(&self) -> (Type, Span) {
         // A statement that diverges makes the rest of the block unreachable, so the
         // block produces no value of its own — `fn f() -> u32 { return 1; }` is not a
         // block of type `()`.
@@ -80,7 +137,7 @@ impl Block {
 
     pub fn returned_types(&self) -> impl Iterator<Item = (Type, Span)> {
         // TODO: add output type of any matching break/return expression inside the block.
-        once(self.last_expr_type())
+        once(self.returned_expr_type())
     }
 
     pub fn substitute_params(&self, context: SubstitutionContext<'_>) -> Result<Self> {

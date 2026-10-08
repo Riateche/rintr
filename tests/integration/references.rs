@@ -421,3 +421,114 @@ fn mutable_receiver_is_reborrowed() {
         "4",
     );
 }
+
+/// `*mut T` coerces to `*const T` wherever a coercion is allowed. `core::ptr::null` relies
+/// on it: `without_provenance` returns `*const T` from a body that is a call returning
+/// `*mut T`, and the coercion is also what tells that call what `T` is.
+#[test]
+fn mut_pointer_coerces_to_const_pointer() {
+    assert_output(
+        r#"
+        fn weaken(p: *mut u32) -> *const u32 {
+            p
+        }
+
+        fn show(p: *const u32) -> u32 {
+            unsafe { *p }
+        }
+
+        fn main() {
+            let mut x = 42u32;
+            let m: *mut u32 = &mut x;
+            let c: *const u32 = m;
+            println!("{}", show(c));
+            println!("{}", c as usize == m as usize);
+            println!("{}", weaken(m) as usize == m as usize);
+            println!("{}", show(m));
+
+            let n = core::ptr::null::<u32>();
+            println!("{}", n.is_null());
+            println!("{}", n as usize);
+            println!("{}", core::ptr::null_mut::<u32>().is_null());
+            println!("{}", core::ptr::dangling::<u32>().is_null());
+        }
+        "#,
+        "
+        42
+        true
+        true
+        42
+        true
+        0
+        true
+        false
+        ",
+    );
+}
+
+/// The tail expression of a block is a coercion site, like an argument or an ascribed
+/// `let`, for a reference becoming a pointer as much as for a pointer losing `mut`.
+#[test]
+fn block_tail_coerces_to_pointer() {
+    assert_output(
+        r#"
+        fn from_ref(r: &u32) -> *const u32 {
+            r
+        }
+
+        fn from_mut_ref(r: &mut u32) -> *mut u32 {
+            r
+        }
+
+        fn nested(p: *mut u32) -> *const u32 {
+            { p }
+        }
+
+        fn main() {
+            let mut x = 5u32;
+            unsafe {
+                println!("{}", *from_ref(&x));
+                println!("{}", *from_mut_ref(&mut x));
+                println!("{}", *nested(&mut x));
+            }
+        }
+        "#,
+        "
+        5
+        5
+        5
+        ",
+    );
+}
+
+/// A pointer never gains `mut` on its way out of a function.
+#[test]
+fn const_pointer_does_not_coerce_to_mut_pointer() {
+    assert_error!(
+        r#"
+        fn strengthen(p: *const u32) -> *mut u32 {
+            p
+        }
+
+        fn main() {
+            let x = 5u32;
+            println!("{}", strengthen(&x).is_null());
+        }
+        "#,
+        @"
+    Error: type mismatch: expected `*mut u32`, provided `*const u32`
+       ╭─[ main.rs:2:5 ]
+       │
+     2 │     p
+       │     ┬
+       │     ╰── type mismatch
+       │
+       ├─[ main.rs:2:5 ]
+       │
+     1 │ fn strengthen(p: *const u32) -> *mut u32 {
+       │                                 ────┬───
+       │                                     ╰───── expected type `*mut u32` based on this
+    ───╯
+    "
+    );
+}
