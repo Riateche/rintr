@@ -91,3 +91,87 @@ fn try_on_result() {
         ",
     );
 }
+
+#[test]
+fn try_on_inferred_local() {
+    assert_output(
+        r#"
+        fn inner(ok: bool) -> Result<u8, u32> {
+            if ok { Ok(1) } else { Err(2) }
+        }
+
+        fn outer(ok: bool) -> Result<u8, u32> {
+            let result = inner(ok);
+            let val = result?;
+            Ok(val)
+        }
+
+        fn main() {
+            println!("{}", outer(true));
+            println!("{}", outer(false));
+        }
+        "#,
+        "
+        Ok(1)
+        Err(2)
+        ",
+    );
+}
+
+#[test]
+fn try_on_inferred_local_converting_error() {
+    assert_output(
+        r#"
+        struct Wrap(u32);
+
+        impl From<u32> for Wrap {
+            fn from(code: u32) -> Wrap {
+                Wrap(code)
+            }
+        }
+
+        fn inner(ok: bool) -> Result<u8, u32> {
+            if ok { Ok(1) } else { Err(2) }
+        }
+
+        fn outer(ok: bool) -> Result<u8, Wrap> {
+            let result = inner(ok);
+            let val = result?;
+            Ok(val)
+        }
+
+        fn main() {
+            println!("{}", outer(true).is_ok());
+            println!("{}", outer(false).is_ok());
+        }
+        "#,
+        "
+        true
+        false
+        ",
+    );
+}
+
+#[test]
+fn match_with_only_diverging_arms() {
+    assert_output(
+        r#"
+        fn pick(c: bool) -> u64 {
+            let value = match c {
+                true => return 7,
+                false => return 9,
+            };
+            value
+        }
+
+        fn main() {
+            println!("{}", pick(true));
+            println!("{}", pick(false));
+        }
+        "#,
+        "
+        7
+        9
+        ",
+    );
+}

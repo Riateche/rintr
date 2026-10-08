@@ -141,12 +141,19 @@ impl MatchExpression {
                 &self.base.type_,
                 Some(&self.base.syn_repr.span()),
             ));
-            results.add(context.equalize_types(
-                &arm.body.type_,
-                &arm.body.syn_repr.span(),
-                self_type,
-                Some(&self.syn_repr.span()),
-            ));
+        }
+        let every_arm_diverges = self.arms.iter().all(|arm| arm.body.type_.is_never());
+        for arm in &self.arms {
+            // Do not assign `!` type to the match if the branch has `!` type.
+            // Otherwise, `!` would propagate to other non-diverging branches, which is incorrect.
+            if every_arm_diverges || !arm.body.type_.is_never() {
+                results.add(context.equalize_types(
+                    &arm.body.type_,
+                    &arm.body.syn_repr.span(),
+                    self_type,
+                    Some(&self.syn_repr.span()),
+                ));
+            }
         }
         results.into()
     }

@@ -355,7 +355,17 @@ pub fn type_substitutions(type1: &Type, type2: &Type) -> Option<ParamMapping> {
             std::cmp::Ordering::Equal => ParamMapping::new(),
         });
     }
-    if type2.is_unknown() | type2.is_infer() {
+    if type2.is_unknown() || type2.is_infer() {
+        // A projection on a bare inference variable is a question, not an answer: pinning
+        // the variable on the other side to it would freeze a self type that the very same
+        // round is about to resolve, and substitution replaces a mapped type without
+        // revisiting what it was replaced with. Wait for the self type instead -- once it
+        // is known, substitution promotes the projection and this becomes a real type.
+        if let Type::AssociatedType(associated) = type1
+            && associated.self_type().is_inference_variable()
+        {
+            return Some(ParamMapping::new());
+        }
         return Some(ParamMapping::from_type_pair(type2.clone(), type1.clone()));
     }
     if !type1.is_never() && !type1.is_unknown() && !type1.is_infer() && type2.is_never() {
