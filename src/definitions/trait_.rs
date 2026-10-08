@@ -328,6 +328,14 @@ impl TraitItem {
         &self.0.items
     }
 
+    pub fn item(&self, ident: &Ident) -> Result<&TraitItemItem> {
+        self.0
+            .items
+            .iter()
+            .find(|item| item.ident == *ident)
+            .context(ErrorLevel::Detailed, "trait item not found by name")
+    }
+
     pub fn syn_item(&self) -> &Arc<syn::ItemTrait> {
         &self.0.syn_item
     }

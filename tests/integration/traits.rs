@@ -1695,3 +1695,202 @@ fn trait_method_on_parameter_ignores_blanket_impls() {
         ",
     );
 }
+
+/// `S::from(x)` names no trait arguments, so every impl of `From` for `S` offers a `from` --
+/// including `core`'s blanket `From<T> for T`. Which one runs is for the argument to decide,
+/// so the name resolves to the trait's own declaration and inference picks the impl, exactly
+/// as it does for `From::from(x)`.
+#[test]
+fn associated_function_from_one_of_several_trait_impls() {
+    assert_output(
+        r#"
+        struct S(u32);
+
+        impl From<u32> for S {
+            fn from(v: u32) -> S {
+                S(v)
+            }
+        }
+
+        impl From<bool> for S {
+            fn from(v: bool) -> S {
+                S(if v { 1 } else { 0 })
+            }
+        }
+
+        trait Make {
+            fn make(x: u32) -> Self;
+        }
+
+        impl Make for S {
+            fn make(x: u32) -> S {
+                S(x + 100)
+            }
+        }
+
+        fn main() {
+            println!("{}", S::from(5u32).0);
+            println!("{}", S::from(true).0);
+            // An unsuffixed literal takes its type from the impl that can accept it.
+            println!("{}", S::from(7).0);
+            // `core`'s blanket `From<T> for T` is one of the candidates too.
+            println!("{}", S::from(S(42)).0);
+            println!("{}", u32::from(5u8));
+            println!("{}", i64::from(-3i32));
+            // A trait with one impl resolves as well.
+            println!("{}", S::make(1).0);
+            let s: S = 9u32.into();
+            println!("{}", s.0);
+            println!("{}", <S as From<bool>>::from(false).0);
+        }
+        "#,
+        "
+        5
+        1
+        7
+        42
+        5
+        -3
+        101
+        9
+        0
+        ",
+    );
+}
+
+/// The argument of the trait can be inferred through the impl: `W<u8>` fixes the impl's `T`,
+/// and that is what tells `fresh()` what to produce.
+#[test]
+fn trait_impl_infers_the_argument_type() {
+    assert_output(
+        r#"
+        struct W<T>(T);
+        struct N<T>(T);
+
+        impl<T> From<N<T>> for W<T> {
+            fn from(n: N<T>) -> W<T> {
+                W(n.0)
+            }
+        }
+
+        fn fresh<T: Default>() -> N<T> {
+            N(T::default())
+        }
+
+        fn main() {
+            let w: W<u8> = W::from(fresh());
+            println!("{}", w.0);
+            let v: W<bool> = W::from(fresh());
+            println!("{}", v.0);
+        }
+        "#,
+        "
+        0
+        false
+        ",
+    );
+}
+
+/// No impl accepts the argument, so the bound that would have to hold is what is reported.
+#[test]
+fn associated_function_with_no_matching_trait_impl() {
+    assert_error!(
+        r#"
+        struct S(u32);
+
+        impl From<u32> for S {
+            fn from(v: u32) -> S {
+                S(v)
+            }
+        }
+
+        fn main() {
+            println!("{}", S::from(true).0);
+        }
+        "#,
+        @r#"
+    Error: trait `core::convert::From<bool>` is not implemented for struct `crate::S`
+            ╭─[ main.rs:10:20 ]
+            │
+         10 │     println!("{}", S::from(true).0);
+            │                    ───┬───
+            │                       ╰───── trait not implemented
+            │
+            ├─[ main.rs:10:20 ]
+            │
+          3 │ impl From<u32> for S {
+            │ ──┬─
+            │   ╰─── `crate::S` implements trait `core::convert::From<u32>`, not `core::convert::From<bool>`
+            │
+            ├─[ core.rs:999:9 ]
+            │
+            │         impl<T> From<NonZero<T>> for T where T: ZeroablePrimitive {
+            │         ──┬─
+            │           ╰─── this `impl` is not applicable: trait mismatch after substitution: looking for `core::convert::From<bool>`, got `core::convert::From<core::num::nonzero::NonZero<crate::S>>`
+            │
+            │     impl<T> From<T> for T {
+            │     ──┬─
+            │       ╰─── this `impl` is not applicable (cannot infer generic params)
+            │
+            │     impl<T> From<!> for T {
+            │     ──┬─
+            │       ╰─── this `impl` is not applicable: trait mismatch after substitution: looking for `core::convert::From<bool>`, got `core::convert::From<!>`
+    ────────╯
+    "#
+    );
+}
+
+/// Two traits in scope both offering the name is a real ambiguity, and stays one.
+#[test]
+fn associated_function_from_two_traits_is_ambiguous() {
+    assert_error!(
+        r#"
+        struct S(u32);
+
+        trait A {
+            fn pick(x: u32) -> Self;
+        }
+
+        trait B {
+            fn pick(x: u32) -> Self;
+        }
+
+        impl A for S {
+            fn pick(x: u32) -> S {
+                S(x)
+            }
+        }
+
+        impl B for S {
+            fn pick(x: u32) -> S {
+                S(x + 1)
+            }
+        }
+
+        fn main() {
+            println!("{}", S::pick(1).0);
+        }
+        "#,
+        @r#"
+    Error: cannot find `pick` in `crate::S`
+        ╭─[ main.rs:24:23 ]
+        │
+     24 │     println!("{}", S::pick(1).0);
+        │                       ──┬─
+        │                         ╰─── not found
+        │                         │
+        │                         ╰─── multiple items with the same name are available
+        │
+        ├─[ main.rs:24:23 ]
+        │
+     12 │     fn pick(x: u32) -> S {
+        │        ──┬─
+        │          ╰─── possible item here
+        │
+     18 │     fn pick(x: u32) -> S {
+        │        ──┬─
+        │          ╰─── possible item here
+    ────╯
+    "#
+    );
+}
