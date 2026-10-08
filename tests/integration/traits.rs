@@ -1672,3 +1672,26 @@ fn pointer_metadata_is_known_for_every_type() {
         ",
     );
 }
+
+/// `core::cmp::max` reaches `Ord::max` through its own `T: Ord` bound. The bound is what
+/// proves the trait holds, so the call must bind to the trait's declaration: picking an
+/// impl for a bare parameter can only ever pick a blanket one, and `impl<F: FnPtr> Ord for F`
+/// would then be chosen for every `T`, dragging an unsatisfiable `T: FnPtr` along.
+#[test]
+fn trait_method_on_parameter_ignores_blanket_impls() {
+    assert_output(
+        r#"
+        fn main() {
+            println!("{}", core::cmp::max(2, 7));
+            println!("{}", core::cmp::min(2, 7));
+            let a: usize = 3;
+            println!("{}", core::cmp::max(a, 1));
+        }
+        "#,
+        "
+        7
+        2
+        3
+        ",
+    );
+}

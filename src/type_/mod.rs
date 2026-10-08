@@ -426,7 +426,7 @@ impl Type {
     ///
     /// [`GenericParameter`]: Type::GenericParameter
     #[must_use]
-    pub fn is_generic_parameter(&self) -> bool {
+    pub fn is_parameter(&self) -> bool {
         matches!(self, Self::Parameter(..))
     }
 

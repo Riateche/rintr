@@ -71,14 +71,23 @@ impl AssociatedItem {
                 trait_,
                 item,
             } => {
-                // `Minimal`: a missing impl is the expected answer whenever `implementor` is
-                // a parameter.
-                if let Ok(Some(impl_)) = context.find_trait_impl(
-                    self_type,
-                    TraitRequest::Instance(trait_),
-                    knowns,
-                    ErrorLevel::Minimal,
-                ) && let Ok(item) = impl_.item(&item.ident)
+                // A bare parameter is proven to implement the trait by a bound, never by an
+                // impl: only a blanket impl can match it, and matching one would commit the
+                // call to that impl's items even though the parameter may be instantiated
+                // with a type the blanket impl does not cover. The trait's own declaration
+                // is what the call binds to, and `trait_default_to_concrete` swaps in the
+                // impl's item once the parameter is substituted.
+                //
+                // `Minimal`: a missing impl is the expected answer for the remaining types
+                // that still carry parameters.
+                if !self_type.is_parameter()
+                    && let Ok(Some(impl_)) = context.find_trait_impl(
+                        self_type,
+                        TraitRequest::Instance(trait_),
+                        knowns,
+                        ErrorLevel::Minimal,
+                    )
+                    && let Ok(item) = impl_.item(&item.ident)
                 {
                     return Ok(item.clone());
                 }

@@ -279,7 +279,7 @@ fn index_lookup(
         else {
             continue;
         };
-        if param.is_generic_parameter() {
+        if param.is_parameter() {
             // e.g. `impl Index<I>`. In this case we need to substitute
             // candidate `I` types and see which of them satisfy the impl's bounds.
             candidates.extend(accepted_index_types(context, type_, index_type)?);
