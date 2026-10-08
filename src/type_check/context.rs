@@ -11,7 +11,10 @@ use {
         scope_path::ScopePathComponent,
         type_::{Type, UnknownType, syn_type_to_type},
         type_check::{
-            Binding, BindingFrameKind, BindingFrames, LocalId, insert_unknowns_mapping,
+            Binding, BindingFrameKind, BindingFrames, LocalId,
+            expression::{Expression, coerce_deref, coerce_pointer},
+            insert_unknowns_mapping,
+            label::Label,
             resolver::SynFnOrConst,
         },
     },
@@ -47,6 +50,54 @@ impl UnknownFactory {
 
 pub const MAX_STRENGTH: u32 = 4;
 
+/// A node that can be targeted by a `break`: a `loop` or a labeled block.
+///
+/// Analysis keeps a stack of these because such a construct only ever sees the type of its
+/// body's tail expression, and a `break` is the other way it produces a value. The stack
+/// the lowering keeps is for jump destinations, which is a separate question: a `break`
+/// that reaches nothing at all is reported there, not here.
+pub struct BreakTarget {
+    pub label: Option<Label>,
+    /// The type a `break` leaving this construct has to produce, or `None` when it cannot
+    /// carry a value at all: a `while` or `for` loop has nothing to hand one to.
+    pub break_type: Option<Type>,
+    /// Whether this is a labeled block rather than a loop. A `break` or `continue`
+    /// with no label cannot leave a labeled block. A labeled `continue` cannot target it.
+    pub is_labeled_block: bool,
+}
+
+impl BreakTarget {
+    /// A `loop`: `break x` is the only way it produces a value, so that value is the type
+    /// of the loop expression.
+    pub fn loop_(label: Option<Label>, type_: Type) -> Self {
+        Self {
+            label,
+            break_type: Some(type_),
+            is_labeled_block: false,
+        }
+    }
+
+    /// A `while` or `for` loop: it always produces `()`, so a `break` leaving it carries
+    /// nothing.
+    pub fn unit_loop(label: Option<Label>) -> Self {
+        Self {
+            label,
+            break_type: None,
+            is_labeled_block: false,
+        }
+    }
+
+    /// A labeled block: `break 'a x` is the other way it produces its value, next to its
+    /// tail expression, so the two have the same type.
+    pub fn labeled_block(label: Label, type_: Type) -> Self {
+        Self {
+            label: Some(label),
+            break_type: Some(type_),
+            is_labeled_block: true,
+        }
+    }
+}
+
 pub struct AnalysisContext<'a> {
     pub definitions: Definitions<'a>,
     pub syn_repr: &'a SynFnOrConst,
@@ -56,6 +107,9 @@ pub struct AnalysisContext<'a> {
     /// and on the `impl` block or trait it belongs to.
     pub knowns: &'a Knowns,
     pub binding_frames: &'a mut BindingFrames,
+    /// The loops and labeled blocks enclosing the expression being analysed, innermost
+    /// last.
+    pub break_targets: &'a mut Vec<BreakTarget>,
     /// ```text
     /// ≥1 - infer left side of binary / base of unary based on return type;
     /// ≥1 - infer right side of binary based on trait impls;
@@ -78,6 +132,7 @@ pub struct AnalysisContext<'a> {
     pub details: &'a mut Vec<ErrorDetail>,
     pub locals: &'a mut IndexMap<LocalId, Type>,
     pub pop_frame_on_drop: bool,
+    pub pop_break_target_on_drop: bool,
     pub ensure_full_resolution: bool,
     pub error_level: ErrorLevel,
 
@@ -228,6 +283,7 @@ impl<'a> AnalysisContext<'a> {
         AnalysisContext {
             scope_path: new_scope_path,
             pop_frame_on_drop: true,
+            pop_break_target_on_drop: false,
 
             definitions: self.definitions,
             syn_repr: self.syn_repr,
@@ -235,6 +291,7 @@ impl<'a> AnalysisContext<'a> {
             known_params: self.known_params,
             knowns: self.knowns,
             binding_frames: self.binding_frames,
+            break_targets: self.break_targets,
             strength: self.strength,
             had_progress: self.had_progress,
             unknown_factory: self.unknown_factory,
@@ -245,6 +302,71 @@ impl<'a> AnalysisContext<'a> {
             ensure_full_resolution: self.ensure_full_resolution,
             error_level: self.error_level,
         }
+    }
+
+    /// Enter the body of a loop or of a labeled block: a nested scope, plus the target a
+    /// `break` inside it hands its value to.
+    pub fn enter_break_target(
+        &mut self,
+        component: ScopePathComponent,
+        target: BreakTarget,
+    ) -> AnalysisContext<'_> {
+        let mut context = self.enter_scope(component);
+        context.break_targets.push(target);
+        context.pop_break_target_on_drop = true;
+        context
+    }
+
+    /// The construct a `break` carrying `label` hands its value to.
+    ///
+    /// `None` when nothing enclosing matches: a `break` that targets nothing is reported
+    /// during lowering, so there is nothing to check against here.
+    pub fn break_target(&self, label: Option<&Label>) -> Option<&BreakTarget> {
+        match label {
+            Some(label) => self
+                .break_targets
+                .iter()
+                .rev()
+                .find(|target| target.label.as_ref() == Some(label)),
+            // A `break` with no label leaves the innermost construct, and it is not allowed
+            // to be a labeled block. One that lands on a labeled block is reported during
+            // lowering, so it has nothing to check against here.
+            None => self
+                .break_targets
+                .last()
+                .filter(|target| !target.is_labeled_block),
+        }
+    }
+
+    /// Apply a coercion at a coercion site: an argument, the initializer of an ascribed
+    /// `let`, or the expression a block or a `return` hands back.
+    ///
+    /// Returns `true` when the caller has to leave the two types alone for this round. See
+    /// [`Self::may_still_coerce`].
+    pub fn coerce(&mut self, expr: &mut Expression, expected: &Type) -> Result<bool> {
+        if let Some(coerced) =
+            coerce_deref(self, expr, expected)?.or(coerce_pointer(expr, expected)?)
+        {
+            *expr = coerced;
+            *self.had_progress = true;
+            return Ok(false);
+        }
+        Ok(self.may_still_coerce(expected, &expr.type_))
+    }
+
+    /// Whether a coercion from `provided` to `expected` is still to be expected in a later
+    /// round, because `provided` is not settled yet.
+    ///
+    /// Equalizing the two now would pin `provided` to `expected`, and the coercion a later
+    /// round would have made then has no way back. Waiting goes on until the resolver is
+    /// about to give up, rather than only while rounds are still making progress: the type
+    /// a `*mut T` argument lands in takes a round of its own to settle, and the round that
+    /// settles it is one where nothing else happened.
+    pub fn may_still_coerce(&self, expected: &Type, provided: &Type) -> bool {
+        self.strength < MAX_STRENGTH
+            && !self.ensure_full_resolution
+            && (expected.is_ref() || expected.is_pointer())
+            && provided.has_inference_variables()
     }
 
     /// Turn the placeholder type parameters of a referenced item into fresh unknowns,
@@ -261,6 +383,9 @@ impl Drop for AnalysisContext<'_> {
                 eprintln!("binding_frames.pop_frame() failed in FunctionAnalysisContext::drop");
                 std::process::exit(1);
             }
+        }
+        if self.pop_break_target_on_drop {
+            self.break_targets.pop();
         }
     }
 }

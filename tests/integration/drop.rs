@@ -1902,3 +1902,49 @@ fn destructuring_let_moves_each_field() {
         ",
     );
 }
+
+/// Leaving a labeled block with `break 'a x` drops what the block owns, and does so on the
+/// way out of every block it passes through.
+#[test]
+fn labeled_block_break_drops_locals() {
+    assert_output(
+        r#"
+        struct S(u32);
+
+        impl Drop for S {
+            fn drop(&mut self) {
+                println!("{}", self.0);
+            }
+        }
+
+        fn main() {
+            let x: u32 = 'a: {
+                let outer = S(1);
+                'b: {
+                    let inner = S(2);
+                    if outer.0 == 1 {
+                        break 'a 10;
+                    }
+                    break 'b;
+                }
+                println!("{}", 99);
+                20
+            };
+            println!("{}", x);
+
+            let y: u32 = 'c: {
+                let s = S(3);
+                break 'c s.0 + 100;
+            };
+            println!("{}", y);
+        }
+        "#,
+        "
+        2
+        1
+        10
+        3
+        103
+        ",
+    );
+}

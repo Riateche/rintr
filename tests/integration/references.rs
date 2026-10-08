@@ -484,16 +484,25 @@ fn block_tail_coerces_to_pointer() {
             { p }
         }
 
+        // The tail is the last statement, not the last one without a semicolon: the `if`
+        // here is a statement of its own, and the block's value is still `p`.
+        fn after_statement(p: *mut u32) -> *const u32 {
+            if true { }
+            p
+        }
+
         fn main() {
             let mut x = 5u32;
             unsafe {
                 println!("{}", *from_ref(&x));
                 println!("{}", *from_mut_ref(&mut x));
                 println!("{}", *nested(&mut x));
+                println!("{}", *after_statement(&mut x));
             }
         }
         "#,
         "
+        5
         5
         5
         5
@@ -530,5 +539,45 @@ fn const_pointer_does_not_coerce_to_mut_pointer() {
        │                                     ╰───── expected type `*mut u32` based on this
     ───╯
     "
+    );
+}
+
+/// The expression a `return` hands back is a coercion site, like the tail expression of a
+/// block, an argument, or an ascribed `let`.
+#[test]
+fn return_coerces_to_pointer() {
+    assert_output(
+        r#"
+        fn weaken(p: *mut u32) -> *const u32 {
+            return p;
+        }
+
+        fn from_ref(r: &u32) -> *const u32 {
+            return r;
+        }
+
+        fn early(p: *mut u32, flag: bool) -> *const u32 {
+            if flag {
+                return p;
+            }
+            p
+        }
+
+        fn main() {
+            let mut x = 7u32;
+            unsafe {
+                println!("{}", *weaken(&mut x));
+                println!("{}", *from_ref(&x));
+                println!("{}", *early(&mut x, true));
+                println!("{}", *early(&mut x, false));
+            }
+        }
+        "#,
+        "
+        7
+        7
+        7
+        7
+        ",
     );
 }

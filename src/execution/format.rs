@@ -251,6 +251,11 @@ impl BodyDisplay<'_> {
                 self.write_nested_block(f, body, depth)?;
                 writeln!(f)
             }
+            Statement::LabeledBlock { label, body } => {
+                write!(f, "{}", LabelPrefix(Some(label)))?;
+                self.write_nested_block(f, body, depth)?;
+                writeln!(f)
+            }
             Statement::Match { scrutinee, arms } => {
                 writeln!(f, "match {} {{", self.operand(scrutinee))?;
                 for arm in arms {

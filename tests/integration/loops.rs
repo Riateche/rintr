@@ -805,3 +805,334 @@ fn while_break_with_value_not_allowed() {
     "
     );
 }
+
+/// A `break` is a place a `loop` produces its value, so each one is checked against the
+/// type of the loop expression -- the loop's own `resolve` only ever sees the type of its
+/// body's tail expression, which for a `loop` is always `()`.
+#[test]
+fn loop_break_values_are_checked() {
+    assert_output(
+        r#"
+        fn main() {
+            let x: u32 = loop {
+                break 5;
+            };
+            println!("{}", x);
+
+            let y = loop {
+                break 7u64;
+            };
+            println!("{}", y);
+
+            let z = 'outer: loop {
+                loop {
+                    break 'outer 3;
+                }
+            };
+            println!("{}", z);
+        }
+        "#,
+        "
+        5
+        7
+        3
+        ",
+    );
+}
+
+#[test]
+fn loop_break_value_type_mismatch() {
+    assert_error!(
+        r#"
+        fn main() {
+            let x: u32 = loop {
+                break true;
+            };
+            println!("{}", x);
+        }
+        "#,
+        @"
+    Error: type mismatch: expected `u32`, provided `bool`
+       ╭─[ main.rs:3:15 ]
+       │
+     3 │         break true;
+       │               ──┬─
+       │                 ╰─── type mismatch
+    ───╯
+    "
+    );
+}
+
+/// Two `break`s in one loop have to agree with each other.
+#[test]
+fn loop_break_values_must_agree() {
+    assert_error!(
+        r#"
+        fn main() {
+            let x = loop {
+                if true {
+                    break 1u32;
+                }
+                break 2u64;
+            };
+            println!("{}", x);
+        }
+        "#,
+        @"
+    Error: type mismatch: expected `u64`, provided `u32`
+       ╭─[ main.rs:4:19 ]
+       │
+     4 │             break 1u32;
+       │                   ──┬─
+       │                     ╰─── type mismatch
+    ───╯
+    "
+    );
+}
+
+/// A `loop` whose type is annotated cannot be left by a `break` carrying nothing.
+#[test]
+fn loop_break_without_value_is_unit() {
+    assert_error!(
+        r#"
+        fn main() {
+            let x: u32 = loop {
+                break;
+            };
+            println!("{}", x);
+        }
+        "#,
+        @"
+    Error: type mismatch: expected `u32`, provided `()`
+       ╭─[ main.rs:3:9 ]
+       │
+     3 │         break;
+       │         ──┬──
+       │           ╰──── type mismatch
+    ───╯
+    "
+    );
+}
+
+/// A `break` carrying a value out of a `while` nested in a `loop` targets the `while`, so
+/// it is still rejected for carrying one at all rather than checked against the `loop`.
+#[test]
+fn while_inside_loop_break_with_value_not_allowed() {
+    assert_error!(
+        r#"
+        fn main() {
+            let x: u32 = loop {
+                let mut i = 0;
+                while i < 3 {
+                    break 1;
+                }
+                break i;
+            };
+            println!("{}", x);
+        }
+        "#,
+        @"
+    Error: this loop cannot produce a value
+       ╭─[ main.rs:5:13 ]
+       │
+     5 │             break 1;
+       │             ───┬───
+       │                ╰───── unexpected value
+    ───╯
+    "
+    );
+}
+
+/// A labeled block is the other thing a `break` can leave, and `break 'a x` produces the
+/// block's value just as its tail expression does.
+#[test]
+fn labeled_block_break_with_value() {
+    assert_output(
+        r#"
+        fn main() {
+            let a: u32 = 'a: {
+                break 'a 5;
+            };
+            println!("{}", a);
+
+            let b: u32 = 'b: { 7 };
+            println!("{}", b);
+
+            // The tail is the fallback when the `break` is not taken.
+            let c = 'c: {
+                if a == 5 {
+                    break 'c 1u32;
+                }
+                2u32
+            };
+            println!("{}", c);
+
+            // Statements after the `break` do not run.
+            let d: u32 = 'd: {
+                break 'd 3;
+                println!("{}", 999);
+                4
+            };
+            println!("{}", d);
+
+            // Out of a loop, into the labeled block around it.
+            let e = 'e: {
+                loop {
+                    break 'e 13u32;
+                }
+            };
+            println!("{}", e);
+
+            // A labeled block as a statement, left early with no value.
+            'f: {
+                println!("{}", 20);
+                break 'f;
+            }
+            println!("{}", 21);
+
+            // A `break` aimed past a labeled block at the loop outside it.
+            let mut n = 0;
+            'g: loop {
+                n += 1;
+                'h: {
+                    if n == 2 {
+                        break 'g;
+                    }
+                    break 'h;
+                }
+            }
+            println!("{}", n);
+        }
+        "#,
+        "
+        5
+        7
+        1
+        3
+        13
+        20
+        21
+        2
+        ",
+    );
+}
+
+#[test]
+fn labeled_block_break_value_type_mismatch() {
+    assert_error!(
+        r#"
+        fn main() {
+            let x: u32 = 'a: {
+                break 'a true;
+            };
+            println!("{}", x);
+        }
+        "#,
+        @"
+    Error: type mismatch: expected `u32`, provided `bool`
+       ╭─[ main.rs:3:18 ]
+       │
+     3 │         break 'a true;
+       │                  ──┬─
+       │                    ╰─── type mismatch
+    ───╯
+    "
+    );
+}
+
+#[test]
+fn labeled_block_break_values_must_agree() {
+    assert_error!(
+        r#"
+        fn main() {
+            let x = 'a: {
+                if true {
+                    break 'a 1u32;
+                }
+                break 'a 2u64;
+            };
+            println!("{}", x);
+        }
+        "#,
+        @"
+    Error: type mismatch: expected `u64`, provided `u32`
+       ╭─[ main.rs:4:22 ]
+       │
+     4 │             break 'a 1u32;
+       │                      ──┬─
+       │                        ╰─── type mismatch
+    ───╯
+    "
+    );
+}
+
+/// A `break` with no label may not leave a labeled block, nor cross one on its way to a
+/// loop further out.
+#[test]
+fn unlabeled_break_inside_labeled_block() {
+    assert_error!(
+        r#"
+        fn main() {
+            'a: {
+                break;
+            }
+        }
+        "#,
+        @"
+    Error: unlabeled `break` inside of a labeled block
+       ╭─[ main.rs:3:9 ]
+       │
+     3 │         break;
+       │         ──┬──
+       │           ╰──── `break` statements that would diverge to or through a labeled block need to bear a label
+    ───╯
+    "
+    );
+}
+
+#[test]
+fn unlabeled_continue_inside_labeled_block() {
+    assert_error!(
+        r#"
+        fn main() {
+            loop {
+                'a: {
+                    continue;
+                }
+            }
+        }
+        "#,
+        @"
+    Error: unlabeled `continue` inside of a labeled block
+       ╭─[ main.rs:4:13 ]
+       │
+     4 │             continue;
+       │             ────┬───
+       │                 ╰───── `continue` statements that would diverge to or through a labeled block need to bear a label
+    ───╯
+    "
+    );
+}
+
+/// A labeled block runs once, so there is nothing to `continue` back to.
+#[test]
+fn continue_pointing_to_labeled_block() {
+    assert_error!(
+        r#"
+        fn main() {
+            'a: {
+                continue 'a;
+            }
+        }
+        "#,
+        @"
+    Error: `continue` pointing to a labeled block
+       ╭─[ main.rs:3:9 ]
+       │
+     3 │         continue 'a;
+       │         ─────┬─────
+       │              ╰─────── labeled blocks cannot be `continue`d
+    ───╯
+    "
+    );
+}

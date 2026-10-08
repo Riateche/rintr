@@ -4,7 +4,11 @@ use {
         error::{Result, ResultCollector},
         scope_path::ScopePathComponent,
         type_::Type,
-        type_check::{block::Block, context::AnalysisContext, expression::Expression},
+        type_check::{
+            block::Block,
+            context::{AnalysisContext, BreakTarget},
+            expression::Expression,
+        },
     },
     serde::{Deserialize, Serialize},
     std::sync::Arc,
@@ -34,7 +38,12 @@ impl WhileLoopExpression {
 
     pub fn resolve(&mut self, context: &mut AnalysisContext<'_>, self_type: &Type) -> Result<()> {
         let mut results = ResultCollector::new(context.error_level, &self.syn_repr.span());
-        let mut new_context = context.enter_scope(ScopePathComponent::while_(&self.syn_repr));
+        // A `while` loop always produces `()`, so a `break` leaving it has no value to
+        // check against it.
+        let mut new_context = context.enter_break_target(
+            ScopePathComponent::while_(&self.syn_repr),
+            BreakTarget::unit_loop(self.syn_repr.label.clone().map(Into::into)),
+        );
         results.add(self.condition.resolve(&mut new_context));
         results.add(self.body.resolve(&mut new_context, None));
         drop(new_context);
@@ -48,7 +57,6 @@ impl WhileLoopExpression {
         results.add(context.equalize_types(&last_expr_type, &last_expr_span, &Type::UNIT, None));
         // A `while` loop always produces a unit value.
         results.add(context.equalize_types(self_type, &self.syn_repr.span(), &Type::UNIT, None));
-        // TODO: forbid breaks with value inside while loop
         results.into()
     }
 

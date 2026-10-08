@@ -82,6 +82,7 @@ pub fn resolve_function_or_const(
     let mut had_progress = false;
     let mut unknown_factory = UnknownFactory::new();
     let mut binding_frames = BindingFrames::new();
+    let mut break_targets = Vec::new();
     let frame_kind = match &input.syn_repr {
         SynFnOrConst::Fn(_) => BindingFrameKind::Function,
         SynFnOrConst::Const(_) => BindingFrameKind::Const,
@@ -121,10 +122,12 @@ pub fn resolve_function_or_const(
         syn_repr: &input.syn_repr,
         type_: &input.type_,
         binding_frames: &mut binding_frames,
+        break_targets: &mut break_targets,
         known_params: &known_params,
         knowns: &input.knowns,
         strength: 0,
         pop_frame_on_drop: true,
+        pop_break_target_on_drop: false,
         ensure_full_resolution: false,
         current_type_substitutions: &mut current_type_substitutions,
         new_type_substitutions: &mut new_type_substitutions,

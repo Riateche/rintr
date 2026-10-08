@@ -45,6 +45,14 @@ pub enum Statement {
         label: Option<Label>,
         body: Block,
     },
+    /// A labeled block: `'a: { .. }`. Same as a normal block, but supports labeled `break`s.
+    ///
+    /// Not a one-pass [`Statement::Loop`]: an unlabeled `break` inside a labeled block
+    /// is not allowed.
+    LabeledBlock {
+        label: Label,
+        body: Block,
+    },
     Match {
         scrutinee: Operand,
         arms: Vec<Arm>,
@@ -112,7 +120,9 @@ impl Statement {
                     else_block.try_for_each_place(f)?;
                 }
             }
-            Statement::Loop { body, .. } => body.try_for_each_place(f)?,
+            Statement::Loop { body, .. } | Statement::LabeledBlock { body, .. } => {
+                body.try_for_each_place(f)?
+            }
             Statement::Match { scrutinee, arms } => {
                 scrutinee.try_for_each_place(f)?;
                 for arm in arms {
@@ -164,6 +174,10 @@ impl Statement {
                 condition: condition.substitute_params(context)?,
                 then_block: block(then_block)?,
                 else_block: else_block.as_ref().map(block).transpose()?,
+            },
+            Statement::LabeledBlock { label, body } => Statement::LabeledBlock {
+                label: label.clone(),
+                body: body.substitute_params(context)?,
             },
             Statement::Loop { label, body } => Statement::Loop {
                 label: label.clone(),

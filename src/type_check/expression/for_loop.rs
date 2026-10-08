@@ -5,7 +5,10 @@ use {
         scope_path::ScopePathComponent,
         type_::Type,
         type_check::{
-            block::Block, context::AnalysisContext, expression::Expression, pattern::Pattern,
+            block::Block,
+            context::{AnalysisContext, BreakTarget},
+            expression::Expression,
+            pattern::Pattern,
         },
     },
     serde::{Deserialize, Serialize},
@@ -40,11 +43,15 @@ impl ForLoopExpression {
     pub fn resolve(&mut self, context: &mut AnalysisContext<'_>, self_type: &Type) -> Result<()> {
         let mut results = ResultCollector::new(context.error_level, &self.syn_repr.span());
         results.add(self.iterator.resolve(context));
-        let mut new_context = context.enter_scope(ScopePathComponent::block(&self.syn_repr.body));
+        // A `for` loop always produces `()`, so a `break` leaving it has no value to check
+        // against it.
+        let mut new_context = context.enter_break_target(
+            ScopePathComponent::block(&self.syn_repr.body),
+            BreakTarget::unit_loop(self.syn_repr.label.clone().map(Into::into)),
+        );
         results.add(self.pattern.resolve(&mut new_context));
         results.add(self.body.resolve(&mut new_context, None));
         drop(new_context);
-        // TODO: forbid breaks with value inside for loop
         results.add(context.equalize_types(self_type, &self.syn_repr.span(), &Type::UNIT, None));
         results.into()
     }

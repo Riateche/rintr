@@ -3,18 +3,25 @@ use {
         definitions::SubstitutionContext,
         error::Result,
         type_::Type,
-        type_check::{
-            context::AnalysisContext,
-            expression::{Expression, coerce_deref, coerce_pointer},
-            statement::Statement,
-        },
+        type_check::{context::AnalysisContext, expression::Expression, statement::Statement},
     },
     proc_macro2::Span,
     serde::{Deserialize, Serialize},
-    std::iter::once,
     std::sync::Arc,
     syn::spanned::Spanned,
 };
+
+/// Where the value a block reaches its end with comes from.
+enum ReturnedValue<'a> {
+    /// A statement diverges, so the block never reaches its end: `fn f() -> u32 {
+    /// return 1; }` is not a block of type `()`. Its type is `Never`, reported against
+    /// that statement -- unless it is a labeled block, whose type its `break`s decide.
+    Diverging(&'a Expression),
+    /// The block ends in an expression with no semicolon.
+    Expr { index: usize, expr: &'a Expression },
+    /// The block ends in a statement, so it produces `()`.
+    Unit,
+}
 
 #[derive(derive_more::Debug, Clone, Serialize, Deserialize)]
 pub struct Block {
@@ -53,35 +60,52 @@ impl Block {
                 }
             }
         }
+        // The tail expression is the only place a function body hands a value back
+        // implicitly. A `return` inside it goes to the enclosing function, and a `break`
+        // to the loop or labeled block it names, and each of those checks itself against
+        // its own destination.
         if let Some((return_type, return_type_span)) = require_return_type
             && !self.coerce_returned_expr(context, return_type)?
         {
-            for (type_, span) in self.returned_types() {
-                context.equalize_types(&type_, &span, return_type, Some(return_type_span))?;
-            }
+            let (type_, span) = self.returned_expr_type();
+            context.equalize_types(&type_, &span, return_type, Some(return_type_span))?;
         }
         Ok(())
     }
 
-    /// The expression whose value the block produces, if it has one.
-    ///
-    /// `None` for a block that produces `()` -- one ending in a statement rather than in an
-    /// expression -- and for one made unreachable by a diverging statement, which
-    /// [`Self::returned_expr_type`] reports as `Never` rather than as its tail's own type.
-    fn returned_expr_mut(&mut self) -> Option<&mut Expression> {
-        if self
+    fn returned_value(&self) -> ReturnedValue<'_> {
+        if let Some(expr) = self
             .statements
             .iter()
-            .filter_map(|s| s.as_expr())
-            .any(|(expr, _semi)| expr.type_().is_never())
+            .filter_map(|statement| statement.as_expr())
+            .map(|(expr, _semi)| expr)
+            .find(|expr| expr.type_().is_never())
         {
-            return None;
+            return ReturnedValue::Diverging(expr);
         }
         self.statements
-            .iter_mut()
-            .rev()
-            .filter_map(|s| s.as_expr_mut())
-            .find_map(|(expr, semi)| semi.is_none().then_some(expr))
+            .iter()
+            .enumerate()
+            .next_back()
+            .and_then(|(index, statement)| {
+                let (expr, semi) = statement.as_expr()?;
+                semi.is_none()
+                    .then_some(ReturnedValue::Expr { index, expr })
+            })
+            .unwrap_or(ReturnedValue::Unit)
+    }
+
+    /// The expression the block reaches its end with, when there is one to rewrite.
+    ///
+    /// `None` if the block that has no final expression or diverges.
+    fn returned_expr_mut(&mut self) -> Option<&mut Expression> {
+        let ReturnedValue::Expr { index, .. } = self.returned_value() else {
+            return None;
+        };
+        self.statements
+            .get_mut(index)?
+            .as_expr_mut()
+            .map(|(expr, _semi)| expr)
     }
 
     /// Coerce the value the block produces to the type the block is required to have.
@@ -90,9 +114,8 @@ impl Block {
     /// ascribed `let`. For example, `fn f() -> *const T { g() }` where `g` returns `*mut T`
     /// is accepted.
     ///
-    /// Returns `true` when the caller must leave the two types alone for this round:
-    /// equalizing a tail that is still being inferred would pin it to the return type, and
-    /// the coercion a later round would have made then has no way back.
+    /// Returns `true` when the caller has to leave the two types alone for this round. See
+    /// [`AnalysisContext::may_still_coerce`].
     fn coerce_returned_expr(
         &mut self,
         context: &mut AnalysisContext<'_>,
@@ -101,43 +124,17 @@ impl Block {
         let Some(expr) = self.returned_expr_mut() else {
             return Ok(false);
         };
-        if let Some(coerced) =
-            coerce_deref(context, expr, return_type)?.or(coerce_pointer(expr, return_type)?)
-        {
-            *expr = coerced;
-            *context.had_progress = true;
-            return Ok(false);
-        }
-        Ok(context.strength == 0
-            && !context.ensure_full_resolution
-            && (return_type.is_ref() || return_type.is_pointer())
-            && expr.type_.has_inference_variables())
+        context.coerce(expr, return_type)
     }
 
     pub fn returned_expr_type(&self) -> (Type, Span) {
-        // A statement that diverges makes the rest of the block unreachable, so the
-        // block produces no value of its own — `fn f() -> u32 { return 1; }` is not a
-        // block of type `()`.
-        if let Some((expr, _semi)) = self
-            .statements
-            .iter()
-            .filter_map(|s| s.as_expr())
-            .find(|(expr, _semi)| expr.type_().is_never())
-        {
-            return (Type::Never, expr.syn_repr.span().into_owned());
+        match self.returned_value() {
+            ReturnedValue::Diverging(expr) => (Type::Never, expr.syn_repr.span().into_owned()),
+            ReturnedValue::Expr { expr, .. } => {
+                (expr.type_().clone(), expr.syn_repr.span().into_owned())
+            }
+            ReturnedValue::Unit => (Type::UNIT, self.syn_repr.brace_token.span.close()),
         }
-        self.statements
-            .iter()
-            .rev()
-            .find_map(|s| s.as_expr())
-            .filter(|(_expr, semi)| semi.is_none())
-            .map(|(expr, _semi)| (expr.type_().clone(), expr.syn_repr.span().into_owned()))
-            .unwrap_or_else(|| (Type::UNIT, self.syn_repr.brace_token.span.close()))
-    }
-
-    pub fn returned_types(&self) -> impl Iterator<Item = (Type, Span)> {
-        // TODO: add output type of any matching break/return expression inside the block.
-        once(self.returned_expr_type())
     }
 
     pub fn substitute_params(&self, context: SubstitutionContext<'_>) -> Result<Self> {
