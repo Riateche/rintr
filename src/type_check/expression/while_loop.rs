@@ -44,7 +44,7 @@ impl WhileLoopExpression {
             &Type::BOOL,
             None,
         ));
-        let (last_expr_type, last_expr_span) = self.body.last_expr_type();
+        let (last_expr_type, last_expr_span) = self.body.returned_expr_type();
         results.add(context.equalize_types(&last_expr_type, &last_expr_span, &Type::UNIT, None));
         // A `while` loop always produces a unit value.
         results.add(context.equalize_types(self_type, &self.syn_repr.span(), &Type::UNIT, None));

@@ -294,25 +294,40 @@ pub fn deref_steps_to_expression(
     Ok(base)
 }
 
-/// Coerce `provided` from `&T` to `*const T`, or from `&mut T` to `*mut T` or `*const T`.
+/// Coerce `provided` from `&T` to `*const T`, from `&mut T` to `*mut T` or `*const T`, or
+/// from `*mut T` to `*const T`.
 ///
 /// Returns the rewritten expression, or `None` when this is not that coercion. A reference
-/// and a raw pointer to the same type have the same representation, wide or thin, so the
-/// rewrite is an `as` cast and the cast copies the bytes across.
+/// and a raw pointer to the same type have the same representation, wide or thin, and so do
+/// the two mutabilities of a pointer, so the rewrite is an `as` cast and the cast copies the
+/// bytes across.
 pub fn coerce_pointer(base: &Expression, expected: &Type) -> Result<Option<Expression>> {
-    if base.type_.has_inference_variables() {
-        return Ok(None);
-    }
-    let (Type::Ref(provided), Type::Pointer(expected_pointer)) = (&base.type_, expected) else {
+    let Type::Pointer(expected_pointer) = expected else {
         return Ok(None);
     };
-    // A shared reference never yields a mutable pointer.
-    if expected_pointer.is_mutable() && !provided.is_mutable() {
-        return Ok(None);
-    }
-
-    let target = provided.target().clone();
-    if !expected_pointer.target().has_inference_variables() && expected_pointer.target() != &target
+    let target = match &base.type_ {
+        Type::Ref(provided) => {
+            if base.type_.has_inference_variables() {
+                return Ok(None);
+            }
+            // A shared reference never yields a mutable pointer.
+            if expected_pointer.is_mutable() && !provided.is_mutable() {
+                return Ok(None);
+            }
+            provided.target().clone()
+        }
+        // Weakening a pointer. Mutability alone decides that this is the coercion, so
+        // unlike the cases above it can be settled while the target is still an inference
+        // variable -- equalizing the rewritten expression against `expected` is what
+        // resolves the target, and a `*mut _` can reach a `*const T` no other way.
+        Type::Pointer(provided) if provided.is_mutable() && !expected_pointer.is_mutable() => {
+            provided.target().clone()
+        }
+        _ => return Ok(None),
+    };
+    if !expected_pointer.target().has_inference_variables()
+        && !target.has_inference_variables()
+        && expected_pointer.target() != &target
     {
         return Ok(None);
     }
@@ -333,9 +348,9 @@ pub fn coerce_pointer(base: &Expression, expected: &Type) -> Result<Option<Expre
         kind: ExpressionKind::Cast(CastExpression {
             base: Box::new(base.clone()),
             destination_type: expected.clone(),
-            // A reference and a raw pointer to the same type have the same representation,
-            // and both types are known here, so the action is settled now rather than left
-            // to a `resolve` pass a coercion made on the last iteration would never get.
+            // Every coercion handled here copies the source unchanged, whatever the target
+            // turns out to be, so the action is settled now rather than left to a `resolve`
+            // pass a coercion made on the last iteration would never get.
             action: Some(CastAction::Bits),
             syn_repr: Arc::new(syn_repr),
         }),

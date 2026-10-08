@@ -80,7 +80,7 @@ impl IfLetExpression {
             results.add(else_.resolve(context));
         }
 
-        let (then_type, then_span) = self.then.last_expr_type();
+        let (then_type, then_span) = self.then.returned_expr_type();
         if let Some(else_) = &self.else_ {
             results.add(context.equalize_types(
                 &then_type,

@@ -66,6 +66,13 @@ impl Statement {
         }
     }
 
+    pub fn as_expr_mut(&mut self) -> Option<(&mut Expression, Option<&Token![;]>)> {
+        match self {
+            Statement::Local(_) => None,
+            Statement::Expr(expression, semi) => Some((expression, semi.as_ref())),
+        }
+    }
+
     pub fn substitute_params(&self, context: SubstitutionContext<'_>) -> Result<Self> {
         Ok(match self {
             Statement::Local(local) => {

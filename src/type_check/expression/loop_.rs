@@ -34,7 +34,7 @@ impl LoopExpression {
         let mut new_context = context.enter_scope(ScopePathComponent::block(&self.syn_repr.body));
         results.add(self.body.resolve(&mut new_context, None));
         drop(new_context);
-        let (last_expr_type, last_expr_span) = self.body.last_expr_type();
+        let (last_expr_type, last_expr_span) = self.body.returned_expr_type();
         results.add(context.equalize_types(&last_expr_type, &last_expr_span, &Type::UNIT, None));
         // TODO: look for matching breaks inside body and equalize break value types.
         results.into()
