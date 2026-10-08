@@ -31,7 +31,7 @@ use {
         hash::{Hash, Hasher},
         sync::{Arc, LazyLock},
     },
-    syn::Ident,
+    syn::{Ident, spanned::Spanned},
 };
 
 #[derive(derive_more::Debug, Clone, PartialEq, From, Serialize, Deserialize)]
@@ -40,6 +40,11 @@ pub enum FunctionItemKind {
         #[serde(with = "serde_rc")]
         #[debug(skip)]
         Arc<syn::ItemFn>,
+    ),
+    Foreign(
+        #[serde(with = "serde_rc")]
+        #[debug(skip)]
+        Arc<syn::ForeignItemFn>,
     ),
     Associated(
         #[serde(with = "serde_rc")]
@@ -62,6 +67,7 @@ impl FunctionItemKind {
     pub fn sig(&self) -> &syn::Signature {
         match self {
             FunctionItemKind::Regular(item) => &item.sig,
+            FunctionItemKind::Foreign(item) => &item.sig,
             FunctionItemKind::Associated(item) => &item.sig,
             FunctionItemKind::NoBody(item) => &item.sig,
             FunctionItemKind::TraitDefault(item) => &item.sig,
@@ -76,6 +82,7 @@ impl FunctionItemKind {
     pub fn attrs(&self) -> &[syn::Attribute] {
         match self {
             FunctionItemKind::Regular(item) => &item.attrs,
+            FunctionItemKind::Foreign(item) => &item.attrs,
             FunctionItemKind::Associated(item) => &item.attrs,
             FunctionItemKind::NoBody(item) => &item.attrs,
             FunctionItemKind::TraitDefault(item) => &item.attrs,
@@ -312,7 +319,7 @@ impl FunctionDefinition {
                     FunctionItemKind::Regular(item) => item.clone().into(),
                     FunctionItemKind::Associated(item) => item.clone().into(),
                     FunctionItemKind::TraitDefault(item) => item.clone().into(),
-                    FunctionItemKind::NoBody(_) => {
+                    FunctionItemKind::Foreign(_) | FunctionItemKind::NoBody(_) => {
                         unreachable!()
                     }
                 };
@@ -326,6 +333,7 @@ impl FunctionDefinition {
                 );
                 FunctionImplementation::Regular(input)
             }
+            FunctionItemKind::Foreign(item) => FunctionImplementation::Foreign(item.clone()),
             FunctionItemKind::NoBody(item) => FunctionImplementation::NoBody(item.clone()),
         };
 
@@ -703,6 +711,11 @@ pub enum FunctionImplementation {
     /// Drops a value of a concrete type: runs its `Drop` implementation if it has one,
     /// then drops each of its fields.
     DropCode(Type),
+    Foreign(
+        #[serde(with = "serde_rc")]
+        #[debug(skip)]
+        Arc<syn::ForeignItemFn>,
+    ),
     NoBody(
         #[serde(with = "serde_rc")]
         #[debug(skip)]
@@ -721,6 +734,7 @@ impl FunctionImplementation {
                 definition.substitute_params(context)?,
             )),
             Self::DropCode(type_) => Ok(Self::DropCode(type_.substitute_params(context)?)),
+            Self::Foreign(item) => Ok(Self::Foreign(item.clone())),
             Self::NoBody(item) => Ok(Self::NoBody(item.clone())),
         }
     }
@@ -743,7 +757,14 @@ impl FunctionImplementation {
                 Cow::Borrowed(definition.ident().span())
             }
             FunctionImplementation::DropCode(_) => Cow::Owned(Span::call_site()),
-            FunctionImplementation::NoBody(item) => Cow::Borrowed(item.sig.ident.span()),
+            FunctionImplementation::Foreign(item) => match &item.sig.output {
+                syn::ReturnType::Default => Cow::Borrowed(item.sig.ident.span()),
+                syn::ReturnType::Type(_, type_) => type_.span(),
+            },
+            FunctionImplementation::NoBody(item) => match &item.sig.output {
+                syn::ReturnType::Default => Cow::Borrowed(item.sig.ident.span()),
+                syn::ReturnType::Type(_, type_) => type_.span(),
+            },
         }
     }
 
@@ -757,7 +778,8 @@ impl FunctionImplementation {
                 Cow::Borrowed(definition.ident().span())
             }
             FunctionImplementation::DropCode(_) => Cow::Owned(Span::call_site()),
-            FunctionImplementation::NoBody(item) => Cow::Borrowed(item.sig.ident.span()),
+            FunctionImplementation::Foreign(item) => item.sig.inputs.span(),
+            FunctionImplementation::NoBody(item) => item.sig.inputs.span(),
         }
     }
 }

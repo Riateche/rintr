@@ -1,7 +1,11 @@
+mod allocator;
+
 use {
     crate::{
         Context, Error, ErrorId, ErrorLevel, Result, WithErrSpan, bail,
-        builtins::{BuiltinFunctionInput, override_fn},
+        builtins::{
+            BuiltinFunctionInput, intrinsics::allocator::override_allocator_intrinsics, override_fn,
+        },
         context::InterpreterContext,
         ensure,
         execution::{MemoryLoad, MemoryRef, MemoryStore, call_function},
@@ -14,6 +18,8 @@ use {
 };
 
 pub fn override_intrinsics(context: &mut InterpreterContext, ub_checks: bool) -> Result<()> {
+    override_allocator_intrinsics(context)?;
+
     override_fn(context, "core::intrinsics::size_of", |input| {
         input.ensure_arg_count(1, 0)?;
         let output = input.params[0]

@@ -4,8 +4,8 @@ use {
         context::InterpreterContext,
         definitions::{
             ConstItem, ConstParameter, EnumItem, EnumVariantItem, EnumVariantValueItem,
-            FunctionItem, Parameter, StaticItem, StructItem, StructValueItem, TraitAliasItem,
-            TraitItem, TraitPath, TypeAliasItem, impl_trait_params,
+            FunctionItem, FunctionItemKind, Parameter, StaticItem, StructItem, StructValueItem,
+            TraitAliasItem, TraitItem, TraitPath, TypeAliasItem, impl_trait_params,
         },
         ensure,
         error::{Error, ErrorId, ErrorLevel, Result},
@@ -103,6 +103,43 @@ pub fn parse_visibility(
             Ok(Visibility::Restricted(scope_path.current_module_or_root()))
         }
     }
+}
+
+fn init_scopes_for_fn(
+    context: &mut InterpreterContext,
+    parent_scope_path: &ScopePath,
+    visibility: &syn::Visibility,
+    item: impl Into<FunctionItemKind>,
+) -> Result<ScopePath> {
+    let item = item.into();
+    let fn_scope_path = context.scopes.add_scope(
+        parent_scope_path,
+        ScopePathComponent::Function(item.sig().ident.clone()),
+    )?;
+    let fn_scope = context.scopes.scope_mut(&fn_scope_path)?;
+    let params = register_fn_params(fn_scope, item.sig())?;
+    let visibility = parse_visibility(
+        ItemGraph::new(&context.scopes),
+        parent_scope_path,
+        visibility,
+        ErrorLevel::Detailed,
+    )?;
+    context
+        .scopes
+        .scope_mut(parent_scope_path)?
+        .value_namespace
+        .add(
+            &item.sig().ident.clone(),
+            ValueNamespaceItem {
+                visibility,
+                kind: ValueNamespaceItemKind::Function(FunctionItem::new(
+                    fn_scope_path.clone(),
+                    params,
+                    item,
+                )),
+            },
+        )?;
+    Ok(fn_scope_path)
 }
 
 fn init_scopes_for_item(
@@ -252,36 +289,27 @@ fn init_scopes_for_item(
             }
         }
         syn::Item::Fn(item) => {
-            let fn_scope_path = context.scopes.add_scope(
-                scope_path,
-                ScopePathComponent::Function(item.sig.ident.clone()),
-            )?;
-            let fn_scope = context.scopes.scope_mut(&fn_scope_path)?;
-            let params = register_fn_params(fn_scope, &item.sig)?;
-            let visibility = parse_visibility(
-                ItemGraph::new(&context.scopes),
-                scope_path,
-                &item.vis,
-                ErrorLevel::Detailed,
-            )?;
-            context.scopes.scope_mut(scope_path)?.value_namespace.add(
-                &item.sig.ident,
-                ValueNamespaceItem {
-                    visibility,
-                    kind: ValueNamespaceItemKind::Function(FunctionItem::new(
-                        fn_scope_path.clone(),
-                        params,
-                        Arc::new(item.clone()),
-                    )),
-                },
-            )?;
+            let fn_scope_path =
+                init_scopes_for_fn(context, scope_path, &item.vis, Arc::new(item.clone()))?;
 
             for statement in &item.block.stmts {
                 init_scopes_for_statement(context, &fn_scope_path, statement)?;
             }
         }
-        syn::Item::ForeignMod(_) => {
-            // skip (unsupported)
+        syn::Item::ForeignMod(item) => {
+            // `extern {}` block doesn't introduce a new scope. Imports are not allowed inside it,
+            // and all declared items become immediately available in the parent scope.
+            for item in &item.items {
+                match item {
+                    syn::ForeignItem::Fn(item) => {
+                        init_scopes_for_fn(context, scope_path, &item.vis, Arc::new(item.clone()))?;
+                    }
+                    syn::ForeignItem::Static(_) | syn::ForeignItem::Type(_) => {
+                        // Not supported yet.
+                    }
+                    syn::ForeignItem::Macro(_) | syn::ForeignItem::Verbatim(_) | _ => {}
+                }
+            }
         }
         syn::Item::Impl(item) => {
             let impl_scope_path = context
