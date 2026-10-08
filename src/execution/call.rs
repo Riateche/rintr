@@ -159,6 +159,18 @@ pub fn call_function(
             execute_drop_code(context, type_, &arguments[0], span)?;
             Ok(output_memory.clone())
         }
+        FunctionImplementation::Foreign(item) => {
+            bail!(Error::new(
+                ErrorId::Unsupported,
+                &item.sig,
+                format!(
+                    "unsupported extern function: `{}`",
+                    function.fn_scope_path()
+                ),
+                "no implementation available for this extern function",
+                context.error_level,
+            ));
+        }
         FunctionImplementation::NoBody(item) => {
             bail!(Error::new(
                 ErrorId::Unsupported,

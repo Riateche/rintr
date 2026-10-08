@@ -805,7 +805,10 @@ fn override_fn(
         .segments
         .pop()
         .context(ErrorLevel::Detailed, "empty path")?;
-
+    syn_path.segments[0] = syn::PathSegment {
+        ident: Ident::new("crate", Span::call_site()),
+        arguments: syn::PathArguments::None,
+    };
     let parent_scope_path = resolve_path_as_module(
         context.definitions().into(),
         &package_id.root_scope_path(),
