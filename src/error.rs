@@ -303,6 +303,7 @@ pub enum ErrorId {
     InvalidConstParameterValue,
     ExpectedTypeParameter,
     MissingQSelf,
+    AmbiguousAssociatedItem,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]

@@ -5,12 +5,10 @@ use {
             Bounds, ConstParameter, ConstParameterValue, EnumItem, ImplItem, ImplItemDefinition,
             ImplRef, InherentImpl, Knowns, MethodDefinition, ParamMapping, Parameter,
             ParameterValue, ResolvedTraitImpl, StructItem, SubstitutionContext, TraitImpl,
-            TraitInstance, TraitItem, TraitItemItem, TraitPath,
+            TraitImplItem, TraitInstance, TraitItem, TraitItemItem, TraitPath,
         },
         ensure,
-        error::{
-            Context, Error, ErrorDetail, ErrorId, ErrorLevel, Result, WithErrSpan, unsupported,
-        },
+        error::{Context, Error, ErrorDetail, ErrorId, ErrorLevel, Result, WithErrSpan},
         execution::{Memory, StackConfig},
         instantiations::{Instantiations, TraitImplInstantiation, TraitImplQuery, TraitRequestKey},
         namespace::{NamespaceKind, TypeNamespaceItemKind},
@@ -716,6 +714,11 @@ impl Packages {
                 keys_to_search.push(TypeKey::Any);
             }
 
+            // Grouped by trait, because one trait can offer the name from several of its
+            // impls: `From<u32> for S`, `From<bool> for S` and `core`'s blanket
+            // `From<T> for T` all have a `from`.
+            #[allow(clippy::mutable_key_type)]
+            let mut by_trait = IndexMap::<TraitPath, Vec<TraitImplItem>>::new();
             for package in self.0.values() {
                 let items = keys_to_search
                     .iter()
@@ -726,44 +729,95 @@ impl Packages {
                     if !found_trait_impls.insert(item.trait_impl().trait_instance().clone()) {
                         continue;
                     }
-                    match self.check_associated_item(query, ImplItem::Trait(item.clone()).into()) {
-                        Ok(found_item) => {
-                            if query.only_in_scope
-                                && !item
-                                    .trait_impl()
-                                    .trait_instance()
-                                    .trait_()
-                                    .is_in_scope(query.ctx, query.from_scope_path)?
-                            {
-                                if query.error_level == ErrorLevel::Detailed {
-                                    error_details.push(ErrorDetail::new(
-                                        ErrorId::UnresolvedName,
-                                        item.ident(),
-                                        format!(
-                                            "unavailable because trait `{}` is not in scope",
-                                            item.trait_impl().trait_instance().trait_().ident()
-                                        ),
-                                        None,
-                                        query.error_level,
-                                    ));
-                                }
-                                continue;
+                    by_trait
+                        .entry(
+                            item.trait_impl()
+                                .trait_instance()
+                                .trait_()
+                                .trait_path()
+                                .clone(),
+                        )
+                        .or_default()
+                        .push(item);
+                }
+            }
+            for group in by_trait.into_values() {
+                let trait_instance = group[0].trait_impl().trait_instance();
+                let associated_item = match &group[..] {
+                    [item] => ImplItem::Trait(item.clone()).into(),
+                    // Which impl of the trait runs is decided by the arguments at the call site,
+                    // and they are not a part of this lookup: `S::from(5u32)` names
+                    // the trait's input type nowhere. So the name resolves to the trait's
+                    // own declaration with the trait's parameters left open -- the same
+                    // thing `From::from(5u32)` resolves to, only with `Self` already known
+                    // -- and inference picks the impl from there.
+                    _ => {
+                        if let Some(unknown_factory) = query.unknown_factory.as_deref_mut() {
+                            let trait_item = trait_instance.trait_().clone();
+                            let declaration = trait_item.item(query.ident)?.clone();
+                            let params = trait_item
+                                .explicit_params()
+                                .iter()
+                                .map(|param| param.unknown_value(unknown_factory))
+                                .collect();
+                            AssociatedItem::Trait {
+                                self_type: query.self_type.clone(),
+                                trait_: TraitInstance::new(trait_item, params),
+                                item: declaration,
                             }
-                            candidates.push(found_item);
-                        }
-                        Err(err) => {
-                            push_error_detail(
-                                &mut error_details,
-                                &err,
-                                query.error_level,
-                                &format!(
-                                    "{} from {} is unavailable",
-                                    item.description_for_error(),
-                                    item.trait_impl().trait_instance().description_for_error(),
+                        } else {
+                            error_details.push(ErrorDetail::new(
+                                ErrorId::UnresolvedName,
+                                group[0].ident(),
+                                format!(
+                                    "unavailable: multiple versions of {} are applicable",
+                                    trait_instance.description_for_error(),
                                 ),
-                                item.ident(),
-                            );
+                                None,
+                                query.error_level,
+                            ));
+                            continue;
                         }
+                    }
+                };
+                let item = &group[0];
+                match self.check_associated_item(query, associated_item) {
+                    Ok(found_item) => {
+                        if query.only_in_scope
+                            && !item
+                                .trait_impl()
+                                .trait_instance()
+                                .trait_()
+                                .is_in_scope(query.ctx, query.from_scope_path)?
+                        {
+                            if query.error_level == ErrorLevel::Detailed {
+                                error_details.push(ErrorDetail::new(
+                                    ErrorId::UnresolvedName,
+                                    item.ident(),
+                                    format!(
+                                        "unavailable because trait `{}` is not in scope",
+                                        item.trait_impl().trait_instance().trait_().ident()
+                                    ),
+                                    None,
+                                    query.error_level,
+                                ));
+                            }
+                            continue;
+                        }
+                        candidates.push(found_item);
+                    }
+                    Err(err) => {
+                        push_error_detail(
+                            &mut error_details,
+                            &err,
+                            query.error_level,
+                            &format!(
+                                "{} from {} is unavailable",
+                                item.description_for_error(),
+                                item.trait_impl().trait_instance().description_for_error(),
+                            ),
+                            item.ident(),
+                        );
                     }
                 }
             }
@@ -813,11 +867,14 @@ impl Packages {
                 .with_details(&error_details)
             );
         } else if candidates.len() > 1 {
-            let mut error = unsupported(
+            let mut error = Error::new(
+                ErrorId::AmbiguousAssociatedItem,
                 query.ident,
-                "multiple impl items with the same name",
+                "multiple items with the same name are available",
+                "ambiguous name",
                 query.error_level,
             );
+
             for candidate in candidates {
                 error = error.with_detail(candidate.ident(), "possible item here");
             }
@@ -2034,17 +2091,29 @@ fn infer_params_from_type_param_and_other(
         indexmap::map::Entry::Vacant(entry) => {
             entry.insert(other.clone());
         }
-        indexmap::map::Entry::Occupied(entry) => {
+        indexmap::map::Entry::Occupied(mut entry) => {
+            // A plain inference variable is the least amount of information, and a concrete
+            // type takes precedence over it rather than conflicting with it.
+            //
+            // A parameter does not take precedence over an inference variable. Otherwise,
+            // it would admit `impl<F: FnPtr> Ord for F` as a candidate
+            // for every `Self`, its bound deferred for as long as `F` is not a type.
             if entry.get() != other {
-                bail!(Error::new_spanless(
-                    ErrorId::TypeMismatch,
-                    format!(
-                        "type mismatch: expected `{}`, provided `{}`",
-                        entry.get(),
-                        other
-                    ),
-                    error_level,
-                ));
+                if other.is_inference_variable() && !entry.get().has_params() {
+                    // The answer already here stands.
+                } else if entry.get().is_inference_variable() && !other.has_params() {
+                    entry.insert(other.clone());
+                } else {
+                    bail!(Error::new_spanless(
+                        ErrorId::TypeMismatch,
+                        format!(
+                            "type mismatch: expected `{}`, provided `{}`",
+                            entry.get(),
+                            other
+                        ),
+                        error_level,
+                    ));
+                }
             }
         }
     }

@@ -567,12 +567,20 @@ impl FunctionDefinition {
         if self_type.has_params() {
             return Ok(self);
         }
-        let trait_impl = context.trait_impl(
+        // Asking for the impls rather than asserting a single impl: an argument of the trait may
+        // still be open, and then more than one of them fits. For example,
+        // `S::from(x)` is in that state
+        // until the call site says whether it is `From<u32>` or `From<bool>`.
+        // However, if there is only one candidate, it determines the trait's arguments.
+        let candidates = context.trait_impls(
             self_type,
             TraitRequest::Instance(trait_instance),
             &self.0.knowns,
             error_level,
         )?;
+        let [trait_impl] = &candidates[..] else {
+            return Ok(self);
+        };
         match trait_impl.item(&self.0.ident) {
             Ok(item) => {
                 let replacement = item
