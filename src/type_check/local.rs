@@ -131,10 +131,8 @@ impl Local {
             // Binding the pattern to the initializer's type while a coercion could still
             // change it would commit to the wrong one, and there is no way back. The
             // ascription is still applied below -- it is the type the binding really has.
-            initializer_may_still_coerce = context.strength == 0
-                && !context.ensure_full_resolution
-                && (type_ascription.is_ref() || type_ascription.is_pointer())
-                && init_value.type_.has_inference_variables();
+            initializer_may_still_coerce =
+                context.may_still_coerce(&type_ascription, &init_value.type_);
             if !initializer_may_still_coerce
                 && let Some(coerced) = coerce_deref(context, init_value, &type_ascription)?
                     .or(coerce_pointer(init_value, &type_ascription)?)

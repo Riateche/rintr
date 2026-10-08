@@ -115,6 +115,45 @@ fn loop_with_break_value() {
     );
 }
 
+/// A labeled block keeps a statement of its own -- a `break 'a x` has to land after
+/// something -- while an unlabeled block is inlined into its parent.
+#[test]
+fn labeled_block_with_break_value() {
+    assert_body!(
+        r#"
+        fn first() -> u32 {
+            'a: {
+                if true {
+                    break 'a 7u32;
+                }
+                9u32
+            }
+        }
+
+        fn main() {}
+        "#,
+        "first",
+        @"
+    fn first() -> u32 {
+        let _return: u32;
+        let _low1: bool;
+
+        'a: {
+            {
+                _low1 = true;
+                if _low1 {
+                    _return = 7u32;
+                    break 'a;
+                }
+                drop _low1;
+            }
+            _return = 9u32;
+        }
+    }
+    "
+    );
+}
+
 #[test]
 fn early_return_assigns_then_jumps() {
     assert_body!(

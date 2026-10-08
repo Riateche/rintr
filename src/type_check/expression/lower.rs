@@ -364,9 +364,12 @@ impl BlockExpression {
         type_: &Type,
         out: &mut Out,
     ) -> Result<Lowered> {
+        let place = destination.place(ctx, span, type_);
+        if let Some(label) = self.syn_repr.label() {
+            return self.lower_labeled(ctx, label.clone().into(), place, out);
+        }
         // A nested block needs no statement of its own: `lower_block` already positions its
         // drops at its end, so inlining the statements keeps them there.
-        let place = destination.place(ctx, span, type_);
         let block = ctx.lower_block(&self.block, place.as_ref())?;
         if block.temporaries.is_empty() {
             out.extend(block.statements);
@@ -376,6 +379,24 @@ impl BlockExpression {
                 temporaries: block.temporaries,
             });
         }
+        Ok(Lowered::Written(place))
+    }
+
+    /// A labeled block keeps a statement of its own, unlike an unlabeled one: `break 'a x`
+    /// writes to the block's output and jumps, and the jump needs a construct to land
+    /// after. Its body needs no `TemporaryFrame` either -- a block drops its temporaries
+    /// whichever way control leaves it.
+    fn lower_labeled(
+        &self,
+        ctx: &mut LoweringContext,
+        label: Label,
+        place: Option<Place>,
+        out: &mut Out,
+    ) -> Result<Lowered> {
+        ctx.push_labeled_block(label.clone(), place.clone());
+        let body = ctx.lower_block(&self.block, place.as_ref());
+        ctx.pop_jump_frame()?;
+        out.push(Statement::LabeledBlock { label, body: body? });
         Ok(Lowered::Written(place))
     }
 }
@@ -395,7 +416,7 @@ impl LoopExpression {
         let place = destination.place(ctx, span, type_);
         ctx.push_loop(label.clone(), place.clone());
         let body = ctx.lower_block(&self.body, None);
-        ctx.pop_loop()?;
+        ctx.pop_jump_frame()?;
         out.push(execution::Statement::Loop { label, body: body? });
         Ok(Lowered::Written(place))
     }
@@ -439,7 +460,7 @@ impl BreakExpression {
             // `break x` is an assignment to the loop's output, then a plain jump.
             Some(value) => {
                 let output = ctx
-                    .loop_output(label.as_ref(), &self.syn_repr, error_level)?
+                    .break_output(label.as_ref(), &self.syn_repr, error_level)?
                     .ok_or_else(|| {
                         crate::Error::new(
                             crate::ErrorId::BreakOutsideLoop,
@@ -453,7 +474,7 @@ impl BreakExpression {
             }
             // Check the loop exists even when there is no value to place.
             None => {
-                ctx.loop_output(label.as_ref(), &self.syn_repr, error_level)?;
+                ctx.break_output(label.as_ref(), &self.syn_repr, error_level)?;
             }
         }
         out.push(execution::Statement::Break {
@@ -648,7 +669,7 @@ impl WhileLoopExpression {
         }
 
         let body = ctx.lower_block(&self.body, None);
-        ctx.pop_loop()?;
+        ctx.pop_jump_frame()?;
 
         loop_body.push(execution::Statement::If {
             condition,

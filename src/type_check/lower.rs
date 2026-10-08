@@ -39,22 +39,25 @@ use {
     syn::{Ident, spanned::Spanned},
 };
 
-/// A loop that `break` / `continue` can target.
-struct LoopFrame {
+/// A loop or labeled block that `break` / `continue` can target.
+struct JumpFrame {
     label: Option<Label>,
-    /// Where a `break` with a value writes it, if the loop produces one.
+    /// Where a `break` with a value writes it, if the construct produces one.
     output: Option<Place>,
     /// True while this loop's own `while` condition is being lowered.
     ///
     /// An unlabelled `break` or `continue` is not permitted in `while` condition.
     in_condition: bool,
+    /// True for a labeled block, which is left only by a `break` that names its label and
+    /// cannot be `continue`d at all.
+    is_labeled_block: bool,
 }
 
 pub struct LoweringContext<'a> {
     definitions: Definitions<'a>,
     locals: IndexMap<LocalId, Type>,
     next_temp_id: u64,
-    loops: Vec<LoopFrame>,
+    jump_frames: Vec<JumpFrame>,
     return_local: LocalId,
     return_place: Place,
     /// Temporaries created by the statement currently being lowered, innermost last.
@@ -92,7 +95,7 @@ impl<'a> LoweringContext<'a> {
             definitions,
             locals,
             next_temp_id: 0,
-            loops: Vec::new(),
+            jump_frames: Vec::new(),
             return_place: Place::local(return_local.clone()),
             return_local,
             temp_scopes: Vec::new(),
@@ -129,21 +132,22 @@ impl<'a> LoweringContext<'a> {
             .context(ErrorLevel::Detailed, "no temporary scope to pop")
     }
 
-    /// The loop a `break` or `continue` targets, and the error if there is not one.
+    /// The loop or labeled block a `break` or `continue` targets, and the error if there
+    /// is not one.
     fn jump_target(
         &self,
         label: Option<&Label>,
         kind: JumpKind,
         spanned: &impl Spanned,
         error_level: ErrorLevel,
-    ) -> Result<&LoopFrame> {
+    ) -> Result<&JumpFrame> {
         let frame = match label {
             Some(label) => self
-                .loops
+                .jump_frames
                 .iter()
                 .rev()
                 .find(|frame| frame.label.as_ref().is_some_and(|frame| frame == label)),
-            None => self.loops.last(),
+            None => self.jump_frames.last(),
         };
         let frame = frame.ok_or_else(|| {
             let id = match kind {
@@ -158,6 +162,35 @@ impl<'a> LoweringContext<'a> {
                 error_level,
             )
         })?;
+        // A jump with no label goes to the innermost construct, and that one is not
+        // allowed to be a labeled block: an unlabeled jump may not leave one, nor cross it
+        // on its way to a loop further out.
+        if label.is_none() && frame.is_labeled_block {
+            let id = match kind {
+                JumpKind::Break => ErrorId::BreakWithoutLabelInLabeledBlock,
+                JumpKind::Continue => ErrorId::ContinueWithoutLabelInLabeledBlock,
+            };
+            bail!(Error::new(
+                id,
+                spanned,
+                format!("unlabeled `{kind}` inside of a labeled block"),
+                format!(
+                    "`{kind}` statements that would diverge to or \
+                     through a labeled block need to bear a label"
+                ),
+                error_level,
+            ));
+        }
+        // A labeled block runs once, so there is nothing to go back to.
+        if kind == JumpKind::Continue && frame.is_labeled_block {
+            bail!(Error::new(
+                ErrorId::ContinuePointingToLabeledBlock,
+                spanned,
+                "`continue` pointing to a labeled block",
+                "labeled blocks cannot be `continue`d",
+                error_level,
+            ));
+        }
         if label.is_none() && frame.in_condition {
             let id = match kind {
                 JumpKind::Break => ErrorId::BreakWithoutLabelInCondition,
@@ -174,8 +207,8 @@ impl<'a> LoweringContext<'a> {
         Ok(frame)
     }
 
-    /// Where a `break` targeting `label` writes its value, if that loop produces one.
-    pub fn loop_output(
+    /// Where a `break` targeting `label` writes its value, if that construct produces one.
+    pub fn break_output(
         &self,
         label: Option<&Label>,
         spanned: &impl Spanned,
@@ -199,35 +232,47 @@ impl<'a> LoweringContext<'a> {
     }
 
     pub fn push_loop(&mut self, label: Option<Label>, output: Option<Place>) {
-        self.loops.push(LoopFrame {
+        self.jump_frames.push(JumpFrame {
             label,
             output,
             in_condition: false,
+            is_labeled_block: false,
+        });
+    }
+
+    /// Push a labeled block: `break 'a x` writes to `output` and jumps to its end.
+    pub fn push_labeled_block(&mut self, label: Label, output: Option<Place>) {
+        self.jump_frames.push(JumpFrame {
+            label: Some(label),
+            output,
+            in_condition: false,
+            is_labeled_block: true,
         });
     }
 
     /// Push the loop a `while` is being built from, while its condition is lowered.
     pub fn push_while_condition(&mut self, label: Option<Label>) {
-        self.loops.push(LoopFrame {
+        self.jump_frames.push(JumpFrame {
             label,
             output: None,
             in_condition: true,
+            is_labeled_block: false,
         });
     }
 
     /// The condition is done; the loop is now an ordinary jump target.
     pub fn end_while_condition(&mut self) -> Result<()> {
-        self.loops
+        self.jump_frames
             .last_mut()
             .context(ErrorLevel::Detailed, "no loop to leave the condition of")?
             .in_condition = false;
         Ok(())
     }
 
-    pub fn pop_loop(&mut self) -> Result<()> {
-        self.loops
+    pub fn pop_jump_frame(&mut self) -> Result<()> {
+        self.jump_frames
             .pop()
-            .context(ErrorLevel::Detailed, "no loop to pop")?;
+            .context(ErrorLevel::Detailed, "no loop or labeled block to pop")?;
         Ok(())
     }
 
@@ -240,10 +285,10 @@ impl<'a> LoweringContext<'a> {
             self.temp_scopes.len()
         );
         ensure!(
-            self.loops.is_empty(),
+            self.jump_frames.is_empty(),
             ErrorLevel::Detailed,
-            "{} loop(s) left open after lowering",
-            self.loops.len()
+            "{} loop(s) or labeled block(s) left open after lowering",
+            self.jump_frames.len()
         );
         Ok(())
     }

@@ -118,7 +118,9 @@ impl Collector {
                     self.visit_block(else_block);
                 }
             }
-            Statement::Loop { body, .. } => self.visit_block(body),
+            Statement::Loop { body, .. } | Statement::LabeledBlock { body, .. } => {
+                self.visit_block(body)
+            }
             Statement::Match { scrutinee, arms } => {
                 self.read_operand(scrutinee);
                 for Arm {

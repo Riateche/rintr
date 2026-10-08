@@ -269,12 +269,24 @@ impl Statement {
             Statement::Loop { label, body: block } => loop {
                 match block.execute(body, context)? {
                     Flow::Normal => {}
-                    Flow::Continue(target, _) if targets(&target, label) => {}
-                    Flow::Break(target, _) if targets(&target, label) => return Ok(Flow::Normal),
+                    Flow::Continue(target, _) if loop_targets(&target, label) => {}
+                    Flow::Break(target, _) if loop_targets(&target, label) => {
+                        return Ok(Flow::Normal);
+                    }
                     // Aimed at an enclosing loop, or leaving the function.
                     flow => return Ok(flow),
                 }
             },
+            // A labeled block runs once, but supports labeled `break`s.
+            // Every other flow carries on outwards, to the loop
+            // or the function it belongs to.
+            Statement::LabeledBlock { label, body: block } => {
+                match block.execute(body, context)? {
+                    Flow::Normal => Ok(Flow::Normal),
+                    Flow::Break(Some(target), _) if target == *label => Ok(Flow::Normal),
+                    flow => Ok(flow),
+                }
+            }
             Statement::Match { scrutinee, arms } => {
                 context.frame.ensure_operand_initialized(scrutinee)?;
                 let (memory, _) = scrutinee.resolve(body, context)?;
@@ -358,13 +370,15 @@ impl Arm {
     }
 }
 
-/// Whether a labelled jump aims at a loop carrying `label`.
+/// Whether a jump aims at a loop carrying `loop_label`.
 ///
-/// An unlabelled jump takes the innermost loop, which is whichever one asks first.
-fn targets(target: &Option<Label>, label: &Option<Label>) -> bool {
-    match target {
+/// An unlabelled jump always takes the innermost loop, so the control flow won't propagate to outer loops.
+/// Only loops use this function. A labeled block matches its own label and nothing else, since an unlabelled
+/// jump is not allowed to leave a labeled block.
+fn loop_targets(jump_label: &Option<Label>, loop_label: &Option<Label>) -> bool {
+    match jump_label {
         None => true,
-        Some(target) => label.as_ref() == Some(target),
+        Some(target) => loop_label.as_ref() == Some(target),
     }
 }
 
