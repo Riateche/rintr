@@ -192,6 +192,10 @@ impl MemoryBuffer {
             range,
         })
     }
+
+    pub fn range(&self) -> &Range<usize> {
+        &self.range
+    }
 }
 
 #[derive(Debug, Clone)]
@@ -568,6 +572,7 @@ impl Memory {
                 Ok(OwnedMemoryBuffer {
                     memory: self.clone(),
                     buffer,
+                    deallocate: true,
                 })
             }
             btree_map::Entry::Occupied(_) => {
@@ -616,6 +621,7 @@ impl Memory {
 pub struct OwnedMemoryBuffer {
     memory: Memory,
     buffer: MemoryBuffer,
+    deallocate: bool,
 }
 
 impl OwnedMemoryBuffer {
@@ -626,10 +632,16 @@ impl OwnedMemoryBuffer {
     pub fn as_ref(&self) -> MemoryRef {
         self.buffer.as_ref()
     }
+
+    pub fn keep(&mut self) {
+        self.deallocate = false;
+    }
 }
 
 impl Drop for OwnedMemoryBuffer {
     fn drop(&mut self) {
-        self.memory.deallocate_buffer(&self.buffer);
+        if self.deallocate {
+            self.memory.deallocate_buffer(&self.buffer);
+        }
     }
 }
