@@ -534,6 +534,7 @@ fn array_reference_unsizes_to_slice_pointer() {
                 (*w)[0] = 9;
             }
             println!("{}", a[0]);
+            println!("{}", w.is_null());
 
             let c: *const [u8] = &a;
             unsafe {
@@ -557,6 +558,7 @@ fn array_reference_unsizes_to_slice_pointer() {
         "
         [1, 2, 3]
         9
+        false
         [9, 2, 3]
         [9, 2, 3]
         [9, 2, 3]

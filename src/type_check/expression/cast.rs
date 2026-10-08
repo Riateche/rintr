@@ -43,7 +43,8 @@ pub enum CastAction {
     /// Pointers of equal width (`*const T as *mut U`), `&T as *const T`, `&mut T as &T`,
     /// function pointers, and every identity cast.
     Bits,
-    /// Copy the address word and drop the metadata: conversion from a wide pointer to a thin one.
+    /// Copy the address word and drop the metadata (if any): conversion from a wide pointer to a thin one.
+    /// Conversion from another thin pointer is also allowed.
     Thin,
     /// Copy the address word and append the array's element count: `&[T; N] as &[T]`.
     ///
@@ -333,6 +334,19 @@ fn reference_cast(source: &Type, source_ref: &RefType, destination: &Type) -> Re
     Err(invalid(source, destination, NON_PRIMITIVE))
 }
 
+/// Whether a pointer to `pointee` is known to be thin while the body is still generic.
+fn is_known_thin(pointee: &Type) -> bool {
+    match pointee {
+        // `*const T` is one word for `T = u8` and two for `T = [u8]`: how wide it is belongs
+        // to the instantiation, and the body is analysed once for all of them.
+        Type::Parameter(_) | Type::AssociatedType(_) => false,
+        // `str` is as wide as a slice. A cast involving it is refused before this point,
+        // but not for its width, so nothing here should rely on that.
+        Type::Str => false,
+        _ => !pointee.is_unsized(),
+    }
+}
+
 /// Casts with a raw pointer or a function pointer on the left.
 fn pointer_cast(source: &Type, destination: &Type) -> Result<CastAction> {
     // A function pointer is one word, like any thin pointer.
@@ -357,6 +371,13 @@ fn pointer_cast(source: &Type, destination: &Type) -> Result<CastAction> {
             && (source.is_ptr_mut() || !destination.is_ptr_mut())
         {
             return Ok(CastAction::Unsize(array.length().clone()));
+        }
+        // A thin destination holds the address and nothing else.
+        // Taking the first word of the source pointer works both for thin and wide pointers,
+        // so one action serves a source of either width,
+        // including a source whose width is not settled yet.
+        if destination.pointee().is_some_and(is_known_thin) {
+            return Ok(CastAction::Thin);
         }
         return match (source_is_wide, destination_is_wide) {
             (false, true) => Err(invalid(

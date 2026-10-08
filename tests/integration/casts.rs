@@ -372,6 +372,44 @@ fn pointers_convert_to_other_pointers() {
     );
 }
 
+/// How wide `*const T` is belongs to the instantiation: one word for `T = u8`, two for
+/// `T = [u8]`. The body that casts it away is analysed once for both, so the cast has to be
+/// the one that keeps the address and nothing else either way. `core` relies on it --
+/// `is_null` is `self as *const u8` in exactly such a body.
+#[test]
+fn pointer_cast_in_a_generic_body_serves_both_widths() {
+    assert_output(
+        r#"
+        fn addr<T: ?Sized>(p: *const T) -> usize {
+            p as *const u8 as usize
+        }
+
+        fn is_it_null<T: ?Sized>(p: *const T) -> bool {
+            p.is_null()
+        }
+
+        fn main() {
+            let a = [1u8, 2, 3];
+            let thin: *const u8 = &a[0];
+            let wide: *const [u8] = &a;
+            // A wide pointer's address is its first word, which is all a thin one holds.
+            println!("{}", addr(thin) == addr(wide));
+            println!("{}", addr(wide) == 0);
+            println!("{}", wide.is_null());
+            println!("{}", is_it_null(wide));
+            println!("{}", is_it_null(thin));
+        }
+        "#,
+        "
+        true
+        false
+        false
+        false
+        false
+        ",
+    );
+}
+
 /// An array unsizes behind a reference or a raw pointer alike: the address stands and the
 /// length is written beside it.
 #[test]
