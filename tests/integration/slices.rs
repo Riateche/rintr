@@ -513,6 +513,135 @@ fn let_ascription_unsizes() {
     );
 }
 
+/// Reaching a slice pointer is one coercion, not two: `&mut [T; N]` becomes `*mut [T]`
+/// directly, with no pointer to the array in between. A raw pointer unsizes the same way a
+/// reference does, and may lose `mut` while it is at it.
+#[test]
+fn array_reference_unsizes_to_slice_pointer() {
+    assert_output(
+        r#"
+        fn show(p: *const [u8]) {
+            unsafe {
+                println!("{}", &*p);
+            }
+        }
+
+        fn main() {
+            let mut a = [1u8, 2, 3];
+            let w: *mut [u8] = &mut a;
+            unsafe {
+                println!("{}", &*w);
+                (*w)[0] = 9;
+            }
+            println!("{}", a[0]);
+
+            let c: *const [u8] = &a;
+            unsafe {
+                println!("{}", &*c);
+            }
+
+            // An argument is a coercion site too, from a reference and from a pointer.
+            show(&a);
+            show(w);
+
+            // `*mut [T; N]` reaches both slice pointers.
+            let p: *mut [u8; 3] = &mut a;
+            let thin_to_wide: *mut [u8] = p;
+            let weakened: *const [u8] = p;
+            unsafe {
+                println!("{}", &*thin_to_wide);
+                println!("{}", &*weakened);
+            }
+        }
+        "#,
+        "
+        [1, 2, 3]
+        9
+        [9, 2, 3]
+        [9, 2, 3]
+        [9, 2, 3]
+        [9, 2, 3]
+        [9, 2, 3]
+        ",
+    );
+}
+
+/// A coercion never grants access the source did not have: it cannot hand out a mutable
+/// pointer to a shared reference's target, nor add `mut` back to a `*const`.
+#[test]
+fn unsizing_to_a_pointer_does_not_grant_mutability() {
+    assert_error!(
+        r#"
+        fn main() {
+            let a = [1u8, 2, 3];
+            let w: *mut [u8] = &a;
+            println!("{}", 1);
+        }
+        "#,
+        @"
+    Error: type mismatch: expected `&[u8; 3]`, provided `*mut [u8]`
+       ╭─[ main.rs:3:9 ]
+       │
+     3 │     let w: *mut [u8] = &a;
+       │         ┬              ─┬
+       │         ╰────────────────── type mismatch
+       │                         │
+       │                         ╰── expected type `&[u8; 3]` based on this
+    ───╯
+    "
+    );
+}
+
+#[test]
+fn const_slice_pointer_does_not_regain_mutability() {
+    assert_error!(
+        r#"
+        fn main() {
+            let mut a = [1u8, 2, 3];
+            let c: *const [u8; 3] = &mut a;
+            let w: *mut [u8] = c;
+            println!("{}", 1);
+        }
+        "#,
+        @"
+    Error: type mismatch: expected `*const [u8; 3]`, provided `*mut [u8]`
+       ╭─[ main.rs:4:9 ]
+       │
+     4 │     let w: *mut [u8] = c;
+       │         ┬              ┬
+       │         ╰───────────────── type mismatch
+       │                        │
+       │                        ╰── expected type `*const [u8; 3]` based on this
+    ───╯
+    "
+    );
+}
+
+/// The element type still has to match: unsizing renames the length, not the items.
+#[test]
+fn unsizing_to_a_pointer_keeps_the_element_type() {
+    assert_error!(
+        r#"
+        fn main() {
+            let a = [1u8, 2, 3];
+            let w: *const [u16] = &a;
+            println!("{}", 1);
+        }
+        "#,
+        @"
+    Error: type mismatch: expected `&[u8; 3]`, provided `*const [u16]`
+       ╭─[ main.rs:3:9 ]
+       │
+     3 │     let w: *const [u16] = &a;
+       │         ┬                 ─┬
+       │         ╰───────────────────── type mismatch
+       │                            │
+       │                            ╰── expected type `&[u8; 3]` based on this
+    ───╯
+    "
+    );
+}
+
 /// Unsizing is available to the compiler's own searches, never to a `*` the user wrote --
 /// `[T; N]` has no `Deref`, and `*a` on an array is not Rust.
 #[test]
