@@ -150,7 +150,7 @@ impl<'a> AnalysisContext<'a> {
             let types_spans = [(type1, span1), (type2, span2.unwrap_or(span1))];
             for (type_, span) in types_spans {
                 if type_.has_unknowns() {
-                    let message = if type_.is_unknown() || type_.is_generic_parameter() {
+                    let message = if type_.is_unknown() || type_.is_parameter() {
                         "cannot infer type of this expression".to_owned()
                     } else {
                         format!("cannot fully infer type `{type_}`")
