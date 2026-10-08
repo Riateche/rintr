@@ -75,21 +75,38 @@ impl Local {
         } else {
             (syn_repr.pat.clone(), None)
         };
+        // The bindings the pattern introduces are not in scope in the initializer or in
+        // the `else` block of a `let ... else`: `let a = a + 1;` reads the `a` that previously
+        // existed. The pattern is still built first, so that its bindings keep their
+        // place in the order inference variables are created in, and temporarily taken out of scope
+        // while the initializer is being built.
+        let first_new_binding_index = context.binding_frames.last()?.bindings().len();
+        let pattern = Pattern::new(pattern, context)?;
+        let new_bindings = context
+            .binding_frames
+            .last_mut()?
+            .split_off_bindings(first_new_binding_index);
+        let init_value = syn_repr
+            .init
+            .as_ref()
+            .map(|init| Expression::new((*init.expr).clone(), context))
+            .transpose()?
+            .map(LocalInitValue::Expression);
+        let diverge = syn_repr
+            .init
+            .as_ref()
+            .and_then(|init| init.diverge.as_ref())
+            .map(|(_, expr)| Expression::new((**expr).clone(), context))
+            .transpose()?;
+        context
+            .binding_frames
+            .last_mut()?
+            .extend_bindings(new_bindings);
         Ok(Self {
-            pattern: Pattern::new(pattern, context)?,
+            pattern,
             type_ascription,
-            init_value: syn_repr
-                .init
-                .as_ref()
-                .map(|init| Expression::new((*init.expr).clone(), context))
-                .transpose()?
-                .map(LocalInitValue::Expression),
-            diverge: syn_repr
-                .init
-                .as_ref()
-                .and_then(|init| init.diverge.as_ref())
-                .map(|(_, expr)| Expression::new((**expr).clone(), context))
-                .transpose()?,
+            init_value,
+            diverge,
             syn_repr: Arc::new(syn_repr).into(),
         })
     }

@@ -68,6 +68,20 @@ impl BindingFrame {
         self.bindings.push(binding);
     }
 
+    /// Take the bindings added since the frame held `len` of them out of scope.
+    ///
+    /// A `let` needs this: its pattern is built first, so that the bindings it introduces
+    /// -- and the inference variables that come with them -- are created in source order,
+    /// but they must not be visible while its initializer is built.
+    pub fn split_off_bindings(&mut self, index: usize) -> Vec<Binding> {
+        self.bindings.split_off(index)
+    }
+
+    /// Bring bindings taken out by [`Self::take_bindings_from`] back into scope.
+    pub fn extend_bindings(&mut self, bindings: Vec<Binding>) {
+        self.bindings.extend(bindings);
+    }
+
     pub fn kind(&self) -> BindingFrameKind {
         self.kind
     }

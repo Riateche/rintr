@@ -191,3 +191,52 @@ fn scope_inaccessible_in_const() {
     "
     );
 }
+
+/// The bindings a `let` introduces are not in scope in its own initializer, so the
+/// initializer of a shadowing `let` reads the binding it shadows.
+#[test]
+fn shadowing_let_initializer_reads_previous_binding() {
+    assert_output(
+        r#"
+        fn main() {
+            let a = 1;
+            let a = a + 1;
+            let a: u64 = a as u64 + 1;
+            println!("{}", a);
+
+            let (b, c) = (1, 2);
+            let (b, c) = (c, b);
+            println!("{}", b);
+            println!("{}", c);
+
+            let d = 5;
+            let d = { d * 2 };
+            println!("{}", d);
+        }
+        "#,
+        "
+        3
+        2
+        1
+        10
+        ",
+    );
+}
+
+/// `let ... else` binds nothing in the scrutinee either, nor in the `else` block.
+#[test]
+fn shadowing_let_else_scrutinee_reads_previous_binding() {
+    assert_output(
+        r#"
+        fn main() {
+            let v = Some(7);
+            let Some(v) = v else {
+                println!("{}", 0);
+                return;
+            };
+            println!("{}", v);
+        }
+        "#,
+        "7",
+    );
+}
