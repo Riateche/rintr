@@ -294,18 +294,24 @@ pub fn deref_steps_to_expression(
     Ok(base)
 }
 
-/// Coerce `provided` from `&T` to `*const T`, from `&mut T` to `*mut T` or `*const T`, or
-/// from `*mut T` to `*const T`.
+/// Coerce `provided` to a raw pointer:
+/// * from `&T` to `*const T`
+/// * from `&mut T` to `*mut T` or `*const T`
+/// * from `*mut T` to `*const T`
+/// * from any of the above to the matching pointer to a slice when the pointee is an array.
 ///
-/// Returns the rewritten expression, or `None` when this is not that coercion. A reference
-/// and a raw pointer to the same type have the same representation, wide or thin, and so do
-/// the two mutabilities of a pointer, so the rewrite is an `as` cast and the cast copies the
-/// bytes across.
+/// Returns the rewritten expression, or `None` when this is not that coercion. The rewrite
+/// is the `as` cast that performs the same conversion: a reference and a raw pointer to the
+/// same type have the same representation, wide or thin, as do the two mutabilities of a
+/// pointer, and unsizing an array keeps the address and writes the length beside it.
 pub fn coerce_pointer(base: &Expression, expected: &Type) -> Result<Option<Expression>> {
+    if base.type_ == *expected {
+        return Ok(None);
+    }
     let Type::Pointer(expected_pointer) = expected else {
         return Ok(None);
     };
-    let target = match &base.type_ {
+    let provided_target = match &base.type_ {
         Type::Ref(provided) => {
             if base.type_.has_inference_variables() {
                 return Ok(None);
@@ -316,21 +322,37 @@ pub fn coerce_pointer(base: &Expression, expected: &Type) -> Result<Option<Expre
             }
             provided.target().clone()
         }
-        // Weakening a pointer. Mutability alone decides that this is the coercion, so
-        // unlike the cases above it can be settled while the target is still an inference
-        // variable -- equalizing the rewritten expression against `expected` is what
-        // resolves the target, and a `*mut _` can reach a `*const T` no other way.
-        Type::Pointer(provided) if provided.is_mutable() && !expected_pointer.is_mutable() => {
+        // Weakening a pointer, unsizing one, or both at once. Gaining `mut` is the only case
+        // that is not allowed. Mutability alone decides that this is the
+        // coercion, so unlike the cases above it can be settled while the target is still
+        // an inference variable -- equalizing the rewritten expression against `expected`
+        // is what resolves the target, and a `*mut _` can reach a `*const T` no other way.
+        Type::Pointer(provided) if provided.is_mutable() || !expected_pointer.is_mutable() => {
             provided.target().clone()
         }
         _ => return Ok(None),
     };
-    if !expected_pointer.target().has_inference_variables()
-        && !target.has_inference_variables()
-        && expected_pointer.target() != &target
+    let expected_target = expected_pointer.target();
+    let (target, action) = if expected_target == &provided_target
+        || expected_target.has_inference_variables()
+        || provided_target.has_inference_variables()
     {
+        // The pointee stands as it is, and so do the bytes. A pointee still being inferred
+        // is left to the equalization that follows, which can only settle on this type.
+        (provided_target, CastAction::Bits)
+    } else if let (Type::Array(array), Type::Slice(slice)) = (&provided_target, expected_target)
+        && array.item() == slice.item()
+    {
+        // `&mut [T; N]` -> `*mut [T]`, or `*mut [T; N]` -> `*const [T]`: the address stands
+        // and the array's length becomes the pointer's. Reaching a slice pointer takes this
+        // one step, the same one `as` makes -- there is no pointer to an array in between.
+        (
+            expected_target.clone(),
+            CastAction::Unsize(array.length().clone()),
+        )
+    } else {
         return Ok(None);
-    }
+    };
     let expected = Type::Pointer(PointerType::new(target, expected_pointer.is_mutable()));
     let span = base.syn_repr.span().into_owned();
     let syn_repr = syn::ExprCast {
@@ -348,10 +370,10 @@ pub fn coerce_pointer(base: &Expression, expected: &Type) -> Result<Option<Expre
         kind: ExpressionKind::Cast(CastExpression {
             base: Box::new(base.clone()),
             destination_type: expected.clone(),
-            // Every coercion handled here copies the source unchanged, whatever the target
-            // turns out to be, so the action is settled now rather than left to a `resolve`
-            // pass a coercion made on the last iteration would never get.
-            action: Some(CastAction::Bits),
+            // Both sides are settled by the time the action is chosen above, so it is
+            // recorded now rather than left to a `resolve` pass that a coercion made on the
+            // last iteration would never get.
+            action: Some(action),
             syn_repr: Arc::new(syn_repr),
         }),
     }))
