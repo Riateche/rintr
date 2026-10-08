@@ -543,3 +543,40 @@ fn associated_type_from_failed_impl() {
     "
     );
 }
+
+/// `core` is both where the impls on a primitive live and where the impls on pointers
+/// themselves live, and a pointer's owning package is its target's. A pointer to a
+/// primitive used to be looked up in `core` twice, which found the one `is_null` twice and
+/// reported the two copies as conflicting candidates.
+#[test]
+fn method_on_pointer_to_primitive() {
+    assert_output(
+        r#"
+        struct S(i32);
+
+        fn main() {
+            let x = 5;
+            let p: *const i32 = &x;
+            println!("{}", p.is_null());
+
+            let mut y = 7;
+            let q: *mut i32 = &mut y;
+            println!("{}", q.is_null());
+
+            let s = S(1);
+            let ps: *const S = &s;
+            println!("{}", ps.is_null());
+
+            let c = core::cell::Cell::new(3);
+            let pc: *const core::cell::Cell<i32> = &c;
+            println!("{}", pc.is_null());
+        }
+        "#,
+        "
+        false
+        false
+        false
+        false
+        ",
+    );
+}

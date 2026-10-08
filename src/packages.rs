@@ -589,10 +589,9 @@ impl Packages {
     fn associated_item(&self, query: &mut AssociatedItemQuery<'_>) -> Result<ImplItemDefinition> {
         let receiver_owner_package = query.self_type.owner_package();
         let mut possible_packages = vec![receiver_owner_package];
-        if receiver_owner_package == &*LANGUAGE_PRELUDE_PACKAGE_ID {
-            possible_packages.push(&*CORE_PACKAGE_ID);
-        }
-        if query.self_type.is_pointer() {
+        if (receiver_owner_package == &*LANGUAGE_PRELUDE_PACKAGE_ID || query.self_type.is_pointer())
+            && receiver_owner_package != &*CORE_PACKAGE_ID
+        {
             possible_packages.push(&*CORE_PACKAGE_ID);
         }
         let self_key = TypeKey::of(query.self_type);
