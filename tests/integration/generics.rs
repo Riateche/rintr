@@ -1935,3 +1935,108 @@ fn type_parameter_is_implicitly_sized() {
     "
     );
 }
+
+/// The trait a `?` bound names is resolved like any other path, and has to turn out to be
+/// the one `Sized`: it is the implicit bound that the `?` withdraws.
+#[test]
+fn relaxed_bound_can_be_a_renamed_sized() {
+    assert_output(
+        r#"
+        use core::marker::Sized as S;
+
+        fn id<T: ?S>(p: *const T) -> *const T {
+            p
+        }
+
+        fn main() {
+            let a = [1u32, 2, 3];
+            let s = id(&a as &[u32] as *const [u32]);
+            unsafe {
+                println!("{}", &*s);
+            }
+        }
+        "#,
+        "[1, 2, 3]",
+    );
+}
+
+#[test]
+fn relaxed_bound_on_another_trait() {
+    assert_error!(
+        r#"
+        fn id<T: ?Copy>(p: *const T) -> *const T {
+            p
+        }
+
+        fn main() {
+            let x = 5u32;
+            println!("{}", id(&x) as usize == 0);
+        }
+        "#,
+        @"
+    Error: bound modifier `?` can only be applied to `Sized`
+       ╭─[ main.rs:1:10 ]
+       │
+     1 │ fn id<T: ?Copy>(p: *const T) -> *const T {
+       │          ──┬──
+       │            ╰──── not `Sized`
+    ───╯
+    "
+    );
+}
+
+/// A `Sized` of one's own is not the `Sized` a `?` bound may name, and shadowing the real
+/// one leaves `?Sized` with nothing it can mean.
+#[test]
+fn relaxed_bound_on_a_trait_named_sized() {
+    assert_error!(
+        r#"
+        trait Sized {}
+
+        fn id<T: ?Sized>(p: *const T) -> *const T {
+            p
+        }
+
+        fn main() {
+            let x = 5u32;
+            println!("{}", id(&x) as usize == 0);
+        }
+        "#,
+        @"
+    Error: bound modifier `?` can only be applied to `Sized`
+       ╭─[ main.rs:3:10 ]
+       │
+     3 │ fn id<T: ?Sized>(p: *const T) -> *const T {
+       │          ───┬──
+       │             ╰──── not `Sized`
+    ───╯
+    "
+    );
+}
+
+#[test]
+fn relaxed_bound_on_a_struct_named_sized() {
+    assert_error!(
+        r#"
+        struct Sized;
+
+        fn id<T: ?Sized>(p: *const T) -> *const T {
+            p
+        }
+
+        fn main() {
+            let x = 5u32;
+            println!("{}", id(&x) as usize == 0);
+        }
+        "#,
+        @"
+    Error: expected trait, provided struct `crate::Sized`
+       ╭─[ main.rs:3:11 ]
+       │
+     3 │ fn id<T: ?Sized>(p: *const T) -> *const T {
+       │           ──┬──
+       │             ╰──── not a trait
+    ───╯
+    "
+    );
+}
