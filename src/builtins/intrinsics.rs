@@ -144,6 +144,7 @@ pub fn override_intrinsics(context: &mut InterpreterContext, ub_checks: bool) ->
     override_fn(context, "core::ptr::drop_in_place", drop_in_place)?;
     override_fn(context, "core::intrinsics::transmute", transmute)?;
     override_fn(context, "core::intrinsics::transmute_unchecked", transmute)?;
+    override_fn(context, "core::intrinsics::offset", offset)?;
     Ok(())
 }
 
@@ -651,4 +652,63 @@ where
             input.output_memory,
         ),
     }
+}
+
+fn offset(input: BuiltinFunctionInput<'_, '_, '_>) -> Result<MemoryRef> {
+    input.ensure_arg_count(2, 2)?;
+    let ptr_type = input.params[0]
+        .as_type()
+        .context(ErrorLevel::Detailed, "expected type parameter")
+        .or_err_span(input.call_span)?;
+    let ptr_type = ptr_type.as_pointer().ok_or_else(|| {
+        Error::new(
+            ErrorId::InvalidMonomorphization,
+            input.call_span,
+            format!(
+                "invalid `Ptr` type: expected a pointer, got {}",
+                ptr_type.description_for_error()
+            ),
+            "unsupported type",
+            ErrorLevel::Detailed,
+        )
+    })?;
+    if ptr_type.target().is_unsized() {
+        bail!(Error::new(
+            ErrorId::InvalidMonomorphization,
+            input.call_span,
+            format!(
+                "invalid `Ptr` type: expected a pointer to a sized type, but `{}` is unsized",
+                ptr_type.target()
+            ),
+            "unsupported type",
+            ErrorLevel::Detailed,
+        ));
+    }
+    let ptr_value = input.arguments[0].value.load_value::<usize>()?;
+
+    let delta_type = input.params[1]
+        .as_type()
+        .context(ErrorLevel::Detailed, "expected type parameter")
+        .or_err_span(input.call_span)?;
+    let output_ptr_value = if delta_type == &Type::USIZE {
+        let offset = input.arguments[1].value.load_value::<usize>()?;
+        ptr_value.checked_add(offset)
+    } else if delta_type == &Type::ISIZE {
+        let offset = input.arguments[1].value.load_value::<isize>()?;
+        ptr_value.checked_add_signed(offset)
+    } else {
+        bail!(Error::new(
+            ErrorId::InvalidMonomorphization,
+            input.call_span,
+            format!(
+                "invalid `Delta` type: expected `usize` or `isize`, provided {}",
+                delta_type
+            ),
+            "unsupported type",
+            ErrorLevel::Detailed,
+        ));
+    };
+    let output_ptr_value =
+        output_ptr_value.context(ErrorLevel::Detailed, "overflow in offset intrinsic")?;
+    input.output_memory.store_and_clone(&output_ptr_value)
 }

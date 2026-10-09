@@ -505,6 +505,14 @@ impl Type {
             None
         }
     }
+
+    pub fn as_pointer(&self) -> Option<&PointerType> {
+        if let Self::Pointer(v) = self {
+            Some(v)
+        } else {
+            None
+        }
+    }
 }
 
 /// Iterator over a type and all types nested inside it. See [`Type::all_inner_types`].
