@@ -115,7 +115,8 @@ pub struct AnalysisContext<'a> {
     /// ≥1 - infer right side of binary based on trait impls;
     /// ≥1 - if condition;
     /// <2 - promote errors ignored, ≥2 - promote errors returned;
-    /// 3 - numeric type fallback;
+    /// 3 - numeric type fallback, except where an operator may still constrain the
+    ///     literal (see `defer_numeric_fallback`);
     /// 4 (max) - lets promotion see the types the fallback settled on. Promotion reads
     ///     operand types recorded by the previous pass, so `1 == 2` and `2.ne(x)` can
     ///     only resolve an iteration after the fallback ran.
@@ -126,6 +127,15 @@ pub struct AnalysisContext<'a> {
     /// after other transformations, such as successful resolution of a method or cast,
     /// or successful promotion of an expression to another expression.
     pub had_progress: &'a mut bool,
+    /// Set while resolving the right operand of a binary operator whose left operand's
+    /// type is not known yet.
+    ///
+    /// The numeric fallback commits to a type,
+    /// so a literal the enclosing operator is still about to constrain must not take it.
+    /// For example, in `x << 1 | 1` the shift's own type is only known once its amount has defaulted
+    /// to `i32`; defaulting the `| 1` in that same pass would ask for `usize: BitOr<i32>`
+    /// instead of letting the impl lookup settle it on `usize` a pass later.
+    pub defer_numeric_fallback: bool,
     pub unknown_factory: &'a mut UnknownFactory,
     pub current_type_substitutions: &'a mut ParamMapping,
     pub new_type_substitutions: &'a mut ParamMapping,
@@ -294,6 +304,7 @@ impl<'a> AnalysisContext<'a> {
             break_targets: self.break_targets,
             strength: self.strength,
             had_progress: self.had_progress,
+            defer_numeric_fallback: self.defer_numeric_fallback,
             unknown_factory: self.unknown_factory,
             current_type_substitutions: self.current_type_substitutions,
             new_type_substitutions: self.new_type_substitutions,

@@ -135,6 +135,7 @@ pub fn resolve_function_or_const(
         locals: &mut locals,
         scope_path: input.scope_path.clone(),
         had_progress: &mut had_progress,
+        defer_numeric_fallback: false,
         unknown_factory: &mut unknown_factory,
         // Building the expression tree below happens once and its errors are reported
         // directly, so it needs full detail. The resolution loop lowers this to
