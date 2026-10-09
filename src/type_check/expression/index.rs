@@ -65,9 +65,12 @@ struct IndexDispatch {
 
 /// Information about index operation on a type.
 enum IndexInfo {
-    /// The base type still has inference variables, or several `Index<_>` impls still
-    /// match; ask again on a later iteration.
+    /// Nothing can be said yet: the base type is not settled enough to tell even the `Idx`,
+    /// or several `Index<_>` impls still match. Ask again on a later iteration.
     Unknown,
+    /// Every impl that could still apply to a half-inferred base type is indexed by this
+    /// `Idx`, so the index can be inferred, but the call cannot be bound yet.
+    IndexTypeOnly(Type),
     /// No `Index` impl. Whether that is an error is the caller's decision.
     NoIndex,
     /// `Index` is implemented but `IndexMut` is not, and a mutable use was asked for.
@@ -173,11 +176,14 @@ fn accepted_index_types(
         std::slice::from_ref(index_type)
     };
 
+    // The answer is needed now and nothing revisits it, so the `where` clause has to be
+    // decided rather than taken on faith -- otherwise a half-inferred `[T; N]` accepts every
+    // integer, `[T]: Index<i8>` being undecidable for as long as `T` is.
+    let definitions = context.definitions.with_strict_bounds();
     let mut accepted = Vec::new();
     for proposal in proposals {
         let instance = index_trait(context, false, proposal)?;
-        if context
-            .definitions
+        if definitions
             .trait_impl(
                 type_,
                 TraitRequest::Instance(&instance),
@@ -200,12 +206,13 @@ fn index_lookup(
     mutable: bool,
     span: &Span,
 ) -> Result<IndexInfo> {
-    // Binding the call to whatever impl happens to match a half-inferred type would commit
-    // to it; wait for the type instead. The index type is deliberately not checked: an
-    // unsuffixed literal is inferred *from* the impl that turns up here.
-    if type_.has_inference_variables() {
-        return Ok(IndexInfo::Unknown);
-    }
+    // Binding the call to whatever impl happens to match a half-inferred base type would
+    // commit to it, so while the base is unsettled the answer stops at the `Idx`: the
+    // candidates below are collected by asking which `Index<I>` impls apply, and an impl
+    // ruled out by a bound that cannot hold for any `T` is ruled out already. The index
+    // type is deliberately not checked -- an unsuffixed literal is inferred *from* the
+    // impl that turns up here.
+    let base_is_settled = !type_.has_inference_variables();
     let error_level = context.error_level;
 
     let impls_from_bounds = context.knowns.trait_impls(type_);
@@ -228,6 +235,9 @@ fn index_lookup(
         let Some(index_type) = select_index_type(&candidates_from_bounds, index_type) else {
             return Ok(IndexInfo::Unknown);
         };
+        if !base_is_settled {
+            return Ok(IndexInfo::IndexTypeOnly(index_type));
+        }
         let index = index_trait(context, false, &index_type)?;
         let wanted = if mutable {
             let wanted = index_trait(context, true, &index_type)?;
@@ -293,6 +303,9 @@ fn index_lookup(
     let Some(index_type) = select_index_type(&candidates, index_type) else {
         return Ok(IndexInfo::Unknown);
     };
+    if !base_is_settled {
+        return Ok(IndexInfo::IndexTypeOnly(index_type));
+    }
 
     let index = index_trait(context, false, &index_type)?;
     let index_impl = context.definitions.trait_impl(
@@ -347,6 +360,15 @@ fn find_index_impl(
     mutable: bool,
     span: &Span,
 ) -> Result<(Vec<DerefStep>, IndexInfo)> {
+    // Finding nothing along the chain means the base is not indexable -- unless it is not
+    // settled yet, in which case the type it settles on may well be.
+    let not_found = || {
+        if base_type.has_inference_variables() {
+            IndexInfo::Unknown
+        } else {
+            IndexInfo::NoIndex
+        }
+    };
     let mut steps = Vec::new();
     let mut current = base_type.clone();
     loop {
@@ -354,12 +376,15 @@ fn find_index_impl(
             IndexInfo::NoIndex => {
                 // Continue to deref lookup.
             }
-            info @ (IndexInfo::Unknown | IndexInfo::NoIndexMut | IndexInfo::Found(_)) => {
+            info @ (IndexInfo::Unknown
+            | IndexInfo::IndexTypeOnly(_)
+            | IndexInfo::NoIndexMut
+            | IndexInfo::Found(_)) => {
                 return Ok((steps, info));
             }
         }
         if steps.len() >= MAX_AUTODEREF_STEPS {
-            return Ok((steps, IndexInfo::NoIndex));
+            return Ok((steps, not_found()));
         }
         match deref_lookup(context, &current, mutable, DerefPurpose::Auto, span)? {
             TypeDerefInfo::Step(step) => {
@@ -370,7 +395,7 @@ fn find_index_impl(
             // complaint as the indexable type not being mutably indexable.
             TypeDerefInfo::NoDerefMut => return Ok((steps, IndexInfo::NoIndexMut)),
             TypeDerefInfo::Unknown => return Ok((steps, IndexInfo::Unknown)),
-            TypeDerefInfo::NoDeref => return Ok((steps, IndexInfo::NoIndex)),
+            TypeDerefInfo::NoDeref => return Ok((steps, not_found())),
         }
     }
 }
@@ -438,6 +463,16 @@ impl IndexExpression {
                 "`Index` is not implemented",
                 context.error_level,
             ))),
+            // The base is not settled, so there is no `Output` to publish yet, but the
+            // index is already known -- and inferring it here is what keeps an unsuffixed
+            // one out of the numeric fallback, which would settle it on `i32` and leave no
+            // impl that accepts it.
+            IndexInfo::IndexTypeOnly(found) => results.add(context.equalize_types(
+                &self.index.type_,
+                &self.index.syn_repr.span(),
+                &found,
+                Some(&span),
+            )),
             // Not yet inferred: this is the one case worth waiting on, so report it only
             // once the loop has given up.
             IndexInfo::Unknown if !context.ensure_full_resolution => {}
@@ -496,7 +531,9 @@ impl IndexExpression {
             )),
             // `resolve` reports the missing impl, so that it is reported once, at the right
             // strength, pointing at the brackets.
-            IndexInfo::NoIndex | IndexInfo::Unknown => return Ok(None),
+            IndexInfo::NoIndex | IndexInfo::Unknown | IndexInfo::IndexTypeOnly(_) => {
+                return Ok(None);
+            }
         };
 
         tracing::trace!(

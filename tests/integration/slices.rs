@@ -816,3 +816,30 @@ fn array_as_slice_disallows_ptr_mut_to_ref_mut() {
     "#
     );
 }
+
+/// The slice itself is the indexed place, with no reference to step through first.
+#[test]
+fn index_slice_directly() {
+    assert_output(
+        r#"
+        fn show(s: &[i32]) {
+            println!("{}", (*s)[0]);
+        }
+
+        fn bump(s: &mut [i32]) {
+            (*s)[2] = 7;
+        }
+
+        fn main() {
+            let mut a = [1, 2, 3];
+            show(&a);
+            bump(&mut a);
+            println!("{}", a);
+        }
+        "#,
+        "
+        1
+        [1, 2, 7]
+        ",
+    );
+}

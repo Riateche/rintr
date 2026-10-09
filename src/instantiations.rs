@@ -52,6 +52,9 @@ pub enum TraitRequestKey {
 pub struct TraitImplQuery {
     pub type_: Type,
     pub trait_: TraitRequestKey,
+    /// Whether the search was made with [`Definitions::with_strict_bounds`]: the two modes
+    /// answer differently, so they cannot share an entry.
+    pub strict_bounds: bool,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]

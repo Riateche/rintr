@@ -1051,6 +1051,7 @@ impl Packages {
         let key = TraitImplQuery {
             type_: type_.clone(),
             trait_: trait_.to_key(),
+            strict_bounds: ctx.strict_bounds(),
         };
         let (candidates, details) =
             ctx.instantiations
@@ -1571,6 +1572,9 @@ pub struct Definitions<'a> {
     pub stack_config: StackConfig,
     /// Definitions with their type arguments applied, memoized across all packages.
     pub instantiations: &'a Instantiations,
+    /// Whether a bound that cannot be decided counts as unsatisfied. See
+    /// [`Self::with_strict_bounds`].
+    strict_bounds: bool,
 }
 
 impl<'a> Definitions<'a> {
@@ -1585,7 +1589,21 @@ impl<'a> Definitions<'a> {
             memory,
             stack_config,
             instantiations,
+            strict_bounds: false,
         }
+    }
+
+    /// Produce a context object with `strict_bounds` flag enabled.
+    /// Use it for a speculative question -- "would this impl apply?" -- whose answer is
+    /// needed now and is not going to be revisited.
+    pub fn with_strict_bounds(mut self) -> Self {
+        self.strict_bounds = true;
+        self
+    }
+
+    /// Whether an undecidable bound counts as unsatisfied.
+    pub fn strict_bounds(&self) -> bool {
+        self.strict_bounds
     }
 
     fn packages(&self) -> &'a Packages {
