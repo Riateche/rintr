@@ -372,6 +372,62 @@ fn pointers_convert_to_other_pointers() {
     );
 }
 
+/// `str` is as wide as `[u8]`: an address and a byte count. So it casts like any other
+/// unsized pointee -- to a thin pointer by keeping the address, and to `*const [u8]` by
+/// keeping both words.
+#[test]
+fn str_casts_behind_a_pointer() {
+    assert_output(
+        r#"
+        fn main() {
+            let s = "abc";
+            let thin = s as *const str as *const u8;
+            unsafe {
+                println!("{}", *thin);
+                println!("{}", *thin.add(2));
+            }
+            println!("{}", *unsafe { &*s.as_ptr() });
+
+            let bytes = s as *const str as *const [u8];
+            println!("{}", unsafe { (*bytes).len() });
+
+            // Back to `*const str`: both words carried over, so the address still stands.
+            let back = bytes as *const str;
+            println!("{}", back as *const u8 as usize == thin as usize);
+        }
+        "#,
+        "
+        97
+        99
+        97
+        3
+        true
+        ",
+    );
+}
+
+/// A wide pointer has no address that fits in an integer, `str` included.
+#[test]
+fn refuses_str_pointer_as_integer() {
+    assert_error!(
+        r#"
+        fn main() {
+            let s = "abc";
+            println!("{}", s as *const str as usize);
+        }
+        "#,
+        @r#"
+    Error: unable to cast from type `*const str` to primitive type `usize`
+       ╭─[ main.rs:3:36 ]
+       │
+     3 │     println!("{}", s as *const str as usize);
+       │                                    ─┬
+       │                                     ╰── only a thin pointer has an address that fits in an integer
+    ───╯
+    "#
+    );
+}
+
 /// How wide `*const T` is belongs to the instantiation: one word for `T = u8`, two for
 /// `T = [u8]`. The body that casts it away is analysed once for both, so the cast has to be
 /// the one that keeps the address and nothing else either way. `core` relies on it --
