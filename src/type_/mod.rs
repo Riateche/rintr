@@ -311,9 +311,9 @@ impl Type {
     }
 
     /// Whether a reference or pointer to this type has to carry metadata beside the address.
-    // TODO: `str` belongs here too, once it has a runtime representation at all.
+    // TODO: structs can be unsized, too.
     pub fn is_unsized(&self) -> bool {
-        matches!(self, Type::Slice(_))
+        matches!(self, Type::Slice(_) | Type::Str)
     }
 
     /// Returns `true` if the type is [`Tuple`].

@@ -94,6 +94,7 @@ pub struct Instantiations {
     pub memory_layouts: Cache<Type, Option<Arc<MemoryLayout>>>,
     /// `drop_in_place` for each type.
     pub drop_code: Cache<Type, FunctionDefinition>,
+    pub byte_literals: Cache<Vec<u8>, Arc<OwnedMemoryBuffer>>,
 }
 
 impl Instantiations {
@@ -120,6 +121,7 @@ impl Instantiations {
             const_values,
             memory_layouts,
             drop_code,
+            byte_literals: _,
         } = self;
         structs.clear();
         enums.clear();

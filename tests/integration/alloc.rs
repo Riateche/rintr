@@ -34,3 +34,19 @@ fn vec_allocate() {
         ",
     );
 }
+
+#[test]
+#[ignore]
+fn string_format_no_placeholders() {
+    assert_output(
+        r#"
+        fn main() {
+            let string = alloc::fmt::format(format_args!("abc"));
+            println!("{}", string.len());
+        }
+        "#,
+        "
+        3
+        ",
+    );
+}
