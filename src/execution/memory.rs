@@ -379,6 +379,12 @@ impl MemoryRef {
         Ok(())
     }
 
+    pub fn load_bytes(&self) -> Result<Vec<u8>> {
+        let buffer = self.lock_buffer()?;
+        buffer.state.ensure_initialized(self.range.clone())?;
+        Ok(buffer.data[self.range.clone()].to_vec())
+    }
+
     pub fn fill(&self, value: u8) -> Result<()> {
         let mut buffer = self.lock_buffer()?;
         buffer.data[self.range.clone()].fill(value);

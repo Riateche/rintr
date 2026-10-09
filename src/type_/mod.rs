@@ -32,7 +32,7 @@ use {
     crate::{
         Error, ErrorId, PackageId, bail,
         definitions::{ConstParameterValue, ParameterValue, SubstitutionContext},
-        error::{ErrorLevel, Result, unsupported_spanless},
+        error::{Context, ErrorLevel, Result},
         execution::MemoryRef,
         layout::MemoryLayout,
         package_id::LANGUAGE_PRELUDE_PACKAGE_ID,
@@ -449,7 +449,9 @@ impl Type {
     pub fn display_value(&self, memory: &MemoryRef, context: Definitions<'_>) -> Result<String> {
         match self {
             Type::Numeric(type_) => type_.display_value(memory, context),
-            Type::Str => bail!(unsupported_spanless("str type", ErrorLevel::Detailed)),
+            Type::Str => Ok(str::from_utf8(&memory.load_bytes()?)
+                .context(ErrorLevel::Detailed, "invalid UTF-8 in `str`")?
+                .to_owned()),
             Type::Never => bail!(ErrorLevel::Detailed, "never type is unobtainable"),
             Type::Slice(type_) => type_.display_value(memory, context),
             Type::Array(type_) => {
@@ -603,6 +605,11 @@ pub fn load_pointee(
                 ArrayType::new(slice.item().clone(), ConstParameterValue::from_usize(count)).into(),
             )
         }
+        // A `str` place needs no sized stand-in: its byte length is the length of its memory.
+        Type::Str => (
+            memory.slice(word..2 * word)?.load_value::<usize>()?,
+            Type::Str,
+        ),
         _ => (target.byte_size(context)?, target.clone()),
     };
     Ok((context.memory.load_ref(addr, size)?, target))
