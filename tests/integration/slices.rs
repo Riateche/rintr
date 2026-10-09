@@ -257,8 +257,6 @@ fn index_slice() {
     );
 }
 
-/// Writing through `IndexMut` works for a slice; an array cannot yet, see
-/// `array_element_cannot_be_assigned_yet`.
 #[test]
 fn index_slice_assignment() {
     assert_output(
@@ -349,31 +347,42 @@ fn slice_index_out_of_bounds() {
     );
 }
 
-/// `<[T; N] as IndexMut<I>>::index_mut` returns `&mut Self::Output`, and an associated type
-/// only resolves against an exactly equal self type -- `ImplItemDefinition::Type` carries no
-/// impl generics to instantiate with. So the `Output` declared next door on the `Index` impl
-/// is out of reach and the impl cannot be resolved at all. Slices are unaffected: their
-/// `IndexMut` impl resolves fine. This flips to working once an associated type can be looked
-/// up across impls.
+/// Writing to an array element goes through core's `IndexMut for [T; N]`, whose
+/// `fn index_mut(..) -> &mut Self::Output` names the `Output` of the `Index` impl next
+/// door, reached through the supertrait `IndexMut<Idx>: Index<Idx>`.
 #[test]
-fn array_element_cannot_be_assigned_yet() {
-    assert_error!(
+fn array_element_assignment() {
+    assert_output(
         r#"
         fn main() {
-            let mut a = [1u32, 2, 3];
+            let mut a = [1, 2, 3];
             a[0] = 9;
-            println!("{}", a[0]);
+            a[2] += 10;
+            let i = 1;
+            a[i] = a[0];
+            println!("{}", a);
         }
         "#,
-        @"
-    Error: cannot find `Output` in array `[T; N]`
-            ╭─[ core.rs:999:9 ]
-            │
-            │         fn index_mut(&mut self, index: I) -> &mut Self::Output {
-            │                                                         ───┬──
-            │                                                            ╰──── not found
-    ────────╯
-    "
+        "[9, 9, 13]",
+    );
+}
+
+/// An array element is a place, whichever way the array is reached and whether it is read
+/// or written.
+#[test]
+fn array_element_is_a_mutable_place() {
+    assert_output(
+        r#"
+        fn main() {
+            let mut a = [1, 2, 3];
+            let r = &mut a[0];
+            *r = 9;
+            let s = &mut a;
+            s[1] = 8;
+            println!("{}", a);
+        }
+        "#,
+        "[9, 8, 3]",
     );
 }
 

@@ -69,6 +69,45 @@ pub fn parse_requirements(
     )
 }
 
+/// What else is known once `self_type: trait_` is: the trait's own bounds -- most commonly
+/// its supertraits -- with `Self` and the trait's parameters filled in.
+pub fn implied_bounds(
+    context: Definitions<'_>,
+    self_type: &Type,
+    trait_: &TraitInstance,
+    knowns: &Knowns,
+    error_level: ErrorLevel,
+) -> Result<Bounds> {
+    let mut mapping = ParamMapping::from_param_pairs(
+        trait_
+            .trait_()
+            .explicit_params()
+            .iter()
+            .cloned()
+            .zip(trait_.params().iter().cloned()),
+    );
+    mapping.insert_type_mapping(
+        trait_.trait_().self_param().clone().into(),
+        self_type.clone(),
+    );
+    trait_
+        .trait_()
+        .bounds(context, error_level)?
+        .substitute_params_internal(
+            SubstitutionContext::new(context, &mapping, knowns, error_level),
+            // No need to verify: we're constructing an input requirement, not something
+            // that's already known.
+            false,
+        )
+}
+
+/// Whether `type_` is, or contains, a projection that is not resolved yet.
+fn has_unresolved_projection(type_: &Type) -> bool {
+    type_
+        .all_inner_types()
+        .any(|type_| matches!(type_, Type::AssociatedType(_)))
+}
+
 /// If `implicit_sized` is supplied, add `self_type: Sized` (with the supplied span)
 /// unless `bounds` contains an explicit sizedness-related bound.
 ///
@@ -137,36 +176,10 @@ fn parse_requirements_with_implicit_sized(
                         requirements: vec![Requirement::Trait(trait_.clone())],
                         span: bound.span().clone().into_owned(),
                     });
-                    // Add the trait's extra requirements (most commonly supertraits)
-                    // and translate them to the current types.
-                    let mut trait_bounds_mapping = ParamMapping::from_param_pairs(
-                        trait_
-                            .trait_()
-                            .explicit_params()
-                            .iter()
-                            .cloned()
-                            .zip(trait_.params().iter().cloned()),
+                    output.extend(
+                        implied_bounds(context, self_type, &trait_, &current_knowns, error_level)?
+                            .items,
                     );
-                    trait_bounds_mapping.insert_type_mapping(
-                        trait_.trait_().self_param().clone().into(),
-                        self_type.clone(),
-                    );
-                    let trait_bounds = trait_
-                        .trait_()
-                        .bounds(context, error_level)?
-                        .substitute_params_internal(
-                            SubstitutionContext::new(
-                                context,
-                                &trait_bounds_mapping,
-                                &current_knowns,
-                                error_level,
-                            ),
-                            // No need to verify: we're constructing an input requirement,
-                            // not something that's already known.
-                            false,
-                        )?;
-
-                    output.extend(trait_bounds.items);
                 }
             }
             syn::TypeParamBound::Lifetime(_)
@@ -574,6 +587,32 @@ impl Bounds {
             }
         }
         output
+    }
+
+    /// Drop the bounds that name a projection which is not resolved yet.
+    ///
+    /// Such a bound is a trap to record as known when it projects on the type it is
+    /// attached to: `Result<T, E>: FromResidual<<Result<T, E> as Try>::Residual>` sends
+    /// every later substitution of it to the `Try` impl to resolve the projection, which
+    /// substitutes its own bounds and asks again. Nothing matches it by instance while the
+    /// projection is unresolved anyway.
+    pub fn without_unresolved_projections(mut self) -> Bounds {
+        self.items.retain(|bound| {
+            let Bound::Type {
+                type_,
+                requirements,
+                ..
+            } = bound;
+            !has_unresolved_projection(type_)
+                && requirements.iter().all(|requirement| match requirement {
+                    Requirement::Trait(trait_) => !trait_
+                        .params()
+                        .iter()
+                        .filter_map(|param| param.as_type())
+                        .any(has_unresolved_projection),
+                })
+        });
+        self
     }
 
     pub fn with_bounds(mut self, other: Vec<Bound>) -> Bounds {

@@ -5,7 +5,8 @@ use {
         definitions::{
             Bound, ConstDefinition, ImplItemDefinition, ImplItemDefinitionOrError, ImplOrTraitInfo,
             Knowns, MethodDefinition, ParamMapping, Parameter, ParameterValue, Parameters,
-            SubstitutionContext, TraitDefinition, TraitInstance, TraitPath, bounds::Requirement,
+            SubstitutionContext, TraitDefinition, TraitInstance, TraitPath,
+            bounds::{Requirement, implied_bounds},
         },
         ensure,
         error::{Context, Error, ErrorId, ErrorLevel, Result, WithErrSpan},
@@ -746,6 +747,29 @@ impl ResolvedTraitImpl {
                 }
             }
         }
+
+        // Implementing the trait implies implementing its supertraits, and an item declared
+        // on one of those is reachable through `Self::` just as it is in a `where` clause:
+        // `IndexMut<Idx>: Index<Idx>` is what makes the `Self::Output` in
+        // `fn index_mut(&mut self, index: I) -> &mut Self::Output` name `Index::Output`.
+        //
+        // Elaborated only here, with this impl's associated types already in place, because
+        // a supertrait may name one of them -- `Try: FromResidual<Self::Residual>` does, and
+        // resolving it any earlier asks for the impl that is being parsed.
+        let knowns = match implied_bounds(context, self_type, trait_instance, &knowns, error_level)
+        {
+            Ok(implied) => knowns.with(implied.without_unresolved_projections().into_knowns()),
+            // The impl's own items are what matter here; a supertrait that cannot be worked
+            // out just stays unknown, as it did before it was asked for at all.
+            Err(error) => {
+                tracing::trace!(?error, "failed to elaborate supertraits of a trait impl");
+                knowns
+            }
+        };
+        partial.update(error_level, |impl_| {
+            Arc::make_mut(&mut impl_.0).knowns = knowns.clone();
+            Ok(())
+        })?;
 
         let impl_info = ImplOrTraitInfo {
             self_type,
