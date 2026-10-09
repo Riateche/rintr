@@ -37,6 +37,7 @@ mod import;
 mod init_scopes;
 mod instantiations;
 mod layout;
+mod macros;
 mod namespace;
 mod operators;
 mod package;

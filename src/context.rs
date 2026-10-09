@@ -10,6 +10,7 @@ use {
         import::resolve_imports,
         init_scopes::init_scopes_for_items,
         instantiations::Instantiations,
+        macros::expand_macros,
         package::Package,
         package_config::PackageConfig,
         package_id::{DEFAULT_PACKAGE_ID, PackageId},
@@ -265,8 +266,9 @@ impl InterpreterContext {
         content: &str,
     ) -> Result<()> {
         let tokens = parse_tokens(name, content)?;
-        let ast: syn::File =
+        let mut ast: syn::File =
             syn::parse2(tokens).map_err(|e| syntax_error(&e, ErrorLevel::Detailed))?;
+        expand_macros(&mut ast)?;
         self.load_parsed_file(scope_path, ast)
     }
 
