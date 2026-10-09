@@ -97,14 +97,6 @@ fn parse_requirements_with_implicit_sized(
         #[expect(clippy::single_match)]
         match bound {
             syn::TypeParamBound::Trait(bound) => {
-                // Ignore auto trait opt-out (e.g. `?Sized`).
-                // Auto traits are not fully supported yet.
-                if matches!(bound.modifier, syn::TraitBoundModifier::Maybe(_)) {
-                    // `?Sized` is the only relaxation Rust has, so there is nothing to
-                    // resolve to know that this one is about sizedness.
-                    has_explicit_sizedness = true;
-                    continue;
-                }
                 ensure!(
                     bound.lifetimes.is_none(),
                     unsupported(bound, "for<> trait bound", error_level)
@@ -123,6 +115,21 @@ fn parse_requirements_with_implicit_sized(
                     PathContext::Regular,
                     None,
                 )?;
+                if matches!(bound.modifier, syn::TraitBoundModifier::Maybe(_)) {
+                    ensure!(
+                        !traits.is_empty() && traits.iter().all(is_sized_trait),
+                        Error::new(
+                            ErrorId::InvalidBoundModifier,
+                            bound,
+                            "bound modifier `?` can only be applied to `Sized`",
+                            "not `Sized`",
+                            error_level,
+                        )
+                    );
+                    // `?Sized` disables implicit `Sized` bound.
+                    has_explicit_sizedness = true;
+                    continue;
+                }
                 for trait_ in traits {
                     has_explicit_sizedness |= is_sizedness_trait(&trait_);
                     output.push(Bound::Type {
@@ -201,6 +208,11 @@ pub fn parse_bound(
     parse_requirements(context, scope_path, knowns, &type_, bounds, error_level)
 }
 
+/// Whether the trait is `core::marker::Sized`.
+fn is_sized_trait(trait_: &TraitInstance) -> bool {
+    trait_.trait_().trait_path() == &WELL_KNOWN_TRAITS.sized
+}
+
 /// Whether the trait is one of the three that say how wide a pointer to the type is.
 ///
 /// `Sized` is one word, `MetaSized` is a pointer with metadata, and `PointeeSized` says
@@ -208,7 +220,7 @@ pub fn parse_bound(
 /// sizedness, and `?Sized` is the older spelling of the middle one.
 fn is_sizedness_trait(trait_: &TraitInstance) -> bool {
     let path = trait_.trait_().trait_path();
-    path == &WELL_KNOWN_TRAITS.sized
+    is_sized_trait(trait_)
         || path == &WELL_KNOWN_TRAITS.meta_sized
         || path == &WELL_KNOWN_TRAITS.pointee_sized
 }

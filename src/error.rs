@@ -255,6 +255,7 @@ pub enum ErrorId {
     UnresolvedImport,
     InvalidMain,
     InvalidLiteralSuffix,
+    InvalidBoundModifier,
     BreakOutsideLoop,
     ContinueOutsideLoop,
     NonExhaustivePatterns,
