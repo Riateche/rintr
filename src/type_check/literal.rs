@@ -3,13 +3,13 @@ use {
         bail,
         definitions::SubstitutionContext,
         error::{Error, ErrorId, ErrorLevel, Result, unsupported},
-        execution::{MemoryRef, MemoryStore},
+        execution::{ExecutionContext, MemoryRef, MemoryStore},
         type_::{FloatType, IntegerType, NumericType, Type},
         type_check::context::AnalysisContext,
     },
     quote::ToTokens,
     serde::{Deserialize, Serialize},
-    std::{fmt::Display, str::FromStr},
+    std::{fmt::Display, str::FromStr, sync::Arc},
     syn::spanned::Spanned,
 };
 
@@ -83,7 +83,11 @@ impl Literal {
     ///
     /// The type was settled during analysis, so unlike the old executor this never has
     /// to guess what an unsuffixed literal means.
-    pub fn value(&self, output_memory: &MemoryRef, error_level: ErrorLevel) -> Result<MemoryRef> {
+    pub fn value(
+        &self,
+        output_memory: &MemoryRef,
+        context: &mut ExecutionContext<'_, '_>,
+    ) -> Result<MemoryRef> {
         fn parse<T>(
             literal: &impl LitBase10,
             output_memory: &MemoryRef,
@@ -105,6 +109,7 @@ impl Literal {
             output_memory.store_and_clone(&value)
         }
 
+        let error_level = context.error_level;
         match (&self.type_, &self.syn_repr) {
             (Type::Numeric(NumericType::Integer(type_)), syn::Lit::Int(literal)) => match type_ {
                 IntegerType::I8 => parse::<i8>(literal, output_memory, error_level),
@@ -127,11 +132,35 @@ impl Literal {
                     bail!(unsupported(literal, "unstable float type", error_level))
                 }
             },
-            (_, syn::Lit::Byte(literal)) => output_memory.store_and_clone(&literal.value()),
-            (_, syn::Lit::Char(literal)) => output_memory.store_and_clone(&literal.value()),
-            (_, syn::Lit::Bool(literal)) => output_memory.store_and_clone(&literal.value()),
-            (_, syn::Lit::Str(literal)) => {
-                bail!(unsupported(literal, "string literal", error_level))
+            (Type::Numeric(NumericType::Integer(IntegerType::U8)), syn::Lit::Byte(literal)) => {
+                output_memory.store_and_clone(&literal.value())
+            }
+            (Type::Numeric(NumericType::Char), syn::Lit::Char(literal)) => {
+                output_memory.store_and_clone(&literal.value())
+            }
+            (Type::Numeric(NumericType::Bool), syn::Lit::Bool(literal)) => {
+                output_memory.store_and_clone(&literal.value())
+            }
+            (Type::Ref(ref_type), syn::Lit::Str(literal))
+                if !ref_type.is_mutable() && ref_type.target() == &Type::Str =>
+            {
+                let value = literal.value();
+                let static_buffer = context
+                    .definitions
+                    .instantiations
+                    .byte_literals
+                    .get_or_compute(value.as_bytes(), context.error_level, || {
+                        let buffer = context.memory().allocate_buffer(value.len())?;
+                        buffer.as_ref().set_from_slice(value.as_bytes())?;
+                        Ok(Arc::new(buffer))
+                    })?;
+                output_memory
+                    .slice(..size_of::<usize>())?
+                    .store_value(&static_buffer.buffer().range().start)?;
+                output_memory
+                    .slice(size_of::<usize>()..)?
+                    .store_value(&value.len())?;
+                Ok(output_memory.clone())
             }
             _ => bail!(Error::new(
                 ErrorId::Internal,

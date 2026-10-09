@@ -202,15 +202,17 @@ pub struct Cache<K, V> {
 }
 
 #[derive(Debug, PartialEq, Eq, Hash)]
-struct TupleKey<T1, T2>(T1, T2);
+pub struct TupleKey<T1, T2>(T1, T2);
 
-impl<'a, T1, T2> Equivalent<TupleKey<T1, T2>> for (&'a T1, &'a T2)
+impl<'a, T1, T2, Q1: ?Sized, Q2: ?Sized> Equivalent<TupleKey<T1, T2>> for (&'a Q1, &'a Q2)
 where
     T1: PartialEq,
     T2: PartialEq,
+    Q1: Equivalent<T1>,
+    Q2: Equivalent<T2>,
 {
     fn equivalent(&self, key: &TupleKey<T1, T2>) -> bool {
-        self.0 == &key.0 && self.1 == &key.1
+        self.0.equivalent(&key.0) && self.1.equivalent(&key.1)
     }
 }
 
@@ -227,12 +229,16 @@ impl<K: Eq + Hash + Clone, V: Clone> Cache<K, V> {
     ///
     /// `compute` runs with the map unlocked, so it is free to re-enter this memo for other
     /// keys.
-    pub fn get_or_compute(
+    pub fn get_or_compute<Q>(
         &self,
-        key: &K,
+        key: &Q,
         error_level: ErrorLevel,
         compute: impl FnOnce() -> Result<V>,
-    ) -> Result<V> {
+    ) -> Result<V>
+    where
+        for<'a> (&'a Q, &'a ErrorLevel): Hash + Equivalent<TupleKey<K, ErrorLevel>>,
+        Q: ToOwned<Owned = K> + ?Sized,
+    {
         if let Some(result) = self.entries.lock().get(&(key, &error_level)) {
             return result.clone();
         }
@@ -246,7 +252,7 @@ impl<K: Eq + Hash + Clone, V: Clone> Cache<K, V> {
         if PARTIAL_EPOCH.get() == epoch {
             self.entries
                 .lock()
-                .insert(TupleKey(key.clone(), error_level), result.clone());
+                .insert(TupleKey(key.to_owned(), error_level), result.clone());
         }
         result
     }

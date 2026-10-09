@@ -39,6 +39,7 @@ mod scopes;
 mod self_type;
 mod slices;
 mod stack;
+mod str;
 mod structs;
 mod tests;
 mod token_error;

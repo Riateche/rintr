@@ -636,7 +636,7 @@ impl Rvalue {
                     type_: type_.clone(),
                     syn_repr: literal.clone(),
                 };
-                literal.value(memory, context.error_level)?;
+                literal.value(memory, context)?;
             }
             Rvalue::ConstParameterValue(value) => {
                 value.store(memory)?;
