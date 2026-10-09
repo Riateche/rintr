@@ -36,7 +36,7 @@ impl LiteralExpression {
         ) {
             self.literal.type_ = new_type;
         }
-        if context.strength == 3 {
+        if context.strength == 3 && !context.defer_numeric_fallback {
             if let Type::Numeric(numeric) = &self.literal.type_ {
                 let fallback = if numeric.is_unknown_integer() {
                     Some(Type::Numeric(NumericType::Integer(IntegerType::I32)))

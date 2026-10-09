@@ -196,3 +196,21 @@ fn add_assign_without_impl() {
     "
     );
 }
+
+#[test]
+fn literal_waits_for_the_operand_that_constrains_it() {
+    // `usize` has a `Shl` impl per integer type, so the shift amount is only settled by
+    // the numeric fallback, and the shift's own type with it. Taking the fallback for
+    // `| 1` in that same pass would ask for `usize: BitOr<i32>`; waiting a pass lets the
+    // impl lookup settle it on `usize`.
+    assert_output(
+        r#"
+        fn main() {
+            let n: usize = 3;
+            let x = n << 1 | 1;
+            println!("{}", x);
+        }
+        "#,
+        "7",
+    );
+}

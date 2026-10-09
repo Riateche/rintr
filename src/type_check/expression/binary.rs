@@ -44,7 +44,13 @@ impl BinaryExpression {
     pub fn resolve(&mut self, context: &mut AnalysisContext<'_>, self_type: &Type) -> Result<()> {
         let mut results = ResultCollector::new(context.error_level, &self.syn_repr.span());
         results.add(self.left.resolve(context));
+        // The right operand is constrained by the impls of the left one, so a literal in
+        // it must wait for that type rather than let the numeric fallback default it.
+        let outer_defer_numeric_fallback = context.defer_numeric_fallback;
+        context.defer_numeric_fallback =
+            outer_defer_numeric_fallback || self.left.type_.has_inference_variables();
         results.add(self.right.resolve(context));
+        context.defer_numeric_fallback = outer_defer_numeric_fallback;
         if matches!(&self.syn_repr.op, syn::BinOp::And(_) | syn::BinOp::Or(_)) {
             results.add(context.equalize_types(
                 &self.left.type_,
