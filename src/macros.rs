@@ -1,4 +1,9 @@
-use crate::Result;
+use {
+    crate::{Context, Result, WithErrSpan},
+    proc_macro2::TokenStream,
+    quote::quote,
+    syn::{Token, parse::Parser, punctuated::Punctuated},
+};
 
 pub fn expand_macros(ast: &mut syn::File) -> Result<()> {
     for item in &mut ast.items {
@@ -270,8 +275,16 @@ pub fn expand_macros_in_expression(expr: &mut syn::Expr) -> Result<()> {
         }
         syn::Expr::Lit(_) => {}
         syn::Expr::Loop(expr) => expand_macros_in_block(&mut expr.body)?,
-        syn::Expr::Macro(_) => {
+        syn::Expr::Macro(macro_) => {
             // TODO: expand macros
+            if let Some(expanded) = expand_macro(&macro_.mac)? {
+                *expr = syn::parse2(expanded)
+                    .context(
+                        crate::ErrorLevel::Detailed,
+                        "failed to parse expanded macro as expression",
+                    )
+                    .with_err_span(&macro_.mac)?;
+            }
         }
         syn::Expr::Match(expr) => {
             expand_macros_in_expression(&mut expr.expr)?;
@@ -604,4 +617,24 @@ pub fn expand_macros_in_fields(fields: &mut syn::Fields) -> Result<()> {
         expand_macros_in_type(&mut field.ty)?;
     }
     Ok(())
+}
+
+pub fn expand_macro(macro_: &syn::Macro) -> Result<Option<TokenStream>> {
+    if macro_.path.is_ident("format_args") {
+        let inputs = Punctuated::<syn::Expr, Token![,]>::parse_terminated
+            .parse2(macro_.tokens.clone())
+            .context(
+                crate::ErrorLevel::Detailed,
+                "failed to parse format_args! input",
+            )
+            .with_err_span(macro_)?;
+        if inputs.len() == 1 {
+            let expr = &inputs[0];
+            return Ok(Some(quote! {
+                ::core::fmt::Arguments::from_str(#expr)
+            }));
+        }
+    }
+
+    Ok(None)
 }
