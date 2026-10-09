@@ -493,3 +493,17 @@ fn integer_compound_shift_amount_types() {
         }
     }
 }
+
+#[test]
+fn sum_and_shift() {
+    assert_output(
+        r#"
+        fn main() {
+            let a = 1;
+            let b = a << (1 + 1);
+            println!("{}", b);
+        }
+        "#,
+        "4",
+    );
+}
