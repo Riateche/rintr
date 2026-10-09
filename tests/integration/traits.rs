@@ -1459,6 +1459,48 @@ fn generic_trait_impl_selected_by_argument() {
     );
 }
 
+/// Implementing a trait implies implementing its supertraits, so an associated type
+/// declared on one of those is what `Self::` names inside the subtrait's impl -- even
+/// though the impl that declares it is a different one, with parameters of its own.
+#[test]
+fn supertrait_associated_type_through_self() {
+    assert_output(
+        r#"
+        trait Base {
+            type Out;
+
+            fn get(&self) -> Self::Out;
+        }
+
+        trait Derived: Base {
+            fn twice(&self) -> Self::Out;
+        }
+
+        struct S<T>(T);
+
+        impl<T> Base for S<T> {
+            type Out = T;
+
+            fn get(&self) -> T {
+                self.0
+            }
+        }
+
+        impl<T> Derived for S<T> {
+            fn twice(&self) -> Self::Out {
+                self.get()
+            }
+        }
+
+        fn main() {
+            let s = S(21u32);
+            println!("{}", s.twice());
+        }
+        "#,
+        "21",
+    );
+}
+
 #[test]
 fn associated_type_projected_through_generic_impl() {
     assert_output(
