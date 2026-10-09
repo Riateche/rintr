@@ -1,9 +1,8 @@
 //! Fixed-size arrays: `[T; N]` in type position, `[a, b, c]` and `[value; N]` values,
 //! and what an array does when it is copied, moved, dropped and printed.
 //!
-//! Indexing is deliberately absent. Core implements `Index` for `[T; N]` by delegating to
-//! `[T]`, so `a[i]` starts working once slices do; until then the array itself simply has no
-//! `Index` impl, which `indexing_is_not_supported_yet` pins down.
+//! Core implements `Index` for `[T; N]` by delegating to `[T]`, so indexing an array is the
+//! slice impl at work.
 
 use crate::{assert_error, runner::assert_output};
 
@@ -461,26 +460,37 @@ fn array_has_no_fields() {
     );
 }
 
-/// Indexing an array is not supported yet. Core's `impl<T, I, const N: usize> Index<I> for
-/// [T; N]` delegates to `[T]`, so this flips to working when slices land -- at which point
-/// this test is the one to rewrite.
+/// Core's `impl<T, I, const N: usize> Index<I> for [T; N]` delegates to `[T]`, and the
+/// `usize` index comes from that impl.
 #[test]
-fn indexing_is_not_supported_yet() {
-    assert_error!(
+fn array_indexing() {
+    assert_output(
         r#"
         fn main() {
             let a = [1, 2, 3];
             println!("{}", a[0]);
+            println!("{}", a[2]);
         }
         "#,
-        @r#"
-    Error: array `[i32; 3]` cannot be indexed
-       ╭─[ main.rs:3:21 ]
-       │
-     3 │     println!("{}", a[0]);
-       │                     ┬
-       │                     ╰── `Index` is not implemented
-    ───╯
-    "#
+        "
+        1
+        3
+        ",
+    );
+}
+
+/// The index is a `usize` because the impl says so, even when it is a binding that has
+/// nothing else to settle its own type.
+#[test]
+fn array_index_from_binding() {
+    assert_output(
+        r#"
+        fn main() {
+            let a = [10, 20, 30];
+            let i = 1;
+            println!("{}", a[i]);
+        }
+        "#,
+        "20",
     );
 }

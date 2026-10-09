@@ -352,14 +352,48 @@ fn verify_bound(
         return Ok(());
     }
 
-    // Nothing to decide yet. An inference variable may still turn into anything, and a
-    // generic parameter is only filled in per call site -- the bound travels on as a
-    // requirement and is verified once the substitution that settles it happens.
     if type_.has_unknowns()
         || trait_instance.has_unknowns()
         || type_.has_params()
         || trait_instance.has_type_params()
     {
+        // A bare inference variable or parameter has no shape to search by, and a bound the
+        // caller declared answers for whatever the parameter turns out to be, so in both
+        // cases every impl of the trait is still a possible answer.
+        if !context.definitions.strict_bounds()
+            || type_.is_inference_variable()
+            || type_.is_parameter()
+            || context
+                .knowns
+                .trait_impls(type_)
+                .iter()
+                .any(|known| known.trait_().trait_path() == trait_instance.trait_().trait_path())
+        {
+            // Nothing to decide yet. An inference variable may still turn into anything, and a
+            // generic parameter is only filled in per call site -- the bound travels on as a
+            // requirement and is verified once the substitution that settles it happens.
+            return Ok(());
+        }
+        // Only a search that definitively came back empty refutes: a search that could not
+        // be carried out at all leaves the question open.
+        ensure!(
+            context
+                .definitions
+                .find_trait_impl(
+                    type_,
+                    trait_instance.into(),
+                    context.knowns,
+                    ErrorLevel::Minimal,
+                )
+                .is_ok_and(|impl_| impl_.is_some()),
+            Error::new_spanless_with_secondary(
+                ErrorId::TraitBoundNotSatisfied,
+                format!("the trait bound `{type_}: {trait_instance}` is not satisfied"),
+                "unsatisfied trait bound",
+                context.error_level,
+            )
+            .with_detail(span, "trait bound introduced here")
+        );
         return Ok(());
     }
     if context.knowns.trait_impls(type_).contains(trait_instance) {
