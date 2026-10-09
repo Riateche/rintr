@@ -507,3 +507,17 @@ fn sum_and_shift() {
         "4",
     );
 }
+
+#[test]
+fn bitor_and_shift() {
+    assert_output(
+        r#"
+        fn main() {
+            let a: usize = 1;
+            let b = a << (1 | 1);
+            println!("{}", b);
+        }
+        "#,
+        "2",
+    );
+}
