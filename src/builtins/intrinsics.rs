@@ -145,6 +145,7 @@ pub fn override_intrinsics(context: &mut InterpreterContext, ub_checks: bool) ->
     override_fn(context, "core::intrinsics::transmute", transmute)?;
     override_fn(context, "core::intrinsics::transmute_unchecked", transmute)?;
     override_fn(context, "core::intrinsics::offset", offset)?;
+    override_fn(context, "core::intrinsics::write_via_move", write_via_move)?;
     Ok(())
 }
 
@@ -711,4 +712,15 @@ fn offset(input: BuiltinFunctionInput<'_, '_, '_>) -> Result<MemoryRef> {
     let output_ptr_value =
         output_ptr_value.context(ErrorLevel::Detailed, "overflow in offset intrinsic")?;
     input.output_memory.store_and_clone(&output_ptr_value)
+}
+
+fn write_via_move(input: BuiltinFunctionInput<'_, '_, '_>) -> Result<MemoryRef> {
+    input.ensure_arg_count(1, 2)?;
+    let arg1_ptr = input.arguments[0].value.load_value::<usize>()?;
+    let arg1_target = input
+        .context
+        .memory()
+        .load_ref(arg1_ptr, input.arguments[1].value.len())?;
+    arg1_target.set_from(&input.arguments[1].value)?;
+    Ok(MemoryRef::empty())
 }
