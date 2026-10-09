@@ -158,6 +158,7 @@ pub fn override_intrinsics(context: &mut InterpreterContext, ub_checks: bool) ->
         "core::intrinsics::aggregate_raw_ptr",
         aggregate_raw_ptr,
     )?;
+    override_fn(context, "core::intrinsics::ptr_metadata", ptr_metadata)?;
     override_fn(context, "core::ptr::drop_in_place", drop_in_place)?;
     override_fn(context, "core::intrinsics::transmute", transmute)?;
     override_fn(context, "core::intrinsics::transmute_unchecked", transmute)?;
@@ -294,6 +295,32 @@ fn aggregate_raw_ptr(input: BuiltinFunctionInput<'_, '_, '_>) -> Result<MemoryRe
         ));
     }
     input.output_memory.set_from_multiple(&values)?;
+    Ok(input.output_memory.clone())
+}
+
+/// `ptr_metadata(ptr)` intrinsic: take a pointer apart and keep its metadata.
+///
+/// The inverse of [`aggregate_raw_ptr`]: the metadata follows the address in a pointer
+/// value, so it is the tail of the argument -- nothing for a thin pointer, whose
+/// `Metadata = ()` occupies no bytes, and the element count for a pointer to a slice.
+fn ptr_metadata(input: BuiltinFunctionInput<'_, '_, '_>) -> Result<MemoryRef> {
+    input.ensure_arg_count(2, 1)?;
+    let pointer = &input.arguments[0].value;
+    let metadata_size = input.output_memory.len();
+    let Some(offset) = pointer.len().checked_sub(metadata_size) else {
+        bail!(Error::new(
+            ErrorId::InvalidMonomorphization,
+            input.call_span,
+            format!(
+                "invalid monomorphization of `ptr_metadata` intrinsic: \
+                 a pointer of {} bytes carries no metadata of {metadata_size} bytes",
+                pointer.len(),
+            ),
+            "size mismatch",
+            ErrorLevel::Detailed,
+        ));
+    };
+    input.output_memory.set_from(&pointer.slice(offset..)?)?;
     Ok(input.output_memory.clone())
 }
 

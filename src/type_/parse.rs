@@ -116,7 +116,11 @@ pub fn syn_type_to_type(
             Ok(PointerType::new(target, type_.mutability.is_some()).into())
         }
         syn::Type::Never(_) => Ok(Type::Never),
-        syn::Type::Infer(_) => Ok(Type::Infer),
+        syn::Type::Infer(_) => Ok(match unknown_factory {
+            Some(unknown_factory) => unknown_factory.create_unknown_type().into(),
+            // TODO: disallow
+            None => Type::Infer,
+        }),
         _ => Err(unsupported(type_, format!("type {type_:?}"), error_level)),
     }
 }

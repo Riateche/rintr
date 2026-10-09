@@ -23,11 +23,13 @@ fn vec_allocate() {
             let mut v = Vec::new();
             println!("{}", v.len());
             v.push(1);
+            println!("{}", v[0]);
             println!("{}", v.len());
         }
         "#,
         "
         0
+        1
         1
         ",
     );
