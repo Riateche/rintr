@@ -410,6 +410,48 @@ fn pointer_cast_in_a_generic_body_serves_both_widths() {
     );
 }
 
+/// A pointer cast where the pointee is a parameter on both sides keeps everything the
+/// pointer holds, since the two widths are the same whatever that width is. `core`'s
+/// `cast_const` is that cast; `NonNull::<T>::cast::<U>` is the other half of the pair,
+/// casting away a `T` that may be wide to a `U` that is sized, and so thin.
+#[test]
+fn pointer_cast_between_generic_pointees() {
+    assert_output(
+        r#"
+        fn retype<T: ?Sized, U>(p: *mut T) -> *mut U {
+            p as *mut U
+        }
+
+        fn main() {
+            let mut a = [7u8, 8, 9];
+            let wide: *mut [u8] = &mut a;
+
+            // To a sized parameter's pointer: the address stands, the length is dropped.
+            unsafe {
+                println!("{}", *retype::<[u8], u8>(wide));
+            }
+
+            // The same pointee on both sides, so the length survives.
+            let same = wide.cast_const();
+            unsafe {
+                println!("{}", &*same);
+            }
+
+            let nn: core::ptr::NonNull<[u8; 3]> = core::ptr::NonNull::from(&mut a);
+            let cast: core::ptr::NonNull<u8> = nn.cast();
+            unsafe {
+                println!("{}", *cast.as_ptr());
+            }
+        }
+        "#,
+        "
+        7
+        [7, 8, 9]
+        7
+        ",
+    );
+}
+
 /// An array unsizes behind a reference or a raw pointer alike: the address stands and the
 /// length is written beside it.
 #[test]

@@ -385,19 +385,21 @@ fn slice_has_no_size() {
             println!("{}", core::mem::size_of::<[u32]>());
         }
         "#,
-        @"
+        @r#"
     Error: the size for values of type `[u32]` cannot be known at compilation time
-            ╭─[ core.rs:999:9 ]
+            ╭─[ main.rs:2:38 ]
+            │
+          2 │     println!("{}", core::mem::size_of::<[u32]>());
+            │                                      ────┬────
+            │                                          ╰────── doesn't have a size known at compile-time
+            │
+            ├─[ core.rs:999:9 ]
             │
             │     pub const fn size_of<T>() -> usize { <T as SizedTypeProperties>::SIZE }
-            │                  ───┬───
-            │                     ╰───── doesn't have a size known at compile-time
-            │
-            │     pub trait SizedTypeProperties: Sized {
-            │                                    ──┬──
-            │                                      ╰──── trait bound introduced here
+            │                          ┬
+            │                          ╰── trait bound introduced here
     ────────╯
-    "
+    "#
     );
 }
 
