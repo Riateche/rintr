@@ -240,7 +240,8 @@ impl InterpreterContext {
             None
         };
 
-        let ast = parse_source_code(file_name, content)?;
+        let mut ast = parse_source_code(file_name, content)?;
+        expand_macros(&mut ast)?;
 
         let package = Package::new(config.clone(), Some(digest))?;
         self.scopes.add_package(package)?;
