@@ -279,10 +279,6 @@ fn ensure_supported(type_: &Type) -> Result<()> {
             Type::Numeric(NumericType::Float(FloatType::F128)) => {
                 bail!(unsupported_spanless("f128 type", ErrorLevel::Detailed))
             }
-            Type::Str => bail!(unsupported_spanless(
-                "cast involving `str`",
-                ErrorLevel::Detailed
-            )),
             _ => {}
         }
     }
@@ -346,9 +342,6 @@ fn is_known_thin(pointee: &Type, knowns: &Knowns) -> bool {
             .trait_impls(pointee)
             .iter()
             .any(|known| known.trait_().trait_path() == &WELL_KNOWN_TRAITS.sized),
-        // `str` is as wide as a slice. A cast involving it is refused before this point,
-        // but not for its width, so nothing here should rely on that.
-        Type::Str => false,
         _ => !pointee.is_unsized(),
     }
 }
