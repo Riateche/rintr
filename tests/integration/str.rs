@@ -7,10 +7,12 @@ fn string_literal() {
         fn main() {
             let s = "abc";
             println!("{}", s.len());
+            println!("{}", s);
         }
         "#,
         "
         3
+        abc
         ",
     );
 }
