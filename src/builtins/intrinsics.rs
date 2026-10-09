@@ -69,11 +69,28 @@ pub fn override_intrinsics(context: &mut InterpreterContext, ub_checks: bool) ->
         isize: isize::checked_sub,
         usize: usize::checked_sub,
     };
+    let checked_mul_fns = IntegerFns {
+        i8: i8::checked_mul,
+        i16: i16::checked_mul,
+        i32: i32::checked_mul,
+        i64: i64::checked_mul,
+        i128: i128::checked_mul,
+        u8: u8::checked_mul,
+        u16: u16::checked_mul,
+        u32: u32::checked_mul,
+        u64: u64::checked_mul,
+        u128: u128::checked_mul,
+        isize: isize::checked_mul,
+        usize: usize::checked_mul,
+    };
     override_fn(context, "core::intrinsics::unchecked_add", move |input| {
         unchecked_binary_fn(input, &checked_add_fns, "unchecked_add")
     })?;
     override_fn(context, "core::intrinsics::unchecked_sub", move |input| {
         unchecked_binary_fn(input, &checked_sub_fns, "unchecked_sub")
+    })?;
+    override_fn(context, "core::intrinsics::unchecked_mul", move |input| {
+        unchecked_binary_fn(input, &checked_mul_fns, "unchecked_mul")
     })?;
 
     let tuple_layouts = IntegerBoolTupleLayouts::new(context.definitions())?;
