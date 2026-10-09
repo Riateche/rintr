@@ -1897,3 +1897,41 @@ fn bound_method_is_called_through_a_reference() {
         "8",
     );
 }
+
+/// A type parameter is `Sized` unless its declaration opts out, so a slice cannot be what it
+/// stands for -- not even behind a pointer, where the value itself never travels.
+///
+/// `references::pointer_type_is_inferred` is the same call with `?Sized` written in.
+#[test]
+fn type_parameter_is_implicitly_sized() {
+    assert_error!(
+        r#"
+        fn id<T>(p: *const T) -> *const T {
+            p
+        }
+
+        fn main() {
+            let a = [1u32, 2, 3];
+            let s = id(&a as &[u32] as *const [u32]);
+            unsafe {
+                println!("{}", &*s);
+            }
+        }
+        "#,
+        @"
+    Error: the size for values of type `[u32]` cannot be known at compilation time
+       ╭─[ main.rs:7:13 ]
+       │
+     7 │     let s = id(&a as &[u32] as *const [u32]);
+       │             ─┬
+       │              ╰── doesn't have a size known at compile-time
+       │
+       ├─[ main.rs:7:13 ]
+       │
+     1 │ fn id<T>(p: *const T) -> *const T {
+       │       ┬
+       │       ╰── trait bound introduced here
+    ───╯
+    "
+    );
+}

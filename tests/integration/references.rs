@@ -81,11 +81,13 @@ fn reference_coerces_to_pointer() {
 }
 
 /// A generic `*const T` parameter infers `T` from the pointer it is given, wide or thin.
+///
+/// Wide only with `?Sized`: a plain `T` is `Sized`, and `[u32]` is not one of those.
 #[test]
 fn pointer_type_is_inferred() {
     assert_output(
         r#"
-        fn id<T>(p: *const T) -> *const T {
+        fn id<T: ?Sized>(p: *const T) -> *const T {
             p
         }
 

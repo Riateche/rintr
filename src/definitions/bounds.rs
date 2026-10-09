@@ -47,6 +47,9 @@ impl Hash for Bound {
     }
 }
 
+/// Parse parameter bounds without assuming an implicit `T: Sized` bound.
+/// A `where` clause does not carry the implicit bound -- the parameter's own declaration does.
+/// A trait's `Self` is not `Sized` unless the trait says so.
 pub fn parse_requirements(
     context: Definitions<'_>,
     scope_path: &ScopePath,
@@ -55,7 +58,35 @@ pub fn parse_requirements(
     bounds: &Punctuated<syn::TypeParamBound, Token![+]>,
     error_level: ErrorLevel,
 ) -> Result<Vec<Bound>> {
+    parse_requirements_with_implicit_sized(
+        context,
+        scope_path,
+        knowns,
+        self_type,
+        bounds,
+        None,
+        error_level,
+    )
+}
+
+/// If `implicit_sized` is supplied, add `self_type: Sized` (with the supplied span)
+/// unless `bounds` contains an explicit sizedness-related bound.
+///
+/// Only the declaration of a type parameter asks for that.
+fn parse_requirements_with_implicit_sized(
+    context: Definitions<'_>,
+    scope_path: &ScopePath,
+    knowns: &Knowns,
+    self_type: &Type,
+    bounds: &Punctuated<syn::TypeParamBound, Token![+]>,
+    implicit_sized: Option<&Span>,
+    error_level: ErrorLevel,
+) -> Result<Vec<Bound>> {
     let mut output = Vec::new();
+    // Only what the bound list names counts, not what those traits drag in: nearly every
+    // trait has `PointeeSized` somewhere above it, so the transitive set says nothing about
+    // what the declaration asked for.
+    let mut has_explicit_sizedness = false;
     for bound in bounds {
         let current_knowns = knowns.clone().with(
             Bounds {
@@ -69,6 +100,9 @@ pub fn parse_requirements(
                 // Ignore auto trait opt-out (e.g. `?Sized`).
                 // Auto traits are not fully supported yet.
                 if matches!(bound.modifier, syn::TraitBoundModifier::Maybe(_)) {
+                    // `?Sized` is the only relaxation Rust has, so there is nothing to
+                    // resolve to know that this one is about sizedness.
+                    has_explicit_sizedness = true;
                     continue;
                 }
                 ensure!(
@@ -90,6 +124,7 @@ pub fn parse_requirements(
                     None,
                 )?;
                 for trait_ in traits {
+                    has_explicit_sizedness |= is_sizedness_trait(&trait_);
                     output.push(Bound::Type {
                         type_: self_type.clone(),
                         requirements: vec![Requirement::Trait(trait_.clone())],
@@ -133,6 +168,15 @@ pub fn parse_requirements(
             | _ => {}
         }
     }
+    if let Some(span) = implicit_sized
+        && !has_explicit_sizedness
+    {
+        output.push(Bound::Type {
+            type_: self_type.clone(),
+            requirements: vec![Requirement::Trait(sized_trait(context)?)],
+            span: span.clone(),
+        });
+    }
     Ok(output)
 }
 
@@ -156,6 +200,30 @@ pub fn parse_bound(
 
     parse_requirements(context, scope_path, knowns, &type_, bounds, error_level)
 }
+
+/// Whether the trait is one of the three that say how wide a pointer to the type is.
+///
+/// `Sized` is one word, `MetaSized` is a pointer with metadata, and `PointeeSized` says
+/// nothing at all. Naming any of them is how a declaration takes charge of its own
+/// sizedness, and `?Sized` is the older spelling of the middle one.
+fn is_sizedness_trait(trait_: &TraitInstance) -> bool {
+    let path = trait_.trait_().trait_path();
+    path == &WELL_KNOWN_TRAITS.sized
+        || path == &WELL_KNOWN_TRAITS.meta_sized
+        || path == &WELL_KNOWN_TRAITS.pointee_sized
+}
+
+/// The `Sized` trait, which takes no parameters.
+fn sized_trait(context: Definitions<'_>) -> Result<TraitInstance> {
+    Ok(TraitInstance::new(
+        context
+            .item_graph
+            .trait_item(&WELL_KNOWN_TRAITS.sized)?
+            .clone(),
+        Vec::new(),
+    ))
+}
+
 pub fn parse_type_param(
     context: Definitions<'_>,
     scope_path: &ScopePath,
@@ -163,7 +231,7 @@ pub fn parse_type_param(
     param: &syn::TypeParam,
     error_level: ErrorLevel,
 ) -> Result<Vec<Bound>> {
-    let type_ = syn::Type::Path(syn::TypePath {
+    let syn_type = syn::Type::Path(syn::TypePath {
         qself: None,
         path: syn::Path {
             leading_colon: None,
@@ -175,12 +243,25 @@ pub fn parse_type_param(
             .collect(),
         },
     });
-    parse_bound(
+    let type_ = syn_type_to_type(
+        context,
+        scope_path,
+        &syn_type,
+        PathContext::Regular,
+        knowns,
+        None,
+        error_level,
+    )?;
+    // A type parameter is `Sized` unless its own bound list says otherwise. Nothing in the
+    // source states the implicit bound, so it is added here -- it is what makes `*const T`
+    // a thin pointer, and what `?Sized` takes away.
+    parse_requirements_with_implicit_sized(
         context,
         scope_path,
         knowns,
         &type_,
         &param.bounds,
+        Some(param.ident.span()),
         error_level,
     )
 }

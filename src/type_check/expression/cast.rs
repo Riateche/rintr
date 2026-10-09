@@ -20,6 +20,7 @@ use {
         error::{
             Error, ErrorId, ErrorLevel, Result, ResultCollector, WithErrSpan, unsupported_spanless,
         },
+        operators::WELL_KNOWN_TRAITS,
         type_::{EnumType, FloatType, IntegerType, NumericType, RefType, Type},
         type_check::{context::AnalysisContext, expression::Expression},
     },
@@ -262,7 +263,7 @@ fn resolve_action(
     }
 
     if source.is_pointer() || matches!(source, Type::Fn(_)) {
-        return pointer_cast(source, destination);
+        return pointer_cast(source, destination, context.knowns);
     }
 
     scalar_cast(source, destination, context)
@@ -335,11 +336,16 @@ fn reference_cast(source: &Type, source_ref: &RefType, destination: &Type) -> Re
 }
 
 /// Whether a pointer to `pointee` is known to be thin while the body is still generic.
-fn is_known_thin(pointee: &Type) -> bool {
+///
+/// A pointer is thin when its pointee is `Sized`, and for a type parameter that is what its
+/// bounds say: `Sized` is implicit unless the declaration opts out. `core` relies on both
+/// answers -- `NonNull::<T>::cast::<U>` casts a `T` that may be wide to a sized `U`.
+fn is_known_thin(pointee: &Type, knowns: &Knowns) -> bool {
     match pointee {
-        // `*const T` is one word for `T = u8` and two for `T = [u8]`: how wide it is belongs
-        // to the instantiation, and the body is analysed once for all of them.
-        Type::Parameter(_) | Type::AssociatedType(_) => false,
+        Type::Parameter(_) | Type::AssociatedType(_) => knowns
+            .trait_impls(pointee)
+            .iter()
+            .any(|known| known.trait_().trait_path() == &WELL_KNOWN_TRAITS.sized),
         // `str` is as wide as a slice. A cast involving it is refused before this point,
         // but not for its width, so nothing here should rely on that.
         Type::Str => false,
@@ -348,7 +354,7 @@ fn is_known_thin(pointee: &Type) -> bool {
 }
 
 /// Casts with a raw pointer or a function pointer on the left.
-fn pointer_cast(source: &Type, destination: &Type) -> Result<CastAction> {
+fn pointer_cast(source: &Type, destination: &Type, knowns: &Knowns) -> Result<CastAction> {
     // A function pointer is one word, like any thin pointer.
     let source_is_wide = source.pointee().is_some_and(Type::is_unsized);
 
@@ -372,11 +378,19 @@ fn pointer_cast(source: &Type, destination: &Type) -> Result<CastAction> {
         {
             return Ok(CastAction::Unsize(array.length().clone()));
         }
+        // The same pointee on both sides is the same width, whatever that width is, so
+        // everything the pointer holds carries over.
+        if source.pointee() == destination.pointee() {
+            return Ok(CastAction::Bits);
+        }
         // A thin destination holds the address and nothing else.
         // Taking the first word of the source pointer works both for thin and wide pointers,
         // so one action serves a source of either width,
         // including a source whose width is not settled yet.
-        if destination.pointee().is_some_and(is_known_thin) {
+        if destination
+            .pointee()
+            .is_some_and(|pointee| is_known_thin(pointee, knowns))
+        {
             return Ok(CastAction::Thin);
         }
         return match (source_is_wide, destination_is_wide) {
