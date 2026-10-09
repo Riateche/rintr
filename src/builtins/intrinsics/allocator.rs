@@ -15,6 +15,7 @@ pub fn override_allocator_intrinsics(context: &mut InterpreterContext) -> Result
     )?;
 
     override_fn(context, "alloc::alloc::__rust_alloc", alloc)?;
+    override_fn(context, "alloc::alloc::__rust_dealloc", dealloc)?;
     Ok(())
 }
 
@@ -37,4 +38,11 @@ fn alloc(input: BuiltinFunctionInput<'_, '_, '_>) -> Result<MemoryRef> {
         .checked_next_multiple_of(alignment)
         .context(ErrorLevel::Detailed, "overflow in alloc")?;
     input.output_memory.store_and_clone(&output_ptr)
+}
+
+fn dealloc(input: BuiltinFunctionInput<'_, '_, '_>) -> Result<MemoryRef> {
+    input.ensure_arg_count(0, 3)?;
+    let addr = input.arguments[0].value.load_value::<usize>()?;
+    input.context.memory().deallocate_buffer_by_addr(addr)?;
+    Ok(MemoryRef::empty())
 }

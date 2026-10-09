@@ -587,6 +587,17 @@ impl Memory {
         self.0.lock().buffers.remove(&buffer.range.start);
     }
 
+    pub fn deallocate_buffer_by_addr(&self, addr: usize) -> Result<()> {
+        let mut inner = self.0.lock();
+        let (range_start, _) = inner.buffers.range(..=addr).next_back().context(
+            ErrorLevel::Detailed,
+            "Memory::deallocate_buffer_by_addr: pointer doesn't correspond to any live buffer",
+        )?;
+        let range_start = *range_start;
+        inner.buffers.remove(&range_start);
+        Ok(())
+    }
+
     pub fn load_ref(&self, addr: usize, size: usize) -> Result<MemoryRef> {
         let range = addr..addr + size;
         let inner = self.0.lock();

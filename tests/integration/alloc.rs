@@ -15,7 +15,6 @@ fn string() {
 }
 
 #[test]
-#[ignore]
 fn vec_allocate() {
     assert_output(
         r#"
@@ -27,7 +26,9 @@ fn vec_allocate() {
             println!("{}", v.len());
         }
         "#,
-        "0
-        1",
+        "
+        0
+        1
+        ",
     );
 }
