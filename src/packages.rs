@@ -19,7 +19,6 @@ use {
         scope::Scope,
         scope_path::{ScopePath, ScopePathComponent},
         scope_walker::ScopeWalker,
-        scoped,
         type_::{Type, TypeKey, TypeParameter},
         type_check::{
             UnknownFactory, const_substitutions, insert_unknowns_mapping, type_substitutions,
@@ -345,52 +344,6 @@ impl Packages {
             .extern_prelude_mut()
             .insert(ident, target_package_id);
         Ok(())
-    }
-
-    /// Record the body scope initialization built for the function whose scope is `path`.
-    pub fn add_scoped_function_body(&mut self, path: ScopePath, body: scoped::Block) -> Result<()> {
-        let package_id = path.package_id().clone();
-        self.package_mut(&package_id)?
-            .add_scoped_function_body(path, body);
-        Ok(())
-    }
-
-    /// Record the initializer scope initialization built for a const, static or enum
-    /// discriminant named `ident` in `parent_scope_path`.
-    pub fn add_scoped_const_body(
-        &mut self,
-        parent_scope_path: ScopePath,
-        ident: Ident,
-        body: scoped::Expr,
-    ) -> Result<()> {
-        let package_id = parent_scope_path.package_id().clone();
-        self.package_mut(&package_id)?
-            .add_scoped_const_body(parent_scope_path, ident, body);
-        Ok(())
-    }
-
-    /// The body of the function whose scope is `path`.
-    ///
-    /// Missing means scope initialization never built one, which for a function that is being
-    /// analysed is a bug in the builder rather than a user error.
-    pub fn scoped_function_body(&self, path: &ScopePath) -> Result<&scoped::Block> {
-        self.package(path.package_id())?
-            .scoped_function_body(path)
-            .with_context(ErrorLevel::Detailed, || {
-                format!("no scoped body was built for function {path}")
-            })
-    }
-
-    pub fn scoped_const_body(
-        &self,
-        parent_scope_path: &ScopePath,
-        ident: &Ident,
-    ) -> Result<&scoped::Expr> {
-        self.package(parent_scope_path.package_id())?
-            .scoped_const_body(parent_scope_path, ident)
-            .with_context(ErrorLevel::Detailed, || {
-                format!("no scoped body was built for const {parent_scope_path}::{ident}")
-            })
     }
 
     pub fn add_impl(&mut self, package_id: &PackageId, item: InherentImpl) -> Result<()> {
@@ -1548,18 +1501,6 @@ impl<'a> ItemGraph<'a> {
 
     pub fn trait_item(&self, trait_path: &TraitPath) -> Result<&'a TraitItem> {
         self.0.trait_item(trait_path)
-    }
-
-    pub fn scoped_function_body(&self, path: &ScopePath) -> Result<&'a scoped::Block> {
-        self.0.scoped_function_body(path)
-    }
-
-    pub fn scoped_const_body(
-        &self,
-        parent_scope_path: &ScopePath,
-        ident: &Ident,
-    ) -> Result<&'a scoped::Expr> {
-        self.0.scoped_const_body(parent_scope_path, ident)
     }
 }
 

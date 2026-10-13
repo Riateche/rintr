@@ -4,11 +4,12 @@ use {
         ErrorLevel, Result, ScopePath, bail,
         definitions::{Knowns, Parameters},
         packages::Definitions,
+        scoped,
         type_::Type,
         type_check::{
             LocalId,
             expression::Expression,
-            resolver::{FunctionOrConstBody, resolve_function_or_const},
+            resolver::{FunctionOrConstBody, ScopedBody, resolve_function_or_const},
         },
     },
     derive_more::From,
@@ -48,6 +49,7 @@ impl ConstBody {
             context,
             &AnalysisInput {
                 syn_repr: input.syn_repr.clone().into(),
+                body: ScopedBody::Const(input.body.clone()),
                 params: Parameters::empty(),
                 impl_or_trait_params: input.impl_or_trait_params.clone(),
                 type_: input.type_.clone(),
@@ -136,6 +138,9 @@ impl SynConst {
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct ConstAnalysisInput {
     syn_repr: SynConst,
+    /// The initializer, as built by scope initialization.
+    #[serde(with = "serde_rc")]
+    body: Arc<scoped::Expr>,
     /// The enclosing `impl`'s or trait's parameters as declared, never substituted: the
     /// body is analysed once, generically, and each use site substitutes into the result.
     impl_or_trait_params: Option<Parameters>,
@@ -148,6 +153,7 @@ pub struct ConstAnalysisInput {
 impl ConstAnalysisInput {
     pub fn new(
         syn_repr: SynConst,
+        body: Arc<scoped::Expr>,
         impl_or_trait_params: Option<Parameters>,
         knowns: Knowns,
         type_: Type,
@@ -155,6 +161,7 @@ impl ConstAnalysisInput {
     ) -> Self {
         Self {
             syn_repr,
+            body,
             impl_or_trait_params,
             knowns,
             type_,

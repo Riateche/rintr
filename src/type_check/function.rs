@@ -1,14 +1,15 @@
 use {
     crate::{
-        ScopePath, bail,
+        Context, ScopePath, bail,
         definitions::{Knowns, Parameters},
         error::{ErrorLevel, Result},
         packages::Definitions,
+        scoped,
         type_::{FnType, Type},
         type_check::{
             LocalId,
             block::Block,
-            resolver::{AnalysisInput, FunctionOrConstBody, resolve_function_or_const},
+            resolver::{AnalysisInput, FunctionOrConstBody, ScopedBody, resolve_function_or_const},
         },
     },
     derive_more::From,
@@ -23,6 +24,9 @@ use {
 #[derive(derive_more::Debug, Clone, Serialize, Deserialize)]
 pub struct FunctionAnalysisInput {
     syn_repr: SynFn,
+    /// The body, as built by scope initialization. `None` for a declaration without a body.
+    #[serde(with = "serde_rc")]
+    body: Option<Arc<scoped::Block>>,
     generics: Parameters,
     impl_or_trait_generics: Option<Parameters>,
     /// The bounds as declared, never substituted. The body is analysed generically, so
@@ -36,6 +40,7 @@ pub struct FunctionAnalysisInput {
 impl FunctionAnalysisInput {
     pub fn new(
         syn_repr: SynFn,
+        body: Option<Arc<scoped::Block>>,
         generics: Parameters,
         impl_or_trait_generics: Option<Parameters>,
         knowns: Knowns,
@@ -44,6 +49,7 @@ impl FunctionAnalysisInput {
     ) -> Self {
         Self {
             syn_repr,
+            body,
             generics,
             impl_or_trait_generics,
             knowns,
@@ -54,7 +60,7 @@ impl FunctionAnalysisInput {
 
     /// Whether the function has a body to analyze. A trait method declaration doesn't.
     pub fn has_body(&self) -> bool {
-        self.syn_repr.block().is_some()
+        self.body.is_some()
     }
 
     pub fn ident(&self) -> &Ident {
@@ -112,14 +118,6 @@ impl SynFn {
 
     pub fn arguments_span(&self) -> Cow<'_, Span> {
         self.signature().inputs.span()
-    }
-
-    pub fn block(&self) -> Option<&syn::Block> {
-        match self {
-            SynFn::Regular(item) => Some(&item.block),
-            SynFn::Associated(item) => Some(&item.block),
-            SynFn::TraitDefault(item) => item.default.as_ref(),
-        }
     }
 
     pub fn ident(&self) -> &Ident {
@@ -193,6 +191,12 @@ impl FunctionBody {
             context,
             &AnalysisInput {
                 syn_repr: input.syn_repr.clone().into(),
+                body: ScopedBody::Fn(
+                    input
+                        .body
+                        .clone()
+                        .context(ErrorLevel::Detailed, "function has no body to analyze")?,
+                ),
                 params: input.generics.clone(),
                 impl_or_trait_params: input.impl_or_trait_generics.clone(),
                 type_: input.fn_type.clone().into(),

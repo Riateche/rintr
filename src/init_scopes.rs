@@ -8,7 +8,7 @@ use {
             TraitAliasItem, TraitItem, TraitPath, TypeAliasItem, impl_trait_params,
         },
         ensure,
-        error::{Error, ErrorId, ErrorLevel, Result},
+        error::{Error, ErrorId, ErrorLevel, Result, unsupported},
         import::{Import, ImportTargetPath, ResolveState, flatten_imports},
         namespace::{
             MacroNamespaceItem, NamespaceKind, TypeNamespaceItem, TypeNamespaceItemKind,
@@ -19,7 +19,7 @@ use {
         path_resolver::{PathContext, resolve_path_as_module},
         scope::Scope,
         scope_path::{EnumVariantPath, ScopePath, ScopePathComponent},
-        scoped::{build_block, build_expr},
+        scoped::{self, build_block, build_expr},
         type_::{Type, TypeParameter},
     },
     std::sync::Arc,
@@ -28,15 +28,83 @@ use {
     tracing::warn,
 };
 
+/// Assign scope paths to items and convert them to a scoped representation.
+///
+/// The items are taken by value: an item that is kept is moved into its namespace entry
+/// rather than cloned into it, and an `impl` block is moved into the [`scoped::TopItem`] that
+/// impl registration later reads its scope from.
 pub fn init_scopes_for_items(
     context: &mut InterpreterContext,
     scope_path: &ScopePath,
-    items: &[syn::Item],
-) -> Result<()> {
+    items: Vec<syn::Item>,
+) -> Result<Vec<scoped::TopItem>> {
+    let mut impls = Vec::new();
     for item in items {
-        init_scopes_for_item(context, scope_path, item)?;
+        if let Some(item) = init_scopes_for_item(context, scope_path, item)? {
+            impls.push(item);
+        }
     }
-    Ok(())
+    Ok(impls)
+}
+
+/// Initialize one item's scopes, returning it if impl registration has to visit it.
+pub fn init_scopes_for_item(
+    context: &mut InterpreterContext,
+    scope_path: &ScopePath,
+    item: syn::Item,
+) -> Result<Option<scoped::TopItem>> {
+    match item {
+        syn::Item::Impl(item) => {
+            let scope = context
+                .scopes
+                .add_scope(scope_path, ScopePathComponent::impl_(&item))?;
+            register_params(context.scopes.scope_mut(&scope)?, &item.generics)?;
+            let mut items = scoped::AssociatedItems::default();
+            for impl_item in &item.items {
+                init_scopes_for_impl_item(context, &scope, impl_item, &mut items)?;
+            }
+            Ok(Some(scoped::TopItem::Impl(scoped::ImplBlock {
+                syn: Arc::new(item),
+                scope,
+                items: Arc::new(items),
+            })))
+        }
+        syn::Item::Mod(item) => {
+            let mod_scope_path = context
+                .scopes
+                .add_scope(scope_path, ScopePathComponent::Module(item.ident.clone()))?;
+            let visibility = parse_visibility(
+                ItemGraph::new(&context.scopes),
+                scope_path,
+                &item.vis,
+                ErrorLevel::Detailed,
+            )?;
+            context.scopes.scope_mut(scope_path)?.type_namespace.add(
+                &item.ident,
+                TypeNamespaceItem {
+                    visibility,
+                    kind: TypeNamespaceItemKind::Module(mod_scope_path.clone()),
+                },
+            )?;
+            tracing::trace!("registered mod {} in {:?}", &item.ident, scope_path);
+            let Some((_brace, content)) = item.content else {
+                bail!(unsupported(
+                    &item.ident,
+                    "external module file",
+                    ErrorLevel::Detailed
+                ));
+            };
+            let items = init_scopes_for_items(context, &mod_scope_path, content)?;
+            Ok(Some(scoped::TopItem::Mod {
+                scope: mod_scope_path,
+                items,
+            }))
+        }
+        item => {
+            init_scopes_for_non_impl_item(context, scope_path, &item)?;
+            Ok(None)
+        }
+    }
 }
 
 pub fn parse_visibility(
@@ -125,6 +193,12 @@ fn init_scopes_for_fn(
         visibility,
         ErrorLevel::Detailed,
     )?;
+    // The body's statements belong directly to the function scope: `syn` represents a body
+    // as a block, but a block there introduces no scope of its own.
+    let body = match item.block() {
+        Some(block) => Some(build_block(context, &fn_scope_path, block)?),
+        None => None,
+    };
     context
         .scopes
         .scope_mut(parent_scope_path)?
@@ -137,13 +211,15 @@ fn init_scopes_for_fn(
                     fn_scope_path.clone(),
                     params,
                     item,
+                    body,
                 )),
             },
         )?;
     Ok(fn_scope_path)
 }
 
-pub fn init_scopes_for_item(
+/// Initialize the scopes of an item that impl registration never visits.
+fn init_scopes_for_non_impl_item(
     context: &mut InterpreterContext,
     scope_path: &ScopePath,
     item: &syn::Item,
@@ -157,6 +233,7 @@ pub fn init_scopes_for_item(
                     &item.vis,
                     ErrorLevel::Detailed,
                 )?;
+                let body = build_expr(context, scope_path, &item.expr)?;
                 context.scopes.scope_mut(scope_path)?.value_namespace.add(
                     &item.ident,
                     ValueNamespaceItem {
@@ -164,14 +241,9 @@ pub fn init_scopes_for_item(
                         kind: ValueNamespaceItemKind::Const(ConstItem::new(
                             scope_path.clone(),
                             Arc::new(item.clone()),
+                            body,
                         )),
                     },
-                )?;
-                let body = build_expr(context, scope_path, &item.expr)?;
-                context.scopes.add_scoped_const_body(
-                    scope_path.clone(),
-                    item.ident.clone(),
-                    body,
                 )?;
             }
         }
@@ -182,6 +254,15 @@ pub fn init_scopes_for_item(
             let enum_scope = context.scopes.scope_mut(&enum_scope_path)?;
             let params = register_params(enum_scope, &item.generics)?;
             let syn_generics = Arc::new(item.generics.clone());
+            // Built before the item that owns them: a discriminant is analysed like a const
+            // rooted in the enum's scope.
+            let mut discriminants = Vec::new();
+            for variant in &item.variants {
+                if let Some((_eq, discriminant)) = &variant.discriminant {
+                    let body = build_expr(context, &enum_scope_path, discriminant)?;
+                    discriminants.push((variant.ident.clone(), body));
+                }
+            }
             let namespace_item = TypeNamespaceItem {
                 visibility: parse_visibility(
                     ItemGraph::new(&context.scopes),
@@ -193,6 +274,7 @@ pub fn init_scopes_for_item(
                     enum_scope_path.clone(),
                     params.clone(),
                     item.clone(),
+                    discriminants,
                 )),
             };
             context
@@ -202,7 +284,6 @@ pub fn init_scopes_for_item(
                 .add(&item.ident, namespace_item)?;
             tracing::trace!("registered enum {} in {}", item.ident, scope_path);
             let enum_scope = context.scopes.scope_mut(&enum_scope_path)?;
-            let mut discriminants = Vec::new();
             for variant in &item.variants {
                 let arc_variant = Arc::new(variant.clone());
                 let item = EnumVariantItem::new(
@@ -221,9 +302,6 @@ pub fn init_scopes_for_item(
                         kind: TypeNamespaceItemKind::EnumVariant(item.clone()),
                     },
                 )?;
-                if let Some((_eq, discriminant)) = &variant.discriminant {
-                    discriminants.push((variant.ident.clone(), discriminant.clone()));
-                }
                 match &variant.fields {
                     syn::Fields::Named(_) => {}
                     syn::Fields::Unnamed(_) | syn::Fields::Unit => {
@@ -238,12 +316,6 @@ pub fn init_scopes_for_item(
                         )?;
                     }
                 }
-            }
-            for (variant, discriminant) in discriminants {
-                let body = build_expr(context, &enum_scope_path, &discriminant)?;
-                context
-                    .scopes
-                    .add_scoped_const_body(enum_scope_path.clone(), variant, body)?;
             }
         }
         syn::Item::ExternCrate(item) => {
@@ -305,12 +377,7 @@ pub fn init_scopes_for_item(
             }
         }
         syn::Item::Fn(item) => {
-            let fn_scope_path =
-                init_scopes_for_fn(context, scope_path, &item.vis, Arc::new(item.clone()))?;
-            let body = build_block(context, &fn_scope_path, &item.block)?;
-            context
-                .scopes
-                .add_scoped_function_body(fn_scope_path, body)?;
+            init_scopes_for_fn(context, scope_path, &item.vis, Arc::new(item.clone()))?;
         }
         syn::Item::ForeignMod(item) => {
             // `extern {}` block doesn't introduce a new scope. Imports are not allowed inside it,
@@ -325,15 +392,6 @@ pub fn init_scopes_for_item(
                     }
                     syn::ForeignItem::Macro(_) | syn::ForeignItem::Verbatim(_) | _ => {}
                 }
-            }
-        }
-        syn::Item::Impl(item) => {
-            let impl_scope_path = context
-                .scopes
-                .add_scope(scope_path, ScopePathComponent::impl_(item))?;
-            register_params(context.scopes.scope_mut(&impl_scope_path)?, &item.generics)?;
-            for item in &item.items {
-                init_scopes_for_impl_item(context, &impl_scope_path, item)?;
             }
         }
         syn::Item::Macro(macro_item) => {
@@ -377,28 +435,6 @@ pub fn init_scopes_for_item(
                 }
             }
         }
-        syn::Item::Mod(item) => {
-            let mod_scope_path = context
-                .scopes
-                .add_scope(scope_path, ScopePathComponent::Module(item.ident.clone()))?;
-            let visibility = parse_visibility(
-                ItemGraph::new(&context.scopes),
-                scope_path,
-                &item.vis,
-                ErrorLevel::Detailed,
-            )?;
-            context.scopes.scope_mut(scope_path)?.type_namespace.add(
-                &item.ident,
-                TypeNamespaceItem {
-                    visibility,
-                    kind: TypeNamespaceItemKind::Module(mod_scope_path.clone()),
-                },
-            )?;
-            tracing::trace!("registered mod {} in {:?}", &item.ident, scope_path);
-            if let Some((_, content)) = &item.content {
-                init_scopes_for_items(context, &mod_scope_path, content)?;
-            }
-        }
         syn::Item::Static(item) => {
             let visibility = parse_visibility(
                 ItemGraph::new(&context.scopes),
@@ -406,6 +442,7 @@ pub fn init_scopes_for_item(
                 &item.vis,
                 ErrorLevel::Detailed,
             )?;
+            let body = build_expr(context, scope_path, &item.expr)?;
             context.scopes.scope_mut(scope_path)?.value_namespace.add(
                 &item.ident,
                 ValueNamespaceItem {
@@ -413,13 +450,10 @@ pub fn init_scopes_for_item(
                     kind: ValueNamespaceItemKind::Static(StaticItem::new(
                         scope_path.clone(),
                         item.clone(),
+                        body,
                     )),
                 },
             )?;
-            let body = build_expr(context, scope_path, &item.expr)?;
-            context
-                .scopes
-                .add_scoped_const_body(scope_path.clone(), item.ident.clone(), body)?;
         }
         syn::Item::Struct(item) => {
             let struct_scope_path = context
@@ -481,28 +515,13 @@ pub fn init_scopes_for_item(
                 parent_scope_path: scope_path.clone(),
                 ident: item.ident.clone(),
             };
-            context.scopes.scope_mut(scope_path)?.type_namespace.add(
-                &item.ident,
-                TypeNamespaceItem {
-                    visibility,
-                    kind: TypeNamespaceItemKind::Trait(TraitItem::new(
-                        trait_path,
-                        generics,
-                        item.clone(),
-                    )),
-                },
-            )?;
-            tracing::trace!("registered trait {} in {}", item.ident, scope_path);
+            let mut scoped_items = scoped::AssociatedItems::default();
             for item in &item.items {
                 match item {
                     syn::TraitItem::Const(item) => {
                         if let Some((_eq, default)) = &item.default {
                             let body = build_expr(context, &trait_scope_path, default)?;
-                            context.scopes.add_scoped_const_body(
-                                trait_scope_path.clone(),
-                                item.ident.clone(),
-                                body,
-                            )?;
+                            scoped_items.add_const(item.ident.clone(), body);
                         }
                     }
                     syn::TraitItem::Fn(item) => {
@@ -512,12 +531,11 @@ pub fn init_scopes_for_item(
                         )?;
                         let fn_scope = context.scopes.scope_mut(&fn_scope_path)?;
                         register_fn_params(fn_scope, &item.sig)?;
-                        if let Some(default) = &item.default {
-                            let body = build_block(context, &fn_scope_path, default)?;
-                            context
-                                .scopes
-                                .add_scoped_function_body(fn_scope_path, body)?;
-                        }
+                        let body = match &item.default {
+                            Some(default) => Some(build_block(context, &fn_scope_path, default)?),
+                            None => None,
+                        };
+                        scoped_items.add_fn(item.sig.ident.clone(), fn_scope_path, body);
                     }
                     syn::TraitItem::Type(item) => {
                         let type_scope_path = context.scopes.add_scope(
@@ -530,6 +548,19 @@ pub fn init_scopes_for_item(
                     syn::TraitItem::Macro(_) | syn::TraitItem::Verbatim(_) | _ => {}
                 }
             }
+            context.scopes.scope_mut(scope_path)?.type_namespace.add(
+                &item.ident,
+                TypeNamespaceItem {
+                    visibility,
+                    kind: TypeNamespaceItemKind::Trait(TraitItem::new(
+                        trait_path,
+                        generics,
+                        item.clone(),
+                        scoped_items,
+                    )),
+                },
+            )?;
+            tracing::trace!("registered trait {} in {}", item.ident, scope_path);
         }
         syn::Item::TraitAlias(item) => {
             // Nightly only.
@@ -693,6 +724,7 @@ pub fn init_scopes_for_item(
                             fn_scope_path,
                             generics,
                             Arc::new(fn_no_body.clone()),
+                            None,
                         )),
                     },
                 )?;
@@ -707,6 +739,7 @@ fn init_scopes_for_impl_item(
     context: &mut InterpreterContext,
     scope_path: &ScopePath,
     item: &syn::ImplItem,
+    items: &mut scoped::AssociatedItems,
 ) -> Result<()> {
     match item {
         syn::ImplItem::Const(item) => {
@@ -721,9 +754,7 @@ fn init_scopes_for_impl_item(
             }
 
             let body = build_expr(context, scope_path, &item.expr)?;
-            context
-                .scopes
-                .add_scoped_const_body(scope_path.clone(), item.ident.clone(), body)?;
+            items.add_const(item.ident.clone(), body);
         }
         syn::ImplItem::Fn(item) => {
             let fn_scope_path = context.scopes.add_scope(
@@ -732,9 +763,7 @@ fn init_scopes_for_impl_item(
             )?;
             register_fn_params(context.scopes.scope_mut(&fn_scope_path)?, &item.sig)?;
             let body = build_block(context, &fn_scope_path, &item.block)?;
-            context
-                .scopes
-                .add_scoped_function_body(fn_scope_path, body)?;
+            items.add_fn(item.sig.ident.clone(), fn_scope_path, Some(body));
         }
         syn::ImplItem::Type(item) => {
             let type_scope_path = context

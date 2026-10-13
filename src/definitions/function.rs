@@ -20,6 +20,7 @@ use {
         parser::ItemFnNoBody,
         path_resolver::PathContext,
         scope_path::{ScopePath, ScopePathComponent},
+        scoped,
         type_::{FnType, PointerType, Type, syn_return_type_to_type, syn_type_to_type},
         type_check::{FunctionAnalysisInput, FunctionBody, SynFn},
     },
@@ -79,6 +80,16 @@ impl FunctionItemKind {
         matches!(sig.inputs.first(), Some(syn::FnArg::Receiver(_)))
     }
 
+    /// The function's body, for the kinds that have one.
+    pub fn block(&self) -> Option<&syn::Block> {
+        match self {
+            FunctionItemKind::Regular(item) => Some(&item.block),
+            FunctionItemKind::Associated(item) => Some(&item.block),
+            FunctionItemKind::TraitDefault(item) => item.default.as_ref(),
+            FunctionItemKind::Foreign(_) | FunctionItemKind::NoBody(_) => None,
+        }
+    }
+
     pub fn attrs(&self) -> &[syn::Attribute] {
         match self {
             FunctionItemKind::Regular(item) => &item.attrs,
@@ -95,6 +106,12 @@ struct FunctionItemInner {
     fn_scope_path: ScopePath,
     item: FunctionItemKind,
     params: Vec<Parameter>,
+    /// The function's body, as built by scope initialization.
+    ///
+    /// `None` for a declaration without one: a `extern` block's function, or one parsed
+    /// from a signature alone.
+    #[serde(with = "serde_rc")]
+    body: Option<Arc<scoped::Block>>,
 }
 
 /// Type namespace item corresponding to a function (that is not a part of an `impl`).
@@ -115,11 +132,13 @@ impl FunctionItem {
         fn_scope_path: ScopePath,
         params: Vec<Parameter>,
         item: impl Into<FunctionItemKind>,
+        body: Option<scoped::Block>,
     ) -> Self {
         Self(Arc::new(FunctionItemInner {
             fn_scope_path,
             params,
             item: item.into(),
+            body: body.map(Arc::new),
         }))
     }
 
@@ -155,7 +174,16 @@ impl FunctionItem {
                         error_level,
                     )
                 },
-                || FunctionDefinition::parse(context, path, None, &self.0.item, error_level),
+                || {
+                    FunctionDefinition::parse(
+                        context,
+                        path,
+                        None,
+                        &self.0.item,
+                        self.0.body.as_ref(),
+                        error_level,
+                    )
+                },
             )
     }
 
@@ -180,7 +208,16 @@ impl FunctionItem {
                     error_level,
                 )
             },
-            || FunctionDefinition::parse(context, path, None, &self.0.item, error_level),
+            || {
+                FunctionDefinition::parse(
+                    context,
+                    path,
+                    None,
+                    &self.0.item,
+                    self.0.body.as_ref(),
+                    error_level,
+                )
+            },
             f,
         )
     }
@@ -241,6 +278,7 @@ impl FunctionDefinition {
         fn_scope_path: &ScopePath,
         impl_or_trait_info: Option<&ImplOrTraitInfo>,
         item: &FunctionItemKind,
+        body: Option<&Arc<scoped::Block>>,
         error_level: ErrorLevel,
     ) -> Result<Self> {
         // Resolved before the signature below, which needs them: an argument or return
@@ -325,6 +363,7 @@ impl FunctionDefinition {
                 };
                 let input = FunctionAnalysisInput::new(
                     syn_repr,
+                    body.cloned(),
                     params.clone(),
                     impl_or_trait_info.map(|i| i.params.clone()),
                     knowns.clone(),

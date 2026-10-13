@@ -1,11 +1,10 @@
 use {
     crate::{
-        ScopePath, bail,
         context::InterpreterContext,
         definitions::{InherentImpl, Knowns, TraitImpl},
         error::{ErrorLevel, Result, unsupported},
         path_resolver::PathContext,
-        scope_path::ScopePathComponent,
+        scoped::{ImplBlock, TopItem},
         type_::syn_type_to_type,
     },
     quote::ToTokens,
@@ -14,133 +13,106 @@ use {
 
 /// Registers `impl` blocks, skipping the ones we can't parse.
 ///
-/// Takes the items by value: every `impl` block is moved into an `Arc` without cloning.
-pub fn register_impls(
-    context: &mut InterpreterContext,
-    scope_path: &ScopePath,
-    items: impl Iterator<Item = syn::Item>,
-) -> Result<()> {
+/// Walks the blocks [scope initialization](crate::init_scopes) collected.
+pub fn register_impls(context: &mut InterpreterContext, items: &[TopItem]) -> Result<()> {
     for item in items {
         match item {
-            syn::Item::Impl(item_impl) => {
-                let impl_scope_path = scope_path.join(ScopePathComponent::impl_(&item_impl));
-                let item_impl = Arc::new(item_impl);
+            TopItem::Impl(impl_block) => register_impl(context, impl_block)?,
+            TopItem::Mod { items, .. } => register_impls(context, items)?,
+        }
+    }
+    Ok(())
+}
 
-                let self_type = match syn_type_to_type(
-                    context.definitions(),
-                    &impl_scope_path,
-                    &item_impl.self_ty,
-                    PathContext::Regular,
-                    // Self type should be parse-able without use of bounds.
-                    &Knowns::EMPTY,
-                    None,
-                    ErrorLevel::Minimal,
-                ) {
-                    Ok(t) => t,
-                    Err(err) => {
-                        tracing::trace!(
-                            "skipping impl for unsupported type: {:?} (error: {})",
-                            &item_impl.self_ty.to_token_stream(),
-                            err.message()
-                        );
-                        context.scopes.add_failed_impl(
-                            scope_path.package_id(),
-                            Arc::clone(&item_impl),
-                            err,
-                        )?;
-                        continue;
-                    }
-                };
-                context.scopes.scope_mut(&impl_scope_path)?.self_type = Some(self_type.clone());
+fn register_impl(context: &mut InterpreterContext, impl_block: &ImplBlock) -> Result<()> {
+    let impl_scope_path = &impl_block.scope;
+    let item_impl = &impl_block.syn;
+    let package_id = impl_scope_path.package_id().clone();
 
-                if let Some((negative, trait_path, _for)) = &item_impl.trait_ {
-                    if let Some(negative) = negative {
-                        context.scopes.add_failed_impl(
-                            scope_path.package_id(),
-                            Arc::clone(&item_impl),
-                            unsupported(negative, "negative impl", ErrorLevel::Minimal),
-                        )?;
-                        continue;
-                    }
+    let self_type = match syn_type_to_type(
+        context.definitions(),
+        impl_scope_path,
+        &item_impl.self_ty,
+        PathContext::Regular,
+        // Self type should be parse-able without use of bounds.
+        &Knowns::EMPTY,
+        None,
+        ErrorLevel::Minimal,
+    ) {
+        Ok(t) => t,
+        Err(err) => {
+            tracing::trace!(
+                "skipping impl for unsupported type: {:?} (error: {})",
+                &item_impl.self_ty.to_token_stream(),
+                err.message()
+            );
+            context
+                .scopes
+                .add_failed_impl(&package_id, Arc::clone(item_impl), err)?;
+            return Ok(());
+        }
+    };
+    context.scopes.scope_mut(impl_scope_path)?.self_type = Some(self_type.clone());
 
-                    match TraitImpl::parse(
-                        context.definitions(),
-                        &impl_scope_path,
-                        Arc::clone(&item_impl),
-                        ErrorLevel::Minimal,
-                    ) {
-                        Ok(trait_impl) => {
-                            tracing::trace!(
-                                "registering impl {} for {}",
-                                trait_impl.trait_instance(),
-                                trait_impl.self_type()
-                            );
-                            context
-                                .scopes
-                                .add_trait_impl(impl_scope_path.package_id(), trait_impl)?;
-                        }
-                        Err(err) => {
-                            tracing::trace!(
-                                "skipping trait impl {} for {} (error: {})",
-                                trait_path.to_token_stream(),
-                                item_impl.self_ty.to_token_stream(),
-                                err.message()
-                            );
-                            context.scopes.add_failed_impl(
-                                scope_path.package_id(),
-                                Arc::clone(&item_impl),
-                                err,
-                            )?;
-                            continue;
-                        }
-                    }
-                } else {
-                    // Not trait impl, just regular impl.
-                    match InherentImpl::parse(
-                        context.definitions(),
-                        &impl_scope_path,
-                        Arc::clone(&item_impl),
-                        ErrorLevel::Minimal,
-                    ) {
-                        Ok(impl_) => {
-                            context
-                                .scopes
-                                .add_impl(impl_scope_path.package_id(), impl_)?;
-                        }
-                        Err(err) => {
-                            tracing::trace!(
-                                "skipping impl for unsupported type: {:?} (error: {})",
-                                &item_impl.self_ty.to_token_stream(),
-                                err.message()
-                            );
-                            context.scopes.add_failed_impl(
-                                scope_path.package_id(),
-                                Arc::clone(&item_impl),
-                                err,
-                            )?;
-                            continue;
-                        }
-                    }
-                }
+    if let Some((negative, trait_path, _for)) = &item_impl.trait_ {
+        if let Some(negative) = negative {
+            context.scopes.add_failed_impl(
+                &package_id,
+                Arc::clone(item_impl),
+                unsupported(negative, "negative impl", ErrorLevel::Minimal),
+            )?;
+            return Ok(());
+        }
+
+        match TraitImpl::parse(
+            context.definitions(),
+            impl_scope_path,
+            Arc::clone(item_impl),
+            Arc::clone(&impl_block.items),
+            ErrorLevel::Minimal,
+        ) {
+            Ok(trait_impl) => {
+                tracing::trace!(
+                    "registering impl {} for {}",
+                    trait_impl.trait_instance(),
+                    trait_impl.self_type()
+                );
+                context.scopes.add_trait_impl(&package_id, trait_impl)?;
             }
-            syn::Item::Mod(mut item_mod) => {
-                let new_scope_path =
-                    scope_path.join(ScopePathComponent::Module(item_mod.ident.clone()));
-
-                // `take` rather than a borrow, so the body can be moved into the recursive call.
-                // It leaves `item_mod` intact for the diagnostic below, where it was already
-                // `None`.
-                if let Some((_brace, content)) = item_mod.content.take() {
-                    register_impls(context, &new_scope_path, content.into_iter())?;
-                } else {
-                    bail!(unsupported(
-                        &item_mod,
-                        "external module file",
-                        ErrorLevel::Detailed
-                    ));
-                }
+            Err(err) => {
+                tracing::trace!(
+                    "skipping trait impl {} for {} (error: {})",
+                    trait_path.to_token_stream(),
+                    item_impl.self_ty.to_token_stream(),
+                    err.message()
+                );
+                context
+                    .scopes
+                    .add_failed_impl(&package_id, Arc::clone(item_impl), err)?;
             }
-            _ => {}
+        }
+    } else {
+        // Not trait impl, just regular impl.
+        match InherentImpl::parse(
+            context.definitions(),
+            impl_scope_path,
+            Arc::clone(item_impl),
+            Arc::clone(&impl_block.items),
+            ErrorLevel::Minimal,
+        ) {
+            Ok(impl_) => {
+                context.scopes.add_impl(&package_id, impl_)?;
+            }
+            Err(err) => {
+                tracing::trace!(
+                    "skipping impl for unsupported type: {:?} (error: {})",
+                    &item_impl.self_ty.to_token_stream(),
+                    err.message()
+                );
+                context
+                    .scopes
+                    .add_failed_impl(&package_id, Arc::clone(item_impl), err)?;
+            }
         }
     }
     Ok(())

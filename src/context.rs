@@ -281,10 +281,12 @@ impl InterpreterContext {
     }
 
     fn load_parsed_file_inner(&mut self, scope_path: &ScopePath, ast: syn::File) -> Result<()> {
-        init_scopes_for_items(self, scope_path, &ast.items)?;
-        resolve_imports(self, scope_path.package_id())?;
+        // Scope initialization hands over the `impl` blocks it found, each with the scope it
+        // created for it, so registration does not re-derive them from the syntax.
         // TODO: handle impls inside fns, etc.
-        register_impls(self, scope_path, ast.items.into_iter())?;
+        let impls = init_scopes_for_items(self, scope_path, ast.items)?;
+        resolve_imports(self, scope_path.package_id())?;
+        register_impls(self, &impls)?;
         Ok(())
     }
 

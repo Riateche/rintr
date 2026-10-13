@@ -14,7 +14,6 @@ use {
         package_id::PackageId,
         scope::{Scope, ScopeKind},
         scope_path::ScopePath,
-        scoped,
         type_::TypeKey,
         type_check::{ConstBody, FunctionBody},
     },
@@ -74,13 +73,6 @@ pub struct Package {
     /// block, match arm and loop. Entries stay until all their imports resolve, so a later load
     /// that brings new items into scope still gets another chance at them.
     pending_import_scopes: IndexSet<ScopePath>,
-    /// Bodies of this package's functions and consts, with the scope of every construct
-    /// inside them already attached. See [`crate::scoped`].
-    ///
-    /// Keyed rather than nested in the items so that an `impl` method's body is reachable
-    /// without going back to the `impl` block's syntax -- which is where its scope path used
-    /// to be re-derived from.
-    scoped_bodies: ScopedBodies,
     /// Definitions resolved so far for this package's items.
     ///
     /// Not serialized: the package cache stores the result of the eager stages only, and a
@@ -88,14 +80,6 @@ pub struct Package {
     /// implementations are function pointers installed over `core`'s definitions at startup.
     #[serde(skip)]
     caches: PackageCaches,
-}
-
-/// Bodies built by scope initialization, keyed as [`PackageCaches`] keys its analysed ones:
-/// a function by its own scope path, a const or enum variant by its parent scope and name.
-#[derive(Debug, Default, Serialize, Deserialize)]
-struct ScopedBodies {
-    functions: IndexMap<ScopePath, scoped::Block>,
-    consts: IndexMap<(ScopePath, Ident), scoped::Expr>,
 }
 
 /// Memoized definitions for one package's items, keyed by the item's scope path.
@@ -154,41 +138,8 @@ impl Package {
             impls_by_scope: IndexMap::new(),
             failed_impls_by_item_name: IndexMap::new(),
             pending_import_scopes: IndexSet::new(),
-            scoped_bodies: ScopedBodies::default(),
             caches: PackageCaches::default(),
         })
-    }
-
-    /// Record the body scope initialization built for the function whose scope is `path`.
-    pub fn add_scoped_function_body(&mut self, path: ScopePath, body: scoped::Block) {
-        self.scoped_bodies.functions.insert(path, body);
-    }
-
-    /// Record the initializer scope initialization built for a const, static or enum
-    /// discriminant named `ident` in `parent_scope_path`.
-    pub fn add_scoped_const_body(
-        &mut self,
-        parent_scope_path: ScopePath,
-        ident: Ident,
-        body: scoped::Expr,
-    ) {
-        self.scoped_bodies
-            .consts
-            .insert((parent_scope_path, ident), body);
-    }
-
-    pub fn scoped_function_body(&self, path: &ScopePath) -> Option<&scoped::Block> {
-        self.scoped_bodies.functions.get(path)
-    }
-
-    pub fn scoped_const_body(
-        &self,
-        parent_scope_path: &ScopePath,
-        ident: &Ident,
-    ) -> Option<&scoped::Expr> {
-        self.scoped_bodies
-            .consts
-            .get(&(parent_scope_path.clone(), ident.clone()))
     }
 
     pub fn pending_import_scopes(&self) -> &IndexSet<ScopePath> {

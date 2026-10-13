@@ -29,9 +29,10 @@ mod build;
 pub use self::build::{build_block, build_expr};
 
 use {
-    crate::scope_path::ScopePath,
+    crate::{FastIndexMap, scope_path::ScopePath},
     proc_macro2::Span,
     serde::{Deserialize, Serialize},
+    serde_rc::SerdeRc,
     std::sync::Arc,
     syn::{Ident, Token},
 };
@@ -324,6 +325,69 @@ pub enum Stmt {
     /// Analysis drops these, but their scopes exist, and they hang here rather than being
     /// children of the block that nothing accounts for.
     Item,
+}
+
+/// The associated items of an `impl` block or a `trait`, with the scope each one opens and
+/// the body each one carries.
+#[derive(Debug, Default, Serialize, Deserialize)]
+pub struct AssociatedItems {
+    fns: FastIndexMap<Ident, AssociatedFn>,
+    consts: FastIndexMap<Ident, SerdeRc<Arc<Expr>>>,
+}
+
+/// An associated function, and the scope its arguments and body belong to.
+#[derive(Debug, Serialize, Deserialize)]
+pub struct AssociatedFn {
+    pub scope: ScopePath,
+    /// `None` for a trait method declared without a default implementation.
+    #[serde(with = "serde_rc")]
+    pub body: Option<Arc<Block>>,
+}
+
+impl AssociatedItems {
+    pub fn add_fn(&mut self, ident: Ident, scope: ScopePath, body: Option<Block>) {
+        let body = AssociatedFn {
+            scope,
+            body: body.map(Arc::new),
+        };
+        self.fns.insert(ident, body);
+    }
+
+    pub fn add_const(&mut self, ident: Ident, body: Expr) {
+        self.consts.insert(ident, SerdeRc(Arc::new(body)));
+    }
+
+    pub fn fn_(&self, ident: &Ident) -> Option<&AssociatedFn> {
+        self.fns.get(ident)
+    }
+
+    pub fn const_(&self, ident: &Ident) -> Option<&Arc<Expr>> {
+        self.consts.get(ident).map(|body| &body.0)
+    }
+}
+
+/// An item that impl registration has to visit: an `impl` block, or a module holding more.
+///
+/// Scope initialization collects these so that registration reads each block's scope off the
+/// node instead of re-deriving it from the block's syntax.
+#[derive(Debug, Serialize, Deserialize)]
+pub enum TopItem {
+    Impl(ImplBlock),
+    Mod {
+        scope: ScopePath,
+        items: Vec<TopItem>,
+    },
+}
+
+/// An `impl` block, with the scope it opens and the items inside it.
+#[derive(Debug, Serialize, Deserialize)]
+pub struct ImplBlock {
+    #[serde(with = "serde_rc")]
+    pub syn: Arc<syn::ItemImpl>,
+    pub scope: ScopePath,
+    /// Shared so that the registered `impl` can keep it once this collection is dropped.
+    #[serde(with = "serde_rc")]
+    pub items: Arc<AssociatedItems>,
 }
 
 /// A `let` statement.
