@@ -39,11 +39,7 @@ pub enum SynPatStructOrVariant {
         #[debug(skip)]
         Arc<syn::PatTupleStruct>,
     ),
-    Try(
-        #[serde(with = "serde_rc")]
-        #[debug(skip)]
-        Arc<syn::ExprTry>,
-    ),
+    Try(Span),
 }
 
 impl SynPatStructOrVariant {
@@ -215,11 +211,7 @@ pub enum SynPatOrPatField {
         #[debug(skip)]
         Arc<syn::FieldPat>,
     ),
-    Try(
-        #[serde(with = "serde_rc")]
-        #[debug(skip)]
-        Arc<syn::ExprTry>,
-    ),
+    Try(Span),
 }
 
 impl SynPatOrPatField {
@@ -227,7 +219,7 @@ impl SynPatOrPatField {
         match self {
             SynPatOrPatField::Pat(pat) => pat.span(),
             SynPatOrPatField::PatField(pat) => pat.span(),
-            SynPatOrPatField::Try(pat) => pat.span(),
+            SynPatOrPatField::Try(span) => Cow::Borrowed(span),
         }
     }
 }
@@ -260,11 +252,7 @@ pub enum SynPatTupleOrNamedStruct {
         #[debug(skip)]
         Arc<syn::PatStruct>,
     ),
-    Try(
-        #[serde(with = "serde_rc")]
-        #[debug(skip)]
-        Arc<syn::ExprTry>,
-    ),
+    Try(Span),
 }
 
 impl PatternFields {

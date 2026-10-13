@@ -26,11 +26,7 @@ pub enum SynPatIdent {
         #[debug(skip)]
         Arc<syn::Expr>,
     ),
-    Try(
-        #[serde(with = "serde_rc")]
-        #[debug(skip)]
-        Arc<syn::ExprTry>,
-    ),
+    Try(Span),
 }
 
 impl From<syn::PatIdent> for SynPatIdent {

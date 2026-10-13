@@ -54,7 +54,7 @@ use {
     proc_macro2::Span,
     serde::{Deserialize, Serialize},
     std::{borrow::Cow, sync::Arc},
-    syn::spanned::Spanned,
+    syn::{Ident, spanned::Spanned},
 };
 
 #[derive(Debug, Clone, From, Serialize, Deserialize)]
@@ -86,11 +86,7 @@ pub enum SynPat {
         #[debug(skip)]
         Arc<syn::Expr>,
     ),
-    Try(
-        #[serde(with = "serde_rc")]
-        #[debug(skip)]
-        Arc<syn::ExprTry>,
-    ),
+    Try(Span),
 }
 
 impl From<syn::PatIdent> for SynPat {
@@ -104,7 +100,7 @@ impl quote::ToTokens for SynPat {
         match self {
             SynPat::Pat(pat) => pat.to_tokens(tokens),
             SynPat::Temporary(expr) => expr.to_tokens(tokens),
-            SynPat::Try(expr) => expr.to_tokens(tokens),
+            SynPat::Try(span) => Ident::new("__builtin__", span.clone()).to_tokens(tokens),
         }
     }
 }
@@ -114,7 +110,7 @@ impl SynPat {
         match self {
             SynPat::Pat(pat) => pat.span(),
             SynPat::Temporary(expr) => expr.span(),
-            SynPat::Try(expr) => expr.span(),
+            SynPat::Try(span) => Cow::Borrowed(span),
         }
     }
 }
@@ -165,7 +161,7 @@ impl Pattern {
     pub fn new_tuple_struct_or_variant(
         definition: StructOrVariantDefinition,
         idents: Vec<LocalId>,
-        syn_repr: Arc<syn::ExprTry>,
+        span: &Span,
         context: &mut AnalysisContext<'_>,
     ) -> Result<Self> {
         let type_ = definition.as_type();
@@ -184,11 +180,11 @@ impl Pattern {
                 pattern: Box::new(Pattern::new_binding(
                     ident,
                     field.type_().clone(),
-                    syn_repr.clone(),
+                    span.clone(),
                     context.definitions,
                 )),
                 field_definition: field.clone(),
-                syn_repr: syn_repr.clone().into(),
+                syn_repr: span.clone().into(),
             });
         }
 
@@ -199,11 +195,11 @@ impl Pattern {
                 definition,
                 fields: PatternFields::Unnamed {
                     fields: pattern_fields,
-                    syn_repr: syn_repr.clone().into(),
+                    syn_repr: span.clone().into(),
                 },
-                syn_repr: syn_repr.clone().into(),
+                syn_repr: span.clone().into(),
             }),
-            syn_repr: syn_repr.into(),
+            syn_repr: span.clone().into(),
         })
     }
 

@@ -290,14 +290,12 @@ impl Expression {
                 )?
                 .into(),
                 K::Try {
-                    expr,
                     question_span,
                     base_span,
                     base,
                     branch_scopes,
                 } => desugar_try_operator(
                     span,
-                    expr,
                     question_span,
                     base_span,
                     base,

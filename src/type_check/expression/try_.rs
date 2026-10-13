@@ -20,7 +20,6 @@ use {
         },
     },
     proc_macro2::Span,
-    std::sync::Arc,
     syn::Ident,
 };
 
@@ -33,7 +32,6 @@ use {
 #[allow(clippy::too_many_arguments)]
 pub fn desugar_try_operator(
     span: &Span,
-    syn_repr: &Arc<syn::ExprTry>,
     question_span: &Span,
     base_span: &Span,
     base: &scoped::Expr,
@@ -41,7 +39,6 @@ pub fn desugar_try_operator(
     context: &mut AnalysisContext<'_>,
 ) -> Result<ExpressionKind> {
     let base = Expression::new(base, context)?;
-    let syn_repr = syn_repr.clone();
 
     let try_trait = context
         .definitions
@@ -148,7 +145,7 @@ pub fn desugar_try_operator(
                 .clone()
                 .into(),
             vec![value_local.clone()],
-            syn_repr.clone(),
+            span,
             context,
         )?,
         guard: None,
@@ -172,7 +169,7 @@ pub fn desugar_try_operator(
                 .clone()
                 .into(),
             vec![residual_local.clone()],
-            syn_repr.clone(),
+            span,
             context,
         )?,
         guard: None,
