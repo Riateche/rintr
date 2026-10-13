@@ -7,7 +7,7 @@ use {
             STD_PACKAGE_ID,
         },
         parser::parse_tokens,
-        scope::UnnamedScopeId,
+        scope::{UnnamedScopeId, UnnamedScopeKind},
     },
     serde::{Deserialize, Serialize},
     std::{
@@ -15,7 +15,7 @@ use {
         iter::once,
         sync::{Arc, LazyLock},
     },
-    syn::{Ident, spanned::Spanned},
+    syn::Ident,
 };
 
 /// Note: some items (e.g. `let` bindings) have limited scope within the scope.
@@ -39,11 +39,7 @@ pub enum ScopePathComponent {
     Closure(UnnamedScopeId),
     /// Scope introduced by a match arm.
     /// It contains the bindings introduced in the pattern.
-    MatchArm {
-        scope_id: UnnamedScopeId,
-        /// Disambiguation for branches generated from a try expression.
-        branch_index: usize,
-    },
+    MatchArm(UnnamedScopeId),
     /// Scope introduced by a for loop.
     /// It contains binding(s) introduced at the beginning of the for loop.
     ForLoop(UnnamedScopeId),
@@ -69,19 +65,7 @@ impl Display for ScopePathComponent {
             Self::Impl(unnamed_scope_id) => write!(f, "Impl({})", unnamed_scope_id),
             Self::Function(ident) => write!(f, "Function({})", ident),
             Self::Closure(unnamed_scope_id) => write!(f, "Closure({})", unnamed_scope_id),
-            Self::MatchArm {
-                scope_id,
-                branch_index,
-            } => write!(
-                f,
-                "MatchArm({}{})",
-                scope_id,
-                if *branch_index > 0 {
-                    format!(", {branch_index}")
-                } else {
-                    String::new()
-                }
-            ),
+            Self::MatchArm(id) => write!(f, "MatchArm({})", id),
             Self::ForLoop(unnamed_scope_id) => write!(f, "ForLoop({})", unnamed_scope_id),
             Self::IfThen(unnamed_scope_id) => write!(f, "IfThen({})", unnamed_scope_id),
             Self::WhileLoop(unnamed_scope_id) => write!(f, "WhileLoop({})", unnamed_scope_id),
@@ -92,39 +76,22 @@ impl Display for ScopePathComponent {
 }
 
 impl ScopePathComponent {
-    pub fn impl_(impl_: &syn::ItemImpl) -> Self {
-        ScopePathComponent::Impl(UnnamedScopeId::from_spanned(impl_))
-    }
-    pub fn closure(closure: &syn::ExprClosure) -> Self {
-        ScopePathComponent::Closure(UnnamedScopeId::from_spanned(closure))
-    }
-    /// Scope of a match arm, or of one of the two branches a `?` desugars into.
+    /// The component for an unnamed scope of `kind`.
     ///
-    /// `branch_index` is what tells those two apart: they are generated from one `?`
-    /// expression, so they share its span.
-    pub fn match_arm(arm: &impl Spanned, branch_index: usize) -> Self {
-        ScopePathComponent::MatchArm {
-            scope_id: UnnamedScopeId::from_spanned(arm),
-            branch_index,
+    /// Crate-private, and the id cannot be built outside `scope`: between them, that leaves
+    /// [`Packages::add_unnamed_scope`] as the only way an unnamed scope gets named.
+    ///
+    /// [`Packages::add_unnamed_scope`]: crate::packages::Packages::add_unnamed_scope
+    pub(crate) fn unnamed(kind: UnnamedScopeKind, id: UnnamedScopeId) -> Self {
+        match kind {
+            UnnamedScopeKind::Impl => Self::Impl(id),
+            UnnamedScopeKind::Closure => Self::Closure(id),
+            UnnamedScopeKind::MatchArm => Self::MatchArm(id),
+            UnnamedScopeKind::ForLoop => Self::ForLoop(id),
+            UnnamedScopeKind::IfThen => Self::IfThen(id),
+            UnnamedScopeKind::WhileLoop => Self::WhileLoop(id),
+            UnnamedScopeKind::Block => Self::Block(id),
         }
-    }
-    pub fn for_loop(for_loop: &syn::ExprForLoop) -> Self {
-        ScopePathComponent::ForLoop(UnnamedScopeId::from_spanned(for_loop))
-    }
-    pub fn if_then(if_: &syn::ExprIf) -> Self {
-        let cond_span = if_.cond.span();
-        ScopePathComponent::IfThen(UnnamedScopeId::from_span(
-            cond_span
-                .join(&if_.then_branch.span())
-                .as_ref()
-                .unwrap_or(&cond_span),
-        ))
-    }
-    pub fn while_(while_: &syn::ExprWhile) -> Self {
-        ScopePathComponent::WhileLoop(UnnamedScopeId::from_spanned(while_))
-    }
-    pub fn block(block: &syn::Block) -> Self {
-        ScopePathComponent::Block(UnnamedScopeId::from_spanned(block))
     }
 
     #[must_use]
@@ -148,7 +115,7 @@ pub struct ScopePath {
     package_id: PackageId,
     /// Shared, never mutated in place: a path is cloned far more often than it is extended
     /// (path resolution clones one per candidate scope), and cloning the components meant an
-    /// allocation plus a deep copy of every `Ident` and `Span` in them.
+    /// allocation plus a deep copy of every `Ident` in them.
     #[serde(with = "serde_rc")]
     components: Arc<[ScopePathComponent]>,
 }
@@ -186,19 +153,7 @@ impl Display for ScopePath {
                 ScopePathComponent::Closure(id) => write!(f, "Closure({})", id)?,
                 ScopePathComponent::Impl(id) => write!(f, "Impl({})", id)?,
                 ScopePathComponent::Block(id) => write!(f, "Block({})", id)?,
-                ScopePathComponent::MatchArm {
-                    scope_id,
-                    branch_index,
-                } => write!(
-                    f,
-                    "MatchArm({}{})",
-                    scope_id,
-                    if *branch_index > 0 {
-                        format!(", {branch_index}")
-                    } else {
-                        String::new()
-                    }
-                )?,
+                ScopePathComponent::MatchArm(id) => write!(f, "MatchArm({})", id)?,
                 ScopePathComponent::ForLoop(id) => write!(f, "ForLoop({})", id)?,
                 ScopePathComponent::IfThen(id) => write!(f, "IfThen({})", id)?,
                 ScopePathComponent::WhileLoop(id) => write!(f, "WhileLoop({})", id)?,

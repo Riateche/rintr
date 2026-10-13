@@ -16,7 +16,7 @@ use {
         package::{Package, PackageCaches},
         package_config::PackageDependencyConfig,
         package_id::{LANGUAGE_PRELUDE_PACKAGE_ID, PackageId},
-        scope::Scope,
+        scope::{Scope, UnnamedScopeId, UnnamedScopeKind},
         scope_path::{ScopePath, ScopePathComponent},
         scope_walker::ScopeWalker,
         type_::{Type, TypeKey, TypeParameter},
@@ -249,6 +249,19 @@ impl Packages {
             .map(|v| v.dependencies())
     }
 
+    /// Create a scope that has no name of its own, under `parent_scope_path`.
+    ///
+    /// The id comes from the parent's current child count, so creating the scope and naming
+    /// it are one step and no caller can name one itself.
+    pub fn add_unnamed_scope(
+        &mut self,
+        parent_scope_path: &ScopePath,
+        kind: UnnamedScopeKind,
+    ) -> Result<ScopePath> {
+        let id = UnnamedScopeId::next_in(self.scope(parent_scope_path)?);
+        self.add_scope(parent_scope_path, ScopePathComponent::unnamed(kind, id))
+    }
+
     pub fn add_scope(
         &mut self,
         parent_scope_path: &ScopePath,
@@ -275,6 +288,8 @@ impl Packages {
         let entry = match entry {
             indexmap::map::Entry::Vacant(entry) => entry,
             indexmap::map::Entry::Occupied(entry) => {
+                // An unnamed scope is named by its position among its parent's children,
+                // which cannot repeat, so reaching this without an ident is a bug here.
                 let ident = ident.context(
                     ErrorLevel::Detailed,
                     "attempted to create duplicate unnamed scope",
