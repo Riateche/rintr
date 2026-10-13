@@ -591,7 +591,6 @@ pub fn build_expr(
             });
             (
                 ExprKind::Try {
-                    expr: Arc::new(expr.clone()),
                     question_span: expr.question_token.span.clone(),
                     base_span: base.span.clone(),
                     base,

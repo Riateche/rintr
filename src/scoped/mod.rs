@@ -210,14 +210,6 @@ pub enum ExprKind {
     /// scopes here is what makes the generated arms ordinary arms: they are scoped like
     /// source-written ones, by the stage that scopes everything else.
     Try {
-        /// The `?` expression itself.
-        ///
-        /// The one place this tree keeps a `syn` node: the patterns the desugaring generates
-        /// are `Pattern`s, which keep real syntax so that a diagnostic can print them, and
-        /// there is nothing else to point them at. It costs one copy of the base expression
-        /// per `?`, rather than one per node as keeping nodes everywhere would.
-        #[serde(with = "serde_rc")]
-        expr: Arc<syn::ExprTry>,
         question_span: Span,
         base_span: Span,
         base: Box<Expr>,
