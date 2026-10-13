@@ -293,15 +293,7 @@ impl Expression {
                     question_span,
                     base_span,
                     base,
-                    branch_scopes,
-                } => desugar_try_operator(
-                    span,
-                    question_span,
-                    base_span,
-                    base,
-                    branch_scopes,
-                    context,
-                )?,
+                } => desugar_try_operator(span, question_span, base_span, base, context)?,
                 K::Tuple { fields } => TupleExpression::new(span, fields, context)?.into(),
                 K::Unary { op, base } => UnaryExpression::new(span, op, base, context)?.into(),
                 K::While {
